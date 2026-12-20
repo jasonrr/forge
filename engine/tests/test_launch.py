@@ -7,6 +7,7 @@ import json
 import shutil
 import signal
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -63,8 +64,8 @@ def ensure(w, rec, brief="Do the thing.\n", known=None):
 
 
 def kind_env(rec):
-    """The pairs of the record's kind: pi and omp get the inbox folders that the record names."""
-    folders = [(rec["inbox"], rec["outbox"])] if rec["kind"] in agent_inbox.KINDS else []
+    """The pairs of the record's kind: pi, omp and claude get the inbox folders that the record names."""
+    folders = [(rec["inbox"], rec["outbox"])] if rec["kind"] in agent_inbox.LAUNCH_KINDS else []
     return core.adapter(rec["kind"]).env(HOOK, *folders)
 
 
@@ -118,7 +119,8 @@ def test_start_without_a_task_waits_for_idle_then_submits_the_brief_and_sees_it_
     assert ensure(world, rec) == "working"
     [start] = herdr_calls(world, "agent", "start")
     tail = start[start.index("--") + 1:]
-    assert tail == ["--model", "opus", "--permission-mode", "auto", "--settings", str(world.dir / "settings.json")]
+    assert tail == ["--model", "opus", "--permission-mode", "auto", "--settings", str(world.dir / "settings.json"),
+                    "--plugin-dir", str(core.adapter("claude").INBOX)]
     assert not any("bypass" in a or "dangerously" in a for a in start)
     [prompt] = herdr_calls(world, "agent", "prompt")
     assert prompt[3] == rec["pane"] and prompt[5:] == ["--wait", "--until", "working", "--until", "blocked",
@@ -876,6 +878,32 @@ def test_an_agent_started_before_the_inbox_is_told_so_at_once(world, untyped, mo
     assert agent.commands == []
     running = None  # it is gone: the agent that recover starts gets an inbox
     assert launcher.plain_inbox(rec, lambda _: None, True) and rec["inbox"]
+
+
+@pytest.mark.parametrize("multiplexer", [name for name in launcher.multiplexers.NAMES if name != "relay"])
+def test_a_plain_claude_gets_its_inbox_on_every_multiplexer_and_the_record_holds_it(world, multiplexer):
+    rec = new_rec(world, kind="claude", multiplexer=multiplexer)
+    [folders] = launcher.plain_inbox(rec, lambda _: None)
+    assert folders == (rec["inbox"], rec["outbox"]) == (str(world.dir / "inbox-0"), str(world.dir / "outbox-0"))
+    assert core.adapter("claude").env(HOOK, folders) == [f"MUSTER_INBOX={folders[0]}", f"MUSTER_OUTBOX={folders[1]}"]
+
+
+def test_a_claude_role_gets_both_folders_outside_its_cache(world):
+    settings = world.dir / "settings-3.json"
+    folders = adhoc.role_inbox("claude", settings)
+    assert folders == {"inbox": str(world.dir / "inbox-3"), "outbox": str(world.dir / "outbox-3")}
+    assert all(Path(p).is_dir() for p in folders.values())
+    assert core.adapter("claude").role_env(world.dir / "cache", settings) == [
+        f"MUSTER_INBOX={folders['inbox']}", f"MUSTER_OUTBOX={folders['outbox']}"]
+
+
+def test_a_claude_launch_from_before_the_inbox_gets_folders_only_for_a_new_agent(world, monkeypatch):
+    rec = new_rec(world, kind="claude", step="agent", pane="p_1")
+    running = {"agent": "claude"}
+    monkeypatch.setattr(launcher.multiplexers, "of", lambda rec: type("Mux", (), {"agent": staticmethod(lambda pane: running)}))
+    assert launcher.plain_inbox(rec, lambda _: None, True) == [] and not rec.get("inbox")
+    running = None
+    assert launcher.plain_inbox(rec, lambda _: None, True) == [(rec["inbox"], rec["outbox"])]
 
 
 def test_on_tmux_the_start_argument_carries_the_brief_and_no_command_is_written(world, untyped, monkeypatch):

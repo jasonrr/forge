@@ -1968,11 +1968,12 @@ def test_a_later_orchestrator_question_is_the_coordinators_to_its_own_inbox(box,
 
 
 @pytest.mark.parametrize("kind", ["claude", "codex", *INBOX_KIND])
-def test_each_planned_session_names_its_own_inbox_and_only_pi_and_omp_have_one(kind):
+def test_each_planned_session_names_its_own_inbox_and_only_codex_has_none(kind):
     run = {"card": "t_1", "repo": "acme/app", "clone": "/c", "branch": "fix/x", "base": "main", "title": "T", "launch": {"kind": kind}}
     directory = runs.run_dir("t_1")
     for n in (3, 4):
         rec = pipeline.plan_session(run, n, "coder", "m", "brief")
-        want = {"inbox": str(directory / f"inbox-{n}"), "outbox": str(directory / "cache" / f"outbox-{n}")}
-        assert {k: rec[k] for k in ("inbox", "outbox") if k in rec} == (want if kind in INBOX_KIND else {})
-        assert all(f"MUSTER_{k.upper()}={v}" in rec["env"] for k, v in want.items()) == (kind in INBOX_KIND)
+        outbox = directory / f"outbox-{n}" if kind == "claude" else directory / "cache" / f"outbox-{n}"  # outside the wall
+        want = {"inbox": str(directory / f"inbox-{n}"), "outbox": str(outbox)}
+        assert {k: rec[k] for k in ("inbox", "outbox") if k in rec} == ({} if kind == "codex" else want)
+        assert all(f"MUSTER_{k.upper()}={v}" in rec["env"] for k, v in want.items()) == (kind != "codex")

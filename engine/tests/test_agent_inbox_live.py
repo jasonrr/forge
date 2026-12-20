@@ -100,7 +100,7 @@ class Rig:
             argv = adapter.command(self.model, ["/usr/bin/true"], settings, contract["tools"], cwd=str(self.wt))
             pairs = [*adhoc.role_env(self.run_dir.name, self.kind, None, settings), *adapter.env(["/usr/bin/true"])]
             env.update(dict(pair.split("=", 1) for pair in pairs))
-            inbox, outbox, _ = pi.inbox_paths(settings)
+            inbox, outbox, _ = agent_inbox.paths(settings, self.kind)
             events = self.run_dir / "cache" / "events"
             self.wall = settings.with_suffix(".srt.json")
         self.current = {"n": n, "inbox": inbox, "outbox": outbox, "events": events}

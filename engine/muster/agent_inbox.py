@@ -1,8 +1,9 @@
-"""The sender of the agent inbox (pi and omp): one command file in, one answer file out. The wire is in
+"""The sender of the agent inbox (pi, omp and claude): one command file in, one answer file out. The wire is in
 tests/contract/inbox/README.md. The forge side has its own copy (multiplexers/harness.py); neither imports the other.
 Trust: IN carries authority, OUT only the agent's own claim (in a role the agent can write it)."""
 import json
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -12,6 +13,7 @@ from pathlib import Path
 from . import core
 
 KINDS = ("pi", "omp")
+LAUNCH_KINDS = (*KINDS, "claude")  # the kinds that get folders and a reader at launch
 OPS = {kind: ("start", "follow_up", "steer", "interrupt", "inspect") for kind in KINDS}
 ALL_OPS = ("start", "follow_up", "steer", "interrupt", "inspect", "approve")
 ORIGINS = ("human", "worker", "coordinator")
@@ -24,9 +26,13 @@ def size(text):
     return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
 
-def for_launch(run_dir, n, fresh=False):
-    """The inbox (the wall lets a role read it, never write it) and the outbox (in the role's cache) of session n."""
-    inbox, outbox = Path(run_dir) / f"inbox-{n}", Path(run_dir) / "cache" / f"outbox-{n}"
+def for_launch(run_dir, n, fresh=False, *, unwalled_reader=False):
+    """The inbox (never in a role's writes) and the outbox of session n. pi and omp read it inside the role's wall, so
+    their outbox is in the role's cache. Claude's reader runs in the claude process, outside the wall (unwalled_reader):
+    its outbox is beside the inbox in the run folder, which the role can neither read nor write. In the cache the
+    walled agent could plant a link there and make the unwalled reader write through it to any file of the person."""
+    run = Path(run_dir)
+    inbox, outbox = run / f"inbox-{n}", run / f"outbox-{n}" if unwalled_reader else run / "cache" / f"outbox-{n}"
     # An earlier session of this run can write the cache: a link, a file or a ready.json of its own here would misdirect
     # or block session n. fresh: no agent of session n ran yet, so nothing in its outbox is its own.
     if outbox.is_symlink() or (outbox.exists() and not outbox.is_dir()):
@@ -37,6 +43,19 @@ def for_launch(run_dir, n, fresh=False):
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         folder.chmod(0o700)
     return inbox, outbox
+
+
+def paths(settings, kind, fresh=False):
+    """(inbox, outbox, n) of a session of kind, made (for_launch): n is the number in settings-N.json, the run folder
+    is that file's parent."""
+    found = re.search(r"(\d+)$", Path(settings).stem)  # an unnumbered settings.json (a run's first session) is 0
+    n = int(found.group(1)) if found else 0
+    return (*for_launch(Path(settings).parent, n, fresh, unwalled_reader=kind == "claude"), n)
+
+
+def env(inbox):
+    """The reader's pairs for (inbox, outbox, ...), none for no inbox."""
+    return [f"MUSTER_INBOX={inbox[0]}", f"MUSTER_OUTBOX={inbox[1]}"] if inbox else []
 
 
 def alive(pid):

@@ -22,7 +22,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import core, multiplexers, pi
+from . import agent_inbox, core, multiplexers, pi
 from .pi import DIALOG, EXTENSION, PROVIDER_MODELS, expires  # noqa: F401 - part of the adapter contract (core.adapter)
 
 NAME = "omp"
@@ -70,7 +70,7 @@ def role_env(cache, settings, codex_home=None):
     return [f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
             f"PI_CONFIG_DIR={config_dir(agent_dir(settings))}", f"PI_CODING_AGENT_DIR={agent_dir(settings) / 'agent'}",
             "OMP_AUTH_ENCRYPT=false",
-            *pi.inbox_env(pi.inbox_paths(settings))]
+            *agent_inbox.env(agent_inbox.paths(settings, NAME))]
 
 
 def exe():
@@ -213,4 +213,4 @@ def command(model, hook_cmd, settings, tools=None, cwd=None):
 
 
 def env(hook_cmd, inbox=None):
-    return [f"MUSTER_HOOK={shlex.join(hook_cmd)}", "MUSTER_AGENT=omp", *pi.inbox_env(inbox)]
+    return [f"MUSTER_HOOK={shlex.join(hook_cmd)}", "MUSTER_AGENT=omp", *agent_inbox.env(inbox)]

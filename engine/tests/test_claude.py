@@ -41,7 +41,12 @@ def test_commands_end_with_event_and_are_quoted():
 
 def test_launch_args():
     assert claude.launch_args("opus", Path("/w/s.json")) == [
-        "--model", "opus", "--permission-mode", "auto", "--settings", "/w/s.json"]
+        "--model", "opus", "--permission-mode", "auto", "--settings", "/w/s.json", "--plugin-dir", str(claude.INBOX)]
+
+
+def test_the_inbox_reader_is_a_plugin_folder_given_by_its_absolute_path():
+    assert claude.INBOX.is_absolute() and claude.INBOX.name == "claude_inbox"
+    assert (claude.INBOX / ".claude-plugin" / "plugin.json").is_file() and (claude.INBOX / "hooks" / "inbox.js").is_file()
 
 
 def test_ignore():
@@ -136,7 +141,7 @@ def test_the_edit_tool_is_denied_on_what_the_contract_locks():
 def test_role_launch_args_wall_the_session_off_from_user_settings_and_mcp():
     assert claude.launch_args("opus", Path("/w/s.json"), ["Bash", "Read"]) == [
         "--model", "opus", "--permission-mode", "dontAsk", "--settings", "/w/s.json",
-        "--setting-sources", "", "--strict-mcp-config", "--tools", "Bash,Read"]
+        "--setting-sources", "", "--strict-mcp-config", "--tools", "Bash,Read", "--plugin-dir", str(claude.INBOX)]
 
 
 def test_a_role_with_write_but_not_edit_writes_only_where_it_may():

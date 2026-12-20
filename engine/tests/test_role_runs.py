@@ -736,8 +736,20 @@ def test_a_pi_or_omp_role_is_typed_inside_srt_with_its_sessions_agent_dir_and_ev
         assert not (agent / ".env").exists()
 
 
-def test_a_recovered_pi_launch_from_before_the_inbox_saves_its_inbox_with_its_pane(machine, hc_clone, srt):
-    run = walled_launch(hc_clone, machine, "pi", "openai/gpt-5.4-mini")
+def test_a_claude_role_is_started_with_both_its_folders_in_the_run_folder_and_its_wall_allows_neither(
+        machine, hc_clone, srt):
+    run = walled_launch(hc_clone, machine, "claude", "opus")
+    directory = runs.run_dir(run["card"])
+    env = dict(pair.split("=", 1) for pair in run["launch"]["env"])
+    launch = runs.load(run["card"])["launch"]
+    assert (env["MUSTER_INBOX"], env["MUSTER_OUTBOX"]) == (launch["inbox"], launch["outbox"]) == (
+        str(directory / "inbox-0"), str(directory / "outbox-0"))
+    assert str(directory / "inbox-0") not in (directory / "settings.json").read_text()
+
+
+@pytest.mark.parametrize("kind, model", [("pi", "openai/gpt-5.4-mini"), ("claude", "opus")])
+def test_a_recovered_launch_from_before_the_inbox_saves_its_inbox_with_its_pane(machine, hc_clone, srt, kind, model):
+    run = walled_launch(hc_clone, machine, kind, model)
     card, old = run["card"], runs.load(run["card"])["launch"]
     want = {k: old.pop(k) for k in ("inbox", "outbox")}
     core.save_json(runs.run_dir(card) / "run.json", {**runs.load(card), "launch": old})

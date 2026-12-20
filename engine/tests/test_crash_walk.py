@@ -371,7 +371,8 @@ def test_cleanup_dies_between_the_saved_warning_and_its_request(warning_due, mon
 
 
 def test_launch_dies_between_the_id_and_the_run_record(machine, clone, srt, monkeypatch):  # noqa: F811
-    """A launch killed after it drew its id and before runs.create: runs/<id>/ holds only its launch.lock. Nothing reads
+    """A launch killed after it drew its id and before runs.create: runs/<id>/ holds only its launch.lock and the
+    session's empty inbox folders (agent_inbox.paths, made with its env pairs). Nothing reads
     it, nothing is told, and the next launch on the branch draws a new id and starts."""
     real = runs.create
 
@@ -381,7 +382,8 @@ def test_launch_dies_between_the_id_and_the_run_record(machine, clone, srt, monk
     with pytest.raises(Died):
         launch(clone)
     [left] = machine["made"]
-    assert [p.name for p in runs.run_dir(left).iterdir()] == ["launch.lock"]
+    assert sorted(p.name for p in runs.run_dir(left).iterdir()) == ["inbox-0", "launch.lock", "outbox-0"]
+    assert not [*(runs.run_dir(left) / "inbox-0").iterdir(), *(runs.run_dir(left) / "outbox-0").iterdir()]
     monkeypatch.setattr(runs, "create", real)
     runs.flush()
     states.sweep()

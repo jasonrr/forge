@@ -535,7 +535,10 @@ def role_env(card, kind="claude", codex_home=None, settings=None):
 
 def role_inbox(kind, settings):
     """The launch record's keys for a role's inbox, the folders role_env names to the agent; none for a kind without."""
-    return dict(zip(("inbox", "outbox"), map(str, pi.inbox_paths(settings)))) if kind in agent_inbox.KINDS else {}
+    if kind not in agent_inbox.LAUNCH_KINDS:
+        return {}
+    inbox, outbox, _ = agent_inbox.paths(settings, kind)
+    return {"inbox": str(inbox), "outbox": str(outbox)}
 
 
 def role_prepare(run, path, git_dir):
@@ -1022,7 +1025,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                                                f"pull request is not settled, or GitHub could not be asked; answer the Release "
                                                f"request, or use a new branch")
                 raise held_error(repo, branch, held)
-            # ponytail: a launch killed between here and runs.create leaves runs/<card>/ holding only its launch.lock.
+            # ponytail: a launch killed between here and runs.create leaves runs/<card>/ holding only its launch.lock and
+            # the session's empty inbox folders.
             # Nothing reads a run folder with no run.json (runs.flush, states.sweep, status, cleanup), and the retry
             # draws a new id. Remove such a folder by hand if one ever matters.
             card = card or runs.new_id()

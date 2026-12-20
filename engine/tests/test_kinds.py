@@ -39,7 +39,8 @@ def test_a_record_without_a_kind_is_claudes():
 def test_claude_keeps_opus_when_no_model_is_given_and_writes_its_settings(tmp_path):
     settings = tmp_path / "s.json"
     assert claude.command("", HOOK, settings) == [
-        "claude", "--model", "opus", "--permission-mode", "auto", "--settings", str(settings)]
+        "claude", "--model", "opus", "--permission-mode", "auto", "--settings", str(settings),
+        "--plugin-dir", str(claude.INBOX)]
     assert claude.command("sonnet", HOOK, settings)[1:3] == ["--model", "sonnet"]
     claude.write(HOOK, settings)
     assert json.loads(settings.read_text()) == claude.hook_settings(HOOK)
@@ -47,6 +48,7 @@ def test_claude_keeps_opus_when_no_model_is_given_and_writes_its_settings(tmp_pa
     claude.write(HOOK, settings, contract)
     assert json.loads(settings.read_text()) == claude.role_settings(HOOK, contract)
     assert claude.env(HOOK) == []
+    assert claude.env(HOOK, ("/r/inbox-0", "/r/outbox-0")) == ["MUSTER_INBOX=/r/inbox-0", "MUSTER_OUTBOX=/r/outbox-0"]
 
 
 def test_codex_trusts_the_runs_worktree_so_no_trust_dialog_blocks_the_launch():
@@ -951,7 +953,8 @@ def test_another_sessions_running_agent_does_not_keep_a_dead_sessions_directory(
 def test_each_adapter_gives_its_role_env(tmp_path):
     cache = tmp_path / "cache"
     settings = tmp_path / "settings-4.json"
-    assert claude.role_env(cache, settings) == []
+    assert claude.role_env(cache, settings) == [
+        f"MUSTER_INBOX={tmp_path / 'inbox-4'}", f"MUSTER_OUTBOX={tmp_path / 'outbox-4'}"]
     assert codex.role_env(cache, settings, "/h") == [f"TMPDIR={cache / 'tmp'}", "CODEX_HOME=/h"]
     assert pi.role_env(cache, settings) == [
         f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import agent_inbox, track
+from muster import agent_inbox, claude, roles, runs, track
 
 CASES = json.loads((Path(__file__).parent / "contract" / "inbox" / "cases.json").read_text())["sender"]
 
@@ -92,6 +92,35 @@ def test_for_launch_paths_and_modes(tmp_path):
     assert (inbox, outbox) == (tmp_path / "run" / "inbox-3", tmp_path / "run" / "cache" / "outbox-3")
     assert inbox.stat().st_mode & 0o777 == 0o700 and outbox.stat().st_mode & 0o777 == 0o700
     assert outbox.parent.stat().st_mode & 0o777 == 0o700
+
+
+def test_an_unwalled_reader_has_its_outbox_beside_its_inbox(tmp_path):
+    inbox, outbox = agent_inbox.for_launch(tmp_path / "run", 3, unwalled_reader=True)
+    assert (inbox, outbox) == (tmp_path / "run" / "inbox-3", tmp_path / "run" / "outbox-3")
+    assert outbox.stat().st_mode & 0o777 == 0o700 and not (tmp_path / "run" / "cache").exists()
+
+
+@pytest.mark.parametrize("kind, folder", [("pi", "cache/outbox-2"), ("omp", "cache/outbox-2"), ("claude", "outbox-2")])
+def test_paths_makes_a_sessions_folders_by_its_kind(tmp_path, kind, folder):
+    assert kind in agent_inbox.LAUNCH_KINDS
+    inbox, outbox, n = agent_inbox.paths(tmp_path / "settings-2.json", kind)
+    assert (inbox, outbox, n) == (tmp_path / "inbox-2", tmp_path / folder, 2) and inbox.is_dir() and outbox.is_dir()
+    assert agent_inbox.paths(tmp_path / "settings.json", kind)[2] == 0  # a run's first session
+    assert agent_inbox.env((inbox, outbox, n)) == [f"MUSTER_INBOX={inbox}", f"MUSTER_OUTBOX={outbox}"]
+    assert agent_inbox.env(None) == []
+
+
+@pytest.mark.parametrize("role", roles.ROLES)
+def test_a_claude_roles_folders_are_outside_its_reads_and_writes_and_its_wall_allows_neither(role):
+    contract = roles.resolve({"card": "t_ib", "role": role, "worktree": "/wt", "git_dir": "/g"})
+    inbox, outbox, _ = agent_inbox.paths(runs.run_dir("t_ib") / "settings-2.json", "claude")
+    wall = claude.role_settings(["h"], contract)
+    allowed = [*wall["sandbox"]["filesystem"]["allowRead"], *wall["sandbox"]["filesystem"]["allowWrite"],
+               *wall["permissions"]["allow"]]
+    for folder in (inbox, outbox):
+        assert not [p for p in contract["reads"] + contract["writes"] if folder.is_relative_to(p)], (role, folder)
+        assert [h for h in contract["hidden"] if folder.is_relative_to(h)], (role, folder)
+        assert not [p for p in allowed if folder.name in p], (role, folder)
 
 
 def test_usable_needs_both_folders_and_a_live_ready_file(box):
