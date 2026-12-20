@@ -1,5 +1,5 @@
 import test, { after } from 'node:test';
-import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, renameSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -9,9 +9,15 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), 'forge-settlement-paths-'))
 const cwd = join(root, 'worker');
 const elsewhere = join(root, 'elsewhere');
 const alias = join(root, 'alias');
+const nested = join(cwd, 'nested');
+const nestedAlias = join(root, 'nested-alias');
+const prefixSibling = cwd + '-other';
 mkdirSync(cwd);
 mkdirSync(elsewhere);
+mkdirSync(nested);
+mkdirSync(prefixSibling);
 symlinkSync(cwd, alias);
+symlinkSync(nested, nestedAlias);
 after(() => rmSync(root, {recursive: true}));
 const worker = '12345678-1234-1234-1234-123456789abc';
 const other = '12345678-1234-1234-1234-123456789abd';
@@ -92,6 +98,41 @@ test('normalizes checkout input and permits an unrelated inactive missing checko
     reads: [thread(worker), thread(other, {cwd: join(root, 'missing'), status: {type: 'notLoaded'}})],
   });
   assert.equal(await checkoutSettlement(request, alias, worker), 1);
+});
+
+test('refuses loaded activity in checkout descendants and their aliases', async () => {
+  for (const candidate of [nested, nestedAlias]) {
+    const [request] = native({
+      loaded: [worker, other],
+      reads: [thread(worker), thread(other, {cwd: candidate, status: {type: 'active'}})],
+    });
+    await assert.rejects(checkoutSettlement(request, cwd, worker));
+  }
+  const [request] = native({
+    loaded: [worker, other],
+    reads: [thread(worker), thread(other, {cwd: prefixSibling, status: {type: 'active'}})],
+  });
+  assert.equal(await checkoutSettlement(request, cwd, worker), 1);
+});
+
+test('refuses if the checkout directory changes during the native reads', async () => {
+  const previous = cwd + '-previous';
+  const [request] = native();
+  try {
+    await assert.rejects(checkoutSettlement(async (method, params) => {
+      const reply = await request(method, params);
+      if (method === 'thread/read' && params.includeTurns) {
+        renameSync(cwd, previous);
+        mkdirSync(cwd);
+      }
+      return reply;
+    }, cwd, worker));
+  } finally {
+    if (existsSync(previous)) {
+      rmSync(cwd, {recursive: true});
+      renameSync(previous, cwd);
+    }
+  }
 });
 
 test('standalone client sends only initialize, initialized and native reads', async () => {

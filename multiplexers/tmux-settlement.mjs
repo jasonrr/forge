@@ -1,6 +1,6 @@
 // Conditional native read client. Invoked by tmux.py after listener validation.
 import { createRequire } from 'node:module';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { once } from 'node:events';
 import { realpathSync, statSync } from 'node:fs';
@@ -50,15 +50,19 @@ export async function checkoutSettlement(request, cwd, worker) {
   for (const id of loaded.keys()) {
     const { thread } = await request('thread/read', {threadId: id, includeTurns: false});
     if (thread?.id !== id || !isAbsolute(thread.cwd)) throw Error('unknown loaded checkout');
-    let location;
+    let location, locationPath;
     try {
-      location = statSync(thread.cwd, {bigint: true});
+      locationPath = realpathSync(thread.cwd);
+      location = statSync(locationPath, {bigint: true});
     } catch (error) {
       if (thread.cwd === cwd || !inactive.has(thread.status?.type)) throw error;
       continue;
     }
     if (!location.isDirectory()) throw Error('unknown loaded checkout');
-    if (location.dev === checkout.dev && location.ino === checkout.ino
+    const rel = relative(cwd, locationPath);
+    const contained = rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
+    const sameDirectory = location.dev === checkout.dev && location.ino === checkout.ino;
+    if ((contained || sameDirectory)
         && (!listed.has(id) || thread.cwd !== cwd || !inactive.has(thread.status?.type))) {
       throw Error('uncertain loaded checkout activity');
     }
@@ -70,6 +74,10 @@ export async function checkoutSettlement(request, cwd, worker) {
       || !thread.turns.every(turn => terminal.has(turn.status))) {
       throw Error('unsettled thread');
     }
+  }
+  const currentCheckout = statSync(cwd, {bigint: true});
+  if (currentCheckout.dev !== checkout.dev || currentCheckout.ino !== checkout.ino) {
+    throw Error('checkout changed');
   }
   return listed.size;
 }
