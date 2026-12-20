@@ -1706,3 +1706,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A probe that needs a Claude permission or inbound dialog approved → an agent may not approve it, so only the decline path gets evidence; plan the pass condition on a decline, or plan a person for that step.
 - A scratch clone under the temporary folder raises Claude's folder trust dialog → use an empty folder inside a checkout that is already trusted.
 - muster: tmux 3.8a refuses a command over about 16 KB → a brief goes through the private start file and becomes the agent's argument there, never part of the tmux command.
+- Starting omp for a live probe ran the operator's own auto-update (19.7.1 to 19.8.6) → write the version that ran in each row, and turn the update check off in a fixture where the harness has a switch for it.
+- omp `/reload` keeps the session and its extensions, and omp draws a running clock beside an open dialog → a revoke case must use `/new`, and a byte-identical pane check needs that clock hidden.
