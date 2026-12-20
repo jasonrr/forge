@@ -9,8 +9,9 @@ import socketserver
 import sys
 import tempfile
 import threading
+import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location('standalone_harness', os.path.join(os.path.dirname(__file__), 'harness.py'))
 harness = importlib.util.module_from_spec(spec)
@@ -181,6 +182,10 @@ class AddressTest(Base):
         with patch.dict(os.environ), self.assertRaises(ValueError):
             os.environ.pop('CLAUDE_CODE_MESSAGING_SOCKET', None)
             harness.address('claude')
+        # the listener is an ancestor, not this process: the walk finds it
+        with patch.dict(os.environ, {'CLAUDE_CODE_MESSAGING_SOCKET': fake.path}), \
+                patch.object(harness, 'peer_pid', return_value=os.getppid()):
+            self.assertEqual(harness.address('claude')['pid'], os.getppid())
         # a listener that is not an ancestor of this process
         with patch.dict(os.environ, {'CLAUDE_CODE_MESSAGING_SOCKET': fake.path}), \
                 patch.object(harness, 'peer_pid', return_value=os.getpid() + 100000), self.assertRaises(ValueError):
@@ -190,6 +195,15 @@ class AddressTest(Base):
         for kind in ('pi', 'omp'):
             with self.subTest(kind), self.assertRaisesRegex(ValueError, 'use the forge_return_address tool'):
                 harness.address(kind)
+
+
+class CodexTest(Base):
+    def test_a_failed_queue_command_is_uncertain(self):
+        failed = harness.subprocess.TimeoutExpired('codex', 10)
+        fake = types.SimpleNamespace(codex_report=Mock(side_effect=failed))
+        with patch.dict(sys.modules, {'tmux': fake}), self.assertRaises(harness.ReportUncertain):
+            harness.report('{"thread": "t"}', REPORT)
+        fake.codex_report.assert_called_once_with('{"thread": "t"}', REPORT)
 
 
 class MainTest(Base):

@@ -109,7 +109,10 @@ def report(address, message, timeout=5):
         raise ValueError('invalid message')
     if 'thread' in json.loads(address):
         from tmux import codex_report
-        return codex_report(address, message)
+        try:
+            return codex_report(address, message)
+        except subprocess.SubprocessError:  # the queue command may have sent it before it failed or timed out
+            raise ReportUncertain from None
     row = validate(address)
     # The check and the write are not atomic, as with codex_report.
     try:
