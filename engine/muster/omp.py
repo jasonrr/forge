@@ -70,7 +70,7 @@ def role_env(cache, settings, codex_home=None):
     return [f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
             f"PI_CONFIG_DIR={config_dir(agent_dir(settings))}", f"PI_CODING_AGENT_DIR={agent_dir(settings) / 'agent'}",
             "OMP_AUTH_ENCRYPT=false",
-            f"MUSTER_INBOX={pi.inbox_paths(settings)[0]}", f"MUSTER_OUTBOX={pi.inbox_paths(settings)[1]}"]
+            *pi.inbox_env(pi.inbox_paths(settings))]
 
 
 def exe():
@@ -212,5 +212,5 @@ def command(model, hook_cmd, settings, tools=None, cwd=None):
     return ["omp", *(["--model", model] if model else []), "-e", str(EXTENSION)]
 
 
-def env(hook_cmd):
-    return [f"MUSTER_HOOK={shlex.join(hook_cmd)}", "MUSTER_AGENT=omp"]
+def env(hook_cmd, inbox=None):
+    return [f"MUSTER_HOOK={shlex.join(hook_cmd)}", "MUSTER_AGENT=omp", *pi.inbox_env(inbox)]

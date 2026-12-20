@@ -83,7 +83,7 @@ def role_env(cache, settings, codex_home=None):
     # srt, which runs this pane, replaces TMPDIR with $CLAUDE_CODE_TMPDIR, else /tmp/claude (see sandbox.env)
     return [f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
             f"PI_CODING_AGENT_DIR={agent_dir(settings)}", "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1",
-            f"MUSTER_INBOX={inbox_paths(settings)[0]}", f"MUSTER_OUTBOX={inbox_paths(settings)[1]}"]
+            *inbox_env(inbox_paths(settings))]
 
 
 def harness(kind, node=True):
@@ -338,6 +338,11 @@ def command(model, hook_cmd, settings, tools=None, cwd=None):
     return ["pi", *(["--model", model] if model else []), "-e", str(EXTENSION)]
 
 
-def env(hook_cmd):
-    """What the extension reads: the hook command, shell-quoted, and which harness's events to listen to."""
-    return [f"MUSTER_HOOK={shlex.join(hook_cmd)}", "MUSTER_AGENT=pi"]
+def env(hook_cmd, inbox=None):
+    """What the extension reads: the hook command, shell-quoted, which harness's events to listen to, and a plain
+    session's inbox folders (in, out); a role's are in its role_env."""
+    return [f"MUSTER_HOOK={shlex.join(hook_cmd)}", "MUSTER_AGENT=pi", *inbox_env(inbox)]
+
+
+def inbox_env(inbox):
+    return [f"MUSTER_INBOX={inbox[0]}", f"MUSTER_OUTBOX={inbox[1]}"] if inbox else []

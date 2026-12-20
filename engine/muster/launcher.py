@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, core, multiplexers, pulls, states
+from . import agent_inbox, config, core, multiplexers, pulls, states
 from .multiplexers import DELIVERED, READY
 
 
@@ -61,6 +61,7 @@ def setup_trouble(step, error):
 #   step                                            the side effect last begun: worktree|tab|agent|prompt|done
 #   phase                                           the step being checked, for a failure's words
 #   text, sha256                                    the exact startup prompt, fixed on first build
+#   inbox, outbox                                   a pi or omp session's message folders (muster.agent_inbox)
 #   prompt {state, at, seq}                         sending|working|blocked|done|not-sent|unknown
 #   reused                                          what an adopted checkout already held
 #   evidence                                        the last diagnostics, newest last
@@ -800,10 +801,11 @@ def delivered(rec, directory, *, waiting=False):
         return "done"  # a turn finished after the send without herdr seeing it work (agent-automation.mdx)
     if seen(directory, rec["sha256"], since=rec["prompt"].get("at") or 0):
         return "done" if status in READY else "working"
-    return None
+    return False if waiting else None
 
 
 receipt_clock, receipt_sleep = time.monotonic, time.sleep
+INBOX_WAIT = 120  # seconds for a new pi or omp agent to open its inbox
 
 
 def wait_for_receipt(rec, directory, deadline):
@@ -821,6 +823,37 @@ def wait_for_receipt(rec, directory, deadline):
             return state if receipt_clock() < deadline else None
         receipt_sleep(min(0.25, max(0, deadline - receipt_clock())))
     return None
+
+
+def wait_for_inbox(rec, name):
+    """Returns once the new pi or omp agent reads its inbox. A dialog at its start (project trust) holds it back."""
+    from . import stopping
+
+    if not rec.get("outbox"):
+        raise multiplexers.Refused(f"{name} in pane {rec['pane']} was started without an inbox, so its brief was not sent. "
+                                   f"Close the pane, then launch again")
+    for _ in range(INBOX_WAIT):  # a second at a time, so Stop ends the wait
+        stopping.check(rec["owner"])
+        if agent_inbox.ready(rec["outbox"], wait=1):
+            return
+    raise multiplexers.Refused(f"{name} in pane {rec['pane']} opened no inbox in {INBOX_WAIT} seconds, so its brief was not "
+                               f"sent. Look at the pane: answer a dialog there, then recover")
+
+
+def prompt_by_inbox(rec, directory):
+    """The brief as the agent's first message, by its inbox, and the turn it starts."""
+    from .multiplexers import orca
+
+    try:
+        outcome, detail = agent_inbox.send(rec["inbox"], rec["outbox"], "start", origin="human", text=rec["text"])
+    except ValueError as error:  # empty, or too long for the inbox
+        raise multiplexers.Refused(f"the brief was not sent: {error}") from None
+    if outcome == "refused":
+        raise multiplexers.Refused(f"the agent did not take the brief: {core.display(detail)}")
+    state = wait_for_receipt(rec, directory, receipt_clock() + orca.SUBMIT_WAIT) if outcome == "ok" else None
+    if not state:
+        raise core.CommandError("inbox: " + ("taken, but no turn was seen" if outcome == "ok" else detail))
+    return state
 
 
 def send_prompt(rec, save, directory, agent):
@@ -878,7 +911,10 @@ def send_prompt(rec, save, directory, agent):
     save(rec)
     stopping.check(rec["owner"])
     deadline = receipt_clock() + orca.SUBMIT_WAIT if receipt_wait else None
+    by_inbox = core.kind_of(rec) in agent_inbox.KINDS and multiplexer.NAME != "tmux"
     try:
+        if by_inbox:
+            wait_for_inbox(rec, name)
         target = rec["pane"]
         if wrapped_herdr:
             target = rec["name"]
@@ -886,10 +922,10 @@ def send_prompt(rec, save, directory, agent):
             if (not named or named.get("pane_id") != rec["pane"] or not is_ours(named, rec)
                     or stopping.same_session(rec, rec.get("identity")) is not True):
                 raise multiplexers.Refused("herdr: original wrapped agent ownership changed before submission")
-        state = multiplexer.prompt(target, rec["text"], **binding)
+        state = prompt_by_inbox(rec, directory) if by_inbox else multiplexer.prompt(target, rec["text"], **binding)
         if wrapped_herdr and stopping.same_session(rec, rec.get("identity")) is not True:
             raise core.CommandError("herdr: original wrapped agent changed after submission")
-        if state not in ("working", "blocked"):
+        if not by_inbox and state not in ("working", "blocked"):
             raise core.CommandError(f"{multiplexer.NAME} agent prompt: matched {state}")
     except multiplexers.Refused as error:
         note(rec, f"agent prompt: {error}")
@@ -922,6 +958,20 @@ def reuse_note(reused):
     return "\n\n" + config.prompt("reused-worktree", commits=reused["commits"], uncommitted=reused["uncommitted"]) + "\n"
 
 
+def plain_inbox(rec, save):
+    """What the kind's env() takes for a plain pi or omp session: its inbox folders, made once and kept in the record.
+    A role's are in its own pairs (adhoc.role_env)."""
+    if core.kind_of(rec) not in agent_inbox.KINDS or rec.get("tools") is not None:
+        return []
+    if not rec.get("inbox"):
+        from . import pi
+
+        inbox, _, n = pi.inbox_paths(rec["settings"])
+        rec.update(zip(("inbox", "outbox"), map(str, agent_inbox.for_launch(inbox.parent, n)), strict=True))
+        save(rec)
+    return [(rec["inbox"], rec["outbox"])]
+
+
 def ensure(rec, save, directory, prepare, known=None, *, hook):
     """Bring a launch from wherever its record stops to a delivered first prompt. Returns the prompt's state
     (working, blocked or done). Raises LaunchFailure, CommandError or OSError; every step is safe to repeat.
@@ -946,7 +996,7 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
             save(rec)  # without the flag, so a later plain recover still reads a late receipt
             raise LaunchFailure("refused", "tmux cannot send a brief again: close the pane and launch again")
     attempted = rec.get("step") in ("agent", "prompt", "done") or bool(rec.get("prompt"))
-    env = [*rec["env"], *core.adapter(core.kind_of(rec)).env(hook)]  # the pane's pairs, then the kind's own
+    env = [*rec["env"], *core.adapter(core.kind_of(rec)).env(hook, *plain_inbox(rec, save))]  # the pane's, then the kind's own
     stopping.check(card)
     git_dir = take_worktree(rec, save, known)
     stopping.check(card)

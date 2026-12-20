@@ -656,9 +656,11 @@ def hc_clone(machine, clone, monkeypatch, tmp_path):
     import muster.multiplexers.herdr_core as herdr_core
     import muster.pi as pi
     from tests.fake_herdr_core import HcWorld
+    from tests.fake_inbox import wire
 
     world = machine["world"] = HcWorld(tmp_path)
     world.on_submit = lambda text: None
+    wire(monkeypatch, world)
     base_run = core.run
     sessions = machine["omp_sessions"] = {}
     own = [{"provider": "openrouter", "credential": {"type": "api_key", "key": "sk-or-test", "source": "login"}},

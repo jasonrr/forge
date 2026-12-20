@@ -7,8 +7,9 @@ import muster.core as core
 import muster.launcher as launcher
 import muster.multiplexers.herdr_core as herdr_core
 from tests.fake_herdr_core import HcWorld
+from tests.fake_inbox import wire
 from tests.test_herdr_core import calls, jump
-from tests.test_launch import HOOK, ensure, last, new_rec
+from tests.test_launch import HOOK, ensure, kind_env, last, new_rec
 
 STEPS = {
     "worktree": lambda argv: argv[:1] == ["git"] and argv[3:5] == ["worktree", "add"],
@@ -50,13 +51,14 @@ def test_a_fresh_launch_types_claude_then_delivers_the_brief(w):
 
 
 @pytest.mark.parametrize("kind", config.KINDS)
-def test_each_kind_is_typed_with_its_env_and_found_anywhere_in_the_foreground(w, kind):
+def test_each_kind_is_typed_with_its_env_and_found_anywhere_in_the_foreground(w, monkeypatch, kind):
     w.kind = kind
+    wire(monkeypatch, w)
     rec = new_rec(w, kind=kind)
     assert ensure(w, rec) == "working"
     adapter = core.adapter(kind)
-    assert shlex.split(w.typed[0]) == ["env", "GH_TOKEN=", *adapter.env(HOOK), *adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"])]
-    assert w.submitted == [rec["text"]]
+    assert shlex.split(w.typed[0]) == ["env", "GH_TOKEN=", *kind_env(rec), *adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"])]
+    assert w.submitted + w.commands == ([("start", "human", rec["text"])] if kind in ("pi", "omp") else [rec["text"]])
 
 
 def crash_then_recover(w, step):
