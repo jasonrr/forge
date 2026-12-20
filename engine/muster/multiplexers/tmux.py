@@ -11,7 +11,8 @@ import time
 from pathlib import Path
 
 from .. import core, track
-from . import SHELLS, NotReady, Refused, Unknown, herdr_core, processes, program, runs, under
+from . import SHELLS, NotReady, Refused, Unknown, herdr_core, processes, program, runs, sandboxed, under
+from .herdr import wrapped_role
 
 NAME = "tmux"
 worktree_path = herdr_core.worktree_path
@@ -21,7 +22,8 @@ open_worktree = herdr_core.open_worktree
 PROC = Path("/proc")
 FIELDS = ("socket", "server_pid", "server_started", "pane_id", "pid", "started")
 # (kind, mode) routes with live evidence in tests/contract/launch/gate.json. Cut test: without this gate, enabling one proven kind would open every unproven kind.
-PROVEN = frozenset({("claude", "plain"), ("codex", "plain"), ("pi", "plain"), ("omp", "plain")})  # mode: plain or role (the brief as the start argument), queue (a message to a running agent)
+PROVEN = frozenset({("claude", "plain"), ("codex", "plain"), ("pi", "plain"), ("omp", "plain"),
+                    ("claude", "role"), ("pi", "role"), ("omp", "role")})  # mode: plain or role (the brief as the start argument), queue (a message to a running agent)
 
 
 def proven(kind, mode):
@@ -296,8 +298,9 @@ def kind(row):
             raise NotReady("tmux: pane process gone")
         raise Unknown("tmux: pane process unavailable")
     observed = [(root, 0, table[root][1]), *under(root, table)]
-    candidates = [kind for _, _, command in observed for kind in ("claude", "codex", "pi", "omp")
-                  if runs(command.split(), kind)]
+    inner = next((found for name in ("pi", "omp") if (found := role_agent(root, name, table))), None)
+    candidates = [kind for pid, _, command in observed for kind in ("claude", "codex", "pi", "omp")
+                  if runs(command.split(), kind) and not (inner and pid == root)]
     if len(candidates) == 1:
         return candidates[0]
     return None if len(observed) == 1 and program(table[root][1]) in SHELLS else "unknown"
@@ -340,14 +343,29 @@ def agent(target, *, workspace=None, creation=None, startup=False):
 
 
 
-def track_owner(address, kind, reporter=None):
+def role_agent(root, kind, table):
+    """The agent's pid when root is the sandbox wrapper of a pi or omp role and the agent is its one child."""
+    children = [(pid, command) for pid, depth, command in under(root, table) if depth == 1]
+    if (len(children) == 1 and sandboxed(table[root][1].split(), kind) and runs(children[0][1].split(), kind)
+            and not sandboxed(children[0][1].split(), kind)):
+        return children[0][0]
+    return None
+
+
+def track_owner(address, kind, reporter=None, *, role=False):
+    """role: a pi or omp role, whose agent must be the one child of the sandbox wrapper that is the pane's process."""
     from . import track_owner as identify
     from .orca import foreground_pids
 
     row = live(address)
     table = processes()
-    owner = identify(NAME, address, row["pid"], table, kind, reporter,
-                     foreground_pids(row["pid"], table))
+    root, foreground = row["pid"], foreground_pids(row["pid"], table)
+    if role:
+        wrapper, root = root, role_agent(root, kind, table) if root in table else None
+        if root not in foreground:
+            return None
+        foreground = [pid for pid in foreground if pid != wrapper]
+    owner = identify(NAME, address, root, table, kind, reporter, foreground)
     return owner if pane(address) is not None else None
 
 
@@ -438,7 +456,7 @@ def recover_direct(rec):
     if not re.fullmatch(r"muster-[a-f0-9]+", session) or native(
             row["socket"], "list-panes", "-t", f"={session}:", "-F", "#{pane_id}").splitlines() != [pane_id]:
         raise Unknown("tmux: recorded launch intent changed")
-    if kind(row) != core.kind_of(rec) or not track_owner(rec["pane"], core.kind_of(rec)):
+    if kind(row) != core.kind_of(rec) or not track_owner(rec["pane"], core.kind_of(rec), role=wrapped_role(rec)):
         raise Unknown("tmux: original foreground agent cannot be proven")
     return row
 

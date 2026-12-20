@@ -287,6 +287,75 @@ def test_the_gate_is_exactly_the_recorded_evidence():
         (kind, mode) for kind in KINDS for mode in ("plain", "role") if gate[kind][mode]["result"] == "pass"}
 
 
+SRT = "node /opt/homebrew/bin/srt --settings /run/settings.srt.json -- "
+ROLE_LINE = {"pi": SRT + "pi --tools read -- brief", "omp": f"{SRT}/bin/sh -c {multiplexers.SH_WRAPPER} /bin/omp --tools read -- brief"}
+
+
+@pytest.fixture
+def owned(monkeypatch):
+    """The pane's processes as a table, for the real ownership check."""
+    from muster.multiplexers import orca
+
+    table, foreground = {}, []
+    row = {**TERMINAL, "pane_id": PANE, "workspace_id": "/work", "cwd": "/work", "name": "worker", "origin": "100/%1/200"}
+    monkeypatch.setattr(tmux, "pane", lambda address: row)
+    monkeypatch.setattr(tmux, "native", lambda *args: "%1")
+    monkeypatch.setattr(tmux, "processes", lambda: table)
+    monkeypatch.setattr(multiplexers, "processes", lambda: table)
+    monkeypatch.setattr(track, "start_time", lambda pid: "p")
+    monkeypatch.setattr(orca, "foreground_pids", lambda root, processes: foreground or [pid for pid in processes if pid >= root])
+
+    def recover(kind, processes, tools=("Read",), front=()):
+        table.clear()
+        table.update({100: (1, "tmux"), **processes})
+        foreground[:] = front
+        return tmux.recover_direct({
+            "kind": kind, "tools": tools, "pane": PANE, "terminal": TERMINAL, "name": "worker", "path": "/work",
+            "tmux_intent": {"session": "muster-abc", "socket": "/tmp/socket"}})
+
+    return recover
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_a_role_is_owned_through_its_sandbox_wrapper(owned, kind):
+    child = {"pi": "pi", "omp": "/bin/omp --tools read -- brief"}[kind]
+    wrapped = {200: (100, ROLE_LINE[kind]), 201: (200, child)}
+    assert owned(kind, wrapped)
+    assert tmux.agent(PANE)["agent"] == kind
+    assert owned(kind, {**wrapped, 202: (201, "bash probe.sh")})
+    for processes in (
+            {200: (100, ROLE_LINE[kind])},  # no agent yet
+            {200: (100, child)},  # a role outside its sandbox
+            {**wrapped, 202: (200, "sleep 9")},  # the wrapper runs something else too
+            {**wrapped, 202: (201, "codex")},
+            {200: (100, f"node other.js --settings /x -- {child}"), 201: (200, child)},
+            {200: (100, "zsh"), 201: (200, ROLE_LINE[kind]), 202: (201, child)}):
+        with pytest.raises(multiplexers.Unknown):
+            owned(kind, processes)
+    with pytest.raises(multiplexers.Unknown):
+        owned(kind, wrapped, front=[200])  # the agent is not in the foreground
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_a_plain_agent_behind_a_wrapper_is_still_refused(owned, kind):
+    with pytest.raises(multiplexers.Unknown):
+        owned(kind, {200: (100, ROLE_LINE[kind]), 201: (200, kind)}, tools=None)
+    assert owned(kind, {200: (100, kind)}, tools=None)
+
+
+@pytest.mark.parametrize("kind", ["claude", "codex"])
+def test_a_role_with_its_own_sandbox_stays_the_direct_owner(owned, kind):
+    assert owned(kind, {200: (100, kind)})
+    with pytest.raises(multiplexers.Unknown):
+        owned(kind, {200: (100, f"{SRT}{kind}"), 201: (200, kind)})
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_role_evidence_came_from_the_role_launcher(kind):
+    gate = json.loads((Path(__file__).parent / "contract" / "launch" / "gate.json").read_text())["tmux"]
+    assert "isolated role launcher was not run" not in gate[kind]["role"]["observation"]
+
+
 OLD_OBSERVATIONS = ("no credentials", "readiness and hook receipt were not established", "ended before readiness")
 
 

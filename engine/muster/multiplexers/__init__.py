@@ -227,6 +227,19 @@ def wrapped(rest, kind):
     return after is not None and after < len(rest) and program(rest[after]) == kind
 
 
+def sandboxed(argv, kind):
+    """argv is the sandbox wrapper running kind. Only the known sandbox-runtime entry point can establish it."""
+    if len(argv) > 1 and INTERPRETERS.fullmatch(program(argv[0])) and (
+            program(argv[1]) == "srt" or argv[1].endswith("/@anthropic-ai/sandbox-runtime/dist/cli.js")):
+        argv = argv[1:]
+    elif not argv or program(argv[0]) != "srt":
+        return False
+    if argv[1:2] != ["--settings"] or "--" not in argv[3:]:
+        return False
+    rest = argv[argv.index("--", 3) + 1:]
+    return bool(rest) and wrapped(rest, kind)
+
+
 def process_identity(multiplexer, pane, pid):
     from .. import track
 
