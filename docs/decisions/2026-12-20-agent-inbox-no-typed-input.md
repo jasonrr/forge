@@ -88,3 +88,4 @@ Spike code and records (scratch, can be lost at a restart): `/private/tmp/claude
 ## Deviations
 
 - T1 commit ae0f9d35 — deviation: review added seven contract cases and dropped a duplicate (b10811c9) — not fixed: none
+- T2 commit c0b7c288 — deviation: none. Result: yes, a plain codex is reached with codex queue when the daemon already runs; whether a plain codex starts the daemon is not shown (stage 3). Checked by the build session, with no separate reviewer: it changes one documentation section — not fixed: none
