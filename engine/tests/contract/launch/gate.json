@@ -106,15 +106,15 @@
   "tmux": {
     "claude": {
       "native": {
-        "result": "not-run",
+        "result": "pass",
         "version": "tmux 3.8a; claude 2.1.353",
-        "observation": "The agent showed a startup dialog that needs the operator, which an agent may not answer, so no receipt was reached; the start argument was not tested further.",
+        "observation": "With the installed login and the haiku model, take_tmux started the agent as the pane's direct owner with the prompt as its start argument, nothing was typed, and the hook receipt, Stop and one reply of the token were seen. Two earlier runs were judged as failed only because the screen reader did not know Claude's reply mark, and one because a short-lived child hid the owner at startup; both were fixed first.",
         "mode": "native"
       },
       "plain": {
-        "result": "not-run",
+        "result": "pass",
         "version": "tmux 3.8a; claude 2.1.353",
-        "observation": "The agent showed a startup dialog that needs the operator, which an agent may not answer, so no receipt was reached; the start argument was not tested further.",
+        "observation": "With the installed login and the haiku model, launcher.ensure delivered the prompt as the start argument with nothing typed, one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds, and a respawned pane was refused with nothing typed; the queue was not run (it needs a tracked Full access session), so it stays shut.",
         "mode": "plain"
       },
       "role": {
@@ -167,13 +167,13 @@
     "omp": {
       "native": {
         "result": "pass",
-        "version": "tmux 3.8a; omp 19.7.1",
+        "version": "tmux 3.8a; omp 19.8.6",
         "observation": "With the installed login and the haiku model, take_tmux started the agent as the pane's direct owner with the prompt as its start argument, nothing was typed, and the hook receipt, Stop and one reply of the token were seen.",
         "mode": "native"
       },
       "plain": {
         "result": "pass",
-        "version": "tmux 3.8a; omp 19.7.1",
+        "version": "tmux 3.8a; omp 19.8.6",
         "observation": "With the installed login and the haiku model, launcher.ensure delivered the prompt as the start argument with nothing typed, one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds, and a respawned pane was refused with nothing typed; the queue was not run (it needs a tracked Full access session), so it stays shut.",
         "mode": "plain"
       },

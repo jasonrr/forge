@@ -21,7 +21,7 @@ open_worktree = herdr_core.open_worktree
 PROC = Path("/proc")
 FIELDS = ("socket", "server_pid", "server_started", "pane_id", "pid", "started")
 # (kind, mode) routes with live evidence in tests/contract/launch/gate.json. Cut test: without this gate, enabling one proven kind would open every unproven kind.
-PROVEN = frozenset({("codex", "plain"), ("pi", "plain"), ("omp", "plain")})  # mode: plain or role (the brief as the start argument), queue (a message to a running agent)
+PROVEN = frozenset({("claude", "plain"), ("codex", "plain"), ("pi", "plain"), ("omp", "plain")})  # mode: plain or role (the brief as the start argument), queue (a message to a running agent)
 
 
 def proven(kind, mode):
