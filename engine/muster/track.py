@@ -314,8 +314,8 @@ REPLY = ("waiting", "working", "idle", "ready")  # the states with no dialog ope
 
 
 def reply_to(run, now, presence=None, states=REPLY, session=None):
-    """The session whose terminal takes the human's Reply, or None when none may be sent now. The engine's own state
-    decides, never the multiplexer's status: with a dialog open, typed text picks an option (spike, 2026-12-09).
+    """The session that takes the human's Reply, or None when none may be sent now. The engine's own state decides,
+    never the multiplexer's status: with a dialog open, text typed to Codex picks an option (spike, 2026-12-09).
     session: only the session with this id (a chat's own), by its own state, whatever another session of the run
     does (#741)."""
     from . import decisions  # lazy: decisions imports runs
@@ -348,8 +348,8 @@ TOO_LONG = f"the message is longer than {agent_inbox.MAX_TEXT} characters"
 
 
 def by_inbox(session):
-    """Whether the agent of a session takes messages and Stop by its inbox (pi, omp), never by its terminal. The relay
-    holds its agents itself."""
+    """Whether the agent of a session takes messages and Stop by its inbox (claude, pi, omp), never by its terminal. The
+    relay holds its agents itself."""
     return session.get("agent") in agent_inbox.KINDS and session["address"]["multiplexer"] != "relay"
 
 
@@ -689,8 +689,8 @@ def reply(args):
 
 
 def message(args):
-    """Deliver the coordinator's one-shot envelope to the run's recorded agent: in Orca's terminal, or on any
-    multiplexer by the inbox of an agent that has one."""
+    """Deliver the coordinator's one-shot envelope to the run's recorded agent: on any multiplexer by the inbox of an
+    agent that has one (claude, pi, omp), else typed into Orca's terminal (Codex)."""
     from . import multiplexers, status, stopping
     from .multiplexers import orca
 

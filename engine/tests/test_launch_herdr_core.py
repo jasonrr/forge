@@ -16,7 +16,7 @@ STEPS = {
     "worktree": lambda argv: argv[:1] == ["git"] and argv[3:5] == ["worktree", "add"],
     "tab": lambda argv: argv[:2] == ["hc", "run"],
     "typing": lambda argv: argv[:2] == ["hc", "send"] and "--wait" not in argv,
-    "brief": lambda argv: argv[:2] == ["hc", "send"] and "--wait" in argv,
+    "brief": lambda argv: argv[:2] == ["inbox", "start"],  # Claude takes its brief by its inbox (tests/fake_inbox.py)
 }
 
 

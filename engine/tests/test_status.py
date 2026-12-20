@@ -1075,10 +1075,11 @@ def test_native_phase_follows_a_move(home, tmp_path, monkeypatch):
     assert one(other)["phase"] == "build"
 
 
-def test_a_pi_session_on_tmux_takes_send_and_stop_by_its_inbox(home, tmp_path, monkeypatch):
+@pytest.mark.parametrize("agent", ["pi", "claude"])
+def test_a_session_on_tmux_takes_send_and_stop_by_its_inbox(home, tmp_path, monkeypatch, agent):
     recorded_worktree(tmp_path, FULL)
     inbox, outbox = agent_inbox.for_launch(tmp_path / "box", 1)
-    event = {"session_id": "s1", "agent": "pi", "address": {"multiplexer": "tmux", "pane": "tmux:1"}}
+    event = {"session_id": "s1", "agent": agent, "address": {"multiplexer": "tmux", "pane": "tmux:1"}}
     track.hooked({"card": FULL}, "prompt", event)
     asked = []
     real = track.no_inbox
@@ -1088,10 +1089,10 @@ def test_a_pi_session_on_tmux_takes_send_and_stop_by_its_inbox(home, tmp_path, m
     monkeypatch.setattr(track, "no_inbox", real)
     why = "This agent has no inbox. Restart this agent."
     assert (run["reply"], run["reply_why"]) == (False, why)
-    assert run["chat"] == {"id": "s1", "agent": "pi", "lines": True, "interrupt": False, "state": "working",
+    assert run["chat"] == {"id": "s1", "agent": agent, "lines": True, "interrupt": False, "state": "working",
                            "reply": False, "reply_why": why}
     (outbox / "ready.json").write_text(json.dumps({"pid": os.getpid(), "started": None}))
     track.hooked({"card": FULL}, "prompt", {**event, "inbox": str(inbox), "outbox": str(outbox)})
     run = one(FULL)
     assert run["reply"] is True and "reply_why" not in run
-    assert run["chat"] == {"id": "s1", "agent": "pi", "lines": True, "interrupt": True, "state": "working", "reply": True}
+    assert run["chat"] == {"id": "s1", "agent": agent, "lines": True, "interrupt": True, "state": "working", "reply": True}

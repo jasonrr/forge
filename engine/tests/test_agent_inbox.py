@@ -102,7 +102,7 @@ def test_an_unwalled_reader_has_its_outbox_beside_its_inbox(tmp_path):
 
 @pytest.mark.parametrize("kind, folder", [("pi", "cache/outbox-2"), ("omp", "cache/outbox-2"), ("claude", "outbox-2")])
 def test_paths_makes_a_sessions_folders_by_its_kind(tmp_path, kind, folder):
-    assert kind in agent_inbox.LAUNCH_KINDS
+    assert kind in agent_inbox.KINDS
     inbox, outbox, n = agent_inbox.paths(tmp_path / "settings-2.json", kind)
     assert (inbox, outbox, n) == (tmp_path / "inbox-2", tmp_path / folder, 2) and inbox.is_dir() and outbox.is_dir()
     assert agent_inbox.paths(tmp_path / "settings.json", kind)[2] == 0  # a run's first session

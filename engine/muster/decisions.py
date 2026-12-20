@@ -1875,8 +1875,8 @@ def _send_inbox(rid, run, text, origin, session=None):
 
 
 def type_prompt(rid, run, text, since=0, origin="human"):
-    """Give text to the run's agent as its next prompt, once. A pi or omp role takes it by its inbox, at work or not,
-    with origin saying whose words it is. Any other agent has it typed into its pane, and the prompt hook's evidence
+    """Give text to the run's agent as its next prompt, once. A claude, pi or omp role takes it by its inbox, at work or
+    not, with origin saying whose words it is. Codex has it typed into its pane, and the prompt hook's evidence
     is waited for. None once it was delivered, else why not. Typed only to an agent that is there and ready
     (multiplexers.READY): not at work, not at a dialog, not in a state Muster does not know. Text with a receipt (at
     or after `since`, epoch seconds) is never sent again. run carries evidence_dir."""

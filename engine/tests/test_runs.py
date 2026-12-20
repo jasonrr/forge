@@ -565,16 +565,17 @@ def test_a_role_on_claude_is_not_refused_when_the_setting_names_another_kind(mac
         adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="coder", verify="true", agent="claude")
 
 
-def test_launch_first_prompt_is_native_not_pasted_or_a_read_of_its_file(machine, clone, srt):
+def test_launch_first_prompt_is_the_humans_start_command_not_a_read_of_its_file(machine, clone, srt):
     card = launch(clone)["card"]
-    [start] = [c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"]]
-    [submit] = [c for c in machine["calls"] if c[:3] == ["herdr", "agent", "prompt"]]
+    calls = machine["world"].calls
+    [start] = [c for c in calls if c[:3] == ["herdr", "agent", "start"]]
+    [submit] = [c for c in calls if c[:2] == ["inbox", "start"]]  # by the agent's inbox, never typed
     brief = (runs.run_dir(card) / "brief.md").read_text()
     assert "Execute the authorized task" not in " ".join(start)  # start carries no task
-    assert not any(ord(c) < 32 or ord(c) == 127 for c in submit[4])
-    assert submit[4].startswith("Execute the authorized task")
-    assert json.loads(submit[4].split("Task brief (JSON): ", 1)[1]) == brief
-    assert machine["calls"].index(start) < machine["calls"].index(submit)
+    assert machine["world"].commands == [("start", "human", submit[3])]
+    assert submit[3].startswith("Execute the authorized task")
+    assert json.loads(submit[3].split("Task brief (JSON): ", 1)[1]) == brief
+    assert calls.index(start) < calls.index(submit)
 
 
 def test_a_second_launch_on_the_same_branch_is_refused(machine, clone, srt):

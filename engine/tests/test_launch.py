@@ -65,7 +65,7 @@ def ensure(w, rec, brief="Do the thing.\n", known=None):
 
 def kind_env(rec):
     """The pairs of the record's kind: pi, omp and claude get the inbox folders that the record names."""
-    folders = [(rec["inbox"], rec["outbox"])] if rec["kind"] in agent_inbox.LAUNCH_KINDS else []
+    folders = [(rec["inbox"], rec["outbox"])] if rec["kind"] in agent_inbox.KINDS else []
     return core.adapter(rec["kind"]).env(HOOK, *folders)
 
 
@@ -76,6 +76,11 @@ def last(w):
 
 def herdr_calls(w, *verb):
     return [c for c in w.calls if isinstance(c, list) and c[1:1 + len(verb)] == list(verb) and c[0] == "herdr"]
+
+
+def inbox_calls(w, op="start"):
+    """The commands the agent's inbox took (tests/fake_inbox.py)."""
+    return [c for c in w.calls if isinstance(c, list) and c[:2] == ["inbox", op]]
 
 
 def saved_before(w, call):
@@ -92,12 +97,12 @@ def test_the_launch_runs_no_setup_command_before_the_brief(world):
     and the agent, then sends the brief once."""
     assert ensure(world, new_rec(world)) == "working"
     calls = [c for c in world.calls if isinstance(c, list)]
-    assert {c[0] for c in calls} <= {"herdr", "git", "gh", "ps"}
+    assert {c[0] for c in calls} <= {"herdr", "git", "gh", "ps", "inbox"}
     assert {tuple(c[1:3]) for c in calls if c[0] == "herdr"} <= {
         ("worktree", "list"), ("worktree", "create"), ("worktree", "open"), ("tab", "create"), ("pane", "get"),
-        ("pane", "list"), ("pane", "process-info"), ("agent", "get"), ("agent", "start"), ("agent", "prompt")}
+        ("pane", "list"), ("pane", "process-info"), ("agent", "get"), ("agent", "start")}
     assert {c[3] for c in calls if c[0] == "git"} <= {"fetch", "rev-parse", "rev-list", "update-ref", "status"}
-    [start], [submit] = herdr_calls(world, "agent", "start"), herdr_calls(world, "agent", "prompt")
+    [start], [submit] = herdr_calls(world, "agent", "start"), inbox_calls(world)
     assert calls.index(start) < calls.index(submit)
 
 
@@ -122,10 +127,9 @@ def test_start_without_a_task_waits_for_idle_then_submits_the_brief_and_sees_it_
     assert tail == ["--model", "opus", "--permission-mode", "auto", "--settings", str(world.dir / "settings.json"),
                     "--plugin-dir", str(core.adapter("claude").INBOX)]
     assert not any("bypass" in a or "dangerously" in a for a in start)
-    [prompt] = herdr_calls(world, "agent", "prompt")
-    assert prompt[3] == rec["pane"] and prompt[5:] == ["--wait", "--until", "working", "--until", "blocked",
-                                                      "--timeout", "30000"]
-    assert json.loads(prompt[4].split("Task brief (JSON): ", 1)[1]) == "Do the thing.\n"
+    [prompt] = inbox_calls(world)  # the brief, by the inbox of the agent in the tab: never typed
+    assert prompt[2:] == [rec["pane"], rec["text"]] and world.commands == [("start", "human", rec["text"])]
+    assert json.loads(prompt[3].split("Task brief (JSON): ", 1)[1]) == "Do the thing.\n"
     assert world.calls.index(start) < world.calls.index(prompt)
     assert last(world)["prompt"]["state"] == "working" and last(world)["step"] == "done"
     launched = json.loads((progress.activity("t_card") / "launched").read_text())
@@ -138,7 +142,7 @@ def test_every_side_effect_is_preceded_by_a_saved_record_of_it(world):
     assert saved_before(world, herdr_calls(world, "worktree", "create")[0])["step"] == "worktree"
     assert saved_before(world, herdr_calls(world, "tab", "create")[0])["step"] == "tab"
     assert saved_before(world, herdr_calls(world, "agent", "start")[0])["step"] == "agent"
-    before = saved_before(world, herdr_calls(world, "agent", "prompt")[0])
+    before = saved_before(world, inbox_calls(world)[0])
     assert before["step"] == "prompt" and before["prompt"]["state"] == "sending"
     assert before["sha256"] and "version" not in before
 
@@ -225,7 +229,7 @@ def test_an_unconfirmed_prompt_is_unknown_never_resent_without_a_person(world):
 
 def test_a_prompt_refused_by_a_dialog_was_not_sent_and_is_sent_once_it_is_answered(world):
     world.prompt = "agent_blocked"
-    with pytest.raises(launcher.LaunchFailure, match="was not sent") as caught:
+    with pytest.raises(launcher.LaunchFailure, match="did not take the brief: a dialog is open") as caught:
         ensure(world, new_rec(world))
     assert caught.value.kind == "readiness" and last(world)["prompt"]["state"] == "not-sent"
     world.prompt = "working"
@@ -243,14 +247,14 @@ def test_a_delivered_launch_does_nothing_more(world):
 # --- crash at every boundary, then a retry from the saved record -----------------------------
 
 
-BOUNDARIES = [("worktree", "create"), ("tab", "create"), ("agent", "start"), ("agent", "prompt")]
+BOUNDARIES = [("herdr", "worktree", "create"), ("herdr", "tab", "create"), ("herdr", "agent", "start"), ("inbox", "start")]
 
 
 @pytest.mark.parametrize("verb", BOUNDARIES)
 @pytest.mark.parametrize("after", [False, True])
 def test_a_crash_at_each_boundary_resumes_to_one_worktree_one_agent_one_brief(world, verb, after):
     def at(argv):
-        return isinstance(argv, list) and argv[:3] == ["herdr", *verb]
+        return isinstance(argv, list) and argv[:len(verb)] == list(verb)
     if after:
         world.crash_after = at
     else:
@@ -258,7 +262,7 @@ def test_a_crash_at_each_boundary_resumes_to_one_worktree_one_agent_one_brief(wo
     with pytest.raises(KeyboardInterrupt):
         ensure(world, new_rec(world))
     world.crash = None
-    if verb == ("agent", "prompt") and not after:
+    if verb == ("inbox", "start") and not after:
         # Killed after the record said "sending": nothing shows whether the brief went out, so a person
         # decides. (Had it gone out, the hook's sha256 or Claude's state would show it.)
         with pytest.raises(launcher.LaunchFailure) as caught:
@@ -272,11 +276,11 @@ def test_a_crash_at_each_boundary_resumes_to_one_worktree_one_agent_one_brief(wo
     assert len(world.agents) == 1 and len(herdr_calls(world, "agent", "start")) == 1
     assert len(world.submitted) == 1
     # ponytail's known corner: a crash right after `tab create` leaves one empty tab behind.
-    assert len(herdr_calls(world, "tab", "create")) == (2 if verb == ("tab", "create") and after else 1)
+    assert len(herdr_calls(world, "tab", "create")) == (2 if verb == ("herdr", "tab", "create") and after else 1)
 
 
 def test_a_crash_after_sending_with_no_evidence_waits_for_a_person(world):
-    world.on_submit, world.crash_after = None, lambda a: a[:3] == ["herdr", "agent", "prompt"]
+    world.on_submit, world.crash_after = None, lambda a: a[:2] == ["inbox", "start"]
     with pytest.raises(KeyboardInterrupt):
         ensure(world, new_rec(world))
     world.agents[last(world)["pane"]]["agent_status"] = "idle"  # and no hook, no completion: no evidence
@@ -296,7 +300,7 @@ def test_a_crash_after_sending_with_no_evidence_waits_for_a_person(world):
 @pytest.mark.parametrize("status, outcome", [("blocked", "blocked"), ("working", "working"), ("idle", "done"),
                                              ("done", "done"), ("unknown", "working")])
 def test_a_crash_after_sending_with_the_hooks_evidence_reports_what_claude_is_doing(world, status, outcome):
-    world.crash_after = lambda a: a[:3] == ["herdr", "agent", "prompt"]
+    world.crash_after = lambda a: a[:2] == ["inbox", "start"]
     with pytest.raises(KeyboardInterrupt):
         ensure(world, new_rec(world))
     world.agents[last(world)["pane"]]["agent_status"] = status  # the hook saw the exact bytes (on_submit)
@@ -624,7 +628,7 @@ def test_stop_identity_is_saved_before_the_first_prompt(world, monkeypatch):
     monkeypatch.setattr(herdr, "foreground_processes", lambda pane: [{"pid": 42, "argv": ["claude"]}])
     rec = new_rec(world)
     assert ensure(world, rec) == "working"
-    [prompt] = herdr_calls(world, "agent", "prompt")
+    [prompt] = inbox_calls(world)
     proof = saved_before(world, prompt)["identity"]
     assert proof == {"multiplexer": "herdr", "pane": rec["pane"], "pid": 42, "started": "start-42"}
     assert stopping.same_session(rec, proof) is True
@@ -804,7 +808,7 @@ def untyped(world, monkeypatch):
 
 
 @pytest.mark.parametrize("kind", agent_inbox.KINDS)
-def test_a_pi_or_omp_gets_its_brief_as_one_start_command_of_the_human(world, untyped, kind):
+def test_an_agent_with_an_inbox_gets_its_brief_as_one_start_command_of_the_human(world, untyped, kind):
     world.kind = kind
     agent = untyped({"ok": True}, world.on_submit)
     rec = new_rec(world, kind=kind)

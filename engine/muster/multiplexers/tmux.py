@@ -263,10 +263,8 @@ def guarded_send(address, text, *, expected_agent):
 def no_dialog(address, expected_agent):
     """Whether the recorded events of the one Full access session of exactly this process say that its turn ended and
     no question or permission request is open. tmux itself shows no dialog, so anything less is False: a working
-    session can hide a dialog (track.REPLY), and a Claude background subagent's dialog can outlive the Stop."""
+    session can hide a dialog (track.REPLY)."""
     kind_name, terminal = expected_agent["agent"], expected_agent.get("terminal") or {}
-    if kind_name == "claude":
-        return False
     try:
         found = [(run, saved) for card, run in track.records() for saved in track.sessions(card)
                  if saved.get("address") == {"multiplexer": NAME, "pane": address}

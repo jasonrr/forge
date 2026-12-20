@@ -826,7 +826,7 @@ def wait_for_receipt(rec, directory, deadline):
 
 
 def wait_for_inbox(rec, name):
-    """Returns once the new pi or omp agent reads its inbox. A dialog at its start (project trust) holds it back."""
+    """Returns once the new agent reads its inbox. A dialog at its start (project trust) holds it back."""
     from . import stopping
 
     if not rec.get("outbox"):
@@ -969,7 +969,7 @@ def plain_inbox(rec, save, attempted=False):
     """What the kind's env() takes for a plain session of a kind with an inbox: its inbox folders, made once and kept in the record.
     A role's are in its own pairs (adhoc.role_env). attempted: the agent may already run; one whose record names no
     inbox was started without one, and never reads folders made now. With no agent in the pane a new one gets them."""
-    if core.kind_of(rec) not in agent_inbox.LAUNCH_KINDS or rec.get("tools") is not None:
+    if core.kind_of(rec) not in agent_inbox.KINDS or rec.get("tools") is not None:
         return []
     if not rec.get("inbox"):
         if attempted and multiplexers.of(rec).agent(rec["pane"]):

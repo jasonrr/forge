@@ -5,6 +5,7 @@ from pathlib import Path
 
 DIR = Path(__file__).parent / "contract" / "chat"
 KINDS = {"claude", "codex", "pi", "omp"}
+TYPED = KINDS - {"claude"}  # rows of a multiplexer: Claude takes text and Stop by its inbox, as pi and omp do
 STEPS = {"lines", "mid-turn", "interrupt"}
 
 
@@ -15,7 +16,7 @@ def test_gate_shape():
     assert set(gate["multiplexers"]) == {"herdr-core", "herdr", "orca", "tmux"}
     values = list(gate["session-id"].values())
     for kinds in gate["multiplexers"].values():
-        assert set(kinds) == KINDS
+        assert set(kinds) == TYPED
         for steps in kinds.values():
             assert set(steps) == STEPS
             values += steps.values()

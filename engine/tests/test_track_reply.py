@@ -711,7 +711,10 @@ def said(capsys):
     return capsys.readouterr().out.strip()
 
 
-@pytest.mark.parametrize("agent", agent_inbox.KINDS)
+INBOX_KIND = ("pi", "omp", "claude")
+
+
+@pytest.mark.parametrize("agent", INBOX_KIND)
 def test_a_reply_to_a_working_agent_is_one_follow_up(card, box, monkeypatch, capsys, agent):
     pi(monkeypatch, card, "prompt", agent=agent, **box.keys)
     assert send(card, "one\n  two\tthree") == 0
@@ -719,8 +722,9 @@ def test_a_reply_to_a_working_agent_is_one_follow_up(card, box, monkeypatch, cap
     assert box.seen == [{"op": "follow_up", "origin": "human", "text": "one\n  two\tthree", "session": "s1"}]
 
 
-def test_a_reply_to_a_stopped_agent_starts_a_turn(card, box, monkeypatch, capsys, tmp_path):
-    pi(monkeypatch, card, **box.keys)
+@pytest.mark.parametrize("agent", INBOX_KIND)
+def test_a_reply_to_a_stopped_agent_starts_a_turn(card, box, monkeypatch, capsys, tmp_path, agent):
+    pi(monkeypatch, card, agent=agent, **box.keys)
     p = png(tmp_path)
     assert send_image(card, "go", p) == 0 and said(capsys) == "Sent to the agent."
     assert box.seen == [{"op": "start", "origin": "human", "text": "go\n\nPicture: " + p, "session": "s1"}]
@@ -733,14 +737,16 @@ def test_a_start_refused_by_a_new_turn_is_sent_once_more_as_follow_up(card, box,
     assert [c["op"] for c in box.seen] == ["start", "follow_up"]
 
 
-def test_another_refusal_is_not_sent_again(card, box, monkeypatch, capsys):
-    pi(monkeypatch, card, **box.keys)
+@pytest.mark.parametrize("agent", INBOX_KIND)
+def test_another_refusal_is_not_sent_again(card, box, monkeypatch, capsys, agent):
+    pi(monkeypatch, card, agent=agent, **box.keys)  # the reader's session is another (after /clear): it says so
     box.answers = [{"ok": False, "refused": "another session"}]
     assert send(card) == 1 and said(capsys) == "Not sent: another session" and len(box.seen) == 1
 
 
-def test_no_answer_is_unconfirmed_and_never_sent_again(card, box, monkeypatch, capsys):
-    pi(monkeypatch, card, **box.keys)
+@pytest.mark.parametrize("agent", INBOX_KIND)
+def test_no_answer_is_unconfirmed_and_never_sent_again(card, box, monkeypatch, capsys, agent):
+    pi(monkeypatch, card, agent=agent, **box.keys)
     real = agent_inbox.send
     monkeypatch.setattr(agent_inbox, "send", lambda *a, **kw: real(*a, **{**kw, "wait": 0.3}))
     box.answers = [None]
@@ -748,10 +754,11 @@ def test_no_answer_is_unconfirmed_and_never_sent_again(card, box, monkeypatch, c
     assert len(box.seen) == 1
 
 
-def test_no_usable_inbox_is_refused_with_the_reason(card, box, monkeypatch, capsys):
-    pi(monkeypatch, card)
+@pytest.mark.parametrize("agent", INBOX_KIND)
+def test_no_usable_inbox_is_refused_with_the_reason(card, box, monkeypatch, capsys, agent):
+    pi(monkeypatch, card, agent=agent)  # an agent started before it had an inbox
     assert send(card) == 1 and said(capsys) == NO_INBOX
-    pi(monkeypatch, card, **box.keys)
+    pi(monkeypatch, card, agent=agent, **box.keys)
     (box.dirs[1] / "ready.json").unlink()
     assert send(card) == 1 and said(capsys) == NO_INBOX and box.seen == []
 
@@ -775,8 +782,9 @@ def stop(card):
     return cli.standalone(["interrupt", card["card"]])
 
 
-def test_stop_inspects_then_interrupts_that_turn(card, box, monkeypatch, capsys):
-    pi(monkeypatch, card, "prompt", **box.keys)
+@pytest.mark.parametrize("agent", INBOX_KIND)
+def test_stop_inspects_then_interrupts_that_turn(card, box, monkeypatch, capsys, agent):
+    pi(monkeypatch, card, "prompt", agent=agent, **box.keys)
     box.answers = [{"ok": True, "session": "s1", "state": "busy", "turn": 7, "waiting": None}]
     assert stop(card) == 0 and said(capsys) == "Stopped."
     assert box.seen == [{"op": "inspect"}, {"op": "interrupt", "turn": 7, "session": "s1"}]
@@ -793,8 +801,9 @@ def test_a_stop_that_does_not_happen_says_why(card, box, monkeypatch, capsys, an
     assert stop(card) == 1 and said(capsys) == line and len(box.seen) == sent
 
 
-def test_stop_without_an_inbox_says_so(card, box, monkeypatch, capsys):
-    pi(monkeypatch, card, "prompt")
+@pytest.mark.parametrize("agent", INBOX_KIND)
+def test_stop_without_an_inbox_says_so(card, box, monkeypatch, capsys, agent):
+    pi(monkeypatch, card, "prompt", agent=agent)
     assert stop(card) == 1 and said(capsys) == NO_INBOX and box.seen == []
 
 
@@ -806,9 +815,10 @@ def test_hooked_keeps_the_inbox_and_takes_only_two_absolute_paths(card, box, mon
         assert {k: session[k] for k in ("inbox", "outbox")} == box.keys
 
 
-@pytest.mark.parametrize("multiplexer", ["tmux", "herdr-core", "orca"])
-def test_a_coordinators_message_reaches_a_pi_role_by_its_inbox(box, monkeypatch, tmp_path, capsys, multiplexer):
-    launch = {"pane": "p", "multiplexer": multiplexer, "kind": "pi", "path": "/w", "owner": "t_1",
+@pytest.mark.parametrize("kind", INBOX_KIND)
+@pytest.mark.parametrize("multiplexer", ["tmux", "herdr", "herdr-core", "orca"])
+def test_a_coordinators_message_reaches_a_role_by_its_inbox(box, monkeypatch, tmp_path, capsys, multiplexer, kind):
+    launch = {"pane": "p", "multiplexer": multiplexer, "kind": kind, "path": "/w", "owner": "t_1",
               "prompt": {"state": "working", "session": "s1"}, **box.keys}
     run = {"card": "t_1", "branch": "b", "role": "coder", "pane": "p", "worktree": "/w", "launch": launch}
     monkeypatch.setattr(runs, "load", lambda card: run)

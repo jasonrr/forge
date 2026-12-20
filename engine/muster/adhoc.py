@@ -535,7 +535,7 @@ def role_env(card, kind="claude", codex_home=None, settings=None):
 
 def role_inbox(kind, settings):
     """The launch record's keys for a role's inbox, the folders role_env names to the agent; none for a kind without."""
-    if kind not in agent_inbox.LAUNCH_KINDS:
+    if kind not in agent_inbox.KINDS:
         return {}
     inbox, outbox, _ = agent_inbox.paths(settings, kind)
     return {"inbox": str(inbox), "outbox": str(outbox)}

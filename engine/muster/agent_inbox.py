@@ -12,8 +12,7 @@ from pathlib import Path
 
 from . import core
 
-KINDS = ("pi", "omp")
-LAUNCH_KINDS = (*KINDS, "claude")  # the kinds that get folders and a reader at launch
+KINDS = ("pi", "omp", "claude")
 OPS = {kind: ("start", "follow_up", "steer", "interrupt", "inspect") for kind in KINDS}
 ALL_OPS = ("start", "follow_up", "steer", "interrupt", "inspect", "approve")
 ORIGINS = ("human", "worker", "coordinator")

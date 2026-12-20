@@ -207,7 +207,7 @@ def test_restart_replays_one_replacement_after_a_crash(quiet, point, monkeypatch
     elif point == "after-close":
         world.crash_after = lambda argv: argv[:3] == ["herdr", "pane", "close"]
     elif point == "after-send":
-        world.crash_after = lambda argv: argv[:3] == ["herdr", "agent", "prompt"]
+        world.crash_after = lambda argv: argv[:2] == ["inbox", "start"]  # the replacement's brief, by its inbox
 
     with monkeypatch.context() as patch:
         if point == "after-reserve":
@@ -445,7 +445,7 @@ def test_restart_refreshes_only_the_selected_reviewers_output(br, monkeypatch, c
             write(old)
 
         world.on_submit = replacement_output
-        world.crash_after = lambda argv: argv[:3] == ["herdr", "agent", "prompt"]
+        world.crash_after = lambda argv: argv[:2] == ["inbox", "start"]  # the replacement's brief, by its inbox
         with pytest.raises(KeyboardInterrupt):
             advance(br)
     advance(br)
