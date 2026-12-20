@@ -322,12 +322,12 @@ const REPORT = /^[a-z0-9][a-z0-9-]{0,62}: (done|blocked|failed) — PR #\S+ \S+ 
 // A private socket that takes one report line from a worker and gives it to this session as a follow-up message.
 export function reportInbox(pi: any, kind: "pi" | "omp", timeoutMs = 5000) {
   // Cut test: without this socket a worker can reach a pi or omp dispatcher only by typing into its terminal.
-  const dir = fs.realpathSync(fs.mkdtempSync("/tmp/fx-")); // short: a macOS socket path is at most 104 bytes
-  fs.chmodSync(dir, 0o700); // the folder keeps other users out before the socket's own mode is set
-  const socketPath = path.join(dir, "s");
   // Byte-equal to start_time(pid) in multiplexers/tmux.py: same ps call, same LC_ALL and TZ.
   const started = execFileSync("ps", ["-o", "lstart=", "-p", String(process.pid)],
     { env: { ...process.env, LC_ALL: "C", TZ: "UTC0" }, encoding: "utf8" }).trim();
+  const dir = fs.realpathSync(fs.mkdtempSync("/tmp/fx-")); // short: a macOS socket path is at most 104 bytes
+  fs.chmodSync(dir, 0o700); // the folder keeps other users out before the socket's own mode is set
+  const socketPath = path.join(dir, "s");
   let open = true;
   let listening = false;
   const server = net.createServer((conn) => {
@@ -352,8 +352,8 @@ export function reportInbox(pi: any, kind: "pi" | "omp", timeoutMs = 5000) {
       const line = data.slice(0, end);
       let accepted = false;
       try {
-        const row = JSON.parse(line);
-        if (Buffer.byteLength(line) <= 4096 && row && typeof row === "object" && !Array.isArray(row)
+        const row = Buffer.byteLength(line) <= 4096 && JSON.parse(line);
+        if (row && typeof row === "object" && !Array.isArray(row)
             && Object.keys(row).sort().join() === "text,type" && row.type === "forge-report"
             && typeof row.text === "string" && Buffer.byteLength(row.text) <= 2000 && REPORT.test(row.text)) {
           // followUp never interrupts a running turn; triggerTurn wakes an idle session.
@@ -364,13 +364,22 @@ export function reportInbox(pi: any, kind: "pi" | "omp", timeoutMs = 5000) {
       answer(accepted);
     });
   });
+  let settle = () => {};
   const ready = new Promise<void>((resolve) => {
-    server.once("error", () => { open = false; resolve(); });
+    settle = resolve;
+    server.once("error", () => { close(); resolve(); });
     server.listen(socketPath, () => {
-      try { fs.chmodSync(socketPath, 0o600); listening = true; } catch { open = false; }
+      try { fs.chmodSync(socketPath, 0o600); listening = true; } catch { close(); }
       resolve();
     });
   });
+  function close() {
+    if (!open) return;
+    open = false;
+    settle(); // a close before the bind finished must not leave a caller waiting
+    try { server.close(); } catch {}
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
   return {
     ready,
     address() {
@@ -380,12 +389,7 @@ export function reportInbox(pi: any, kind: "pi" | "omp", timeoutMs = 5000) {
         return { kind, socket_path: socketPath, socket_dev: info.dev, socket_ino: info.ino, pid: process.pid, started };
       } catch { return null; }
     },
-    close() {
-      if (!open) return;
-      open = false;
-      try { server.close(); } catch {}
-      try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
-    },
+    close,
   };
 }
 

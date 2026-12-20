@@ -5,7 +5,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { existsSync, realpathSync, statSync } from 'node:fs'
-import { connect } from 'node:net'
+import { connect, Server } from 'node:net'
 
 const mod = await import(new URL('./track.ts', import.meta.url))
 const factory = mod.default
@@ -808,6 +808,26 @@ inboxTest('close removes the socket, and a second close does nothing', async (in
   await assert.rejects(post(a, valid))
   inbox.close()
 })
+
+for (const how of ['refused bind', 'close before the bind']) {
+  test('an inbox that never listens leaves no folder and no waiter: ' + how, async () => {
+    const listen = Server.prototype.listen
+    let path
+    Server.prototype.listen = function (p) {
+      path = p
+      if (how === 'refused bind') queueMicrotask(() => this.emit('error', new Error('refused')))
+      return this
+    }
+    try {
+      const inbox = mod.reportInbox({}, 'pi')
+      assert.equal(existsSync(dirname(path)), true)
+      if (how !== 'refused bind') inbox.close()
+      await inbox.ready
+      assert.equal(inbox.address(), null)
+      assert.equal(existsSync(dirname(path)), false)
+    } finally { Server.prototype.listen = listen }
+  })
+}
 
 for (const omp of [false, true]) {
   const agent = omp ? 'omp' : 'pi'
