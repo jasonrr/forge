@@ -1636,6 +1636,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - The native remote Codex TUI also had a transient extra foreground member at creation, then became a stable single-root client; guarded close left the shared app-server and independent client intact → require bounded proof of the same original pane before returning a child address, and distinguish TUI cleanup from remote conversation/turn lifetime.
 - Remote Codex native turns inherited the app-server checkout even when the TUI process and tmux pane were in the worker checkout → use explicit native --cd and verify actual remote context after normal trust confirmation; a local cwd and launch acknowledgement alone cannot establish the remote worker’s checkout.
 - The native trust dialog’s positive selected option and canonical target were proved, but the test also required an irrelevant alternate label → treat only exact selected action, target, native dialog and ownership as required; stop after two internal test-control failures without sending a key.
+- The actual selected remote worker’s Full access turn finished and native checkout thread/list plus thread/read proved idle before and after guarded close → remote TUI exit leaves inactive history and shared client/server alive; do not infer terminal settlement from pane disappearance. When an isolated server stops with an active tool barrier, its native socket can remain; record the exact target before launch, verify owner absence and inode before removing an orphan.
 
 ## interactive-role-checks (PR #805, 2026-12-18)
 
