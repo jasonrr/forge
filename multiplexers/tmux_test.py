@@ -72,6 +72,26 @@ class DetectTest(unittest.TestCase):
             self.assertNotIn('CANARY', error.getvalue())
             self.assertNotIn('secret', error.getvalue())
 
+    def test_codex_settlement_validates_pinned_address_before_and_after_read(self):
+        original = '12345678-1234-1234-1234-123456789abc'
+        worker = '12345678-1234-1234-1234-123456789abd'
+        row = {'thread': original, 'socket_path': '/tmp/pinned'}
+        with tempfile.TemporaryDirectory() as package:
+            with patch.object(tmux, 'validate_codex_address', return_value=row) as validate, patch.object(tmux, 'command', return_value='{"settled":2}') as run:
+                self.assertEqual(tmux.codex_settled('address', '/tmp/worker', worker, 'done', package), 2)
+                self.assertEqual(validate.call_count, 2)
+                self.assertEqual(run.call_args.args[0], 'node')
+                self.assertEqual(run.call_args.args[-4:], ('/tmp/pinned', '/tmp/worker', worker, package))
+            with patch.object(tmux, 'validate_codex_address', return_value=row), patch.object(tmux, 'command') as run:
+                for candidate, outcome in ((worker, 'blocked'), (original, 'done'), ('bad', 'done')):
+                    with self.assertRaises(ValueError):
+                        tmux.codex_settled('address', '/tmp/worker', candidate, outcome, package)
+                run.assert_not_called()
+            with patch.object(tmux, 'validate_codex_address', side_effect=[row, ValueError('changed')]), patch.object(tmux, 'command', return_value='{"settled":1}'), self.assertRaises(ValueError):
+                tmux.codex_settled('address', '/tmp/worker', worker, 'failed', package)
+            with patch.object(tmux, 'validate_codex_address', return_value=row), patch.object(tmux, 'command', return_value='{}'), self.assertRaises(ValueError):
+                tmux.codex_settled('address', '/tmp/worker', worker, 'done', package)
+
     def test_selected_cli_rejects_wrong_context_and_stale_server(self):
         selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
         address = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 50, 'server_started': 'codex-start', 'socket_path': '/tmp/s', 'socket_dev': 1, 'socket_ino': 2}

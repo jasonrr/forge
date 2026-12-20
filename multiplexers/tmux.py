@@ -219,6 +219,23 @@ def codex_report(address, message):
     command('codex', 'queue', '--remote', 'unix://' + row['socket_path'], '--thread', row['thread'], '--message', message)
 
 
+def codex_settled(address, cwd, worker, outcome, ws_package):
+    if (outcome not in ('done', 'failed') or not os.path.isabs(cwd)
+            or str(uuid.UUID(worker)) != worker or not os.path.isabs(ws_package)
+            or not os.path.isdir(ws_package)):
+        raise ValueError('settlement evidence unavailable')
+    row = validate_codex_address(address)
+    if worker == row['thread']:
+        raise ValueError('worker is original conversation')
+    # The client opens a separate connection, as with native queue.
+    reader = Path(__file__).with_name('tmux-settlement.mjs')
+    result = json.loads(command('node', str(reader), row['socket_path'], cwd, worker, ws_package))
+    if (validate_codex_address(address) != row or not isinstance(result, dict)
+            or type(result.get('settled')) is not int or result['settled'] < 1):
+        raise ValueError('settlement uncertain')
+    return result['settled']
+
+
 def detect(kind, reporter):
     if kind not in ('claude', 'codex', 'pi', 'omp'):
         return None
@@ -430,6 +447,9 @@ def main():
         elif len(sys.argv) == 4 and sys.argv[1] == 'codex-report':
             codex_report(sys.argv[2], sys.argv[3])
             print('tmux: report queued; receipt unconfirmed')
+        elif len(sys.argv) == 7 and sys.argv[1] == 'codex-settled':
+            count = codex_settled(*sys.argv[2:])
+            print(f'tmux: settled checkout snapshot ({count} threads)')
         elif len(sys.argv) == 5 and sys.argv[1] == 'send':
             print('tmux: send is unsupported; work in-session', file=sys.stderr)
             return 1
