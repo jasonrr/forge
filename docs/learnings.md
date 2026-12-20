@@ -1708,3 +1708,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: tmux 3.8a refuses a command over about 16 KB → a brief goes through the private start file and becomes the agent's argument there, never part of the tmux command.
 - Starting omp for a live probe ran the operator's own auto-update (19.7.1 to 19.8.6) → write the version that ran in each row, and turn the update check off in a fixture where the harness has a switch for it.
 - omp `/reload` keeps the session and its extensions, and omp draws a running clock beside an open dialog → a revoke case must use `/new`, and a byte-identical pane check needs that clock hidden.
+- Ask for a human choice in a dialog inside a long run → with nobody there it blocked the whole build for two hours; start all other work first and keep a safe default.
+- tmux pair runs: a Claude dispatcher reads a report inside its running turn and draws it above an open dialog → "a new turn after the first" and "byte-identical pane" cannot pass for Claude, whatever the sender does.
+- An ownership check right after an agent starts sees its short-lived children → poll the unchanged strict check for a few seconds; do not read one sample as a refusal.
