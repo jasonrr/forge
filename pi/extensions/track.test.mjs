@@ -729,12 +729,12 @@ function harness({ busy = false, session = 's1' } = {}) {
   return { calls, handlers, pi, ctx }
 }
 
-async function withInbox(run, { busy, session, kind = 'pi', deps } = {}) {
+async function withInbox(run, { busy, session, kind = 'pi', deps, m = mod } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'fxt-'))
   mkdirSync(join(dir, 'in'))
   mkdirSync(join(dir, 'out'))
   const h = harness({ busy, session })
-  const reader = mod.inboxReader(h.pi, kind, join(dir, 'in'), join(dir, 'out'), deps)
+  const reader = m.inboxReader(h.pi, kind, join(dir, 'in'), join(dir, 'out'), deps)
   const write = (command, id = fresh()) => {
     writeFileSync(join(dir, 'in', id + '.json'), JSON.stringify({ id, ...command }))
     return id
@@ -761,7 +761,7 @@ function contract(name, m, skipHolding = false) {
         assert.deepEqual(h.calls, c.calls.map((call) => call.map(swap)))
         assert.deepEqual(answer(id), c.answer)
         assert.equal(existsSync(join(reader.address().inbox, 'in', id + '.json')), false)
-      }, { busy: c.busy, session: c.session })
+      }, { busy: c.busy, session: c.session, m })
     })
   }
 }
@@ -769,11 +769,25 @@ contract('track.ts', mod)
 const engineMod = await import(new URL('../../engine/muster/pi_events.ts?inbox', import.meta.url))
 contract('pi_events.ts', engineMod, true)
 
+for (const [name, m] of [['track.ts', mod], ['pi_events.ts', engineMod]]) {
+  test('inbox (' + name + '): where ps cannot run, as in a role, the inbox still opens with no start text', async () => {
+    const saved = process.env.PATH
+    process.env.PATH = '/nonexistent'
+    try {
+      await withInbox(async ({ dir, h, reader }) => {
+        await reader.tick(h.ctx)
+        assert.equal(JSON.parse(readFileSync(join(dir, 'out', 'ready.json'), 'utf8')).started, null)
+      }, { m })
+    } finally { process.env.PATH = saved }
+  })
+}
+
 test('inbox: the two files carry the same constants', () => {
   assert.equal(engineMod.REPORT.source, mod.REPORT.source)
   assert.equal(engineMod.CONTROL.source, mod.CONTROL.source)
   assert.equal(engineMod.FROM_WORKER, mod.FROM_WORKER)
   assert.equal(engineMod.FROM_COORDINATOR, mod.FROM_COORDINATOR)
+  assert.equal(engineMod.inboxReader.toString(), mod.inboxReader.toString())
 })
 
 async function engineFactory(env) {
@@ -786,26 +800,25 @@ async function engineFactory(env) {
   const m = await import(new URL('../../engine/muster/pi_events.ts?factory' + Math.random(), import.meta.url))
   m.default({ on: (name, h) => { (handlers[name] ??= []).push(h) } })
   for (const h of handlers.session_start ?? []) await h({}, { isIdle: () => true, sessionManager: { getSessionId: () => 's1' } })
+  const left = [process.env.MUSTER_INBOX, process.env.MUSTER_OUTBOX] // what a child process of the agent would see
   for (const k in saved) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]
   delete globalThis[key]
-  return { handlers, env: { in: process.env.MUSTER_INBOX } }
+  return { handlers, left, inbox: m.inboxAddress() }
 }
 
 test('inbox (pi_events.ts): with the variables unset no reader opens', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'fxe-'))
-  await engineFactory({})
-  assert.deepEqual(await readdir(dir), [])
-  await rm(dir, { recursive: true, force: true })
+  const { inbox } = await engineFactory({})
+  assert.equal(inbox, null)
 })
 
 test('inbox (pi_events.ts): with both set it writes ready.json and clears the variables', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'fxe-'))
   mkdirSync(join(dir, 'in')); mkdirSync(join(dir, 'out'))
-  const { handlers, env } = await engineFactory({ MUSTER_INBOX: join(dir, 'in'), MUSTER_OUTBOX: join(dir, 'out') })
+  const { handlers, left, inbox } = await engineFactory({ MUSTER_INBOX: join(dir, 'in'), MUSTER_OUTBOX: join(dir, 'out') })
   try {
     assert.equal(JSON.parse(readFileSync(join(dir, 'out', 'ready.json'), 'utf8')).pid, process.pid)
-    assert.equal(env.in, undefined)
-    assert.equal(process.env.MUSTER_OUTBOX, undefined)
+    assert.equal(inbox.inbox, dir)
+    assert.deepEqual(left, [undefined, undefined])
   } finally {
     for (const h of handlers.session_shutdown) await h({ reason: 'quit' }, { sessionManager: { getSessionId: () => 's1' } })
     await rm(dir, { recursive: true, force: true })

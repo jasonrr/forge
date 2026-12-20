@@ -345,8 +345,12 @@ function putJson(file: string, value: unknown) {
 export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: string, deps: { now?: () => number } = {}) {
   const now = deps.now ?? Date.now;
   // Byte-equal to start_time(pid) in multiplexers/tmux.py: same ps call, same LC_ALL and TZ.
-  const started = execFileSync("ps", ["-o", "lstart=", "-p", String(process.pid)],
-    { env: { ...process.env, LC_ALL: "C", TZ: "UTC0" }, encoding: "utf8" }).trim();
+  // null in a role: the wall lets no process run ps.
+  let started: string | null = null;
+  try {
+    started = execFileSync("ps", ["-o", "lstart=", "-p", String(process.pid)],
+      { env: { ...process.env, LC_ALL: "C", TZ: "UTC0" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+  } catch {}
   const taken = new Set<string>();
   let open = true;
   let wrote = false;
@@ -365,7 +369,7 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
   } catch {}
   if (!open) settle();
   else {
-    try { off = pi.on("agent_start", () => { turn++; }); } catch {}
+    try { off = pi.on("agent_start", (_e: any, ctx: any) => { if (ctx?.agent?.kind !== "sub") turn++; }); } catch {}
   }
   const sessionOf = (ctx: any) => {
     try { return ctx?.sessionManager?.getSessionId?.() ?? null; } catch { return null; }

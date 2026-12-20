@@ -6,7 +6,6 @@
 // one file, <counter>-<event>, holding the same payload, which events.drain feeds to the hook's code outside the lock.
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 
 const HOOK = process.env.MUSTER_HOOK;
@@ -27,11 +26,11 @@ let ticking: ReturnType<typeof setInterval> | null = null;
 // The name sorts in the order written: milliseconds (15 digits), then this process's own count (6).
 function save(event: string, payload: Record<string, unknown>): Promise<void> {
   try {
-    mkdirSync(EVENTS as string, { recursive: true });
+    fs.mkdirSync(EVENTS as string, { recursive: true });
     const name = `${String(Date.now()).padStart(15, "0")}${String(seq++ % 1_000_000).padStart(6, "0")}-${event}`;
     const tmp = `${EVENTS}/.${name}.${process.pid}`; // a dot-name: the drain never takes a file half written
-    writeFileSync(tmp, JSON.stringify(payload));
-    renameSync(tmp, `${EVENTS}/${name}`);
+    fs.writeFileSync(tmp, JSON.stringify(payload));
+    fs.renameSync(tmp, `${EVENTS}/${name}`);
   } catch {}
   return Promise.resolve();
 }
@@ -66,8 +65,12 @@ function putJson(file: string, value: unknown) {
 export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: string, deps: { now?: () => number } = {}) {
   const now = deps.now ?? Date.now;
   // Byte-equal to start_time(pid) in multiplexers/tmux.py: same ps call, same LC_ALL and TZ.
-  const started = execFileSync("ps", ["-o", "lstart=", "-p", String(process.pid)],
-    { env: { ...process.env, LC_ALL: "C", TZ: "UTC0" }, encoding: "utf8" }).trim();
+  // null in a role: the wall lets no process run ps.
+  let started: string | null = null;
+  try {
+    started = execFileSync("ps", ["-o", "lstart=", "-p", String(process.pid)],
+      { env: { ...process.env, LC_ALL: "C", TZ: "UTC0" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+  } catch {}
   const taken = new Set<string>();
   let open = true;
   let wrote = false;
@@ -86,7 +89,7 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
   } catch {}
   if (!open) settle();
   else {
-    try { off = pi.on("agent_start", () => { turn++; }); } catch {}
+    try { off = pi.on("agent_start", (_e: any, ctx: any) => { if (ctx?.agent?.kind !== "sub") turn++; }); } catch {}
   }
   const sessionOf = (ctx: any) => {
     try { return ctx?.sessionManager?.getSessionId?.() ?? null; } catch { return null; }
@@ -196,6 +199,7 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
 // The folders of the open reader, for the payloads below.
 let inbox: ReturnType<typeof inboxReader> | null = null;
 let inboxDirs: { in: string; out: string } | null = null;
+export const inboxAddress = () => inbox?.address() ?? null;
 
 function sessionId(ctx: any): unknown {
   try {
@@ -466,6 +470,7 @@ export default function (pi: any) {
         pi.on(name, async (e: any, ctx: any) => {
           // omp binds extensions again in every subagent; only the main agent speaks for the run.
           if (ctx?.agent?.kind === "sub") return;
+          if (ctx) inbox?.use(ctx);
           try {
             await run(e ?? {}, ctx);
           } catch {}
@@ -480,13 +485,12 @@ export default function (pi: any) {
     delete process.env.MUSTER_OUTBOX;
     const dirs: { in: string; out: string } | undefined = g[stash];
     if (dirs) {
-      try {
+      on("session_start", async (_e, ctx) => { // the main agent only: omp runs this factory again for every subagent
+        inbox?.close();
         inbox = inboxReader(pi, OMP ? "omp" : "pi", dirs.in, dirs.out);
         inboxDirs = dirs;
-      } catch {}
-      on("session_start", async (_e, ctx) => {
-        inbox?.use(ctx);
-        void inbox?.tick(ctx);
+        inbox.use(ctx);
+        void inbox.tick(ctx);
       });
     }
     const children = OMP ? undefined : childLifecycle(pi, sessionId, (ctx) => {
