@@ -1,0 +1,86 @@
+# One inbox for each agent: no typed terminal input
+
+Date: 2026-12-20. Replaces the unapproved draft `2026-12-20-tmux-message-running-agent.md` (removed from the repository).
+
+## Problem
+
+Forge and the engine talk to a running agent by typing into its terminal: prompts, replies, key presses for approvals, Esc to stop, and screen reads to guess state. A terminal is for the human to watch and to type in. It is a poor message surface. About 15 places type today, about 1,500 to 1,900 engine lines exist only to make that safe (ready waits, screen matches, delivery-unknown and resend, control-character stripping), and about 38 entries in `docs/learnings.md` are typed-input faults. Every route must be proven for each agent kind on each multiplexer (`PROVEN`, `PAIRS`, the gate files), and tmux still has no route to a running agent.
+
+## Chosen approach
+
+Each agent kind gets one **inbox**: a way for a process outside the agent to act on a live session with no terminal input. The inbox belongs to the agent kind, not to the multiplexer. A multiplexer then does three jobs: open a pane, start the agent, close the pane. The human can still type in the pane at any time.
+
+### The contract
+
+Six operations, one meaning each. This is a table and a small sender per side, not a framework.
+
+| Operation | Required meaning |
+|---|---|
+| Start | Begin a new turn. Refused when a turn runs. |
+| Follow up | Deliver after the current turn finishes. `muster reply` to a working agent is this, as it promises today. |
+| Steer | Put information into the current turn. Only when the caller asks for it by name. |
+| Interrupt | Stop the turn the caller names. Refused when that turn is no longer the current one. |
+| Approve | Answer the one pending request the caller names (allow or deny). Refused when it is not pending. |
+| Inspect | Read the session, the current turn and what it waits for. |
+
+Each adapter declares the operations it supports in one table in code, and a caller gets a refusal with the reason for any other. Verified here on 2026-12-20 by live spikes (Claude Code 2.1.353, Codex 0.179.0, pi 1.10.0, omp 19.8.6, srt 0.0.83, tmux 3.8a), Full access and inside the engine's real role wall:
+
+| Operation | claude (mod) | codex (app-server) | pi / omp (extension) |
+|---|---|---|---|
+| Start | `$.prompt.submit` | `turn/start` | `sendUserMessage` |
+| Follow up | `$.prompt.submit` while busy (queues) | `codex queue` | `deliverAs: followUp` |
+| Steer | `wait:false`. 5 of 5 under the engine's `auto` mode; ignored under permission mode `default`. Declared supported only for `auto`. | `turn/steer` with `expectedTurnId` | `deliverAs: steer` |
+| Interrupt | `$.turn.abort({turnId})`. A Bash command can live on; stopped with `TaskStop` where that tool exists (not in a role). | `turn/interrupt`. A shell command can live on (Esc has the same limit). | `ctx.abort` |
+| Approve | answer to the held `PermissionRequest` | reply to `item/commandExecution/requestApproval` (after `thread/resume`) | pi: `tool_call` hold. omp: `resolveToolApproval` (its `tool_call` handlers are cut at 30 s). |
+| Inspect | `session.state`: busy, waiting + waitingFor, idle | `thread/read`: idle, active, waitingOnApproval | `isIdle`, pending messages, pending approvals |
+
+A role never asks, so Approve does not exist in a Sandboxed run. Every limit above is shown to the caller, not hidden.
+
+### Origin
+
+Every message carries its origin, set by the sender: **human** (the operator's own words: Home's Send, `muster reply`), **worker report** (a child's report line), **coordinator** (a coordinator's instruction). Sharing the transport gives no authority: only a human message may be delivered as the user's words, and only the human path may call Approve. A worker report is delivered as a non-user item where the harness has one (pi/omp `sendMessage` custom message, as today) and always with the existing words that it approves nothing; a coordinator message names the coordinator. The Claude mod's one system prompt section (`prompt.compose`) says exactly this: a message marked human is typed by the operator in another window; a report or coordinator message is not the operator and approves nothing. Text that only looks like a plugin message inside a file was not obeyed (6 of 6). In a role the walled agent cannot write its inbox, so it cannot claim an origin.
+
+### Delivery: modest on purpose
+
+- A message is addressed to one live session (session id and process identity). The inbox of a session is made by that agent process and named for it, so a replacement agent never inherits old messages.
+- An acknowledgement means the harness accepted the call. Nothing more.
+- An uncertain outcome (no acknowledgement, agent died) stays uncertain and is reported as such.
+- No automatic resend. No done-list, no sequence store, no queue that outlives the session: an adapter remembers what it took only in the memory of the live session.
+
+This removes terminal uncertainty and adds no durable messaging.
+
+### Each kind
+
+- **claude:** a mod, loaded by the forge plugin (`hooks/claude-hooks.json` `modules`) and by the engine for a role (`--plugin-dir`, its own copy as with `pi_events.ts`). It polls a file inbox. It runs outside the role wall. 160 of 160 messages obeyed.
+- **pi, omp:** the forge extension reads a file inbox. In a role the inbox folder gets one `filesystem.denyWrite` entry (6 of 6 write tries by the walled agent refused). A Unix socket fails in the wall without an allowance, so the file is the one transport; the report socket shipped this week (`reportInbox`) is replaced.
+- **codex, the highest-risk part:** the pane runs `codex --remote unix://<socket>` and a Codex app-server owns the session (the human said yes to one more process for each Codex agent). The pane's own start line starts the server, then the TUI, so nothing supervises it. A role needs its own server (wall flags, checkout). **One request with `sandboxPolicy` turned the wall off for the rest of the thread.** The walled agent cannot reach the socket (`EPERM`), so the risk is our own client. The typed Codex route is deleted only when all three hold: (a) the client exposes only the six operations and builds each request's arguments itself, never passing a caller's fields through, and never sends `sandboxPolicy`, `approvalPolicy`, `cwd` or `model`; (b) a live regression test proves the role wall still holds after each supported operation; (c) pane close, server death and a replacement session are each tested alone. Who owns the server process (the `codex --codex-run-as-fs-helper` child moves under it) is settled first in that stage, because recovery, tracking and cleanup depend on it. For a Codex the human starts by hand, a probe checks Codex's native daemon: if a plain `codex` attaches to it, that daemon is the inbox; if not, Send is unusable with the reason and the command that starts Codex with an inbox.
+
+### Migration
+
+No typed fallback (the human said yes). A stage is complete for its kind: it moves **every** caller that talks to an agent of that kind — the engine (first prompt after start, reply, send-back, nudge, orchestrator question, approve, interrupt) and forge without the engine (a report line to a dispatcher of that kind, coordinator messages; `multiplexers/harness.py` is the shared sender) — and deletes that kind's typed routes, safety code and gate entries in the same pull request. No release has two models for one kind. The forge side and the engine still never import each other: each has its own small sender, held equal by a contract test. An agent with no inbox (started before the update, inbox down) gets no message: the action stays visible, unusable, with the reason "restart this agent".
+
+1. The contract, the origin rule, the hand-started Codex probe; pi and omp, all callers.
+2. claude, all callers.
+3. codex, all callers, under the three conditions above.
+4. Herdr and Orca start the agent directly (as tmux does); the first prompt is the start argument.
+
+Each stage reruns the live cases of the spikes as its proof. What stays in the pane: starting the agent program, the harness's own trust and login dialogs at start, resume after a reboot, and the human's own typing.
+
+Spike code and records (scratch, can be lost at a restart): `/private/tmp/claude-501/s/591233746307/scratchpad/spike-claude`, `/private/tmp/claude-501/s/591233746307/scratchpad/spike-codex`, `/private/tmp/claude-501/s/591233746307/scratchpad/spike-pi`.
+
+## Cut and why
+
+- **Typed fallback.** Two routes are more code than today, and the typed one is the source of the faults.
+- **A broker or one forge daemon for all kinds.** The native facilities are enough; a broker is a new process and a second copy of state.
+- **Durable delivery (done-list, resend, queue).** It would be a messaging subsystem; uncertain stays uncertain.
+- **Unix sockets for claude, pi, omp.** They need a wall allowance; a file needs none.
+- **Merging the relay with the pane route.** The relay works; one interface for both is a later design.
+- **Stopping a leftover shell command after Interrupt in a role.** No tool for it there; the reply says the command may still run.
+- **Protecting the walled agent's copy of the extension.** It can change that copy today; nothing new breaks.
+
+## Open questions
+
+1. Does a plain `codex` attach to Codex's native daemon, and can a second client then drive it? (Probe, stage 1.)
+2. What does pane ownership see with a Codex server in the start line? (First task of stage 3.)
+3. Can Herdr app, herdr and Orca each start an agent directly with an argument list of the needed length? (Verify against `--help`, stage 4. Where one cannot, that multiplexer keeps the typed start line and the design says so.)
+4. Steer for claude outside `auto` mode: declared unsupported until a live test passes.
