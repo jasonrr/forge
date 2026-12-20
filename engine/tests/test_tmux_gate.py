@@ -365,3 +365,10 @@ def test_the_plain_evidence_was_made_with_a_login(kind, mode):
     row = json.loads((Path(__file__).parent / "contract" / "launch" / "gate.json").read_text())["tmux"][kind][mode]
     assert not any(old in row["observation"] for old in OLD_OBSERVATIONS)
     assert ";" in row["version"]
+
+
+def test_engine_agents_rules_match_the_gate():
+    text = (Path(__file__).parents[1] / "AGENTS.md").read_text()
+    section = text.split("## tmux ownership", 1)[1].split("\n## ", 1)[0]
+    assert "PROVEN" in section
+    assert "Engine prompt delivery and roles remain unsupported" not in section
