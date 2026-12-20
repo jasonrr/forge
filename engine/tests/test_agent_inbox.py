@@ -123,3 +123,18 @@ def test_for_launch_replaces_a_planted_link(tmp_path):
     (tmp_path / "cache" / "outbox-2").symlink_to(other)
     _, outbox = agent_inbox.for_launch(tmp_path, 2)
     assert not outbox.is_symlink() and other.stat().st_mode & 0o777 == 0o755
+
+
+def test_a_new_session_never_starts_with_what_an_earlier_one_left_in_its_outbox(tmp_path):
+    _, outbox = agent_inbox.for_launch(tmp_path, 3)
+    live(outbox)
+    assert agent_inbox.ready(agent_inbox.for_launch(tmp_path, 3)[1])  # the same session again: its own file stays
+    assert agent_inbox.ready(agent_inbox.for_launch(tmp_path, 3, fresh=True)[1]) is None
+    (tmp_path / "cache" / "outbox-4").write_text("a file where the folder goes")
+    assert agent_inbox.for_launch(tmp_path, 4, fresh=True)[1].is_dir()
+
+
+def test_the_length_is_counted_as_the_reader_counts_it(tmp_path):
+    inbox, outbox = agent_inbox.for_launch(tmp_path, 1)
+    with pytest.raises(ValueError):
+        agent_inbox.send(inbox, outbox, "start", origin="human", text="\U0001f600" * 40000)

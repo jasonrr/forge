@@ -865,13 +865,17 @@ def test_stop_ends_the_wait_for_an_inbox(world, untyped, monkeypatch):
     assert (rec.get("prompt") or {}).get("state") not in ("sending", "unknown")  # nothing was sent, and recover must know it
 
 
-def test_an_agent_started_before_the_inbox_is_told_so_at_once(world, untyped):
+def test_an_agent_started_before_the_inbox_is_told_so_at_once(world, untyped, monkeypatch):
     agent = untyped({"ok": True})
-    rec = new_rec(world, kind="pi", step="agent")
+    rec = new_rec(world, kind="pi", step="agent", pane="p_1")
+    running = {"agent": "pi"}
+    monkeypatch.setattr(launcher.multiplexers, "of", lambda rec: type("Mux", (), {"agent": staticmethod(lambda pane: running)}))
     assert launcher.plain_inbox(rec, lambda _: None, True) == [] and not rec.get("inbox")
     with pytest.raises(launcher.multiplexers.Refused, match="started without an inbox"):
         launcher.wait_for_inbox(rec, "pi")
     assert agent.commands == []
+    running = None  # it is gone: the agent that recover starts gets an inbox
+    assert launcher.plain_inbox(rec, lambda _: None, True) and rec["inbox"]
 
 
 def test_on_tmux_the_start_argument_carries_the_brief_and_no_command_is_written(world, untyped, monkeypatch):

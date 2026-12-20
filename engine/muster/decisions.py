@@ -1826,14 +1826,13 @@ def reconcile(req):
             and settle_delivery(req))
 
 
-def delivered(req, froms):
+def delivered(req, froms, reason="The original session's prompt hook observed the answer."):
     """The feedback request reached the agent: done (from froms), and the run's status message learns the revision is
     pending. On a run at recommended that is one move, recommended > revising, which ends the build request the send-back
     came from too. True when this call ended the request."""
     from . import stopping
 
-    fields = {**ended_as("delivered"), "delivery": delivery_outcome(
-        req, "delivered", "The original session's prompt hook observed the answer.")}
+    fields = {**ended_as("delivered"), "delivery": delivery_outcome(req, "delivered", reason)}
     if stopping.cancelled(req["run_card"]) or states.name_of(req["run_card"]) == "stopped":
         return transition(req["id"], froms, "done", **fields)[1]
     ends, src = [], req.get("source")
@@ -1859,7 +1858,7 @@ def _send_inbox(rid, run, text, origin, session=None):
     folders = _inbox_of(run)
     if not text:
         return "refused", "the message is empty"
-    if len(text) > agent_inbox.MAX_TEXT:
+    if agent_inbox.size(text) > agent_inbox.MAX_TEXT:
         return "refused", track.TOO_LONG
     if not agent_inbox.usable(dict(zip(("inbox", "outbox"), folders, strict=True))):
         return "refused", track.NO_INBOX.rstrip(".")
@@ -2022,6 +2021,10 @@ def _send(req, boot):
                 return
             if agent.get("agent_status") not in multiplexers.READY:
                 return
+        elif run["kind"] == "adhoc" and all(_inbox_of(now)):  # catch_up moves no worktree under a working agent: wait, as for a typed one
+            outcome, seen = agent_inbox.send(*_inbox_of(now), "inspect")
+            if outcome == "ok" and seen.get("state") == "busy":
+                return
         if run["kind"] == "adhoc":
             adhoc.catch_up(card)
         if events.drain(run["evidence_dir"]) is False:
@@ -2043,7 +2046,7 @@ def _send(req, boot):
         if by_inbox:
             outcome, detail = _send_inbox(rid, now, wire, "human", target["session"])
             if outcome == "ok":
-                delivered(req, ("executing",))
+                delivered(req, ("executing",), "The original session's inbox accepted the answer.")
             elif outcome == "refused":
                 end_delivery(req, "failed", f"Not sent: {detail}")
             else:

@@ -968,11 +968,11 @@ def reuse_note(reused):
 def plain_inbox(rec, save, attempted=False):
     """What the kind's env() takes for a plain pi or omp session: its inbox folders, made once and kept in the record.
     A role's are in its own pairs (adhoc.role_env). attempted: the agent may already run; one whose record names no
-    inbox was started without one, and never reads folders made now."""
+    inbox was started without one, and never reads folders made now. With no agent in the pane a new one gets them."""
     if core.kind_of(rec) not in agent_inbox.KINDS or rec.get("tools") is not None:
         return []
     if not rec.get("inbox"):
-        if attempted:
+        if attempted and multiplexers.of(rec).agent(rec["pane"]):
             return []
         from . import pi
 

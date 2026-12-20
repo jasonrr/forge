@@ -3,26 +3,36 @@ tests/contract/inbox/README.md. The forge side has its own copy (multiplexers/ha
 Trust: IN carries authority, OUT only the agent's own claim (in a role the agent can write it)."""
 import json
 import os
-import re
 import secrets
+import shutil
 import stat
 import time
 from pathlib import Path
+
+from . import core
 
 KINDS = ("pi", "omp")
 OPS = {kind: ("start", "follow_up", "steer", "interrupt", "inspect") for kind in KINDS}
 ALL_OPS = ("start", "follow_up", "steer", "interrupt", "inspect", "approve")
 ORIGINS = ("human", "worker", "coordinator")
 MAX_ANSWER = 65536
-MAX_TEXT = 65536  # characters of a message
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+MAX_TEXT = 65536  # characters of a message, as size counts them
 
 
-def for_launch(run_dir, n):
+def size(text):
+    """The length of a text as the reader counts it (JavaScript: an emoji is two)."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def for_launch(run_dir, n, fresh=False):
     """The inbox (the wall lets a role read it, never write it) and the outbox (in the role's cache) of session n."""
     inbox, outbox = Path(run_dir) / f"inbox-{n}", Path(run_dir) / "cache" / f"outbox-{n}"
-    if outbox.is_symlink():  # an earlier session of this role could have put a link here, and chmod follows it
+    # An earlier session of this run can write the cache: a link, a file or a ready.json of its own here would misdirect
+    # or block session n. fresh: no agent of session n ran yet, so nothing in its outbox is its own.
+    if outbox.is_symlink() or (outbox.exists() and not outbox.is_dir()):
         outbox.unlink()
+    elif fresh:
+        shutil.rmtree(outbox, ignore_errors=True)
     for folder in (inbox, outbox.parent, outbox):
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         folder.chmod(0o700)
@@ -80,7 +90,7 @@ def send(in_dir, out_dir, op, *, origin=None, text=None, turn=None, session=None
     if op in ("start", "follow_up", "steer"):
         if origin not in ORIGINS:
             raise ValueError(f"{op} needs an origin: one of {ORIGINS}")
-        if not isinstance(text, str) or not 1 <= len(text) <= MAX_TEXT:
+        if not isinstance(text, str) or not 1 <= size(text) <= MAX_TEXT:
             raise ValueError(f"{op} needs a text of 1 to {MAX_TEXT} characters")
     elif op == "interrupt" and type(turn) is not int:
         raise ValueError("interrupt needs a turn")
@@ -108,4 +118,4 @@ def send(in_dir, out_dir, op, *, origin=None, text=None, turn=None, session=None
         return "uncertain", "no answer"
     if answer["ok"]:
         return "ok", answer
-    return "refused", CONTROL.sub(" ", str(answer.get("refused", "refused")))[:200]  # only the agent's own words
+    return "refused", core.display(" ".join(str(answer.get("refused", "refused")).split()))[:200]  # only the agent's own words

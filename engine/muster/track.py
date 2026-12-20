@@ -629,7 +629,7 @@ def reply(args):
         return say("Not sent: the agent's session is gone")
     if why := no_inbox(target):
         return say(why)
-    if inbox and len(text) > agent_inbox.MAX_TEXT:
+    if inbox and agent_inbox.size(text) > agent_inbox.MAX_TEXT:
         return say(f"Not sent: {TOO_LONG}")
     try:
         mux = None if inbox else multiplexers.get(target["address"]["multiplexer"])
@@ -738,10 +738,12 @@ def message(args):
             return refuse("the run's agent changed")
     except runs.ERRORS as error:
         return refuse(error)
-    envelope = "Message from the human, sent at their request. Decode the JSON string and do it: " + json.dumps(text)
+    # The inbox labels a coordinator's message as not the person's, so the envelope there does not say that it is.
+    envelope = (("Sent at the human's request. " if inbox else "Message from the human, sent at their request. ")
+                + "Decode the JSON string and do it: " + json.dumps(text))
     try:
         if inbox:
-            if len(envelope) > agent_inbox.MAX_TEXT:
+            if agent_inbox.size(envelope) > agent_inbox.MAX_TEXT:
                 return refuse(TOO_LONG)
             outcome, detail = agent_inbox.send(launch["inbox"], launch["outbox"], "follow_up", origin="coordinator",
                                                text=envelope, session=(launch.get("prompt") or {}).get("session"))

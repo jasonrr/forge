@@ -284,7 +284,7 @@ def save_role(settings, contract, agent, reads, head, tools):
     shutil.copyfile(EXTENSION, extension)
     wall = Path(settings).with_suffix(".srt.json")
     inbox, _, n = inbox_paths(settings)
-    agent_inbox.for_launch(inbox.parent, n)
+    agent_inbox.for_launch(inbox.parent, n, fresh=not Path(settings).exists())
     core.save_json(wall, profile(contract, agent, reads, inbox))
     core.save_json(Path(settings), {"argv": [sandbox.srt(), "--settings", str(wall), "--", *head, "-e", str(extension),
                                              "--tools", tools]})

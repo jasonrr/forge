@@ -495,14 +495,14 @@ def stall(run, sent, agent, requests=None):
         return  # a wait may have opened since the flush took its request snapshot
     runs.enqueue(card, "stalled", "the revision's agent is idle", nudge=None if idle["nudged"] else sent["id"],
                  again=idle["nudged"] and idle.get("delivered", False))
-    # After: a crash between the two queues it twice, and type_prompt types no text twice.
+    # After: a crash between the two queues it twice, and type_prompt sends no text that has a receipt again.
     core.save_json(path, {**idle, "since": int(time.time()), "nudged": True, "paged": idle["nudged"]})
     runs.drain(card)
 
 
 def catch_up(card):
     """Before a send-back is typed: the agent starts from its branch's newest commit on GitHub, or its push is
-    refused. It skips only the agents the send does not type to: gone, or not ready (multiplexers.READY), so busy or in
+    refused. It skips only the agents the send does not go to: gone, or not ready (multiplexers.READY), so busy or in
     a state Muster does not know. Never raises: the send goes on, and the log says why the worktree stayed."""
     try:
         run = runs.load(card)

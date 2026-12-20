@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
@@ -902,11 +902,24 @@ test('inbox: unreadable JSON is a bad command', async () => {
   })
 })
 
+const startText = (pid) => execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, LC_ALL: 'C', TZ: 'UTC0' }, encoding: 'utf8' }).trim()
+
+test('inbox: a pid that another process got after a restart does not keep the reader closed', async () => {
+  await withInbox(async ({ dir, h, reader }) => {
+    await reader.tick(h.ctx)
+    writeFileSync(join(dir, 'out', 'ready.json'), JSON.stringify({ kind: 'pi', session: 's0', pid: process.ppid, started: 'Mon Jan  1 00:00:00 2001' }))
+    const next = mod.inboxReader(h.pi, 'pi', join(dir, 'in'), join(dir, 'out'))
+    await next.tick(h.ctx)
+    assert.equal(next.address().pid, process.pid)
+    next.close()
+  })
+})
+
 test('inbox: a reader does not open when another live process owns the folder', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'fxt-'))
   mkdirSync(join(dir, 'in'))
   mkdirSync(join(dir, 'out'))
-  writeFileSync(join(dir, 'out', 'ready.json'), JSON.stringify({ kind: 'pi', session: 's0', pid: process.ppid, started: 'x' }))
+  writeFileSync(join(dir, 'out', 'ready.json'), JSON.stringify({ kind: 'pi', session: 's0', pid: process.ppid, started: startText(process.ppid) }))
   const h = harness()
   const reader = mod.inboxReader(h.pi, 'pi', join(dir, 'in'), join(dir, 'out'))
   try {

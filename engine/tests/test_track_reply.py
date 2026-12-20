@@ -820,7 +820,7 @@ def test_a_coordinators_message_reaches_a_pi_role_by_its_inbox(box, monkeypatch,
     args = Namespace(card="t_1", file=str(path))
     assert track.message(args) == 0 and said(capsys) == "Sent to the agent."
     assert box.seen == [{"op": "follow_up", "origin": "coordinator", "session": "s1", "text":
-                         'Message from the human, sent at their request. Decode the JSON string and do it: "first\\nsecond"'}]
+                         'Sent at the human\'s request. Decode the JSON string and do it: "first\\nsecond"'}]
     del launch["inbox"]
     assert track.message(args) == 1 and said(capsys) == NO_INBOX
     launch["kind"] = "claude"

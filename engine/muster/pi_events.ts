@@ -66,11 +66,13 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
   const now = deps.now ?? Date.now;
   // Byte-equal to start_time(pid) in multiplexers/tmux.py: same ps call, same LC_ALL and TZ.
   // null in a role: the wall lets no process run ps.
-  let started: string | null = null;
-  try {
-    started = execFileSync("ps", ["-o", "lstart=", "-p", String(process.pid)],
-      { env: { ...process.env, LC_ALL: "C", TZ: "UTC0" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
-  } catch {}
+  const startOf = (pid: unknown): string | null => {
+    try {
+      return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)],
+        { env: { ...process.env, LC_ALL: "C", TZ: "UTC0" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+    } catch { return null; }
+  };
+  const started = startOf(process.pid);
   const taken = new Set<string>();
   let open = true;
   let wrote = false;
@@ -85,7 +87,9 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
   const ready = new Promise<void>((resolve) => { settle = resolve; });
   try {
     const other = JSON.parse(fs.readFileSync(path.join(outDir, "ready.json"), "utf8"));
-    if (other?.pid !== process.pid && alive(other?.pid)) open = false; // another live process owns this inbox
+    // Another live process owns this inbox. One with another start time only has the old owner's pid (a restart).
+    if (other?.pid !== process.pid && alive(other?.pid)
+        && (!other.started || !started || startOf(other.pid) === other.started)) open = false;
   } catch {}
   if (!open) settle();
   else {

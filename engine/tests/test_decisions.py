@@ -1865,8 +1865,16 @@ def test_a_send_back_to_a_pi_role_is_one_human_command_to_its_session(pi_world, 
     rid = feedback(pi_world, {"action": "send"})
     decisions.execute(rid)
     assert state(rid) == ("done", decisions.DELIVERED) and pi_world.prompts == []
-    assert box.seen == [{"op": "follow_up", "origin": "human", "text": wire_of(rid), "session": pi_world.session}]
+    assert [c for c in box.seen if c["op"] != "inspect"] == [
+        {"op": "follow_up", "origin": "human", "text": wire_of(rid), "session": pi_world.session}]
     assert launcher.seen(pi_world.evidence, sha(wire_of(rid)), 0, pi_world.session)
+
+
+def test_a_send_back_waits_for_a_working_role_so_its_worktree_can_follow_the_branch_first(pi_world, box):
+    box.answer = {"ok": True, "state": "busy"}
+    rid = feedback(pi_world, {"action": "send"})
+    decisions.execute(rid)
+    assert decisions.load(rid)["status"] == "answered" and [c["op"] for c in box.seen] == ["inspect"]
 
 
 def test_an_unanswered_send_back_is_uncertain_until_the_prompt_hook_reports_it(pi_world, box):
@@ -1877,10 +1885,10 @@ def test_an_unanswered_send_back_is_uncertain_until_the_prompt_hook_reports_it(p
     assert req["status"] == "failed" and req["delivery"]["phase"] == "uncertain"
     assert not launcher.seen(pi_world.evidence, sha(wire_of(rid)))
     inbox.sweep()
-    assert len(box.seen) == 1
+    assert [c["op"] for c in box.seen] == ["inspect", "follow_up"]
     launcher.prompt_seen(pi_world.evidence, {"prompt": wire_of(rid), "session_id": pi_world.session})
     inbox.sweep()
-    assert state(rid) == ("done", decisions.DELIVERED) and len(box.seen) == 1
+    assert state(rid) == ("done", decisions.DELIVERED) and len(box.seen) == 2
 
 
 def test_a_refused_send_back_fails_with_the_reason(pi_world, box):
