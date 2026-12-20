@@ -534,7 +534,7 @@ class PairTest(unittest.TestCase):
     def test_pair_refuses_every_pair_while_empty(self):
         for worker in self.kinds:
             for dispatcher in ('claude', 'pi', 'omp', 'codex'):
-                with self.subTest(worker=worker, dispatcher=dispatcher):
+                with self.subTest(worker=worker, dispatcher=dispatcher), patch.object(tmux, 'PAIRS', frozenset()):
                     self.assertEqual(self.run_main('pair', worker, dispatcher), (1, '', 'tmux: pair unproved; work in-session\n'))
 
     def test_pair_proves_only_listed_pair(self):

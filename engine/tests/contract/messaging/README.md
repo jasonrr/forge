@@ -235,3 +235,20 @@ Results, each send made once:
 - omp busy: pass. The same result as pi.
 - omp dialog: fail, two attempts, then stopped. omp draws an elapsed-time counter while a dialog is open, so the first pane was not byte-identical, with or without a send. With the counter hidden the second pane stayed byte-identical and the report arrived only after the answer, but the model misspelled the ACK by one letter. In neither attempt did the report answer the dialog.
 - omp revoke: fail. After `/new` the old address was refused. `/reload` in omp says that extensions are unchanged and keeps the session, so the address stays the same and delivered the report to that same session. No report reached another session.
+
+## tmux worker to dispatcher pairs
+
+`multiplexers/pairs_live.py` ran these cases on 2026-12-19: Claude Code 2.1.353 (Haiku 5.5), codex-cli 0.179.0 (GPT-6 Luna), pi 1.10.0 (the operator's default model), omp 19.8.6 (GPT-6 Luna), tmux 3.8a, macOS 26.6.2. Each case had its own private tmux server, dispatcher, peer and worker, and one send. A case that failed was run one more time with a new slug, and never a third time. A row that passed on the second attempt says so in its `reason`, with the first result. The nine cases are done, failed, blocked, blocked-then-done, blocked-then-failed, busy, approval, replacement and lost-sender-result. "Failed" in the table means a case that did not pass.
+
+| Worker | Codex dispatcher | Claude dispatcher | pi dispatcher | omp dispatcher |
+|---|---|---|---|---|
+| claude | 0/9 (not run: all) | 6/9 (failed: busy, approval; not run: failed) | 9/9 | 9/9 |
+| codex | 0/9 (not run: all) | 6/9 (failed: busy, approval, lost-sender-result) | 9/9 | 9/9 |
+| pi | 0/9 (not run: all) | 7/9 (failed: busy, approval) | 9/9 | 9/9 |
+| omp | 0/9 (not run: all) | 4/9 (failed: done, failed, busy; not run: blocked-then-done, approval) | 9/9 | 9/9 |
+
+- Codex dispatcher: not run. Codex asks for trust of the scratch folder. A server started with a one-run trust setting (`-c`) is refused by `codex_endpoint` in `multiplexers/tmux.py`, which accepts only `codex app-server --listen`. Codex to Codex keeps its earlier proof from #804, and the partial results of #808 stand.
+- Claude dispatcher, busy: the report arrives once, but inside the running turn, and starts no turn of its own. All four workers, two attempts each.
+- Claude dispatcher, approval: Claude draws the waiting report above its open dialog, so the pane is not byte-identical. The report did not answer the dialog. The stand-in operator declined it, because an agent may not approve a Claude dialog.
+- Claude dispatcher, other misses: one receipt with no exact ACK, or a dispatcher that did not become ready while several cases ran at once. In no case did a report arrive twice or reach the peer.
+- Codex worker, lost-sender-result: the worker sometimes stopped before it showed the result of its send. With a pi and an omp dispatcher the second attempt passed.

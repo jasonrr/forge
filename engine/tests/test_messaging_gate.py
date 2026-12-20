@@ -241,7 +241,7 @@ def test_pi_omp_inbox_probe_is_recorded(kind):
 KINDS = ("claude", "codex", "pi", "omp")
 PAIR_CASES = ("done", "failed", "blocked", "blocked-then-done", "blocked-then-failed", "busy", "approval",
               "replacement", "lost-sender-result")
-PAIR_DISPATCHERS = []  # a task adds its dispatcher kind here before it records that kind's rows
+PAIR_DISPATCHERS = ["codex", "claude", "pi", "omp"]  # a task adds its dispatcher kind here before it records that kind's rows
 
 
 def pair_rows():
@@ -402,7 +402,7 @@ def test_interactive_route_dispositions():
         with pytest.raises(AssertionError):
             validate_interactive_route_dispositions(damaged)
     damaged = copy.deepcopy(rows)
-    original = next(row for row in damaged if row["case"] == "interactive-route-prerequisite" and row["sender"]["kind"] == "claude" and row["receiver"]["kind"] == "pi")
+    original = next(row for row in damaged if row["case"] == "interactive-route-prerequisite" and row["sender"]["kind"] == "claude" and row["receiver"]["kind"] == "codex")
     duplicate = copy.deepcopy(original)
     duplicate["sender"], duplicate["receiver"] = duplicate["receiver"], duplicate["sender"]
     damaged.append(duplicate)
