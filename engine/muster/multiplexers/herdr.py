@@ -18,6 +18,7 @@ from . import (
     Blocked,
     NotReady,
     clean_env,
+    codex_idle_child,
     helper,
     process_identity,
     processes,
@@ -292,7 +293,8 @@ def quiet(workspace, path=None):
         known.add(info["shell_pid"])
         known.update(p for p, _, _ in tree)
         foreground = {p.get("pid") for p in procs}
-        busy = [c for p, depth, c in tree if not (depth == 1 and p in foreground) and not helper(c)]
+        busy = [c for p, depth, c in tree
+                if not (depth == 1 and p in foreground) and not helper(c) and not codex_idle_child(p, table)]
         if busy:
             raise NotReady(f"pane {pid} runs in the background: {busy[0][:80]}")
         if entry.get("agent"):

@@ -29,7 +29,7 @@ from . import (
     Refused,
     Unknown,
     clean_env,
-    codex_file_helper,
+    codex_idle_child,
     git_worktrees,
     helper,
     processes,
@@ -582,7 +582,7 @@ def owned_agent(row, kind):
 def quiet(workspace):
     """Each terminal's evidence. NotReady when one is busy or unknown: an orphaned terminal (Orca shows no agent for
     it), an agent not idle or done, a Claude process Orca shows no agent for, anything under a terminal's shell but
-    the agent, a walled Codex's own file helper, a nested shell or an MCP/language server, a process in the checkout outside any terminal's shell, or
+    the agent, an idle Codex's own two (codex_idle_child), a nested shell or an MCP/language server, a process in the checkout outside any terminal's shell, or
     fewer shells in the checkout than Orca has terminals (one left it, so its jobs cannot be seen). Orca shows no
     shell pid per terminal, so shells are found by working directory (lsof)."""
     path = workspace.split("::", 1)[1]
@@ -624,7 +624,7 @@ def quiet(workspace):
         if root_agent:
             agents_running += 1
         for pid, depth, command in tree:
-            if codex_file_helper(pid, table):
+            if codex_idle_child(pid, table):
                 continue
             # No record here: a workspace runs one run's agent, of whichever kind (multiplexers.runs: pi runs under node).
             if depth == 1 and any(runs(command.split(), kind) for kind in config.KINDS):

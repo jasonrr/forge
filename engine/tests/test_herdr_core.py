@@ -433,13 +433,16 @@ def test_quiet_refuses_a_background_job_but_not_a_helper(w):
         herdr_core.quiet(path)
 
 
-def test_quiet_passes_only_codex_own_file_helper(w):
+def test_quiet_passes_only_an_idle_codex_own_children(w):
     w.kind = "codex"
     path, a = w.hc_live(w.clone, "muster/7", "run-x", state="done")
     codex, helper = w.hc[a]["foreground"]["pid"], "/opt/homebrew/bin/codex --codex-run-as-fs-helper"
+    code_mode = "/opt/homebrew/Caskroom/codex/0.179.0/bin/codex-code-mode-host --listen grpc+stdio://"
     w.procs[998] = (codex, helper)  # a walled Codex keeps one for its whole session
+    w.procs[990] = (codex, code_mode)  # from its first tool call on
     herdr_core.quiet(path)
-    for parent, command in ((codex, "codex"), (codex, f"{helper} more"), (codex, "codex exec --codex-run-as-fs-helper"),
+    for parent, command in ((codex, f"{code_mode} more"), (codex, code_mode.split()[0]), (990, code_mode), (998, code_mode),
+                            (990, "sleep 100"), (w.hc[a]["pid"], code_mode), (codex, "codex"), (codex, f"{helper} more"), (codex, "codex exec --codex-run-as-fs-helper"),
                             (998, helper), (998, "sleep 100"), (w.hc[a]["pid"], helper)):
         w.procs[999] = (parent, command)
         with pytest.raises(NotReady, match="background"):

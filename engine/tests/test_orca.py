@@ -446,16 +446,19 @@ def test_an_agents_mcp_server_is_quiet_and_its_command_is_not(world):
 
 
 @pytest.mark.parametrize("direct", [False, True])  # Codex typed into the shell, or in the shell's place (exec)
-def test_only_codex_own_file_helper_is_quiet(world, direct):
+def test_only_an_idle_codex_own_children_are_quiet(world, direct):
     world.kind = "codex"
     _, h, ws, shell, codex = quiet_world(world)
     if direct:
         world.procs[shell] = (world.procs[shell][0], world.procs.pop(codex)[1])
         codex = shell
     helper = "/opt/homebrew/bin/codex --codex-run-as-fs-helper"
+    code_mode = "/opt/homebrew/Caskroom/codex/0.179.0/bin/codex-code-mode-host --listen grpc+stdio://"
     world.procs[9002] = (codex, helper)  # a walled Codex keeps one for its whole session
+    world.procs[9001] = (codex, code_mode)  # from its first tool call on
     orca.quiet(ws)
-    for parent, command in ((codex, "codex"), (codex, f"{helper} more"), (codex, "codex exec --codex-run-as-fs-helper"),
+    for parent, command in ((codex, f"{code_mode} more"), (codex, code_mode.split()[0]), (9001, code_mode), (9002, code_mode),
+                            (9001, "sleep 100"), (codex, "codex"), (codex, f"{helper} more"), (codex, "codex exec --codex-run-as-fs-helper"),
                             (9002, helper), (9002, "sleep 100")):
         world.procs[9003] = (parent, command)
         with pytest.raises(multiplexers.NotReady, match="is running|shows no state"):
