@@ -220,3 +220,7 @@ def test_array_comments_are_not_duplicated():
         for comment in ('# standalone', '# inline', '# trailing'):
             assert out.count(comment) == 1
         assert tomllib.loads(out)['repos'] == values
+
+
+def test_tmux_is_a_configurable_multiplexer():
+    assert "tmux" in configure.MULTIPLEXERS

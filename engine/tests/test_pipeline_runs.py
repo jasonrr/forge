@@ -497,6 +497,36 @@ def test_absolute_plan_reached_through_the_supplied_clone_alias(machine, clone, 
     assert result["clone"] == str(clone["path"])
 
 
+def test_recovery_launch_links_and_session_saved_together(machine, clone, srt, tmp_path, monkeypatch):
+    machine["world"].start = "timeout"
+    with pytest.raises(core.LaunchError):
+        launch(clone, tmp_path)
+    [card] = machine["made"]
+    run, state = runs.load(card), pipeline.load(card)
+    rec = state["sessions"][0]
+    rec["multiplexer"] = "tmux"
+
+    def ensure(rec, save, *args, **kwargs):
+        rec["tmux_intent"] = {"session": "muster-abcd"}
+        save(rec)
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(launcher, "ensure", ensure)
+    save_steps = runs.save_steps
+    monkeypatch.setattr(runs, "save_steps", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("before write")))
+    with launcher.launch_lock(runs.run_dir(card)), pytest.raises(RuntimeError, match="before write"):
+        pipeline.ensure_sessions(run, state)
+    persisted = runs.load(card)
+    assert persisted["launch"] == persisted["pipeline_state"]["sessions"][0]
+    assert "tmux_intent" not in persisted["launch"]
+    monkeypatch.setattr(runs, "save_steps", save_steps)
+    with launcher.launch_lock(runs.run_dir(card)), pytest.raises(RuntimeError, match="interrupted"):
+        pipeline.ensure_sessions(run, state)
+    persisted = runs.load(card)
+    assert persisted["launch"] == persisted["pipeline_state"]["sessions"][0]
+    assert persisted["launch"]["tmux_intent"] == {"session": "muster-abcd"}
+
+
 def test_orca_codex_pipeline_gives_each_session_its_own_startup_read(machine, clone, srt, orca_machine, monkeypatch):
     monkeypatch.setitem(config.settings, "model_names", ["haiku=a", "sonnet=b", "opus=c"])
     run = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(clone["path"])), agent="codex")

@@ -3,13 +3,13 @@
 # listed in SKILLS carry the pointer sentence; they and the skills in CLEAN carry none of those commands. Run from anywhere.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ADAPTERS=(herdr-app herdr orca relay)
+ADAPTERS=(herdr-app herdr orca relay tmux)
 SKILLS=(plan start pause review-branch brainstorm debug)
 CLEAN=(build update)
 HEADINGS=("## Detect" "## Open work" "## Return address" "## Close" "## One check")
 SUBS=("### Checkout" "### Agent" "### A space you opened" "### The space you are in")
 POINTER='**Multiplexer.** Read `multiplexers/README.md` in this plugin (`../../multiplexers/README.md` relative to the directory this SKILL.md is in) and do its Detect: it names the multiplexer this session is in, or none, and that multiplexer'"'"'s file.'
-FORBIDDEN='(^|[^A-Za-z0-9_/.-])(hc|herdr|herdr-app|orca) (ls|get|run|send|wait|read|kill|rm|do|status|agent|pane|tab|worktree|workspace|terminal|orchestration|repo) |`(hc|herdr|herdr-app|orca) |muster relay track|MUSTER_RELAY|HC_TERMINAL_ID|HERDR_ENV|HERDR_PANE_ID|ORCA_TERMINAL_HANDLE'
+FORBIDDEN='(^|[^A-Za-z0-9_/.-])(hc|herdr|herdr-app|orca|tmux) (ls|get|run|send|wait|read|kill|rm|do|status|agent|pane|tab|worktree|workspace|terminal|orchestration|repo) |`(hc|herdr|herdr-app|orca|tmux) |muster relay track|MUSTER_RELAY|HC_TERMINAL_ID|HERDR_ENV|HERDR_PANE_ID|ORCA_TERMINAL_HANDLE'
 fail() { echo "multiplexers.test.sh: $*" >&2; exit 1; }
 [ -f multiplexers/README.md ] || fail "missing multiplexers/README.md"
 last=0
@@ -73,4 +73,6 @@ done
 grep -qF -- 'add `--model <resolved-model>` for any of the four kinds' <<<"$orca_agent" || fail "multiplexers/orca.md: resolved model must apply to every supported kind"
 grep -qF -- 'with no resolved model, omit `--model`' <<<"$orca_agent" || fail "multiplexers/orca.md: missing unmapped default"
 grep -qF -- 'same model' <<<"$orca_agent" || fail "multiplexers/orca.md: retry must keep model"
+PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/tmux_test.py
+node --test multiplexers/tmux-settlement.test.mjs
 echo "multiplexers.test.sh: OK"

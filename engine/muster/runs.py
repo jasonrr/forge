@@ -129,10 +129,12 @@ def patch(card, drop=(), **keys):
     return run
 
 
-def save_steps(card, state):
+def save_steps(card, state, **keys):
     """pipeline.save's write: the steps record into run.json. The caller holds the run's launch lock."""
     locked(card)
-    core.save_json(run_dir(card) / "run.json", {**load(card), "pipeline_state": state})
+    if owned := [k for k in keys if k in OWNED]:
+        raise ValueError(f"run {card}: {', '.join(owned)} is not written by runs.save_steps")
+    core.save_json(run_dir(card) / "run.json", {**load(card), **keys, "pipeline_state": state})
 
 
 def save_key(card, key, value):

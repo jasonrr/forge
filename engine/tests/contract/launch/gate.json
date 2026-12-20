@@ -102,5 +102,87 @@
         "mode": "role"
       }
     }
+  },
+  "tmux": {
+    "claude": {
+      "native": {
+        "result": "fail",
+        "version": "tmux 3.8a",
+        "observation": "Disposable scratch startup remained present; readiness and hook receipt were not established.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "fail",
+        "version": "tmux 3.8a",
+        "observation": "Disposable clone and isolated socket with scratch home and no credentials: launcher.ensure did not establish delivery.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "tmux 3.8a",
+        "observation": "Normal role entry refuses unproved tmux delivery; isolated role launcher was not run because credential-backed role staging was unavailable.",
+        "mode": "role"
+      }
+    },
+    "codex": {
+      "native": {
+        "result": "fail",
+        "version": "tmux 3.8a",
+        "observation": "Disposable scratch startup ended before readiness could be established.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "fail",
+        "version": "tmux 3.8a",
+        "observation": "Disposable clone and isolated socket with scratch home and no credentials: launcher.ensure did not establish delivery.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "tmux 3.8a",
+        "observation": "Normal role entry refuses unproved tmux delivery; isolated role launcher was not run because credential-backed role staging was unavailable.",
+        "mode": "role"
+      }
+    },
+    "pi": {
+      "native": {
+        "result": "fail",
+        "version": "tmux 3.8a",
+        "observation": "Disposable scratch startup remained present; readiness and hook receipt were not established.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "fail",
+        "version": "tmux 3.8a",
+        "observation": "Disposable clone and isolated socket with scratch home and no credentials: launcher.ensure did not establish delivery.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "tmux 3.8a",
+        "observation": "Normal role entry refuses unproved tmux delivery; isolated role launcher was not run because credential-backed role staging was unavailable.",
+        "mode": "role"
+      }
+    },
+    "omp": {
+      "native": {
+        "result": "fail",
+        "version": "tmux 3.8a",
+        "observation": "Disposable scratch startup remained present; readiness and hook receipt were not established.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "fail",
+        "version": "tmux 3.8a",
+        "observation": "Disposable clone and isolated socket with scratch home and no credentials: launcher.ensure did not establish delivery.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "tmux 3.8a",
+        "observation": "Normal role entry refuses unproved tmux delivery; isolated role launcher was not run because credential-backed role staging was unavailable.",
+        "mode": "role"
+      }
+    }
   }
 }

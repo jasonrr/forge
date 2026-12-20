@@ -22,6 +22,9 @@ done
 dispatch=$(grep -F -- '- **Dispatch:**' skills/plan/SKILL.md || true)
 case "$dispatch" in *"only after the agent started and only when this session was moved into the worktree in this conversation"*"$FALLBACK"*"$CLEAR"*) ;; *) fail "skills/plan/SKILL.md: Dispatch does not move a session it moved in back to the main checkout, after the agent started, and clear the Track label" ;; esac
 
+grep -qF -- "without force" multiplexers/tmux.md || fail "tmux back-out must not force removal"
+grep -qF -- "preserve work on any refusal" <(tr "[:upper:]" "[:lower:]" < multiplexers/tmux.md) || fail "tmux back-out must preserve work on refusal"
+
 # The delete line: one form in all three skills, proved in a scratch repo.
 line=""
 for name in "${BACKOUT[@]}"; do

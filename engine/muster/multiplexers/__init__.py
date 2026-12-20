@@ -56,7 +56,7 @@ from pathlib import Path
 from .. import config, core
 from ..config import ConfigError
 
-NAMES = ("herdr", "orca", "herdr-core", "relay")
+NAMES = ("herdr", "orca", "herdr-core", "relay", "tmux")
 READY = ("idle", "done")
 DELIVERED = ("working", "blocked", "done")
 SHELLS = {"zsh", "bash", "sh", "fish"}
@@ -163,7 +163,7 @@ def configured():
 def processes():
     """pid -> (parent pid, command) of every process on this machine."""
     table = {}
-    for line in core.run(["ps", "-A", "-o", "pid=,ppid=,command="]).splitlines():
+    for line in core.run(["ps", "-ww", "-A", "-o", "pid=,ppid=,command="]).splitlines():
         pid, ppid, *command = line.split(None, 2)
         table[int(pid)] = (int(ppid), command[0] if command else "")
     return table

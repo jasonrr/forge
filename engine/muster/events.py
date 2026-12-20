@@ -195,7 +195,7 @@ def hook(args):
         return 0
     address = payload.get("address") or {}
     payload.pop("native_owner", None)
-    native = (payload.get("native_reporter") is not None or payload.get("native_track") is True) and address.get("multiplexer") in ("orca", "herdr")
+    native = (payload.get("native_reporter") is not None or payload.get("native_track") is True) and address.get("multiplexer") in ("orca", "herdr", "tmux")
     if native:
         if payload.get("agent_id") or not isinstance(address.get("pane"), str):
             return 0

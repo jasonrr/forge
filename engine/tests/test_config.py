@@ -90,15 +90,20 @@ def test_require_rejects_an_unknown_agent_kind():
 
 @pytest.mark.parametrize("kind", config.KINDS)
 def test_require_accepts_every_agent_kind(kind):
-    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, agent_kind=kind, multiplexer="tmux")
-    with pytest.raises(config.ConfigError, match="multiplexer 'tmux'"):  # the next check fails: the kind passed
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, agent_kind=kind, multiplexer="unsupported")
+    with pytest.raises(config.ConfigError, match="multiplexer 'unsupported'"):  # the next check fails: the kind passed
         config.require()
 
 
 def test_require_rejects_an_unknown_multiplexer():
-    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, multiplexer="tmux")
-    with pytest.raises(config.ConfigError, match="multiplexer 'tmux'"):
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, multiplexer="unsupported")
+    with pytest.raises(config.ConfigError, match="multiplexer 'unsupported'"):
         config.require()
+
+
+def test_require_accepts_tmux():
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, multiplexer="tmux")
+    config.require()
 
 
 @pytest.mark.parametrize("prefix", ["bad prefix/", "a..b/", "x~"])
