@@ -40,7 +40,7 @@ export const DRAWING = {
   ].join('\n'),
 }
 
-const inApp = async ($) => Boolean(await $.env.get('HC_TERMINAL_ID').catch(() => undefined))
+async function inApp($) { return Boolean(await $.env.get('HC_TERMINAL_ID').catch(() => undefined)) }
 // The same rule as show/blocks: a block with a command runs it. Kept here because a hooks module imports nothing; pi/extensions/show.ts imports it from here.
 export const commandsOf = (blocks) => blocks.filter((b) => typeof b?.command === 'string' && b.command.trim() !== '')
 // Table and chart commands always repeat (default 60 s); a log block repeats only with every.
@@ -52,12 +52,20 @@ export const described = (b) => whole(JSON.stringify(b.command)) + (repeats(b) =
 export const UNREAD = 'forge show could not read this call’s blocks to check for commands.'
 export const asking = (commands) => `The pane will run ${commands.length} command(s): ${commands.map(described).join(' ; ')}`
 
-export function register(on) {
-  on('session.start', async ($, e, next) => {
-    if (await inApp($)) await $.tool.register(SPEC).catch(() => undefined)
-    return next(e)
-  })
+// Claude Code loads one hooks module per plugin and one hook per event without a matcher: hooks/forge.js is that module.
+// It registers showStart and showCompose (shared events) itself, and registerShow the tool's own hooks.
+export async function showStart($, e, next) {
+  if (await inApp($)) await $.tool.register(SPEC).catch(() => undefined)
+  return next(e)
+}
 
+export async function showCompose($, e, next) {
+  const composed = await next(e)
+  if (!(await inApp($))) return composed
+  return { ...composed, sections: [...composed.sections.filter((s) => s.id !== DRAWING.id), DRAWING] }
+}
+
+export function registerShow(on) {
   // A view that runs commands asks first; the rest only writes forge's cache and splits a pane.
   // If the blocks cannot be found on the event, ask: never allow what could not be inspected.
   on('tool.check', { tool: TOOL }, async (_$, e, next) => {
@@ -83,10 +91,4 @@ export function register(on) {
     } catch { /* fall through */ }
     return { deny: `forge show failed: ${(done.stderr || done.stdout || 'no output').trim().slice(0, 400)}` }
   }).catch((_$, _e, next) => ({ deny: `forge show failed: ${String(next?.error?.message ?? next?.error?.kind ?? 'the hook failed').slice(0, 400)}` }))
-
-  on('prompt.compose', async ($, e, next) => {
-    const composed = await next(e)
-    if (!(await inApp($))) return composed
-    return { ...composed, sections: [...composed.sections.filter((s) => s.id !== DRAWING.id), DRAWING] }
-  })
 }

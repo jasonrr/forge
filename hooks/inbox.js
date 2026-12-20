@@ -27,18 +27,18 @@ const STALE_MS = 30_000
 const COMMAND = /^\/[A-Za-z][A-Za-z0-9_:-]*(\s|$)/
 const bytes = (text) => unescape(encodeURIComponent(text)).length // no Buffer in a hooks module
 
-const startOf = async ($, p) => {
+async function startOf($, p) {
   const done = await $.process.run(['ps', '-o', 'lstart=', '-p', String(p)], { env: { LC_ALL: 'C', TZ: 'UTC0' } }).catch(() => null)
   return done && done.exitCode === 0 ? done.stdout.trim() || null : null
 }
 // true unless the system says plainly that no such process exists: a kill that could not run proves nothing
-const alive = async ($, p) => {
+async function alive($, p) {
   if (!Number.isInteger(p) || p <= 1) return false
   const done = await $.process.run(['kill', '-0', String(p)]).catch(() => null)
   return !(done && done.exitCode !== 0 && /no such process/i.test(done.stderr ?? ''))
 }
 // The forge sender refuses a path that is not its own real path.
-const realPath = async ($, dir) => {
+async function realPath($, dir) {
   const done = await $.process.run(['/bin/sh', '-c', 'cd "$1" && pwd -P', 'sh', dir])
   return done.exitCode === 0 ? done.stdout.trim() || null : null
 }
@@ -161,18 +161,18 @@ export function inboxReader($, live, inDir, outDir, deps = {}) {
 }
 
 // One literal name per call: claude plugin validate reads the names a module reads off its source.
-const inMultiplexer = async ($) => {
+async function inMultiplexer($) {
   const get = (p) => p.catch(() => undefined)
   return Boolean(await get($.env.get('HC_TERMINAL_ID')) || await get($.env.get('HERDR_ENV'))
     || await get($.env.get('ORCA_TERMINAL_HANDLE')) || await get($.env.get('TMUX')))
 }
-const dataOf = async ($) => {
+async function dataOf($) {
   const env = await $.process.hookEnv()
   return /^\d+$/.test(env.CLAUDE_PID ?? '') && env.CLAUDE_PLUGIN_DATA ? { data: env.CLAUDE_PLUGIN_DATA, pid: env.CLAUDE_PID } : null
 }
-const ownDir = async ($) => { const d = await dataOf($); return d ? d.data + '/inbox/' + d.pid : null }
+async function ownDir($) { const d = await dataOf($); return d ? d.data + '/inbox/' + d.pid : null }
 // Makes this process's folder (0700) and removes the folders of processes that are gone; resolves its real path.
-const makeOwn = async ($) => {
+async function makeOwn($) {
   const d = await dataOf($)
   if (!d) return null
   const dir = d.data + '/inbox/' + d.pid
@@ -183,9 +183,9 @@ const makeOwn = async ($) => {
   }
   return realPath($, dir)
 }
-const removeOwn = async ($) => { const dir = await ownDir($); if (dir) await $.process.run(['rm', '-rf', dir]) }
+async function removeOwn($) { const dir = await ownDir($); if (dir) await $.process.run(['rm', '-rf', dir]) }
 
-const engine = ($) => String($.plugin.root).endsWith('/claude_inbox')
+function engine($) { return String($.plugin.root).endsWith('/claude_inbox') }
 // Opens the one reader of this process on the two folders, once. A second call while one is open does nothing.
 async function openOn($, st, inDir, outDir) {
   if (st.reader || st.opening) return
@@ -196,33 +196,40 @@ async function openOn($, st, inDir, outDir) {
   } catch {} finally { st.opening = false }
 }
 
-export function register(on) {
-  // live is kept from the moment the module loads, so a reader that opens mid-turn knows a turn runs
-  const st = { live: { status: 'idle', waitingFor: null, mode: undefined, turn: 0, turnId: undefined }, reader: null, opening: false }
+export const inboxState = () => ({ live: { status: 'idle', waitingFor: null, mode: undefined, turn: 0, turnId: undefined }, reader: null, opening: false, watching: false })
+
+export async function inboxStart($, st, e, next) {
+  const result = await next(e)
+  try {
+    if (engine($)) {
+      const inDir = await $.env.get('MUSTER_INBOX').catch(() => undefined)
+      const outDir = await $.env.get('MUSTER_OUTBOX').catch(() => undefined)
+      if (inDir && outDir) await openOn($, st, inDir, outDir)
+    } else if (!st.watching) {
+      st.watching = true // a second session.start in this process adds no second watcher
+      if (await inMultiplexer($)) await $.tool.register(SPEC).catch(() => undefined)
+      // Nothing is made here: the reader opens when the hook (routing on) or the tool made the folder.
+      $.clock.every(2000, async () => {
+        if (st.reader || st.opening) return
+        const dir = await ownDir($).catch(() => null)
+        if (!dir || !(await $.fs.exists(dir + '/in').catch(() => false))) return
+        const real = await realPath($, dir).catch(() => null)
+        if (real) await openOn($, st, real + '/in', real + '/out')
+      })
+    }
+  } catch {}
+  return result
+}
+
+export async function inboxCompose($, st, e, next) {
+  const composed = await next(e)
+  if (!st.reader) return composed
+  return { ...composed, sections: [...composed.sections.filter((s) => s.id !== ORIGIN.id), ORIGIN] }
+}
+
+// The hooks of events no other forge module hooks. hooks/forge.js calls it with inboxStart and inboxCompose.
+export function registerInbox(on, st) {
   const live = st.live
-  let watching = false
-  on('session.start', async ($, e, next) => {
-    const result = await next(e)
-    try {
-      if (engine($)) {
-        const inDir = await $.env.get('MUSTER_INBOX').catch(() => undefined)
-        const outDir = await $.env.get('MUSTER_OUTBOX').catch(() => undefined)
-        if (inDir && outDir) await openOn($, st, inDir, outDir)
-      } else if (!watching) {
-        watching = true // a second session.start in this process adds no second watcher
-        if (await inMultiplexer($)) await $.tool.register(SPEC).catch(() => undefined)
-        // Nothing is made here: the reader opens when the hook (routing on) or the tool made the folder.
-        $.clock.every(2000, async () => {
-          if (st.reader || st.opening) return
-          const dir = await ownDir($).catch(() => null)
-          if (!dir || !(await $.fs.exists(dir + '/in').catch(() => false))) return
-          const real = await realPath($, dir).catch(() => null)
-          if (real) await openOn($, st, real + '/in', real + '/out')
-        })
-      }
-    } catch {}
-    return result
-  })
   on('session.state', ($, e, next) => { live.status = e?.status ?? 'idle'; live.waitingFor = e?.waitingFor ?? null; return next(e) })
   on('turn.start', ($, e, next) => { if (e?.agentId === undefined) { live.turn++; live.turnId = e?.turnId } return next(e) })
   // one literal event name and an inline hook per on(): claude plugin validate refuses a computed one
@@ -238,14 +245,17 @@ export function register(on) {
     const row = st.reader?.address()
     return row ? { result: JSON.stringify(row) } : { deny: 'no inbox could be opened in this session' }
   })
-  on('prompt.compose', async ($, e, next) => {
-    const composed = await next(e)
-    if (!st.reader) return composed
-    return { ...composed, sections: [...composed.sections.filter((s) => s.id !== ORIGIN.id), ORIGIN] }
-  })
   on('session.end', async ($, e, next) => {
     // A /clear or a resume keeps the process, and so the folder. The engine removes its own folders with the run.
     if (st.reader && !engine($) && !['clear', 'resume'].includes(e?.reason)) await removeOwn($).catch(() => undefined)
     return next(e)
   })
+}
+
+// The engine plugin's module entry. live is kept from the moment the module loads, so a reader that opens mid-turn knows a turn runs.
+export function register(on) {
+  const st = inboxState()
+  registerInbox(on, st)
+  on('session.start', ($, e, next) => inboxStart($, st, e, next))
+  on('prompt.compose', ($, e, next) => inboxCompose($, st, e, next))
 }

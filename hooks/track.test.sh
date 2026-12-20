@@ -229,7 +229,7 @@ jq -e '.hooks | keys == ["PostToolUseFailure"]' "$here/claude-hooks.json" >/dev/
 jq -e '.hooks == "./hooks/claude-hooks.json"' "$here/../.claude-plugin/plugin.json" >/dev/null || bad "claude manifest hooks"
 # Codex (0.175 and 0.177) knows only these two keys in a hooks file: with any other it refuses the whole file and runs none of its hooks
 jq -e 'keys - ["description","hooks"] == []' "$here/hooks.json" >/dev/null || bad "hooks.json holds a key Codex refuses"
-# so the show module, which only Claude Code loads, is named in claude-hooks.json
-jq -e '.modules == ["./show.js"]' "$here/claude-hooks.json" >/dev/null || bad "claude-hooks.json modules"
+# so forge's one hooks module (show and the inbox reader), which only Claude Code loads, is named in claude-hooks.json
+jq -e '.modules == ["./forge.js"]' "$here/claude-hooks.json" >/dev/null || bad "claude-hooks.json modules"
 jq -e 'has("hooks") | not' "$here/../.codex-plugin/plugin.json" >/dev/null || bad "codex manifest hooks"
 exit $fail

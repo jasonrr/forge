@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as mod from '../engine/muster/claude_inbox/hooks/inbox.js'
+import { register as forge } from './forge.js'
 
 const ROOT = new URL('..', import.meta.url).pathname
 const CASES = JSON.parse(fs.readFileSync(join(ROOT, 'engine/tests/contract/inbox/cases.json'), 'utf8')).claude_reader
@@ -142,9 +143,9 @@ for (const [name, other, opts, opens] of [
 }
 
 // register: handlers by event name
-function registered() {
+function registered(register = mod.register) {
   const h = {}
-  mod.register((name, a, b) => { h[name] = typeof a === 'function' ? a : b; return { catch() {} } })
+  register((name, a, b) => { assert.ok(!(name in h) || typeof a !== 'function', 'two hooks on ' + name); h[name] = typeof a === 'function' ? a : b; return { catch() {} } })
   const next = (e) => Promise.resolve(e)
   const fire = (name, $, e) => h[name]($, e, name === 'prompt.compose' ? async () => ({ sections: [] }) : next)
   return { h, fire }
@@ -246,6 +247,20 @@ for (const [reason, stays] of [['prompt_input_exit', false], ['clear', true]]) {
     assert.equal(fs.existsSync(s.data + '/inbox/4242'), stays)
   })
 }
+
+test('the forge module calls show and the inbox on the events both hook', async () => {
+  const s = stand({ env: { HC_TERMINAL_ID: 't1' } })
+  const { h } = registered(forge)
+  let passed = 0
+  await h['session.start'](s.$, {}, async (e) => { passed++; return e })
+  assert.equal(passed, 1)
+  assert.deepEqual(s.tools.map((t) => t.name), ['show', 'forge_return_address'])
+  fs.mkdirSync(s.data + '/inbox/4242/in', { recursive: true })
+  fs.mkdirSync(s.data + '/inbox/4242/out')
+  await s.every[0][1]()
+  const composed = await h['prompt.compose'](s.$, {}, async () => ({ sections: [] }))
+  assert.deepEqual(composed.sections.map((x) => x.id), ['forge:drawing', 'forge:inbox-origin'])
+})
 
 test('the forge copy is byte-equal to the engine source', () => {
   assert.ok(fs.readFileSync(join(ROOT, 'hooks/inbox.js')).equals(fs.readFileSync(join(ROOT, 'engine/muster/claude_inbox/hooks/inbox.js'))))
