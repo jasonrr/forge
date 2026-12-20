@@ -1730,3 +1730,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: a walled Codex (0.179.0) keeps a child `codex --codex-run-as-fs-helper` for its whole session, which a Codex with no wall does not start → a check that counts processes by program name sees two agents; print the whole process tree in a live test that fails on ownership, or the cause stays unknown.
 - muster: `-k codex` in `tests/test_tmux_live.py` also picks the pi and omp cases, whose model name holds "codex" → name the exact test id, or a live run costs three agents.
 - muster: `runs(argv, kind)` is also true for a sandbox or interpreter wrapper → an exception that says "a child of the agent" compares the program name itself, and its test has a wrapper as the parent.
+## tmux-pair-reruns (PR #818, 2026-12-20)
+
+- Four live pair cases failed twice. In three of them the cheap dispatcher model gave no exact ACK (a misspelling, added words, or no answer); in the fourth the worker mistyped the command once and the test's own reader missed an exit code once. All four passed at once with a sonnet-class dispatcher and the repaired reader → when a pass rule needs an exact answer from a model, choose a model that can give it before the two attempts are used.

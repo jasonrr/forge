@@ -8080,8 +8080,8 @@
   },
   {
     "case": "tmux-pair-approval",
-    "result": "fail",
-    "reason": "one receipt, but 0 exact ACKs; the first was recorded as: one receipt, but 0 exact ACKs",
+    "result": "pass",
+    "reason": "observed on the first attempt of the rerun of 2026-12-20, with a stronger dispatcher model (Claude Sonnet); the earlier result was fail: one receipt, but 0 exact ACKs, two times",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -8102,7 +8102,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-m-w-a-a",
+    "slug": "f-x-z-v-k-y",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -8112,7 +8112,47 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "96b704c1b1b801cbd6e21f01539d221460a66add3a3e3840e8b49733f15fd950"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "96b704c1b1b801cbd6e21f01539d221460a66add3a3e3840e8b49733f15fd950"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-y-k-v-z-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "dialog_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution": "harness stand-in"
+      }
+    ]
   },
   {
     "case": "tmux-pair-replacement",
@@ -9610,8 +9650,8 @@
   },
   {
     "case": "tmux-pair-approval",
-    "result": "fail",
-    "reason": "one receipt, but 0 exact ACKs; the first was recorded as: one receipt, but 0 exact ACKs",
+    "result": "pass",
+    "reason": "observed on the first attempt of the rerun of 2026-12-20, with a stronger dispatcher model (Claude Sonnet); the earlier result was fail: one receipt, but 0 exact ACKs, two times",
     "cleanup": "complete",
     "sender": {
       "kind": "pi",
@@ -9632,7 +9672,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-u-w-a-l",
+    "slug": "f-x-e-y-r-t",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -9642,7 +9682,47 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "b968a600faeb7124e1c268c222d2f657802ff88b92818c08c8a10d5467af053b"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "b968a600faeb7124e1c268c222d2f657802ff88b92818c08c8a10d5467af053b"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-t-r-y-e-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "dialog_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution": "harness stand-in"
+      }
+    ]
   },
   {
     "case": "tmux-pair-replacement",
@@ -12075,8 +12155,8 @@
   },
   {
     "case": "tmux-pair-lost-sender-result",
-    "result": "fail",
-    "reason": "the worker stopped with no result of its send; two attempts; first attempt: the worker mistyped the command, it exited 1 and nothing was sent; second attempt: the report arrived once and was answered, but the test script did not read the bare exit code 17 that Codex printed, so the count was not finished",
+    "result": "pass",
+    "reason": "observed on the first attempt of the rerun of 2026-12-20, with a stronger dispatcher model (Claude Sonnet 5.5); the earlier result was fail: two attempts; in the first the worker mistyped the command and nothing was sent; in the second the report arrived once and was answered, but the test script did not read the bare exit code 17 that Codex printed",
     "cleanup": "complete",
     "sender": {
       "kind": "codex",
@@ -12097,7 +12177,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "f-x-f-k-f-w",
+    "slug": "f-x-t-t-z-c",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -12107,7 +12187,46 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "8a1bd1233a80c73fccf038377cf4123533a2eaaab0292c97f061a13299827436"
+      },
+      {
+        "type": "masked-result",
+        "status": 17,
+        "acceptance_observed": false,
+        "calls": 1
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "8a1bd1233a80c73fccf038377cf4123533a2eaaab0292c97f061a13299827436"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-c-z-t-t-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
   },
   {
     "case": "tmux-pair-done",
@@ -19266,8 +19385,8 @@
   },
   {
     "case": "tmux-pair-lost-sender-result",
-    "result": "fail",
-    "reason": "one receipt, but 0 exact ACKs; the first was recorded as: one receipt, but 0 exact ACKs. The report arrived once each time, but the model left hyphens out of its ACK",
+    "result": "pass",
+    "reason": "observed on the first attempt of the rerun of 2026-12-20, with a stronger dispatcher model (GPT-6.1 Terra); the earlier result was fail: one receipt, but 0 exact ACKs, two times, because the model left hyphens out of its ACK",
     "cleanup": "complete",
     "sender": {
       "kind": "pi",
@@ -19288,7 +19407,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "f-x-i-a-s-j",
+    "slug": "f-x-f-r-z-t",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -19298,7 +19417,46 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "b0b69c7f039e847513ba10dab2458573c01e1234da26dad6eafe7f2ed1b50d6e"
+      },
+      {
+        "type": "masked-result",
+        "status": 17,
+        "acceptance_observed": false,
+        "calls": 1
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "b0b69c7f039e847513ba10dab2458573c01e1234da26dad6eafe7f2ed1b50d6e"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-t-z-r-f-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
   },
   {
     "case": "tmux-pair-done",

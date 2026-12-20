@@ -1,6 +1,6 @@
 """Run one live worker and dispatcher pair case on a private tmux server and record sanitized evidence.
 
-    python3 multiplexers/pairs_live.py run <worker-kind> <dispatcher-kind> <case> --out <rows.json>
+    python3 multiplexers/pairs_live.py run <worker-kind> <dispatcher-kind> <case> --out <rows.json> [--dispatcher-model <model>]
     python3 multiplexers/pairs_live.py --self-test
 
 One case is one send, never a retry. Evidence comes only from each session's own session file. A row is written only
@@ -546,13 +546,14 @@ class Agent:
 
 
 class Case:
-    def __init__(self, fixture, worker, dispatcher, case, slug):
+    def __init__(self, fixture, worker, dispatcher, case, slug, model=''):
         self.fx, self.worker, self.dispatcher, self.case, self.slug = fixture, worker, dispatcher, case, slug
         self.models = {'claude': 'haiku'}
         for line in output('bash', str(ROOT / 'hooks/dev-loop.sh'), cwd=ROOT).splitlines():
             match = re.match(r'(\w+)-models:.*\bhaiku=(\S+)', line)
             if match:
                 self.models[match[1]] = match[2]
+        self.model = model or self.models.get(dispatcher, '')  # of the dispatcher and its peer, never of the worker
 
     def agent(self, name):
         folder = self.fx.folder(name)
@@ -560,7 +561,7 @@ class Case:
             rules = folder / '.codex/rules'
             rules.mkdir(parents=True, exist_ok=True)
             (rules / 'ask.rules').write_text('prefix_rule(pattern=["touch"], decision="prompt")\n')
-        args = agent_argv(self.dispatcher, str(folder), self.models.get(self.dispatcher, ''), self.case, self.fx.tmp)
+        args = agent_argv(self.dispatcher, str(folder), self.model, self.case, self.fx.tmp)
         return Agent(self.fx, self.dispatcher, name, self.fx.pane(name, args, folder)), args
 
     def start(self):
@@ -795,7 +796,7 @@ def append(path, rows):
         f.write(json.dumps(held + rows, ensure_ascii=False, indent=1) + '\n')
 
 
-def run(worker, dispatcher, case, out):
+def run(worker, dispatcher, case, out, model=''):
     def stop(*_):
         raise KeyboardInterrupt
 
@@ -804,7 +805,7 @@ def run(worker, dispatcher, case, out):
     slug, fixture, sets = new_slug(), Fixture(), []
     try:
         fixture.setup()
-        sets = Case(fixture, worker, dispatcher, case, slug).run()
+        sets = Case(fixture, worker, dispatcher, case, slug, model).run()
         result, reason = 'pass', 'observed'
     except NotRun as error:
         result, reason = 'not-run', str(error)
@@ -936,15 +937,33 @@ def self_test():
     assert report_command('pi', 'A', line, 'busy', '/go').startswith('until [ -e /go ]; do')
     for kind in KINDS:
         assert not [a for a in agent_argv(kind, '/d', 'm', 'approval', '/f') if 'bypass' in a]
+    plain = ['run', 'claude', 'claude', 'approval', '--out', 'o']
+    assert arguments(plain) == ('claude', 'claude', 'approval', 'o', '')
+    assert arguments([*plain, '--dispatcher-model', 'sonnet']) == ('claude', 'claude', 'approval', 'o', 'sonnet')
+    for wrong in ([*plain, '--dispatcher-model'], [*plain, '--dispatcher-model', ''], [*plain, '--model', 'sonnet'], plain[:4]):
+        assert arguments(wrong) is None
+    named, usual = (Case(None, 'claude', 'claude', 'approval', 'x', model) for model in ('sonnet', ''))
+    assert (named.model, named.models['claude']) == ('sonnet', 'haiku') and usual.model == 'haiku'  # the worker keeps its own
     print('self-test: ok')
     return 0
+
+
+def arguments(argv):
+    """(worker, dispatcher, case, out, dispatcher model or '') of a run command, or None."""
+    if len(argv) == 8 and argv[6] == '--dispatcher-model' and argv[7]:
+        argv, model = argv[:6], argv[7]
+    else:
+        model = ''
+    if len(argv) == 6 and argv[0] == 'run' and argv[1] in KINDS and argv[2] in KINDS and argv[3] in CASES and argv[4] == '--out':
+        return (*argv[1:4], argv[5], model)
+    return None
 
 
 def main(argv):
     if argv == ['--self-test']:
         return self_test()
-    if len(argv) == 6 and argv[0] == 'run' and argv[1] in KINDS and argv[2] in KINDS and argv[3] in CASES and argv[4] == '--out':
-        return run(*argv[1:4], argv[5])
+    if found := arguments(argv):
+        return run(*found)
     print(__doc__, file=sys.stderr)
     return 2
 
