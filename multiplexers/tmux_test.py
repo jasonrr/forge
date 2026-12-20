@@ -365,6 +365,21 @@ class DetectTest(unittest.TestCase):
             with patch.object(tmux, 'process_argv', return_value=['codex', 'app-server']), self.assertRaises(ValueError):
                 tmux.codex_address()
 
+    def test_codex_endpoint_accepts_only_config_settings_before_listen(self):
+        listen = ['--listen', 'unix:///tmp/s']
+        setting = 'projects={"/x"={trust_level="trusted"}}'
+        for args, expected in (
+                (listen, 'unix:///tmp/s'), (['-c', setting, *listen], 'unix:///tmp/s'),
+                (['--config', 'a=1', '-c', 'b=2', *listen], 'unix:///tmp/s'),
+                (['-c', *listen], None), (['-c', 'novalue', *listen], None), (['-c', '--listen', 'unix:///tmp/other', *listen], None),
+                (['--stdio', *listen], None), ([*listen, '-c', 'a=1'], None), ([*listen, *listen], None), (['-c', 'a=1'], None),
+                (['--listen', 'ws://127.0.0.1:1'], None)):
+            with self.subTest(args=args), patch.object(tmux, 'process_argv', return_value=['/opt/bin/codex', 'app-server', *args]):
+                self.assertEqual(tmux.codex_endpoint(1), expected)
+        for other in (['node', 'app-server', *listen], ['codex'], []):
+            with self.subTest(args=other), patch.object(tmux, 'process_argv', return_value=other):
+                self.assertIsNone(tmux.codex_endpoint(1))
+
     def test_codex_address_refusal_reports_only_safe_stage(self):
         thread = '12345678-1234-1234-1234-123456789abc'
         env = {'CODEX_THREAD_ID': thread, 'CODEX_SESSION_ID': thread, 'CODEX_TOOL_CALL_ID': 'call'}

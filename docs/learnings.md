@@ -1712,8 +1712,15 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - tmux pair runs: a Claude dispatcher reads a report inside its running turn and draws it above an open dialog → "a new turn after the first" and "byte-identical pane" cannot pass for Claude, whatever the sender does.
 - An ownership check right after an agent starts sees its short-lived children → poll the unchanged strict check for a few seconds; do not read one sample as a refusal.
 - muster: tmux live runs proved plain delivery for all four kinds and the role for claude, pi and omp; the Codex role and the queue have no pass row → `PROVEN` lists only rows with a pass, and the first prompt is the start argument because typed input could answer a dialog.
-- tmux pair rows: seven of the eight pairs with a pi or omp dispatcher passed all nine cases → enable a pair only from its rows, and write a first failure in the row's `reason`. A Codex dispatcher was not run (trust dialog, and `codex_endpoint` accepts only `codex app-server --listen`).
+- tmux pair rows: seven of the eight pairs with a pi or omp dispatcher passed all nine cases → enable a pair only from its rows, and write a first failure in the row's `reason`. A Codex dispatcher was not run then (trust dialog); #817 ran it.
 - A live runner that reads an exit code from an agent's free text → it missed Codex's bare `17` and cost a working pair; a failed case's reader gets a look after the first failure, before the second attempt.
 - A report line that demands `suite <N> OK` → a worker with failing tests cannot tell the truth and reads the refusal as a dead dispatcher; a fixed line shape needs a form for each bad result, and its own message for a wrong shape.
 - A message that an extension sends into a pi session reaches the model as the person's words → put a label line first that says who sent it and that it approves nothing.
 - An evidence row's `reason` held the word "runner", which is the user name on CI → the gate test refused it there and passed on the Mac; write "test script" in a row.
+
+## codex-dispatcher-pairs (PR #817, 2026-12-20)
+
+- A check that accepts one exact command line blocked every live test of that path → accept the options that cannot change what the check proves (here `-c` before `--listen`), and keep each other option refused.
+- One pass rule for four harnesses failed Claude for doing its native thing → write down how each harness delivers before the pass rule, and let the owner choose an exception for one harness.
+- A cheap model that must spell a slug backward misses some answers although every report arrived once → when a live case fails, read the session file before you blame the delivery; the row stays a fail.
+- A stand-in operator may only decline a Claude dialog → Claude then often explains the declined command beside its ACK, so an exact ACK after a decline is a weak test of delivery.

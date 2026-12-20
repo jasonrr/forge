@@ -113,9 +113,14 @@ def process_argv(pid):
 
 def codex_endpoint(pid):
     args = process_argv(pid)
-    if (len(args) == 4 and os.path.basename(args[0]) == 'codex'
-            and args[1:3] == ['app-server', '--listen'] and args[3].startswith('unix:///')):
-        return args[3]
+    if not args or os.path.basename(args[0]) != 'codex' or args[1:2] != ['app-server']:
+        return None
+    rest = args[2:]
+    # A configuration setting cannot move the listener, whose socket and owner are proved apart from these words.
+    while len(rest) > 1 and rest[0] in ('-c', '--config') and '=' in rest[1] and not rest[1].startswith('-'):
+        rest = rest[2:]
+    if len(rest) == 2 and rest[0] == '--listen' and rest[1].startswith('unix:///'):
+        return rest[1]
     return None
 
 
@@ -383,7 +388,8 @@ class LaunchUncertain(Exception):
 
 # (worker, dispatcher) pairs with a full pass in engine/tests/contract/messaging/gate.json. Cut test: without this gate a dispatcher makes a checkout for a worker that cannot report back.
 PAIRS = frozenset({('claude', 'pi'), ('pi', 'pi'), ('omp', 'pi'),
-                   ('claude', 'omp'), ('codex', 'omp'), ('pi', 'omp'), ('omp', 'omp')})
+                   ('claude', 'omp'), ('codex', 'omp'), ('pi', 'omp'), ('omp', 'omp'),
+                   ('codex', 'claude'), ('omp', 'claude')})
 
 
 class PairUnproved(Exception):

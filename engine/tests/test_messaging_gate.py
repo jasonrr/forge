@@ -45,7 +45,14 @@ def validate(rows):
         if row["result"] != "pass":
             continue
         types = [e["type"] for e in events]
-        if row["operation"] in {"delivery", "lost-ack", "mixed-headless-delivery"}:
+        if row["case"] == "tmux-pair-busy" and row["receiver"]["kind"] == "claude":
+            # Claude only: it reads a report inside its running turn, so the report has no turn or ACK of its own.
+            assert row["operation"] == "delivery" and types == ["send", "accept", "receive", "complete", "observe"]
+            assert events[1]["status"] == 0
+            assert all(e["session"] == row["receiver"]["session"] and e["process"] == row["receiver"]["process"] for e in events[2:4])
+            assert events[0]["digest"] == events[2]["digest"] == hashlib.sha256(report_text(row).encode()).hexdigest()
+            assert events[-1]["seconds"] >= 10 and events[-1]["duplicate_count"] == events[-1]["peer_count"] == 0
+        elif row["operation"] in {"delivery", "lost-ack", "mixed-headless-delivery"}:
             if row["operation"] == "mixed-headless-delivery" or row["case"] in {"external-headless-worker", "external-headless-lost-result"}:
                 assert row["operation"] == ("lost-ack" if row["case"] == "external-headless-lost-result" else "mixed-headless-delivery")
                 assert row["sender"]["kind"] == "pi" and row["sender"]["mode"] == "interactive"
@@ -248,8 +255,8 @@ def pair_rows():
     return [row for row in json.loads(GATE.read_text()) if row["case"].startswith("tmux-pair-")]
 
 
-def test_pair_rows_are_well_formed():
-    for row in pair_rows():
+def check_pairs(rows):
+    for row in rows:
         assert row["case"].removeprefix("tmux-pair-") in PAIR_CASES
         assert row["sender"]["kind"] in KINDS and row["sender"]["mode"] == "interactive"
         assert row["receiver"]["kind"] in KINDS
@@ -258,10 +265,62 @@ def test_pair_rows_are_well_formed():
         case = row["case"].removeprefix("tmux-pair-")
         stale = case == "replacement" and row["receiver"]["kind"] != "codex"
         assert row["operation"] == ("stale-refusal" if stale else "lost-ack" if case == "lost-sender-result" else "delivery")
+        claude = row["receiver"]["kind"] == "claude"
         if row["result"] == "pass" and case == "approval":
-            assert row["events"][-1]["pane_equal_while_held"] is True and row["events"][-1]["held_receipt_count"] == 0
+            # Claude draws a line for a waiting message above its dialog, so for Claude only the dialog must stay equal.
+            assert row["events"][-1].get("dialog_equal_while_held" if claude else "pane_equal_while_held") is True
+            assert row["events"][-1]["held_receipt_count"] == 0
         if row["result"] == "pass" and case == "busy":
-            assert row["events"][-1]["original_completed_before_delivery"] is True
+            assert row["events"][-1].get("read_in_running_turn" if claude else "original_completed_before_delivery") is True
+
+
+def test_pair_rows_are_well_formed():
+    check_pairs(pair_rows())
+
+
+def pair_row(case, receiver, observe, types=None):
+    row = delivery()
+    at = {"session": "s2", "process": "p2"}
+    row.update(case=f"tmux-pair-{case}", transport="tmux standalone report")
+    row["receiver"] = dict(row["receiver"], kind=receiver)
+    if types:
+        row["events"] = [event for event in row["events"] if event["type"] in types]
+    assert row["events"][2].items() >= at.items()
+    row["events"][-1].update(observe)
+    return row
+
+
+def test_only_a_claude_dispatcher_may_read_a_report_in_its_running_turn():
+    inside = ("send", "accept", "receive", "complete", "observe")
+    row = pair_row("busy", "claude", {"read_in_running_turn": True}, inside)
+    validate([row])
+    check_pairs([row])
+    for change in ({"duplicate_count": 1}, {"peer_count": 1}, {"read_in_running_turn": False}):
+        damaged = copy.deepcopy(row)
+        damaged["events"][-1].update(change)
+        with pytest.raises(AssertionError):
+            validate([damaged])
+            check_pairs([damaged])
+    for at, change in ((1, {"status": 1}), (2, {"session": "s9"}), (2, {"digest": "0" * 64}), (3, {"process": "p9"}), (4, {"seconds": 9})):
+        damaged = copy.deepcopy(row)
+        damaged["events"][at].update(change)
+        with pytest.raises(AssertionError):
+            validate([damaged])
+    for kind in ("pi", "omp"):
+        with pytest.raises(AssertionError):
+            validate([pair_row("busy", kind, {"original_completed_before_delivery": True}, inside)])
+        with pytest.raises(AssertionError):
+            check_pairs([pair_row("busy", kind, {"read_in_running_turn": True})])
+
+
+def test_only_a_claude_dispatcher_may_change_its_pane_beside_an_open_dialog():
+    held = {"dialog_equal_while_held": True, "pane_equal_while_held": False, "held_receipt_count": 0}
+    row = pair_row("approval", "claude", held)
+    validate([row])
+    check_pairs([row])
+    for kind, change in (("claude", {"dialog_equal_while_held": False}), ("claude", {"held_receipt_count": 1}), ("pi", {}), ("omp", {})):
+        with pytest.raises(AssertionError):
+            check_pairs([pair_row("approval", kind, {**held, **change})])
 
 
 @pytest.mark.parametrize("dispatcher", KINDS)
