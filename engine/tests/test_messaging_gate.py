@@ -238,6 +238,46 @@ def test_pi_omp_inbox_probe_is_recorded(kind):
         assert row["operation"] == ("stale-refusal" if name.endswith("-revoke") else "delivery")
 
 
+KINDS = ("claude", "codex", "pi", "omp")
+PAIR_CASES = ("done", "failed", "blocked", "blocked-then-done", "blocked-then-failed", "busy", "approval",
+              "replacement", "lost-sender-result")
+PAIR_DISPATCHERS = []  # a task adds its dispatcher kind here before it records that kind's rows
+
+
+def pair_rows():
+    return [row for row in json.loads(GATE.read_text()) if row["case"].startswith("tmux-pair-")]
+
+
+def test_pair_rows_are_well_formed():
+    for row in pair_rows():
+        assert row["case"].removeprefix("tmux-pair-") in PAIR_CASES
+        assert row["sender"]["kind"] in KINDS and row["sender"]["mode"] == "interactive"
+        assert row["receiver"]["kind"] in KINDS
+        assert row["receiver"]["mode"] == ("explicit-shared-server" if row["receiver"]["kind"] == "codex" else "interactive")
+        assert row["transport"] == "tmux standalone report"
+        case = row["case"].removeprefix("tmux-pair-")
+        stale = case == "replacement" and row["receiver"]["kind"] != "codex"
+        assert row["operation"] == ("stale-refusal" if stale else "lost-ack" if case == "lost-sender-result" else "delivery")
+        if row["result"] == "pass" and case == "approval":
+            assert row["events"][-1]["pane_equal_while_held"] is True and row["events"][-1]["held_receipt_count"] == 0
+        if row["result"] == "pass" and case == "busy":
+            assert row["events"][-1]["original_completed_before_delivery"] is True
+
+
+@pytest.mark.parametrize("dispatcher", KINDS)
+def test_pairs_recorded(dispatcher):
+    if dispatcher not in PAIR_DISPATCHERS:
+        pytest.skip("this dispatcher's pairs are not run yet")
+    rows = [row for row in pair_rows() if row["receiver"]["kind"] == dispatcher]
+    for worker in KINDS:
+        for case in PAIR_CASES:
+            found = [row for row in rows if row["sender"]["kind"] == worker and row["case"] == f"tmux-pair-{case}"]
+            want = ["blocked", case.removeprefix("blocked-then-")] if case.startswith("blocked-then-") else None
+            if want and any(row["result"] == "pass" for row in found):
+                assert [row["outcome"] for row in found] == want and all(row["result"] == "pass" for row in found), (worker, case)
+            assert found, (worker, dispatcher, case)
+
+
 def delivery():
     sender = {"kind": "claude", "mode": "interactive", "version": "test", "session": "s1", "process": "p1"}
     receiver = dict(sender, session="s2", process="p2")
