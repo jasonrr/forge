@@ -14,7 +14,8 @@ const inactive = new Set(['idle', 'notLoaded']);
 class SettlementRefused extends Error {}
 
 async function pages(request, method, params, identify) {
-  const stage = method === 'thread/list' ? 'checkout list' : 'loaded list';
+  const stage = method === 'thread/list' ? 'checkout list'
+    : method === 'thread/turns/list' ? 'loaded turns list' : 'loaded list';
   const rows = new Map();
   const cursors = new Set();
   let cursor = null;
@@ -56,6 +57,7 @@ export async function checkoutSettlement(request, suppliedCwd, worker) {
   }
   if (!listed.has(worker)) throw new SettlementRefused('worker not listed');
   const loaded = await pages(request, 'thread/loaded/list', {}, id => id);
+  let unlistedSettled = 0;
   for (const id of loaded.keys()) {
     const { thread } = await request('thread/read', {threadId: id, includeTurns: false});
     if (thread?.id !== id || typeof thread.cwd !== 'string' || !isAbsolute(thread.cwd)) throw new SettlementRefused('loaded metadata unavailable');
@@ -71,9 +73,23 @@ export async function checkoutSettlement(request, suppliedCwd, worker) {
     const rel = relative(cwd, locationPath);
     const contained = rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
     const sameDirectory = location.dev === checkout.dev && location.ino === checkout.ino;
-    if ((contained || sameDirectory)
-        && (!listed.has(id) || thread.cwd !== cwd || !inactive.has(thread.status?.type))) {
+    if (!contained && !sameDirectory) continue;
+    if (thread.cwd !== cwd || !inactive.has(thread.status?.type)) {
       throw new SettlementRefused('loaded checkout activity uncertain');
+    }
+    if (!listed.has(id)) {
+      // Loaded idle conversations can be absent from both saved-thread listings.
+      // Require their own complete native turn history and stable idle metadata.
+      if (thread.status.type !== 'idle') throw new SettlementRefused('loaded checkout activity uncertain');
+      const turns = await pages(request, 'thread/turns/list', {threadId: id}, turn => turn?.id);
+      if ([...turns.values()].some(turn => !terminal.has(turn.status))) {
+        throw new SettlementRefused('unlisted loaded thread unsettled');
+      }
+      const { thread: current } = await request('thread/read', {threadId: id, includeTurns: false});
+      if (current?.id !== id || current.cwd !== cwd || current.status?.type !== 'idle') {
+        throw new SettlementRefused('loaded checkout activity uncertain');
+      }
+      unlistedSettled++;
     }
   }
   for (const id of listed.keys()) {
@@ -94,7 +110,7 @@ export async function checkoutSettlement(request, suppliedCwd, worker) {
   if (currentCwd !== cwd || currentCheckout.dev !== checkout.dev || currentCheckout.ino !== checkout.ino) {
     throw new SettlementRefused('checkout changed');
   }
-  return listed.size;
+  return listed.size + unlistedSettled;
 }
 
 async function run(socket, cwd, worker, wsPackage) {
@@ -128,6 +144,7 @@ async function run(socket, cwd, worker, wsPackage) {
       const id = ++nextId;
       const stage = method === 'thread/list' ? 'checkout list'
         : method === 'thread/loaded/list' ? 'loaded list'
+        : method === 'thread/turns/list' ? 'loaded turns list'
         : method === 'thread/read' ? (params.includeTurns ? 'checkout thread read' : 'loaded thread read')
         : 'initialize';
       return new Promise((resolve, reject) => {

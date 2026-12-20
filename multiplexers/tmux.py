@@ -230,6 +230,8 @@ SETTLEMENT_READER_STAGES = {
     'loaded thread read RPC refused', 'checkout thread read RPC refused',
     'checkout path unavailable', 'checkout list incomplete', 'checkout list ambiguous',
     'loaded list incomplete', 'loaded list ambiguous', 'checkout activity uncertain',
+    'loaded turns list incomplete', 'loaded turns list ambiguous', 'loaded turns list RPC refused',
+    'unlisted loaded thread unsettled',
     'worker not listed', 'loaded metadata unavailable', 'loaded checkout unresolved',
     'loaded checkout activity uncertain', 'checkout thread unsettled', 'checkout changed',
     'reader failed',

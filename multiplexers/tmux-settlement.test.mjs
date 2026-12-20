@@ -101,6 +101,57 @@ test('recorded earlier native shape settles, while unmaterialized loaded metadat
   await assert.rejects(checkoutSettlement(incomplete, cwd, worker), {message: 'loaded metadata unavailable'});
 });
 
+test('directly settles an exact checkout idle loaded thread missing from both lists', async () => {
+  const original = '12345678-1234-1234-1234-123456789abc-original';
+  const peer = '12345678-1234-1234-1234-123456789abc-peer';
+  // Same-invocation live shape: one listed worker, four loaded threads, the last idle at exact cwd.
+  const reads = [thread(worker), thread(original, {cwd: elsewhere}), thread(peer, {cwd: elsewhere}),
+    thread(other, {turns: []})];
+  const [base, calls] = native({loaded: [original, peer, worker, other], reads});
+  const inspected = [];
+  const read = async (method, params) => {
+    if (method === 'thread/turns/list') {
+      inspected.push(params);
+      assert.equal(params.threadId, other);
+      return {data: [], nextCursor: null};
+    }
+    return base(method, params);
+  };
+  assert.equal(await checkoutSettlement(read, cwd, worker), 2);
+  assert.deepEqual(inspected, [{threadId: other, cursor: null}]);
+  assert.equal(calls.filter(([method, params]) => method === 'thread/read' && params.threadId === other && !params.includeTurns).length, 2);
+});
+
+test('requires complete terminal turns and stable idle metadata for an unlisted exact checkout', async () => {
+  for (const scenario of ['two-terminal-pages', 'nonterminal', 'missing-cursor', 'duplicate-turn', 'active-after-read', 'cwd-changed-after-read', 'read-refused', 'unlisted-notLoaded']) {
+    const reads = [thread(worker), thread(other, {turns: [], status: {type: scenario === 'unlisted-notLoaded' ? 'notLoaded' : 'idle'}})];
+    const [base] = native({loaded: [worker, other], reads});
+    let inspected = false;
+    const read = async (method, params) => {
+      if (method === 'thread/turns/list') {
+        if (scenario === 'read-refused') throw Error('native history unavailable');
+        inspected = true;
+        if (scenario === 'missing-cursor') return {data: []};
+        if (scenario === 'nonterminal') return {data: [{id: 'turn-1', status: 'inProgress'}], nextCursor: null};
+        if (scenario === 'two-terminal-pages' || scenario === 'duplicate-turn') {
+          return params.cursor
+            ? {data: [{id: scenario === 'duplicate-turn' ? 'turn-1' : 'turn-2', status: 'failed'}], nextCursor: null}
+            : {data: [{id: 'turn-1', status: 'completed'}], nextCursor: 'next'};
+        }
+        return {data: [], nextCursor: null};
+      }
+      const reply = await base(method, params);
+      if (method === 'thread/read' && params.threadId === other && inspected) {
+        if (scenario === 'active-after-read') return {thread: thread(other, {status: {type: 'active'}})};
+        if (scenario === 'cwd-changed-after-read') return {thread: thread(other, {cwd: elsewhere})};
+      }
+      return reply;
+    };
+    if (scenario === 'two-terminal-pages') assert.equal(await checkoutSettlement(read, cwd, worker), 2);
+    else await assert.rejects(checkoutSettlement(read, cwd, worker), scenario);
+  }
+});
+
 test('normalizes checkout input and permits an unrelated inactive missing checkout', async () => {
   const [request] = native({
     loaded: [worker, other],
@@ -183,6 +234,8 @@ test('standalone client sends only initialize, initialized and native reads', as
           const { id, method, params } = JSON.parse(data);
           let result;
           const thread = ${JSON.stringify(thread(worker))};
+          const extra = ${JSON.stringify(thread(other, {turns: []}))};
+          const unlisted = process.env.SETTLEMENT_TEST_MODE.startsWith('unlisted-');
           if (process.env.SETTLEMENT_TEST_MODE === 'unexpected-reply' && method === 'thread/read') {
             queueMicrotask(() => this.emit('message', JSON.stringify({id: id + 100, method: 'CANARY approval request'})));
             return;
@@ -199,12 +252,19 @@ test('standalone client sends only initialize, initialized and native reads', as
             queueMicrotask(() => this.emit('message', JSON.stringify({id, result: {data:[thread], private: 'CANARY'}})));
             return;
           }
+          if (process.env.SETTLEMENT_TEST_MODE === 'unlisted-turns-refused' && method === 'thread/turns/list') {
+            queueMicrotask(() => this.emit('message', JSON.stringify({id, error: {message: 'CANARY native turn history'}})));
+            return;
+          }
           switch (method) {
           case 'initialize': result = {}; break;
           case 'initialized': return;
           case 'thread/list': result = {data: params.archived ? [] : [thread], nextCursor: null}; break;
-          case 'thread/loaded/list': result = {data: [thread.id], nextCursor: null}; break;
-          case 'thread/read': result = {thread}; break;
+          case 'thread/loaded/list': result = {data: unlisted ? [thread.id, extra.id] : [thread.id], nextCursor: null}; break;
+          case 'thread/read': result = {thread: unlisted && params.threadId === extra.id ? extra : thread}; break;
+          case 'thread/turns/list':
+            if (!unlisted || params.threadId !== extra.id) throw Error('unexpected turns read');
+            result = process.env.SETTLEMENT_TEST_MODE === 'unlisted-turns-incomplete' ? {data: []} : {data: [], nextCursor: null}; break;
           default: throw Error('mutating or unknown RPC');
           }
           const lateSend = process.env.SETTLEMENT_TEST_MODE === 'late-send-callback' && method === 'thread/read' && params.includeTurns;
@@ -226,6 +286,9 @@ test('standalone client sends only initialize, initialized and native reads', as
     const result = run(packagePath);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), {settled: 1});
+    const unlisted = run(packagePath, 'unlisted-idle');
+    assert.equal(unlisted.status, 0);
+    assert.deepEqual(JSON.parse(unlisted.stdout), {settled: 2});
     for (const [client, mode, refused] of [
       [join(packagePath, 'unavailable'), '', 'ws client unavailable'],
       [packagePath, 'native-error', 'loaded list RPC refused'],
@@ -234,6 +297,8 @@ test('standalone client sends only initialize, initialized and native reads', as
       [packagePath, 'unexpected-reply', 'native reply unexpected'],
       [packagePath, 'late-transport', 'native transport refused'],
       [packagePath, 'late-send-callback', 'native transport refused'],
+      [packagePath, 'unlisted-turns-refused', 'loaded turns list RPC refused'],
+      [packagePath, 'unlisted-turns-incomplete', 'loaded turns list incomplete'],
     ]) {
       const result = run(client, mode);
       assert.equal(result.status, 1);

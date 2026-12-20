@@ -101,6 +101,7 @@ class DetectTest(unittest.TestCase):
             cases = (
                 ([ValueError('CANARY endpoint')], None, 'endpoint precheck refused'),
                 ([row], subprocess.CalledProcessError(1, ['node', 'CANARY'], output='{"refused":"loaded metadata unavailable"}'), 'loaded metadata unavailable'),
+                ([row], subprocess.CalledProcessError(1, ['node', 'CANARY'], output='{"refused":"loaded turns list RPC refused"}'), 'loaded turns list RPC refused'),
                 ([row], subprocess.CalledProcessError(1, ['node', 'CANARY'], output='{"refused":"CANARY payload"}'), 'reader refused'),
                 ([row], subprocess.TimeoutExpired(['node', 'CANARY'], 10, output='CANARY'), 'reader timed out'),
                 ([row], OSError('CANARY'), 'reader unavailable'),

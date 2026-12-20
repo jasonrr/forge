@@ -1641,6 +1641,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Normal operator resolution of the held approval produced the exact automatic original receipt/ACK and settled worker, but the conditional complete settlement read separately refused despite a narrower native idle snapshot → preserve the checkout on the actual gate refusal, keep approval delivery evidence distinct from cleanup authorization, and do not infer the missing predicate from the narrower read.
 - Comparing loaded native working directories only by root inode misses active work in real or symlinked descendants, and normalizing then forgetting the supplied checkout alias misses retargets → require canonical containment with path boundary, directory identity and original alias revalidation before authorizing cleanup.
 - A complete native settlement read can refuse while a narrow worker snapshot reports idle → preserve fixed refusal-stage diagnostics across endpoint, client, loaded metadata and pagination boundaries; compare the actual failed invocation instead of assigning its cause from the successful subset.
+- Native loaded-thread list contained an exact-checkout idle conversation missing from both saved-thread lists, so requiring saved membership alone refused valid-looking settlement → require its own complete native terminal turn pages and stable exact idle metadata, never infer history from metadata-only read’s empty turns.
 
 ## interactive-role-checks (PR #805, 2026-12-18)
 
