@@ -35,6 +35,7 @@ def test_uncertain_creation_never_adopts_or_relaunches():
 
 
 def test_launch_intent_saved_before_creation_and_refuses_recovery(monkeypatch):
+    monkeypatch.setattr(tmux, "PROVEN", frozenset())  # these tests start a bare stand-in with no brief
     import pytest
 
     from muster import launcher
@@ -53,6 +54,7 @@ def test_launch_intent_saved_before_creation_and_refuses_recovery(monkeypatch):
 
 
 def test_direct_launch_never_places_environment_values_in_argv(monkeypatch, tmp_path):
+    monkeypatch.setattr(tmux, "PROVEN", frozenset())  # these tests start a bare stand-in with no brief
     import pytest
 
     from muster import launcher
@@ -111,6 +113,7 @@ def test_direct_agent_refuses_wrong_kind_or_checkout(agent):
 
 
 def test_fresh_launch_refuses_replaced_process_before_saving(monkeypatch, tmp_path):
+    monkeypatch.setattr(tmux, "PROVEN", frozenset())  # these tests start a bare stand-in with no brief
     from muster import launcher
 
     rec = {"owner": "run-origin", "name": "worker", "path": str(tmp_path), "pane": None,

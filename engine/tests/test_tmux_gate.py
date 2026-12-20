@@ -268,3 +268,14 @@ def test_the_gate_is_exactly_the_recorded_evidence():
     gate = json.loads((Path(__file__).parent / "contract" / "launch" / "gate.json").read_text())["tmux"]
     assert {(kind, mode) for kind, mode in tmux.PROVEN if mode != "queue"} == {
         (kind, mode) for kind in KINDS for mode in ("plain", "role") if gate[kind][mode]["result"] == "pass"}
+
+
+OLD_OBSERVATIONS = ("no credentials", "readiness and hook receipt were not established", "ended before readiness")
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("mode", ("plain", "native"))
+def test_the_plain_evidence_was_made_with_a_login(kind, mode):
+    row = json.loads((Path(__file__).parent / "contract" / "launch" / "gate.json").read_text())["tmux"][kind][mode]
+    assert not any(old in row["observation"] for old in OLD_OBSERVATIONS)
+    assert ";" in row["version"]

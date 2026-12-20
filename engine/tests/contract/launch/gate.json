@@ -106,15 +106,15 @@
   "tmux": {
     "claude": {
       "native": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable scratch startup remained present; readiness and hook receipt were not established.",
+        "result": "not-run",
+        "version": "tmux 3.8a; claude 2.1.353",
+        "observation": "The agent showed a startup dialog that needs the operator, which an agent may not answer, so no receipt was reached; the start argument was not tested further.",
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable clone and isolated socket with scratch home and no credentials: launcher.ensure did not establish delivery.",
+        "result": "not-run",
+        "version": "tmux 3.8a; claude 2.1.353",
+        "observation": "The agent showed a startup dialog that needs the operator, which an agent may not answer, so no receipt was reached; the start argument was not tested further.",
         "mode": "plain"
       },
       "role": {
@@ -126,15 +126,15 @@
     },
     "codex": {
       "native": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable scratch startup ended before readiness could be established.",
+        "result": "pass",
+        "version": "tmux 3.8a; codex-cli 0.179.0",
+        "observation": "With the installed login and the haiku model, take_tmux started the agent as the pane's direct owner with the prompt as its start argument, nothing was typed, and the hook receipt, Stop and one reply of the token were seen.",
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable clone and isolated socket with scratch home and no credentials: launcher.ensure did not establish delivery.",
+        "result": "pass",
+        "version": "tmux 3.8a; codex-cli 0.179.0",
+        "observation": "With the installed login and the haiku model, launcher.ensure delivered the prompt as the start argument with nothing typed, one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds, and a respawned pane was refused with nothing typed; the queue was not run (it needs a tracked Full access session), so it stays shut.",
         "mode": "plain"
       },
       "role": {
@@ -146,15 +146,15 @@
     },
     "pi": {
       "native": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable scratch startup remained present; readiness and hook receipt were not established.",
+        "result": "pass",
+        "version": "tmux 3.8a; pi 1.10.0",
+        "observation": "With the installed login and default model, take_tmux started the agent as the pane's direct owner with the prompt as its start argument, nothing was typed, and the hook receipt, Stop and one reply of the token were seen.",
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable clone and isolated socket with scratch home and no credentials: launcher.ensure did not establish delivery.",
+        "result": "pass",
+        "version": "tmux 3.8a; pi 1.10.0",
+        "observation": "With the installed login and default model, launcher.ensure delivered the prompt as the start argument with nothing typed, one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds, and a respawned pane was refused with nothing typed; the queue was not run (it needs a tracked Full access session), so it stays shut.",
         "mode": "plain"
       },
       "role": {
@@ -166,15 +166,15 @@
     },
     "omp": {
       "native": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable scratch startup remained present; readiness and hook receipt were not established.",
+        "result": "pass",
+        "version": "tmux 3.8a; omp 19.7.1",
+        "observation": "With the installed login and the haiku model, take_tmux started the agent as the pane's direct owner with the prompt as its start argument, nothing was typed, and the hook receipt, Stop and one reply of the token were seen.",
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable clone and isolated socket with scratch home and no credentials: launcher.ensure did not establish delivery.",
+        "result": "pass",
+        "version": "tmux 3.8a; omp 19.7.1",
+        "observation": "With the installed login and the haiku model, launcher.ensure delivered the prompt as the start argument with nothing typed, one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds, and a respawned pane was refused with nothing typed; the queue was not run (it needs a tracked Full access session), so it stays shut.",
         "mode": "plain"
       },
       "role": {

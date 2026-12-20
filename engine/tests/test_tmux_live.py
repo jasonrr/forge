@@ -213,6 +213,7 @@ def test_stop_identity_binds_original_pane(server):
 def test_direct_agent_start_keeps_identity_and_environment(server, monkeypatch, tmp_path, restricted, parent_address, clean):
     from muster import launcher
 
+    monkeypatch.setattr(tmux, "PROVEN", frozenset())  # these tests start a bare stand-in with no brief
     socket, cwd, _ = server
     if restricted:
         binary_dir = tmp_path / "bin"
@@ -343,6 +344,7 @@ def test_live_binding_move_and_release(server, tmp_path, monkeypatch):
 def test_direct_start_refuses_disappeared_agent_without_waiting(server, monkeypatch, tmp_path):
     from muster import launcher
 
+    monkeypatch.setattr(tmux, "PROVEN", frozenset())  # these tests start a bare stand-in with no brief
     socket, cwd, command = server
     ready, release = tmp_path / "ready", tmp_path / "release"
     executable = tmp_path / "codex"
@@ -458,3 +460,118 @@ def test_analysis_start_live(server, monkeypatch, tmp_path):
     assert saved["pane"] != rec["pane"]
     subprocess.run(tmux.close_argv(saved), check=True, capture_output=True)
     assert tmux.observe(socket, "%0") is not None
+
+
+LIVE = os.environ.get("TMUX_LIVE") == "1"
+DIALOGS = ("trust", "log in", "login", "sign in", "api key", "do you want")
+
+
+@pytest.mark.skipif(not LIVE, reason="TMUX_LIVE=1 runs real agents on a private tmux server")
+@pytest.mark.parametrize("mode", ["native", "plain"])
+@pytest.mark.parametrize("kind", ["claude", "codex", "pi", "omp"])
+def test_live_plain_prompt(server, monkeypatch, tmp_path, request, kind, mode):
+    """The brief is the start argument of a real agent: its hook receipt and Stop arrive, and nothing is typed."""
+    import hashlib
+    import json
+    import secrets
+
+    from muster import config, core, launcher, progress, stopping
+    from tests.live_helpers import has_reply
+
+    if not shutil.which(kind):
+        pytest.skip("provider binary missing")
+    socket, scratch, command = server
+    folder = scratch
+    if os.environ.get("TMUX_LIVE_FOLDER"):  # a folder the agent already trusts (Claude asks about any other)
+        folder = os.path.realpath(tempfile.mkdtemp(dir=os.environ["TMUX_LIVE_FOLDER"]))
+        request.addfinalizer(lambda: shutil.rmtree(folder, ignore_errors=True))
+    home = tmp_path / "home"
+    card = "t_live_tmux"
+    run_dir = home / "data" / "runs" / card
+    run_dir.mkdir(parents=True)
+    (home / "config.toml").write_text("")
+    monkeypatch.setenv("MUSTER_HOME", str(home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)  # conftest points it at an empty folder; the installed login lives in the real one
+    hook = [str(Path(__file__).resolve().parent.parent / ".venv/bin/muster"), "hook", "--card", card]
+    monkeypatch.setitem(config.settings, "multiplexer", "tmux")
+    monkeypatch.setattr(tmux, "PROVEN", frozenset({(kind, "plain"), (kind, "queue")}))
+    monkeypatch.setattr(tmux, "socket_path", lambda: socket)
+    monkeypatch.setattr(launcher, "take_worktree", lambda *args: Path(folder))
+    monkeypatch.setattr(stopping, "check", lambda *args: None)
+    monkeypatch.setattr(progress, "launched", lambda *args, **kwargs: None)
+    sends = []
+    real_send = tmux.guarded_send
+    monkeypatch.setattr(tmux, "guarded_send", lambda *a, **kw: sends.append(a) or real_send(*a, **kw))
+    settings = run_dir / "settings.json"
+    if kind == "claude":
+        core.adapter(kind).write(hook, settings)
+    token = secrets.token_hex(4)
+    rec = {"owner": card, "name": "worker", "path": folder, "workspace": folder, "settings": str(settings),
+           "model": os.environ.get(f"KINDS_LIVE_MODEL_{kind.upper()}"), "kind": kind, "tools": None, "env": [],
+           "multiplexer": "tmux", "pane": None}
+    record = run_dir / "launch.json"
+    (run_dir / "activity").mkdir()  # ensure makes it; the hooks write their markers there
+
+    def save(row):
+        core.save_json(record, row)
+        core.save_json(run_dir / "run.json", {"card": card, "launch": row})
+
+    save(rec)
+    prepare = lambda *args: f"Reply exactly {token}"  # noqa: E731
+    env = [*rec["env"], *core.adapter(kind).env(hook)]
+    if mode == "native":
+        rec["text"] = launcher.startup_prompt(prepare())
+        rec["sha256"] = hashlib.sha256(rec["text"].encode()).hexdigest()
+        rec["tmux_hook"] = hook
+        save(rec)
+        launcher.take_tmux(rec, save, hook, env)
+    else:
+        try:
+            launcher.ensure(rec, save, run_dir, prepare, hook=hook)
+        except launcher.LaunchFailure:
+            pass  # the wait for the receipt can end first; the evidence below decides
+    pane_id = tmux.parse(rec["pane"])["pane_id"]
+
+    def screen():
+        return command("capture-pane", "-p", "-t", pane_id)
+
+    # (a) the agent is the direct foreground owner and the saved terminal is the live one
+    agent = tmux.agent(rec["pane"])
+    assert agent and launcher.is_ours(agent, rec)
+    assert tmux.terminal_identity(tmux.observe(socket, pane_id)) == rec["terminal"]
+    # (b) the prompt was the start argument
+    assert sends == []
+    # (c) and (d): the exact prompt, then Stop, then the reply once
+    seen, stop = run_dir / "prompt-seen.jsonl", run_dir / "activity" / "stop"
+    deadline = time.monotonic() + 240
+    sessions = set()
+    while time.monotonic() < deadline:
+        rows = [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else []
+        sessions = {r.get("session") for r in rows if r.get("sha256") == rec["sha256"]}
+        if sessions and stop.exists():
+            break
+        if not sessions and time.monotonic() > deadline - 180 and any(d in screen().lower() for d in DIALOGS):
+            pytest.skip("startup dialog needs the operator")
+        time.sleep(1)
+    else:
+        print(screen()[-1500:])
+        pytest.fail("timeout: no matching receipt and Stop")
+    assert len(sessions) == 1 and launcher.valid_session(next(iter(sessions)))
+    time.sleep(3)
+    assert sum(has_reply(line, token) for line in screen().splitlines()) == 1
+    if mode == "native":
+        return
+    # (e) a reload from disk and ensure again starts nothing and receives nothing
+    again = json.loads(record.read_text())
+    assert launcher.ensure(again, save, run_dir, prepare, hook=hook) == "working"
+    time.sleep(10)
+    rows = [json.loads(line) for line in seen.read_text().splitlines()]
+    assert sum(r.get("sha256") == rec["sha256"] for r in rows) == 1
+    assert again["pane"] == rec["pane"] and sends == []
+    # (f) a pane respawned to another process: ensure on the saved record refuses and types nothing
+    command("respawn-pane", "-k", "-t", pane_id, "sleep", "1000")
+    time.sleep(1)
+    lost = {**json.loads(record.read_text()), "prompt": {**rec["prompt"], "state": "unknown"}, "step": "agent"}
+    with pytest.raises((launcher.LaunchFailure, tmux.Unknown, core.CommandError)):
+        launcher.ensure(lost, save, run_dir, prepare, hook=hook)
+    assert sends == [] and token not in screen()
