@@ -496,7 +496,7 @@ export default function (pi: any) {
         if (!ctx?.hasUI) return; // no person here: a one-shot run ends before a report could come
         let dir: string | undefined = (globalThis as any)[key];
         if (!dir || !fs.existsSync(dir)) {
-          const made = (dir = fs.mkdtempSync("/tmp/fx-"));
+          const made = (dir = fs.realpathSync(fs.mkdtempSync("/tmp/fx-"))); // the sender takes only a real path, and /tmp is a link on a Mac
           // The folder lives as long as the process: a reload or a new session opens a new reader on it.
           process.once("exit", () => {
             try { fs.rmSync(made, { recursive: true, force: true }); } catch {}

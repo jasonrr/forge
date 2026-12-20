@@ -535,7 +535,7 @@ class DetectTest(unittest.TestCase):
 
 class PairTest(unittest.TestCase):
     pane = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start', 'pane_id': '%1', 'pid': 10, 'started': 'pane-start'}
-    address = {'kind': 'pi', 'socket_path': '/tmp/m', 'socket_dev': 1, 'socket_ino': 2, 'pid': 11, 'started': 'later'}
+    address = {'kind': 'pi', 'inbox': '/tmp/m', 'pid': 11, 'started': 'later'}
     kinds = ('claude', 'codex', 'pi', 'omp')
 
     def run_main(self, *argv):

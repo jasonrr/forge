@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { execFile } from 'node:child_process'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
@@ -939,7 +940,7 @@ for (const omp of [false, true]) {
     const tool = s.tools.find((x) => x.name === 'forge_return_address')
     const read = async () => textOf(await tool.execute('id', {}))
     const none = 'no report address: work in this session'
-    const ui = ctx({ hasUI: true })
+    const ui = ctx({ hasUI: true, isIdle: () => true })
     try {
       assert.equal(await read(), none)
       await s.handlers.session_start({ reason: 'startup' }, ctx({ hasUI: false }))
@@ -949,6 +950,10 @@ for (const omp of [false, true]) {
       assert.equal(first.kind, agent)
       assert.equal(first.pid, process.pid)
       assert.equal(statSync(first.inbox).mode & 0o777, 0o700)
+      const helper = new URL('../../multiplexers/harness.py', import.meta.url).pathname
+      const line = 'demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none'
+      const sent = await new Promise((done) => execFile('python3', [helper, 'report', JSON.stringify(first), line], (e, out, err) => done([e?.code ?? 0, out + err]))) // the real sender to the real reader
+      assert.equal(sent[0], 0, sent[1])
       assert.equal(existsSync(join(first.inbox, 'in')) && existsSync(join(first.inbox, 'out')), true)
       assert.equal(JSON.parse(readFileSync(join(first.inbox, 'out', 'ready.json'), 'utf8')).kind, agent)
       await s.handlers[omp ? 'session_switch' : 'session_start']({}, ui)

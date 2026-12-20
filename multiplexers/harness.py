@@ -85,7 +85,7 @@ def send(address, op, origin=None, text=None, turn=None, session=None, wait=10.0
     path, answer_path = f'{folder_in}/{ident}.json', f'{folder_out}/{ident}.json'
     try:
         with open(path + '.tmp', 'w') as handle:
-            json.dump(body, handle, ensure_ascii=False)
+            json.dump(body, handle)
         os.rename(path + '.tmp', path)
     except OSError:
         return 'refused', 'no live agent at this inbox'
@@ -107,7 +107,7 @@ def send(address, op, origin=None, text=None, turn=None, session=None, wait=10.0
         return 'uncertain', 'no answer'
     if answer['ok']:
         return 'ok', answer
-    return 'refused', str(answer.get('refused', 'refused'))
+    return 'refused', CONTROL.sub(' ', str(answer.get('refused', 'refused')))[:200]  # the answer is only the agent's own words
 
 
 def validate_inbox(row):

@@ -36,7 +36,7 @@ From /forge:start: the same command, with the skill's first prompt and no model.
 
 ## Return address
 
-**When you (the dispatcher) are pi or omp:** call your `forge_return_address` tool and put its JSON in the brief as the return address. The child reports with `python3 <plugin>/multiplexers/harness.py report '<address-json>' "<report line>"` and never types into your terminal.
+**When you (the dispatcher) are pi or omp:** call your `forge_return_address` tool and put its JSON in the brief as the return address. The child reports with `python3 <plugin>/multiplexers/harness.py report '<address-json>' "<report line>"` and never types into your terminal. Put these rules in the brief too: exit 2 means the outcome is uncertain, so tell the human and never send again; `report not sent` means the line has the wrong shape, so correct it and run the command again; any other failure means refused, so tell the human.
 
 The command below is for a claude or codex dispatcher.
 
