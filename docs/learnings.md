@@ -1700,3 +1700,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## research-external-prior-art-before-choos (PR #814, 2026-12-19)
 
 - A standard under `engine/prompts/standards/` has engine tests that read its words (`tests/test_prompts.py` finds the design sections by their first bold name) → a plan that changes a standard names `bash scripts/test-engine.sh tests/test_prompts.py` in its Verify, not only the hook tests.
+
+## tmux-harness-parity (PR #815, 2026-12-19)
+
+- A probe that needs a Claude permission or inbound dialog approved → an agent may not approve it, so only the decline path gets evidence; plan the pass condition on a decline, or plan a person for that step.
+- A scratch clone under the temporary folder raises Claude's folder trust dialog → use an empty folder inside a checkout that is already trusted.
+- muster: tmux 3.8a refuses a command over about 16 KB → a brief goes through the private start file and becomes the agent's argument there, never part of the tmux command.
