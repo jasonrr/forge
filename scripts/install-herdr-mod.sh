@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Point Herdr at forge-show and forge-open in this checkout and retire this checkout's old native Home link.
+# Point Herdr at forge-open in this checkout and retire this checkout's old native Home link.
 # Add the Forge keys (web Home in terminal-browser, through scripts/web-home.sh) and print how to hide the old docked block. Idempotent.
-# `--watch` also turns on the show watcher: show pages from other machines open in local windows.
+# The show tool and its `--watch` option moved to https://github.com/jasonrr/show.
 set -euo pipefail
-usage() { echo "usage: install-herdr-mod.sh [--watch] [--home-url <web Home address>]" >&2; exit 2; }
-watch= home_url= # none given: the address the keys hold now, else web Home on this machine (http://127.0.0.1:8801)
+usage() { echo "usage: install-herdr-mod.sh [--home-url <web Home address>]" >&2; exit 2; }
+home_url= # none given: the address the keys hold now, else web Home on this machine (http://127.0.0.1:8801)
 while [ $# -gt 0 ]; do
   case "$1" in
-    --watch) watch=1; shift ;;
+    --watch) echo "install-herdr-mod: --watch moved to https://github.com/jasonrr/show; run its install.sh --watch" >&2; exit 2 ;;
     --home-url) [ $# -ge 2 ] || usage; home_url="$2"; shift 2 ;;
     *) usage ;;
   esac
@@ -19,7 +19,7 @@ if common="$(for name in ${!GIT_@}; do unset "$name"; done; git -C "$root" rev-p
   stable="${common%/.git}"
 fi
 app="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-for mod in forge-show forge-open; do
+for mod in forge-open; do
   src="$root/herdr/mods/$mod"
   [ ! -f "$stable/herdr/mods/$mod/main.js" ] || src="$stable/herdr/mods/$mod"
   dst="$app/mods/$mod"
@@ -33,6 +33,18 @@ for mod in forge-show forge-open; do
   fi
   [ -n "$linked" ] || { ln -s "$src" "$dst"; echo "install-herdr-mod: $dst -> $src"; }
 done
+
+# The show tool moved to https://github.com/jasonrr/show. Retire this checkout's old forge-show link, and only that link:
+# a symlink whose text is this checkout's herdr/mods/forge-show. Its target is gone, so the text is compared, as for the
+# legacy forge link below. Any other forge-show entry is the person's.
+old_show="$app/mods/forge-show"
+if [ -L "$old_show" ]; then
+  old_target="$(readlink "$old_show")"; old_target="${old_target%/}"
+  if [ "$old_target" = "$root/herdr/mods/forge-show" ] || [ "$old_target" = "$stable/herdr/mods/forge-show" ]; then
+    rm "$old_show"
+    echo "install-herdr-mod: removed the old forge-show link; the show tool is now https://github.com/jasonrr/show (run its install.sh)"
+  fi
+fi
 
 # Compare physical parents and the literal leaf: it can be missing or itself a symlink.
 # The suffix keeps command substitution from stripping newlines in path names.
@@ -67,19 +79,6 @@ elif [ -L "$legacy" ] || [ -e "$legacy" ]; then
   echo "install-herdr-mod: $legacy is not this checkout's old native Home link; left alone"
 fi
 
-# --watch: this machine shows other machines' show pages in local floating windows (show/show.mjs watch). Use it on
-# the machine you sit at, not on a box you reach over Herdr. To turn it off: rm ~/.cache/forge/show/watch-on; hc kill forge-show-watch
-if [ -n "$watch" ]; then
-  show_dir="${FORGE_SHOW_DIR:-$HOME/.cache/forge/show}"
-  mkdir -p "$show_dir" && touch "$show_dir/watch-on"
-  show_root="$root"
-  [ ! -f "$stable/show/show.mjs" ] || show_root="$stable"
-  if command -v node >/dev/null; then
-    echo "install-herdr-mod: show watcher $(node "$show_root/show/show.mjs" watch --ensure || echo 'not started; the next session start tries again')"
-  else
-    echo 'install-herdr-mod: show watcher on; node not found, so it starts at the next session start'
-  fi
-fi
 command -v node >/dev/null || { echo "install-herdr-mod: node not found; keys and the hide hint skipped" >&2; exit 0; }
 web_script="$root/scripts/web-home.sh"
 [ ! -f "$stable/scripts/web-home.sh" ] || web_script="$stable/scripts/web-home.sh"
