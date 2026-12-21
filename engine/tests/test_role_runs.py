@@ -649,7 +649,7 @@ def test_a_debugger_launch_is_not_asked_whether_it_can_push(machine, clone, srt,
 
 @pytest.fixture
 def hc_clone(machine, clone, monkeypatch, tmp_path):
-    """clone's world on herdr-core (hc types the line, so a role's srt wrapper works). pi's store holds two API keys
+    """clone's world on herdr-core (hc starts the line as the terminal's program, so a role's srt wrapper works). pi's store holds two API keys
     and a login; omp's own store an API key (openrouter) and a login (anthropic); each omp session store starts empty
     and gets what an import brings it (machine["omp_sessions"], by PI_CONFIG_DIR, relative to the home folder). The srt fixture's
     /bin/omp does not exist, so its first bytes are faked as a compiled program's (pi.harness reads them)."""
@@ -707,13 +707,14 @@ def walled_launch(clone, machine, kind, model, role="coder", verify="pytest -q")
 
 
 @pytest.mark.parametrize("kind, model", [("pi", "openai/gpt-5.4-mini"), ("omp", "openrouter/openai/gpt-5.4-nano")])
-def test_a_pi_or_omp_role_is_typed_inside_srt_with_its_sessions_agent_dir_and_events_folder(machine, hc_clone, srt, kind, model):
+def test_a_pi_or_omp_role_starts_inside_srt_with_its_sessions_agent_dir_and_events_folder(machine, hc_clone, srt, kind, model):
     run = walled_launch(hc_clone, machine, kind, model)
     directory = runs.run_dir(run["card"])
-    [line] = machine["world"].typed
-    words = shlex.split(line)
+    [argv] = machine["world"].hc_runs
+    assert argv[:2] == ["/bin/zsh", "-lic"] and argv[2].startswith("env -i ")
+    words = argv[4:]
     env = dict(pair.split("=", 1) for pair in run["launch"]["env"])
-    assert words[:2] == ["env", "-i"] and words[words.index("/bin/srt") + 1:][:3] == [
+    assert words[words.index("/bin/srt") + 1:][:3] == [
         "--settings", str(directory / "settings.srt.json"), "--"]
     assert words[-2:] == ["--model", model] and "-e" in words and f"/bin/{kind}" in words
     assert env["TMPDIR"] == str(directory / "cache" / "tmp")

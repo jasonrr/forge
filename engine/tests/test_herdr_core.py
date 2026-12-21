@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import shlex
 
@@ -8,6 +9,7 @@ import muster.config as config
 import muster.core as core
 import muster.multiplexers as multiplexers
 import muster.multiplexers.herdr_core as herdr_core
+from muster.core import run as real_run
 from muster.multiplexers import NotReady
 from tests.fake_herdr import AGENTS
 from tests.fake_herdr_core import HcWorld
@@ -104,9 +106,9 @@ def labelled(w, name):
     return next(t for t in w.hc.values() if t["name"] == name)["labels"]
 
 
-def test_open_tab_starts_a_labelled_shell_then_labels_it_into_a_new_space(w):
+def test_create_starts_a_labelled_shell_then_labels_it_into_a_new_space(w):
     path = checkout(w)
-    assert herdr_core.open_tab(path, path, "run", [], "run-x") == "run-x"
+    assert herdr_core.create(path, path, "run-x") == "run-x"
     run = calls(w, "hc", "run")[0]
     assert run[run.index("--name") + 1] == "run-x"
     assert run[run.index("--cwd") + 1] == path
@@ -118,27 +120,27 @@ def test_open_tab_starts_a_labelled_shell_then_labels_it_into_a_new_space(w):
     assert "--name" not in calls(w, "herdr-app", "do", "space.new")[0]  # unnamed, so the app nests it under its repo
 
 
-def test_open_tab_reuses_the_space_already_open_on_the_folder(w):
+def test_create_reuses_the_space_already_open_on_the_folder(w):
     path = checkout(w)
     w.spaces["sp9"] = {"name": "x", "folder": path}
-    herdr_core.open_tab(path, path, "run", [], "run-x")
+    herdr_core.create(path, path, "run-x")
     assert not calls(w, "herdr-app", "do", "space.new")
     assert calls(w, "hc", "label")[-1][3] == "herdr.space=sp9"
 
 
-def test_open_tab_opens_a_window_when_none_is_up(w):
+def test_create_opens_a_window_when_none_is_up(w):
     path = checkout(w)
     w.window = False
-    herdr_core.open_tab(path, path, "run", [], "run-x")
+    herdr_core.create(path, path, "run-x")
     assert ["open", "-g", "-a", "Herdr"] in calls(w, "open")
     assert "herdr.space" in labelled(w, "run-x")
 
 
-def test_open_tab_runs_hidden_when_no_window_comes_up(w, monkeypatch):
+def test_create_runs_hidden_when_no_window_comes_up(w, monkeypatch):
     path = checkout(w)
     w.window = w.opens = False
     jump(monkeypatch, 0, 31)
-    assert herdr_core.open_tab(path, path, "run", [], "run-x") == "run-x"
+    assert herdr_core.create(path, path, "run-x") == "run-x"
     assert "herdr.space" not in labelled(w, "run-x")
     assert "runs hidden" in core.log_path("multiplexers").read_text()
 
@@ -147,9 +149,9 @@ def test_open_tab_reuses_a_live_terminal_and_labels_it_into_a_space_later(w, mon
     path = checkout(w)
     w.window = w.opens = False
     jump(monkeypatch, 0, 31)
-    herdr_core.open_tab(path, path, "run", [], "run-x")
+    herdr_core.create(path, path, "run-x")
     w.window = True
-    herdr_core.open_tab(path, path, "run", [], "run-x")
+    herdr_core.create(path, path, "run-x")
     assert len(calls(w, "hc", "run")) == 1
     (sid,) = w.spaces
     assert len([c for c in calls(w, "hc", "label") if c[3] == f"herdr.space={sid}"]) == 1
@@ -159,7 +161,7 @@ def test_open_tab_refuses_a_name_live_in_another_workspace(w):
     path = checkout(w)
     w.term("run-x", "/other", {"muster.path": "/other"})
     with pytest.raises(core.CommandError, match="belongs to /other"):
-        herdr_core.open_tab(path, path, "run", [], "run-x")
+        herdr_core.create(path, path, "run-x")
     assert not calls(w, "hc", "run")  # refused before anything was started or labelled
 
 
@@ -236,53 +238,166 @@ def test_agent_is_none_for_a_shell_a_finished_terminal_a_stale_status_and_after_
     assert herdr_core.agent("run-z") is None
 
 
-def test_start_agent_types_env_and_claude_then_returns_when_ready(w):
-    path = checkout(w)
-    herdr_core.open_tab(path, path, "run", [], "run-x")
-    herdr_core.start_agent("run-x", "claude", "run-x", ["claude", "--model", "opus"], ["A=1"])
-    assert w.typed == ["env A=1 claude --model opus"]
+def started(w, path, argv=("claude",), env=(), **kw):
+    herdr_core.start_agent("run-x", "claude", "run-x", list(argv), list(env), workspace=path, path=path, **kw)
 
 
-def test_a_clean_start_types_env_minus_i_instead(w):
+def test_start_agent_makes_the_terminal_with_env_and_claude_and_types_nothing(w):
     path = checkout(w)
-    herdr_core.open_tab(path, path, "run", [], "run-x")
-    herdr_core.start_agent("run-x", "claude", "run-x", ["claude", "--model", "opus"], ["A=1"], clean=True)
-    assert w.typed == [f"{multiplexers.clean_env(['A=1'])} claude --model opus"]
+    started(w, path, ["claude", "--model", "opus"], ["A=1"])
+    assert w.hc_runs == [herdr_core.start_line(["claude", "--model", "opus"], ["A=1"])]
+    assert w.typed == []
+    run = calls(w, "hc", "run")[0]
+    assert "--json" in run[:run.index("--")] and run[run.index("--name") + 1] == "run-x"
+    assert run[run.index("--cwd") + 1] == path and f"muster.path={path}" in run
+    assert herdr_core.agent("run-x")["agent_status"] == "idle"
+
+
+def test_a_clean_start_puts_env_minus_i_inside_the_wrapper(w):
+    path = checkout(w)
+    started(w, path, ["claude", "--model", "opus"], ["A=1"], clean=True)
+    assert w.hc_runs[0][:2] == ["/bin/zsh", "-lic"]
+    assert w.hc_runs[0][2] == multiplexers.clean_env(()) + ' "$@"; exec "$0" -li'
+    assert w.hc_runs[0][3:] == ["/bin/zsh", "A=1", "claude", "--model", "opus"]
 
 
 def test_start_agent_returns_at_a_trust_dialog(w):
     path = checkout(w)
     w.hc_start = "blocked"
-    herdr_core.open_tab(path, path, "run", [], "run-x")
-    herdr_core.start_agent("run-x", "claude", "run-x", ["claude"], [])
+    started(w, path)
     assert herdr_core.agent("run-x")["agent_status"] == "blocked"
 
 
-def test_start_agent_waits_for_a_booting_claude_without_typing(w):
-    path = checkout(w)
+def test_start_agent_waits_for_an_agent_already_running_without_a_new_terminal(w):
     w.hc_late = 2
-    address = herdr_core.open_tab(path, path, "run", [], "run-x")
-    w.hc_claude(next(t["address"] for t in w.hc.values() if t["name"] == address), "idle")
-    herdr_core.start_agent("run-x", "claude", "run-x", ["claude"], [])
-    assert w.typed == []
+    path, _ = w.hc_live(w.clone, "muster/7", "run-x")
+    started(w, path)
+    assert calls(w, "hc", "run") == [] and calls(w, "hc", "kill") == []
 
 
-def test_start_agent_types_nothing_into_a_pane_running_something_else(w):
+def test_start_agent_waits_through_no_foreground_and_the_wrapper(w, monkeypatch):
     path = checkout(w)
-    herdr_core.open_tab(path, path, "run", [], "run-x")
-    next(t for t in w.hc.values() if t["name"] == "run-x")["foreground"] = {"argv": ["vim"], "pid": 1}
+    w.hc_fg_late = 2
+    w.hc_start = "none"
+    herdr_core.create(path, path, "run-x", herdr_core.start_line(["claude"], []))
+    address = w.find("run-x")["address"]
+    monkeypatch.setattr(herdr_core, "sleep", lambda s: w.hc_claude(address, "idle"))
+    started(w, path)
+    assert len(calls(w, "hc", "run")) == 1 and calls(w, "hc", "kill") == []
+
+
+def test_start_agent_makes_a_shell_only_terminal_again_with_the_agent(w):
+    path = checkout(w)
+    old = w.term("run-x", path, {"muster.path": path})
+    started(w, path)
+    assert old not in w.hc and len(w.hc_runs) == 1
+    assert herdr_core.agent("run-x")["agent_status"] == "idle"
+    first = w.find("run-x")["address"]
+    w.hc_exit(first)  # the agent exited: the wrapper's shell is left
+    started(w, path)
+    assert first not in w.hc and len(w.hc_runs) == 2
+    assert herdr_core.agent("run-x")["agent_status"] == "idle"
+
+
+def test_start_agent_starts_nothing_over_a_shell_with_work_in_it(w):
+    path = checkout(w)
+    old = w.term("run-x", path, {"muster.path": path})
+    w.pid += 1
+    w.procs[w.pid] = (w.hc[old]["pid"], "npm run dev")
+    with pytest.raises(core.CommandError, match=r"has a shell with work in it \(npm run dev\); nothing started"):
+        started(w, path)
+    assert calls(w, "hc", "kill") == [] and w.hc_runs == [] and w.hc[old]["state"] == "live"
+
+
+def test_start_agent_removes_a_finished_terminal_of_its_name_first(w):
+    path = checkout(w)
+    started(w, path)
+    old = w.find("run-x")["address"]
+    w.end(w.hc[old])
+    started(w, path)
+    assert old not in w.hc and len(w.hc_runs) == 2
+    assert herdr_core.agent("run-x")["agent_status"] == "idle"
+
+
+def test_start_agent_raises_with_the_screen_when_the_agent_exits_at_start(w, monkeypatch):
+    path = checkout(w)
+    w.hc_start = "none"
+    left = []
+    monkeypatch.setattr(herdr_core, "sleep", lambda s: left or left.append(w.hc_exit(w.find("run-x")["address"])))
+    with pytest.raises(core.CommandError, match="claude exited at start in run-x: screen of t"):
+        started(w, path)
+    assert w.find("run-x")["state"] == "live" and calls(w, "hc", "kill") == []
+
+
+def test_a_failed_hc_run_keeps_no_env_pair_in_its_message(w, monkeypatch, tmp_path):
+    """hc run's argv holds the env pairs; an hc that echoes its arguments on failure must not put them in the error."""
+    fake = tmp_path / "bin" / "hc"
+    fake.parent.mkdir()
+    fake.write_text('#!/bin/sh\necho "$@" >&2\necho \'{"error": {"kind": "spawn_failed", "message": "x"}}\' >&2\nexit 2\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
+    fallback = core.run
+    monkeypatch.setattr(core, "run", lambda argv, **kw: real_run(argv) if argv[:2] == ["hc", "run"] else fallback(argv, **kw))
+    path = checkout(w)
+    with pytest.raises(core.CommandError) as e:
+        herdr_core.create(path, path, "run-x", herdr_core.start_line(["claude"], ["SECRET=xyz"]))
+    text = str(e.value)
+    assert "hc run failed for run-x" in text and "exit 2" in text and "spawn_failed" in text and "xyz" not in text
+
+
+def test_start_agent_starts_nothing_in_a_pane_running_something_else(w):
+    path = checkout(w)
+    herdr_core.create(path, path, "run-x")
+    t = w.find("run-x")
+    t["foreground"] = {"argv": ["vim"], "pid": 1}
     with pytest.raises(core.CommandError, match="already runs vim"):  # not the 120 s timeout's own error
-        herdr_core.start_agent("run-x", "claude", "run-x", ["claude"], [])
-    assert w.typed == []
+        started(w, path)
+    assert calls(w, "hc", "kill") == [] and w.hc_runs == []
+    t["foreground"] = {"argv": ["/bin/zsh"], "pid": 999}  # a shell that is not the terminal's own
+    with pytest.raises(core.CommandError, match="already runs /bin/zsh"):
+        started(w, path)
+    assert calls(w, "hc", "kill") == [] and w.hc_runs == []
+
+
+def test_start_agent_refuses_a_terminal_of_another_workspace(w):
+    path = checkout(w)
+    w.term("run-x", "/other", {"muster.path": "/other"})
+    with pytest.raises(core.CommandError, match="belongs to /other"):
+        started(w, path)
+    assert calls(w, "hc", "kill") == []
 
 
 def test_start_agent_times_out(w, monkeypatch):
     path = checkout(w)
     w.hc_start = "none"
-    herdr_core.open_tab(path, path, "run", [], "run-x")
     jump(monkeypatch, 0, 121)
     with pytest.raises(core.CommandError, match="was not ready in run-x within 120 s"):
-        herdr_core.start_agent("run-x", "claude", "run-x", ["claude"], [])
+        started(w, path)
+
+
+@pytest.mark.parametrize("late", [1, 0])
+def test_session_reads_a_starting_terminal_as_unknown_not_gone(w, late):
+    path = checkout(w)
+    w.hc_start = "none"
+    herdr_core.create(path, path, "run-x", herdr_core.start_line(["claude"], []))
+    w.fg_late[w.find("run-x")["address"]] = late
+    assert herdr_core.session({"pane": "run-x", "name": "run-x", "path": path}, recheck=True) == (None, None)
+
+
+@pytest.mark.parametrize("late", [1, 0])
+def test_quiet_waits_on_a_terminal_whose_agent_is_starting(w, late):
+    path = checkout(w)
+    w.hc_start = "none"
+    herdr_core.create(path, path, "run-x", herdr_core.start_line(["claude"], []))
+    w.fg_late[w.find("run-x")["address"]] = late
+    with pytest.raises(NotReady, match="its agent is starting"):
+        herdr_core.quiet(path)
+
+
+def test_open_tab_makes_no_terminal(w):
+    path = checkout(w)
+    assert herdr_core.open_tab(path, path, "run", [], "run-x") == "run-x"
+    assert calls(w, "hc", "run") == []
 
 
 def test_prompt_delivers_with_turn_proof(w):
@@ -418,7 +533,7 @@ def test_a_missing_herdr_app_binary_runs_hidden(w, monkeypatch):
             raise FileNotFoundError(argv[0])
         return real(argv, env)
     monkeypatch.setattr(core, "run", run)
-    assert herdr_core.open_tab(path, path, "run", [], "run-x") == "run-x"
+    assert herdr_core.create(path, path, "run-x") == "run-x"
     assert "herdr.space" not in w.find("run-x")["labels"]
 
 
@@ -524,7 +639,7 @@ def test_quiet_passes_a_checkout_with_no_terminals(w):
 
 def test_remove_closes_the_space_ends_terminals_and_removes_the_checkout(w):
     path, _ = w.hc_live(w.clone, "muster/7", "run-x", state="done")
-    herdr_core.open_tab(path, path, "run", [], "run-x")
+    herdr_core.create(path, path, "run-x")
     argv = herdr_core.remove_argv(path, path, False)
     w.handle(argv)
     assert w.spaces == {}
@@ -635,8 +750,7 @@ def test_a_bare_shell_is_its_own_foreground_and_claude_gone_leaves_no_agent(w):
     """Live 2026-11-19: hc reports a shell at its prompt as foreground `/bin/zsh -l`; after Claude exits the status
     stays but the foreground is the shell again."""
     path = checkout(w)
-    herdr_core.open_tab(path, path, "run", [], "run-x")
-    herdr_core.start_agent("run-x", "claude", "run-x", ["claude"], [])
+    started(w, path)
     assert herdr_core.agent("run-x")["agent_status"] == "idle"
     next(t for t in w.hc.values() if t["name"] == "run-x")["foreground"] = None  # Claude exited, status left
     assert herdr_core.agent("run-x") is None
@@ -674,7 +788,7 @@ def test_a_space_of_a_remote_machine_on_the_folder_is_not_the_checkouts_space(w,
     path = checkout(w)
     w.spaces["remote"] = {"name": "x", "folder": path}
     with_machine_space(w, monkeypatch)
-    herdr_core.open_tab(path, path, "run", [], "run-x")
+    herdr_core.create(path, path, "run-x")
     assert len(calls(w, "herdr-app", "do", "space.new")) == 1
     assert calls(w, "hc", "label")[-1][3] != "herdr.space=remote"
 
@@ -694,7 +808,7 @@ def test_kind_ignores_a_stray_brace_before_the_json():
 
 def test_close_tab_ends_and_removes_the_terminal_and_closing_one_already_gone_is_no_error(w):
     path = checkout(w)
-    pane = herdr_core.open_tab(path, path, "run", [], "run-x")
+    pane = herdr_core.create(path, path, "run-x")
     herdr_core.close_tab(pane)
     assert herdr_core.pane(pane) is None
     herdr_core.close_tab(pane)  # hc no longer knows it: counts as closed
@@ -752,13 +866,13 @@ def test_start_waits_past_missing_status_then_accepts_ready(w, monkeypatch):
     path, address = w.hc_live(w.clone, "muster/7", "run-x")
     w.hc[address]["status"] = None
     monkeypatch.setattr(herdr_core, "sleep", lambda _: w.hc[address].update(status={"app": "claude-code", "state": "idle"}))
-    herdr_core.start_agent("run-x", "claude", "run-x", ["claude"], [])
+    started(w, path)
     assert herdr_core.agent("run-x")["agent_status"] == "idle"
 
 
 def test_start_reports_persistent_missing_status_after_wait(w, monkeypatch):
-    _, address = w.hc_live(w.clone, "muster/7", "run-x")
+    path, address = w.hc_live(w.clone, "muster/7", "run-x")
     w.hc[address]["status"] = None
     jump(monkeypatch, 0, 1, 121)
-    herdr_core.start_agent("run-x", "claude", "run-x", ["claude"], [])
+    started(w, path)
     assert herdr_core.agent("run-x")["startup_dialog"]

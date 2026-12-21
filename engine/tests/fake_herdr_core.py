@@ -107,6 +107,8 @@ class HcWorld(OrcaWorld):
                 self.pid += 1
                 self.procs[self.pid] = (1, "-/bin/zsh -l")
                 t.update(pid=self.pid, status=None, foreground=None, argv=None)
+                self.fg_late.pop(t["address"], None)  # a restarted shell shows its foreground at once
+                self.booting.pop(t["address"], None)
 
     def find(self, target):
         """The live terminal with this name or address, else a finished one, else None."""
@@ -217,13 +219,8 @@ class HcWorld(OrcaWorld):
             t = self.find(target)
             if t is None or t["state"] != "live":
                 fail(argv, "not_found", 3)
-            if t["foreground"] is None:  # a shell at its prompt: muster types Claude's command line
-                assert "--wait" not in opts
-                self.typed.append(text)
-                fake_inbox.started(self, t["address"], shlex.split(text))
-                if self.hc_start != "none":
-                    self.hc_claude(t["address"], self.hc_start)
-                return json.dumps({"started": None, "status": None, "turn": t["turn"]})
+            if t["foreground"] is None:  # a shell at its prompt: nothing types a start line into it any more
+                raise AssertionError(f"typed into a shell: {text[:80]}")
             if (t["status"] or {}).get("state") == "blocked" or self.hc_send == "blocked":
                 fail(argv, "blocked", 9)  # refused before typing
             assert opts in (["--wait", "--timeout", "10"], []), opts

@@ -692,13 +692,15 @@ def take_agent(rec, save, hook, env, creation=None):
     if started:
         elsewhere = (multiplexer.agent(rec["name"], workspace=rec["workspace"], **options) if multiplexer.NAME == "orca"
                      else multiplexer.agent(rec["name"])) if agent is None else None
-        if elsewhere:
+        if elsewhere and elsewhere.get("pane_id") != rec["pane"]:  # the pane's own agent, still booting, is not another
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {elsewhere.get('pane_id')}")
         rec["step"] = "agent"
         save(rec)
         stopping.check(rec["owner"])
         if multiplexer.NAME == "orca":
             options["expected_terminal"] = rec.get("terminal") or (rec.get("prompt") or {}).get("terminal")
+        if multiplexer.NAME == "herdr-core":
+            options.update(workspace=rec["workspace"], path=rec["path"])  # its start makes the terminal with the agent
         if wrapped_herdr:
             def save_shell(proof):
                 rec["role_shell"] = proof

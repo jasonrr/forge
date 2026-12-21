@@ -95,7 +95,7 @@ def snapshot():
 def test_a_live_run_end_to_end(clone):
     made = herdr_core.create_worktree(clone, BRANCH, "main", PATH, "live")
     assert made == {"workspace": PATH, "path": PATH}
-    pane = herdr_core.open_tab(PATH, PATH, "run", [], NAME)
+    pane = herdr_core.create(PATH, PATH, NAME)
     address = herdr_core.get(pane)["address"]
     if herdr_core.up():
         deadline = time.time() + 10  # the label moves the terminal into its space a moment later, not at once
@@ -107,7 +107,7 @@ def test_a_live_run_end_to_end(clone):
     time.sleep(2)
     assert snapshot() == first
 
-    herdr_core.start_agent(NAME, "claude", NAME, ["claude", "--model", "haiku"], [])
+    herdr_core.start_agent(NAME, "claude", NAME, ["claude", "--model", "haiku"], [], workspace=PATH, path=PATH)  # the shell above is made again with Claude
     assert herdr_core.agent(NAME)["agent_status"] == "blocked"  # the untrusted checkout's trust dialog
     with pytest.raises(multiplexers.NotReady):
         herdr_core.quiet(PATH)
@@ -132,7 +132,7 @@ def test_a_live_run_end_to_end(clone):
 
 def test_a_killed_name_can_be_reused(clone):
     herdr_core.create_worktree(clone, BRANCH, "main", PATH, "live")
-    herdr_core.open_tab(PATH, PATH, "run", [], NAME)
+    herdr_core.create(PATH, PATH, NAME)
     core.run(["hc", "kill", NAME, "--json"])
-    herdr_core.open_tab(PATH, PATH, "run", [], NAME)
+    herdr_core.create(PATH, PATH, NAME)
     assert herdr_core.get(NAME)["state"] == "live"
