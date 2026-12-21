@@ -47,7 +47,7 @@ def setup_trouble(step, error):
 #
 # A launch starts its agent with no task, confirms it ready or at a dialog, then gives it the first prompt (by its inbox
 # for claude, pi and omp; Codex on every multiplexer, and every kind on tmux, takes it as its start argument). herdr and
-# herdr-core make the agent's pane with the agent as its program and wait there (start_agent): nothing is typed. A
+# herdr-core make the agent's pane with the agent as its program and wait there (start_agent): nothing is typed.
 # An uncertain delivery stays uncertain: the evidence is read before anything is sent again, and an unknown is never
 # resent without a person's --resend.
 #

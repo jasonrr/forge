@@ -94,8 +94,9 @@ AFTER = '"$@"; exec "$0" -li'
 
 
 def start_line(argv, env, clean=False):
-    """The argv a Herdr terminal or herdr pane starts with: the agent under the wrapper with env's pairs (`env K=V …`), or when clean
-    `env -i` with clean_env's names, which the wrapper's own login shell expands, then env's pairs. Nothing is typed. The pairs are in this argv, so an error must never quote it."""
+    """The argv a Herdr terminal or herdr pane starts with: the agent under the wrapper with env's pairs (`env K=V …`),
+    or when clean `env -i` with clean_env's names, which the wrapper's own login shell expands, then env's pairs.
+    Nothing is typed. The pairs are in this argv, so an error must never quote it."""
     if clean:
         return [ZSH, "-lic", f"{clean_env(())} {AFTER}", ZSH, *env, *argv]
     return [ZSH, "-lic", AFTER, ZSH, *(["env", *env] if env else []), *argv]

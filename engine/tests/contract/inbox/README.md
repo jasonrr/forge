@@ -68,7 +68,7 @@ Codex has no file inbox: a Codex app-server holds the session, and the engine's 
 
   `input` is `[{"type":"text","text":<text>}]`. The answer to a request of the server is `{"id":<its id>,"result":{"decision":"accept"|"decline"}}`, sent only to the one command approval `approve` names. Never sent, in any request: `sandboxPolicy`, `approvalPolicy`, `cwd`, `model`, `config`, `sandbox`, `permissions`, `approvalsReviewer`, `collaborationMode`, `environments`, or any key not in the table (one `turn/start` that carried `sandboxPolicy` turned a role's wall off for the rest of its thread). The client answers no other request of the server: it leaves it unanswered and closes the connection. What Codex then does with it is recorded in `## Live proof, codex client`.
 - **State:** from `thread/read`. `idle` is idle. `active` is busy, with `waiting` `"approval"` when `activeFlags` has `waitingOnApproval`, `"input"` when it has `waitingOnUserInput`, else null. Any other status (`notLoaded`: this server does not hold the thread; `systemError`), and an error answer, is `refused: "no live agent at this inbox"`. The turn is the newest of `thread/turns/list` (limit 1, newest first). It runs when its `status` is `inProgress`.
-- **Turn:** for codex, `turn` is the server's own turn id (a string), not a counter. A caller passes back unchanged the `turn` that `inspect` gave. Stage 3b's `track.interrupt` does inspect, then interrupt with that string.
+- **Turn:** for codex, `turn` is the server's own turn id (a string), not a counter. A caller passes back unchanged the `turn` that `inspect` gave. `track.interrupt` does inspect, then interrupt with that string.
 
 | op | idle | busy |
 |---|---|---|
