@@ -131,29 +131,6 @@ def test_a_stop_tapped_after_the_run_finished_ends_stale_and_archives_nothing(ma
     assert [r["status"] for r in blocked()] == ["stale"] and typed == []
 
 
-def test_an_answer_that_repeats_an_earlier_prompt_is_still_typed(machine, coder, monkeypatch):
-    import hashlib
-    asked(machine, coder, monkeypatch)
-    with_launch("codex")
-    monkeypatch.setattr(decisions, "_inbox_of", lambda run: None)  # the typed route, which stage 3c deletes with this test
-    [req] = blocked("open")
-    evidence = decisions.run_of(CARD)["evidence_dir"]
-    sha = hashlib.sha256(b"ok").hexdigest()
-    old = time.time() - 3600  # the human typed "ok" in this pane long before the request
-    os.makedirs(evidence, exist_ok=True)
-    with open(os.path.join(evidence, "prompt-seen.jsonl"), "a") as seen:
-        seen.write(json.dumps({"at": old, "sha256": sha}) + "\n")
-    typed_text = []
-    monkeypatch.setattr(decisions.time, "sleep", lambda s: None)
-    monkeypatch.setattr(decisions, "SEEN_WAIT", 0)
-    monkeypatch.setattr(decisions.multiplexers, "of", lambda run: type("M", (), {
-        "NAME": "fake", "agent": lambda self, pane: {"agent": "codex", "agent_status": "idle"},
-        "prompt": lambda self, pane, text: typed_text.append(text)})())
-    answer(req, "ok")
-    runs.flush()
-    assert typed_text == ["ok"]  # the old line is not evidence for this answer
-
-
 def test_a_typed_answer_the_agent_saw_before_a_hook_moved_the_run_ends_sent(machine, coder, monkeypatch):
     asked(machine, coder, monkeypatch)
     [req] = blocked("open")
@@ -164,34 +141,6 @@ def test_a_typed_answer_the_agent_saw_before_a_hook_moved_the_run_ends_sent(mach
     runs.flush()
     [done] = blocked()
     assert done["status"] == "done" and done["outcome"] == adhoc.SENT
-
-
-def test_a_kill_after_the_pane_took_the_answer_finishes_the_move_without_typing_again(machine, coder, monkeypatch):
-    asked(machine, coder, monkeypatch)
-    with_launch("codex")
-    monkeypatch.setattr(decisions, "_inbox_of", lambda run: None)  # the typed route, which stage 3c deletes with this test
-    [req] = blocked("open")
-    seen = []
-    monkeypatch.setattr(adhoc.launcher, "seen", lambda evidence, sha, since=0: bool(seen))  # the hook's evidence, once typed
-    monkeypatch.setattr(decisions.time, "sleep", lambda s: None)
-    typed_text = []
-    monkeypatch.setattr(decisions.multiplexers, "of", lambda run: type("M", (), {
-        "NAME": "fake", "agent": lambda self, pane: {"agent": "codex", "agent_status": "idle"},
-        "prompt": lambda self, pane, text: typed_text.append(text) or seen.append(1)})())
-    answer(req, "Take A")
-    real, failed = adhoc.events.moved, []
-
-    def killed_once(*a, **k):
-        if not failed:
-            failed.append(1)
-            raise core.CommandError("killed")
-        return real(*a, **k)
-    monkeypatch.setattr(adhoc.events, "moved", killed_once)
-    runs.flush()  # typed, the move not done
-    assert typed_text == ["Take A"] and states.stored(CARD)["name"] == "asking"
-    runs.flush()
-    assert typed_text == ["Take A"] and states.stored(CARD)["name"] == "working"
-    assert [r["status"] for r in blocked()] == ["done"]
 
 
 def test_a_run_with_no_blocked_request_reads_no_decisions(machine, coder, monkeypatch):

@@ -1876,11 +1876,10 @@ def _send_inbox(rid, run, text, origin, session=None):
 
 def type_prompt(rid, run, text, since=0, origin="human"):
     """Give text to the run's agent as its next prompt, once. A claude, pi or omp agent takes it by its inbox and a Codex
-    by its server, at work or not, with origin saying whose words it is. Any other agent has it typed into its pane,
-    and the prompt hook's evidence is waited for. None once it was delivered, else why not. Typed only to an agent that
-    is there and ready (multiplexers.READY): not at work, not at a dialog, not in a state Muster does not know. Text with a receipt (at
-    or after `since`, epoch seconds) is never sent again. run carries evidence_dir."""
-    from . import stopping
+    by its own app-server, at work or not, with origin saying whose words it is; a run whose agent kind takes neither
+    gets NO_INBOX. Nothing is typed. None once it was delivered, else why not. Text with a receipt (at or after
+    `since`, epoch seconds) is never sent again. run carries evidence_dir."""
+    from . import stopping, track
 
     evidence, sha = run["evidence_dir"], hashlib.sha256(text.encode()).hexdigest()
     if not launcher.seen(evidence, sha, since):
@@ -1893,34 +1892,7 @@ def type_prompt(rid, run, text, since=0, origin="human"):
             if outcome == "refused":
                 return f"Not sent: {detail}"
             return None if outcome == "ok" else "Delivery could not be confirmed"
-        multiplexer = multiplexers.of(run)
-        try:
-            agent = multiplexer.agent(run["pane"]) if run.get("pane") else None
-        except core.CommandError as caught:  # unknown, not gone: an Orca terminal detached by a restart
-            core.log("decisions", f"{rid}: {multiplexer.NAME} agent: {caught}")
-            return "Not sent: the multiplexer cannot show the agent's session right now, so Muster did not send it"
-        if agent is None:
-            return "Not sent: the agent's session is gone, so Muster did not send it"
-        if multiplexer.NAME == "orca":
-            original = run.get("terminal")
-            if (original or run["pane"].startswith("orca:")) and not multiplexer.same_incarnation(
-                    original, agent.get("terminal")):
-                return "Not sent: the original Orca terminal changed or has no saved incarnation. Use the agent's terminal."
-        status = agent.get("agent_status")
-        if status not in multiplexers.READY:
-            if status in multiplexers.DELIVERED:  # at work or at a dialog: "done" is ready, so it is not here
-                return "Not sent: the agent was busy, so Muster did not send it"
-            return "Not sent: Muster cannot tell if the agent is ready, so Muster did not send it"
-        card = run["card"]
-        with stopping.locked(card):
-            stopping.check(card)
-        try:
-            binding = {"expected_agent": agent} if multiplexer.NAME == "orca" else {}
-            multiplexer.prompt(run["pane"], text, **binding)
-        except multiplexers.Refused as caught:
-            return f"Not sent: {caught}"
-        except core.CommandError as caught:  # not proof the prompt did not arrive: the hook's evidence decides
-            core.log("decisions", f"{rid}: {multiplexer.NAME} prompt: {caught}")
+        return "Not sent: " + track.NO_INBOX.rstrip(".")  # nothing is typed into a terminal (stage 3c)
     return None if wait_for_prompt(evidence, sha, since) else "Delivery could not be confirmed"
 
 
@@ -2011,6 +1983,13 @@ def _send(req, boot):
                 now.update(agent_kind=session["agent"], inbox=session.get("inbox"), outbox=session.get("outbox"),
                            codex=session.get("codex"), session=session.get("session"))
         by_inbox = _inbox_of(now) is not None
+        if target["multiplexer"] != "relay" and not (by_inbox and agent_inbox.usable(now, now["agent_kind"])):
+            # Nothing is typed into a terminal (stage 3c). Nothing was sent, so the answer waits, with why, as for a busy
+            # agent, until the same session can take it; a session that ended or was replaced ends it above.
+            waiting = "Not sent yet: " + track.NO_INBOX.rstrip(".")
+            if delivery.get("reason") != waiting:
+                update(rid, delivery={**delivery, "reason": waiting})
+            return
         mux, pane = multiplexers.of(target), target["incarnation"]["pane"]
         if not by_inbox:
             try:
@@ -2054,15 +2033,9 @@ def _send(req, boot):
                 end_delivery(req, "uncertain", "Delivery could not be confirmed")
             return
         try:
-            binding = {"expected_track": run["worktree"]} if target["multiplexer"] == "relay" else {}
-            if target["multiplexer"] == "orca":
-                binding = {"expected_agent": agent}
-            mux.prompt(pane, wire, **binding)
+            mux.prompt(pane, wire, expected_track=run["worktree"])
         except multiplexers.Refused as caught:
             end_delivery(req, "failed", f"Not sent: {caught}")
-            return
-        except multiplexers.Blocked:
-            end_delivery(req, "failed", "A dialog blocked delivery before the answer was sent.")
             return
         except Exception as caught:  # noqa: BLE001 - a transport exception leaves the dispatch ambiguous
             core.log("decisions", f"{rid}: {mux.NAME} prompt: {caught}")

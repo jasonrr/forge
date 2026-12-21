@@ -1052,45 +1052,27 @@ def send_prompt(rec, save, directory, agent):
     rec["prompt"] = {"state": "sending", "at": time.time(), "seq": agent.get("state_change_seq")}
     if rec.get("startup_file") and prompt.get("session"):
         rec["prompt"]["session"] = prompt["session"]
-    binding = {}
     if multiplexer.NAME in ("orca", "tmux"):
         rec["prompt"]["terminal"] = agent.get("terminal")
-        binding = {"expected_agent": agent}
-    receipt_wait = multiplexer.NAME == "orca" and core.kind_of(rec) == "codex" and bool(rec.get("startup_file"))
-    if receipt_wait:
-        binding["receipt_wait"] = True
     save(rec)
     stopping.check(rec["owner"])
-    deadline = receipt_clock() + orca.SUBMIT_WAIT if receipt_wait else None
     try:
-        target = rec["pane"]
         if wrapped_herdr:
-            target = rec["name"]
-            named = multiplexer.agent(target)
+            named = multiplexer.agent(rec["name"])
             if (not named or named.get("pane_id") != rec["pane"] or not is_ours(named, rec)
                     or stopping.same_session(rec, rec.get("identity")) is not True):
                 raise multiplexers.Refused("herdr: original wrapped agent ownership changed before submission")
-        state = prompt_by_inbox(rec, directory) if by_inbox else multiplexer.prompt(target, rec["text"], **binding)
+        state = prompt_by_inbox(rec, directory)
         if wrapped_herdr and stopping.same_session(rec, rec.get("identity")) is not True:
             raise core.CommandError("herdr: original wrapped agent changed after submission")
-        if not by_inbox and state not in ("working", "blocked"):
-            raise core.CommandError(f"{multiplexer.NAME} agent prompt: matched {state}")
     except multiplexers.Refused as error:
         note(rec, f"agent prompt: {error}")
         rec["prompt"] = {**rec["prompt"], "state": "not-sent"}
         save(rec)
         raise LaunchFailure("readiness", str(error)) from None
-    except multiplexers.Blocked as error:  # refused before any input was sent
-        note(rec, f"agent prompt: {error}")
-        rec["prompt"] = {**rec["prompt"], "state": "not-sent"}
-        save(rec)
-        raise LaunchFailure("readiness", f"{name} in pane {rec['pane']} showed a dialog, so its brief was not sent. "
-                                         f"Answer it in the pane, then recover") from None
     except core.CommandError as error:
         note(rec, f"agent prompt: {error}")
-        state = (wait_for_receipt(rec, directory, deadline)
-                 if receipt_wait and isinstance(error, orca.AcceptedWithoutTurn)
-                 else delivered(rec, directory))
+        state = delivered(rec, directory)
         if not state:
             rec["prompt"] = {**rec["prompt"], "state": "unknown"}
             save(rec)
