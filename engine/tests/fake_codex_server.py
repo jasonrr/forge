@@ -11,7 +11,8 @@ CONTRACT = {  # the contract's table: every method a client may send, with every
     "initialize": {"clientInfo", "capabilities"}, "thread/read": {"threadId"},
     "thread/turns/list": {"threadId", "limit"}, "turn/start": {"threadId", "input"},
     "turn/steer": {"threadId", "expectedTurnId", "input"}, "turn/interrupt": {"threadId", "turnId"},
-    "thread/resume": {"threadId"}}
+    "thread/resume": {"threadId"},
+    "thread/queue/add": {"threadId", "clientUserMessageId", "input"}}
 OTHER = 50  # the id of the unrelated request of this server (a file change approval), which nobody may answer
 
 
@@ -92,4 +93,7 @@ class Fake:
             return {"turn": {"id": "t-new", "status": "inProgress", "items": []}}
         if method == "turn/steer":
             return {"turnId": params["expectedTurnId"]}
+        if method == "thread/queue/add":
+            return {"queuedSubmission": {"id": "q-1", "input": params["input"],
+                                         "clientUserMessageId": params["clientUserMessageId"]}}
         return {}  # turn/interrupt

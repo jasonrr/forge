@@ -2105,16 +2105,20 @@
           {
             "threadId": "<thread>"
           }
+        ],
+        [
+          "thread/queue/add",
+          {
+            "threadId": "<thread>",
+            "clientUserMessageId": "<message>",
+            "input": [
+              {
+                "type": "text",
+                "text": "Then say bye."
+              }
+            ]
+          }
         ]
-      ],
-      "queue": [
-        "codex",
-        "queue",
-        "--remote",
-        "unix://<socket>",
-        "--thread",
-        "<thread>",
-        "--message=Then say bye."
       ],
       "result": [
         "ok",
@@ -2142,16 +2146,20 @@
           {
             "threadId": "<thread>"
           }
+        ],
+        [
+          "thread/queue/add",
+          {
+            "threadId": "<thread>",
+            "clientUserMessageId": "<message>",
+            "input": [
+              {
+                "type": "text",
+                "text": "<FROM_WORKER><REPORT>"
+              }
+            ]
+          }
         ]
-      ],
-      "queue": [
-        "codex",
-        "queue",
-        "--remote",
-        "unix://<socket>",
-        "--thread",
-        "<thread>",
-        "--message=<FROM_WORKER><REPORT>"
       ],
       "result": [
         "ok",
@@ -2162,7 +2170,7 @@
       ]
     },
     {
-      "name": "follow_up busy queue fails",
+      "name": "follow_up busy queue/add has no answer",
       "op": "follow_up",
       "args": {
         "text": "Then say bye.",
@@ -2171,7 +2179,10 @@
       "server": {
         "status": "active",
         "flags": [],
-        "turn": "t-1"
+        "turn": "t-1",
+        "silent": [
+          "thread/queue/add"
+        ]
       },
       "requests": [
         [
@@ -2179,25 +2190,28 @@
           {
             "threadId": "<thread>"
           }
+        ],
+        [
+          "thread/queue/add",
+          {
+            "threadId": "<thread>",
+            "clientUserMessageId": "<message>",
+            "input": [
+              {
+                "type": "text",
+                "text": "Then say bye."
+              }
+            ]
+          }
         ]
       ],
-      "queue": [
-        "codex",
-        "queue",
-        "--remote",
-        "unix://<socket>",
-        "--thread",
-        "<thread>",
-        "--message=Then say bye."
-      ],
-      "queue_raises": "CommandError",
       "result": [
         "uncertain",
-        "codex queue gave no answer"
+        "no answer"
       ]
     },
     {
-      "name": "follow_up busy queue cannot start",
+      "name": "follow_up busy queue/add refused",
       "op": "follow_up",
       "args": {
         "text": "Then say bye.",
@@ -2206,7 +2220,10 @@
       "server": {
         "status": "active",
         "flags": [],
-        "turn": "t-1"
+        "turn": "t-1",
+        "errors": {
+          "thread/queue/add": "thread not found"
+        }
       },
       "requests": [
         [
@@ -2214,46 +2231,24 @@
           {
             "threadId": "<thread>"
           }
-        ]
-      ],
-      "queue": [
-        "codex",
-        "queue",
-        "--remote",
-        "unix://<socket>",
-        "--thread",
-        "<thread>",
-        "--message=Then say bye."
-      ],
-      "queue_raises": "OSError",
-      "result": [
-        "refused",
-        "codex queue could not start"
-      ]
-    },
-    {
-      "name": "follow_up busy text too long for the queue",
-      "op": "follow_up",
-      "args": {
-        "text": "<LONG>",
-        "origin": "human"
-      },
-      "server": {
-        "status": "active",
-        "flags": [],
-        "turn": "t-1"
-      },
-      "requests": [
+        ],
         [
-          "thread/read",
+          "thread/queue/add",
           {
-            "threadId": "<thread>"
+            "threadId": "<thread>",
+            "clientUserMessageId": "<message>",
+            "input": [
+              {
+                "type": "text",
+                "text": "Then say bye."
+              }
+            ]
           }
         ]
       ],
       "result": [
         "refused",
-        "too long for the Codex queue"
+        "thread not found"
       ]
     },
     {
@@ -3181,6 +3176,115 @@
           {
             "itemId": "exec-1",
             "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "more than one approval matches"
+      ]
+    },
+    {
+      "name": "approve by its command alone",
+      "op": "approve",
+      "args": {
+        "approval_id": null,
+        "command": "touch a",
+        "answer": "deny",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          },
+          {
+            "itemId": "exec-2",
+            "approvalId": null,
+            "command": "touch b",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "(answer)",
+          {
+            "id": 0,
+            "result": {
+              "decision": "decline"
+            }
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "approve by its command alone when two pending approvals have it",
+      "op": "approve",
+      "args": {
+        "approval_id": null,
+        "command": "touch a",
+        "answer": "allow",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          },
+          {
+            "itemId": "exec-1",
+            "approvalId": "retry-1",
             "command": "touch a",
             "kind": "command"
           }

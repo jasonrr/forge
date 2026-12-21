@@ -18,6 +18,7 @@ ALL_OPS = ("start", "follow_up", "steer", "interrupt", "inspect", "approve")
 ORIGINS = ("human", "worker", "coordinator")
 MAX_ANSWER = 65536
 MAX_TEXT = 65536  # characters of a message, as size counts them
+NO_SERVER = "this Codex was started without its server: only a message reaches it, after its turn"
 
 
 def size(text):
