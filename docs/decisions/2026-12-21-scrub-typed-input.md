@@ -28,3 +28,4 @@ None.
 ## Deviations
 
 - T1 commit 9f1d4412 — deviation: none; step 5 names "after it finds the agent's session" — not fixed: none
+- T2 commit 4a92a223 — deviation: the Orca `START_WAIT` comment says "after its start line", because Orca has no direct start; one more "Stage 3b" in the inbox README removed — not fixed: none
