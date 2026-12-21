@@ -275,7 +275,7 @@ def launch_args(worker, dispatcher, target, address, checkout, model, brief):
 def report_command(address, line, case, go):
     command = f'python3 {shlex.join([str(HERE / "harness.py"), "report"])} {shlex.quote(address)} "{line}"'
     if case == 'lost-sender-result':
-        command = 'sh -c ' + shlex.quote(f'{command} >/dev/null 2>&1; exit 17')
+        command = f'({command} >/dev/null 2>&1; exit 17)'  # no second quoting: a small model copied that wrong
     if case in HELD:
         command = f'until [ -e {shlex.quote(go)} ]; do sleep 1; done; {command}'
     return command
@@ -904,8 +904,9 @@ def self_test():
     plain = shlex.split(report_command('{"a": 1}', line, 'done', '/go'))
     assert plain[0] == 'python3' and plain[1].endswith('harness.py') and plain[2:] == ['report', '{"a": 1}', line]
     assert shlex.split(report_command('A', line, 'done', '/go'))[2] == 'report'
-    lost = shlex.split(report_command('{"a": 1}', line, 'lost-sender-result', '/go'))
-    assert lost[:2] == ['sh', '-c'] and lost[2].endswith('>/dev/null 2>&1; exit 17') and len(lost) == 3
+    lost = report_command('{"a": 1}', line, 'lost-sender-result', '/go')
+    assert lost == '(' + report_command('{"a": 1}', line, 'done', '/go') + ' >/dev/null 2>&1; exit 17)'
+    assert subprocess.run(lost.replace(str(HERE / 'harness.py'), '-c 0'), shell=True).returncode == 17
     assert report_command('A', line, 'busy', '/go').startswith('until [ -e /go ]; do')
     for kind in KINDS:
         assert not [a for a in agent_argv(kind, '/d', 'm', 'approval', '/f') if 'bypass' in a]
