@@ -122,9 +122,10 @@ When the human asks for research or analysis in a terminal pane (not coding), op
 muster open --cwd <dir> --label "<short label>"
 ```
 
-It prints the record as JSON (`workspace`, `pane`, `terminal`). Start the agent in that `pane`. On herdr, start it the way you always
-have. On Orca or tmux the record has `"multiplexer": "orca"` or `"tmux"`. Run `muster analysis-start <terminal>` with its
-`terminal` field. It proves that the recorded terminal still has an empty shell and replaces the shell with Claude.
+It prints the record as JSON (`workspace`, `pane`, `terminal`). On herdr, Orca or tmux the record has `"multiplexer": "herdr"`,
+`"orca"` or `"tmux"`. Run `muster analysis-start <terminal>` with its `terminal` field. On Orca or tmux it proves that the
+recorded terminal still has an empty shell and replaces the shell with Claude; on herdr it opens a new tab in the recorded
+workspace whose own program is Claude. Never type a start line into the pane yourself.
 If the command fails, tell the human what it said; never retry a start whose delivery is uncertain.
 On herdr-core the record has `"multiplexer": "herdr-core"`. Its `pane` is the hc terminal's name and its `workspace` the
 folder. Never type into it. Replace its shell with a terminal of the same name, label and space whose own program is the

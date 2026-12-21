@@ -670,7 +670,8 @@ def message(args):
 
 
 def analysis_start(args):
-    """Start Claude only in the exact raw handle of a recorded Orca analysis workspace."""
+    """Start Claude in a recorded analysis workspace: on Orca and tmux in the exact recorded terminal's empty shell, on
+    herdr in a new tab whose own program is Claude. Nothing is typed after Orca's start line."""
     from . import cleanup
     from .multiplexers import orca
 
@@ -686,6 +687,17 @@ def analysis_start(args):
 
             record["pane"] = tmux.analysis_start(record)
             core.save_json(cleanup.owned_dir() / f"{handle}.json", record)
+            print("Claude started in the analysis terminal.")
+            return 0
+        if record.get("multiplexer") == "herdr":  # a new tab whose own program is Claude: nothing is typed (stage 3c)
+            from .multiplexers import herdr
+
+            def save(pane):
+                record["pane"] = pane
+                core.save_json(cleanup.owned_dir() / f"{handle}.json", record)
+
+            herdr.start_agent(handle, "claude", None, ["claude"], [], workspace=record["workspace"],
+                              path=record["cwd"], tab="analysis", save_pane=save)
             print("Claude started in the analysis terminal.")
             return 0
         row = orca.live(handle)
