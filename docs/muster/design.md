@@ -68,7 +68,7 @@ A role cannot write to the git directory. muster runs the test command in the sa
 
 The reviews are done by agents, so by default a person makes the last check. A finished pull request becomes a request with three answers: merge it, send feedback or leave it open. muster merges the commit that was reviewed; if the branch has changed since, GitHub refuses the merge. Questions about stuck work also become requests, so a person can answer without opening the agent's terminal.
 
-**Cost:** work waits until the person answers. Two settings remove the wait: `merge_rule` for a repository and `--mode yolo` for a run. Both need a clean review of the branch and passed checks. `merge_rule` also needs every changed file to be inside `merge_paths`; where a condition is not met, muster asks the person.
+**Cost:** work waits until the person answers. Two settings remove the wait: `merge_rule` for a repository and `--mode yolo` for a run. Both need a clean review of the branch's newest commit and no failed or running check. `merge_rule` also needs every changed file to be inside `merge_paths`, and `--mode yolo` needs at least one check that passed. Otherwise the person is asked.
 
 ## GitHub identity limits what a role can do
 
