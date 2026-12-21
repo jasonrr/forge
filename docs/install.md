@@ -121,7 +121,7 @@ Web Home finds repositories from the multiplexer on its own machine and in `~/.h
 
 It shows runs when `muster` is set up on the same machine.
 
-## Herdr mods
+## Herdr mod
 
 For the Herdr desktop app:
 

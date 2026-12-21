@@ -83,4 +83,4 @@ node home/layout-check.mjs            # draws the pages in headless Chrome and c
 - [`home/AGENTS.md`](AGENTS.md): rules for agents that change Home
 - [`docs/surfaces.md`](../docs/surfaces.md): the contract between a surface and the engine
 - [`docs/decisions/2026-12-06-web-home.md`](../docs/decisions/2026-12-06-web-home.md): the design
-- [`herdr/mods/`](../herdr/mods/): the Herdr mods that open Home's pages and agents
+- [`herdr/mods/`](../herdr/mods/): the Herdr mod that shows an agent in Herdr

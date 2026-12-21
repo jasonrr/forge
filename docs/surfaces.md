@@ -201,7 +201,7 @@ A new surface's tests cover every row, or its page in this file says why a row d
 
 ### Web Home
 
-Web Home is served by `home/server.js`, with commands in `home/adapter.js`, `home/actions.js` and the loader core. It reads `muster status --json`, refuses another API number, and runs `muster` for engine actions. Home, Backlog, Start and the Track page are one app that needs JavaScript. It draws them from `GET /api/home`, `/api/backlog`, `/api/start` and `/api/track`. The Herdr mods show pages and open agent terminals.
+Web Home is served by `home/server.js`, with commands in `home/adapter.js`, `home/actions.js` and the loader core. It reads `muster status --json`, refuses another API number, and runs `muster` for engine actions. Home, Backlog, Start and the Track page are one app that needs JavaScript. It draws them from `GET /api/home`, `/api/backlog`, `/api/start` and `/api/track`. The Herdr mod `forge-open` opens agent terminals.
 
 Every port listens on `127.0.0.1` only, and the local port checks its own Host. With `--allow` there are two more ports, one for the app and one for the release page. Only these are exposed through `tailscale serve`, and every request on them needs a `Tailscale-User-Login` in the allow list. Every POST checks its `Origin` against that port's own addresses. Every response carries a Content-Security-Policy that lets only Home's own scripts run and no other origin frame the page. The Track page has the same checks.
 

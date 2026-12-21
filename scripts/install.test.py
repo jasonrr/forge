@@ -749,6 +749,11 @@ def herdr_mods_check_requires_the_current_link():
         assert check(Fake(links={key: value for key, value in MODS.items() if key != link}), {})[0] == "missing"
     # A link to the old forge-show mod does not count: that mod moved to jasonrr/show.
     assert check(Fake(links={"/h/.config/herdr-app/mods/forge-show": "/repo/herdr/mods/forge-show"}), {})[0] == "missing"
+    # Beside a good forge-open link, this checkout's own old link still needs install-herdr-mod.sh, which removes it.
+    old = "/h/.config/herdr-app/mods/forge-show"
+    for target in ("/repo/herdr/mods/forge-show", "/repo/herdr/mods/forge-show/"):
+        assert check(Fake(links={**MODS, old: target}), {}) == ("missing", "Herdr mod: forge-open (retire old forge-show link)")
+    assert check(Fake(links={**MODS, old: "/elsewhere/forge-show"}), {}) == ("done", "Herdr mod: forge-open")
 
 
 @contextlib.contextmanager
