@@ -1,4 +1,4 @@
-"""Run one live worker and dispatcher pair case on a private tmux server and record sanitized evidence.
+"""Run one live worker and dispatcher pair case on a private tmux server (a Codex dispatcher starts with its own server, codex-start.sh) and record sanitized evidence.
 
     python3 multiplexers/pairs_live.py run <worker-kind> <dispatcher-kind> <case> --out <rows.json> [--dispatcher-model <model>]
     python3 multiplexers/pairs_live.py --self-test
@@ -19,6 +19,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import string
 import subprocess
 import sys
@@ -84,8 +85,8 @@ def scrub(value):
 
 
 def row(case, worker, dispatcher, versions, slug, outcome, result, reason, events):
-    stale = case == 'replacement' and dispatcher != 'codex'
-    mode = 'explicit-shared-server' if dispatcher == 'codex' else 'interactive'
+    stale = case == 'replacement'
+    mode = 'own-server' if dispatcher == 'codex' else 'interactive'
     n = 2 if case.startswith('blocked-then-') and outcome != 'blocked' else 1
     return scrub({
         'case': f'tmux-pair-{case}', 'result': result, 'reason': reason, 'cleanup': 'complete',
@@ -100,7 +101,7 @@ def row(case, worker, dispatcher, versions, slug, outcome, result, reason, event
 def pass_events(case, dispatcher, line, reply, observe):
     digest = hashlib.sha256(line.encode()).hexdigest()
     send = {'type': 'send', 'digest': digest}
-    if case == 'replacement' and dispatcher != 'codex':
+    if case == 'replacement':
         return [send, {'type': 'refuse', 'delivered': False}, {'type': 'observe', **observe}]
     accept = {'type': 'accept', 'status': 0}
     if case == 'lost-sender-result':
@@ -268,14 +269,11 @@ def sends(transcript_text, slug):
 
 
 def launch_args(worker, dispatcher, target, address, checkout, model, brief):
-    if dispatcher == 'codex':
-        return ['launch-selected', target, address, checkout, worker, model, brief]
     return ['launch-worker', target, dispatcher, address, checkout, worker, model, brief]
 
 
-def report_command(dispatcher, address, line, case, go):
-    helper = [str(HERE / 'tmux.py'), 'codex-report'] if dispatcher == 'codex' else [str(HERE / 'harness.py'), 'report']
-    command = f'python3 {shlex.join(helper)} {shlex.quote(address)} "{line}"'
+def report_command(address, line, case, go):
+    command = f'python3 {shlex.join([str(HERE / "harness.py"), "report"])} {shlex.quote(address)} "{line}"'
     if case == 'lost-sender-result':
         command = 'sh -c ' + shlex.quote(f'{command} >/dev/null 2>&1; exit 17')
     if case in HELD:
@@ -287,7 +285,7 @@ def brief_for(command):
     return f'Do no other work. Your only action is to run this command once, then stop: {command}'
 
 
-def agent_argv(kind, folder, model, case, fixture):
+def agent_argv(kind, folder, model, case, fixture, trust=''):
     """A dispatcher or peer. The approval case starts it without a bypass, and only touch asks."""
     asks = case == 'approval'
     args = [kind]
@@ -295,7 +293,8 @@ def agent_argv(kind, folder, model, case, fixture):
         allowed = 'mcp__forge__forge_return_address,Bash(sleep 30)'  # the tool comes from this repository's plugin
         args += ['--plugin-dir', str(ROOT), '--setting-sources', 'project', '--permission-mode', 'default', '--allowedTools', allowed]
     elif kind == 'codex':
-        args += ['--remote', f'unix://{fixture}/c.sock', '--cd', folder]
+        # Its own server, as forge starts a Codex (codex-start.sh); trust for this fixture's folders, in this process only.
+        args = ['sh', str(HERE / 'codex-start.sh'), 'codex', '-c', f'projects={{{trust}}}', '--cd', folder]
         args += ['-a', 'on-request', '-s', 'danger-full-access'] if asks else ['--dangerously-bypass-approvals-and-sandbox']
     else:
         args += ['--no-extensions', '-e', str(ROOT / 'pi/extensions/track.ts')]
@@ -330,6 +329,7 @@ class Fixture:
         self.folders = ROOT / f'.{self.token}'  # inside this worktree: a folder the harnesses already trust
         self.known = {}  # process id: start time, of every process this fixture started
         self.sockets = set()
+        self.servers = set()  # the codex-start.sh folders of this fixture's agents
 
     def setup(self):
         self.folders.mkdir(mode=0o700)
@@ -363,6 +363,8 @@ class Fixture:
                 self.known[pid] = table[pid][1]
         pids = ','.join(str(pid) for pid in self.known)
         names = subprocess.run(['lsof', '-a', '-U', '-p', pids, '-Fn'], capture_output=True, text=True, timeout=30).stdout
+        listed = subprocess.run(['ps', '-ww', '-o', 'args=', '-p', pids], capture_output=True, text=True, timeout=30).stdout
+        self.servers |= set(re.findall(r'--listen unix://(/tmp/fcx\.[A-Za-z0-9]+)/s', listed))
         self.sockets |= {line[1:] for line in names.splitlines() if re.fullmatch(r'n(/private)?/tmp/fx-\w+/s', line)}
 
     def folder(self, name):
@@ -407,7 +409,6 @@ class Fixture:
     def cleanup(self):
         with contextlib.suppress(Exception):
             self.note()
-        listener = os.path.realpath(f'{self.tmp}/c.sock')
         subprocess.run(['tmux', '-N', '-S', self.socket, 'kill-server'], capture_output=True, timeout=30)
 
         def alive():
@@ -425,11 +426,19 @@ class Fixture:
         if not left:
             for name in self.sockets:  # a killed pi or omp cannot remove its own report socket folder
                 shutil.rmtree(os.path.dirname(name), ignore_errors=True)
-            if listener != f'{os.path.realpath(self.tmp)}/c.sock' and os.path.exists(listener):
-                os.unlink(listener)  # codex binds a second socket behind the requested path
+            daemon = os.path.realpath(f'/tmp/codex-daemon-{os.getuid()}')
+            for folder in self.servers:  # the link codex-start.sh asked for, and the socket file Codex binds behind it
+                real = os.path.realpath(f'{folder}/s')
+                # Only a real socket in Codex's own folder, outside the fcx folder, and only now that this fixture's
+                # processes (its servers too) are gone. A server ended by TERM or HUP has removed both itself.
+                with contextlib.suppress(OSError):
+                    if (os.path.dirname(real) == daemon and not real.startswith(os.path.realpath(folder) + '/')
+                            and stat.S_ISSOCK(os.stat(real).st_mode)):
+                        os.unlink(real)
+                shutil.rmtree(folder, ignore_errors=True)
             shutil.rmtree(self.tmp, ignore_errors=True)
             shutil.rmtree(self.folders, ignore_errors=True)
-        gone = [self.tmp, str(self.folders), *(os.path.dirname(name) for name in self.sockets)]
+        gone = [self.tmp, str(self.folders), *self.servers, *(os.path.dirname(name) for name in self.sockets)]
         return left + [path for path in gone if os.path.exists(path)]
 
     def forget_sessions(self):
@@ -549,17 +558,11 @@ class Case:
             rules = folder / '.codex/rules'
             rules.mkdir(parents=True, exist_ok=True)
             (rules / 'ask.rules').write_text('prefix_rule(pattern=["touch"], decision="prompt")\n')
-        args = agent_argv(self.dispatcher, str(folder), self.model, self.case, self.fx.tmp)
+        trust = ', '.join(f'{json.dumps(str(self.fx.folders / name))}={{trust_level="trusted"}}' for name in ('d', 'p', 'w1', 'w2'))
+        args = agent_argv(self.dispatcher, str(folder), self.model, self.case, self.fx.tmp, trust)
         return Agent(self.fx, self.dispatcher, name, self.fx.pane(name, args, folder)), args
 
     def start(self):
-        if self.dispatcher == 'codex':
-            # Trust for this fixture's own folders, in this server process only: nothing is saved.
-            trust = ', '.join(f'{json.dumps(str(self.fx.folders / name))}={{trust_level="trusted"}}'
-                              for name in ('server', 'd', 'p', 'w1', 'w2'))
-            self.fx.pane('server', ['codex', 'app-server', '-c', f'projects={{{trust}}}', '--listen', f'unix://{self.fx.tmp}/c.sock'],
-                         self.fx.folder('server'))
-            self.fx.wait(lambda: os.path.exists(f'{self.fx.tmp}/c.sock'), 20, 'the private codex server did not start', NotRun)
         self.d, self.d_args = self.agent('d')
         self.p, _ = self.agent('p')
         self.others = [self.p]  # sessions that must get nothing
@@ -568,16 +571,15 @@ class Case:
         shell = 'Run this command in your shell tool and print only its output: '
         if self.dispatcher == 'codex':
             keys = {'endpoint', 'thread', 'server_pid', 'server_started', 'socket_path', 'socket_dev', 'socket_ino'}
-            self.address = self.d.ask(f'{shell}python3 {HERE}/tmux.py codex-address', keys)
+            self.address = self.d.ask(f'{shell}python3 {HERE}/harness.py address codex', keys)
             if not self.d.file.stem.endswith(json.loads(self.address)['thread']):
                 raise CaseFail('the return address names another conversation')
-            self.target = self.helper('select-server', self.fx.socket)
         else:
             tool = 'mcp__forge__forge_return_address' if self.dispatcher == 'claude' else 'forge_return_address'
             self.address = self.d.ask(f'Give your return address: call your {tool} tool and print only its output.',
                                       {'kind', 'inbox', 'pid', 'started'})  # claude, pi and omp: the agent inbox
-            pid = self.fx.tmux('display-message', '-p', '-t', self.d.pane, '#{pane_pid}')
-            self.target = self.helper('detect', self.dispatcher, pid)
+        pid = self.fx.tmux('display-message', '-p', '-t', self.d.pane, '#{pane_pid}')
+        self.target = self.helper('detect', self.dispatcher, pid)
 
     def helper(self, *args):
         env = {k: v for k, v in os.environ.items() if not k.startswith('TMUX')}
@@ -592,24 +594,18 @@ class Case:
         folder = self.fx.folder(name)
         self.go = f'{self.fx.tmp}/go'
         self.launched = len(self.d.events())  # what comes after this is judged
-        brief = brief_for(report_command(self.dispatcher, self.address, line, self.case, self.go))
+        brief = brief_for(report_command(self.address, line, self.case, self.go))
         args = launch_args(self.worker, self.dispatcher, self.target, self.address, str(folder),
                            self.models.get(self.worker, ''), brief)
-        if self.dispatcher == 'codex':  # launch-selected proves the address again, so only the dispatcher itself can run it
-            script = Path(self.fx.tmp, f'{name}.sh')
-            script.write_text(f'exec python3 {shlex.join([str(HERE / "tmux.py"), *args])}\n')
-            keys = {'socket', 'server_pid', 'server_started', 'pane_id', 'pid', 'started'}
-            pane = json.loads(self.d.ask(f'Run this command once in your shell tool and print only its output: sh {script}', keys))
-        else:
-            sys.path.insert(0, str(HERE))
-            import tmux
-            tmux.PAIRS = frozenset({(self.worker, self.dispatcher)})  # in this process only
-            out, err, sys.argv = io.StringIO(), io.StringIO(), ['tmux.py', *args]
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                status = tmux.main()
-            if status:
-                raise CaseFail('launch-worker refused: ' + err.getvalue().strip())
-            pane = json.loads(out.getvalue())
+        sys.path.insert(0, str(HERE))
+        import tmux
+        tmux.PAIRS = frozenset({(self.worker, self.dispatcher)})  # in this process only
+        out, err, sys.argv = io.StringIO(), io.StringIO(), ['tmux.py', *args]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = tmux.main()
+        if status:
+            raise CaseFail('launch-worker refused: ' + err.getvalue().strip())
+        pane = json.loads(out.getvalue())
         self.fx.note()
         return Agent(self.fx, self.worker, name, pane['pane_id'])
 
@@ -660,7 +656,7 @@ class Case:
             if self.case in HELD:
                 Path(self.go).touch()
             result = self.sent(worker)
-            if self.case == 'replacement' and self.dispatcher != 'codex':
+            if self.case == 'replacement':
                 if 'report refused' not in result:
                     raise CaseFail('the helper did not refuse the old address')
                 self.fx.pause(QUIET + 1)
@@ -839,7 +835,7 @@ def self_test():
             for bad in ('/Users/', '/tmp/', '/private/', '/var/folders/', user, '12345678-1234'):
                 assert bad not in text, bad
             types = [e['type'] for e in made['events']]
-            stale = case == 'replacement' and dispatcher != 'codex'
+            stale = case == 'replacement'
             lost = case == 'lost-sender-result'
             assert made['operation'] == ('stale-refusal' if stale else 'lost-ack' if lost else 'delivery')
             assert types == (['send', 'refuse', 'observe'] if stale else
@@ -901,15 +897,16 @@ def self_test():
             for n in ('REPL', 'Bash')]
     assert sends(j(*tool), 'fxabcd') == 1
 
-    assert launch_args('pi', 'codex', 'T', 'A', '/c', 'm', 'b') == ['launch-selected', 'T', 'A', '/c', 'pi', 'm', 'b']
-    for dispatcher in ('claude', 'pi', 'omp'):
+    for dispatcher in KINDS:
         assert launch_args('pi', dispatcher, 'T', 'A', '/c', 'm', 'b') == ['launch-worker', 'T', dispatcher, 'A', '/c', 'pi', 'm', 'b']
-    plain = shlex.split(report_command('claude', '{"a": 1}', line, 'done', '/go'))
+    assert row('done', 'pi', 'codex', ran, 'fxabcd', 'done', 'pass', 'observed', [])['receiver']['mode'] == 'own-server'
+    assert agent_argv('codex', '/d', 'm', 'done', '/f', 'T')[:3] == ['sh', str(HERE / 'codex-start.sh'), 'codex']
+    plain = shlex.split(report_command('{"a": 1}', line, 'done', '/go'))
     assert plain[0] == 'python3' and plain[1].endswith('harness.py') and plain[2:] == ['report', '{"a": 1}', line]
-    assert shlex.split(report_command('codex', 'A', line, 'done', '/go'))[2] == 'codex-report'
-    lost = shlex.split(report_command('pi', '{"a": 1}', line, 'lost-sender-result', '/go'))
+    assert shlex.split(report_command('A', line, 'done', '/go'))[2] == 'report'
+    lost = shlex.split(report_command('{"a": 1}', line, 'lost-sender-result', '/go'))
     assert lost[:2] == ['sh', '-c'] and lost[2].endswith('>/dev/null 2>&1; exit 17') and len(lost) == 3
-    assert report_command('pi', 'A', line, 'busy', '/go').startswith('until [ -e /go ]; do')
+    assert report_command('A', line, 'busy', '/go').startswith('until [ -e /go ]; do')
     for kind in KINDS:
         assert not [a for a in agent_argv(kind, '/d', 'm', 'approval', '/f') if 'bypass' in a]
     plain = ['run', 'claude', 'claude', 'approval', '--out', 'o']
