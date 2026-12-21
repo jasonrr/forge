@@ -15,3 +15,4 @@ herdr/mods/forge-open/herdr.d.ts
 # written by its dependency installs; neither lockfile is tracked
 engine/uv.lock
 /package-lock.json
+__pycache__/
