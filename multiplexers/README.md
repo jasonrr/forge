@@ -2,6 +2,44 @@
 
 An adapter file holds everything one terminal multiplexer needs, so the skills name none of its commands. Each has the same headings. **Detect** is the test for "this session is in this multiplexer". **Open work** has **Checkout**, which makes a checkout of a new branch, and **Agent**, which starts an agent of a given kind in it with a first prompt. **Return address** is what a dispatcher puts in a child's brief so the child can send its one report line. **Close** holds the commands that close a space, after the skill's gates passed. **One check** is the single look at a child whose report never came. **Reviewers**, optional, is how review-branch runs reviewers a person can watch; a file without it means reviewers run as the harness's own subagents. **Track**, optional, tells the multiplexer which worktree a session moved into, when the multiplexer cannot see the move; a file without it means there is nothing to do.
 
+## How a skill uses an adapter
+
+```mermaid
+flowchart LR
+  skill[Skill in<br/>a session]
+  adapter[Adapter file]
+  commands[Multiplexer<br/>commands]
+  child[Child agent<br/>in a new pane]
+  skill -->|Detect| adapter
+  adapter --> commands
+  commands --> child
+  child -->|harness.py report| skill
+```
+
+The diagram shows a dispatch. A skill reads this file and does **Detect**, which names the multiplexer the session is in, or none. It then runs the sections of that multiplexer's adapter file that it needs. `plan` and `start` use **Open work** to make a worktree and start a child agent in a new pane. `review-branch` uses **Reviewers** to start reviewer agents. Other skills use **Track** and **Close**. With no multiplexer, or one with no window, the skill works in its own session.
+
+The skill puts a return address in the child's brief. When the child is done, it runs `harness.py report` with that address and one report line. The line goes to the dispatcher's session, through its inbox folder (Claude Code, pi, omp) or its app-server (Codex). Nothing is typed into its terminal.
+
+## Adapters
+
+The table is a summary. `## Detect` below holds the order of precedence.
+
+| Multiplexer | File | Detected by | Has a window |
+|---|---|---|---|
+| Herdr desktop app | `multiplexers/herdr-app.md` | `$HC_TERMINAL_ID` is set | Yes, unless `herdr-app status` fails; a skill then opens and closes nothing |
+| herdr | `multiplexers/herdr.md` | `$HERDR_ENV` is `1` | Yes |
+| Orca | `multiplexers/orca.md` | `$ORCA_TERMINAL_HANDLE` is set | Yes, when `orca status --json` exits 0 |
+| ACP relay | `multiplexers/relay.md` | `$MUSTER_RELAY` is set | No |
+| tmux | `multiplexers/tmux.md` | `multiplexers/tmux.py detect` proves ownership | Yes |
+
+## Helpers
+
+- `multiplexers/harness.py`: `address codex` prints a Codex dispatcher's return address (Claude Code, pi and omp get theirs from the `forge_return_address` tool). `validate` checks a Claude Code, pi or omp address. `report` sends one report line to an address. `herdr-start` starts an agent in a new herdr tab without typing.
+- `multiplexers/codex-start.sh`: starts Codex with an app-server of its own in the same pane, so a report reaches it without typed input. It also ends such servers that earlier starts left running.
+- `multiplexers/tmux.py`: tmux ownership proof (`detect`, `select-server`), the dispatcher and worker pair check (`pair`), worker launch, Codex address and report, and `close`.
+- `multiplexers/tmux-settlement.mjs`: reads a shared Codex app-server and refuses unless the worker's checkout has no active thread; `tmux.py codex-settled` runs it before a worker's pane or checkout is removed.
+- `multiplexers/pairs_live.py`: live test that runs one worker and dispatcher pair on a private tmux server and records the evidence.
+
 ## Detect
 
 Relay-owned sessions use the relay. Otherwise, if the human explicitly selects an existing tmux server for a shared-server Codex dispatcher, follow the verified conversation and explicit server checks in the tmux adapter below before choosing it. Do not infer this selection from inherited context. In all other cases, before the list below, run `python3 <plugin>/multiplexers/tmux.py detect <agent-kind> <agent-pid>` when tmux variables are present. A successful proof selects tmux. A claude, codex, pi or omp dispatcher in verified tmux may dispatch only a pair that the pair check in the tmux file passes. If tmux variables are present and tmux ownership cannot be proved, work in this session; inherited outer multiplexer variables do not prove ownership.

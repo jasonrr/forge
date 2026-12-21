@@ -1,176 +1,142 @@
 # Muster
 
-Muster is one command, `muster`. It coordinates subscription-backed coding agents in visible terminal
-sessions. You start work from a GitHub issue or an ad-hoc request, follow it in the herdr TUI, Orca or the Herdr app, and answer its
-questions in Home, in web Home or with `muster decisions`. A coordinator agent reviews the result; you decide whether to merge.
+`muster` is a Python command that starts coding agents (Claude Code, Codex, pi or omp) in multiplexer panes, in sandboxed roles. It keeps a record of each run in files under its data folder (`~/.muster/data`) and holds each question for a person as a request, answered in web Home or with `muster decisions`. Where a repository has release rules, it also follows a merged pull request to its release.
 
-## Install, configure and time it
+A run that starts from a design:
 
-```bash
-uv tool install --editable <checkout>/engine   # the one install
-muster configure                               # writes ~/.muster/config.toml; $MUSTER_HOME moves it
-muster tick --dry-run                          # checks the setup, launches nothing
+```mermaid
+flowchart LR
+  work[Approved design]
+  run[Run<br/>and its record]
+  requests([Requests<br/>to a person])
+  subgraph roles[Sandboxed roles]
+    planner[Planner]
+    coder[Coder]
+    reviewer[Reviewer]
+  end
+  pr[(Pull request)]
+  merge([Person decides<br/>to merge])
+  release[Release]
+  work --> run
+  run <-->|questions, answers| requests
+  run --> planner
+  planner --> coder
+  coder <--> reviewer
+  coder --> pr
+  pr --> merge
+  merge --> release
 ```
 
-Then time three commands yourself, with cron or launchd: `muster tick` and `muster flush` each minute, and `muster cleanup` each
-five minutes. [Setup](../docs/muster/setup.md#standalone) has the crontab, the requirements and every setting.
+| In the diagram | What it is |
+|---|---|
+| Approved design | A run can also start from a plan, a bug report, a GitHub issue about a bug, or a brief. |
+| Run and its record | A git worktree, a branch and the file `runs/<id>/run.json` in the data folder. |
+| Requests to a person | A stuck step asks Retry, Skip or Stop the pipeline. The run goes on with the answer. |
+| Planner | Writes the plan from the design. Two reviewers read the plan before any code is written. |
+| Coder | Does one task of the plan. muster runs the task's test command, then commits and pushes. |
+| Reviewer | Reads each task, then the whole branch. Blocking findings go back to a coder. |
+| Debugger (not drawn) | Finds the root cause in a run that starts from a bug, and when a release is not live. |
+| Orchestrator (not drawn) | Answers some of the run's questions for the person, in a run started with `--mode auto` or `yolo`. |
+| Pull request | muster opens it as a draft at the first push and marks it ready after the last review. |
+| Release | Only with a `deploy_branch` set: muster moves that branch to the merged commit and follows the deploy. |
 
-## Why use it
+A run from a plan starts at the coder. A run from a brief has one role, a coder or a debugger, and no reviewer.
 
-- **Use the subscription you already pay for.** Each run is an ordinary interactive Claude Code session,
-  so it draws on your Claude plan rather than billing you per API call. How much work that covers depends
-  on your plan, your workload and its usage limits.
-- **See and take over the work.** The herdr TUI (or Orca, or the Herdr app) keeps each agent in an ordinary terminal pane. Watch it or
-  type into it directly, rather than relying only on the factory's status reports.
-- **Keep project knowledge with the code.** Agents use the repository's instructions, history and
-  tooling, alongside Muster's default workflow. Improvements committed there travel with the repository
-  and remain useful when you work without Muster.
-- **No leftovers.** Finished worktrees are removed, and unsaved work is backed up first.
+## Parts
 
-The design favors repository-owned practice and a clear human-facing orchestration layer. It is an
-opinion, not a claim that every project should work this way. See [why this design](../docs/muster/design.md) for
-the rationale, today's hybrid and the intended direction.
+Modules are in `muster/`.
 
-Muster runs four agents: **Claude Code** (the default), **Codex**, **pi** and **omp**. Each run is a plain terminal pane (herdr TUI,
-Orca or the Herdr app) started with the `agent_kind` setting or `--agent`. Claude Code is the most complete; the others
-are in [Codex, pi and omp](../docs/muster/setup.md#codex-pi-and-omp).
+| Part | Module or folder | What it does |
+|---|---|---|
+| Runs and records | `adhoc.py`, `intake.py`, `launcher.py`, `runs.py`, `states.py` | Start a run from the command line or a labelled issue, store its record and events, and define its states. |
+| Requests and decisions | `decisions.py`, `inbox.py`, `bridge.py` | Store each request in a file, take the answer (`muster decisions`) and carry it out. |
+| Roles and the sandbox | `roles.py`, `sandbox.py`, `publish.py` | Say what each role may read, write and reach; run test commands inside those limits; commit, push and open the pull request. |
+| Pipeline | `pipeline.py`, `orchestrator.py` | Moves a run from a plan, a design or a bug through its steps. |
+| Release | `release.py` | Applies a repository's merge, release and roll back rules, and runs its live check. |
+| Multiplexer adapters | `multiplexers/` | Open, find and close agents in the herdr TUI, the Herdr desktop app, Orca, tmux or the relay. |
+| Agent inbox | `agent_inbox.py`, `codex_server.py` | Send a message to a running agent: a file in its inbox folder (Claude Code, pi, omp) or a request to its app-server (Codex). |
+| Relay and `muster serve` | `relay.py`, `serve.py` | Hold a Full access agent over ACP with no terminal. `muster serve` starts the relays and passes requests to them. |
+| Hook receiver | `track.py`, `events.py` | `muster track` makes the record of a Full access run; `muster hook` records what an agent's hooks report. |
+| Cleanup | `cleanup.py` | Removes the worktree of a finished run when its panes have been quiet for 30 minutes, and keeps the branch. It first saves commits, changed files and new files in a git bundle. It does not save files that git ignores, such as `.env`. |
 
-## How a run goes
+muster needs git, `gh` (logged in), a multiplexer and a signed-in agent. Sandboxed roles also need macOS and Anthropic's sandbox runtime, `srt`. [Setup](../docs/muster/setup.md) has the versions, and the extra settings for [Codex, pi and omp](../docs/muster/setup.md#codex-pi-and-omp).
 
-1. **You start it:** label a GitHub issue (`agent-ready` by default), or ask your coordinator agent for the work.
-2. **Muster launches it:** a new git worktree and a terminal pane (herdr TUI, Orca or the Herdr app), Claude Code with a brief, and a run record
-   (the engine makes its id).
-3. **The agent asks you:** questions and permission prompts arrive in Home, web Home and `muster decisions list`. A feature starts from a design you approved with your coordinator.
-4. **It opens one pull request.** The coordinator agent reviews it and recommends merge or send-back.
-5. **You decide:** Merge, send feedback to the agent, or leave it open.
-6. **You activate it:** a merge is not activation. A `blocked` row gives you the checked steps to install or
-   deploy the change (including any change outside the pull request), how to check it is live, and how to roll
-   it back. Run them, or ask the coordinator agent to.
-7. **Muster cleans up** the worktree after the merge.
+## Install
 
-To install and configure Muster, see [setup](../docs/muster/setup.md).
+```bash
+uv tool install --editable <checkout>/engine
+muster configure           # writes ~/.muster/config.toml; $MUSTER_HOME moves the folder
+muster tick --dry-run      # checks the setup, starts nothing
+```
+
+Then run three commands from cron or launchd: `muster tick` and `muster flush` each minute, `muster cleanup` every five minutes. [Setup](../docs/muster/setup.md#standalone) has the crontab.
 
 ## Start work
 
-### From a GitHub issue
+**From a GitHub issue.** The approver set in the configuration adds the approving label (`agent-ready` unless the `label` setting names another). An issue that also has the label `bug` starts a run; any other issue is listed as "design needed". A bot can approve its own issues with [automatic approvals](../docs/muster/setup.md#automatic-approvals).
 
-Use this for work you have already written up. Apply the approval label (`agent-ready` by default) to an issue in a configured
-repository. Only the GitHub account you configured as the approver can start work this way; a label from
-anyone else is refused.
+```bash
+gh issue edit 42 --add-label agent-ready
+```
 
-Within a minute Muster looks at the issue. A bug starts a Sandboxed bug run on branch `muster/<issue number>` (the prefix is configurable): a debugger finds the root cause. Any other issue gets a "design needed" row: write the design with your coordinator, and a run starts from the approved file. When the configured agent kind cannot be shut in on your multiplexer, nothing starts and the issue gets a "start needed" row, with the button "Start it with Full access" in Home.
+**From a written request.** Give `muster launch` a `--brief`, `--design`, `--plan` or `--bug` file, or ask a coordinator (an agent with the [`coordinate`](../skills/coordinate/SKILL.md) skill of the forge plugin) to do it. A brief needs a role, and a coder needs a test command. See [`muster launch`](../docs/muster/reference.md#ad-hoc-runs).
 
-A monitoring bot, such as an error tracker, can also start work on its own issues:
-see [automatic approvals](../docs/muster/setup.md#automatic-approvals).
+```bash
+muster launch --cwd ~/Code/app --branch feat/json-export --title "Add --json to export" \
+  --brief brief.md --role coder --verify "npm test"
+```
 
-### Ask for it (ad-hoc run)
+**Research without a pull request.** This opens a workspace with no run. Cleanup closes it after 30 quiet minutes and deletes no file. See [analysis workspaces](../docs/muster/reference.md#analysis-workspaces).
 
-Use an ad-hoc run when you want a coding agent to do something now, without first writing and labeling a
-GitHub issue. Tell your coordinator agent what you want and in which repository:
+```bash
+muster open --cwd ~/Code/app --label "export research"
+```
 
-> Start a muster run in ~/Code/app: add a `--json` flag to `app export`. Keep the text output as it is.
+**From another harness.** Any harness that can run a shell command can use `muster launch`, `muster decisions answer` and `muster recommend`. This lists what waits for an answer or a review. See [setup](../docs/muster/setup.md#standalone).
 
-The coordinator agent writes your request into a brief and launches the run. A new branch (`feat/…`,
-`fix/…`, `chore/…` or `deps/…`), worktree and pane open, and the coordinator agent tells you the run's id. Questions
-and permission prompts arrive as for any run.
+```bash
+muster decisions list --json
+```
 
-A request that starts a run needs something written: a plan, an approved design, a bug report, or a brief with `--role coder --verify <command>` or `--role debugger`. A brief with no `--role` is refused. You review one pull request into the
-repository's base branch.
+If a launch fails, the run's row gives the reason; fix it and run `muster recover <run id>`. See [recovery](../docs/muster/reference.md#recovery).
 
-Command and flags: [`muster launch`](../docs/muster/reference.md#ad-hoc-runs).
+## What a person decides
 
-### Research without a pull request
+- **Design:** approve it before a run starts from it.
+- **Questions:** pick an answer or type one.
+- **Permission prompts** (Full access): allow once or deny.
+- **Pull request:** merge it, send feedback to the agent, or leave it open. The coordinator reviews it first and recommends one.
+- **Root cause:** in a run from a bug, after the debugger's report, fix it, record it in an issue or dismiss it.
+- **Release:** Release now or Don't release; if a release is not live, whether to roll it back.
+- **Activation:** after a merge, do the steps that are left, or ask the coordinator to. See [activation after merge](../docs/muster/reference.md#activation-after-merge).
 
-Ask your coordinator agent for research or analysis in a terminal pane (herdr TUI, Orca or the Herdr app), and it opens an analysis workspace. No
-run tracks it, and cleanup closes it once it has been quiet for 30 minutes, without deleting any file.
-See [analysis workspaces](../docs/muster/reference.md#analysis-workspaces).
-
-## From another harness
-
-Claude Code, Codex and MausBot can direct muster: any harness that can run a shell command can. See [setup](../docs/muster/setup.md#standalone).
-
-- Start a run with `muster launch`.
-- Poll `muster decisions list --json` for questions, permission prompts and work awaiting review.
-- Answer with `muster decisions answer`.
-- Review a finished build with `muster recommend`.
-
-The coordinator skill is `coordinate`, shipped with the forge plugin: install forge in the harness. Nothing is
-copied into `~/.claude/skills`. Remove any `escalation`, `dispatch` or `review-standard` folder you linked there by hand.
-
-## What you decide
-
-Every decision is a request with buttons in Home or web Home, and `muster decisions answer` answers it; you can also answer in the pane.
-
-- **Questions** from the agent: tap an option or answer in your own words.
-- **Permission prompts:** Allow once or Deny. Nothing is allowed for a whole session, and an unanswered
-  prompt is denied.
-- **Designs:** you write a design with your coordinator agent, which then starts the run. No code is written for a
-  feature before you agree on the design.
-- **Pull requests:** the coordinator agent reviews the build and says what a merge triggers and what is left
-  after it. Merge, send feedback to the same agent, or leave it open. A merge is a squash of exactly the
-  reviewed commit, made with your own `gh` login.
-- **Activation:** after a merge, the run's activation row holds the steps. Merging authorizes none of them; your
-  agent runs them only when you ask, and records the result as verified or as reported by you. See
-  [activation after merge](../docs/muster/reference.md#activation-after-merge).
-
-Each run also has a one-line `text`, in Home and in `muster status --json`, that shows whether it is working, quiet or waiting
-for you.
-
-## Cleanup
-
-Muster removes a worktree once its pull request is merged and its panes have been quiet for 30 minutes.
-The branch is kept. Uncommitted or unpushed work is backed up first, and a worktree whose state cannot be
-backed up faithfully is kept, with a request telling you why. See [cleanup](../docs/muster/reference.md#cleanup).
-
-If a launch fails, the run's row says why; fix the cause and run `muster recover <card>`. See
-[recovery](../docs/muster/reference.md#recovery).
+Two settings let muster act without asking: a repository's rules set to `by-itself` ([merge, release and the live check](../docs/muster/setup.md#merge-release-and-the-live-check)), and a run's `--mode`. At `yolo`, the orchestrator can merge.
 
 ## Safety
 
-- **You are the control.** Nothing merges, releases or rolls back without your tap unless the repository's
-  settings say `by-itself` for that step (`merge_rule`, `release_rule`, `rollback_rule`), and the coordinator agent
-  only recommends. When the deploy branch is the base branch, the merge is the release. A repository that sets
-  no rule and no deploy branch behaves as before. See
-  [merge, release and the live check](../docs/muster/setup.md#merge-release-and-the-live-check).
-- **A Full access run is not sandboxed.** Its agent runs as you and muster only watches it. A Sandboxed run is shut in by the operating system.
-- **GitHub access is configurable.** An agent uses your `gh` login by default; `gh_config_dir` can
-  give it a restricted identity. GitHub permissions constrain that identity's repository operations,
-  not the agent's local access. Merges use your own login, on your explicit decision or by a rule you set.
-- **Issue text is data.** It never enters the agent's instructions.
-- **Only you answer.** A request is answered in Home, in web Home or with `muster decisions answer`, or by you at the dialog in the agent's pane. An agent in a pane cannot run `muster decisions answer`, an agent in a relay cannot answer a permission request with it, and the coordinator agent answers only when you ask it to.
-- **On error, nothing is allowed.** A permission prompt Muster cannot handle falls back to the pane's own
-  dialog.
+- The operating system enforces a role's limits. A role cannot read your home folder or muster's data and settings, except its own run's files and paths you list in `sandbox_reads`. It writes only to the folders its role names.
+- A role has no GitHub login, and its commands have no network. A reviewer can reach servers on this machine; a pi or omp agent can reach the model hosts you list.
+- A role can read the rest of the disk, and what a coder reads can end up in the pull request. A pi or omp role can also read the credential it runs on and write to your other terminals.
+- A Full access agent is not sandboxed: it runs as you.
+- An agent in a pane cannot run `muster decisions answer`. Prompts tell an agent to treat issue text as data.
+- Pushes use your `gh` login, or the one in `gh_config_dir`. Merges use yours.
 
-Full list of what Muster reads, writes and registers: [security and disclosure](../docs/muster/reference.md#security-and-disclosure).
-
-## Documentation
-
-- [Setup](../docs/muster/setup.md): requirements, install, every setting.
-- [Reference](../docs/muster/reference.md): commands, run details, run ids, recovery, cleanup, prompts, security.
+See [security and disclosure](../docs/muster/reference.md#security-and-disclosure) and [cleanup](../docs/muster/reference.md#cleanup).
 
 ## Development
 
 ```bash
-cd engine && uv sync        # once: makes engine/.venv
-bash scripts/test-engine.sh   # from the repository root; it runs pytest inside engine/
+# from the repository root
+(cd engine && uv sync)                          # once: makes engine/.venv
+bash scripts/test-engine.sh                     # the suite
+(cd engine && uv run ruff check muster tests)   # lint
 ```
 
-The script runs pytest with `engine/.venv` and exits 1 when that has no pytest.
+## Documents
 
-For how the code is organized, which process runs what, and where state lives, read
-[`docs/muster/architecture.md`](../docs/muster/architecture.md).
-
-The tests are fully mocked: `tests/fake_herdr.py` stands in for `herdr` and `gh`, and `tests/fake_orca.py` stands in for `orca`. The rules for changes under `engine/` are in [`AGENTS.md`](AGENTS.md).
-
-## Repository docs
-
-- [`docs/muster/architecture.md`](../docs/muster/architecture.md): the module map, the two processes, where state lives,
-  and how to trace a launch or a hook.
-- [`docs/learnings.md`](../docs/learnings.md): lessons from past work. Agents read it before planning.
-- [`docs/review-lenses.md`](../docs/review-lenses.md): the lenses this repository's reviewers use.
-- [`docs/plans/`](docs/plans/README.md) and [`docs/decisions/`](../docs/decisions/): historical
-  designs and decisions, not descriptions of current behavior.
-
-## License
+- [Setup](../docs/muster/setup.md), [reference](../docs/muster/reference.md), [architecture](../docs/muster/architecture.md) and [design](../docs/muster/design.md): settings, commands, code and reasons.
+- [Surfaces](../docs/surfaces.md): the commands a user interface for muster calls.
+- [AGENTS.md](AGENTS.md): rules for changes under `engine/`.
+- [Learnings](../docs/learnings.md), [review lenses](../docs/review-lenses.md), [decisions](../docs/decisions/) and [old plans](docs/plans/README.md): the project's records.
 
 MIT. See `LICENSE`.

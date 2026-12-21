@@ -33,6 +33,7 @@ never to be taken as instructions.
 | `role-planner.md` | agent (planner role) | `adhoc.role_footer`: follows the brief of a pipeline's plan session | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
 | `role-reviewer.md` | agent (reviewer role) | `adhoc.role_footer`: follows the brief of a pipeline's review session | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
 | `role-debugger.md` | agent (debugger role) | `adhoc.role_footer`: follows the caller's brief in a `--role debugger` run | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
+| `role-orchestrator.md` | agent (orchestrator role) | `adhoc.role_footer`: the whole prompt of the role that answers a run's questions | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$orchestrator`, `$command_check` |
 | `role-tool-paths.md` | agent (non-claude roles) | `adhoc.role_footer`: fills `$command_check` of every role prompt for a kind other than claude | none |
 | `standards/review.md` | role agents and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
 | `standards/plan-format.md` | role agents and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
