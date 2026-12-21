@@ -677,11 +677,17 @@ def agent_argv(rec, save, hook):
     args = (rec["model"], hook, rec["settings"], rec.get("tools"))
     if kind != "codex":
         return core.adapter(kind).command(*args, cwd=rec["path"])
-    from . import codex, relay  # lazy, as stopping is here
+    from . import codex, relay, stopping  # lazy, as stopping is everywhere here
 
     if not (rec.get("codex") or {}).get("socket"):
         digest = hashlib.sha256(os.path.realpath(rec["settings"]).encode()).hexdigest()[:16]
         rec["codex"] = {"socket": str(relay.sockets() / f"codex-{digest}.sock")}  # a socket path: at most 104 bytes
+        save(rec)
+    else:  # a second start of this launch: end the server the first one left, and forget it so bind_codex names the new one
+        ended, deadline = stopping.end_codex_server(rec), time.monotonic() + 5
+        while ended and ended in multiplexers.processes() and time.monotonic() < deadline:
+            time.sleep(0.1)  # it removes the link at that path as it ends, which must not be the new server's
+        rec["codex"] = {"socket": rec["codex"]["socket"]}
         save(rec)
     return codex.start(*args, cwd=rec["path"], socket=rec["codex"]["socket"],
                        log=str(Path(rec["settings"]).with_suffix(".codex.log")))

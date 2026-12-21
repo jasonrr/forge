@@ -201,7 +201,8 @@ def end_codex_server(rec):
     """End a Codex launch's server that its screen left behind, then remove its listen link. A server outlives a screen
     that ended while the pane's shell stayed, with parent 1 and its socket (live 2026-12-21). The server is the saved pid
     while its start time matches, else the process listening at the socket when its command is that socket's server. A
-    server that is still the child of a live Codex screen is left alone. Only a link in relay.sockets() with our name."""
+    server that is still the child of a live Codex screen is left alone. Only a link in relay.sockets() with our name.
+    Returns the pid it ended, or None."""
     from . import multiplexers, relay, track
 
     server = rec.get("codex") or {}
@@ -224,7 +225,8 @@ def end_codex_server(rec):
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGTERM)  # on TERM the server removes its link and socket file itself
     if os.path.islink(socket):
-        os.unlink(socket)
+        Path(socket).unlink(missing_ok=True)  # the ended server may remove it first
+    return pid
 
 
 def close_session(rec):

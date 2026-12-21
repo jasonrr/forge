@@ -21,6 +21,7 @@ import muster.multiplexers as multiplexers
 import muster.multiplexers.herdr as herdr
 import muster.progress as progress
 import muster.pulls as pulls
+import muster.stopping as stopping
 from tests.fake_herdr import World, split_start, starts
 from tests.fake_inbox import FileAgent, wire
 
@@ -435,6 +436,19 @@ def test_a_codex_server_that_cannot_be_proven_fails_the_launch(world, monkeypatc
     monkeypatch.setattr(launcher, "codex_listener", lambda path: None)
     with pytest.raises(launcher.LaunchFailure, match="cannot prove the Codex server"):
         ensure(world, new_rec(world, kind="codex"))
+
+
+def test_a_second_start_of_a_codex_ends_the_first_server_and_forgets_it(monkeypatch, tmp_path):
+    ended, tables = [], [{4242: (1, "codex app-server")}, {}]
+    monkeypatch.setattr(stopping, "end_codex_server", lambda rec: ended.append(rec["codex"]) or 4242)
+    monkeypatch.setattr(multiplexers, "processes", lambda: tables.pop(0))
+    first = {"socket": "/tmp/s.sock", "pid": 4242, "started": "s"}
+    rec = {"kind": "codex", "model": "m", "settings": str(tmp_path / "settings-1.json"), "path": "/w", "codex": first}
+    saved = []
+    argv = launcher.agent_argv(rec, lambda r: saved.append(dict(r)), HOOK)
+    assert argv[4] == "/tmp/s.sock" and ended == [first]
+    assert tables == []  # it waited until the first server was gone: that one removes the link at this path as it ends
+    assert saved[-1]["codex"] == {"socket": "/tmp/s.sock"}  # bind_codex then names the new server
 
 
 def test_a_codex_recovered_while_sending_binds_its_server_before_the_send(world, monkeypatch):
