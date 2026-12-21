@@ -1,6 +1,6 @@
 # Hooks and pi extensions
 
-`hooks/` and `pi/extensions/` hold the code that a harness runs at session events. Claude Code and Codex run it through `hooks.json` (and, for Claude Code only, `claude-hooks.json`); pi and omp load the three files in `pi/extensions/`. The code adds the routing block to a session, reports the session's events to muster, adds the show tool and reads messages that muster sends to a running session.
+`hooks/` and `pi/extensions/` hold the code that a harness runs at session events. Claude Code and Codex run it through `hooks.json` (and, for Claude Code only, `claude-hooks.json`); pi and omp load the three files in `pi/extensions/`. The code adds the routing block to a session, reports the session's events to muster and reads messages that muster sends to a running session.
 
 ```mermaid
 flowchart LR
@@ -26,10 +26,10 @@ The inbox is for Claude Code, pi and omp. Codex receives a message through its o
 | `hooks/routing.md` | Never run. | The routing block: which skill an agent runs for which kind of request. `session-start.sh` and `routing.ts` read it. |
 | `hooks/track.sh` | Each event in `hooks.json`, and PostToolUseFailure. `track.ts` calls it for pi and omp. | Reports the event to `muster track` and `muster hook`. See below. |
 | `hooks/forge.js` | Claude Code loads it from `claude-hooks.json`. | The one hooks module of the plugin. Registers `session.start` and `prompt.compose` once and calls `show.js` and `inbox.js`. |
-| `hooks/show.js` | Called by `forge.js`. | Registers the tool `mcp__forge__show` and passes each call to `show/show.mjs`. A call with a block that runs a command asks the person first. It does nothing outside the Herdr desktop app (`HC_TERMINAL_ID` unset). |
+| `hooks/show.js` | Called by `forge.js`. | Part of the show tool: see [show/README.md](../show/README.md). |
 | `hooks/inbox.js` | Called by `forge.js`. | Reads command files from the session's inbox folder and writes answers to its outbox folder. It opens when `<CLAUDE_PLUGIN_DATA>/inbox/<pid>/in` exists, which `track.sh` or the tool `forge_return_address` makes. A copy of `engine/muster/claude_inbox/hooks/inbox.js`. |
 | `pi/extensions/routing.ts` | pi and omp, before each agent turn. | Adds the routing block to the system prompt when the dev-loop file says `routing: on`, with the same mode line. |
-| `pi/extensions/show.ts` | pi and omp, at load. | Registers the tool `show`, with the same behaviour and the same Herdr desktop app condition as `show.js`. |
+| `pi/extensions/show.ts` | pi and omp, at load. | Part of the show tool: see [show/README.md](../show/README.md). |
 | `pi/extensions/track.ts` | pi and omp, at their events. | Reports them through `track.sh`, holds permission requests for web Home's answer, and reads the inbox. Registers the tool `forge_return_address`, and in pi `forge_ask`. In pi it refuses an `ask_user` call with one question and choices, and names `forge_ask` in its reason. |
 
 `package.json` lists the three extensions, and pi and omp load them from that list.

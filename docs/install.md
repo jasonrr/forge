@@ -126,7 +126,7 @@ For the Herdr desktop app:
 
     bash scripts/install-herdr-mod.sh
 
-It links the mods `forge-show` and `forge-open` and adds three keys, which open web Home in `terminal-browser`:
+It links forge's Herdr mods and adds three keys, which open web Home in `terminal-browser`:
 
 | Key | Page |
 |---|---|
@@ -140,35 +140,17 @@ The keys open `http://127.0.0.1:8801`. When web Home runs on another machine, ad
 
 Install the mods on the machine where you use Herdr. `forge-open` is a 1 px strip at the bottom of the window. It lets **Open agent** in web Home show that agent in this window, also when web Home runs on another machine.
 
-The show tool works in every Claude Code, pi and omp session inside the Herdr desktop app, with or without `routing: on`. It needs:
-
-- Node and `terminal-browser`;
-- `fzf`, for choice and confirm questions;
-- a network connection, because its pages load Chart.js, Mermaid and other libraries from jsdelivr.
-
-## Show on another machine
-
-An agent on another machine can draw a page over Herdr's remote connection. To open such pages in floating windows on the Mac you sit at, run there:
-
-    bash scripts/install-herdr-mod.sh --watch
-
-The remote pane of each page is then hidden. In the window, **Show workspace** goes to its agent and **Close** ends the page.
-
-To turn it off:
-
-    rm ~/.cache/forge/show/watch-on; hc kill forge-show-watch
-
 ## OpenMausBot
 
 On the machine that runs [OpenMausBot](https://github.com/milind-soni/OpenMausBot):
 
     bash scripts/install-openmausbot-skill.sh
 
-It links the `forge-show` skill into `~/.claude/skills`. A bot with this skill draws charts, tables, diagrams, images and diffs as a card in its chat. It writes them to `.forge-show/` in its working folder.
+It links skills for a bot into `~/.claude/skills`. Use `--pack` to give the bot the skills that start and watch runs.
 
 | Option | What it does |
 |---|---|
-| `--pack` | Also links `forge-muster` and `forge-coordinate`, the skills to start and watch runs. |
+| `--pack` | Links `forge-muster` and `forge-coordinate`, the skills to start and watch runs. |
 | `--into <folder>` | Links into this folder instead, for one bot. |
 
 Read [docs/surfaces.md](surfaces.md) before you use `--pack`: it says which bots must not have it.
