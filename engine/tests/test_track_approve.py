@@ -90,7 +90,7 @@ def test_the_exact_command_stays_out_of_status(card, server, monkeypatch):
     assert command not in str(status.snapshot()) and "abcdefghijklmnopqrstuvwxyz0123456789" not in str(status.snapshot())
 
 
-def test_no_approval_no_key(card, server, monkeypatch):
+def test_no_approval_no_answer(card, server, monkeypatch):
     assert of(card) is None and snap(card)["approve"] is None      # no session at all
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", agent="codex", address=ADDRESS)
     assert of(card) is None                                        # working
@@ -198,7 +198,7 @@ def test_an_approval_the_server_does_not_hold_is_not_answered(card, server, monk
 def test_a_message_with_allow_is_refused(card, server, monkeypatch, capsys):
     asks(monkeypatch, card)
     assert tap(card, "--allow", "--message", "hi") == 1 and server.calls == []
-    assert capsys.readouterr().out.strip() == "Not sent: a message goes only with --deny. Nothing was pressed"
+    assert capsys.readouterr().out.strip() == "Not sent: a message goes only with --deny. Nothing was sent"
 
 
 def test_a_dollar_inside_the_command(card, server, monkeypatch):
@@ -246,7 +246,7 @@ def test_allow_or_deny_is_required(card, server):
         cli.standalone(["approve", card["card"], "--allow"])   # no --expect
 
 
-def test_a_stale_approval_does_not_press_a_key_for_an_unavailable_run(card, server, tree, monkeypatch):
+def test_a_stale_approval_sends_no_answer_for_an_unavailable_run(card, server, tree, monkeypatch):
     asks(monkeypatch, card)
     sha = of(card)["ask"]["sha"]
     tree["wt"].rename(tree["wt"].with_name("moved"))
@@ -262,7 +262,7 @@ def test_approval_rechecks_branch_after_inspect(card, server, monkeypatch, capsy
     assert of(card) is None
 
 
-def test_native_move_during_approval_presses_nothing(card, server, monkeypatch):
+def test_native_move_during_approval_sends_nothing(card, server, monkeypatch):
     owner = {"pid": 123, "started": "start"}
     address = {"multiplexer": "herdr", "pane": "pane"}
     path = track.binding_path("herdr", "pane")

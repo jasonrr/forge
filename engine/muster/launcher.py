@@ -48,8 +48,8 @@ def setup_trouble(step, error):
 # A launch starts its agent with no task, confirms it ready or at a dialog, then gives it the first prompt (by its inbox
 # for claude, pi and omp; Codex on every multiplexer, and every kind on tmux, takes it as its start argument). herdr and
 # herdr-core make the agent's pane with the agent as its program and wait there (start_agent): nothing is typed. A
-# timeout or agent_prompt_stalled does not prove nothing arrived (herdr's agent-automation.mdx): the evidence is read
-# before anything is sent again, and an unknown is never resent without a person's --resend.
+# An uncertain delivery stays uncertain: the evidence is read before anything is sent again, and an unknown is never
+# resent without a person's --resend.
 #
 # The launch record, a dict the caller persists with `save`, is written before every side effect:
 #   owner, repo, clone, branch, base, path, label   the planned worktree (path is passed as --path,
@@ -593,8 +593,8 @@ def tmux_proven(rec):
 
 
 def take_tmux(rec, save, hook, env):
-    """The agent as the pane's own process. On a proven route its start argument is the brief: tmux shows no dialog,
-    so a typed brief could answer one."""
+    """The agent as the pane's own process. On a proven route its start argument is the brief: nothing is typed, so no
+    dialog can take it as an answer."""
     multiplexer = multiplexers.of(rec)
     if rec.get("pane"):
         row = multiplexer.recover_direct(rec)

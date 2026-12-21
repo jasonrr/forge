@@ -243,7 +243,7 @@ def deliver(run, entry):
     if event == "prompt":
         # A pipeline owns its wait (pipeline.page, answered), but not the one a blocked note opened. With no wait open
         # there is none to own: a stop that failed to open one still left a revision asking (issue #171). When
-        # the run asks with a Blocked request, the prompt answers the note, whatever wait is open, as a typed answer does
+        # the run asks with a Blocked request, the prompt answers the note, whatever wait is open, as an answer does
         # (answer_blocked). An open request is no test: the prompt's own hook ended it already (bridge.settle). The mark
         # alone is none either: a move that failed leaves it, and the stored state is then not asking. Both are read from
         # the disk, as a stop of this same drain may have changed them.
@@ -685,7 +685,7 @@ def answer_blocked(run):
     """The flush's look at a role run's Blocked question, for a run marked blocked_request only. An answer is acted on:
     Stop the run (from asking, working or revising) archives the run, words go to the agent by its inbox or its own
     app-server while the run is still asking. Any other question or answer a run that left asking holds ends stale (a
-    prompt typed in the pane closes the wait, never the request); a typed answer the agent already saw ends sent."""
+    prompt typed in the pane closes the wait, never the request); an answer the agent already saw ends sent."""
     card = run["card"]
     asked = blocked_questions(card, *decisions.PENDING)
     stored = states.stored(card) or {}
@@ -710,7 +710,7 @@ def answer_blocked(run):
     elif name != "asking":
         sha = hashlib.sha256((value or "").encode()).hexdigest()
         seen = req is not None and launcher.seen(decisions.run_of(card)["evidence_dir"], sha, since)
-        for r in asked:  # the agent saw a typed answer and a hook moved the run before the move landed: it was sent
+        for r in asked:  # the agent saw the answer and a hook moved the run before the move landed: it was sent
             if r is req and seen:
                 decisions.transition(r["id"], ("answered",), "done", outcome=SENT)
             else:

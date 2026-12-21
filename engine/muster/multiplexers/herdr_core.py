@@ -39,7 +39,7 @@ NAME = "herdr-core"
 LABEL = "muster.path"
 STATES = ("idle", "working", "blocked", "done")  # hc status.state values muster knows; any other is hc-<state>
 APPS = {"claude-code": "claude"}  # hc status.app -> muster's agent kind; codex, pi and omp report their own names
-START_WAIT = 120   # s Claude may take to be ready (herdr's start --timeout 120000)
+START_WAIT = 120   # s the engine waits for the agent to be ready after the direct start
 WINDOW_WAIT = 30   # s a window muster opened may take to answer `herdr-app status`
 clock, sleep = time.time, time.sleep  # tests replace both
 

@@ -115,7 +115,7 @@ def test_a_chat_stop_goes_to_its_own_session_when_a_newer_one_is_live(card, fake
     check(capsys, fake, 0, "Stopped.", stop(card, "--session", "s1"), STOPPED)
 
 
-def test_a_stop_of_a_chat_that_moved_on_presses_nothing(card, fake, monkeypatch, capsys):
+def test_a_stop_of_a_chat_that_moved_on_sends_nothing(card, fake, monkeypatch, capsys):
     working(monkeypatch, card, session_id="old", agent="codex")
     working(monkeypatch, card, session_id="new", agent="codex")  # the next agent in the same terminal
     line = "Not stopped: this chat is of another session of the agent. Load the page again."
@@ -182,7 +182,7 @@ def test_stop_rechecks_branch_after_reading_the_terminal(card, fake, monkeypatch
     assert track.interrupt_to(runs.load(card["card"]), time.time()) is None
 
 
-def test_native_move_during_interrupt_selection_presses_nothing(card, fake, monkeypatch):
+def test_native_move_during_interrupt_selection_sends_nothing(card, fake, monkeypatch):
     owner = {"pid": 123, "started": "start"}
     address = {"multiplexer": "orca", "pane": "pane"}
     path = track.binding_path("orca", "pane")

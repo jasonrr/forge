@@ -412,7 +412,7 @@ def flush(args=None):
                 adhoc.end_wait(current, None if grouped_requests is None or not current.get("closed")
                                else grouped_requests.get(card, []))
                 if load(card).get("blocked_request"):
-                    try:  # a typed answer reaches the pane, a Stop archives the run (#436)
+                    try:  # an answer reaches the agent, a Stop archives the run (#436)
                         adhoc.answer_blocked(load(card))
                     except ERRORS as error:
                         log(f"{card} blocked answer: {error}")

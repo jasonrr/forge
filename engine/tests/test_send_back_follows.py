@@ -19,7 +19,7 @@ from tests.test_runs import CARD, PR, machine  # noqa: F401 - machine: fixture
 
 @pytest.fixture
 def send(outside, monkeypatch):
-    """Sends one confirmed feedback request; returns the worktree's commit at the moment the prompt is typed."""
+    """Sends one confirmed feedback request; returns the worktree's commit at the moment the prompt is sent."""
     run = runs.load(CARD)
     directory = runs.run_dir(CARD)
     identity = {"pane": run["pane"], "multiplexer": "herdr", "pid": 123, "started": "original"}
@@ -31,7 +31,7 @@ def send(outside, monkeypatch):
     launcher.prompt_seen(directory, {"prompt": "brief", "session_id": session_id})
     monkeypatch.setattr(herdr, "session", lambda rec, *, recheck: (True, identity))
     monkeypatch.setattr(decisions, "view", lambda url, fields: {**outside["machine"]["prs"][0], "headRefName": run["branch"]})
-    typed = []
+    sent = []
 
     monkeypatch.setattr(agent_inbox, "served", lambda server: True)
     monkeypatch.setattr(codex_server, "inspect", lambda address: (
@@ -39,7 +39,7 @@ def send(outside, monkeypatch):
                "state": "busy" if outside["machine"]["agent"] == "working" else "idle"}))
 
     def follow_up(address, text, origin):
-        typed.append(at(outside))
+        sent.append(at(outside))
         launcher.prompt_seen(directory, {"prompt": text, "session_id": session_id})
         return "ok", {"ok": True}
     monkeypatch.setattr(codex_server, "follow_up", follow_up)
@@ -48,28 +48,28 @@ def send(outside, monkeypatch):
         req = decisions.create("feedback", CARD, status="answered", answer={"action": "send"}, feedback="Fix it.",
                                run=decisions.run_of(CARD), head=outside["machine"]["prs"][0]["headRefOid"], cycle=1, pr=PR["url"])
         decisions.execute(req["id"])
-        return decisions.load(req["id"]), typed
+        return decisions.load(req["id"]), sent
     return send
 
 
-def test_the_worktree_is_at_the_pushed_commit_when_the_prompt_is_typed(outside, send):
+def test_the_worktree_is_at_the_pushed_commit_when_the_prompt_is_sent(outside, send):
     new = push(outside)
-    req, typed = send()
-    assert req["delivery"]["phase"] == "delivered" and typed == [new]
+    req, sent = send()
+    assert req["delivery"]["phase"] == "delivered" and sent == [new]
 
 
-def test_the_worktree_follows_in_any_state_the_send_types_into(outside, send):
+def test_the_worktree_follows_in_any_state_the_send_reaches(outside, send):
     outside["machine"]["agent"] = "done"
     new = push(outside)
-    req, typed = send()
-    assert req["delivery"]["phase"] == "delivered" and typed == [new]
+    req, sent = send()
+    assert req["delivery"]["phase"] == "delivered" and sent == [new]
 
 
 def test_the_worktree_of_an_agent_at_work_stays(outside, send):
     outside["machine"]["agent"] = "working"
     push(outside)
-    req, typed = send()
-    assert req["delivery"]["phase"] == "waiting" and typed == []
+    req, sent = send()
+    assert req["delivery"]["phase"] == "waiting" and sent == []
     assert at(outside) == outside["old"]
 
 
@@ -78,6 +78,6 @@ def test_a_worktree_that_cannot_follow_is_logged_and_the_send_goes_on(outside, s
     monkeypatch.setattr(runs, "log", said.append)
     (outside["tree"] / "more").write_text("mine")
     push(outside)
-    req, typed = send()
-    assert req["delivery"]["phase"] == "delivered" and typed == [outside["old"]]
+    req, sent = send()
+    assert req["delivery"]["phase"] == "delivered" and sent == [outside["old"]]
     assert len(said) == 1 and said[0].startswith(f"{CARD} send-back: ")

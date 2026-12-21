@@ -1,6 +1,6 @@
 # Agent inbox
 
-Design: docs/decisions/2026-12-20-agent-inbox-no-typed-input.md. Stage 1 covers pi and omp; stage 2 adds claude; stage 3a adds the client for Codex's app-server (`muster/codex_server.py`), which no caller uses yet.
+Design: docs/decisions/2026-12-20-agent-inbox-no-typed-input.md. Stage 1 covers pi and omp; stage 2 adds claude; stage 3a adds the client for Codex's app-server (`muster/codex_server.py`); every caller reaches it through `agent_inbox.deliver`.
 
 ### The inbox wire (the contract)
 
@@ -50,7 +50,7 @@ Before it delivers a start, follow_up or steer, or runs a command, the reader wr
 
 ### Operations for codex
 
-Codex has no file inbox: a Codex app-server holds the session, and the engine's client `muster/codex_server.py` acts on it over the server's own socket. Stage 3b's callers reach it through `agent_inbox.deliver`.
+Codex has no file inbox: a Codex app-server holds the session, and the engine's client `muster/codex_server.py` acts on it over the server's own socket. Every caller reaches it through `agent_inbox.deliver`.
 
 - **Address:** `{"socket": "<listen path>", "pid": <server pid>, "started": "<its start text>", "thread": "<thread id>"}`. `started` is `track.start_time` text. The listen path is a link to the server's real socket. The client follows it, connects, and goes on only when the pid at the other end of that one connection (`relay.peer_pid`) is `pid` and its start text is `started`; otherwise `refused: "no live agent at this inbox"`, and nothing is sent. This check proves the server's incarnation: a new server on the same path is another pid or start, so it never gets a message meant for the old one. It does not prove that the thread is the one the meant agent's terminal shows. Codex delivers to a stale thread id (messaging README, the replacement control), and after the TUI's own "new session" the old thread stays loaded in the same server. That check is stage 3b's: the caller addresses the thread its hooks last reported.
 - **Wire:** JSON-RPC over WebSocket on the socket, `{"id","method","params"}` with no `"jsonrpc"` key. First `initialize` with `{"clientInfo":{"name":"muster","version":"1"},"capabilities":{"experimentalApi":true}}`, then the notification `{"method":"initialized"}`. The params of each request are exactly the keys of this table, built by the client from its own arguments:

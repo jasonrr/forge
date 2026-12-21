@@ -2003,7 +2003,7 @@ def _send(req, boot):
                 return
             if agent.get("agent_status") not in multiplexers.READY:
                 return
-        elif run["kind"] == "adhoc" and agent_inbox.usable(now, now["agent_kind"]):  # catch_up moves no worktree under a working agent: wait, as for a typed one
+        elif run["kind"] == "adhoc" and agent_inbox.usable(now, now["agent_kind"]):  # catch_up moves no worktree under a working agent: wait, as for a busy one
             outcome, seen = agent_inbox.deliver(now["agent_kind"], now, "inspect")
             if outcome == "ok" and seen.get("state") == "busy":
                 return
