@@ -1,6 +1,6 @@
 # Install and update
 
-Run every `scripts/` command from the main checkout of this repository, not from a worktree.
+Run the commands on this page that name `scripts/` or `engine` from the root of a checkout of this repository. For `install-openmausbot-skill.sh` and the engine install, use the main checkout: they point at the checkout you run them from, and stop working when a worktree is removed. The other install scripts find the main checkout themselves.
 
 ## Install
 
@@ -30,7 +30,9 @@ It lists each part as done or missing, asks once, and installs the missing parts
 
 **Codex.** If the forge marketplace was added without `@production`, run `codex plugin marketplace remove forge` first. Codex does not run a plugin's hooks until you trust them: accept forge's hooks when Codex asks, or routing stays off.
 
-**New machine.** Install forge again as above. The settings of a repository are in its `.claude/dev-loop.md`. A committed file comes with the clone. An ignored one does not, so run `/forge:setup` in that repository again.
+**New machine.** Run the commands above for each harness. Codex keeps the marketplace, the installed plugin and your trust in its hooks in `~/.codex/config.toml` on each machine, so it needs both commands and the trust step again. Claude Code records its marketplace and plugin in `~/.claude/settings.json`, and pi records the package in `~/.pi/agent/settings.json`.
+
+The settings of a repository are in its `.claude/dev-loop.md`. A committed file comes with the clone. An ignored one does not, so run `/forge:setup` in that repository again.
 
 To change a setting for one piece of work, add it after the forge command, for example `--mode ask` or `--build-model sonnet`, or say it.
 
