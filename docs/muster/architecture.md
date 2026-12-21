@@ -76,7 +76,7 @@ A Full access run has a shorter path. The hook in a person's own session runs `m
 | `muster tick` | Once. | The timer, each minute. |
 | `muster flush` | Two passes, 30 seconds apart. | The timer, each minute. |
 | `muster cleanup` | Once. | The timer, every five minutes. |
-| `muster hook`, `muster track` | Once. `muster hook permission` waits up to 10 minutes for the person's answer. | An agent's hook. |
+| `muster hook`, `muster track` | Once. `muster hook permission` waits for the person's answer, up to 24 hours in a Full access run. | An agent's hook. |
 | `muster chat watch`, `muster relay watch` | Until the reader closes it. | Web Home, for the Chat tab. |
 | Any other command | Once. | A person, a coordinator or web Home. |
 
