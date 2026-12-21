@@ -84,4 +84,5 @@ done
 PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/tmux_test.py
 PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/harness_test.py
 node --test multiplexers/tmux-settlement.test.mjs
+bash multiplexers/codex-start.test.sh
 echo "multiplexers.test.sh: OK"
