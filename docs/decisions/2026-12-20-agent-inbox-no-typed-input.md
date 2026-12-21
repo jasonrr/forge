@@ -133,3 +133,4 @@ Spike code and records (scratch, can be lost at a restart): `/private/tmp/claude
 - Stage 3b T1 commit 19bb6af7 — deviation: none — not fixed: the server keeps writing its log for as long as it lives, with no size limit (p3; the plan asks for this form, and the log goes with the launch's other files)
 - Stage 3b T2 commit f519484b — deviation: none — not fixed: none
 - Stage 3b T3 commit c87cf51d, 27abb72c — deviation: the README also names two limits the review found: an approve by command alone can answer a retry of the same command, and a text added just as the turn ends is not shown live — not fixed: both limits (the plan accepts them: no approval id reaches the engine)
+- Stage 3b T4 commit b6034c42, b2001193 — deviation: step 2 ran (the hook change was not on main yet); a later Codex event with no server drops the saved address, so a session a person resumes by hand still takes a message by codex queue — not fixed: none
