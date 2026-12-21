@@ -412,8 +412,7 @@ SERVER_SAYS = {  # what codex_server refuses an approve with, as Home says it
 
 
 def one_line(text):
-    # one line: a newline pasted into a terminal can submit half a message; no control character (ESC ends a bracketed
-    # paste early, Ctrl-C interrupts the agent)
+    # one line with no control character (ESC, Ctrl-C): a relay agent's message, or the reason of a Deny
     words = ("".join(ch for ch in word if ch >= " " and not "\x7f" <= ch <= "\x9f") for word in (text or "").split())
     return " ".join(word for word in words if word)
 
@@ -428,7 +427,7 @@ def approve(args):
         print(line)
         return code
 
-    if args.allow and one_line(args.message):  # before any key: an Allow carries no message (#698)
+    if args.allow and one_line(args.message):  # before any answer: an Allow carries no message (#698)
         return say("Not sent: a message goes only with --deny. Nothing was pressed")
     if core.agent_calling():  # as inbox.answer refuses a permission request: the person approves, never an agent
         return say("Not sent: an agent cannot approve a command; the person does it in Home or in the agent's terminal")

@@ -1,7 +1,7 @@
 """launcher: the pane launch and its recovery, shared by the issue route (muster.intake) and the ad-hoc route
 (muster.adhoc). ensure() brings a launch record from wherever it stopped to a delivered first prompt: a trusted
-worktree, then the agent started as its terminal's own program, with the brief as its start argument or by its inbox; nothing is typed after Orca's start line. A failed launch blocks its run as setup
-trouble (report_failure), and `muster recover` resumes it (recoverable).
+worktree, then the agent started as its terminal's own program, with the brief as its start argument or by its inbox;
+nothing is typed after Orca's start line. A failed launch blocks its run as setup trouble (report_failure), and `muster recover` resumes it (recoverable).
 The multiplexer (muster.multiplexers) does each step; herdr's protocol is described below, orca's in muster.multiplexers.orca.
 """
 
@@ -46,7 +46,7 @@ def setup_trouble(step, error):
 # --- The pane launch, shared with ad-hoc runs --------------------------------------------------------
 #
 # A launch starts its agent with no task, confirms it ready or at a dialog, then gives it the first prompt (by its inbox
-# for claude, pi and omp; Codex takes its brief as its start argument on every multiplexer). herdr and
+# for claude, pi and omp; Codex on every multiplexer, and every kind on tmux, takes it as its start argument). herdr and
 # herdr-core make the agent's pane with the agent as its program and wait there (start_agent): nothing is typed. A
 # timeout or agent_prompt_stalled does not prove nothing arrived (herdr's agent-automation.mdx): the evidence is read
 # before anything is sent again, and an unknown is never resent without a person's --resend.

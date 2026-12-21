@@ -683,7 +683,8 @@ def with_blocked_request(run, args, names):
 
 def answer_blocked(run):
     """The flush's look at a role run's Blocked question, for a run marked blocked_request only. An answer is acted on:
-    Stop the run (from asking, working or revising) archives the run, words go to the agent by its inbox or its own app-server while the run is still
+    Stop the run (from asking, working or revising) archives the run, words go to the agent by its inbox or its own
+    app-server while the run is still
     asking. Any other question or answer a run that left asking holds ends stale (a prompt typed in the pane closes the
     wait, never the request); a typed answer the agent already saw ends sent."""
     card = run["card"]
