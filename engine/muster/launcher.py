@@ -595,8 +595,7 @@ def take_tmux(rec, save, hook, env):
         brief = ["--", rec["text"]]  # every kind's command, a role's wrapper too, passes it on to the agent
         rec["prompt"] = {"state": "sending", "at": time.time(), "initial": True}  # saved first: a crash now may have sent it
     save(rec)
-    adapter = core.adapter(core.kind_of(rec))
-    argv = adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"])
+    argv = agent_argv(rec, save, hook)
     inherited = ({name: os.environ[name] for name in multiplexers.BASICS if name in os.environ}
                  if rec.get("tools") is not None else dict(os.environ))
     inherited.update(pair.split("=", 1) for pair in env)
@@ -632,7 +631,7 @@ def take_tmux(rec, save, hook, env):
         except FileNotFoundError:
             pass
     lost = "delivery-unknown" if brief else "refused"  # the brief went with the start, so the agent may work on it
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + (35 if core.kind_of(rec) == "codex" else 5)  # codex.start waits up to 30 s for its server
     while time.monotonic() < deadline:
         try:
             agent = multiplexer.agent(rec["pane"], startup=True)
@@ -669,6 +668,54 @@ def check_agent(rec, agent):
                                        f"not {kind} named {rec['name']}")
     cwd = agent.get("foreground_cwd") or agent.get("cwd") or ""
     raise LaunchFailure("refused", f"agent {rec['name']} runs in {cwd}, not in {rec['path']}")
+
+
+def agent_argv(rec, save, hook):
+    """The argv that starts the launch's agent: its adapter's command; for Codex, the one-pane start line with its own
+    server (codex.start), on a socket made once per launch and kept in the record beside inbox and outbox."""
+    kind = core.kind_of(rec)
+    args = (rec["model"], hook, rec["settings"], rec.get("tools"))
+    if kind != "codex":
+        return core.adapter(kind).command(*args, cwd=rec["path"])
+    from . import codex, relay  # lazy, as stopping is here
+
+    if not (rec.get("codex") or {}).get("socket"):
+        digest = hashlib.sha256(os.path.realpath(rec["settings"]).encode()).hexdigest()[:16]
+        rec["codex"] = {"socket": str(relay.sockets() / f"codex-{digest}.sock")}  # a socket path: at most 104 bytes
+        save(rec)
+    return codex.start(*args, cwd=rec["path"], socket=rec["codex"]["socket"],
+                       log=str(Path(rec["settings"]).with_suffix(".codex.log")))
+
+
+def codex_listener(path):
+    """(pid, start text) of the process listening at path when it is the Codex screen's own server
+    (multiplexers.codex_server_child) listening at exactly that path; None otherwise."""
+    from . import relay, track
+
+    try:
+        pid = relay.server_pid(path)
+    except OSError:
+        return None
+    table = multiplexers.processes()
+    if pid not in table or not multiplexers.codex_server_child(pid, table) or table[pid][1].split()[-1] != f"unix://{path}":
+        return None
+    started = track.start_time(pid)
+    return (pid, started) if started else None
+
+
+def bind_codex(rec, save):
+    """Once a Codex launch's screen runs (ensure calls it just before send_prompt, on every path): the pid and start text
+    of the server at its socket, saved in rec["codex"], so the client's address names that incarnation. A saved one is
+    kept: a new server at the path is another agent."""
+    server = rec.get("codex") or {}
+    if core.kind_of(rec) != "codex" or not server.get("socket") or server.get("pid"):
+        return
+    found = codex_listener(server["socket"])
+    if not found:
+        lost = "delivery-unknown" if (rec.get("prompt") or {}).get("initial") else "readiness"
+        raise LaunchFailure(lost, f"cannot prove the Codex server of pane {rec['pane']}")
+    rec["codex"] = {**server, "pid": found[0], "started": found[1]}
+    save(rec)
 
 
 def take_agent(rec, save, hook, env, creation=None):
@@ -720,7 +767,7 @@ def take_agent(rec, save, hook, env, creation=None):
             options.update(shell=rec.get("role_shell"), save_shell=save_shell)
         try:
             started_identity = multiplexer.start_agent(rec["name"], kind, rec["pane"],
-                             adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"]), env,
+                             agent_argv(rec, save, hook), env,
                              clean=rec.get("tools") is not None, **options)
         except core.CommandError as error:
             started_identity = None
@@ -1073,6 +1120,7 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
     stopping.check(card)
     progress.activity(rec["owner"]).mkdir(parents=True, exist_ok=True)  # a turn can end before send_prompt returns
     stopping.check(card)
+    bind_codex(rec, save)
     state = send_prompt(rec, save, directory, agent)
     stopping.check(card)
     rec["step"] = "done"

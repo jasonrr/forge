@@ -13,9 +13,11 @@ import pytest
 
 import muster.adhoc as adhoc
 import muster.agent_inbox as agent_inbox
+import muster.codex as codex
 import muster.config as config
 import muster.core as core
 import muster.launcher as launcher
+import muster.multiplexers as multiplexers
 import muster.multiplexers.herdr as herdr
 import muster.progress as progress
 import muster.pulls as pulls
@@ -72,6 +74,15 @@ def kind_env(rec):
 def last(w):
     """The record as the disk holds it: what a process started after a crash reads back."""
     return copy.deepcopy(w.saved[-1])
+
+
+def started_argv(w, rec, kind):
+    """The argv a launch of kind starts: its adapter's command; for Codex, codex.start's line on its saved socket."""
+    args = ("opus", HOOK, rec["settings"])
+    if kind != "codex":
+        return core.adapter(kind).command(*args, cwd=rec["path"])
+    return codex.start(*args, cwd=rec["path"], socket=last(w)["codex"]["socket"],
+                       log=str(Path(rec["settings"]).with_suffix(".codex.log")))
 
 
 def herdr_calls(w, *verb):
@@ -401,10 +412,44 @@ def test_each_kind_starts_its_own_command_line_with_its_env_pairs(world, monkeyp
     wire(world)
     rec = new_rec(world, kind=kind)
     assert ensure(world, rec) == "working"
-    adapter = core.adapter(kind)
     [start] = starts(world.calls)
-    assert split_start(start) == (["GH_TOKEN=", *kind_env(rec)], adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"]))
+    assert split_start(start) == (["GH_TOKEN=", *kind_env(rec)], started_argv(world, rec, kind))
     assert last(world)["kind"] == kind
+
+
+def test_codex_starts_with_its_server_and_binds_it(world, monkeypatch):
+    world.kind = "codex"
+    wire(world)
+    monkeypatch.setattr(launcher, "codex_listener", lambda path: (4242, "s"))
+    rec = new_rec(world, kind="codex")
+    ensure(world, rec)
+    [start] = starts(world.calls)
+    _, argv = split_start(start)
+    assert argv[:3] == ["/bin/sh", "-c", multiplexers.CODEX_START] and argv[4] == last(world)["codex"]["socket"]
+    assert last(world)["codex"] == {"socket": argv[4], "pid": 4242, "started": "s"}
+
+
+def test_a_codex_server_that_cannot_be_proven_fails_the_launch(world, monkeypatch):
+    world.kind = "codex"
+    wire(world)
+    monkeypatch.setattr(launcher, "codex_listener", lambda path: None)
+    with pytest.raises(launcher.LaunchFailure, match="cannot prove the Codex server"):
+        ensure(world, new_rec(world, kind="codex"))
+
+
+def test_a_codex_recovered_while_sending_binds_its_server_before_the_send(world, monkeypatch):
+    world.kind = "codex"
+    wire(world)
+    monkeypatch.setattr(launcher, "codex_listener", lambda path: (4242, "s"))
+    rec = new_rec(world, kind="codex")
+    ensure(world, rec)
+    rec = last(world)
+    rec["codex"] = {"socket": rec["codex"]["socket"]}  # a crash after the start, before the bind was saved
+    rec["prompt"] = {**rec["prompt"], "state": "sending"}
+    rec["step"] = "agent"
+    monkeypatch.setattr(launcher, "send_prompt", lambda rec, save, directory, agent: "working")
+    ensure(world, rec)
+    assert last(world)["codex"] == {"socket": rec["codex"]["socket"], "pid": 4242, "started": "s"}
 
 
 def test_a_record_names_the_configured_kind_and_one_from_before_kinds_starts_claude(world, monkeypatch):

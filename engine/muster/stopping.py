@@ -3,6 +3,9 @@ import contextlib
 import hashlib
 import json
 import os
+import re
+import signal
+from pathlib import Path
 
 from . import core
 
@@ -191,6 +194,39 @@ def same_session(rec, identity):
     return True if present is True else None
 
 
+CODEX_SOCKET = re.compile(r"codex-[0-9a-f]{16}\.sock")  # launcher.agent_argv's name for a launch's Codex socket
+
+
+def end_codex_server(rec):
+    """End a Codex launch's server that its screen left behind, then remove its listen link. A server outlives a screen
+    that ended while the pane's shell stayed, with parent 1 and its socket (live 2026-12-21). The server is the saved pid
+    while its start time matches, else the process listening at the socket when its command is that socket's server. A
+    server that is still the child of a live Codex screen is left alone. Only a link in relay.sockets() with our name."""
+    from . import multiplexers, relay, track
+
+    server = rec.get("codex") or {}
+    socket = server.get("socket")
+    if not isinstance(socket, str) or Path(socket).parent != relay.sockets() or not CODEX_SOCKET.fullmatch(Path(socket).name):
+        return
+    table = multiplexers.processes()
+    pid = server.get("pid")
+    if not (type(pid) is int and pid in table and track.start_time(pid) == server.get("started")):
+        try:
+            pid = relay.server_pid(socket)
+        except OSError:
+            pid = None
+        if (pid not in table or not multiplexers.codex_server(table[pid][1])
+                or table[pid][1].split()[-1] != f"unix://{socket}"):
+            pid = None
+    if pid is not None:
+        if multiplexers.codex_server_child(pid, table):
+            return  # its screen runs: this session is not over
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGTERM)  # on TERM the server removes its link and socket file itself
+    if os.path.islink(socket):
+        os.unlink(socket)
+
+
 def close_session(rec):
     from . import multiplexers
 
@@ -199,6 +235,7 @@ def close_session(rec):
         # herdr makes the pane with the agent and saves it just after: a Stop in between finds it by the ownership rule
         rec = {**rec, "pane": multiplexers.of(rec).labelled(rec["workspace"], rec["name"], rec["path"])}
     if not rec.get("pane"):
+        end_codex_server(rec)
         return
     identity = rec.get("identity")
     same = same_session(rec, identity)
@@ -217,6 +254,7 @@ def close_session(rec):
     if same is None:
         raise RuntimeError("original session identity cannot be confirmed; inspect and close the original session, "
                            "then Retry stop")
+    end_codex_server(rec)
 
 
 def stop(args):

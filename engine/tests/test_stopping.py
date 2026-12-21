@@ -2,13 +2,30 @@
 
 import argparse
 import json
+import os
+import signal
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from muster import adhoc, cli, config, core, decisions, launcher, pipeline, release, runs, states, stopping
+from muster import (
+    adhoc,
+    cli,
+    config,
+    core,
+    decisions,
+    launcher,
+    multiplexers,
+    pipeline,
+    relay,
+    release,
+    runs,
+    states,
+    stopping,
+    track,
+)
 from tests.test_role_launch_state import clone, launch, machine, srt  # noqa: F401
 
 
@@ -645,3 +662,67 @@ def test_stop_ignores_missing_or_foreign_source(source_kind):
     stopping.request(CARD, source=source["id"] if source_kind == "other_run" else "missing")
     assert stopping.advance(CARD)["shutdown"]["phase"] == "stopped"
     assert decisions.load(source["id"])["status"] == "answered"
+
+
+SOCKET = "codex-0123456789abcdef.sock"
+
+
+@pytest.fixture
+def server(tmp_path, monkeypatch):
+    """A real process standing in for a Codex server, its listen link in a stand-in relay.sockets(), and its record."""
+    child = subprocess.Popen(["sleep", "30"])
+    link = tmp_path / SOCKET
+    link.symlink_to(tmp_path / "gone")
+    monkeypatch.setattr(relay, "sockets", lambda: tmp_path)
+    monkeypatch.setattr(track, "start_time", lambda pid: "S" if pid == child.pid else None)
+    yield child, link, {"codex": {"socket": str(link), "pid": child.pid, "started": "S"}}
+    child.kill()
+    child.wait()
+
+
+def line(link):
+    return f"codex app-server -c a=1 --listen unix://{link}"
+
+
+def test_a_server_its_screen_left_behind_is_ended_and_its_link_removed(server, monkeypatch):
+    child, link, rec = server
+    monkeypatch.setattr(multiplexers, "processes", lambda: {child.pid: (1, line(link))})  # F1: parent 1
+    stopping.end_codex_server(rec)
+    assert child.wait(timeout=5) == -signal.SIGTERM and not os.path.lexists(link)
+
+
+def test_a_server_under_its_live_screen_is_left_alone(server, monkeypatch):
+    child, link, rec = server
+    monkeypatch.setattr(multiplexers, "processes", lambda: {
+        900: (1, f"codex -m m --remote unix://{link}"), child.pid: (900, line(link))})
+    stopping.end_codex_server(rec)
+    assert child.poll() is None and os.path.lexists(link)
+
+
+def test_a_link_that_is_not_ours_is_left_alone(server, tmp_path, monkeypatch):
+    child, link, rec = server
+    monkeypatch.setattr(multiplexers, "processes", lambda: {child.pid: (1, line(link))})
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    (other / SOCKET).symlink_to(tmp_path / "gone")
+    stopping.end_codex_server({"codex": {**rec["codex"], "socket": str(other / SOCKET)}})
+    stopping.end_codex_server({"codex": {**rec["codex"], "socket": str(tmp_path / "serve.sock")}})
+    assert child.poll() is None and os.path.lexists(other / SOCKET)
+
+
+def test_a_server_found_by_its_socket_when_its_pid_was_not_saved(server, monkeypatch):
+    child, link, rec = server
+    monkeypatch.setattr(multiplexers, "processes", lambda: {child.pid: (1, line(link))})
+    monkeypatch.setattr(relay, "server_pid", lambda path: child.pid)
+    stopping.end_codex_server({"codex": {"socket": str(link)}})
+    assert child.wait(timeout=5) == -signal.SIGTERM and not os.path.lexists(link)
+
+
+def test_closing_a_codex_session_ends_what_its_screen_left(server, monkeypatch):
+    child, link, rec = server
+    answers = iter([True, False])
+    monkeypatch.setattr(stopping, "same_session", lambda rec, identity: next(answers))
+    monkeypatch.setattr(multiplexers, "of", lambda rec: argparse.Namespace(NAME="tmux", close_tab=lambda pane: None))
+    monkeypatch.setattr(multiplexers, "processes", lambda: {child.pid: (1, line(link))})
+    stopping.close_session({"pane": "p", "identity": {"pane": "p"}, **rec})
+    assert child.wait(timeout=5) == -signal.SIGTERM and not os.path.lexists(link)

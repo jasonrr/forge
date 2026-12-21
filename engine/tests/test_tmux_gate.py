@@ -1,5 +1,7 @@
 """Each tmux route opens by kind and mode, only with live evidence. Offline: no tmux server is started."""
 import json
+import os
+import socket
 import subprocess
 import sys
 import time
@@ -7,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import config, core, launcher, multiplexers, progress, roles, stopping, track
+from muster import config, core, launcher, multiplexers, progress, relay, roles, stopping, track
 from muster.multiplexers import Refused, tmux
 
 KINDS = ("claude", "codex", "pi", "omp")
@@ -39,6 +41,7 @@ class World:
         monkeypatch.setattr(launcher, "take_worktree", lambda *args: tmp_path)
         monkeypatch.setattr(progress, "activity", lambda card: tmp_path / "activity")
         monkeypatch.setattr(progress, "launched", lambda *args, **kwargs: None)
+        monkeypatch.setattr(launcher, "codex_listener", lambda path: (os.getpid(), "p"))
         monkeypatch.setattr(tmux, "socket_path", lambda: "/tmp/socket")
         monkeypatch.setattr(tmux, "launch_direct", self.launch)
         monkeypatch.setattr(tmux, "observe", lambda *args, **kwargs: self.row())
@@ -67,6 +70,14 @@ class World:
 
     def rec(self, kind, tools=None):
         self.kind = kind
+        if kind == "codex":
+            try:
+                probe = socket.socket(socket.AF_UNIX)
+                probe.bind(str(relay.sockets() / "probe.sock"))
+                probe.close()
+                (relay.sockets() / "probe.sock").unlink()
+            except PermissionError:
+                pytest.skip("this sandbox refuses a Unix socket bind")
         settings = self.dir / "settings.json"
         # What each kind's write() saves for a role: pi and omp a whole line behind a wrapper, codex its own options.
         line = {"pi": ["/usr/bin/env", "pi", "--tools", "read"],
@@ -135,6 +146,26 @@ def test_a_proven_kind_starts_with_its_brief_and_types_nothing(world, monkeypatc
     assert world.saved["prompt"]["state"] == "working" and world.saved["prompt"]["terminal"] == TERMINAL
     assert world.ensure(world.saved) == "working"
     assert len(world.starts) == 1
+
+
+def test_codex_starts_with_its_server_in_one_pane_and_saves_its_address(world, monkeypatch):
+    prove(monkeypatch, ("codex", "plain"))
+    rec = world.rec("codex")
+    start = world.launch
+
+    def launch(*args, **kwargs):
+        pane = start(*args, **kwargs)
+        world.receipt(rec)
+        return pane
+
+    monkeypatch.setattr(tmux, "launch_direct", launch)
+    assert world.ensure(rec) == "working"
+    socket = world.saved["codex"]["socket"]
+    assert Path(socket).parent == relay.sockets() and len(socket.encode()) < 104
+    assert world.saved["codex"] == {"socket": socket, "pid": os.getpid(), "started": "p"}
+    assert world.starts[0][-6:] == ["--remote", f"unix://{socket}", "--cd", str(world.dir), "--", rec["text"]]
+    server = json.loads((world.dir / "server.json").read_text())
+    assert server[1] == "app-server" and server[-2:] == ["--listen", f"unix://{socket}"]
 
 
 def test_a_short_lived_child_at_startup_does_not_end_the_launch(world, monkeypatch):

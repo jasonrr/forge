@@ -8,7 +8,7 @@ import muster.multiplexers.herdr_core as herdr_core
 from tests.fake_herdr_core import HcWorld
 from tests.fake_inbox import wire
 from tests.test_herdr_core import calls, jump
-from tests.test_launch import HOOK, ensure, kind_env, last, new_rec
+from tests.test_launch import ensure, kind_env, last, new_rec, started_argv
 
 STEPS = {
     "worktree": lambda argv: argv[:1] == ["git"] and argv[3:5] == ["worktree", "add"],
@@ -54,8 +54,7 @@ def test_each_kind_starts_with_its_terminal_and_env_and_is_found_anywhere_in_the
     wire(w)
     rec = new_rec(w, kind=kind)
     assert ensure(w, rec) == "working"
-    adapter = core.adapter(kind)
-    assert w.hc_runs == [herdr_core.start_line(adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"]), ["GH_TOKEN=", *kind_env(rec)])]
+    assert w.hc_runs == [herdr_core.start_line(started_argv(w, rec, kind), ["GH_TOKEN=", *kind_env(rec)])]
     assert w.typed == []
     assert w.submitted == [rec["text"]]
     assert w.commands == ([("start", "human", rec["text"])] if kind in agent_inbox.KINDS else [])

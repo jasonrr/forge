@@ -12,6 +12,7 @@ from pathlib import Path
 
 import muster.agent_inbox as agent_inbox
 import muster.codex_server as codex_server
+import muster.launcher as launcher
 from muster.multiplexers import CODEX_START
 
 world = None  # the fake world of this test; its agents of world.kind read an inbox when the kind is in world.reads
@@ -119,6 +120,10 @@ def install(monkeypatch):
             return outcome
         return call
 
+    real_listener = launcher.codex_listener
+    monkeypatch.setattr(launcher, "codex_listener",
+                        lambda path: (os.getpid(), "fake") if world is not None and path in world.readers
+                        else real_listener(path))
     real_served = agent_inbox.served
     monkeypatch.setattr(agent_inbox, "served", lambda server: codex_ours(server) or real_served(server))
     for op in ("start", "follow_up", "steer", "interrupt", "approve", "inspect"):

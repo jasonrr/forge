@@ -239,8 +239,7 @@ def test_direct_agent_start_keeps_identity_and_environment(server, monkeypatch, 
                           "time.sleep(1000)\n")
     executable.chmod(0o755)
     monkeypatch.setattr(tmux, "socket_path", lambda: socket)
-    adapter = type("Adapter", (), {"NAME": "codex", "command": lambda *a, **kw: [str(executable)]})()
-    monkeypatch.setattr(launcher.core, "adapter", lambda kind: adapter)
+    monkeypatch.setattr(launcher, "agent_argv", lambda *args: [str(executable)])  # a bare stand-in: no Codex server here
     rec = {"owner": "live-test", "name": "worker", "path": cwd, "pane": None, "model": None,
            "settings": str(tmp_path / "settings"), "kind": "codex", "multiplexer": "tmux", "workspace": cwd}
     if clean:
@@ -354,8 +353,7 @@ def test_direct_start_refuses_disappeared_agent_without_waiting(server, monkeypa
                           "while not p.exists(): time.sleep(0.01)\n")
     executable.chmod(0o755)
     monkeypatch.setattr(tmux, "socket_path", lambda: socket)
-    adapter = type("Adapter", (), {"NAME": "codex", "command": lambda *a, **kw: [str(executable)]})()
-    monkeypatch.setattr(launcher.core, "adapter", lambda kind: adapter)
+    monkeypatch.setattr(launcher, "agent_argv", lambda *args: [str(executable)])  # a bare stand-in: no Codex server here
     rec = {"owner": "live-test", "name": "worker", "path": cwd, "pane": None, "model": None,
            "settings": str(tmp_path / "settings"), "kind": "codex", "multiplexer": "tmux", "workspace": cwd}
     original_agent = tmux.agent

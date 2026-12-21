@@ -8,7 +8,7 @@ import muster.launcher as launcher
 import muster.multiplexers.orca as orca
 from tests.fake_inbox import wire
 from tests.fake_orca import OrcaWorld
-from tests.test_launch import HOOK, ensure, kind_env, last, new_rec
+from tests.test_launch import HOOK, ensure, kind_env, last, new_rec, started_argv
 
 
 @pytest.fixture
@@ -46,10 +46,9 @@ def test_each_kind_is_typed_after_its_exported_env(w, monkeypatch, kind):
     wire(w)
     rec = new_rec(w, kind=kind)
     assert ensure(w, rec) == "working"
-    adapter = core.adapter(kind)
     exported, line = w.typed[0].split("; ", 1)
     assert shlex.split(exported) == ["export", "GH_TOKEN=", *kind_env(rec)]
-    assert shlex.split(line) == ["exec", "env", *adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"])]
+    assert shlex.split(line) == ["exec", "env", *started_argv(w, rec, kind)]
 
 
 def test_a_fresh_orca_launch_types_claude_then_delivers_the_brief(w):
