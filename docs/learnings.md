@@ -1873,3 +1873,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A rewrite brief that lists the strings a test holds → the writer changed only a few words around them (`docs/surfaces.md`) and stale facts stayed. Say in the brief that everything outside those strings must be restated and checked, and name the paragraphs.
 - A present document used as the source for a rewrite → its false statements come along (which multiplexers take a pi or omp role, who draws the Track page, how long a permission request waits). A review of prose must compare each statement with the code, not with the old text.
+- A short true sentence about a safeguard ("backs up unsaved work first", "lets these logins open web Home") → a person relies on more than the code gives. Name what the safeguard leaves out in the same place (files git ignores; a login can also answer a merge).
+- A Mermaid node id that is a reserved word (`call`) → the diagram counts and reads well in review but does not draw. Draw each block before the pull request is ready.

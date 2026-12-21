@@ -86,3 +86,4 @@ None.
 - T6 commit e51692ad and its review fix — deviation: architecture.md has a table of pipeline steps; design.md gives five reasons that the old file did not have — not fixed: none
 - T7 commit dfd5662a, dab77b5a and the review fix — deviation: long cells of the Surface API table moved to lists under it; stale facts corrected beyond the prose — not fixed: none
 - T8 commit aa24609b and the diagram fixes — deviation: the prompts README had no row for role-orchestrator.md (added); the skills and multiplexers diagrams are shorter than the plan describes; the show diagram used a word that Mermaid reserves — not fixed: none
+- review commit 640a3709 — deviation: the documents now say what cleanup does not save, what a login on Home's allow list can do, and that an origin is a label in Full access — not fixed: https://github.com/jasonrr/forge/issues/839 (the show picker types with `hc send`, which `AGENTS.md` does not list as an exception)
