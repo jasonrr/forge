@@ -882,7 +882,7 @@ def test_wrapped_prompt_cannot_deliver_to_replacement_with_different_native_name
 
 
 @pytest.fixture
-def untyped(world, monkeypatch):
+def inbox_agent(world, monkeypatch):
     """A world whose multiplexer types no prompt. start(answer) puts an agent at the launch's inbox."""
     agents = []
     world.kind = "pi"
@@ -899,9 +899,9 @@ def untyped(world, monkeypatch):
 
 
 @pytest.mark.parametrize("kind", agent_inbox.KINDS)
-def test_an_agent_with_an_inbox_gets_its_brief_as_one_start_command_of_the_human(world, untyped, kind):
+def test_an_agent_with_an_inbox_gets_its_brief_as_one_start_command_of_the_human(world, inbox_agent, kind):
     world.kind = kind
-    agent = untyped({"ok": True}, world.on_submit)
+    agent = inbox_agent({"ok": True}, world.on_submit)
     rec = new_rec(world, kind=kind)
     assert ensure(world, rec) == "done"  # the receipt shows the turn, and the fake agent is idle again
     assert agent.commands == [{"op": "start", "origin": "human", "text": rec["text"]}]
@@ -911,21 +911,21 @@ def test_an_agent_with_an_inbox_gets_its_brief_as_one_start_command_of_the_human
     assert ensure(world, last(world)) == "done" and len(agent.commands) == 1
 
 
-def test_an_agent_that_opens_no_inbox_gets_nothing_and_a_recover_keeps_the_folders(world, untyped):
+def test_an_agent_that_opens_no_inbox_gets_nothing_and_a_recover_keeps_the_folders(world, inbox_agent):
     rec = new_rec(world, kind="pi")
     with pytest.raises(launcher.LaunchFailure, match="opened no inbox") as caught:
         ensure(world, rec)
     folders = rec["inbox"], rec["outbox"]
     assert caught.value.kind == "readiness" and rec["prompt"]["state"] == "not-sent"
     assert list((world.dir / "inbox-0").iterdir()) == []
-    agent = untyped({"ok": True}, world.on_submit)
+    agent = inbox_agent({"ok": True}, world.on_submit)
     again = last(world)
     assert ensure(world, again) == "done" and len(agent.commands) == 1
     assert (again["inbox"], again["outbox"]) == folders
 
 
-def test_an_unanswered_brief_is_delivery_unknown_and_only_resend_sends_it_again(world, untyped):
-    agent = untyped(None)
+def test_an_unanswered_brief_is_delivery_unknown_and_only_resend_sends_it_again(world, inbox_agent):
+    agent = inbox_agent(None)
     with pytest.raises(launcher.LaunchFailure) as caught:
         ensure(world, new_rec(world, kind="pi"))
     assert caught.value.kind == "delivery-unknown" and last(world)["prompt"]["state"] == "unknown"
@@ -933,26 +933,26 @@ def test_an_unanswered_brief_is_delivery_unknown_and_only_resend_sends_it_again(
         ensure(world, last(world))
     assert caught.value.kind == "delivery-unknown" and len(agent.commands) == 1
     agent.close()
-    agent = untyped({"ok": True}, world.on_submit)
+    agent = inbox_agent({"ok": True}, world.on_submit)
     assert ensure(world, {**last(world), "resend": True}) == "done"
     assert [c["op"] for c in agent.commands] == ["start"]
 
 
-def test_a_refused_brief_is_not_sent_and_says_why(world, untyped):
-    untyped({"ok": False, "refused": "a turn runs"})
+def test_a_refused_brief_is_not_sent_and_says_why(world, inbox_agent):
+    inbox_agent({"ok": False, "refused": "a turn runs"})
     with pytest.raises(launcher.LaunchFailure, match="a turn runs") as caught:
         ensure(world, new_rec(world, kind="pi"))
     assert caught.value.kind == "readiness" and last(world)["prompt"]["state"] == "not-sent"
 
 
-def test_a_brief_too_long_for_the_inbox_is_not_sent(world, untyped):
-    agent = untyped({"ok": True})
+def test_a_brief_too_long_for_the_inbox_is_not_sent(world, inbox_agent):
+    agent = inbox_agent({"ok": True})
     with pytest.raises(launcher.LaunchFailure, match="65536") as caught:
         ensure(world, new_rec(world, kind="pi"), brief="x" * agent_inbox.MAX_TEXT)
     assert caught.value.kind == "readiness" and agent.commands == []
 
 
-def test_stop_ends_the_wait_for_an_inbox(world, untyped, monkeypatch):
+def test_stop_ends_the_wait_for_an_inbox(world, inbox_agent, monkeypatch):
     from muster import stopping
 
     monkeypatch.setattr(launcher, "INBOX_WAIT", 120)
@@ -966,8 +966,8 @@ def test_stop_ends_the_wait_for_an_inbox(world, untyped, monkeypatch):
     assert (rec.get("prompt") or {}).get("state") not in ("sending", "unknown")  # nothing was sent, and recover must know it
 
 
-def test_an_agent_started_before_the_inbox_is_told_so_at_once(world, untyped, monkeypatch):
-    agent = untyped({"ok": True})
+def test_an_agent_started_before_the_inbox_is_told_so_at_once(world, inbox_agent, monkeypatch):
+    agent = inbox_agent({"ok": True})
     rec = new_rec(world, kind="pi", step="agent", pane="p_1")
     running = {"agent": "pi"}
     monkeypatch.setattr(launcher.multiplexers, "of", lambda rec: type("Mux", (), {"agent": staticmethod(lambda pane: running)}))
@@ -1005,8 +1005,8 @@ def test_a_claude_launch_from_before_the_inbox_gets_folders_only_for_a_new_agent
     assert launcher.plain_inbox(rec, lambda _: None, True) == [(rec["inbox"], rec["outbox"])]
 
 
-def test_on_tmux_the_start_argument_carries_the_brief_and_no_command_is_written(world, untyped, monkeypatch):
-    agent = untyped({"ok": True})
+def test_on_tmux_the_start_argument_carries_the_brief_and_no_command_is_written(world, inbox_agent, monkeypatch):
+    agent = inbox_agent({"ok": True})
     rec = new_rec(world, kind="pi", multiplexer="tmux", pane="tmux:1", prompt={"state": "sending", "initial": True})
     [folders] = launcher.plain_inbox(rec, lambda _: None)
     assert folders == tuple(map(str, agent.dirs))  # later messages use it

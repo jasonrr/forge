@@ -216,7 +216,7 @@ def stalled_and_asked(p, tmp_path, monkeypatch):
     heads = ["h1"]
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
     monkeypatch.setattr(adhoc, "branch_heads", lambda run: (["git"], heads[0], heads[0]))
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text, **_: "Not sent: the agent's session is gone")
+    monkeypatch.setattr(decisions, "give_prompt", lambda rid, run, text, **_: "Not sent: the agent's session is gone")
     p["world"].agents[run(p)["pane"]]["agent_status"] = "idle"
     for _ in range(3):  # the clock, the nudge, the question
         adhoc.revised(run(p))

@@ -1874,7 +1874,7 @@ def _send_inbox(rid, run, text, origin, session=None):
     return outcome, detail
 
 
-def type_prompt(rid, run, text, since=0, origin="human"):
+def give_prompt(rid, run, text, since=0, origin="human"):
     """Give text to the run's agent as its next prompt, once. A claude, pi or omp agent takes it by its inbox and a Codex
     by its own app-server, at work or not, with origin saying whose words it is; a run whose agent kind takes neither
     gets NO_INBOX. Nothing is typed. None once it was delivered, else why not. Text with a receipt (at or after

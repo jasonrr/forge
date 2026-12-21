@@ -48,9 +48,9 @@ def answer(req, value):
 
 
 @pytest.fixture
-def typed(monkeypatch):
+def sent(monkeypatch):
     sent = []
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text, since=0: sent.append(text))
+    monkeypatch.setattr(decisions, "give_prompt", lambda rid, run, text, since=0: sent.append(text))
     return sent
 
 
@@ -66,28 +66,28 @@ def test_a_blocked_coder_that_stops_opens_one_held_question_with_the_whole_note(
     assert req["id"] in [r["id"] for r in status.snapshot()["requests"]]
 
 
-def test_a_typed_answer_reaches_the_pane_and_the_run_goes_back_to_work(machine, coder, typed, monkeypatch):
+def test_an_answer_reaches_the_agent_and_the_run_goes_back_to_work(machine, coder, sent, monkeypatch):
     asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     answer(req, "Take A")
     runs.flush()
-    assert typed == ["Take A"] and states.stored(CARD)["name"] == "working"
+    assert sent == ["Take A"] and states.stored(CARD)["name"] == "working"
     assert [r["status"] for r in blocked()] == ["done"] and decisions.wait(CARD) is None
 
 
-def test_stop_archives_the_run_and_types_nothing(machine, coder, typed, monkeypatch):
+def test_stop_archives_the_run_and_sends_nothing(machine, coder, sent, monkeypatch):
     asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     answer(req, "Stop the run")
     runs.flush()
-    assert typed == [] and states.stored(CARD)["name"] == "gone"
+    assert sent == [] and states.stored(CARD)["name"] == "gone"
     assert [r["status"] for r in blocked()] == ["done"]
 
 
 def test_an_answer_the_pane_cannot_take_asks_again_with_the_reason(machine, coder, monkeypatch):
     asked(machine, coder, monkeypatch)
     [req] = blocked("open")
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text, since=0: "Not sent: the agent's session is gone")
+    monkeypatch.setattr(decisions, "give_prompt", lambda rid, run, text, since=0: "Not sent: the agent's session is gone")
     answer(req, "Take A")
     runs.flush()
     runs.flush()
@@ -104,7 +104,7 @@ def test_a_run_that_left_asking_another_way_keeps_no_request(machine, coder, mon
     assert states.stored(CARD)["name"] == "working" and [r["status"] for r in blocked()] == ["stale"]
 
 
-def test_a_stop_tapped_after_a_prompt_moved_the_run_still_archives_it(machine, coder, typed, monkeypatch):
+def test_a_stop_tapped_after_a_prompt_moved_the_run_still_archives_it(machine, coder, sent, monkeypatch):
     asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     states.write_state(CARD, name="working")  # a prompt hook moved the run; the bridge has not ended the request yet
@@ -113,22 +113,22 @@ def test_a_stop_tapped_after_a_prompt_moved_the_run_still_archives_it(machine, c
     assert states.stored(CARD)["name"] == "gone" and [r["status"] for r in blocked()] == ["done"]
 
 
-def test_the_typed_word_stop_is_typed_not_a_stop(machine, coder, typed, monkeypatch):
+def test_the_typed_word_stop_is_typed_not_a_stop(machine, coder, sent, monkeypatch):
     asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     answer(req, "Stop")  # through shape: only the option's own label is a tap
     runs.flush()
-    assert typed == ["Stop"] and states.stored(CARD)["name"] == "working"
+    assert sent == ["Stop"] and states.stored(CARD)["name"] == "working"
 
 
-def test_a_stop_tapped_after_the_run_finished_ends_stale_and_archives_nothing(machine, coder, typed, monkeypatch):
+def test_a_stop_tapped_after_the_run_finished_ends_stale_and_archives_nothing(machine, coder, sent, monkeypatch):
     asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     states.write_state(CARD, name="finished")
     answer(req, "Stop the run")
     runs.flush()
     assert states.stored(CARD)["name"] == "finished"
-    assert [r["status"] for r in blocked()] == ["stale"] and typed == []
+    assert [r["status"] for r in blocked()] == ["stale"] and sent == []
 
 
 def test_a_typed_answer_the_agent_saw_before_a_hook_moved_the_run_ends_sent(machine, coder, monkeypatch):
@@ -150,7 +150,7 @@ def test_a_run_with_no_blocked_request_reads_no_decisions(machine, coder, monkey
     assert reads == [] and "blocked_request" not in runs.load(CARD)
 
 
-def test_the_mark_is_dropped_when_the_request_ends(machine, coder, typed, monkeypatch):
+def test_the_mark_is_dropped_when_the_request_ends(machine, coder, sent, monkeypatch):
     asked(machine, coder, monkeypatch)
     assert runs.load(CARD)["blocked_request"]
     answer(blocked("open")[0], "Stop the run")
@@ -162,12 +162,12 @@ def test_the_mark_is_dropped_when_the_request_ends(machine, coder, typed, monkey
     assert reads == []
 
 
-def test_a_sent_back_coder_that_writes_a_note_asks_the_human_and_the_answer_resumes_the_revision(note, typed, monkeypatch):
+def test_a_sent_back_coder_that_writes_a_note_asks_the_human_and_the_answer_resumes_the_revision(note, sent, monkeypatch):
     def pane_takes(rid, run, text, since=0):  # the pane's prompt hook marks the typed words, as the real one does
-        typed.append(text)
+        sent.append(text)
         progress.touch(CARD, "prompt")
         os.utime(progress.activity(CARD) / "prompt", (time.time() + 5,) * 2)
-    monkeypatch.setattr(decisions, "type_prompt", pane_takes)
+    monkeypatch.setattr(decisions, "give_prompt", pane_takes)
     with_launch()
     states.write_state(CARD, name="revising", since=time.time(), count=3, next=None)
     note.write_text(NOTE)
@@ -179,7 +179,7 @@ def test_a_sent_back_coder_that_writes_a_note_asks_the_human_and_the_answer_resu
     assert len(blocked()) == 1
     answer(req, "Take A")
     runs.flush()
-    assert typed == ["Take A"] and states.stored(CARD)["name"] == "revising" and [r["status"] for r in blocked()] == ["done"]
+    assert sent == ["Take A"] and states.stored(CARD)["name"] == "revising" and [r["status"] for r in blocked()] == ["done"]
     note.unlink()  # the agent goes on: its note is gone
 
 
@@ -276,7 +276,7 @@ def test_a_typed_answer_behind_another_wait_resumes_the_revision(behind, machine
         sent.append(text)
         progress.touch(CARD, "prompt")
         os.utime(progress.activity(CARD) / "prompt", (time.time() + 5,) * 2)
-    monkeypatch.setattr(decisions, "type_prompt", pane_takes)
+    monkeypatch.setattr(decisions, "give_prompt", pane_takes)
     answer(behind, "Take A")
     runs.flush()
     assert sent == ["Take A"] and states.stored(CARD)["name"] == "revising" and stored.waits(CARD) == ["done"]
@@ -284,20 +284,20 @@ def test_a_typed_answer_behind_another_wait_resumes_the_revision(behind, machine
     assert "blocked_request" not in runs.load(CARD)
 
 
-def test_stop_the_run_behind_another_wait_archives_the_run(behind, machine, typed):  # noqa: F811
+def test_stop_the_run_behind_another_wait_archives_the_run(behind, machine, sent):  # noqa: F811
     answer(behind, "Stop the run")
     runs.flush()
-    assert typed == [] and states.stored(CARD)["name"] == "gone"
+    assert sent == [] and states.stored(CARD)["name"] == "gone"
     assert states.standing(CARD) == "gone" and stored.waits(CARD) == ["done"]
     assert [(r["status"], r["outcome"]) for r in blocked()] == [("done", adhoc.STOPPED)]
 
 
-def test_a_prompt_in_the_pane_behind_another_wait_answers_the_note(behind, machine, typed, monkeypatch):  # noqa: F811
+def test_a_prompt_in_the_pane_behind_another_wait_answers_the_note(behind, machine, sent, monkeypatch):  # noqa: F811
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")  # its hook ends the question, and saves the prompt
     runs.flush()  # not runs.drain: the flush looks at the question before it delivers the prompt
     assert states.stored(CARD)["name"] == "revising" and stored.waits(CARD) == ["done"]
     runs.flush()
-    assert [r["status"] for r in blocked()] == ["stale"] and typed == [] and "blocked_request" not in runs.load(CARD)
+    assert [r["status"] for r in blocked()] == ["stale"] and sent == [] and "blocked_request" not in runs.load(CARD)
 
 
 def test_a_finished_pipelines_prompt_leaves_another_wait_open_when_no_note_asks(note, machine, monkeypatch):  # noqa: F811

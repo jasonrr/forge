@@ -379,7 +379,7 @@ def stop_a_revision(machine, monkeypatch, nudge):
 def test_a_revision_nudge_for_a_failed_check_names_no_file_the_agent_cannot_read(machine, coder, monkeypatch):
     typed, run = [], coder["run"]
     core.save_json(coder["dir"] / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text, **_: typed.append(text))
+    monkeypatch.setattr(decisions, "give_prompt", lambda rid, run, text, **_: typed.append(text))
     stop_a_revision(machine, monkeypatch, "r1")
     [text] = typed
     assert "1 failed, 3 passed (run the verify command yourself to see the whole output)" in text

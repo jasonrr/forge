@@ -171,7 +171,7 @@ def stopped(machine, monkeypatch, typed):
     run = runs.load(CARD)
     core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text, **_: None if text in typed else typed.append(text))
+    monkeypatch.setattr(decisions, "give_prompt", lambda rid, run, text, **_: None if text in typed else typed.append(text))
 
 
 def wait_instead(monkeypatch):
