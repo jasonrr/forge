@@ -995,6 +995,7 @@ def ask_of(payload):
     blocks = question_blocks(questions) if nowait and first else []
     return {"kind": kind, **question, "text": question["text"][:ASK_CUT], **({"questions": blocks} if blocks else {}),
             "nowait": nowait, "tool": None if nowait else tool, "sha": None if nowait else fingerprint(tool, payload.get("tool_input")),
+            # as Codex gave it, not redacted: its server matches the exact command. Only the session file holds it; never show or log it
             **({"command": spec["command"]} if kind == "approval" and payload.get("agent") == "codex" and isinstance(spec.get("command"), str) else {})}
 
 
@@ -1072,8 +1073,9 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 and type(server.get("pid")) is int and isinstance(server.get("started"), str)
                 and start_time(server["pid"]) == server["started"]):
             saved["codex"] = {key: server[key] for key in ("socket", "pid", "started")}
-        elif payload.get("agent") == "codex":
-            saved.pop("codex", None)  # the same session resumed by hand with no server: codex queue takes its messages
+        elif payload.get("agent") == "codex" and saved.get("codex") and not agent_inbox.served(saved["codex"]):
+            saved.pop("codex")  # the same session resumed by hand with no server: codex queue takes its messages. A live
+            # server stays: one hook whose ps failed is no proof that it went
         if payload.get("native_owner"):
             saved["native_owner"] = payload["native_owner"]
             saved["native_track"] = payload.get("native_track") is True

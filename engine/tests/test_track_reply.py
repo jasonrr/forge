@@ -674,6 +674,14 @@ def test_a_codex_resumed_by_hand_without_a_server_loses_the_old_address(card, mo
     assert "codex" not in saved(card, THREAD)  # a dead address would refuse the message that codex queue takes
 
 
+def test_a_codex_hook_that_found_no_server_keeps_a_live_one(card, monkeypatch):
+    monkeypatch.setattr(track, "start_time", lambda pid: "STARTED")
+    monkeypatch.setattr(agent_inbox, "served", lambda server: True)
+    hook(monkeypatch, card, "stop", address=TMUX, agent="codex", session_id=THREAD, codex=SERVER)
+    hook(monkeypatch, card, "stop", address=TMUX, agent="codex", session_id=THREAD)  # one ps in the hook failed
+    assert saved(card, THREAD)["codex"] == SERVER
+
+
 @pytest.fixture
 def server(monkeypatch, card):
     """codex_server's operations, recorded; each gives the next of .answers, else ok with a busy turn t-1."""

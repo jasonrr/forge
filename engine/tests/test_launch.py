@@ -428,6 +428,7 @@ def test_a_codex_that_did_not_start_can_be_launched_again(world, monkeypatch):
     world.kind = "codex"
     wire(world)
     world.start = "none"  # the program exits at start: the pane is at the wrapper's login shell
+    world.on_submit = None  # and no prompt hook ran
     ended = []
     monkeypatch.setattr(stopping, "end_codex_server", lambda rec: ended.append(rec["codex"]["socket"]))
     monkeypatch.setattr(multiplexers, "processes", lambda: {})
@@ -435,6 +436,17 @@ def test_a_codex_that_did_not_start_can_be_launched_again(world, monkeypatch):
         ensure(world, new_rec(world, kind="codex"))
     assert caught.value.kind == "start"
     assert "prompt" not in last(world) and ended == [last(world)["codex"]["socket"]]
+
+
+def test_a_codex_that_took_its_brief_and_then_ended_keeps_its_prompt(world, monkeypatch):
+    world.kind = "codex"
+    wire(world)
+    world.start = "none"  # the program ended; its prompt hook wrote a receipt before that (world.on_submit)
+    monkeypatch.setattr(stopping, "end_codex_server", lambda rec: pytest.fail("forgot a start whose brief was taken"))
+    monkeypatch.setattr(multiplexers, "processes", lambda: {})
+    with pytest.raises(launcher.LaunchFailure):
+        ensure(world, new_rec(world, kind="codex"))
+    assert last(world)["prompt"]["initial"] is True
 
 
 def test_a_codex_whose_screen_may_run_keeps_its_prompt(world, monkeypatch):

@@ -758,14 +758,18 @@ def bind_codex(rec, save):
 def forget_codex_start(rec, save):
     """A Codex start that failed with no Codex under the pane: its brief reached no turn, so the prompt goes and a
     server it left is ended (stopping.end_codex_server), and the launch can be tried again. While anything but a server
-    names the socket (a screen, or the start line still waiting), the prompt stays and nothing is sent again."""
-    from . import stopping
+    names the socket (a screen, or the start line still waiting), or a receipt says that the brief did reach a turn before
+    the screen ended, the prompt stays and nothing is sent again."""
+    from . import events, stopping
 
     socket = (rec.get("codex") or {}).get("socket")
     if core.kind_of(rec) != "codex" or not (rec.get("prompt") or {}).get("initial") or not socket:
         return
     if any(f"unix://{socket}" in command and not multiplexers.codex_server(command)
            for _, command in multiplexers.processes().values()):
+        return
+    directory = Path(rec["settings"]).parent  # the run folder
+    if events.drain(directory) is False or first_prompt_session(directory, rec, missing=False) is not False:
         return
     rec.pop("prompt")
     save(rec)
