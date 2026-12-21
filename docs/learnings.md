@@ -1871,3 +1871,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Plan C's probes, each kind started with its first prompt as the start argument: claude=pass, pi=pass, omp=pass (the `- Stage 3c-forge T3 ` line), so no kind types a first prompt.
 - The census of typed commands in `engine/muster` left `orca.start_agent`'s start line and launcher's two step-name tuples, so no candidate was kept; the earlier kept names are in the deviation lines of T4 and T6.
 - The run left 5 new Codex thread files under `~/.codex/sessions`; `~/.codex` was not changed otherwise.
+- The first test of the skipped root ancestor passed with the fix taken out, because its fake answered for that ancestor without being asked to refuse → make the fake fail as the real call does, then take the fix out once and see the test fail.
+- The typed-lines check named the commands seen in use, so `tmux paste-buffer` and `orca terminal split --command` passed it → take the pattern from each multiplexer's `--help` list, not from the lines that exist.
