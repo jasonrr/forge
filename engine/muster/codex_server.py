@@ -9,6 +9,7 @@ reaches the server, and no key outside PARAMS is sent (tests/test_codex_server.p
 import json
 import os
 import re
+import shlex
 import socket
 import stat
 import time
@@ -35,6 +36,7 @@ PARAMS = {  # every method this client sends, with every key of its params
 QUIET = 0.5  # seconds: the replay after thread/resume is over once no new request of the server came for this long
 OPS = ("start", "follow_up", "steer", "interrupt", "approve", "inspect")
 ANSWERS = {"allow": "accept", "deny": "decline"}  # never acceptForSession or an amendment: each widens what runs later
+SHELLS = tuple(f"{folder}/{name}" for folder in ("/bin", "/usr/bin") for name in ("sh", "bash", "zsh"))
 NO_AGENT = "no live agent at this inbox"
 NO_SERVER = agent_inbox.NO_SERVER
 # The origin labels and the report check, word for word as engine/muster/pi_events.ts (a test holds them equal).
@@ -382,6 +384,19 @@ def _approval_id(params):
     return params["approvalId"] if params.get("approvalId") is not None else params.get("itemId")
 
 
+def _is_shown(command, shown):
+    """The server's command is the one the person was shown. The server gives the whole shell line, /bin/zsh -lc
+    '<command>', and Codex's hook, which Home draws, only <command> (live 2026-12-21, codex 0.179.0). Only a system shell
+    counts: another program there is something the person did not see."""
+    if command == shown:
+        return True
+    try:
+        words = shlex.split(command) if isinstance(command, str) else []
+    except ValueError:  # an open quote
+        return False
+    return len(words) == 3 and words[0] in SHELLS and words[1] in ("-lc", "-c") and words[2] == shown
+
+
 def approve(address, approval_id, command, answer, origin):
     """Allow or deny the one pending command approval the caller names: by its approval id and the exact command the
     person was shown, or, with approval_id None, by that exact command alone (the engine: a hook names no approval id,
@@ -405,7 +420,8 @@ def approve(address, approval_id, command, answer, origin):
             raise _Refused("no approval waits")
         named = [message for message in held
                  if (approval_id is None or _approval_id(message["params"]) == approval_id)
-                 and message["params"].get("kind") in (None, "command") and message["params"].get("command") == command]
+                 and message["params"].get("kind") in (None, "command")
+                 and _is_shown(message["params"].get("command"), command)]
         if not named:
             raise _Refused("not the pending approval")
         if len(named) > 1:

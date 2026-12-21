@@ -24,7 +24,7 @@ PENDING = {"itemId", "approvalId", "command", "kind"}
 
 
 def test_the_codex_client_cases_have_the_contract_shape():
-    assert len(CASES) == 49
+    assert len(CASES) == 52
     assert len({case["name"] for case in CASES}) == len(CASES)
     for case in CASES:
         assert set(case) <= {"name", "op", "args", "server", "requests", "connects", "result"}

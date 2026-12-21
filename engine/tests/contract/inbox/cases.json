@@ -3310,6 +3310,146 @@
       ]
     },
     {
+      "name": "approve by the command inside the shell line the server holds",
+      "op": "approve",
+      "args": {
+        "approval_id": null,
+        "command": "touch a; echo \"it's $HOME\" 'and \\ more'",
+        "answer": "allow",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "/bin/zsh -lc \"touch a; echo \\\"it's \"'$HOME\" '\"'and \\\\ more'\"",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "(answer)",
+          {
+            "id": 0,
+            "result": {
+              "decision": "accept"
+            }
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "approve a shell line of a program that is no system shell",
+      "op": "approve",
+      "args": {
+        "approval_id": null,
+        "command": "touch a",
+        "answer": "allow",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "/tmp/zsh -lc 'touch a'",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "not the pending approval"
+      ]
+    },
+    {
+      "name": "approve a shell line with one more argument",
+      "op": "approve",
+      "args": {
+        "approval_id": null,
+        "command": "touch a",
+        "answer": "allow",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "/bin/zsh -lc 'touch a' b",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "not the pending approval"
+      ]
+    },
+    {
       "name": "approve when only another kind of request waits",
       "op": "approve",
       "args": {
