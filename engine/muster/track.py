@@ -1065,6 +1065,8 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 and type(server.get("pid")) is int and isinstance(server.get("started"), str)
                 and start_time(server["pid"]) == server["started"]):
             saved["codex"] = {key: server[key] for key in ("socket", "pid", "started")}
+        elif payload.get("agent") == "codex":
+            saved.pop("codex", None)  # the same session resumed by hand with no server: codex queue takes its messages
         if payload.get("native_owner"):
             saved["native_owner"] = payload["native_owner"]
             saved["native_track"] = payload.get("native_track") is True

@@ -664,6 +664,13 @@ def test_a_codex_hook_with_its_server_saves_the_address(card, monkeypatch):
     assert "codex" not in saved(card, "s2")  # another process now has that pid: no address
     hook(monkeypatch, card, "stop", address=TMUX, agent="codex", session_id="s3", codex={**SERVER, "socket": "x.sock"})
     assert "codex" not in saved(card, "s3")
+
+
+def test_a_codex_resumed_by_hand_without_a_server_loses_the_old_address(card, monkeypatch):
+    monkeypatch.setattr(track, "start_time", lambda pid: "STARTED")
+    hook(monkeypatch, card, "stop", address=TMUX, agent="codex", session_id=THREAD, codex=SERVER)
+    hook(monkeypatch, card, "stop", address=TMUX, agent="codex", session_id=THREAD)
+    assert "codex" not in saved(card, THREAD)  # a dead address would refuse the message that codex queue takes
 NO_INBOX = "This agent has no inbox. Restart this agent."
 
 
