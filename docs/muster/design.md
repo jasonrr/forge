@@ -1,86 +1,94 @@
-# Why this design
+# Design
 
-Code paths in this file (`muster/`, `prompts/`, `tests/`, `scripts/`) are relative to `engine/` in `jasonrr/forge`.
+This page gives the reasons for the main choices in muster, the Python engine in `engine/`, and what each choice costs. [Architecture](architecture.md) describes the code, and [setup](setup.md) and [reference](reference.md) cover settings and commands.
 
-Muster reflects a preference: keep engineering knowledge close to the code, and put a clear human
-interface around its execution. This is a design opinion, not evidence that it outperforms every other
-software factory.
+```mermaid
+flowchart LR
+  person([Person])
+  surface[Surface]
+  engine[muster engine]
+  role[Sandboxed role]
+  worktree[(Worktree)]
+  github[(GitHub)]
+  person -->|answers requests| surface
+  surface -->|passes answers| engine
+  person -->|labels issues| github
+  engine -->|starts, stops| role
+  role -->|changes files| worktree
+  engine -->|commits| worktree
+  engine -->|pushes, merges| github
+```
 
-## The folder is the agent
+| In the diagram | What it can do |
+|---|---|
+| Person | Starts work, approves a design, answers requests and decides merges. |
+| Surface | Shows runs and requests, and runs `muster` commands. Web Home, a coordinator agent and a shell are surfaces. |
+| muster engine | Starts roles, runs the test command, commits, pushes, opens the pull request and merges it after the decision. |
+| Sandboxed role | Reads and writes the files that its contract names. It has no GitHub login. Only a coder changes code; a planner writes the plan, and a reviewer or debugger writes a report outside the worktree. |
+| Worktree | The checkout of the run's branch. |
+| GitHub | Holds the issues, the branch and the pull request. |
+| Full access agent (not drawn) | Runs as you, with your logins. muster records its work and does not limit it. |
 
-A designer or reviewer needs to understand the code they are working on. Repository instructions such
-as `AGENTS.md` and `CLAUDE.md`, project history, review guidance, tests and linters give that work its
-context. They should not have to be recreated as a separate factory-owned team configuration.
+## Agents run in a folder of their own
 
-Improvements committed to the repository travel with its checkouts. A person running a coding harness
-directly can benefit from the same instructions and tooling without adopting Muster. The aim is to
-make the factory replaceable without losing the project's engineering knowledge.
+Each run has its own git worktree and branch, so runs do not change each other's files. The worktree has the repository's own instructions, tests and history, and a person who starts an agent there without muster has the same ones. muster also reads review rules from the repository: `docs/review-lenses.md` on the base branch.
 
-This does not rule out separate designers, coders or reviewers. Fresh contexts and different
-permissions can be useful. The distinction is where their working practices belong, not whether roles
-should exist.
+**Cost:** dependencies must be installed in each worktree (the `role_prepare` setting), worktrees must be cleaned up, and two finished branches can conflict. muster starts a run to resolve such a conflict.
 
-## Useful defaults today, more delegation over time
+## The workflow comes with muster
 
-Many repositories do not have a complete engineering process written down. Muster therefore supplies
-a default workflow: design approval, implementation planning, test-first development and independent
-reviews. The agent also uses repository guidance, including project-specific review lenses when
-present. Today's design is a hybrid, not a repository-only process.
+A repository may have no written process, so muster has one: an approved design, a plan, tests written first, and reviews by an agent that did not write the code. The text for each role is in `prompts/`. Forge's skills use the same standards, so work in a person's session follows the same rules.
 
-The intended direction is to make it easy for a repository to take ownership of more of that workflow
-through its own instructions or configuration. There is no general repository-level delegation setting
-today. A role's prompt in `engine/prompts/` holds the workflow; it is not automatic discovery of a process in each repository.
+**Cost:** no setting replaces this workflow for one repository. A repository can have its own review lenses, reviewer model, command that installs dependencies, and merge and release rules.
 
-Muster's core instructions should increasingly focus on the human-facing layer: when to surface a
-question, how to explain what is happening, what decision is needed and what each choice will do.
-Plain language and understandable state matter more here than elaborate agent personas.
+## Agents run in terminals
 
-## Why herdr: subscription access and visible work
+muster starts the ordinary terminal program of Claude Code, Codex, pi or omp in a multiplexer pane. The agent uses the login that the program already has, which can be a subscription. A person can watch the agent in its pane and take over there.
 
-Muster uses herdr to run ordinary, interactive coding-harness sessions. Those sessions can use a coding
-subscription instead of separately metered model API calls. The value depends on the plan, workload
-and usage limits; neither savings nor unlimited access are guaranteed. The coordinator agent and
-other services have their own usage costs.
+**Cost:** a Sandboxed run needs a multiplexer with terminals: the herdr TUI (the default), the Herdr desktop app, Orca or tmux. Each has a module of its own in `muster/multiplexers/`, and each agent has one in `muster/`, to keep in step with new versions of those programs. The relay holds an agent with no terminal, for Full access work only.
 
-The terminal is also a direct view of the work. You can watch the agent, answer it or take over in its
-pane rather than depending entirely on a factory dashboard or summary. The coding session remains
-accessible alongside Muster's orchestration.
+## Messages do not go through the terminal
 
-Muster runs Claude Code, Codex, pi or omp (`agent_kind`; decision
-docs/decisions/2026-11-29-agent-kinds.md). One adapter module per kind builds the agent's command line, and every
-kind's events reach muster in Claude Code's hook shape. Roles run on Claude Code and Codex, and on pi and omp on the
-herdr-core multiplexer only.
+A message to a running agent is a file in its inbox folder (Claude Code, pi, omp) or a request to its app-server (Codex). The agent's program confirms that it accepted the message, and the message says whether a person, a worker or a coordinator sent it. Text typed into a terminal gives neither.
 
-### Orca
+**Cost:** an agent that was started without an inbox cannot get a message. If no confirmation arrives, muster reports the result as uncertain and does not send again, because a second copy could repeat the work.
 
-The same reasons hold for Orca: a run there is a visible, ordinary Claude Code session in a terminal you can
-watch and take over. Orca and the Herdr desktop app's core (`herdr-core`) are alternative multiplexers behind `muster/multiplexers/`, chosen with the
-`multiplexer` setting. The herdr TUI stays the default.
+## The operating system limits a role
 
-## GitHub identity is a control, not a sandbox
+A prompt can ask an agent to stay within limits, but cannot enforce them. A role therefore runs in a macOS sandbox. It cannot read your home folder or muster's own files, except its own run's files and the paths in `sandbox_reads`, and it writes only to the folders in its contract (`muster/roles.py`).
 
-There are separate identity boundaries:
+**Cost:** Sandboxed runs need macOS and `srt`, Anthropic's sandbox runtime. A role's commands have no network, so dependencies are installed before it starts. A role can still read the rest of the disk, and a pi or omp role can read the credential it runs on. [Security and disclosure](reference.md#security-and-disclosure) has the details.
 
-- **Starting issue work:** Muster checks who applied the approving label. Only the configured human,
-  or a bot explicitly allowed under an automatic-approval rule, can authorize that route.
-- **Agent access:** by default the agent uses your `gh` login. Set `gh_config_dir` to give it a
-  separate GitHub identity. That identity's repository access and GitHub's applicable permission and
-  branch rules constrain operations made with those credentials. You choose how restrictive to make it.
-- **Merging:** Muster's merge path uses your own `gh` login after your explicit decision, not the
-  agent's configured bot login.
+## muster commits and publishes
 
-A restricted agent identity is a useful access control, but it does not isolate the local agent.
-A Full access agent runs as your operating-system user and is not sandboxed; other accessible credentials or
-local resources remain relevant. Prompt instructions are not permission enforcement, and repository
-instructions alone cannot guarantee that every checkout follows a process. Use appropriate GitHub
-rules, credential restrictions and execution isolation where those guarantees are required.
+A role cannot write to the git directory. muster runs the test command in the sandbox itself, then commits, pushes and opens the pull request. A coder's report that the tests pass is not enough to publish its work.
 
-## The interface is not the invention
+**Cost:** a change that passes only with a network or with files outside the sandbox cannot be published by a run.
 
-Home, web Home and the command line make it convenient to direct a run without opening its terminal. Human approvals
-and questions also exist in coding-agent SDKs; they are not unique to Muster. The aim is a
-coherent experience around the whole run: clear progress, questions at the right time, reviewed results
-and explicit decisions.
+## The person decides merges
 
-For operation rather than rationale, see [setup](setup.md) and
-[reference](reference.md).
+The reviews are done by agents, so by default a person makes the last check. A finished pull request becomes a request with three answers: merge it, send feedback or leave it open. muster merges the commit that was reviewed; if the branch has changed since, GitHub refuses the merge. Questions about stuck work also become requests, so a person can answer without opening the agent's terminal.
+
+**Cost:** work waits until the person answers. Two settings remove the wait: `merge_rule` for a repository and `--mode yolo` for a run. Both need a clean branch review and no check that failed or still runs.
+
+## GitHub identity limits what a role can do
+
+muster uses GitHub identity in three places:
+
+- **Starting work from an issue:** muster checks which account applied the label. Only the configured approver counts, or a bot listed in `auto_approvers` for its own issues.
+- **Publishing:** a role has no GitHub login. muster pushes and opens pull requests with your `gh` login, or with the one in `gh_config_dir`. With a separate login, GitHub's permissions and branch rules for that account apply to what a run publishes.
+- **Merging:** muster merges with your own `gh` login, not the one in `gh_config_dir`.
+
+**Cost:** a separate login is one more account to set up. It does not limit a Full access agent, which runs as you and can use your logins.
+
+## Records are files
+
+muster keeps runs and requests in files under one folder and needs no database. Most commands read the files, act and end, so a crash loses no state held in memory, and any program that can run a command can use muster. The relay is the exception: an agent without a terminal needs a process that holds it, and `muster serve` stays up to start and find those processes.
+
+**Cost:** a run moves on only when `muster flush` runs, so a step can wait up to about 30 seconds. Processes must take file locks before they write.
+
+## A run stores its state
+
+The state of a Sandboxed run is one field in `run.json`. Earlier versions worked it out from several records, and a crash between two writes left records that did not agree. Now `states.move` saves the change it is about to make, makes it, then saves the new state. The next flush completes a change that was cut off.
+
+**Cost:** each new state or change needs a row in the table in `muster/states.py`. The stored state can differ from the records, for example after a change made by hand, so each flush compares them and reports a mismatch. A Full access run has no stored state: a person's own agent does its steps.
