@@ -28,7 +28,7 @@ from muster import (
 )
 from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
-from tests.test_track_sessions import QUESTION, hook
+from tests.test_track_sessions import QUESTION, hook, saved
 
 ADDRESS = {"multiplexer": "herdr-core", "pane": "t1"}
 TOOL = {"hook_event_name": "PostToolUse", "tool_name": "Read"}
@@ -652,6 +652,18 @@ def test_native_move_after_reply_selection_sends_nothing(card, fake, monkeypatch
 # pi and omp: the inbox, never the terminal (docs/decisions/2026-12-20-agent-inbox-no-typed-input.md)
 
 TMUX = {"multiplexer": "tmux", "pane": "tmux:1"}
+THREAD = "01a29439-9495-7851-8bba-74ca7ba5ae45"
+SERVER = {"socket": "/tmp/muster-501-ab12cd34/codex-0123456789abcdef.sock", "pid": os.getpid(), "started": "STARTED"}
+
+
+def test_a_codex_hook_with_its_server_saves_the_address(card, monkeypatch):
+    monkeypatch.setattr(track, "start_time", lambda pid: "STARTED")
+    hook(monkeypatch, card, "stop", address=TMUX, agent="codex", session_id=THREAD, codex=SERVER)
+    assert saved(card, THREAD)["codex"] == SERVER and saved(card, THREAD)["session"] == THREAD
+    hook(monkeypatch, card, "stop", address=TMUX, agent="codex", session_id="s2", codex={**SERVER, "started": "OTHER"})
+    assert "codex" not in saved(card, "s2")  # another process now has that pid: no address
+    hook(monkeypatch, card, "stop", address=TMUX, agent="codex", session_id="s3", codex={**SERVER, "socket": "x.sock"})
+    assert "codex" not in saved(card, "s3")
 NO_INBOX = "This agent has no inbox. Restart this agent."
 
 

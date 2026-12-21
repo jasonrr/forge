@@ -1060,6 +1060,11 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         folders = payload.get("inbox"), payload.get("outbox")  # only a Full access session's own hook comes here: a role's event files lose both keys (events.take)
         if all(isinstance(folder, str) and os.path.isabs(folder) for folder in folders):
             saved["inbox"], saved["outbox"] = folders
+        server = payload.get("codex")  # a server-started Codex (hooks/track.sh): the client's address with "session"
+        if (isinstance(server, dict) and isinstance(server.get("socket"), str) and os.path.isabs(server["socket"])
+                and type(server.get("pid")) is int and isinstance(server.get("started"), str)
+                and start_time(server["pid"]) == server["started"]):
+            saved["codex"] = {key: server[key] for key in ("socket", "pid", "started")}
         if payload.get("native_owner"):
             saved["native_owner"] = payload["native_owner"]
             saved["native_track"] = payload.get("native_track") is True

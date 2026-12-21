@@ -178,6 +178,39 @@ HCGET="$moved" HC_TERMINAL_ID=t9 fire Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",
 sed -n 2p "$log" | jq -e --argjson pid "$owner_pid" '.pid == $pid' >/dev/null || bad "Codex shell wrapper did not prove its owner"
 HCGET="$moved" HC_TERMINAL_ID=t9 HOOK_PARENT=codex none Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"nested\"}" "unproven Codex hook"
 rm "$t/bin/ps"
+# a server-started Codex (codex-start.sh, or the engine): the hook runs under `codex app-server … --listen unix://<socket>`, the child of
+# the Codex screen; the reporter walks through that one server to the screen, and the event carries the server's address
+server_pid=$(sleep 30 >/dev/null 2>&1 & echo $!)  # not a job of this shell: its end prints nothing
+sock="$t/codex-0123.sock"
+cat > "$t/bin/ps" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  "-o ppid= -o comm= -p $SERVER_PID") printf '%s /opt/homebrew/bin/codex\n' "$OWNER_PID" ;;
+  "-o ppid= -o comm= -p "*) printf '%s /bin/sh\n' "$SERVER_PID" ;;
+  "-ww -o command= -p $SERVER_PID") printf '%s\n' "$SERVER_LINE" ;;
+  "-ww -o command= -p $OWNER_PID") printf '%s\n' "$SCREEN_LINE" ;;
+  "-o comm= -p $OWNER_PID") printf '/opt/homebrew/bin/codex\n' ;;
+  *) exec "$REAL_PS" "$@" ;;
+esac
+EOF
+chmod +x "$t/bin/ps"
+export SCREEN_LINE="codex --remote unix://$sock --dangerously-bypass-approvals-and-sandbox -m x -- fix the login" \
+  SERVER_PID="$server_pid" SOCK="$sock" SERVER_LINE="codex app-server -c check_for_update_on_startup=false -c model=\"x\" --listen unix://$sock"
+HCGET="$moved" HC_TERMINAL_ID=t9 fire Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"owner\"}"
+sed -n 2p "$log" | jq -e --argjson pid "$owner_pid" --argjson s "$server_pid" --arg sock "$sock" \
+  '.pid == $pid and .codex.pid == $s and .codex.socket == $sock and (.codex.started | length > 0)' >/dev/null \
+  || bad "a server-started Codex hook: $(sed -n 2p "$log")"
+# the screen's first prompt (after "--", on the same ps line) may hold the words "codex app-server"
+SCREEN_LINE="codex --remote unix://$sock --dangerously-bypass-approvals-and-sandbox -- start codex app-server now" HCGET="$moved" \
+  HC_TERMINAL_ID=t9 fire Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"owner\"}"
+sed -n 2p "$log" | jq -e --argjson s "$server_pid" '.codex.pid == $s' >/dev/null || bad "a prompt with app-server in it: $(sed -n 2p "$log")"
+SCREEN_LINE="codex app-server --listen unix://$sock" HCGET="$moved" HC_TERMINAL_ID=t9 \
+  none Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"owner\"}" "a server whose parent is a server"
+SERVER_LINE="codex app-server --listen unix://$sock --listen unix://$sock" HCGET="$moved" HC_TERMINAL_ID=t9 \
+  none Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"owner\"}" "a second listen is no server of ours"
+SERVER_LINE="codex app-server proxy --sock $sock" HCGET="$moved" HC_TERMINAL_ID=t9 \
+  none Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"owner\"}" "another app-server command"
+kill "$server_pid" 2>/dev/null; rm "$t/bin/ps"
 HCGET="$moved" HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$w\",\"agent\":\"omp\",\"pid\":$owner_pid,\"agent_id\":\"child\"}" "child hook under a native binding"
 HCGET="$(jq -c '.foreground.pid += 1' <<<"$moved")" HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "replacement process"
 HCGET="$(jq -c '.labels["forge.track-owner"] = "bad JSON"' <<<"$moved")" HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "unreadable proof"
