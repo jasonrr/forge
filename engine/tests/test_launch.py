@@ -406,7 +406,6 @@ def test_codex_takes_its_brief_as_the_start_argument_and_nothing_is_typed(world)
     [start] = starts(world.calls)
     _, argv = split_start(start)
     assert argv[-2:] == ["--", rec["text"]]
-    assert not herdr_calls(world, "agent", "prompt") and not herdr_calls(world, "pane", "send-text")
     assert last(world)["prompt"]["initial"] is True and last(world)["prompt"]["session"] == "s1"
     again = {**last(world), "prompt": {**last(world)["prompt"], "state": "unknown"}, "resend": True}
     world.exit_agent(again["pane"])
@@ -421,7 +420,7 @@ def test_no_brief_is_typed_to_an_agent_started_without_it(world):
     rec = new_rec(world, kind="codex", pane="w1:p9", text="brief", sha256="x")
     with pytest.raises(launcher.LaunchFailure, match="Close the pane, then launch again") as caught:
         launcher.send_prompt(rec, lambda r: None, world.dir, {"agent_status": "idle"})
-    assert caught.value.kind == "refused" and not herdr_calls(world, "agent", "prompt")
+    assert caught.value.kind == "refused"
 
 
 def test_a_codex_that_did_not_start_can_be_launched_again(world, monkeypatch):

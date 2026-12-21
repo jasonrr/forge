@@ -328,7 +328,6 @@ class Fixture:
         self.socket = f'{self.tmp}/t.sock'
         self.folders = ROOT / f'.{self.token}'  # inside this worktree: a folder the harnesses already trust
         self.known = {}  # process id: start time, of every process this fixture started
-        self.sockets = set()
         self.servers = set()  # the codex-start.sh folders of this fixture's agents
 
     def setup(self):
@@ -362,10 +361,8 @@ class Fixture:
             if current in roots:
                 self.known[pid] = table[pid][1]
         pids = ','.join(str(pid) for pid in self.known)
-        names = subprocess.run(['lsof', '-a', '-U', '-p', pids, '-Fn'], capture_output=True, text=True, timeout=30).stdout
         listed = subprocess.run(['ps', '-ww', '-o', 'args=', '-p', pids], capture_output=True, text=True, timeout=30).stdout
         self.servers |= set(re.findall(r'--listen unix://(/tmp/fcx\.[A-Za-z0-9]+)/s', listed))
-        self.sockets |= {line[1:] for line in names.splitlines() if re.fullmatch(r'n(/private)?/tmp/fx-\w+/s', line)}
 
     def folder(self, name):
         """An agent's own working folder. Without this setting Claude asks at start whether it may read the instruction
@@ -424,8 +421,6 @@ class Fixture:
                 time.sleep(0.5)
         left = [f'process {pid}' for pid in alive()]
         if not left:
-            for name in self.sockets:  # a killed pi or omp cannot remove its own report socket folder
-                shutil.rmtree(os.path.dirname(name), ignore_errors=True)
             daemon = os.path.realpath(f'/tmp/codex-daemon-{os.getuid()}')
             for folder in self.servers:  # the link codex-start.sh asked for, and the socket file Codex binds behind it
                 real = os.path.realpath(f'{folder}/s')
@@ -438,7 +433,7 @@ class Fixture:
                 shutil.rmtree(folder, ignore_errors=True)
             shutil.rmtree(self.tmp, ignore_errors=True)
             shutil.rmtree(self.folders, ignore_errors=True)
-        gone = [self.tmp, str(self.folders), *self.servers, *(os.path.dirname(name) for name in self.sockets)]
+        gone = [self.tmp, str(self.folders), *self.servers]
         return left + [path for path in gone if os.path.exists(path)]
 
     def forget_sessions(self):

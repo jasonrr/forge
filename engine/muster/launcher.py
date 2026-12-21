@@ -1041,15 +1041,15 @@ def send_prompt(rec, save, directory, agent):
         save(rec)
         raise LaunchFailure("refused", f"{name} in pane {rec['pane']} was not started with its brief by this launch, "
                                        f"and a brief is never typed. Close the pane, then launch again")
-    if by_inbox:  # before "sending" is saved: a Stop or a kill in this wait has sent nothing
-        try:
-            wait_for_inbox(rec, name)
-        except multiplexers.Refused as error:
-            note(rec, f"agent prompt: {error}")
-            # an earlier uncertain send stays uncertain
-            rec["prompt"] = prompt if prompt.get("state") in ("sending", "unknown") else {**prompt, "state": "not-sent"}
-            save(rec)
-            raise LaunchFailure("readiness", str(error)) from None
+    # before "sending" is saved: a Stop or a kill in this wait has sent nothing
+    try:
+        wait_for_inbox(rec, name)
+    except multiplexers.Refused as error:
+        note(rec, f"agent prompt: {error}")
+        # an earlier uncertain send stays uncertain
+        rec["prompt"] = prompt if prompt.get("state") in ("sending", "unknown") else {**prompt, "state": "not-sent"}
+        save(rec)
+        raise LaunchFailure("readiness", str(error)) from None
     rec["prompt"] = {"state": "sending", "at": time.time(), "seq": agent.get("state_change_seq")}
     if rec.get("startup_file") and prompt.get("session"):
         rec["prompt"]["session"] = prompt["session"]
