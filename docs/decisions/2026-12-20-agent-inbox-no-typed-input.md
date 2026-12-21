@@ -158,3 +158,4 @@ Spike code and records (scratch, can be lost at a restart): `/private/tmp/claude
 - Stage 3b-forge T1 commit 3a08d4d3 — deviation: a stop (TERM, INT or HUP) during the wait also removes the start's folder (8f50b41d, from the task's review) — not fixed: none
 - Stage 3b-forge T2 commit db33f224 — deviation: none — not fixed: none
 - Stage 3b-forge T3 commit 9b2c6fa4 — deviation: the existing harness_test stub for tmux in test_a_failed_queue_command_is_uncertain gained a CodexEnded member, which the new import needs; tmux.py names the reason too when the Codex has ended (4d0fffde, from the task's review) — not fixed: none
+- Stage 3b-forge T4 commit daa2a9c0 — deviation: none — not fixed: none
