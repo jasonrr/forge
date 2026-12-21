@@ -51,3 +51,4 @@ Two changes, in this order. The human answered questions 1 to 6; each other choi
 - T6 commit dbe5c3ed, fix 8ed8327c — deviation: `install.sh --check` (and a run with no terminal) counts show's always-old row as fine for the exit code, else a complete machine with show never exits 0; the part title is now "Link the Herdr mod" — not fixed: none
 - T7 commit 0c2c02a7 — deviation: none — not fixed: none
 - T8 commit 2e824faa — deviation: none — not fixed: none
+- T9 commit a875199d — deviation: none — not fixed: none
