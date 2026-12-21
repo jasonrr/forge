@@ -359,6 +359,15 @@ def test_start_agent_removes_a_finished_terminal_of_its_name_first(w):
     assert herdr_core.agent("run-x")["agent_status"] == "idle"
 
 
+def test_start_agent_leaves_another_workspaces_finished_terminal_of_its_name(w):
+    path = checkout(w)
+    old = w.term("run-x", "/other", {"muster.path": "/other"})
+    w.end(w.hc[old])
+    started(w, path)
+    assert w.hc[old]["state"] == "finished" and calls(w, "hc", "rm") == []  # its screen may be all a person has left
+    assert herdr_core.agent("run-x")["agent_status"] == "idle"
+
+
 def test_start_agent_raises_with_the_screen_when_the_agent_exits_at_start(w, monkeypatch):
     path = checkout(w)
     w.hc_start = "none"

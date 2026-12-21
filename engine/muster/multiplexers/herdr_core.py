@@ -113,15 +113,20 @@ def kind(error):
         return None
 
 
-def get(target):
-    """hc's live terminal for a name or address, or None when there is none (unknown, or finished)."""
+def known(target):
+    """hc's terminal for a name or address, live or finished (hc answers a live one first), or None."""
     try:
-        t = hc("get", target)
+        return hc("get", target)
     except core.CommandError as error:
         if kind(error) == "not_found":
             return None
         raise
-    return t if t.get("state") == "live" else None
+
+
+def get(target):
+    """hc's live terminal for a name or address, or None when there is none (unknown, or finished)."""
+    t = known(target)
+    return t if t and t.get("state") == "live" else None
 
 
 
@@ -348,7 +353,7 @@ def agent(target):
 def start_agent(name, kind_, pane_id, argv, env, clean=False, *, workspace, path):
     """Make the terminal pane_id with the agent as its own program (start_line, one `hc run`): nothing is typed. Then
     wait until hc shows the agent ready or at a dialog (herdr's start contract). With no live terminal of that name, a
-    finished one is removed first (hc names are unique among live terminals only). A live one that runs the agent (a
+    finished one of this workspace is removed first (hc names are unique among live terminals only). A live one that runs the agent (a
     crash after hc run, an agent still booting), shows no foreground yet, or runs the wrapper still starting, gets
     nothing new and is waited on. One whose foreground is its own shell with no child (the agent exited, or a shell
     made before this change) is ended and made again with the agent. A shell with a child, anything else in it, or a
@@ -356,7 +361,9 @@ def start_agent(name, kind_, pane_id, argv, env, clean=False, *, workspace, path
     t = get(pane_id)
     mine(t, workspace, pane_id)
     if t is None:
-        core.run(["sh", "-c", end_step(pane_id)])  # a finished terminal of that name is removed: --keep must not recover it
+        old = known(pane_id)
+        if old and labels(old).get(LABEL) == workspace:  # finished, and ours: --keep must not recover it
+            core.run(["sh", "-c", end_step(old["address"])])
     running = ((t or {}).get("foreground") or {}).get("argv") or []
     if starting(running):
         running = []  # the wrapper still reads its rc files: wait on it

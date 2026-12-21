@@ -125,7 +125,7 @@ def test_a_live_run_end_to_end(clone):
 
     core.run(["hc", "keys", NAME, "esc", "--json"])  # the dialog's "No, exit"
     deadline = time.time() + 10
-    while time.time() < deadline and herdr_core.get(NAME)["foreground"]["argv"][0] != "/bin/zsh":
+    while time.time() < deadline and not herdr_core.own_shell(herdr_core.get(NAME)):  # no foreground key for a moment
         time.sleep(0.5)
     t = herdr_core.get(NAME)
     print("LIVE foreground after exit:", t.get("foreground"))
@@ -217,7 +217,7 @@ def test_claude_starts_directly_plain_and_as_a_role(clone, monkeypatch, mode):
         os.kill(t["foreground"]["pid"], signal.SIGTERM)  # the pid is from this terminal's own hc get
         def shell():
             n = herdr_core.get(name)
-            return n if n and n["foreground"]["argv"][0] == "/bin/zsh" and n["foreground"]["pid"] == n["pid"] else None
+            return n if herdr_core.own_shell(n) else None  # no foreground key for a moment while the agent exits
         t = until(shell)
         assert t and t["state"] == "live" and herdr_core.agent(name) is None
         print("LIVE status after agent exit:", t.get("status"), "foreground:", t.get("foreground"))
