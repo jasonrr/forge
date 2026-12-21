@@ -68,6 +68,14 @@ def test_keep_waits_on_the_agent_or_its_wrapper_remakes_an_empty_shell_and_refus
         herdr.keep(booting, "claude")
 
 
+def test_keep_remakes_a_shell_whose_exited_agent_herdr_still_names(world, monkeypatch):
+    pane = made(world)
+    stale = herdr.agent(pane)
+    world.exit_agent(pane)
+    monkeypatch.setattr(herdr, "agent", lambda target: stale)
+    assert herdr.keep(pane, "claude") == "remake"
+
+
 def test_an_own_shell_with_work_under_it_raises_and_is_not_remade(world, monkeypatch):
     pane = made(world)
     world.exit_agent(pane)

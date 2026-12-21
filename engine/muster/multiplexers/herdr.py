@@ -228,16 +228,16 @@ def keep(pane_id, kind):
     group = foreground_processes(pane_id)
     if not group or any(starting(words(p)) for p in group):
         return "wait"
-    if (current and current.get("agent") == kind) or any(runs(words(p), kind) for p in group):
-        if wrapper_runs(pane_id):
-            return "wait"
-        raise core.CommandError(f"herdr: {pane_id} already runs {kind}, not one this launch started; nothing started")
-    if own_shell(pane_id):
+    if own_shell(pane_id):  # before herdr's agent record, which may still name an agent that has just exited
         work = under(result("pane", "process-info", "--pane", pane_id)["process_info"]["shell_pid"], processes())
         if work:
             raise core.CommandError(f"herdr: {pane_id} has a shell with work in it ({program(work[0][2])}); "
                                     "nothing started")
         return "remake"
+    if (current and current.get("agent") == kind) or any(runs(words(p), kind) for p in group):
+        if wrapper_runs(pane_id):
+            return "wait"
+        raise core.CommandError(f"herdr: {pane_id} already runs {kind}, not one this launch started; nothing started")
     raise core.CommandError(f"herdr: {pane_id} already runs {program(' '.join(words(group[0]))) or '?'}; "
                             "nothing started")
 
