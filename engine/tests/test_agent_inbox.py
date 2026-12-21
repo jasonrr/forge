@@ -167,3 +167,18 @@ def test_the_length_is_counted_as_the_reader_counts_it(tmp_path):
     inbox, outbox = agent_inbox.for_launch(tmp_path, 1)
     with pytest.raises(ValueError):
         agent_inbox.send(inbox, outbox, "start", origin="human", text="\U0001f600" * 40000)
+
+
+def test_a_new_claude_role_session_starts_with_an_empty_outbox(tmp_path):
+    """Claude's reader writes OUT outside the wall: what another process left in a new session's outbox (a link where
+    ready.json.tmp goes) is removed before the settings are written; the same session again keeps its own files."""
+    target = tmp_path / "target"
+    target.write_text("keep")
+    (tmp_path / "outbox-2").mkdir()
+    (tmp_path / "outbox-2" / "ready.json.tmp").symlink_to(target)
+    contract = {"tools": ["Bash"], "hidden": [], "reads": [], "writes": [], "locked": [], "network": [], "loopback": False}
+    claude.write(["hook"], tmp_path / "settings-2.json", contract)
+    assert list((tmp_path / "outbox-2").iterdir()) == []
+    live(tmp_path / "outbox-2")
+    claude.write(["hook"], tmp_path / "settings-2.json", contract)
+    assert agent_inbox.ready(tmp_path / "outbox-2") and target.read_text() == "keep"

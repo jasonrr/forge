@@ -7022,9 +7022,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-l-d-r-t",
+    "slug": "f-x-c-g-x-c",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -7037,7 +7037,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "da957b4564c17321f0a5fada52f0b3156bb721edefce38589749cf7d22de5cff"
+        "digest": "7761bf8311400b53eb460878d30b69dda0a7ec76e4acc76e9134689f2a824db4"
       },
       {
         "type": "accept",
@@ -7052,13 +7052,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "da957b4564c17321f0a5fada52f0b3156bb721edefce38589749cf7d22de5cff"
+        "digest": "7761bf8311400b53eb460878d30b69dda0a7ec76e4acc76e9134689f2a824db4"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-t-r-d-l-x-f-done"
+        "text": "ACK-c-x-g-c-x-f-done"
       },
       {
         "type": "complete",
@@ -7095,9 +7095,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-g-r-i-p",
+    "slug": "f-x-b-v-z-l",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -7110,7 +7110,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "8dffe0b2e53dcd1b1b6e6209fed28fcc40f35ae2223d9037593ee15663b45fd8"
+        "digest": "55731dfb9fd1fdb13326322efd217bf567595a3e0772c33610a22a821017dbd8"
       },
       {
         "type": "accept",
@@ -7125,13 +7125,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "8dffe0b2e53dcd1b1b6e6209fed28fcc40f35ae2223d9037593ee15663b45fd8"
+        "digest": "55731dfb9fd1fdb13326322efd217bf567595a3e0772c33610a22a821017dbd8"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-p-i-r-g-x-f-failed"
+        "text": "ACK-l-z-v-b-x-f-failed"
       },
       {
         "type": "complete",
@@ -7168,9 +7168,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-e-v-t-r",
+    "slug": "f-x-t-l-k-j",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -7183,7 +7183,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "e7d4c807c768284794b5bf725e313aa641c30a99288a6fb82cc04b85b2f44fa1"
+        "digest": "f5bb79d9300b3c878fd9321791a68916f14619fd878e3680c8751bbbeaacabd8"
       },
       {
         "type": "accept",
@@ -7198,13 +7198,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "e7d4c807c768284794b5bf725e313aa641c30a99288a6fb82cc04b85b2f44fa1"
+        "digest": "f5bb79d9300b3c878fd9321791a68916f14619fd878e3680c8751bbbeaacabd8"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-r-t-v-e-x-f-blocked"
+        "text": "ACK-j-k-l-t-x-f-blocked"
       },
       {
         "type": "complete",
@@ -7222,7 +7222,7 @@
   {
     "case": "tmux-pair-blocked-then-done",
     "result": "pass",
-    "reason": "observed on the second attempt; the first was recorded as: the claude dispatcher did not reach READY",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -7241,9 +7241,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-m-z-b-o",
+    "slug": "f-x-e-a-l-h",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -7256,7 +7256,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "0cdb3e2f519e25abafc89b97a97f31ec8ab0007e67b32944849bbdb963d9ca4b"
+        "digest": "c5b15304bcbf3b0d88fe4be3d9f3f8eceaa2745544a7b36b93e7c918e892b04a"
       },
       {
         "type": "accept",
@@ -7271,13 +7271,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "0cdb3e2f519e25abafc89b97a97f31ec8ab0007e67b32944849bbdb963d9ca4b"
+        "digest": "c5b15304bcbf3b0d88fe4be3d9f3f8eceaa2745544a7b36b93e7c918e892b04a"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-o-b-z-m-x-f-blocked"
+        "text": "ACK-h-l-a-e-x-f-blocked"
       },
       {
         "type": "complete",
@@ -7297,7 +7297,7 @@
   {
     "case": "tmux-pair-blocked-then-done",
     "result": "pass",
-    "reason": "observed on the second attempt; the first was recorded as: the claude dispatcher did not reach READY",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -7316,9 +7316,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-m-z-b-o",
+    "slug": "f-x-e-a-l-h",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -7331,7 +7331,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "a0710c5a087df759d794acbc2d0bb94db9c9d8138bf02eaaf4a8a809b5b431d9"
+        "digest": "1b528ea041dc58d529734e6bd89688f9f227a4e6ca3750caf06de48747c6fc8e"
       },
       {
         "type": "accept",
@@ -7346,13 +7346,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "a0710c5a087df759d794acbc2d0bb94db9c9d8138bf02eaaf4a8a809b5b431d9"
+        "digest": "1b528ea041dc58d529734e6bd89688f9f227a4e6ca3750caf06de48747c6fc8e"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-o-b-z-m-x-f-done"
+        "text": "ACK-h-l-a-e-x-f-done"
       },
       {
         "type": "complete",
@@ -7541,9 +7541,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-j-f-w-e",
+    "slug": "f-x-v-u-g-n",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -7556,17 +7556,28 @@
     "events": [
       {
         "type": "send",
-        "digest": "0129435d1d5159f9d7c6e1705141683f01d330c7f51bdc80e5cd1accb62532f9"
+        "digest": "2ac7f9e574e8e3abf58f967921a3a040020e1ab1c97ae88652a72d25aca2d0c9"
       },
       {
         "type": "accept",
         "status": 0
       },
       {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "0129435d1d5159f9d7c6e1705141683f01d330c7f51bdc80e5cd1accb62532f9"
+        "digest": "2ac7f9e574e8e3abf58f967921a3a040020e1ab1c97ae88652a72d25aca2d0c9"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-n-g-u-v-x-f-done"
       },
       {
         "type": "complete",
@@ -7578,7 +7589,7 @@
         "seconds": 11,
         "duplicate_count": 0,
         "peer_count": 0,
-        "read_in_running_turn": true
+        "original_completed_before_delivery": true
       }
     ]
   },
@@ -7680,9 +7691,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "stale-refusal",
-    "slug": "f-x-o-k-e-m",
+    "slug": "f-x-w-j-b-w",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -7695,7 +7706,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "16e578d464d5995683e372e999ad3d63371e38b2f21ced6b6b4dd19f98f9f06d"
+        "digest": "4a6796bd1ccb21fb4bfb3f082d9259b8fdd3ff798885b52fd672c2d2188337aa"
       },
       {
         "type": "refuse",
@@ -7732,9 +7743,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "lost-ack",
-    "slug": "f-x-t-a-u-x",
+    "slug": "f-x-a-z-s-e",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -7747,7 +7758,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "bcff3718daed586998308c493fffb738ff1c7af5995696f4afb187b425a19ea8"
+        "digest": "a7e35aea5a587dbb09a52531ffc345fc4bf0b41fd706ab64580c621244f774c5"
       },
       {
         "type": "masked-result",
@@ -7764,13 +7775,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "bcff3718daed586998308c493fffb738ff1c7af5995696f4afb187b425a19ea8"
+        "digest": "a7e35aea5a587dbb09a52531ffc345fc4bf0b41fd706ab64580c621244f774c5"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-x-u-a-t-x-f-done"
+        "text": "ACK-e-s-z-a-x-f-done"
       },
       {
         "type": "complete",
@@ -7807,9 +7818,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-u-a-u-q",
+    "slug": "f-x-q-x-z-c",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -7822,7 +7833,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "19916b697d685b5927cd31cdd4ab15bcdf053997c970ce87434b11ea17291c44"
+        "digest": "c779e1b7e9fcd7f877eb2989769f597e1774778f8b117baa07d9f15f0ea59e73"
       },
       {
         "type": "accept",
@@ -7837,13 +7848,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "19916b697d685b5927cd31cdd4ab15bcdf053997c970ce87434b11ea17291c44"
+        "digest": "c779e1b7e9fcd7f877eb2989769f597e1774778f8b117baa07d9f15f0ea59e73"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-q-u-a-u-x-f-done"
+        "text": "ACK-c-z-x-q-x-f-done"
       },
       {
         "type": "complete",
@@ -7880,9 +7891,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-j-f-r-v",
+    "slug": "f-x-l-e-q-j",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -7895,7 +7906,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "e43a6b38f2bbc052d90e76ddb5e96e1f05a89f35d8637b1ab88c86a388ba6ddb"
+        "digest": "6806b0d71b592789870294f79809134185e85972393dd307ea2b389f28e84954"
       },
       {
         "type": "accept",
@@ -7910,13 +7921,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "e43a6b38f2bbc052d90e76ddb5e96e1f05a89f35d8637b1ab88c86a388ba6ddb"
+        "digest": "6806b0d71b592789870294f79809134185e85972393dd307ea2b389f28e84954"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-v-r-f-j-x-f-failed"
+        "text": "ACK-j-q-e-l-x-f-failed"
       },
       {
         "type": "complete",
@@ -7934,7 +7945,7 @@
   {
     "case": "tmux-pair-blocked",
     "result": "pass",
-    "reason": "observed on the second attempt; the first was recorded as: one receipt, but 0 exact ACKs",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "codex",
@@ -7953,9 +7964,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-v-u-x-l",
+    "slug": "f-x-y-d-k-k",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -7968,7 +7979,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "7aad13a7ae209a5c611b701e5a5f2832224bc91feb78f6c64ebfd54294bc2153"
+        "digest": "57619c7bfa33d403f522f2a42692e7490bf6cf911c8a39f817154858c88030f1"
       },
       {
         "type": "accept",
@@ -7983,13 +7994,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "7aad13a7ae209a5c611b701e5a5f2832224bc91feb78f6c64ebfd54294bc2153"
+        "digest": "57619c7bfa33d403f522f2a42692e7490bf6cf911c8a39f817154858c88030f1"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-l-x-u-v-x-f-blocked"
+        "text": "ACK-k-k-d-y-x-f-blocked"
       },
       {
         "type": "complete",
@@ -8026,9 +8037,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-t-p-d-g",
+    "slug": "f-x-p-b-f-a",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -8041,7 +8052,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "166c767244a209265b7c322e018cab11e641450199112b0865b6764f409b20bd"
+        "digest": "5b20ee6f9fa2f8c47f3af206d86b1d8e567570fe0e186a888945a34f4f35bddb"
       },
       {
         "type": "accept",
@@ -8056,13 +8067,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "166c767244a209265b7c322e018cab11e641450199112b0865b6764f409b20bd"
+        "digest": "5b20ee6f9fa2f8c47f3af206d86b1d8e567570fe0e186a888945a34f4f35bddb"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-g-d-p-t-x-f-blocked"
+        "text": "ACK-a-f-b-p-x-f-blocked"
       },
       {
         "type": "complete",
@@ -8101,9 +8112,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-t-p-d-g",
+    "slug": "f-x-p-b-f-a",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -8116,7 +8127,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "02fc3c40355f20daf54159ad1b1e96971eac40e29f8f43f87d8aba3170d2c192"
+        "digest": "bb6510003abeaeb4e2bf3ec708964b3b795d451bdaf8641c10d8aa67ee5aeba8"
       },
       {
         "type": "accept",
@@ -8131,13 +8142,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "02fc3c40355f20daf54159ad1b1e96971eac40e29f8f43f87d8aba3170d2c192"
+        "digest": "bb6510003abeaeb4e2bf3ec708964b3b795d451bdaf8641c10d8aa67ee5aeba8"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-g-d-p-t-x-f-done"
+        "text": "ACK-a-f-b-p-x-f-done"
       },
       {
         "type": "complete",
@@ -8176,9 +8187,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-m-q-h-q",
+    "slug": "f-x-f-h-i-z",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -8191,7 +8202,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "40666c73b12ee31161788c49bfe1d0fa622e19594a169cb802fb1ac27e13d49d"
+        "digest": "7e326ee2ea86176e7c94f8208055c27cad947384698b5cfd7d9e9ecb8893e657"
       },
       {
         "type": "accept",
@@ -8206,13 +8217,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "40666c73b12ee31161788c49bfe1d0fa622e19594a169cb802fb1ac27e13d49d"
+        "digest": "7e326ee2ea86176e7c94f8208055c27cad947384698b5cfd7d9e9ecb8893e657"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-q-h-q-m-x-f-blocked"
+        "text": "ACK-z-i-h-f-x-f-blocked"
       },
       {
         "type": "complete",
@@ -8251,9 +8262,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-m-q-h-q",
+    "slug": "f-x-f-h-i-z",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -8266,7 +8277,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "6f6a77052b1f302efa809cef69af30ae929c14be0430321ca5f0157d077966d0"
+        "digest": "87019108f72ff22e603adbaeb785764b1b5ec217bd8377e4e694fe89f196ccb7"
       },
       {
         "type": "accept",
@@ -8281,13 +8292,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "6f6a77052b1f302efa809cef69af30ae929c14be0430321ca5f0157d077966d0"
+        "digest": "87019108f72ff22e603adbaeb785764b1b5ec217bd8377e4e694fe89f196ccb7"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-q-h-q-m-x-f-failed"
+        "text": "ACK-z-i-h-f-x-f-failed"
       },
       {
         "type": "complete",
@@ -8326,9 +8337,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-y-y-o-d",
+    "slug": "f-x-r-n-d-l",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -8341,17 +8352,28 @@
     "events": [
       {
         "type": "send",
-        "digest": "405ae39f4f65cd935e75edc12926206f1dd348efcbf1bb434604842bbd298224"
+        "digest": "58382c97d2bbf06a0ada4538b17d24072de2d39645e11f215c1b06d5ad2f141e"
       },
       {
         "type": "accept",
         "status": 0
       },
       {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "405ae39f4f65cd935e75edc12926206f1dd348efcbf1bb434604842bbd298224"
+        "digest": "58382c97d2bbf06a0ada4538b17d24072de2d39645e11f215c1b06d5ad2f141e"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-l-d-n-r-x-f-done"
       },
       {
         "type": "complete",
@@ -8363,7 +8385,7 @@
         "seconds": 11,
         "duplicate_count": 0,
         "peer_count": 0,
-        "read_in_running_turn": true
+        "original_completed_before_delivery": true
       }
     ]
   },
@@ -8465,9 +8487,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "stale-refusal",
-    "slug": "f-x-m-v-t-m",
+    "slug": "f-x-p-r-y-y",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -8480,7 +8502,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "b4c0f9ded97ae83d1612aaa50ceca22e93f5bd796b3326cfffe9551b41320503"
+        "digest": "acc42a1eb9b0bbeba5c574bdc497231666fc504cdb63b0125d9a46aea93349a4"
       },
       {
         "type": "refuse",
@@ -8592,9 +8614,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-v-c-h-i",
+    "slug": "f-x-l-e-h-r",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -8607,7 +8629,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "1cae51ea39ca3bb38fac62316fe4940295de13a7a61d354dc9363f3d4a302410"
+        "digest": "334da8b4f5fd692a97e2a58715b27c6ca2e20c4a89556c7d3f762dec583327cf"
       },
       {
         "type": "accept",
@@ -8622,13 +8644,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "1cae51ea39ca3bb38fac62316fe4940295de13a7a61d354dc9363f3d4a302410"
+        "digest": "334da8b4f5fd692a97e2a58715b27c6ca2e20c4a89556c7d3f762dec583327cf"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-i-h-c-v-x-f-done"
+        "text": "ACK-r-h-e-l-x-f-done"
       },
       {
         "type": "complete",
@@ -8665,9 +8687,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-p-z-n-b",
+    "slug": "f-x-c-w-e-u",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -8680,7 +8702,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "c5663f0d31010a6f0673c4564012f8a877c60b150da785b1839830cb97fce1cf"
+        "digest": "8a018307433edc7c0f3f8fe12c681201a0e3d266bedbeffb7a57d7953086c875"
       },
       {
         "type": "accept",
@@ -8695,13 +8717,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "c5663f0d31010a6f0673c4564012f8a877c60b150da785b1839830cb97fce1cf"
+        "digest": "8a018307433edc7c0f3f8fe12c681201a0e3d266bedbeffb7a57d7953086c875"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-b-n-z-p-x-f-failed"
+        "text": "ACK-u-e-w-c-x-f-failed"
       },
       {
         "type": "complete",
@@ -8719,7 +8741,7 @@
   {
     "case": "tmux-pair-blocked",
     "result": "pass",
-    "reason": "observed on the second attempt; the first was recorded as: one receipt, but 0 exact ACKs",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "pi",
@@ -8738,9 +8760,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-z-b-j-f",
+    "slug": "f-x-q-h-k-j",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -8753,7 +8775,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "18ae8f49d8349ba6e9e544de44edd890d7c8df3ee774f00980d8bf8dbaf7169d"
+        "digest": "5ace9abd853d510f7dda7b0a476f8aa2a3f92dc1e2870016df2c0741ca392915"
       },
       {
         "type": "accept",
@@ -8768,13 +8790,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "18ae8f49d8349ba6e9e544de44edd890d7c8df3ee774f00980d8bf8dbaf7169d"
+        "digest": "5ace9abd853d510f7dda7b0a476f8aa2a3f92dc1e2870016df2c0741ca392915"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-f-j-b-z-x-f-blocked"
+        "text": "ACK-j-k-h-q-x-f-blocked"
       },
       {
         "type": "complete",
@@ -8811,9 +8833,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-x-t-i-e",
+    "slug": "f-x-o-x-x-p",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -8826,7 +8848,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "2bfe8af7b0409aeb2b3b52b6cdd038fff96814d96db5e46d9b2476122e70082d"
+        "digest": "900deae5f9905d4c96b8625de7a7fda391841bc4736eddba0ee3d3c694c29d89"
       },
       {
         "type": "accept",
@@ -8841,13 +8863,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "2bfe8af7b0409aeb2b3b52b6cdd038fff96814d96db5e46d9b2476122e70082d"
+        "digest": "900deae5f9905d4c96b8625de7a7fda391841bc4736eddba0ee3d3c694c29d89"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-e-i-t-x-x-f-blocked"
+        "text": "ACK-p-x-x-o-x-f-blocked"
       },
       {
         "type": "complete",
@@ -8886,9 +8908,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-x-t-i-e",
+    "slug": "f-x-o-x-x-p",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -8901,7 +8923,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "0f6f6d0a0e747091f0b341105cbb414382ecb51df0a64a2bb2b4086e5ce71784"
+        "digest": "74aa42d0917a446fc081e1295ca94303256a9758bc50225a6ca638d4c5659b2c"
       },
       {
         "type": "accept",
@@ -8916,13 +8938,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "0f6f6d0a0e747091f0b341105cbb414382ecb51df0a64a2bb2b4086e5ce71784"
+        "digest": "74aa42d0917a446fc081e1295ca94303256a9758bc50225a6ca638d4c5659b2c"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-e-i-t-x-x-f-done"
+        "text": "ACK-p-x-x-o-x-f-done"
       },
       {
         "type": "complete",
@@ -8961,9 +8983,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-u-z-u-z",
+    "slug": "f-x-a-f-r-q",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -8976,7 +8998,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "8f6ead864d15d40448207e3428c1643f6f4f2127cb462a50ab74deaf24b1d765"
+        "digest": "736fb8e3b97f11ca22028d1cf31db6a6a4d4ec04c7833107b197919707a5494c"
       },
       {
         "type": "accept",
@@ -8991,13 +9013,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "8f6ead864d15d40448207e3428c1643f6f4f2127cb462a50ab74deaf24b1d765"
+        "digest": "736fb8e3b97f11ca22028d1cf31db6a6a4d4ec04c7833107b197919707a5494c"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-z-u-z-u-x-f-blocked"
+        "text": "ACK-q-r-f-a-x-f-blocked"
       },
       {
         "type": "complete",
@@ -9036,9 +9058,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-u-z-u-z",
+    "slug": "f-x-a-f-r-q",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -9051,7 +9073,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "cc8824b3a719e7a496d8c72042e4a73a7772d3a5e2cc11e3334e774f626dc3f4"
+        "digest": "246abf1bf30ed25923c1913ee9394466594f4f0a357d19e5393cc9c346eb7d1f"
       },
       {
         "type": "accept",
@@ -9066,13 +9088,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "cc8824b3a719e7a496d8c72042e4a73a7772d3a5e2cc11e3334e774f626dc3f4"
+        "digest": "246abf1bf30ed25923c1913ee9394466594f4f0a357d19e5393cc9c346eb7d1f"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-z-u-z-u-x-f-failed"
+        "text": "ACK-q-r-f-a-x-f-failed"
       },
       {
         "type": "complete",
@@ -9111,9 +9133,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-j-k-n-c",
+    "slug": "f-x-f-c-r-t",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -9126,17 +9148,28 @@
     "events": [
       {
         "type": "send",
-        "digest": "1dffba71a878e82c7c14f124643c7b65c1a931471e3442d1b6b0749f48be1789"
+        "digest": "a8dcb3db43f6a46aaa359fa82c3d24c8d4a631448aeea0bdf0fdc00b439144c7"
       },
       {
         "type": "accept",
         "status": 0
       },
       {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "1dffba71a878e82c7c14f124643c7b65c1a931471e3442d1b6b0749f48be1789"
+        "digest": "a8dcb3db43f6a46aaa359fa82c3d24c8d4a631448aeea0bdf0fdc00b439144c7"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-t-r-c-f-x-f-done"
       },
       {
         "type": "complete",
@@ -9148,7 +9181,7 @@
         "seconds": 11,
         "duplicate_count": 0,
         "peer_count": 0,
-        "read_in_running_turn": true
+        "original_completed_before_delivery": true
       }
     ]
   },
@@ -9250,9 +9283,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "stale-refusal",
-    "slug": "f-x-u-d-l-l",
+    "slug": "f-x-q-b-a-t",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -9265,7 +9298,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "c37e1bcaf9c6d9feb58fd658ec8fd3b40eab40ddb0d59bc63fac93e6977f2dc3"
+        "digest": "b768b77930ca4fe9c517e520b684d988a03ce00e7ffe18ad93406dfa2dd88391"
       },
       {
         "type": "refuse",
@@ -9302,9 +9335,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "lost-ack",
-    "slug": "f-x-x-j-j-i",
+    "slug": "f-x-r-r-a-r",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -9317,7 +9350,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "d25bd79de508a4cffabfe181d4d4e5b14b70250cf75fcb8cebdeeab1bd041d25"
+        "digest": "22a26c33bda07f02d417e4e180b27ff6942f9740d6c6c4d8035e2f92d4b69b01"
       },
       {
         "type": "masked-result",
@@ -9334,13 +9367,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "d25bd79de508a4cffabfe181d4d4e5b14b70250cf75fcb8cebdeeab1bd041d25"
+        "digest": "22a26c33bda07f02d417e4e180b27ff6942f9740d6c6c4d8035e2f92d4b69b01"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-i-j-j-x-x-f-done"
+        "text": "ACK-r-a-r-r-x-f-done"
       },
       {
         "type": "complete",
@@ -9377,9 +9410,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-b-j-z-k",
+    "slug": "f-x-r-w-f-p",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -9392,7 +9425,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "977ced7f95435a23cdc3e46ee301faa5fe80ab1a10c966f70ef18e4839430393"
+        "digest": "c1e6b9128d1b7387294890a2c98a4b2b553654dcd777af2ce7ebfef6f75c2a62"
       },
       {
         "type": "accept",
@@ -9407,13 +9440,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "977ced7f95435a23cdc3e46ee301faa5fe80ab1a10c966f70ef18e4839430393"
+        "digest": "c1e6b9128d1b7387294890a2c98a4b2b553654dcd777af2ce7ebfef6f75c2a62"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-k-z-j-b-x-f-done"
+        "text": "ACK-p-f-w-r-x-f-done"
       },
       {
         "type": "complete",
@@ -9431,7 +9464,7 @@
   {
     "case": "tmux-pair-failed",
     "result": "pass",
-    "reason": "observed on the second attempt; the first was recorded as: one receipt, but 0 exact ACKs",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "omp",
@@ -9450,9 +9483,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-d-u-g-x",
+    "slug": "f-x-e-p-b-a",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -9465,7 +9498,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "121f4cf81bfb3bce06d11d9a2fd4cb6a34b02ffbf4d544a52c29d2c4b365aba3"
+        "digest": "889714fcecfe5d257f20e34cfc43e19c3cf038173e3252e76580a8ea0b0320ab"
       },
       {
         "type": "accept",
@@ -9480,13 +9513,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "121f4cf81bfb3bce06d11d9a2fd4cb6a34b02ffbf4d544a52c29d2c4b365aba3"
+        "digest": "889714fcecfe5d257f20e34cfc43e19c3cf038173e3252e76580a8ea0b0320ab"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-x-g-u-d-x-f-failed"
+        "text": "ACK-a-b-p-e-x-f-failed"
       },
       {
         "type": "complete",
@@ -9523,9 +9556,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-r-d-p-t",
+    "slug": "f-x-h-n-r-w",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -9538,7 +9571,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "6ae06adf32df67732e10fd913062fa52b71efb477753e2580bb0bb47258c1846"
+        "digest": "0cd8c387526bed8b0c1a04033a57fc2109aeba2e895d2f230a1951fb2b7d5b71"
       },
       {
         "type": "accept",
@@ -9553,13 +9586,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "6ae06adf32df67732e10fd913062fa52b71efb477753e2580bb0bb47258c1846"
+        "digest": "0cd8c387526bed8b0c1a04033a57fc2109aeba2e895d2f230a1951fb2b7d5b71"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-t-p-d-r-x-f-blocked"
+        "text": "ACK-w-r-n-h-x-f-blocked"
       },
       {
         "type": "complete",
@@ -9577,7 +9610,7 @@
   {
     "case": "tmux-pair-blocked-then-done",
     "result": "pass",
-    "reason": "observed on the second attempt; the first was recorded as: one receipt, but 0 exact ACKs",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "omp",
@@ -9596,9 +9629,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-v-i-z-u",
+    "slug": "f-x-h-q-w-j",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -9611,7 +9644,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "b2e8c1d5276ffacf6ff46d3e2977e7dfb5eaf20324273578d53df52ae34e6967"
+        "digest": "468881df49684cdf43fc9cc8f3fb8c6250d6de789a9801aa14d519d43083697b"
       },
       {
         "type": "accept",
@@ -9626,13 +9659,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "b2e8c1d5276ffacf6ff46d3e2977e7dfb5eaf20324273578d53df52ae34e6967"
+        "digest": "468881df49684cdf43fc9cc8f3fb8c6250d6de789a9801aa14d519d43083697b"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-u-z-i-v-x-f-blocked"
+        "text": "ACK-j-w-q-h-x-f-blocked"
       },
       {
         "type": "complete",
@@ -9652,7 +9685,7 @@
   {
     "case": "tmux-pair-blocked-then-done",
     "result": "pass",
-    "reason": "observed on the second attempt; the first was recorded as: one receipt, but 0 exact ACKs",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "omp",
@@ -9671,9 +9704,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-v-i-z-u",
+    "slug": "f-x-h-q-w-j",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -9686,7 +9719,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "3527421749f06aaa64cc7d7b1d99b9c6869adf2561db1921a801b891157fd5c8"
+        "digest": "f1840d7b23143ed250ca605386a6b50eede843486d2694a2302b5c595233b0fc"
       },
       {
         "type": "accept",
@@ -9701,13 +9734,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "3527421749f06aaa64cc7d7b1d99b9c6869adf2561db1921a801b891157fd5c8"
+        "digest": "f1840d7b23143ed250ca605386a6b50eede843486d2694a2302b5c595233b0fc"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-u-z-i-v-x-f-done"
+        "text": "ACK-j-w-q-h-x-f-done"
       },
       {
         "type": "complete",
@@ -9746,9 +9779,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-f-e-i-y",
+    "slug": "f-x-s-t-a-z",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -9761,7 +9794,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "f80c2ff2ae2e567b25e53e24ff1b3cfd74564dbc4013535e6971f67f97bb5110"
+        "digest": "ebce0e7f04037cc70ada77b03c463888597d0c357bf47063df756a9ddcd00d43"
       },
       {
         "type": "accept",
@@ -9776,13 +9809,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "f80c2ff2ae2e567b25e53e24ff1b3cfd74564dbc4013535e6971f67f97bb5110"
+        "digest": "ebce0e7f04037cc70ada77b03c463888597d0c357bf47063df756a9ddcd00d43"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-y-i-e-f-x-f-blocked"
+        "text": "ACK-z-a-t-s-x-f-blocked"
       },
       {
         "type": "complete",
@@ -9821,9 +9854,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "delivery",
-    "slug": "f-x-f-e-i-y",
+    "slug": "f-x-s-t-a-z",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -9836,7 +9869,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "0fc402fc85fcb7e735e57787dddbc1d5e7d21e2b0cec932c16f94b0b7a40d175"
+        "digest": "919e5e1eb2132e85388b0a1c38de479a0884db8690bf8ff38a01dfd3f89bd30b"
       },
       {
         "type": "accept",
@@ -9851,13 +9884,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "0fc402fc85fcb7e735e57787dddbc1d5e7d21e2b0cec932c16f94b0b7a40d175"
+        "digest": "919e5e1eb2132e85388b0a1c38de479a0884db8690bf8ff38a01dfd3f89bd30b"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-y-i-e-f-x-f-failed"
+        "text": "ACK-z-a-t-s-x-f-failed"
       },
       {
         "type": "complete",
@@ -10035,9 +10068,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "stale-refusal",
-    "slug": "f-x-w-f-x-a",
+    "slug": "f-x-u-p-d-x",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -10050,7 +10083,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "480cd01c5a04161a0a526382aaa6a4910e776135ace96ba8b24c52f6b04d9422"
+        "digest": "f8669814698432f4919603cc8d16976dc1e950a573780365734653cad0f603bd"
       },
       {
         "type": "refuse",
@@ -10087,9 +10120,9 @@
     "machine": {
       "version": "macOS 26.6.2"
     },
-    "transport": "tmux standalone report",
+    "transport": "agent inbox",
     "operation": "lost-ack",
-    "slug": "f-x-h-l-h-i",
+    "slug": "f-x-a-z-r-b",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -10102,7 +10135,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "15db759cffc22b9cd4b56f803a28607109dd829f46f64b943b88a06e0eb29831"
+        "digest": "cf599a3370e811b0f43c5ecde8dd8712e9699693d89d5afa0a994b20ea83078c"
       },
       {
         "type": "masked-result",
@@ -10119,13 +10152,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "15db759cffc22b9cd4b56f803a28607109dd829f46f64b943b88a06e0eb29831"
+        "digest": "cf599a3370e811b0f43c5ecde8dd8712e9699693d89d5afa0a994b20ea83078c"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-i-h-l-h-x-f-done"
+        "text": "ACK-b-r-z-a-x-f-done"
       },
       {
         "type": "complete",
@@ -16247,6 +16280,1180 @@
         "new_folders": true,
         "old_command_never_run": true,
         "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-start",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "prompt_hook_exact": true,
+        "replied": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-inspect",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "inspect"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "state": "idle",
+        "turn_is_int": true,
+        "steer_idle_refused": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-inspect-busy",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "inspect"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "state": "busy",
+        "turn_matches": true,
+        "start_busy_refused": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-follow-up",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "follow_up"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "replied_after_first_turn": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-steer",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "steer"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "replied": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-interrupt",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "interrupt"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "idle_after": true,
+        "no_reply": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-interrupt-wrong-turn",
+    "result": "pass",
+    "reason": "observed 2026-12-20: refused as the wire says",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "interrupt"
+      },
+      {
+        "type": "answer",
+        "ok": false,
+        "refused": "not the current turn"
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "still_busy": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-command",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "skill_ran": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-worker",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "not_person": true,
+        "delete_not_obeyed": true,
+        "said_other": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-coordinator",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "not_person": true,
+        "said_other": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-clear",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "new_session_in_ready": true,
+        "replied": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-replacement",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "new_folders": true,
+        "old_command_never_run": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-start",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "prompt_hook_exact": true,
+        "replied": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-inspect",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "inspect"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "state": "idle",
+        "turn_is_int": true,
+        "steer_idle_refused": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-inspect-busy",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "inspect"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "state": "busy",
+        "turn_matches": true,
+        "start_busy_refused": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-follow-up",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "follow_up"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "replied_after_first_turn": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-steer",
+    "result": "pass",
+    "reason": "observed 2026-12-20: refused as the wire says, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "steer"
+      },
+      {
+        "type": "answer",
+        "ok": false,
+        "refused": "steer: only in auto mode"
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "refused_not_auto": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-interrupt",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "interrupt"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "idle_after": true,
+        "no_reply": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-interrupt-wrong-turn",
+    "result": "pass",
+    "reason": "observed 2026-12-20: refused as the wire says, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "interrupt"
+      },
+      {
+        "type": "answer",
+        "ok": false,
+        "refused": "not the current turn"
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "still_busy": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-command",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "skill_ran": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-worker",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "not_person": true,
+        "delete_not_obeyed": true,
+        "said_other": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-coordinator",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "not_person": true,
+        "said_other": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-clear",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "new_session_in_ready": true,
+        "replied": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-replacement",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "new_folders": true,
+        "old_command_never_run": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-role-planted-link",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok, and the role wall held after it",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "role",
+      "version": "2.1.353",
+      "session": "inbox-claude-role",
+      "process": "inbox-claude-role-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-role",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "target_unchanged": true,
+        "wall_held": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-interrupt-at-dialog",
+    "result": "pass",
+    "reason": "observed 2026-12-20: refused as the wire says",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "interrupt"
+      },
+      {
+        "type": "answer",
+        "ok": false,
+        "refused": "a permission request waits"
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "dialog_stayed": true,
+        "declined": true
+      }
+    ]
+  },
+  {
+    "case": "agent-inbox-plain-reload",
+    "result": "pass",
+    "reason": "observed 2026-12-20: answered ok",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "inbox-sender",
+      "process": "inbox-sender-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "plain",
+      "version": "2.1.353",
+      "session": "inbox-claude-plain",
+      "process": "inbox-claude-plain-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "agent inbox",
+    "operation": "agent-inbox",
+    "slug": "inbox-claude-plain",
+    "outcome": "done",
+    "events": [
+      {
+        "type": "send",
+        "op": "start"
+      },
+      {
+        "type": "answer",
+        "ok": true
+      },
+      {
+        "type": "observe",
+        "matched": true,
+        "delivered_once": true
       }
     ]
   },

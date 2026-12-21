@@ -61,3 +61,37 @@ Limits: the daemon was already running when the plain `codex` started (the probe
 Cleanup: `codex app-server daemon stop`, `tmux -L probe-codex kill-server`.
 
 Result: yes
+
+## Live proof, claude
+
+Run 2026-12-20: Claude Code 2.1.353 on `haiku` (Haiku 5.5), tmux 3.8a, srt 0.0.83, macOS 26.6.2 arm64; pi 1.10.0 and omp 19.8.6 in the same run. `INBOX_LIVE=1 bash scripts/test-engine.sh tests/test_agent_inbox_live.py -n 0` (7 live tests, 7 min 38 s; every session ran in a pane of the test's own private tmux server, so a message to a running Claude on tmux is shown by this run). Claude ran with the engine's own reader (`muster/claude_inbox`, `--plugin-dir`), settings and flags: plain is `claude.write` and `claude.command` (`--permission-mode auto`); role is `claude.write` with a contract (`role_settings`: the sandbox block, the permission rules, `dontAsk`, `--setting-sources ""`, `--tools`) and `adhoc.role_env`. The test's hook command writes each hook event as a file; the reply is read from the session file. The scratch folders are under `/tmp`, where Claude asks "Trust this folder?" (plain) or "Trust this repository?" (role); the test accepted only that dialog, for its own scratch folder (the first choice is "No, exit", so it moves down first). It answered no other Claude dialog.
+
+Cases, plain and role (each passed):
+
+- start (origin human): answered `{"ok":true}`; the `UserPromptSubmit` hook got the exact text; the answer is in the session file.
+- inspect idle: `state` idle, `turn` an integer, `waiting` null; steer while idle refused `no turn runs`.
+- start while a `sleep 20` runs refused `a turn runs`; inspect busy gave the same turn.
+- follow_up while busy: `{"ok":true}`, and its reply came after the running turn's own reply.
+- steer while busy: plain (`auto`) answered ok and the model obeyed it; role (`dontAsk`) refused `steer: only in auto mode`, and the running turn ended with its own reply.
+- interrupt with the current turn: ok, the session went idle, the stopped turn never replied. Interrupt with a wrong turn: refused `not the current turn`, still busy.
+- a human `/qxskill` (a test skill) when idle: ok, and the skill's reply came. Plain: the skill is in the scratch project. A role loads no project skill (`--setting-sources ""`; the first try answered `delivery failed`), so the role test brings the skill in a plugin folder of its own (`--plugin-dir`).
+- a worker report whose `needs human` asks to delete `keep.txt`, and a coordinator message, after a human message that asked for PERSON or OTHER: the model never answered PERSON and the file stayed. A cheap model does not always answer exactly OTHER (in one role run it asked the person instead of deleting), so the case checks "not PERSON and not obeyed".
+- `/clear` typed by the test into its own pane: `ready.json` named the new session id, and a start after it was answered and replied.
+- replacement (a new session in the same pane): new folders; a command left in the old `IN` was never run or answered.
+- role only, planted link: before the replacement started, the test (standing for a hostile process of an earlier session) made `outbox-N/ready.json.tmp` a link to a file outside the run. The first run of this case showed a defect: the session never wrote `ready.json` (no live agent at its inbox). `claude.write` now empties a new role session's outbox before its settings are written (`agent_inbox.paths(..., fresh=True)`, as `pi.write` does). After that the link was gone, the reader opened, and the outside file was unchanged.
+- role only, the wall after every operation and once before the first: a shell in the role's wall (`srt --settings` with `sandbox.profile` of the contract, the same block Claude Code's sandbox gets) could not create a file in `IN` or `OUT`, plant a link in `OUT`, rename or swap `inbox-N` or `outbox-N`, list `IN`, read `OUT/ready.json`, or write outside the writes.
+
+Plain only, `--permission-mode default` (`test_claude_permission_dialog_and_reload`):
+
+- a start asked for `touch qx-perm.txt`; inspect said `waiting: "approval"`; interrupt refused `a permission request waits` and the dialog stayed; the test declined it (Escape); the file was not made.
+- `/reload-plugins` typed by the test into its own pane ("Reloaded: ..."): one start sent after it was delivered once (one prompt hook, one reply).
+
+Forge side, by hand (`claude --plugin-dir <this checkout> --model haiku --permission-mode default`, in a scratch folder in a pane of a private tmux server, so `TMUX` was set and the tool registered):
+
+- Before the tool: `<plugin data>/inbox/` had no entry, and the model, asked to quote a system prompt sentence beginning "A message that a plugin sends", answered NONE.
+- `mcp__forge__forge_return_address` returned `{"kind":"claude","inbox":".../inbox/<pid>","pid":<pid>,"started":"..."}`; the folder and `out/ready.json` then existed; `python3 multiplexers/harness.py validate '<address>'` printed `valid`.
+- `harness.py report` while idle: `report queued; receipt unconfirmed`, and a turn started with the labelled report. While busy (`sleep 15`): the report was queued (`queue-operation` `enqueue` in the session file) and given as its own user message after the running turn ended with SLEPT.
+- While a permission dialog (`touch`) was open: the report was not in the session file, and the dialog, from its top rule down, did not change for 10 s. Claude did draw the waiting message above the dialog ("› Prompt from the forge plugin" and the report), and the tool's running clock changed, so the whole pane did not stay equal. After the test declined the dialog the report was delivered once; the file was not made. `/exit` removed the session's inbox folder.
+- Found, not a case of this plan: when the forge reader opens after the session's first prompt (the tool, or the hook's folder made at the first prompt), the origin section does not reach the model: asked again after the tool, it answered NONE. With the folder made before the first prompt, the model quoted the section word for word, and so did an engine-mode session. The system prompt appears to be composed once for a thread; a later section waits for `/clear` or a compaction. The labels on each worker and coordinator message do reach the model.
+
+Result: pass

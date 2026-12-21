@@ -105,7 +105,11 @@ def launch_args(model: str, settings_path: Path, tools: list[str] | None = None)
 
 
 def write(hook_cmd: list[str], settings, contract: dict | None = None, cwd=None) -> None:
-    """The pane's settings file: muster's hooks, plus a role's wall when contract is given."""
+    """The pane's settings file: muster's hooks, plus a role's wall when contract is given. A role session whose
+    settings file is new starts with an empty outbox (agent_inbox.paths fresh, as pi.write): the reader writes there
+    outside the wall, so nothing another process left there may stay (a link where ready.json.tmp goes)."""
+    if contract is not None:
+        agent_inbox.paths(settings, "claude", fresh=not Path(settings).exists())
     chosen = role_settings(hook_cmd, contract) if contract is not None else hook_settings(hook_cmd)
     Path(settings).write_text(json.dumps(chosen, indent=2))
 
