@@ -111,8 +111,8 @@ def test_a_picture_is_named_after_the_words(card, fake, monkeypatch, tmp_path):
 
 def test_a_picture_is_named_on_its_own_line_where_lines_are_kept(card, fake, monkeypatch, tmp_path):
     p = png(tmp_path)
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "codex")}))
-    waiting(monkeypatch, card, address=HERD, agent="codex")
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", None)}))
+    waiting(monkeypatch, card, address=HERD)
     assert send_image(card, "look", p) == 0
     assert fake.calls == [("prompt", "t1", "look\n\nPicture: " + p)]
 
@@ -413,15 +413,15 @@ MANY = "one\n  two  \n\n\n\nthree\x1b[31m\x03"
 
 
 def test_a_pasting_multiplexer_keeps_the_lines(card, fake, monkeypatch):
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "codex")}))
-    waiting(monkeypatch, card, address=HERD, agent="codex")
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", None)}))
+    waiting(monkeypatch, card, address=HERD)
     assert send(card, MANY) == 0
     assert fake.calls == [("prompt", "t1", "one\n  two\n\nthree[31m")]
 
 
 def test_a_queued_reply_keeps_the_lines(card, fake, monkeypatch):
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "codex")}))
-    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=HERD, agent="codex")
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", None)}))
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=HERD)
     fake.status = "working"
     assert send(card, MANY) == 0
     assert fake.calls == [("queue", "t1", "one\n  two\n\nthree[31m")]
@@ -429,20 +429,20 @@ def test_a_queued_reply_keeps_the_lines(card, fake, monkeypatch):
 
 def test_without_the_gate_the_lines_join(card, fake, monkeypatch):
     monkeypatch.setattr(chat, "LINES", frozenset())
-    waiting(monkeypatch, card, address=HERD, agent="codex")
+    waiting(monkeypatch, card, address=HERD)
     assert send(card, MANY) == 0
     assert fake.calls == [("prompt", "t1", "one two three[31m")]
 
 
 def test_only_blank_lines_is_empty(card, fake, monkeypatch, capsys):
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "codex")}))
-    waiting(monkeypatch, card, address=HERD, agent="codex")
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", None)}))
+    waiting(monkeypatch, card, address=HERD)
     assert send(card, " \n \n") == 1 and fake.calls == []
     assert capsys.readouterr().out.strip() == "Not sent: the message is empty"
 
 
 def test_a_reply_names_its_session(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address=HERD, agent="codex")
+    waiting(monkeypatch, card, address=HERD)
     assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 0
     assert fake.calls == [("prompt", "t1", "go on")]
     fake.calls.clear()
@@ -453,15 +453,15 @@ def test_a_reply_names_its_session(card, fake, monkeypatch, capsys):
 
 
 def test_a_chat_reply_goes_to_its_own_session_when_a_newer_one_is_live(card, fake, monkeypatch):
-    waiting(monkeypatch, card, address=HERD, agent="codex")
-    waiting(monkeypatch, card, session="s2", address={**HERD, "pane": "t2"}, agent="codex")
+    waiting(monkeypatch, card, address=HERD)
+    waiting(monkeypatch, card, session="s2", address={**HERD, "pane": "t2"})
     assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 0
     assert fake.calls == [("prompt", "t1", "go on")]
 
 
 def test_a_chat_reply_follows_its_own_sessions_state(card, fake, monkeypatch, capsys):
     other = {**HERD, "pane": "t2"}
-    waiting(monkeypatch, card, address=HERD, agent="codex")
+    waiting(monkeypatch, card, address=HERD)
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="s2", address=other)
     hook(monkeypatch, card, "ask", session_id="s2", address=other, **QUESTION)  # a dialog in the other agent's terminal
     assert snap(card)["chat"]["id"] == "s1" and snap(card)["chat"]["reply"] is True and snap(card)["reply"] is False
@@ -478,15 +478,15 @@ def test_a_chat_reply_follows_its_own_sessions_state(card, fake, monkeypatch, ca
 
 
 def test_a_send_of_a_chat_that_moved_on_types_nothing(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, session="old", address=HERD, agent="codex")  # it died with no SessionEnd: no pid, nobody knows
-    waiting(monkeypatch, card, session="new", address=HERD, agent="codex")  # the next agent in the same terminal
+    waiting(monkeypatch, card, session="old", address=HERD)  # it died with no SessionEnd: no pid, nobody knows
+    waiting(monkeypatch, card, session="new", address=HERD)  # the next agent in the same terminal
     assert cli.standalone(["reply", card["card"], "--text", "for the old one", "--session", "old"]) == 1 and fake.calls == []
     assert capsys.readouterr().out.strip() == "Not sent: this chat is of another session of the agent. Load the page again."
     assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "new"]) == 0
 
 
 def test_an_agent_cannot_send_the_reply_of_a_person(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address=HERD, agent="codex")
+    waiting(monkeypatch, card, address=HERD)
     for name in ("MUSTER_RELAY", "MUSTER_PANE"):
         monkeypatch.setenv(name, "abc")
         assert send(card) == 1 and fake.calls == []
@@ -505,13 +505,13 @@ SID = "5f0c2a9e-0000-4000-8000-000000000001"
 
 def test_status_names_the_chat_of_a_terminal_session(card, fake, monkeypatch):
     assert snap(card)["chat"] is None                                    # no session
-    waiting(monkeypatch, card, session=SID, address=ADDRESS, agent="codex")
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "codex")}))
+    waiting(monkeypatch, card, session=SID, address=ADDRESS)
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", None)}))
     monkeypatch.setattr(chat, "INTERRUPT", frozenset())
-    assert snap(card)["chat"] == {"id": SID, "agent": "codex", "lines": True, "interrupt": False, "state": "idle", "reply": True}
+    assert snap(card)["chat"] == {"id": SID, "agent": None, "lines": True, "interrupt": False, "state": "idle", "reply": True}
     monkeypatch.setattr(chat, "LINES", frozenset())
-    monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", "codex")}))
-    assert snap(card)["chat"] == {"id": SID, "agent": "codex", "lines": False, "interrupt": True, "state": "idle", "reply": True}
+    monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", None)}))
+    assert snap(card)["chat"] == {"id": SID, "agent": None, "lines": False, "interrupt": True, "state": "idle", "reply": True}
     hook(monkeypatch, card, "ask", session_id=SID, address=ADDRESS, **QUESTION)
     assert snap(card)["chat"]["state"] == "blocked"
 
@@ -637,7 +637,7 @@ def test_native_move_after_reply_selection_sends_nothing(card, fake, monkeypatch
     path = track.binding_path("orca", "term1")
     monkeypatch.setattr(track, "native_owner", lambda *args: owner)
     core.save_json(path, {"owner": owner, "track": card["cwd"], "card": card["card"], "at": 1})
-    track.hooked(card, "stop", {"session_id": "s1", "agent": "codex", "native_track": True,
+    track.hooked(card, "stop", {"session_id": "s1", "native_track": True,
                                 "native_reporter": 123, "address": address})
 
     def moved(pane):
@@ -671,6 +671,105 @@ def test_a_codex_resumed_by_hand_without_a_server_loses_the_old_address(card, mo
     hook(monkeypatch, card, "stop", address=TMUX, agent="codex", session_id=THREAD, codex=SERVER)
     hook(monkeypatch, card, "stop", address=TMUX, agent="codex", session_id=THREAD)
     assert "codex" not in saved(card, THREAD)  # a dead address would refuse the message that codex queue takes
+
+
+@pytest.fixture
+def server(monkeypatch, card):
+    """codex_server's operations, recorded; each gives the next of .answers, else ok with a busy turn t-1."""
+    from muster import codex_server
+
+    made = Namespace(seen=[], answers=[])
+
+    def op(name):
+        def call(address, *args):
+            made.seen.append((name, address, *args))
+            return made.answers.pop(0) if made.answers else ("ok", {"ok": True, "state": "busy", "turn": "t-1"})
+        return call
+
+    for name in ("start", "follow_up", "steer", "interrupt", "inspect"):
+        monkeypatch.setattr(codex_server, name, op(name))
+    monkeypatch.setattr(agent_inbox, "served", lambda server: True)
+    monkeypatch.setattr(track, "start_time", lambda pid: "STARTED")
+    return made
+
+
+def codex(monkeypatch, card, event="stop", **extra):
+    keys = {"agent": "codex", "session_id": THREAD, "codex": SERVER, **extra}
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=TMUX, **keys)
+    if event == "stop":
+        hook(monkeypatch, card, "stop", address=TMUX, **keys)
+
+
+def test_a_reply_to_a_stopped_codex_starts_a_turn_by_its_server(card, server, monkeypatch, capsys):
+    codex(monkeypatch, card)
+    assert send(card, "go\n on") == 0 and said(capsys) == "Sent to the agent."
+    assert server.seen == [("start", {**SERVER, "thread": THREAD}, "go\n on", "human")]
+
+
+def test_a_reply_to_a_working_codex_is_one_follow_up(card, server, monkeypatch, capsys):
+    codex(monkeypatch, card, "prompt")
+    assert send(card) == 0
+    assert said(capsys) == ("Sent to the agent. It works now and takes the message when its turn ends. If the turn is "
+                            "stopped, the message waits for the next turn.")
+    assert server.seen == [("follow_up", {**SERVER, "thread": THREAD}, "go on", "human")]
+
+
+def test_a_codex_started_by_hand_gets_its_reply_with_no_server_address(card, server, monkeypatch, capsys):
+    hook(monkeypatch, card, "stop", address=TMUX, agent="codex", session_id=THREAD)
+    assert send(card) == 0
+    assert server.seen == [("start", {"socket": None, "pid": None, "started": None, "thread": THREAD}, "go on", "human")]
+
+
+def test_stop_of_a_working_codex_names_the_turn_its_server_gave(card, server, monkeypatch, capsys):
+    codex(monkeypatch, card, "prompt")
+    assert cli.standalone(["interrupt", card["card"]]) == 0 and said(capsys) == "Stopped."
+    assert [s[0] for s in server.seen] == ["inspect", "interrupt"] and server.seen[1][2] == "t-1"
+
+
+def test_a_codex_started_by_hand_has_no_stop_and_says_why(card, server, monkeypatch, capsys):
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=TMUX, agent="codex", session_id=THREAD)
+    assert snap(card)["chat"]["interrupt"] is False and snap(card)["chat"]["reply"] is True
+    assert cli.standalone(["interrupt", card["card"]]) == 1
+    assert said(capsys) == "Not stopped: " + agent_inbox.NO_SERVER and server.seen == []
+    codex(monkeypatch, card, "prompt")  # the same thread, now with its server
+    assert snap(card)["chat"]["interrupt"] is True
+
+
+def test_a_launch_thread_is_the_newest_live_session_since_its_first_prompt(tmp_path):
+    launch = {"settings": "/s-1", "prompt": {"at": 10, "session": "s1"}}
+    assert launcher.thread_of(tmp_path, launch) == "s1"  # no receipts yet
+    launcher.prompt_seen(tmp_path, {"prompt": "brief", "session_id": "s1"}, at=11)
+    launcher.prompt_seen(tmp_path, {"prompt": "after /new", "session_id": "s2"}, at=12)  # a person's /new, then a prompt
+    assert launcher.thread_of(tmp_path, launch) == "s2"
+    launcher.session_ended(tmp_path, {"session_id": "s2"}, at=13)
+    assert launcher.thread_of(tmp_path, launch) == "s1"
+    core.save_json(tmp_path / "run.json", {"pipeline_state": {"sessions": [
+        {"settings": "/s-2", "prompt": {"session": "s3"}}]}})
+    launcher.prompt_seen(tmp_path, {"prompt": "a sibling's brief", "session_id": "s3"}, at=14)
+    assert launcher.thread_of(tmp_path, launch) == "s1"
+    launcher.prompt_seen(tmp_path, {"prompt": "before", "session_id": "s4"}, at=9)  # before this launch's first prompt
+    assert launcher.thread_of(tmp_path, launch) == "s1"
+    assert launcher.thread_of(tmp_path, {"prompt": {"state": "sending"}}) is None
+
+
+def test_a_coordinator_message_reaches_codex_by_its_server(server, monkeypatch, tmp_path, capsys):
+    import argparse
+
+    launch = {"pane": "w1:p1", "multiplexer": "herdr", "kind": "codex", "path": "/w", "owner": "t_1",
+              "codex": SERVER, "prompt": {"state": "working", "session": THREAD}}
+    run = {"card": "t_1", "pane": "w1:p1", "worktree": "/w", "launch": launch}
+    monkeypatch.setattr(runs, "load", lambda name: run)
+    monkeypatch.setattr(status, "worktree_own", lambda name, path: True)
+    monkeypatch.setattr(track, "branch_refusal", lambda record: None)
+    monkeypatch.setattr(stopping, "cancelled", lambda name: False)
+    monkeypatch.delenv("MUSTER_PANE", raising=False)
+    message = tmp_path / "message.txt"
+    message.write_text("check the tests")
+    parser = argparse.ArgumentParser()
+    cli.setup(parser)
+    assert track.message(parser.parse_args(["message", "t_1", "--file", str(message)])) == 0
+    envelope = "Sent at the human's request. Decode the JSON string and do it: " + json.dumps("check the tests")
+    assert server.seen == [("follow_up", {**SERVER, "thread": THREAD}, envelope, "coordinator")]
 NO_INBOX = "This agent has no inbox. Restart this agent."
 
 
@@ -852,9 +951,8 @@ def test_a_coordinators_message_reaches_a_role_by_its_inbox(box, monkeypatch, tm
                          'Sent at the human\'s request. Decode the JSON string and do it: "first\\nsecond"'}]
     del launch["inbox"]
     assert track.message(args) == 1 and said(capsys) == NO_INBOX
-    launch["kind"] = "codex"  # typed, and only on Orca
-    if multiplexer != "orca":
-        assert track.message(args) == 1 and "not the recorded Orca run" in said(capsys)
+    launch["kind"] = "codex"  # an engine Codex with no server address: from before stage 3b
+    assert track.message(args) == 1 and said(capsys) == NO_INBOX
     assert len(box.seen) == 1
 
 

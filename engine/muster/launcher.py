@@ -405,6 +405,35 @@ def first_prompt_session(directory, launch, *, missing=None):
     return session
 
 
+
+
+def thread_of(directory, launch):
+    """The thread a message to an engine-started Codex goes to, read at send time: the newest live session among the
+    run's prompt receipts since the launch's first prompt (a person's /new and a typed prompt make a new thread in the same
+    screen), else the first prompt's own session. Sessions another launch of this run took as its first prompt are
+    skipped. ponytail: a sibling's later thread in the same run is not told apart (the receipts name no launch); its id
+    is no thread of this launch's server, which is the client's only route. A launch id in the hook command is the
+    upgrade."""
+    prompt = launch.get("prompt") or {}
+    first = prompt.get("session")
+    if not first or not prompt.get("at"):
+        return first
+    try:
+        run = json.loads((Path(directory) / "run.json").read_text())
+    except (FileNotFoundError, ValueError):
+        run = {}
+    pipeline = run.get("pipeline_state") or {}
+    others = {(other.get("prompt") or {}).get("session")
+              for other in [run.get("launch") or {}, *pipeline.get("sessions", []), pipeline.get("orchestrator") or {}]
+              if other.get("settings") != launch.get("settings")}
+    live = []
+    for record in session_events(directory, prompt["at"]):
+        session = record.get("session")
+        if not valid_session(session) or session in others:
+            continue
+        live = [s for s in live if s != session] + ([] if record.get("ended") else [session])
+    return live[-1] if live else first
+
 def owner_of(path):
     git_dir = Path(core.run(["git", "-C", path, "rev-parse", "--absolute-git-dir"]).strip())
     marker = git_dir / OWNER_FILE
