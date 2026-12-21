@@ -31,3 +31,4 @@ None.
 - T2 commit 4a92a223 — deviation: the Orca `START_WAIT` comment says "after its start line", because Orca has no direct start; one more "Stage 3b" in the inbox README removed — not fixed: none
 - T3 commit 5cfad22f — deviation: two comments beside the new name corrected too (`test_orchestrator_hold.py`, `test_state_walk.py`); recording lists named `typed` in other tests stay, because the plan does not name them — not fixed: none
 - T4 commit 84473392 — deviation: the `lsof` call that only filled `self.sockets` in `pairs_live.py` is deleted too — not fixed: none
+- T5 commit 2b729cff — deviation: the ranges in `2026-12-06-web-home.md` line 7 (479-480, 503-504), which the plan did not list, corrected; the lead sentence of "What still types" names the show picker — not fixed: none
