@@ -1,5 +1,7 @@
 // Web Home's adapter for the Herdr desktop app: every command line of that multiplexer that home/ uses is in this file. Another multiplexer is another file with the same five functions (look, kinds, open, focus, events).
+import { fileURLToPath } from "node:url";
 const KEYS = { "claude-code": "claude", claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
+const START = fileURLToPath(new URL("../multiplexers/codex-start.sh", import.meta.url)); // a Codex with an app-server of its own
 
 const json = async (p) => {
   try {
@@ -63,7 +65,13 @@ export function herdrApp(exec, env = {}) {
       const ls = await json(exec("herdr-app", ["ls"]));
       // ponytail: a space is matched by its folder only; model.js spaceFor also matches by terminals. Upgrade when a second space for one folder shows up.
       const space = spacesOf(ls).find((s) => s.folder === folder);
-      const tail = ["--argv", JSON.stringify(argv), "--task", task, "--focus", "false"];
+      // A Codex starts with its own app-server (codex-start.sh), and its task is its start argument after "--": nothing
+      // is typed to it, and a task that starts with "-" is not read as an option.
+      const codex = argv[0]?.split("/").pop() === "codex";
+      const first = typeof task === "string" && task !== "" ? ["--", task] : [];
+      const tail = codex
+        ? ["--argv", JSON.stringify(["sh", START, ...argv, ...first]), "--focus", "false"]
+        : ["--argv", JSON.stringify(argv), "--task", task, "--focus", "false"];
       const r = await exec("herdr-app", space
         ? ["do", "tab.new", "--space", space.id, "--folder", folder, ...tail]
         : ["do", "space.new", "--folder", folder, ...tail]);

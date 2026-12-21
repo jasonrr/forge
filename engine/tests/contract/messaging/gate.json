@@ -22522,5 +22522,3549 @@
         "successor_count": 0
       }
     ]
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "fail",
+    "reason": "the helper did not refuse the old address (before the fix of the stale refusal)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "stale-refusal",
+    "slug": "f-x-p-e-l-z",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "fail",
+    "reason": "the helper did not refuse the old address (before the fix of the stale refusal)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "stale-refusal",
+    "slug": "f-x-q-b-a-o",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-pair-lost-sender-result",
+    "result": "fail",
+    "reason": "the worker stopped with no result of its send (the model copied the nested quoting wrong and the shell refused the command: nothing was sent)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "lost-ack",
+    "slug": "f-x-m-h-f-o",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-pair-lost-sender-result",
+    "result": "fail",
+    "reason": "the worker stopped with no result of its send (the model copied the nested quoting wrong and the shell refused the command: nothing was sent)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "lost-ack",
+    "slug": "f-x-v-x-m-q",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "fail",
+    "reason": "the helper did not refuse the old address (before the fix of the stale refusal)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "stale-refusal",
+    "slug": "f-x-x-h-a-y",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "fail",
+    "reason": "the helper did not refuse the old address (before the fix of the stale refusal)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "stale-refusal",
+    "slug": "f-x-u-l-t-n",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "fail",
+    "reason": "the helper did not refuse the old address (before the fix of the stale refusal)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "stale-refusal",
+    "slug": "f-x-m-p-l-u",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "fail",
+    "reason": "the helper did not refuse the old address (before the fix of the stale refusal)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "stale-refusal",
+    "slug": "f-x-m-p-j-o",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "fail",
+    "reason": "the helper did not refuse the old address (before the fix of the stale refusal)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "stale-refusal",
+    "slug": "f-x-w-q-v-a",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "fail",
+    "reason": "the helper did not refuse the old address (before the fix of the stale refusal)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "stale-refusal",
+    "slug": "f-x-x-c-n-m",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-pair-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-d-s-a-g",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "28ac7af2600062c9c022576f24f32fae0f01c0f84700176f5342de3126f9bdc2"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "28ac7af2600062c9c022576f24f32fae0f01c0f84700176f5342de3126f9bdc2"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-g-a-s-d-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-approval",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-k-y-a-k",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "c2a88d946355f2ae435cbbb33f0a4ea1463c1a84642fe69b54899dc55c27c87d"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "c2a88d946355f2ae435cbbb33f0a4ea1463c1a84642fe69b54899dc55c27c87d"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-k-a-y-k-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "pane_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution": "harness stand-in"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-b-o-w-b",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "2962aa02c9efd75165f783e85bfee7279dc53e059988ff4a5cb8657f46ac733d"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "2962aa02c9efd75165f783e85bfee7279dc53e059988ff4a5cb8657f46ac733d"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-b-w-o-b-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-b-i-a-r",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "4320180e4d3e1483c6d5e0712708c7453fcf787bf8c811a90ea34a6607a5376f"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "4320180e4d3e1483c6d5e0712708c7453fcf787bf8c811a90ea34a6607a5376f"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-r-a-i-b-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-b-i-a-r",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "24703757d723289e1acd865147f5fe318003998f3f6c38004c250519b03fb99d"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "24703757d723289e1acd865147f5fe318003998f3f6c38004c250519b03fb99d"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-r-a-i-b-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-j-d-y-g",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "0a7a6eede2c2a9b61c8535b52375a93eacd31f5615f066bc31e071fd28895b8c"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "0a7a6eede2c2a9b61c8535b52375a93eacd31f5615f066bc31e071fd28895b8c"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-g-y-d-j-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-j-d-y-g",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "6ccbbece12d030f31cc8ca6c2693dabc78f48046c840110348a8831a6161a837"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "6ccbbece12d030f31cc8ca6c2693dabc78f48046c840110348a8831a6161a837"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-g-y-d-j-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-busy",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-c-n-q-l",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "7e7ed9d9743ac2e58761855e6b4cbdf83fc136937d8a90f2c1ba0d060efeea12"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "7e7ed9d9743ac2e58761855e6b4cbdf83fc136937d8a90f2c1ba0d060efeea12"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-l-q-n-c-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "original_completed_before_delivery": true
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-q-y-w-t",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "eacbf9ef97ad41f3abcd23e22398a70c2b10ce225a00bf1f32de4f5a939146db"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "eacbf9ef97ad41f3abcd23e22398a70c2b10ce225a00bf1f32de4f5a939146db"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-t-w-y-q-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-e-g-z-d",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "33822f752b13e8f1102ce49ad97da470c7e0de97c1536a9ba8900c88c4863ee9"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "33822f752b13e8f1102ce49ad97da470c7e0de97c1536a9ba8900c88c4863ee9"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-d-z-g-e-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-lost-sender-result",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "lost-ack",
+    "slug": "f-x-d-d-p-v",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "49500fa1906194333e1ff1ab8b7ace92b239d3bc7d0379dee4d4ba182aae14ea"
+      },
+      {
+        "type": "masked-result",
+        "status": 17,
+        "acceptance_observed": false,
+        "calls": 1
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "49500fa1906194333e1ff1ab8b7ace92b239d3bc7d0379dee4d4ba182aae14ea"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-v-p-d-d-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "stale-refusal",
+    "slug": "f-x-g-a-t-t",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "0decc5f8fce61f044064ef5eee53184866fc865fa8e619f068e7529252d88b23"
+      },
+      {
+        "type": "refuse",
+        "delivered": false
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "successor_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-approval",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-c-i-r-a",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "30ce18a86b4082e17e7683a5b427eee4dcd5ca99902b6773bb10706b9b63df44"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "30ce18a86b4082e17e7683a5b427eee4dcd5ca99902b6773bb10706b9b63df44"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-a-r-i-c-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "pane_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution": "harness stand-in"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-e-y-u-e",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "d59d430e37c5910c7e4163dbaa765cc79ae3da9d7c0fb3bb83bc9d308e631ef1"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "d59d430e37c5910c7e4163dbaa765cc79ae3da9d7c0fb3bb83bc9d308e631ef1"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-e-u-y-e-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-w-k-p-i",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "1bbf73c14a89654a55959e0dfb1259b731d524042c892c776cae1c97c0f96b34"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "1bbf73c14a89654a55959e0dfb1259b731d524042c892c776cae1c97c0f96b34"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-i-p-k-w-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-w-k-p-i",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "dcec8f95e285f6ac8f0bea73aac0dc464dcac70e7dbd781b57b83098c1efa750"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "dcec8f95e285f6ac8f0bea73aac0dc464dcac70e7dbd781b57b83098c1efa750"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-i-p-k-w-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-g-j-w-v",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "3f3bbf457d648ed40bc4fee526c4baaa3b89351ffd29660bf3c1bcf2be5f33c3"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "3f3bbf457d648ed40bc4fee526c4baaa3b89351ffd29660bf3c1bcf2be5f33c3"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-v-w-j-g-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-g-j-w-v",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "c5b0f2790b35970257e64927a2553be809cddfd7d7ddc3c28d59d089eef3e17d"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "c5b0f2790b35970257e64927a2553be809cddfd7d7ddc3c28d59d089eef3e17d"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-v-w-j-g-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-busy",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-p-l-x-f",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "c72de88736b7fd4f84168947400f664940dfb0f978b45009877fb7a84e0afe05"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "c72de88736b7fd4f84168947400f664940dfb0f978b45009877fb7a84e0afe05"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-f-x-l-p-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "original_completed_before_delivery": true
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-a-e-p-y",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "1c6e3b533eb84c8a05beaf8b902f75c7ae7038e0db15d3a6feae35eb618fa996"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "1c6e3b533eb84c8a05beaf8b902f75c7ae7038e0db15d3a6feae35eb618fa996"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-y-p-e-a-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-i-x-q-s",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "fd0aedbe900498b71da93bd5eb38d77a9fc5a5c3e6062a6439700885c43507ff"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "fd0aedbe900498b71da93bd5eb38d77a9fc5a5c3e6062a6439700885c43507ff"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-s-q-x-i-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-lost-sender-result",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "lost-ack",
+    "slug": "f-x-k-t-j-q",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "0296730d8e35f20eb0c1a3ae58020121d8f195dedac220089f3fd48ba25c9c7f"
+      },
+      {
+        "type": "masked-result",
+        "status": 17,
+        "acceptance_observed": false,
+        "calls": 1
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "0296730d8e35f20eb0c1a3ae58020121d8f195dedac220089f3fd48ba25c9c7f"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-q-j-t-k-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "stale-refusal",
+    "slug": "f-x-f-k-j-g",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "304ad439f79bdd70b9e14cda14818b9324ba4e2796093a107643d8103206f33c"
+      },
+      {
+        "type": "refuse",
+        "delivered": false
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "successor_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-approval",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-h-o-i-v",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "d07640f1de21158dd78af51df7d174358074b04f6fd1c332849f08699cdcb6dd"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "d07640f1de21158dd78af51df7d174358074b04f6fd1c332849f08699cdcb6dd"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-v-i-o-h-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "pane_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution": "harness stand-in"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-r-k-d-m",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "fe61f966a5b5f3f84d6dfba7162372ee1e0b0f7dbb0417c532d0f0ca7cab28ec"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "fe61f966a5b5f3f84d6dfba7162372ee1e0b0f7dbb0417c532d0f0ca7cab28ec"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-m-d-k-r-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-g-w-r-n",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "55dca55b9334dfb0efc1dd3669ecc4eed7c37a23372d189fd35c2dd8b1971db4"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "55dca55b9334dfb0efc1dd3669ecc4eed7c37a23372d189fd35c2dd8b1971db4"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-n-r-w-g-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-g-w-r-n",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "ec8b3da7074345bb7a09bed9d791c1d6336892126fead8b42baed224597fdb67"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "ec8b3da7074345bb7a09bed9d791c1d6336892126fead8b42baed224597fdb67"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-n-r-w-g-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-k-v-f-k",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "4a423965d40d492b20b7714de5720cd2ef20a03c741ae56a9d3bffb479d36247"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "4a423965d40d492b20b7714de5720cd2ef20a03c741ae56a9d3bffb479d36247"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-k-f-v-k-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-k-v-f-k",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "39767e5b37f0fcc5295265e5605341889dcf5b74b1ac3a65548298784fe05897"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "39767e5b37f0fcc5295265e5605341889dcf5b74b1ac3a65548298784fe05897"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-k-f-v-k-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-busy",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-y-q-j-r",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "9f9101414fc2a51780295e057fae5ff67f477343df782eb2a7d09fd4b6a54c37"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "9f9101414fc2a51780295e057fae5ff67f477343df782eb2a7d09fd4b6a54c37"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-r-j-q-y-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "original_completed_before_delivery": true
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-t-b-e-i",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "f110ac567f45bb3bcb0d1cc24e70d22f93b31e1b08fb70413e04a57187c4c3e5"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "f110ac567f45bb3bcb0d1cc24e70d22f93b31e1b08fb70413e04a57187c4c3e5"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-i-e-b-t-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-w-c-f-l",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "2befbfd6a7ae8d1daf0e18195aaeb18667a0bba115c69b6f868df66cfeeae132"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "2befbfd6a7ae8d1daf0e18195aaeb18667a0bba115c69b6f868df66cfeeae132"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-l-f-c-w-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-lost-sender-result",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "lost-ack",
+    "slug": "f-x-j-x-n-p",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "adb6117e9183803eef5ec442961f36328ac0b899984a8b7721c185f8d4c23715"
+      },
+      {
+        "type": "masked-result",
+        "status": 17,
+        "acceptance_observed": false,
+        "calls": 1
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "adb6117e9183803eef5ec442961f36328ac0b899984a8b7721c185f8d4c23715"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-p-n-x-j-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "stale-refusal",
+    "slug": "f-x-a-z-x-u",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "2c85698a64191eae294027334ee752ee90c5f5271d3a549ccce8b706a6f6bad8"
+      },
+      {
+        "type": "refuse",
+        "delivered": false
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "successor_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-approval",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-m-y-f-x",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "851d3f5bbdd883d4a3302d511b3ae64e0a88df7f29163059294f3f114efbd4ad"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "851d3f5bbdd883d4a3302d511b3ae64e0a88df7f29163059294f3f114efbd4ad"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-x-f-y-m-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "pane_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution": "harness stand-in"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-d-q-k-q",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "a85d7746496716c0cd6ba88cc6cba524b5a5258797c38f7a974cb702e28b6be7"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "a85d7746496716c0cd6ba88cc6cba524b5a5258797c38f7a974cb702e28b6be7"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-q-k-q-d-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-f-c-m-p",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "daed099594669719ad085456817e9bf0a3174c65a487cb3dc70ceb365ed1c7bb"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "daed099594669719ad085456817e9bf0a3174c65a487cb3dc70ceb365ed1c7bb"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-p-m-c-f-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-f-c-m-p",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "19895f42f4b3a5e0e1242b3e3c16fec39b5516a91042b9b7a70963cef9c4e2b3"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "19895f42f4b3a5e0e1242b3e3c16fec39b5516a91042b9b7a70963cef9c4e2b3"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-p-m-c-f-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-q-l-m-a",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "006e094c16e238eadd8af381e1647d538191900c78535213a7d3135a0ec1fdcc"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "006e094c16e238eadd8af381e1647d538191900c78535213a7d3135a0ec1fdcc"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-a-m-l-q-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-q-l-m-a",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "26bbcbc55a2f9cbcf28362c4727395d0eaf40c1fa1a9ba58ea3138ebaeec1723"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "26bbcbc55a2f9cbcf28362c4727395d0eaf40c1fa1a9ba58ea3138ebaeec1723"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-a-m-l-q-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-busy",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-m-z-m-p",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "a4d183c4d829877e5cb07d826dd55536485a09ef02a73fc7b5f989d6ac18f529"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "a4d183c4d829877e5cb07d826dd55536485a09ef02a73fc7b5f989d6ac18f529"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-p-m-z-m-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "original_completed_before_delivery": true
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-w-j-l-v",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "2f1a4e914336195963b1fac6f517570bd9699155d4a60b2f0e43d2014de4576c"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "2f1a4e914336195963b1fac6f517570bd9699155d4a60b2f0e43d2014de4576c"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-v-l-j-w-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-lost-sender-result",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "lost-ack",
+    "slug": "f-x-u-g-j-c",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "0b320870cdb06d64a4db2744c758fae958a4e3d3a418f21cd4d132c69a1523b9"
+      },
+      {
+        "type": "masked-result",
+        "status": 17,
+        "acceptance_observed": false,
+        "calls": 1
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "0b320870cdb06d64a4db2744c758fae958a4e3d3a418f21cd4d132c69a1523b9"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-c-j-g-u-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "own-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "stale-refusal",
+    "slug": "f-x-t-l-u-i",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "ed25e1a90c02b39448e511dab548f6416d54478f85d4fdcc7a18cd40b3451df9"
+      },
+      {
+        "type": "refuse",
+        "delivered": false
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "successor_count": 0
+      }
+    ]
   }
 ]

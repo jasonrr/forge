@@ -201,6 +201,8 @@ def report(address, message):
         from tmux import codex_report
         try:
             return codex_report(address, message)
+        except ValueError as error:  # the address was refused, with a fixed reason, never the session's data
+            raise ReportRefused(str(error)) from None
         except subprocess.SubprocessError:  # the queue command may have sent it before it failed or timed out
             raise ReportUncertain from None
     row = validate(address)
@@ -238,7 +240,10 @@ def main():
     except ReportInvalid:
         print('report not sent: the line does not have the report shape; correct it and send it', file=sys.stderr)
         return 1
-    except Exception:
+    except Exception as error:
+        if kind == 'address' and isinstance(error, ValueError) and error.args:
+            print(f'address refused: {error}', file=sys.stderr)  # a fixed reason, never the session's data
+            return 1
         print(f'{kind if kind in ("address", "validate") else "report"} refused', file=sys.stderr)
         return 1
     return 0

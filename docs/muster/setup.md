@@ -458,7 +458,7 @@ release outcomes for archived runs or runs whose local record is gone; it create
 
 Select tmux explicitly in the installer to install it when missing, or set `multiplexer = "tmux"` in muster configuration. The default remains herdr. Engine prompt delivery and sandboxed roles are enabled on tmux for claude, codex, pi and omp. Messages to a running tmux agent stay off. For a kind or mode that is not enabled, use herdr, Orca or herdr-core.
 
-A claude, pi or omp dispatcher in tmux can start a worker only for an enabled pair. All of these pairs are enabled: each of the three can start a claude, codex, pi or omp worker. A Codex dispatcher has the shared-server path below.
+A claude, codex, pi or omp dispatcher in tmux can start a worker only for an enabled pair. All of these pairs are enabled: each of the four can start a claude, codex, pi or omp worker. This holds for a Codex that forge started, with its own app-server. A Codex with a shared app-server has the shared-server path below.
 
 The dispatcher checks with `multiplexers/tmux.py pair`. When the check fails, it makes no checkout and works in the session. A pi or omp dispatcher needs the forge pi package, because its track extension holds the agent inbox that a worker's report goes into. A Claude dispatcher needs the forge plugin, because its hooks module `hooks/inbox.js` holds the agent inbox that a worker's report goes into; a report never answers a dialog.
 

@@ -70,10 +70,11 @@ orca_agent=$(sed -n '/^### Agent$/,/^## /p' multiplexers/orca.md)
 for kind in claude codex pi omp; do
   grep -qF -- "\`$kind\`" <<<"$orca_agent" || fail "multiplexers/orca.md: missing model kind $kind"
 done
-grep -qF -- 'add `--model <resolved-model>` for any of the four kinds' <<<"$orca_agent" || fail "multiplexers/orca.md: resolved model must apply to every supported kind"
+grep -qF -- 'add `--model <resolved-model>` for claude, pi or omp' <<<"$orca_agent" || fail "multiplexers/orca.md: resolved model must apply to claude, pi and omp"
+grep -qF -- 'codex-start.sh" codex --dangerously-bypass-approvals-and-sandbox' <<<"$orca_agent" || fail "multiplexers/orca.md: Codex must start with its own server"
 grep -qF -- 'with no resolved model, omit `--model`' <<<"$orca_agent" || fail "multiplexers/orca.md: missing unmapped default"
 grep -qF -- 'same model' <<<"$orca_agent" || fail "multiplexers/orca.md: retry must keep model"
-for needle in 'tmux.py pair ' 'launch-worker' 'harness.py report' 'forge_return_address'; do
+for needle in 'tmux.py pair ' 'launch-worker' 'harness.py report' 'forge_return_address' 'codex-start.sh' 'harness.py address codex'; do
   grep -qF -- "$needle" multiplexers/tmux.md || fail "multiplexers/tmux.md: missing $needle"
 done
 for f in herdr-app herdr orca; do
@@ -81,7 +82,47 @@ for f in herdr-app herdr orca; do
     grep -qF -- "$needle" multiplexers/$f.md || fail "multiplexers/$f.md: missing $needle"
   done
 done
+# A Codex that forge starts runs codex-start.sh, and a codex dispatcher's report is never typed.
+for f in herdr-app herdr orca; do
+  for needle in 'multiplexers/codex-start.sh' 'harness.py address codex'; do
+    grep -qF -- "$needle" multiplexers/$f.md || fail "multiplexers/$f.md: missing $needle"
+  done
+done
+! grep -n 'hc send <dispatcher-terminal>' multiplexers/herdr-app.md || fail "multiplexers/herdr-app.md: a typed report is back"
+! grep -nE 'herdr agent prompt <dispatcher-pane-id>|orca orchestration send' multiplexers/herdr.md multiplexers/orca.md || fail "a typed Codex-dispatcher report is back"
+# A tool of a Codex with its own app-server (codex-start.sh, or the engine) runs under that server: Track's owner walk passes exactly that hop.
+(
+  eval "$(sed -n '/^forge_track_owner() {$/,/^}$/p' multiplexers/herdr-app.md)"
+  ps() { local pid; for pid; do :; done; case "$*" in
+    *args=*) awk -v p="$pid" '$1 == p { $1 = $2 = $3 = ""; sub(/^ +/, ""); print }' <<<"$TABLE" ;;
+    *) awk -v p="$pid" '$1 == p { print $2, $3 }' <<<"$TABLE" ;; esac; }
+  for server in 'codex app-server --listen unix:///tmp/fcx.Ab12Cd/s' \
+      'codex app-server -c a b="c d" --listen unix:///tmp/fcx.Ab12Cd/s' \
+      'codex app-server --listen unix:///tmp/muster-501-ab12cd34/codex-0123456789abcdef.sock'; do
+    TABLE="300 200 bash bash
+200 100 /opt/homebrew/bin/codex $server
+100 1 /opt/homebrew/bin/codex codex --remote unix:///tmp/fcx.Ab12Cd/s"
+    forge_track_owner 300 100 || fail "herdr-app.md Track: a tool under the Codex's own app-server is refused ($server)"
+  done
+  server='codex app-server --listen unix:///tmp/fcx.Ab12Cd/s'
+  for other in 'codex app-server --listen unix:///tmp/shared/s' 'codex app-server --listen unix:///tmp/fcx.Ab12Cd/s --x' \
+      'codex app-server --listen unix:///tmp/muster-501-ab12cd34/codex-0123.sock'; do
+    TABLE="300 200 bash bash
+200 100 /opt/homebrew/bin/codex $other
+100 1 /opt/homebrew/bin/codex codex"
+    ! forge_track_owner 300 100 || fail "herdr-app.md Track: another app-server is accepted ($other)"
+  done
+  TABLE="300 200 bash bash
+200 150 /opt/homebrew/bin/codex $server
+150 100 /opt/homebrew/bin/codex $server
+100 1 /opt/homebrew/bin/codex codex"
+  ! forge_track_owner 300 100 || fail "herdr-app.md Track: two app-server hops are accepted"
+  TABLE="300 100 zsh zsh
+100 1 /opt/homebrew/bin/claude claude"
+  forge_track_owner 300 100 || fail "herdr-app.md Track: a plain shell hop is refused"
+)
 PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/tmux_test.py
 PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/harness_test.py
 node --test multiplexers/tmux-settlement.test.mjs
+bash multiplexers/codex-start.test.sh
 echo "multiplexers.test.sh: OK"

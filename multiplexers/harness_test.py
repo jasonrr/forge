@@ -201,12 +201,23 @@ class MainTest(Base):
         self.assertEqual(self.run_main('report', box.address(kind='claude'), REPORT)[:2], (0, 'report queued; receipt unconfirmed\n'))
         self.assertEqual(self.run_main('report', box.address(), REPORT)[:2], (0, 'report queued; receipt unconfirmed\n'))
 
+    def test_a_codex_with_no_server_of_its_own_is_refused_with_the_reason(self):
+        fake = types.SimpleNamespace(codex_address=Mock(side_effect=ValueError('explicit app-server ancestor unavailable')))
+        with patch.dict(sys.modules, {'tmux': fake}):
+            self.assertEqual(self.run_main('address', 'codex'), (1, '', 'address refused: explicit app-server ancestor unavailable\n'))
+
+    def test_a_report_to_a_codex_that_ended_says_why(self):
+        for reason in ('the Codex of this address has ended', 'server changed'):
+            fake = types.SimpleNamespace(codex_report=Mock(side_effect=ValueError(reason)))
+            with self.subTest(reason), patch.dict(sys.modules, {'tmux': fake}):
+                self.assertEqual(self.run_main('report', '{"thread": "t"}', REPORT), (1, '', f'report refused: {reason}\n'))
+
     def test_refusals_print_the_reason(self):
         box = self.inbox({'ok': False, 'refused': 'a turn runs'})
         address = box.address()
         for args, text in ((('report', address, REPORT), 'report refused: a turn runs\n'),
                            (('report', address, 'nope'), 'report not sent: the line does not have the report shape; correct it and send it\n'),
-                           (('report', '{bad', REPORT), 'report refused\n'), (('address', 'pi'), 'address refused\n')):
+                           (('report', '{bad', REPORT), 'report refused\n'), (('address', 'pi'), 'address refused: use the forge_return_address tool\n')):
             with self.subTest(args):
                 code, out, err = self.run_main(*args)
                 self.assertEqual((code, out, err), (1, '', text))

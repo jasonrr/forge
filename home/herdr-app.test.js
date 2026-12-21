@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { herdrApp } from "./herdr-app.js";
 
 const fx = (table) => { const calls = []; return { calls, exec: async (cmd, args) => { calls.push([cmd, ...args]); const v = table([cmd, ...args].join(" ")); if (v instanceof Error) throw v; return { code: 0, stdout: "", stderr: "", ...v }; } }; };
@@ -78,6 +79,21 @@ test("focus puts the forge.open mark on the terminal, then runs agent.focus", as
   assert.equal(mark.length, 4);
   assert.deepEqual(f.calls.at(-1), ["herdr-app", "do", "agent.focus", "--terminal", "t7"]);
 });
+test("open starts a Codex with its own app-server and its task as the start argument, with nothing typed", async () => {
+  const codex = ["codex", "--no-daemon", "--dangerously-bypass-approvals-and-sandbox"];
+  for (const [task, tail] of [["- fix the login", ["--", "- fix the login"]], ["", []]]) {
+    const f = fx(base());
+    await herdrApp(f.exec).open({ folder: "/w", argv: codex, task });
+    const call = f.calls.at(-1);
+    assert.ok(!call.includes("--task"));
+    const argv = JSON.parse(call[call.indexOf("--argv") + 1]);
+    assert.equal(argv[0], "sh");
+    assert.ok(argv[1].endsWith("/multiplexers/codex-start.sh") && existsSync(argv[1]), argv[1]);
+    assert.deepEqual(argv.slice(2), [...codex, ...tail]);
+    assert.deepEqual(call.slice(-2), ["--focus", "false"]);
+  }
+});
+
 test("focus fails only when the mark and agent.focus both fail, with agent.focus's text", async () => {
   const refused = { code: 1, stdout: '{"error":"no such terminal"}' };
   await herdrApp(fx(base({ "herdr-app do agent.focus": refused })).exec).focus("t7"); // no window on this machine: the mark is enough

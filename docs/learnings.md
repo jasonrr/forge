@@ -1843,3 +1843,19 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A live probe recorded an agent's version from the probe's own shell → `hc run` had started another install of pi (1.5.0, not 1.10.0), because the app's PATH and a login shell's PATH differ. Read the version from the agent's own screen, or start it by its full path.
 - `hc wait --children all` right after `hc run` → it returned "idle" for agents that had not begun their first turn, so half-made reports were read. Wait for the report's own END OF REVIEW line, not for idle.
+
+## codex-server-start-forge (PR #831, 2026-12-21)
+
+- Codex trusts a plugin's hooks by the plugin's content, so each forge release opened "Hooks need review" in every Codex that forge started, and its first prompt waited there (28 live cases) → a Codex started by forge gets `--dangerously-bypass-hook-trust` (the human's decision); one started by hand still asks.
+- With `--remote`, `--cd` makes Codex ask for folder trust in a linked worktree of a trusted repository, though the same start in that folder without `--cd` does not → start the pane in the folder and leave `--cd` out.
+- A dead dispatcher's address gave "outcome uncertain", because `ps` exits 1 for a missing process and that error was read as a failed send → catch the errors of the check before a send apart from those of the send; only the send can be uncertain. The unit tests gave the check a ready answer, so only the live replacement case showed it.
+- Plugin hooks do run under the start helper's own server: `UserPromptSubmit`, `PostToolUse` and `Stop` were seen in the Herdr app and in herdr, each with the `codex` key (socket, pid, start time).
+- Codex runs its hooks through a login shell, which puts the system folders first in `PATH` → a test's stand-in program needs a `ZDOTDIR` with a `.zprofile` that puts it first again; an inherited `PATH` is not enough, and the log stays empty with no error.
+- A Codex dispatcher told to "wait" called its own sleep tool for 12 hours, and a queued report waits until the turn ends → tell a dispatcher to end its turn.
+- `hc ls` and `herdr agent get` both show `codex` for a Codex behind the start helper.
+- In the Herdr app the Codex screen is the terminal's own program, so its server ends with it. In a herdr pane the shell stays, and so does the server, with parent pid 1: a report to it was refused with "the Codex of this address has ended", and the next start of the helper ended it and removed its folder.
+- A server that ends with its pane leaves its empty `/tmp/fcx.*` folder with the log until the system cleans `/tmp`.
+- Orca refused `path:<this worktree>` with `selector_not_found`, because Orca did not make the worktree → a live Orca proof needs a worktree that Orca knows; plan it with one.
+- A report whose send command had run but printed bytes that are no text was called "refused" (`UnicodeDecodeError` is a `ValueError`), found by the branch review → after a send has started, each error is "uncertain"; map errors where the send is, not in a wide `except` around it.
+- `test_stop_group_kills_remaining_owned_descendant` failed once in a full parallel run with live agents beside it, and passed 8 of 8 times alone → a kill-and-look test can meet a killed process that is not reaped yet when the machine is busy.
+- A small model copied a command with nested quoting wrong → give a test agent a command that is quoted only once.

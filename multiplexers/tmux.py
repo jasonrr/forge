@@ -19,6 +19,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness
 
 PROC = Path("/proc")
+START = Path(__file__).with_name('codex-start.sh')  # a Codex with an app-server of its own, in one pane
+# The two endpoints of a Codex server of its own: codex-start.sh's, and the engine's (relay.sockets(), engine plan).
+OWN_SERVER = re.compile(r'unix:///tmp/(fcx\.[A-Za-z0-9]+/s|muster-[0-9]+-[0-9a-f]{8}/codex-[0-9a-f]{16}\.sock)')
 
 
 def command(*args, env=None, deadline=None):
@@ -160,6 +163,10 @@ class CodexAddressRefused(ValueError):
     pass
 
 
+class CodexEnded(ValueError):
+    pass
+
+
 def codex_address():
     thread = os.environ.get('CODEX_THREAD_ID', '')
     if not os.environ.get('CODEX_TOOL_CALL_ID'):
@@ -212,19 +219,41 @@ def validate_codex_address(address):
             or row['socket_dev'] < 0 or type(row['socket_ino']) is not int or row['socket_ino'] <= 0):
         raise ValueError('invalid address')
     identity = {key: row[key] for key in ('socket_path', 'socket_dev', 'socket_ino')}
-    if (start_time(pid) != row['server_started'] or codex_endpoint(pid) != endpoint
+    try:
+        started = start_time(pid)
+    except subprocess.CalledProcessError:  # ps knows no such process
+        raise CodexEnded('the Codex of this address has ended') from None
+    if (started != row['server_started'] or codex_endpoint(pid) != endpoint
             or codex_listener(pid, endpoint, identity) != identity or codex_endpoint(pid) != endpoint
             or start_time(pid) != row['server_started']):
         raise ValueError('server changed')
+    if OWN_SERVER.fullmatch(endpoint):
+        # A server of its own stays, with parent pid 1, when its Codex screen ends and the pane's shell stays (seen live
+        # 2026-12-21). A message there would land in a thread that no pane shows.
+        parents = {}
+        for line in command('ps', '-A', '-o', 'pid=,ppid=').splitlines():
+            child, parent = map(int, line.split())
+            parents[child] = parent
+        screen = parents.get(pid, 1)
+        if screen <= 1:
+            raise CodexEnded('the Codex of this address has ended')
+        if os.path.basename((process_argv(screen) or [''])[0]) != 'codex':
+            raise CodexEnded('the parent of this Codex server is no codex program')
     return row
 
 
 def codex_report(address, message):
     if not isinstance(message, str):
         raise ValueError('invalid message')
-    row = validate_codex_address(address)
+    try:
+        row = validate_codex_address(address)
+    except (OSError, subprocess.SubprocessError):  # nothing is sent yet, so this is no uncertain outcome
+        raise ValueError('the Codex of this address could not be checked') from None
     # The native CLI opens its own connection, so this check and queue are not atomic.
-    command('codex', 'queue', '--remote', 'unix://' + row['socket_path'], '--thread', row['thread'], '--message', message)
+    try:
+        command('codex', 'queue', '--remote', 'unix://' + row['socket_path'], '--thread', row['thread'], '--message', message)
+    except ValueError:  # it ran, but its output is no text: the report may be sent, so this is no refusal
+        raise subprocess.SubprocessError('unreadable output') from None
 
 
 class CodexSettlementRefused(ValueError):
@@ -353,7 +382,13 @@ def owned(row, kind, reporter=None, deadline=None):
                 ancestor = table[ancestor][0]
             if ancestor == root and tpgid > 0 and pgid == foreground:
                 members.append(pid)
-        if direct and current == root and foreground > 0 and group == foreground and members == [root] and observe(row['socket'], row['pane_id'], deadline=deadline) == row:
+        others = [pid for pid in members if pid != root]
+        # A Codex that codex-start.sh started has its own app-server as a direct child in its foreground group, and
+        # nothing else may be there (the human's decision, 2026-12-21).
+        server = (kind == 'codex' and len(others) == 1 and table[others[0]][0] == root
+                  and OWN_SERVER.fullmatch(codex_endpoint(others[0]) or '') is not None)
+        if (direct and current == root and foreground > 0 and group == foreground and root in members
+                and (not others or server) and observe(row['socket'], row['pane_id'], deadline=deadline) == row):
             return True
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
         pass
@@ -386,10 +421,11 @@ class LaunchUncertain(Exception):
     pass
 
 
-# (worker, dispatcher) pairs with a full pass in engine/tests/contract/messaging/gate.json. Cut test: without this gate a dispatcher makes a checkout for a worker that cannot report back.
+# (worker, dispatcher) pairs with a full pass in engine/tests/contract/messaging/gate.json (a codex dispatcher's rows must have receiver mode own-server). Cut test: without this gate a dispatcher makes a checkout for a worker that cannot report back.
 PAIRS = frozenset({('claude', 'claude'), ('codex', 'claude'), ('pi', 'claude'), ('omp', 'claude'),
                    ('claude', 'pi'), ('codex', 'pi'), ('pi', 'pi'), ('omp', 'pi'),
-                   ('claude', 'omp'), ('codex', 'omp'), ('pi', 'omp'), ('omp', 'omp')})
+                   ('claude', 'omp'), ('codex', 'omp'), ('pi', 'omp'), ('omp', 'omp'),
+                   ('claude', 'codex'), ('codex', 'codex'), ('pi', 'codex'), ('omp', 'codex')})
 
 
 class PairUnproved(Exception):
@@ -397,7 +433,7 @@ class PairUnproved(Exception):
 
 
 def pair_proven(worker, dispatcher):
-    return dispatcher in ('claude', 'pi', 'omp') and worker in ('claude', 'codex', 'pi', 'omp') and (worker, dispatcher) in PAIRS
+    return dispatcher in ('claude', 'codex', 'pi', 'omp') and worker in ('claude', 'codex', 'pi', 'omp') and (worker, dispatcher) in PAIRS
 
 
 def descends(pid, root):
@@ -417,12 +453,18 @@ def descends(pid, root):
 def verify_dispatcher(pane, kind, address):
     if observe(pane['socket'], pane['pane_id']) != pane or not owned(pane, kind):
         raise ValueError('ownership unavailable')
-    row = harness.validate(address)
-    if row['kind'] != kind or not descends(row['pid'], pane['pid']):
+    if kind == 'codex':  # a Codex dispatcher's address is its own app-server, a child of its pane's process
+        pid = validate_codex_address(address)['server_pid']
+    else:
+        row = harness.validate(address)
+        if row['kind'] != kind:
+            raise ValueError('return address unavailable')
+        pid = row['pid']
+    if not descends(pid, pane['pid']):
         raise ValueError('return address unavailable')
 
 
-def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, cd=False):
+def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None):
     if kind not in ('claude', 'codex', 'pi', 'omp') or not os.path.isabs(socket) or not os.path.isabs(cwd):
         raise ValueError('invalid launch')
     name = 'forge-' + secrets.token_hex(12)
@@ -432,13 +474,15 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, cd=Fa
             raise ValueError('invalid remote launch')
         # The shared app-server otherwise inherits its original working directory.
         args.extend(['--remote', remote, '--cd', cwd])
-    if cd and kind == 'codex' and remote is None:
-        args.extend(['--cd', cwd])
     if kind == 'codex':
         args.append('--dangerously-bypass-approvals-and-sandbox')
     if model:
         args.extend(['--model', model])
     args.extend(['--', brief])
+    if kind == 'codex' and remote is None:
+        # An app-server of its own; a selected shared server keeps --remote. No --cd: the pane starts in the checkout,
+        # and --cd with --remote makes Codex ask for trust of a linked worktree of a trusted repository (2026-12-21).
+        args = ['sh', str(START), *args]
     stage = 'native create'
     try:
         create = ['new-session', '-d', '-s', name, '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args]
@@ -478,7 +522,7 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, cd=Fa
             raise ValueError('launch outcome uncertain')
         stage = 'direct owner unproved'
         if deadline is None:
-            end = time.monotonic() + 5  # an agent can briefly have foreground children while it starts
+            end = time.monotonic() + (35 if args[0] == 'sh' else 5)  # codex-start.sh waits up to 30 s for its server
             while not owned(row, kind):
                 if time.monotonic() >= end:
                     raise ValueError('launch outcome uncertain')
@@ -554,7 +598,7 @@ def main():
             verify_dispatcher(pane, dispatcher, address)
             verify_dispatcher(pane, dispatcher, address)
             selected = {key: pane[key] for key in ('socket', 'server_pid', 'server_started')}
-            print(json.dumps(launch(pane['socket'], checkout, worker, model, brief, selected, cd=True), separators=(',', ':')))
+            print(json.dumps(launch(pane['socket'], checkout, worker, model, brief, selected), separators=(',', ':')))
         elif len(sys.argv) == 7 and sys.argv[1] == 'launch':
             print(json.dumps(launch(*sys.argv[2:]), separators=(',', ':')))
         elif len(sys.argv) == 2 and sys.argv[1] == 'codex-address':
@@ -580,6 +624,9 @@ def main():
         return 1
     except CodexAddressRefused as error:
         print(f"tmux: Codex address refused; {error}", file=sys.stderr)
+        return 1
+    except CodexEnded as error:
+        print(f"tmux: operation refused; {error}", file=sys.stderr)
         return 1
     except LaunchUncertain as error:
         print(f"tmux: launch outcome uncertain; inspect session {error}", file=sys.stderr)
