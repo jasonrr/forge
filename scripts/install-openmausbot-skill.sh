@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Link forge's OpenMausBot skills where a bot loads skills. Idempotent.
-#   (no flag)   forge-show only, into ~/.claude/skills, as before.
-#   --pack      also the coordinator pack: forge-muster and forge-coordinate.
+#   --pack      required: the coordinator pack, forge-muster and forge-coordinate, into ~/.claude/skills.
+#               (the drawing skill moved to https://github.com/jasonrr/show; its install.sh removes the old link.)
 #   --into DIR  link into DIR instead: a bot's working folder (.claude/skills, or .agents/skills for a Codex bot).
 #   Without --into the pack reaches every bot on this machine that reads ~/.claude/skills, and every Claude Code
 #   session there; on a machine where anyone but the operator can write to a bot, use --into for each operator-only bot.
@@ -18,6 +18,7 @@ while [ $# -gt 0 ]; do
     *) echo "install-openmausbot-skill: unknown argument $1" >&2; exit 2 ;;
   esac
 done
+[ "$pack" = 1 ] || { echo "usage: install-openmausbot-skill.sh --pack [--into <folder>]" >&2; exit 2; }
 [ -f "$root/.git" ] && echo "install-openmausbot-skill: warning: linking into a worktree; the link breaks when it is removed. Run it from the main checkout." >&2
 mkdir -p "$into"
 
@@ -34,9 +35,6 @@ link() { # link <name> <folder under the checkout>
   echo "install-openmausbot-skill: $dst -> $src"
 }
 
-link forge-show openmausbot/forge-show
-if [ "$pack" = 1 ]; then
-  link forge-muster openmausbot/forge-muster
-  link forge-coordinate engine/skills/coordinate
-  command -v muster >/dev/null 2>&1 || echo "install-openmausbot-skill: warning: muster is not on PATH; the pack's skills call it." >&2
-fi
+link forge-muster openmausbot/forge-muster
+link forge-coordinate engine/skills/coordinate
+command -v muster >/dev/null 2>&1 || echo "install-openmausbot-skill: warning: muster is not on PATH; the pack's skills call it." >&2
