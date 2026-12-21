@@ -75,3 +75,7 @@ flowchart LR
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit af0e7369, ea707b1c — deviation: the README has a table row for messages to a running agent (the design asks for it, the plan does not); the ACP relay is named as a multiplexer that has no panes — not fixed: none
