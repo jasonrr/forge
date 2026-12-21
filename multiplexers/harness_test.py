@@ -298,6 +298,9 @@ class HerdrStartTest(unittest.TestCase):
         self.herdr(lambda r: json.dumps({'id': r['id'], 'error': {'code': {'message': 'SECRET'}}}).encode() + b'\n')
         with self.assertRaisesRegex(ValueError, '^herdr refused: no result$'):
             harness.herdr_start('w1', '/tmp/c', 'build-x', self.ARGV)
+        self.herdr(lambda r: json.dumps({'id': r['id'], 'error': {'code': 'bad\x1b[2J'}}).encode() + b'\n')
+        with self.assertRaisesRegex(ValueError, r'^herdr refused: bad \[2J$'):
+            harness.herdr_start('w1', '/tmp/c', 'build-x', self.ARGV)
 
     def test_no_server_or_no_socket_is_a_refusal(self):
         for status, why in ((json.dumps({'socket': '/tmp/none-such-herdr/s'}), 'no server'), ('not json', 'names no socket')):
@@ -308,7 +311,7 @@ class HerdrStartTest(unittest.TestCase):
     def test_bad_arguments_ask_nothing(self):
         with patch.object(harness, 'command', side_effect=AssertionError('asked herdr')):
             for args in (('', '/tmp/c', 'x', self.ARGV), ('w1', 'rel', 'x', self.ARGV), ('w1', '/tmp/c', '', self.ARGV),
-                         ('w1', '/tmp/c', 'x', [])):
+                         ('w1', '/tmp/c', 'x', []), ('w1', '/tmp/c', 'x', ['']), ('w1', '/tmp/c', 'x\x1b]0;y\x07', self.ARGV)):
                 with self.subTest(args), self.assertRaisesRegex(ValueError, 'invalid arguments'):
                     harness.herdr_start(*args)
 

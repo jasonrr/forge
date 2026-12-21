@@ -41,7 +41,7 @@ def herdr_start(workspace, cwd, label, argv, session=None):
     herdr's layout.apply, one JSON line out and one back (live 2026-12-21, herdr 0.9.5). Nothing is typed. Returns the
     pane id. Refused (ValueError) before anything is sent; StartUncertain once it was sent with no answer of it.
     Never sent again."""
-    if not workspace or not label or not os.path.isabs(cwd) or not argv:
+    if not workspace or not label or CONTROL.search(label) or not os.path.isabs(cwd) or not argv or not argv[0]:
         raise ValueError('invalid arguments')
     request = {'id': secrets.token_hex(4), 'method': 'layout.apply',
                'params': {'workspace_id': workspace, 'tab_label': label, 'focus': False,
@@ -63,7 +63,7 @@ def herdr_start(workspace, cwd, label, argv, session=None):
     if 'result' not in got:  # herdr's code only: its message may quote the params
         error = got.get('error')
         code = error.get('code') if isinstance(error, dict) else None
-        raise ValueError(f"herdr refused: {code if code and isinstance(code, str) else 'no result'}")
+        raise ValueError(f"herdr refused: {CONTROL.sub(' ', code) if code and isinstance(code, str) else 'no result'}")
     try:
         pane = got['result']['layout']['root']['pane_id']
     except (KeyError, TypeError):
