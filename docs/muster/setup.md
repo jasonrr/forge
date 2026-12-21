@@ -174,12 +174,12 @@ The herdr TUI stays the default. Set `multiplexer: orca` to run new work in Orca
 - A branch with commits of its own is checked out by git, because Orca would rename it. Muster sets each repo it
   opens a terminal in to show external worktrees, so Orca can see such a checkout.
 - After Orca restarts, a run's terminal is "detached" until its workspace is open in Orca again. Muster reads it
-  as unknown and waits. It never ends or removes the run meanwhile, and it types nothing into a detached
+  as unknown and waits. It never ends or removes the run meanwhile, and it sends nothing to a detached
   terminal or one with no agent.
-- Muster replaces the verified launch shell with the agent. Prompt and queue delivery require the exact terminal
-  incarnation and an agent-owned process; agents nested under an interactive shell and legacy encoded pane addresses
-  without saved incarnation proof are refused. Use the agent's terminal in that case. A native input acceptance receipt
-  alone leaves prompt delivery uncertain. An accepted queue is sufficient for a message queued during a turn.
+- Muster replaces the verified launch shell with the agent. The start requires the exact terminal incarnation; agents
+  nested under an interactive shell and legacy encoded pane addresses without saved incarnation proof are refused. Use
+  the agent's terminal in that case. After the start line nothing is typed: a message goes by the agent's inbox or, for
+  Codex, its own app-server.
 - Orca's CLI cannot remove a folder project, so a `muster open` folder stays listed in Orca. Closing the
   workspace closes only its muster terminal.
 - After an Orca upgrade, restart Orca's background service (`launchctl kickstart -k gui/$(id -u)/com.stablyai.orca.serve`;
