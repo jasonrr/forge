@@ -131,6 +131,34 @@ test('an idle start whose turn never starts does not hold the pass', async () =>
   assert.equal(answer(outDir, a), null)
 })
 
+test('a new reader after a reload does not deliver a prompt the old one took', async () => {
+  const s = stand()
+  const [inDir, outDir] = folders()
+  const a = mod.inboxReader(s.$, idle(), inDir, outDir)
+  await a.start()
+  const i = put(inDir, { id: id(), op: 'start', origin: 'human', text: 'x' })
+  await a.tick()
+  assert.equal(fs.existsSync(join(outDir, i + '.taken')), true)
+  while (s.slept() < 5300) await new Promise((resolve) => setImmediate(resolve))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(answer(outDir, i), null)
+  const b = mod.inboxReader(s.$, idle(), inDir, outDir)
+  await b.start()
+  await b.tick()
+  assert.equal(s.calls.length, 1)
+})
+
+test('the taken marker goes when the answer is written', async () => {
+  const s = stand()
+  const [inDir, outDir] = folders()
+  const r = mod.inboxReader(s.$, { ...idle(), status: 'busy' }, inDir, outDir)
+  await r.start()
+  const i = put(inDir, { id: id(), op: 'follow_up', origin: 'human', text: 'x' })
+  await r.tick()
+  assert.equal(answer(outDir, i).ok, true)
+  assert.equal(fs.existsSync(join(outDir, i + '.taken')), false)
+})
+
 test('ready.json names the session and is rewritten when the id changes', async () => {
   const o = { session: 's1' }
   const s = stand(o)
@@ -222,6 +250,25 @@ for (const [name, opts, kept] of [
     assert.equal(fs.existsSync(s.data + '/inbox/999'), kept)
   })
 }
+
+test('the tool waits for an opening in progress and answers with the address', async () => {
+  const s = stand()
+  const { h, fire } = registered()
+  await fire('session.start', s.$, {})
+  fs.mkdirSync(s.data + '/inbox/4242/in', { recursive: true })
+  fs.mkdirSync(s.data + '/inbox/4242/out')
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  const real = s.$.session.id
+  s.$.session.id = async () => { await gate; return real() }
+  const watching = s.every[0][1]()
+  const tool = h['tool.run'](s.$, {}, (e) => e)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  release()
+  await watching
+  const done = await tool
+  assert.equal(JSON.parse(done.result).pid, 4242)
+})
 
 test('engine mode opens on the two env folders, registers no tool and does not watch', async () => {
   const [inDir, outDir] = folders()

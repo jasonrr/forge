@@ -80,6 +80,8 @@ export function inboxReader($, live, inDir, outDir, deps = {}) {
     }
     return live.turn > before
   }
+  // Durable before delivery: a reader after a reload sees it and delivers nothing twice. Removed when the answer is written.
+  const mark = (cmd) => $.fs.write(outDir + '/' + cmd.id + '.taken', '')
   async function run(cmd, session) { // resolves an answer object, or { later } a promise of one or of null ("write no answer")
     const no = (refused) => ({ ok: false, refused })
     if (cmd.session !== undefined && cmd.session !== session) return no('another session')
@@ -102,6 +104,7 @@ export function inboxReader($, live, inDir, outDir, deps = {}) {
       if (busy) return no('a command needs an idle agent')
       const [, command, rest] = /^\/(\S*)\s*([\s\S]*)$/.exec(cmd.text)
       const args = rest.trim()
+      await mark(cmd)
       return await rejected($.command.run(args ? { command, args } : { command })) ? no('delivery failed') : { ok: true }
     }
     if (cmd.op === 'start' && busy) return no('a turn runs')
@@ -110,6 +113,7 @@ export function inboxReader($, live, inDir, outDir, deps = {}) {
     const text = cmd.origin === 'human' ? cmd.text : (cmd.origin === 'worker' ? FROM_WORKER : FROM_COORDINATOR) + cmd.text
     const input = cmd.origin === 'human' ? { text, asUser: true } : { text }
     const before = live.turn
+    await mark(cmd)
     if (await rejected($.prompt.submit(busy && cmd.op === 'steer' ? { ...input, wait: false } : input))) return no('delivery failed')
     // answered later, so the wait does not hold the pass: { ok: true } when a turn starts, else no answer
     if (!busy) return { later: turnStarts(before).then((started) => started ? { ok: true } : null) }
@@ -126,7 +130,7 @@ export function inboxReader($, live, inDir, outDir, deps = {}) {
     const id = name.slice(0, -'.json'.length)
     const stamp = /^(\d{13})-[0-9a-f]{8}$/.exec(id)
     if (!stamp || now() - Number(stamp[1]) > STALE_MS) return // stale or not a command: never answered
-    if (await $.fs.exists(outDir + '/' + id + '.json')) return // answered before a reload
+    if (await $.fs.exists(outDir + '/' + id + '.json') || await $.fs.exists(outDir + '/' + id + '.taken')) return // answered, or taken, before a reload
     let answer
     try {
       let cmd
@@ -138,6 +142,7 @@ export function inboxReader($, live, inDir, outDir, deps = {}) {
     const write = async (value) => {
       if (value === null) return
       await put(outDir + '/' + id + '.json', value)
+      await $.fs.remove(outDir + '/' + id + '.taken').catch(() => undefined)
       await $.fs.remove(inDir + '/' + name).catch(() => undefined)
     }
     if (answer?.later) void answer.later.then(write).catch(() => undefined)
@@ -192,16 +197,20 @@ async function removeOwn($) { const dir = await ownDir($); if (dir) await $.proc
 
 function engine($) { return String($.plugin.root).endsWith('/claude_inbox') }
 // Opens the one reader of this process on the two folders, once. A second call while one is open does nothing.
-async function openOn($, st, inDir, outDir) {
-  if (st.reader || st.opening) return
-  st.opening = true
-  try {
-    const made = inboxReader($, st.live, inDir, outDir)
-    if (await made.start()) st.reader = made
-  } catch {} finally { st.opening = false }
+// st.opening is the promise of the opening in progress, so a caller can wait for it.
+function openOn($, st, inDir, outDir) {
+  if (st.reader) return
+  if (st.opening) return st.opening
+  st.opening = (async () => {
+    try {
+      const made = inboxReader($, st.live, inDir, outDir)
+      if (await made.start()) st.reader = made
+    } catch {}
+  })().finally(() => { st.opening = null })
+  return st.opening
 }
 
-export const inboxState = () => ({ live: { status: 'idle', waitingFor: null, mode: undefined, turn: 0, turnId: undefined }, reader: null, opening: false, watching: false })
+export const inboxState = () => ({ live: { status: 'idle', waitingFor: null, mode: undefined, turn: 0, turnId: undefined }, reader: null, opening: null, watching: false })
 
 export async function inboxStart($, st, e, next) {
   const result = await next(e)
@@ -243,6 +252,7 @@ export function registerInbox(on, st) {
   on('classic.PostToolUse', ($, e, next) => { if (typeof e?.permission_mode === 'string') live.mode = e.permission_mode; return next(e) })
   on('tool.check', { tool: TOOL }, async () => ({ decision: 'allow' })) // it reads nothing of the project and runs no command of the model's
   on('tool.run', { tool: TOOL }, async ($) => {
+    if (st.opening) await st.opening // the watcher is opening it
     if (!st.reader) { // the first call makes the folder and opens the reader
       const dir = await makeOwn($).catch(() => null)
       if (dir) await openOn($, st, dir + '/in', dir + '/out')
