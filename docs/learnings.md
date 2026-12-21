@@ -1800,3 +1800,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Accepting Claude's trust dialog in a live test writes to the person's config → leave the agent at the dialog when the assertion holds there.
 - A removal by name of a finished terminal took any workspace's one, because the workspace check saw only live terminals → a removal checks the label of the exact thing it removes, live or finished.
 - `hc get` also has no foreground for a moment while an agent exits (a live run failed on it) → a reader of `foreground` never indexes it, in a test too.
+
+## direct-start-herdr (PR #830, 2026-12-20)
+
+- A typed role start ran under a middle `zsh -f`, which sets LOGNAME itself, so the plan's "equal but for PWD, OLDPWD, SHLVL and _" could not pass → before a plan states that two starts give equal environments, run both and list the names that differ.
