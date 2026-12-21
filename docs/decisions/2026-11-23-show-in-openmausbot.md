@@ -1,5 +1,7 @@
 # Forge show in OpenMausBot: the same blocks as a chat card
 
+> Moved (2026-12-21): the show tool is now jasonrr/show.
+
 Date: 2026-11-23. Owner chose the native route (option A) on 2026-11-23; approved ("plan it") the same day.
 
 ## Problem

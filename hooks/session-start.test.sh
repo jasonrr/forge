@@ -6,7 +6,6 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 run() { CLAUDE_PROJECT_DIR="$1" bash "$here/session-start.sh"; }
 t="$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")"; export GIT_CEILING_DIRECTORIES="$t"; trap 'chmod -R u+rwx "$t"; rm -rf "$t"' EXIT
-export FORGE_SHOW_DIR="$t/show"; mkdir -p "$FORGE_SHOW_DIR"
 mkdir -p "$t/new/.claude" "$t/old/.claude" "$t/off/.claude" "$t/none" "$t/locked/.claude"
 printf '# dev loop\nrouting: on\n' > "$t/new/.claude/dev-loop.md"
 printf '# dev loop\nrouting: on\n' > "$t/old/.claude/tally-dev-loop.md"
@@ -118,14 +117,13 @@ if (lv.join("|") !== "This repository\x27s mode is auto.|This repository\x27s mo
 const got = ["new", "old", "off", "none", "locked", "gitrepo/a/b", "nested/sub", "nested", "blocked", "blk2/s", "sp /a"].map((d) => routingOn(at(d)));
 if (got.join() !== "true,true,false,false,false,true,true,false,false,true,true") throw new Error(`routing.ts disagrees with hook: ${got}`);
 ' "file://$here/../pi/extensions/routing.ts" "$t"
-# No HOME (and no FORGE_SHOW_DIR): the watcher check must not trip `set -u`; routing still prints.
-env -u HOME -u FORGE_SHOW_DIR CLAUDE_PROJECT_DIR="$t/new" bash "$here/session-start.sh" | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>")' >/dev/null
-# A machine that opted in to the show watcher: the hook starts `show.mjs watch --ensure` detached and prints nothing extra.
-fake="$t/fakebin"; mkdir -p "$fake"; touch "$FORGE_SHOW_DIR/watch-on"
+# No HOME: routing still prints.
+env -u HOME CLAUDE_PROJECT_DIR="$t/new" bash "$here/session-start.sh" | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>")' >/dev/null
+# The show watcher moved to jasonrr/show (its session.start handler starts it): a leftover watch-on file starts no node here.
+fake="$t/fakebin"; mkdir -p "$fake" "$t/show"; touch "$t/show/watch-on"
 printf '#!/bin/sh\necho "$@" >> "%s/node.log"\n' "$fake" > "$fake/node"; chmod +x "$fake/node"
 plain="$t/plain"; mkdir -p "$plain"
-[ -z "$(PATH="$fake:$PATH" CLAUDE_PROJECT_DIR="$plain" bash "$here/session-start.sh")" ]
-for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$fake/node.log" ] && break; sleep 0.2; done
-grep -q 'show/show.mjs watch --ensure$' "$fake/node.log"
-rm "$FORGE_SHOW_DIR/watch-on"
+[ -z "$(FORGE_SHOW_DIR="$t/show" PATH="$fake:$PATH" CLAUDE_PROJECT_DIR="$plain" bash "$here/session-start.sh")" ]
+sleep 1
+[ ! -e "$fake/node.log" ]
 echo "session-start.test.sh: OK"

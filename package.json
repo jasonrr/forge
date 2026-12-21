@@ -1,12 +1,12 @@
 {
   "name": "forge",
   "version": "0.21.3",
-  "description": "Forge — a code factory for agents, as a pi package: /forge:* skills plus the routing and show extensions.",
+  "description": "Forge — a code factory for agents, as a pi package: /forge:* skills plus the routing and track extensions.",
   "keywords": ["pi-package"],
   "license": "MIT",
   "repository": "https://github.com/jasonrr/forge",
   "pi": {
     "skills": ["skills"],
-    "extensions": ["pi/extensions/routing.ts", "pi/extensions/show.ts", "pi/extensions/track.ts"]
+    "extensions": ["pi/extensions/routing.ts", "pi/extensions/track.ts"]
   }
 }

@@ -986,3 +986,10 @@ for (const omp of [false, true]) {
     }
   })
 }
+
+test('every path in package.json pi.extensions exists', () => {
+  const root = new URL('../../', import.meta.url)
+  const pkg = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'))
+  assert.ok(pkg.pi.extensions.length > 0)
+  for (const path of pkg.pi.extensions) assert.ok(existsSync(new URL(path, root)), path + ' is listed in package.json and missing')
+})

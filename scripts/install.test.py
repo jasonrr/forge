@@ -230,6 +230,20 @@ def main_when_all_settled():
 
 
 @test
+def main_check_counts_an_always_old_optional_part_as_fine():
+    old = lambda m, a: ("old", "show, update")
+    done = install.Part("done", "Done", lambda a: True, lambda m, a: ("done", "here"), lambda m, a, ask: True)
+    show = install.Part("show", "Show", lambda a: True, old, lambda m, a, ask: True, optional=True)
+    with parts(done, show):
+        code, out = printed(lambda: install.main(["--check"], Script(), Fake()))
+    assert code == 0, (code, out)
+    must = install.Part("must", "Must", lambda a: True, old, lambda m, a, ask: True)
+    with parts(done, must):
+        code, out = printed(lambda: install.main(["--check"], Script(), Fake()))
+    assert code == 1, (code, out)
+
+
+@test
 def main_check_with_no_parts():
     ask = Script()
     with parts():
@@ -636,13 +650,110 @@ def fzf_act_skips_clone_when_there():
     assert m.links["/h/.local/bin/fzf"] == "/h/.local/share/forge/fzf/bin/fzf", m.links
 
 
+SHOW_DIR, SHOW_GIT, SHOW_INSTALL = "/h/.local/share/show", "/h/.local/share/show/.git", "/h/.local/share/show/install.sh"
+SHOW_CLONE = {SHOW_DIR: "", SHOW_GIT: "", SHOW_INSTALL: ""}
+SHOW_ANSWERS = {"agents": ["claude"], "multiplexers": ["herdr-core"], "starts": "herdr-core", "home": False,
+                "sandboxed": False, "show": True}
+SHOW_MANUAL = "manual: show (not a git clone; left alone)"
+
+
 @test
-def herdr_mods_check_requires_both_current_links():
+def show_question_comes_only_with_the_herdr_app():
+    found = install.survey(Fake())
+    ask = Script(["claude"], ["herdr-core"], False, False, True)
+    a = install.ask_answers(Fake(), ask, found)
+    assert a["show"] is True and ask.asked[-1].startswith("Show, to draw"), (a, ask.asked)
+    ask = Script(["claude"], ["tmux"], False, False)
+    a = install.ask_answers(Fake(), ask, found)
+    assert a["show"] is False and not any(q.startswith("Show") for q in ask.asked), (a, ask.asked)
+    assert install.survey(Fake(files={SHOW_INSTALL: ""}))["show"] is True
+    assert install.survey(Fake())["show"] is False
+
+
+@test
+def show_part_is_listed_only_when_asked_for_with_the_app():
+    core = dict(SHOW_ANSWERS, show=False)
+
+    def keys(a):
+        return [part.key for part, _, _ in install.listing(Fake(), a)]
+
+    assert "show" not in keys(core) and "show" not in keys({k: v for k, v in core.items() if k != "show"})
+    assert "show" in keys(SHOW_ANSWERS)
+    assert "show" not in keys(dict(SHOW_ANSWERS, multiplexers=["tmux"], starts="tmux"))
+
+
+@test
+def show_act_clones_then_runs_its_installer():
+    part = find("show")
+    m = Fake()
+    assert part.check(m, {}) == ("missing", "show")
+    m.ok(("git", "clone"))
+    m.effects[("git", "clone")] = lambda machine, argv: machine.files.update(SHOW_CLONE)
+    assert part.act(m, {}, Script()) is True
+    assert ("run", ("git", "clone", "https://github.com/jasonrr/show", SHOW_DIR)) in m.calls, m.calls
+    assert ("hand", ("bash", SHOW_INSTALL)) in m.calls, m.calls
+    assert part.check(m, {}) == ("old", "show, update")  # a clone is always run again: no done state
+    broken = Fake()  # git fails: its installer does not run
+    assert part.act(broken, {}, Script()) is False
+    assert not [call for call in broken.calls if call[0] == "hand"], broken.calls
+
+
+@test
+def show_act_pulls_a_clone_that_is_there():
+    part = find("show")
+    m = Fake(files=dict(SHOW_CLONE))
+    m.ok(("git", "-C"))
+    assert part.check(m, {}) == ("old", "show, update")
+    assert part.act(m, {}, Script()) is True
+    assert ("run", ("git", "-C", SHOW_DIR, "pull", "--ff-only")) in m.calls, m.calls
+    assert not [call for call in m.calls if call[:2] == ("run", ("git", "clone"))], m.calls
+    assert ("hand", ("bash", SHOW_INSTALL)) in m.calls, m.calls
+    assert part.check(m, {}) == ("old", "show, update")
+
+
+@test
+def show_runs_again_after_an_install_that_failed():
+    part = find("show")
+    m = Fake(files=dict(SHOW_CLONE))
+    m.ok(("git", "-C"))
+    m.effects[("bash", SHOW_INSTALL)] = lambda machine, argv: 1  # install.sh fails, or is interrupted
+    with parts(part):
+        left, out = printed(lambda: install.work(m, SHOW_ANSWERS, Script(), print))
+    assert left == {"show"} and "Install show ... failed" in out, (left, out)
+    m.effects[("bash", SHOW_INSTALL)] = lambda machine, argv: 0  # the next run runs it again, and it ends well
+    with parts(part):
+        left, out = printed(lambda: install.work(m, SHOW_ANSWERS, Script(), print))
+    assert left == set() and "Install show ... done" in out, (left, out)
+    assert [call for call in m.calls if call == ("hand", ("bash", SHOW_INSTALL))] == [("hand", ("bash", SHOW_INSTALL))] * 2
+
+
+@test
+def show_folder_that_is_not_a_clone_is_left_alone():
+    part = find("show")
+    m = Fake(files={SHOW_DIR: "", SHOW_INSTALL: ""})
+    assert part.check(m, {}) == ("cannot", SHOW_MANUAL)
+    with parts(part):
+        left, out = printed(lambda: install.work(m, SHOW_ANSWERS, Script(), print))
+    assert left == set() and SHOW_MANUAL in out, (left, out)  # optional: it does not fail the install
+    assert part.act(m, {}, Script()) is False
+    assert not [call for call in m.calls if call[0] in ("run", "hand")], m.calls
+    assert all(install.settled(row) for row in install.listing(m, SHOW_ANSWERS) if row[0].key == "show")
+
+
+@test
+def herdr_mods_check_requires_the_current_link():
     check = find("herdr-mods").check
-    assert check(Fake(links=MODS), {}) == ("done", "Herdr mods: forge-show, forge-open")
+    assert check(Fake(links=MODS), {}) == ("done", "Herdr mod: forge-open")
     for link in MODS:
         assert check(Fake(links={**MODS, link: "/elsewhere/" + Path(link).name}), {})[0] == "missing"
         assert check(Fake(links={key: value for key, value in MODS.items() if key != link}), {})[0] == "missing"
+    # A link to the old forge-show mod does not count: that mod moved to jasonrr/show.
+    assert check(Fake(links={"/h/.config/herdr-app/mods/forge-show": "/repo/herdr/mods/forge-show"}), {})[0] == "missing"
+    # Beside a good forge-open link, this checkout's own old link still needs install-herdr-mod.sh, which removes it.
+    old = "/h/.config/herdr-app/mods/forge-show"
+    for target in ("/repo/herdr/mods/forge-show", "/repo/herdr/mods/forge-show/"):
+        assert check(Fake(links={**MODS, old: target}), {}) == ("missing", "Herdr mod: forge-open (retire old forge-show link)")
+    assert check(Fake(links={**MODS, old: "/elsewhere/forge-show"}), {}) == ("done", "Herdr mod: forge-open")
 
 
 @contextlib.contextmanager
@@ -653,7 +764,7 @@ def herdr_mods_scratch():
         m.root, m.home = base / "checkout", base / "home"
         src, app = m.root / "herdr/mods", base / "app"
         (app / "mods").mkdir(parents=True)
-        for mod in ("forge-show", "forge-open"):
+        for mod in ("forge-open",):
             (src / mod).mkdir(parents=True)
             (app / "mods" / mod).symlink_to(src / mod)
         with patch.dict(os.environ, HERDR_APP_HOME=str(app)):
@@ -693,11 +804,11 @@ def herdr_mods_check_resolves_dotdot_from_the_aliased_parent():
 @test
 def herdr_mods_check_does_not_schedule_retirement_through_a_regular_file():
     with herdr_mods_scratch() as (_, m, src, mods):
-        main = src / "forge-show/main.js"
+        main = src / "forge-open/main.js"
         main.touch()
         (mods / "forge").symlink_to(main / "../../forge")
         state = find("herdr-mods").check(m, {})
-        assert state == ("done", "Herdr mods: forge-show, forge-open"), state
+        assert state == ("done", "Herdr mod: forge-open"), state
 
 
 @test
@@ -1037,7 +1148,7 @@ SIGNED_IN = {("gh", "auth", "status"): (0, ""), ("claude", "auth", "status"): (0
              ("codex", "login", "status"): (0, ""), ("sqlite3", "-readonly"): (0, "1\n")}
 PI_AUTH, PI_SETTINGS = "/h/.pi/agent/auth.json", "/h/.pi/agent/settings.json"
 PI_PLUGIN = '{"packages": ["git:github.com/jasonrr/forge"]}'
-MODS = {"/h/.config/herdr-app/mods/" + mod: "/repo/herdr/mods/" + mod for mod in ("forge-show", "forge-open")}
+MODS = {"/h/.config/herdr-app/mods/" + mod: "/repo/herdr/mods/" + mod for mod in ("forge-open",)}
 NO_SETTINGS = "muster: no settings file"
 ORCA_SERVICE = "/h/Library/LaunchAgents/com.stablyai.orca.serve.plist"
 CODEX_FORGE, OMP_FORGE = "forge@forge  installed, enabled\n", '{"marketplace": [{"id": "forge@forge"}]}'
@@ -1146,7 +1257,7 @@ def whole(m, ask, argv=()):
         return printed(lambda: install.main(list(argv), ask, m))
 
 
-BARE_ANSWERS = (["claude", "omp"], ["herdr-core", "orca"], "herdr-core", True, True)
+BARE_ANSWERS = (["claude", "omp"], ["herdr-core", "orca"], "herdr-core", True, True, False)  # the last: no show
 
 
 def bare_machine():
@@ -1216,7 +1327,7 @@ def whole_design_mac():
     assert left[0][0] == "old", left
     home = [detail for part, state, detail in rows if part.key == "home" and state == "done"]
     assert home and home[0].endswith("opens agents on the relay)"), rows
-    ask = Script(["claude", "codex"], ["herdr-core"], True, False, True)
+    ask = Script(["claude", "codex"], ["herdr-core"], True, False, False, True)  # home, no Sandboxed, no show, go
     code, out = whole(m, ask)
     assert code == 0, out
     assert out.rstrip().endswith("Forge is fully running. Restart Claude Code, or run /reload-plugins."), out
@@ -1285,6 +1396,8 @@ def load_updater():
     spec = importlib.util.spec_from_file_location("forge_update", Path(__file__).with_name("forge_update.py"))
     updater = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(updater)
+    # Forge ships one mod now. The rule for a second mod stays and is tested with this stand-in.
+    updater.MOD_PATHS["forge-other"] = ("herdr/mods/forge-other/",)
     return updater
 
 
@@ -1956,18 +2069,18 @@ def update_checkout_integrations_links_and_home():
     u = load_updater()
     with checkout_install(u) as m:
         m.mods.mkdir(parents=True)
-        (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")
+        (m.mods / "forge-other").symlink_to(m.root / "herdr/mods/forge-other")
         (m.mods / "forge-open").symlink_to(m.root / "herdr/mods/forge-open")
         m.add_home()
         settings = m.plist.read_bytes()
-        m.diff = "home/model.js\0show/cli.mjs\0herdr/mods/forge-open/main.js\0"
+        m.diff = "home/model.js\0herdr/mods/forge-other/main.js\0herdr/mods/forge-open/main.js\0"
         ok, rows = integration_rows(u, m, state="updated")
-        assert ok and "updated: Herdr mod forge-show (linked to this checkout; source changed); reopen" in rows, rows
+        assert ok and "updated: Herdr mod forge-other (linked to this checkout; source changed); reopen" in rows, rows
         assert "updated: Herdr mod forge-open (linked to this checkout; source changed); reopen" in rows, rows
         assert "updated: Web Home (loaded; source changed)" in rows, rows
         assert "forge restart home" in rows, rows
         diff = next(call for call in m.calls if call[:2] == ("git", "diff"))
-        assert diff[diff.index("--") + 1:] == ("home/", "herdr/mods/forge-show/", "show/", "herdr/mods/forge-open/", "engine/"), diff
+        assert diff[diff.index("--") + 1:] == ("home/", "herdr/mods/forge-open/", "herdr/mods/forge-other/", "engine/"), diff
         assert "private-login" not in rows and m.plist.read_bytes() == settings and not m.share.exists()
         assert not any(call[:2] == ("launchctl", "kickstart") for call in m.calls)
         m.diff_status = 128
@@ -1987,15 +2100,15 @@ def update_checkout_integrations_leave_absent_and_foreign_sources():
     with checkout_install(u) as m:
         ok, rows = integration_rows(u, m)
         assert ok and all(f"not installed: {name}" in rows for name in
-                          ("Herdr mod forge-show", "Herdr mod forge-open", "Web Home", "muster")), rows
+                          ("Herdr mod forge-other", "Herdr mod forge-open", "Web Home", "muster")), rows
         assert "Herdr mod forge\n" not in rows, rows
         assert rows.count("run scripts/install-herdr-mod.sh from this checkout to link it") == 2, rows
         m.mods.mkdir(parents=True)
-        (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")
+        (m.mods / "forge-other").symlink_to(m.root / "herdr/mods/forge-other")
         m.add_home(Path("home/server.js"))  # A relative script is never ownership proof.
         for state in ("pending", "blocked"):
             _, rows = integration_rows(u, m, check=state == "pending", state=state)
-            assert f"{state}: Herdr mod forge-show (" in rows, rows
+            assert f"{state}: Herdr mod forge-other (" in rows, rows
             # A preview that cannot read the target revision does not guess from the old tree.
             assert ("pending: Herdr mod forge-open (not installed; a forge update links it if the new revision ships it)"
                     if state == "pending" else
@@ -2009,12 +2122,12 @@ def update_checkout_integrations_leave_absent_and_foreign_sources():
 def update_checkout_integrations_links_a_mod_missing_while_this_checkout_owns_the_others():
     u = load_updater()
     with checkout_install(u) as m:
-        for mod in ("forge-show", "forge-open"):
+        for mod in ("forge-other", "forge-open"):
             source = m.root / "herdr/mods" / mod
             source.mkdir(parents=True)
             (source / "main.js").write_text("// the mod\n")
         m.mods.mkdir(parents=True)
-        (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")
+        (m.mods / "forge-other").symlink_to(m.root / "herdr/mods/forge-other")
         m.add_home()
         for check in (False, True):
             _, rows = integration_rows(u, m, check=check, state="blocked")
@@ -2052,53 +2165,86 @@ def update_checkout_integrations_links_a_mod_missing_while_this_checkout_owns_th
         assert "updated: Herdr mod forge-open (linked to this checkout); reopen" in rows, rows
         # A mod linked elsewhere is not proof this checkout owns the mods: a missing one stays unlinked.
         (m.mods / "forge-open").unlink()
-        foreign = m.home / "elsewhere/herdr/mods/forge-show"
+        foreign = m.home / "elsewhere/herdr/mods/forge-other"
         foreign.mkdir(parents=True)
-        (m.mods / "forge-show").unlink()
-        (m.mods / "forge-show").symlink_to(foreign)
+        (m.mods / "forge-other").unlink()
+        (m.mods / "forge-other").symlink_to(foreign)
         _, rows = integration_rows(u, m, state="updated")
-        assert "manual: Herdr mod forge-show (" in rows, rows
+        assert "manual: Herdr mod forge-other (" in rows, rows
         assert "not installed: Herdr mod forge-open (run scripts/install-herdr-mod.sh" in rows, rows
+
+
+@test
+def update_pulls_show_and_runs_its_installer_when_it_is_a_clone():
+    u = load_updater()
+    with checkout_install(u) as m:
+        rows = []
+        assert u.show_update(m, False, rows.append) is True and rows == [], rows  # no show folder: nothing said
+        folder = u.show_dir(m)  # the folder install.py names: there is one copy of it
+        folder.mkdir(parents=True)
+        ran, status = [], [0]
+
+        def run(argv, timeout=120, cwd=None):
+            ran.append((tuple(argv), cwd))
+            return (status.pop(0) if status else 0), ""
+
+        m.run = run
+        assert u.show_update(m, False, rows.append) is True and ran == [], (ran, rows)  # not a clone: left alone
+        assert rows == ["manual: show (not a git clone; left alone)"], rows
+        (folder / ".git").mkdir()
+        rows.clear()
+        assert u.show_update(m, True, rows.append) is True
+        assert ran == [] and rows == ["installed: show (forge update pulls it)"], (ran, rows)
+        rows.clear()
+        assert u.show_update(m, False, rows.append) is True
+        assert ran == [(("git", "-C", str(folder), "pull", "--ff-only"), folder),
+                       (("bash", str(folder / "install.sh")), folder)], ran
+        assert rows == ["updated: show (pulled; its install.sh ran)"], rows
+        ran.clear()
+        rows.clear()
+        status[:] = [1]  # a failed pull stops before the installer
+        assert u.show_update(m, False, rows.append) is False
+        assert ran == [(("git", "-C", str(folder), "pull", "--ff-only"), folder)] and rows == ["failed: show (git pull exited 1)"], (ran, rows)
 
 
 @test
 def update_mod_linked_here_reads_current_link():
     u = load_updater()
     with checkout_install(u) as m:
-        source = m.root / "herdr/mods/forge-show"
+        source = m.root / "herdr/mods/forge-other"
         source.mkdir(parents=True)
         m.mods.mkdir(parents=True)
-        link = m.mods / "forge-show"
+        link = m.mods / "forge-other"
         link.symlink_to(source)
-        assert u.mod_linked_here(m, m.mods, "forge-show")
+        assert u.mod_linked_here(m, m.mods, "forge-other")
         link.unlink()
         foreign = m.home / "foreign"
         foreign.mkdir()
         link.symlink_to(foreign)
-        assert not u.mod_linked_here(m, m.mods, "forge-show")
+        assert not u.mod_linked_here(m, m.mods, "forge-other")
         link.unlink()
-        assert not u.mod_linked_here(m, m.mods, "forge-show")
+        assert not u.mod_linked_here(m, m.mods, "forge-other")
         link.symlink_to(m.home / "missing")
-        assert not u.mod_linked_here(m, m.mods, "forge-show")
+        assert not u.mod_linked_here(m, m.mods, "forge-other")
 
 
 @test
 def update_checkout_mods_rechecks_ownership_before_linking():
     u = load_updater()
     with checkout_install(u) as m:
-        for name in ("forge-show", "forge-open"):
+        for name in ("forge-other", "forge-open"):
             source = m.root / "herdr/mods" / name
             source.mkdir(parents=True)
             (source / "main.js").touch()
         m.mods.mkdir(parents=True)
-        link = m.mods / "forge-show"
-        link.symlink_to(m.root / "herdr/mods/forge-show")
+        link = m.mods / "forge-other"
+        link.symlink_to(m.root / "herdr/mods/forge-other")
         original = u.mod_linked_here
         calls = []
 
         def repoint(machine, mods, name):
             calls.append(name)
-            if calls.count("forge-show") == 2:
+            if calls.count("forge-other") == 2:
                 link.unlink()
                 link.symlink_to(m.home / "elsewhere")
             return original(machine, mods, name)
@@ -2115,15 +2261,15 @@ def update_legacy_home_advice_is_read_only_and_nonfatal():
     with checkout_install(u) as m:
         physical_mods = m.home / "physical/config/mods"
         physical_source = m.root / "physical-source"
-        (physical_source / "forge-show").mkdir(parents=True)
+        (physical_source / "forge-other").mkdir(parents=True)
         physical_mods.mkdir(parents=True)
         m.mods.parent.mkdir()
         m.mods.symlink_to(physical_mods)
         source = m.root / "herdr/mods"
         source.parent.mkdir()
         source.symlink_to(physical_source)
-        show = m.mods / "forge-show"
-        show.symlink_to(source / "forge-show")
+        show = m.mods / "forge-other"
+        show.symlink_to(source / "forge-other")
         show_target = os.readlink(show)
         legacy = m.mods / "forge"
 
@@ -2135,7 +2281,7 @@ def update_legacy_home_advice_is_read_only_and_nonfatal():
                 assert u.main(args, m, rows.append) == 0, (args, rows)
                 new_calls = m.calls[call_count:]
                 assert new_calls == [("/test/uv", "tool", "dir")], (args, new_calls)
-                assert any(row.startswith("current: Herdr mod forge-show (") for row in rows), rows
+                assert any(row.startswith("current: Herdr mod forge-other (") for row in rows), rows
                 assert not any(row.startswith("current: Herdr mod forge (") for row in rows), rows
                 if advice is None:
                     assert not any("native Home" in row or row.endswith("Herdr mod forge") for row in rows), rows
@@ -2473,7 +2619,7 @@ OMP_PLUGIN_UPGRADE = "omp plugin upgrade forge@forge --scope=user"
 FORGE_GITHUB = "jasonrr/forge"
 PI_SOURCE = "git:github.com/jasonrr/forge"
 PLUGIN_VERSION = "0.21.3"
-CODEX_PAYLOAD = (".codex-plugin", "skills", "hooks", "multiplexers", "show")
+CODEX_PAYLOAD = (".codex-plugin", "skills", "hooks", "multiplexers")
 
 
 def save_json(path, data):

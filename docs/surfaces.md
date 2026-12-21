@@ -201,7 +201,7 @@ A new surface's tests cover every row, or its page in this file says why a row d
 
 ### Web Home
 
-Web Home is served by `home/server.js`, with commands in `home/adapter.js`, `home/actions.js` and the loader core. It reads `muster status --json`, refuses another API number, and runs `muster` for engine actions. Home, Backlog, Start and the Track page are one app that needs JavaScript. It draws them from `GET /api/home`, `/api/backlog`, `/api/start` and `/api/track`. The Herdr mods show pages and open agent terminals.
+Web Home is served by `home/server.js`, with commands in `home/adapter.js`, `home/actions.js` and the loader core. It reads `muster status --json`, refuses another API number, and runs `muster` for engine actions. Home, Backlog, Start and the Track page are one app that needs JavaScript. It draws them from `GET /api/home`, `/api/backlog`, `/api/start` and `/api/track`. The Herdr mod `forge-open` opens agent terminals.
 
 Every port listens on `127.0.0.1` only, and the local port checks its own Host. With `--allow` there are two more ports, one for the app and one for the release page. Only these are exposed through `tailscale serve`, and every request on them needs a `Tailscale-User-Login` in the allow list. Every POST checks its `Origin` against that port's own addresses. Every response carries a Content-Security-Policy that lets only Home's own scripts run and no other origin frame the page. The Track page has the same checks.
 
@@ -219,7 +219,7 @@ A Claude Code, Codex, pi or omp session running forge's skills from `skills/`. I
 
 A bot polls `muster status --json` on its own schedule. No command blocks until a run changes.
 
-A bot gets the skill pack: `forge-muster` (its rules for starting runs, watching and answering), `forge-coordinate` (`engine/skills/coordinate`) and `forge-show`. Bots call `muster` and never build, so they get none of forge's loop skills. Every link name starts with `forge-`, so a person's own `coordinate` skill is never replaced.
+A bot gets the skill pack: `forge-muster` (its rules for starting runs, watching and answering), `forge-coordinate` (`engine/skills/coordinate`). Bots call `muster` and never build, so they get none of forge's loop skills. Every link name starts with `forge-`, so a person's own `coordinate` skill is never replaced.
 
 Run one of these from the main checkout:
 
@@ -228,4 +228,4 @@ Run one of these from the main checkout:
 
 A Claude bot reads `~/.claude/skills` only with "Also use my Claude Code skills" (`claudeUserSkills`) on. A Codex bot needs `--into FOLDER/.agents/skills`.
 
-Without `--into`, the pack reaches every bot on this machine that reads `~/.claude/skills`, and every Claude Code session there, which gets `forge-show` and `forge-muster` (its description and first line tell a session that is not a bot to ignore it) and `forge-coordinate` (beside `forge:coordinate` where Claude Code has the forge plugin). `--into` installs it for one bot. On a machine with a bot that anyone but the operator can write to, use `--into` for the operator-only bots only.
+Without `--into`, the pack reaches every bot on this machine that reads `~/.claude/skills`, and every Claude Code session there, which gets `forge-muster` (its description and first line tell a session that is not a bot to ignore it) and `forge-coordinate` (beside `forge:coordinate` where Claude Code has the forge plugin). `--into` installs it for one bot. On a machine with a bot that anyone but the operator can write to, use `--into` for the operator-only bots only.

@@ -23,6 +23,7 @@ AGENTS = (("claude", "Claude Code"), ("codex", "Codex"), ("pi", "pi"), ("omp", "
 MULTIPLEXERS = (("herdr-core", "Herdr desktop app (herdr-core)"), ("herdr", "herdr TUI"), ("orca", "Orca"), ("tmux", "tmux"))
 HERDR_MIN = (0, 9, 3)
 HC_MIN = (0, 1, 20)
+SHOW_URL = "https://github.com/jasonrr/show"
 
 
 class Machine:
@@ -223,6 +224,7 @@ def survey(m):
         "starts": starts if starts in there else None,
         "home": m.exists(m.home / "Library/LaunchAgents/com.forge.home.plist"),
         "sandboxed": bool(m.which("srt")),
+        "show": m.exists(show_dir(m) / "install.sh"),
     }
 
 
@@ -250,7 +252,7 @@ def pick(ask, message, choices, found):
 
 
 def ask_answers(m, ask, found):
-    """The five questions, each starting from what is on the machine."""
+    """The questions, each starting from what is on the machine. The show question comes only with the Herdr desktop app."""
     agents = pick(ask, "Which agents will you use?", agent_labels(m), found["agents"])
     multiplexers = pick(ask, "Which multiplexers will you use?", labelled(MULTIPLEXERS, found["multiplexers"]),
                         found["multiplexers"])
@@ -262,7 +264,10 @@ def ask_answers(m, ask, found):
         starts = ask.select("Which one starts new work?", picked, default)
     home = ask.confirm("Web Home, to see and drive work from a browser or phone?", found["home"])
     sandboxed = ask.confirm("Sandboxed runs (agents shut in, with no network)?", found["sandboxed"])
-    return {"agents": agents, "multiplexers": multiplexers, "starts": starts, "home": home, "sandboxed": sandboxed}
+    show = "herdr-core" in multiplexers and ask.confirm(
+        "Show, to draw charts and pages beside an agent in the Herdr desktop app?", found["show"])
+    return {"agents": agents, "multiplexers": multiplexers, "starts": starts, "home": home, "sandboxed": sandboxed,
+            "show": show}
 
 
 def listing(m, a):
@@ -300,7 +305,8 @@ def work(m, a, ask, out):
         out(part.title + " ...")
         worked = part.act(m, a, ask)
         state, detail = part.check(m, a)
-        if not worked or state != "done":
+        # An optional part that is always "old" (show) ends well when its act did.
+        if not worked or (state != "done" and not (part.optional and state == "old")):
             out(part.title + " ... failed: " + detail)
             left.add(part.key)
         else:
@@ -608,11 +614,13 @@ def fzf_act(m, a, ask):
 
 
 def mods_check(m, a):
-    """Keep both current mods linked and retire only this checkout's legacy Home link."""
+    """Keep the current mod linked and retire only this checkout's old forge-show link and legacy Home link."""
     mods = Path(m.env("HERDR_APP_HOME") or m.home / ".config/herdr-app") / "mods"
     src = m.root / "herdr/mods"
-    name = "Herdr mods: forge-show, forge-open"
-    there = all(m.readlink(mods / mod) == str(src / mod) for mod in ("forge-show", "forge-open"))
+    name = "Herdr mod: forge-open"
+    there = m.readlink(mods / "forge-open") == str(src / "forge-open")
+    if there and (m.readlink(mods / "forge-show") or "").rstrip("/") == str(src / "forge-show"):
+        return "missing", f"{name} (retire old forge-show link)"
     legacy = m.readlink(mods / "forge") if there else None
     if legacy:
         parent, leaf = os.path.split(legacy.rstrip("/"))
@@ -621,6 +629,36 @@ def mods_check(m, a):
             if actual is not None and actual == m.physical_dir(src):
                 return "missing", f"{name} (retire legacy Home link)"
     return present(name, there)
+
+
+def show_dir(m):
+    """Where show is cloned. Show is its own repository (SHOW_URL); forge knows only this address and this folder."""
+    return m.home / ".local/share/show"
+
+
+def show_wanted(a):
+    """The show question was answered yes, and the Herdr desktop app is picked."""
+    return bool(a.get("show")) and "herdr-core" in a["multiplexers"]
+
+
+def show_check(m, a):
+    """No folder: missing. A folder that is not a git clone: cannot, and it is left alone. A clone: always "old", so each
+    run pulls and runs install.sh again (safe to repeat, and what forge update does): there is no done state."""
+    dest = show_dir(m)
+    if not m.exists(dest):
+        return "missing", "show"
+    if not m.exists(dest / ".git"):
+        return "cannot", "manual: show (not a git clone; left alone)"
+    return "old", "show, update"
+
+
+def show_act(m, a, ask):
+    """Clone show, or pull it when it is there, then run its install.sh in its folder."""
+    dest = show_dir(m)
+    if m.exists(dest) and not m.exists(dest / ".git"):
+        return False
+    step = ["git", "-C", str(dest), "pull", "--ff-only"] if m.exists(dest) else ["git", "clone", SHOW_URL, str(dest)]
+    return m.run(step, timeout=300)[0] == 0 and m.hand(["bash", str(dest / "install.sh")], cwd=str(dest)) == 0
 
 
 def present(name, there):
@@ -648,9 +686,10 @@ PARTS += [
          lambda m, a: present("terminal-browser", m.which("terminal-browser")),
          lambda m, a, ask: installer(m, "https://terminal-browser.sh/install")),
     Part("fzf", "Install fzf", multiplexer("herdr-core"), lambda m, a: present("fzf", m.which("fzf")), fzf_act),
-    Part("herdr-mods", "Link the Herdr mods", multiplexer("herdr-core"), mods_check,
+    Part("herdr-mods", "Link the Herdr mod", multiplexer("herdr-core"), mods_check,
          lambda m, a, ask: m.run(["bash", str(m.root / "scripts/install-herdr-mod.sh")])[0] == 0,
          needs=("herdr-core",)),
+    Part("show", "Install show", show_wanted, show_check, show_act, needs=("herdr-core",), optional=True),
 ]
 
 
@@ -977,7 +1016,8 @@ def main(argv, ask=None, m=None):
         a["starts"] = a["starts"] or next(iter(a["multiplexers"]), None)
         rows = listing(m, a)
         show(rows, print)
-        return 0 if all(settled(row) for row in rows) else 1
+        # show is an optional part that is "old" on every check (it is pulled each run): that is not a missing thing
+        return 0 if all(settled(row) or (row[0].optional and row[1] == "old") for row in rows) else 1
     try:
         ask = ask or Questions()
         a = ask_answers(m, ask, survey(m))

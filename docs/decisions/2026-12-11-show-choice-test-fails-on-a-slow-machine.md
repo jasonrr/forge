@@ -1,5 +1,7 @@
 # Root cause: A show tool test fails on a slow CI machine
 
+> Moved (2026-12-21): the show tool is now jasonrr/show.
+
 Status: the run's orchestrator read this root cause and chose to fix it. A debugger that was shut in wrote it and the script below. The fix removes the cause, makes the script stop showing the failure, and adds a test that fails without the fix.
 
 ## Root cause

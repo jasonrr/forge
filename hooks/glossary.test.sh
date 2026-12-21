@@ -33,7 +33,7 @@ for re in "${RETIRED[@]}"; do
   if grep -n -i -E -- "$re" GLOSSARY.md | grep -v ':_Avoid_: '; then bad=1; fi
 done
 # Words that are retired only under some paths: "<paths, separated by spaces>::<expression>".
-SCOPED=('engine docs/muster docs/surfaces.md docs/review-lenses.md herdr openmausbot scripts hooks pi show multiplexers skills/coordinate AGENTS.md::ledger'
+SCOPED=('engine docs/muster docs/surfaces.md docs/review-lenses.md herdr openmausbot scripts hooks pi multiplexers skills/coordinate AGENTS.md::ledger'
   'docs/muster skills/coordinate engine/skills engine/prompts engine/README.md engine/AGENTS.md AGENTS.md::^([^`]*`[^`]*`)*[^`]*(^|[^a-z_$"/.`-])cards?([^a-z_"/. -]|$| ([^f]|f[^i]|fi[^l]|fil[^e]))'
   'docs/muster skills/coordinate engine/skills engine/prompts engine/README.md engine/AGENTS.md AGENTS.md::^([^`]*`[^`]*`)*[^`]*(^|[^a-z_$"/.`-])backends?([^a-z_"/.-]|$)'
   'engine docs/muster docs/surfaces.md skills/coordinate AGENTS.md README.md::(^|[^a-z_"])boards?([^a-z_"]|$)')

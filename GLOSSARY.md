@@ -250,12 +250,3 @@ The code a person types before a Release on web Home.
 
 **Live**:
 The state of a release that reached the installs.
-
-### Show
-
-**Page**:
-A drawing that the show tool puts beside a session.
-
-**Hidden page**:
-A page that is not shown where it was made, because a window on another machine shows it.
-_Avoid_: parked page

@@ -18,7 +18,7 @@ from xml.parsers.expat import ExpatError
 
 from install import AGENTS, CLAUDE_UPDATE, HC_MIN, HERDR_MIN, RELEASE_VERSION, SERVICE
 from install import Machine as InstallMachine
-from install import adapter_pins, herdr_app_installed, orca_bin, version
+from install import adapter_pins, herdr_app_installed, orca_bin, show_dir, version
 
 OFFICIAL_URL = "https://github.com/jasonrr/forge.git"
 OFFICIAL_ORIGINS = {
@@ -317,7 +317,6 @@ def checkout(m, refs, check, out):
 
 
 MOD_PATHS = {
-    "forge-show": ("herdr/mods/forge-show/", "show/"),
     "forge-open": ("herdr/mods/forge-open/",),
 }
 HOME_PATHS = ("home/",)
@@ -352,7 +351,7 @@ def changed_paths(m, before, after):
         return ()
     status, text = m.run(["git", "diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "--no-renames",
                           before, after,
-                          "--", *HOME_PATHS, *MOD_PATHS["forge-show"], *MOD_PATHS["forge-open"], *MUSTER_PATHS], cwd=m.root)
+                          "--", *HOME_PATHS, *(path for paths in MOD_PATHS.values() for path in paths), *MUSTER_PATHS], cwd=m.root)
     return None if status else text.split("\0")
 
 
@@ -732,7 +731,7 @@ FORGE_REPO = "jasonrr/forge"
 PRODUCTION_REF = "refs/heads/production"
 REVISION_PREFIX = re.compile(r"[0-9a-fA-F]{7,40}")
 CACHE_SEGMENT = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}")
-CODEX_TREES = (".codex-plugin", "skills", "hooks", "multiplexers", "show")
+CODEX_TREES = (".codex-plugin", "skills", "hooks", "multiplexers")
 CODEX_SNAPSHOT_METADATA = ".codex-marketplace-install.json"
 OMP_CACHE_PREFIX = "forge___forge___"
 OMP_PROFILE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -1810,6 +1809,26 @@ def relay_packages(m, check, result, out):
     return ok
 
 
+def show_update(m, check, out):
+    """Update show when its folder exists: pull the clone and run its install.sh there. Show is its own repository (jasonrr/show)."""
+    path = show_dir(m)
+    if not m.exists(path):
+        return True
+    if not m.exists(path / ".git"):
+        out("manual: show (not a git clone; left alone)")
+        return True
+    if check:
+        out("installed: show (forge update pulls it)")
+        return True
+    for step, argv in (("git pull", ["git", "-C", str(path), "pull", "--ff-only"]), ("install.sh", ["bash", str(path / "install.sh")])):
+        status, _ = m.run(argv, timeout=300, cwd=path)
+        if status:
+            out(f"failed: show ({step} exited {status})")
+            return False
+    out("updated: show (pulled; its install.sh ran)")
+    return True
+
+
 def last_line(text):
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
     return lines[-1] if lines else ""
@@ -1917,8 +1936,9 @@ def main(argv, m=None, out=print):
         plugins_ok = plugins(m, refs, check, out)
         compatibility_ok = compatibility(m, check, out)
         relay_ok = relay_packages(m, check, result, out)
+        show_ok = show_update(m, check, out)
         return 0 if result[0] in ("current", "updated") and all((
-            integrations_ok, plugins_ok, compatibility_ok, relay_ok)) else 1
+            integrations_ok, plugins_ok, compatibility_ok, relay_ok, show_ok)) else 1
 
 
 if __name__ == "__main__":

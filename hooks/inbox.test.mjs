@@ -312,18 +312,18 @@ for (const [reason, stays] of [['prompt_input_exit', false], ['logout', false], 
   })
 }
 
-test('the forge module calls show and the inbox on the events both hook', async () => {
+test('the forge module calls the inbox on the events it hooks', async () => {
   const s = stand({ env: { HC_TERMINAL_ID: 't1' } })
   const { h } = registered(forge)
   let passed = 0
   await h['session.start'](s.$, {}, async (e) => { passed++; return e })
   assert.equal(passed, 1)
-  assert.deepEqual(s.tools.map((t) => t.name), ['show', 'forge_return_address'])
+  assert.deepEqual(s.tools.map((t) => t.name), ['forge_return_address'])
   fs.mkdirSync(s.data + '/inbox/4242/in', { recursive: true })
   fs.mkdirSync(s.data + '/inbox/4242/out')
   await s.every[0][1]()
   const composed = await h['prompt.compose'](s.$, {}, async () => ({ sections: [] }))
-  assert.deepEqual(composed.sections.map((x) => x.id), ['forge:drawing', 'forge:inbox-origin'])
+  assert.deepEqual(composed.sections.map((x) => x.id), ['forge:inbox-origin'])
 })
 
 test('the forge copy is byte-equal to the engine source', () => {
