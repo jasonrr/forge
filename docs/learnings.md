@@ -1805,3 +1805,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A typed role start ran under a middle `zsh -f`, which sets LOGNAME itself, so the plan's "equal but for PWD, OLDPWD, SHLVL and _" could not pass → before a plan states that two starts give equal environments, run both and list the names that differ.
 - The plan changed which process is the pane's own (the wrapper, no longer the srt line) but left one identity check on the old process → when a process tree gains a level, walk every line that compares a pid or an identity.
+- A Stop that starts to look something up can fail where it returned at once before: `herdr pane list --workspace <gone>` answers `workspace_not_found` → for each new lookup in a stop or cleanup path, ask what it answers when the thing is already gone.
+- A fake world's "agent gone" that only drops the agent leaves the start wrapper running, so two tests waited out the 120 s start → model an exit as what the real process tree does next.
