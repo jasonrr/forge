@@ -227,6 +227,23 @@ def test_start_requires_expected_owned_agent(world, monkeypatch, observation):
         orca.start_agent("run-x", "claude", p, ["claude"], [])
 
 
+def test_a_waiting_agent_reads_blocked(world):
+    world.agent_start = "waiting"
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    assert orca.agent(p)["agent_status"] == "blocked"
+
+
+def test_same_incarnation_needs_both_native_ids_equal_and_present():
+    saved = {"incarnationId": "i1", "ptyId": "p1", "handle": "h1"}
+    assert orca.same_incarnation(saved, {"incarnationId": "i1", "ptyId": "p1", "handle": "h2"})
+    assert not orca.same_incarnation(saved, {"incarnationId": "i2", "ptyId": "p1"})
+    assert not orca.same_incarnation(saved, {"incarnationId": "i1", "ptyId": "p2"})
+    assert not orca.same_incarnation(saved, {"incarnationId": "i1"})
+    assert not orca.same_incarnation({"handle": "h1"}, {"handle": "h1"})
+    assert not orca.same_incarnation(None, saved) and not orca.same_incarnation(saved, None)
+
+
 def test_after_a_restart_the_pane_is_unknown_not_gone(world):
     _, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude"], [])

@@ -1,6 +1,6 @@
 """herdr-core: muster's runs in the Herdr desktop app's terminal core (`hc`): a git checkout, an hc terminal named
 after the agent and made with it as its program (nothing typed), the first prompt by the agent's inbox (Codex:
-`hc send --wait`).
+its own server).
 
 Every shape here was checked live on 2026-11-19 (docs/plans/2026-11-19-herdr-core-host.md, "Live check"). The
 workspace is the checkout path and a pane is the hc terminal's name (the agent name): names are unique among live

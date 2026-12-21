@@ -424,8 +424,6 @@ def approve(args):
     the status's approve key) and the server holds an approval for exactly that command. Prints one line for Home; 0
     when the answer was given (and, with a reason, the reason was sent)."""
 
-    os.environ.pop("HC_TERMINAL_ID", None)  # inside an hc terminal, `hc send` wraps the reason in <hc from="…">
-
     def say(line, code=1):
         print(line)
         return code
@@ -499,8 +497,6 @@ def reply(args):
     through its own app-server (codex), or to a relay agent by ACP; nothing is typed.
     Prints one line for Home; 0 when it was sent."""
     from . import chat, multiplexers  # lazy, as in gone(); chat imports track
-
-    os.environ.pop("HC_TERMINAL_ID", None)  # inside an hc terminal, `hc send` wraps the text in <hc from="…">
 
     def say(line, code=1):
         print(line)
@@ -728,8 +724,6 @@ def interrupt(args):
     """`muster interrupt <card>`: stop the run's working agent's turn by its inbox, or through its own app-server (codex).
     Prints one line for Home; 0 when the turn was stopped."""
     from . import chat  # lazy, as in gone(); chat imports track
-
-    os.environ.pop("HC_TERMINAL_ID", None)  # as reply does
 
     def say(line, code=1):
         print(line)

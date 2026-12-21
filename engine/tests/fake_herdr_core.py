@@ -154,12 +154,12 @@ class HcWorld(OrcaWorld):
         out = {k: v for k, v in t.items() if k not in ("foreground", "argv")}
         if self.fg_late.get(t["address"]):
             self.fg_late[t["address"]] -= 1
-            return out | {"cols": 200}  # live: no foreground key for about 1 s after hc run
+            return out  # live: no foreground key for about 1 s after hc run
         if self.booting.get(t["address"]):
             self.booting[t["address"]] -= 1
             out["status"] = None
         shell = {"argv": t["argv"] or ["/bin/zsh", "-l"], "cwd": t["cwd"], "name": "zsh", "pid": t["pid"]}
-        return out | {"cols": 200, "foreground": t["foreground"] or shell}
+        return out | {"foreground": t["foreground"] or shell}
 
     def hc_cmd(self, argv):
         if argv[1] == "read":

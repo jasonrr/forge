@@ -50,7 +50,7 @@ class OrcaWorld(World):
         return handle in self.orca_agents
 
     def take(self, handle, text):
-        """A message by the inbox of the agent in handle, with the outcome send_mode gives a typed one
+        """A message by the inbox of the agent in handle, with the outcome send_mode gives it
         (fake_herdr.World.take)."""
         agent = self.orca_agents[handle]
         if self.send_mode == "blocked" or agent["state"] == "waiting":

@@ -37,13 +37,12 @@ TOOL = {"hook_event_name": "PostToolUse", "tool_name": "Read"}
 
 class Fake:
     def __init__(self):
-        self.calls, self.alive, self.raises, self.env, self.status = [], True, None, None, "idle"
+        self.calls, self.alive, self.raises, self.status = [], True, None, "idle"
 
     def agent(self, pane):
         return {"pane": pane, "agent_status": self.status} if self.alive else None
 
     def prompt(self, pane, text, **more):
-        self.env = os.environ.get("HC_TERMINAL_ID")
         self.calls.append(("prompt", pane, text, more) if more else ("prompt", pane, text))
         if self.raises:
             raise self.raises
@@ -306,15 +305,6 @@ def test_alive_is_false_when_ps_cannot_find_the_pid(monkeypatch):
 
 
 
-
-
-def test_hc_terminal_id_is_removed(card, fake, monkeypatch):
-    from muster import relay
-
-    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
-    monkeypatch.setattr(relay, "registry", lambda _: {"track": str(Path(card["cwd"]).resolve()), "track_version": 1})
-    track.hooked(runs.load(card["card"]), "stop", {"session_id": "s1", "address": {"multiplexer": "relay", "pane": "r1"}, "agent": "claude"})
-    assert send(card) == 0 and fake.env is None
 
 
 def test_no_run_json(monkeypatch, standalone_home, capsys):

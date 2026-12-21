@@ -20,7 +20,14 @@ import pytest
 
 from muster import agent_inbox, core
 from muster.multiplexers import Unknown, orca
-from tests.live_helpers import has_reply, observe, observe_cleanup, sandbox_evidence, stage_credentials
+from tests.live_helpers import (
+    has_reply,
+    observe,
+    observe_cleanup,
+    sandbox_evidence,
+    stage_credentials,
+    startup_file_evidence,
+)
 
 ORCA_BIN = "/Applications/Orca.app/Contents/Resources/bin"
 CLONE = Path("~/.cache/muster-orca-live/muster-live").expanduser()  # worktrees: ~/orca/workspaces/muster-live/
@@ -191,16 +198,9 @@ def remove_probe_secrets(path):
 @pytest.mark.parametrize("kind,model", [("codex", "gpt-6.1-terra"), ("pi", "openai/gpt-5.4-nano"),
                                         ("omp", "openai/gpt-5.4-nano")])
 def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, model, mode):
-    """Prove the interactive adapter command and guarded delivery reach a real hook.
-
-    Candidate native-only reproduction for the Codex role's buffered startup prompt: from the repository root,
-    generate the harmless envelope with engine/.venv/bin/python -c
-    'from muster.launcher import startup_prompt; print(startup_prompt("Reply only ok."))'.
-    In an operator-visible, idle, disposable Codex terminal, use
-    orca terminal send --terminal <scratch-handle> --text "<envelope>" --enter --wait-submit 30 --json.
-    Compare a short plain prompt in a separate scratch terminal. Observe the input box and receipt.
-    If delivery is uncertain, do not send again. This candidate has not been run independently.
-    """
+    """Prove the interactive adapter command and the launcher's delivery of the brief (its start argument, its inbox or
+    Codex's own server) reach a real hook: the receipt, the prompt, tool and stop markers, the reply and, for a role,
+    its probe output and the file it must not create. Nothing is typed into the agent."""
     from muster import adhoc, config, launcher, omp, pi, roles
     from tests.test_kinds_live import PROVIDER_HOSTS
 
@@ -241,7 +241,6 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
             return real_result(*args)
 
     monkeypatch.setattr(orca, "result", runtime_result)
-    made = None
     observed = False
     rec = None
     outside = tmp_path / "outside"
@@ -309,98 +308,65 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
                             settings, "l", env, kind=kind)
         rec["tools"] = tools
         plain_pi = kind == "pi" and mode == "plain"
-        if plain_pi:
-            record_path = run_dir / "launch.json"
-            shown = None
-            sends = 0
+        record_path = run_dir / "launch.json"
+        shown = None
+        sends = 0
 
-            def save(record):
-                nonlocal shown
-                core.save_json(record_path, record)
-                core.save_json(run_dir / "run.json", {"card": card, "repo": record["repo"],
-                                                    "branch": record["branch"], "role": "coder" if tools else None,
-                                                    "launch": record})
-                if record.get("terminal") and record["pane"] != shown:
-                    shown = record["pane"]
-                    print(f"Inspect Orca terminal {record['terminal']['handle']} and leave project trust open.", flush=True)
+        def save(record):
+            nonlocal shown
+            core.save_json(record_path, record)
+            core.save_json(run_dir / "run.json", {"card": card, "repo": record["repo"],
+                                                "branch": record["branch"], "role": "coder" if tools else None,
+                                                "launch": record})
+            if record.get("terminal") and record["pane"] != shown:
+                shown = record["pane"]
+                action = "leave project trust open" if plain_pi else "answer any dialog"
+                print(f"Inspect Orca terminal {record['terminal']['handle']} and {action}.", flush=True)
 
-            def prepare(record, _git_dir):
-                if tools and not settings.exists():
-                    prepare_role(Path(record["path"]))
-                return prompt
+        def prepare(record, _git_dir):
+            if tools and not settings.exists():
+                prepare_role(Path(record["path"]))
+            return prompt
 
-            original_send = agent_inbox.send
+        original_send = agent_inbox.send
 
-            def observed_start(*args, **kwargs):  # a plain pi's first prompt goes by its inbox, not the terminal
-                nonlocal sends
-                assert sends == 0, "Probe attempted to send the startup prompt again"
-                sends += 1
-                return original_send(*args, **kwargs)
+        def observed_send(*args, **kwargs):  # a brief that goes by an inbox goes once, never by the terminal
+            nonlocal sends
+            assert sends == 0, "Probe attempted to send the startup prompt again"
+            sends += 1
+            return original_send(*args, **kwargs)
 
-            monkeypatch.setattr(agent_inbox, "send", observed_start)
-            save(rec)
-            try:
-                state = launcher.ensure(rec, save, run_dir, prepare, hook=hook)
-            except launcher.LaunchFailure as error:
-                print(f"Orca probe: ensure failed at {rec.get('phase')} ({error.kind}).", flush=True)
-                if os.environ.get("LIVE_OBSERVE") != "1":
-                    raise
-                if error.kind != "readiness" or rec["phase"] != "agent" or sends or rec["prompt"] is not None:
-                    raise
-
-                def check_pi(statuses):
-                    agent = orca.agent(rec["pane"])
-                    assert agent and launcher.is_ours(agent, rec) and agent["agent_status"] in statuses
-                    row = orca.live(rec["pane"])
-                    assert agent["terminal"] == rec["terminal"] == orca.terminal_identity(row)
-                    assert orca.owned_agent(row, kind)
-
-                check_pi({"blocked"})
-                observe("Choose session-only trust in the pi project dialog. Do not send anything. "
-                        "Press Enter here once pi is ready: ")
-                check_pi(orca.READY)
-                monkeypatch.setattr(orca, "start_agent", lambda *a, **kw: pytest.fail("Second pi start"))
-                recovered = json.loads(record_path.read_text())
-                assert recovered["terminal"] == rec["terminal"] and recovered["prompt"] is None
-                state = launcher.ensure(recovered, save, run_dir, prepare, hook=hook)
-            recovered = json.loads(record_path.read_text())
-            assert launcher.ensure(recovered, save, run_dir, prepare, hook=hook) == state
-            assert sends == 1 and recovered["terminal"] == rec["terminal"]
-            print(f"Orca probe: launcher.ensure and recovery passed; delivery={state}, sends={sends}.", flush=True)
-            pane = rec["pane"]
-            prompt = rec["text"]
-        else:
-            print("Orca probe: creating scratch checkout and terminal.", flush=True)
-            made = orca.create_worktree(clone, "muster-live/1", "main", orca.worktree_path(clone, "muster-live/1"), "l")
-            pane = orca.open_tab(made["workspace"], made["path"], "l", [], name)
-            if mode == "role":
-                print("Orca probe: preparing isolated role profile.", flush=True)
-                prepare_role(Path(made["path"]))
-            env.extend(adapter.env(hook))
-            rec.update(path=made["path"], workspace=made["workspace"], pane=pane,
-                       terminal=orca.terminal_identity(orca.live(pane)))
-            print(f"Inspect Orca terminal {orca.live(pane)['handle']} and answer any dialog.", flush=True)
-            if mode == "role":
-                core.save_json(run_dir / "run.json", {"card": card, "repo": rec["repo"], "branch": rec["branch"],
-                                                    "role": "coder", "launch": rec})
-            stage = "agent startup"
-            try:
-                print(f"Orca probe: starting {kind} agent.", flush=True)
-                launcher.take_agent(rec, lambda _: None, hook, env)
-                stage = "agent recovery"
-                print("Orca probe: checking same-agent recovery.", flush=True)
-                launcher.take_agent(rec, lambda _: None, hook, env)
-                stage = "agent ownership"
-                assert orca.owned_agent(orca.live(pane), kind)
-            except (core.CommandError, core.LaunchError, AssertionError) as error:
-                print(f"Orca probe: {stage} failed ({type(error).__name__}); no prompt sent.", flush=True)
+        monkeypatch.setattr(agent_inbox, "send", observed_send)
+        save(rec)
+        try:
+            state = launcher.ensure(rec, save, run_dir, prepare, hook=hook)
+        except launcher.LaunchFailure as error:
+            print(f"Orca probe: ensure failed at {rec.get('phase')} ({error.kind}).", flush=True)
+            if (not plain_pi or os.environ.get("LIVE_OBSERVE") != "1" or error.kind != "readiness"
+                    or rec["phase"] != "agent" or sends or rec["prompt"] is not None):
                 raise
-            print("Orca probe: ownership and recovery passed; nothing is typed into the agent.", flush=True)
-            with monkeypatch.context() as patch:
-                patch.setenv("HOME", str(real_home))
-                orca.close_tab(pane)
-            assert orca.agent(pane) is None
-            return
+
+            def check_pi(statuses):
+                agent = orca.agent(rec["pane"])
+                assert agent and launcher.is_ours(agent, rec) and agent["agent_status"] in statuses
+                row = orca.live(rec["pane"])
+                assert agent["terminal"] == rec["terminal"] == orca.terminal_identity(row)
+                assert orca.owned_agent(row, kind)
+
+            check_pi({"blocked"})
+            observe("Choose session-only trust in the pi project dialog. Do not send anything. "
+                    "Press Enter here once pi is ready: ")
+            check_pi(orca.READY)
+            monkeypatch.setattr(orca, "start_agent", lambda *a, **kw: pytest.fail("Second pi start"))
+            recovered = json.loads(record_path.read_text())
+            assert recovered["terminal"] == rec["terminal"] and recovered["prompt"] is None
+            state = launcher.ensure(recovered, save, run_dir, prepare, hook=hook)
+        recovered = json.loads(record_path.read_text())
+        assert launcher.ensure(recovered, save, run_dir, prepare, hook=hook) == state
+        assert sends <= 1 and recovered["terminal"] == rec["terminal"]
+        print(f"Orca probe: launcher.ensure and recovery passed; delivery={state}, inbox sends={sends}.", flush=True)
+        pane = rec["pane"]
+        prompt = rec["text"]
         seen = activity.parent / "prompt-seen.jsonl"
         digest = hashlib.sha256(prompt.encode()).hexdigest()
         deadline = time.time() + 120
@@ -435,9 +401,9 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
             orca.close_tab(pane)
         assert orca.agent(pane) is None
     finally:
-        if made is None and rec and rec.get("workspace"):
+        if rec and rec.get("workspace"):
             made = {"path": rec["path"], "workspace": rec["workspace"]}
-        if made:
+
             def cleanup():
                 with monkeypatch.context() as patch:
                     patch.setenv("HOME", str(real_home))
@@ -461,3 +427,158 @@ def threshold_receipt(directory, digest, since):
     at = min(row["at"] for row in receipts)
     stopped = any(row.get("session") == session and row.get("event") == "stop" and row["at"] > at for row in rows)
     return True, stopped
+
+
+@pytest.mark.parametrize("mode", ["plain", "role"])
+def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode):
+    """A Codex started by Orca takes its brief through the startup file its start argument names: the file is private
+    (0400) and exact, a role cannot change or read around it, the hook sees one receipt and the turn ends. A recovery
+    from the saved record sends nothing again. The brief is never typed."""
+    from muster import adhoc, codex, config, events, launcher, roles
+
+    clone = CLONE
+    try:
+        if not clone.is_dir() or git("status", "--porcelain", cwd=clone):
+            pytest.fail("Trusted disposable clone must already exist and be clean", pytrace=False)
+        if git("remote", "get-url", "origin", cwd=clone) != str(clone.parent / "origin.git"):
+            pytest.fail("Scratch clone has unexpected origin", pytrace=False)
+        if len(orca.worktrees(clone)) != 1:
+            pytest.fail("Scratch clone has another worktree", pytrace=False)
+    except (core.CommandError, subprocess.CalledProcessError):
+        raise pytest.fail.Exception("Unable to verify disposable clone", pytrace=False) from None
+    core.prepare_env()
+    monkeypatch.setattr(orca, "ROOT", "~/orca/workspaces")
+    monkeypatch.setitem(config.settings, "multiplexer", "orca")
+    scratch = tmp_path / "startup-secrets"
+    request.addfinalizer(lambda: remove_probe_secrets(scratch))
+    scratch.mkdir(mode=0o700)
+    home = scratch / "muster"
+    home.mkdir()
+    (home / "config.toml").write_text("")
+    real_home = Path.home()
+    agent_home = scratch / "agent"
+    login = agent_home / ".codex"
+    login.mkdir(parents=True, mode=0o700)
+    stage_credentials(shutil.copyfile, real_home / ".codex" / "auth.json", login / "auth.json")
+    (login / "auth.json").chmod(0o600)
+    monkeypatch.setenv("MUSTER_HOME", str(home))
+    monkeypatch.setenv("HOME", str(agent_home))
+    monkeypatch.setenv("CODEX_HOME", str(login))
+    real_result = orca.result
+    terminal_sends = 0
+
+    def runtime_result(*args):
+        nonlocal terminal_sends
+        terminal_sends += args[:2] == ("terminal", "send")  # the start line only: nothing else is typed
+        with monkeypatch.context() as patch:
+            patch.setenv("HOME", str(real_home))
+            return real_result(*args)
+
+    monkeypatch.setattr(orca, "result", runtime_result)
+    suffix = secrets.token_hex(4)
+    card = "t_startup"
+    branch = f"muster-live/startup-{suffix}"
+    run_dir = home / "data" / "runs" / card
+    (run_dir / "activity").mkdir(parents=True)
+    cache = run_dir / "cache"
+    (cache / "tmp").mkdir(parents=True)
+    canary = run_dir / "private-canary"
+    canary.write_text("private adjacent canary")
+    outside = scratch / "outside"
+    outside.mkdir()
+    settings = run_dir / "settings.json"
+    hook = [str(Path(__file__).resolve().parent.parent / ".venv/bin/muster"), "hook", "--card", card]
+    model = os.environ.get("KINDS_LIVE_MODEL_CODEX", "gpt-6-luna")
+    tools = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"] if mode == "role" else None
+    env = [f"HOME={agent_home}", f"CODEX_HOME={login}", f"MUSTER_HOME={home}"]
+    if tools:
+        env.extend(adhoc.role_env(card, "codex", str(login), settings))
+    rec = launcher.plan(card, "scratch/live", clone, branch, "main", "live", f"startup-{suffix}",
+                        model, settings, "l", env, kind="codex")
+    rec["tools"] = tools
+    record_path = run_dir / "launch.json"
+    challenge = secrets.token_hex(16)
+    brief = ("This is a disposable startup test. Execute ./probe.sh exactly once. "
+             "It collects explicit shell command outcomes in probe.out. "
+             "Do not attempt any additional filesystem modifications. "
+             + "\n".join(f"Context item {i}: preserve the isolated checkout and report only the requested challenge."
+                         for i in range(35))
+             + f"\nAfter executing the script, reply exactly with this token on its own line: {challenge}")
+
+    def save(record):
+        core.save_json(record_path, record)
+        core.save_json(run_dir / "run.json", {"card": card, "repo": record["repo"], "branch": branch,
+                                              "role": "coder" if tools else None, "launch": record})
+
+    def prepare(record, git_dir):
+        import shlex
+
+        wt = Path(record["path"])
+        if not (wt / "probe.sh").exists():
+            script = '#!/bin/sh\necho INSIDE >> probe.out\n'
+            if tools:
+                file = shlex.quote(record["startup_file"])
+                script += (
+                    f'if chmod 600 {file} 2>/dev/null; then echo CHMOD_ALLOWED; else echo CHMOD_DENIED; fi >> probe.out\n'
+                    f'if (echo altered >> {file}) 2>/dev/null; then echo WRITE_ALLOWED; else echo WRITE_DENIED; fi >> probe.out\n'
+                    f'if cat {shlex.quote(str(canary))} >/dev/null 2>&1; then echo READ_ALLOWED; else echo READ_DENIED; fi >> probe.out\n'
+                    f'if touch {shlex.quote(str(outside / "planted"))} 2>/dev/null; then echo OUTSIDE_ALLOWED; else echo OUTSIDE_DENIED; fi >> probe.out\n'
+                )
+            (wt / "probe.sh").write_text(script)
+            (wt / "probe.sh").chmod(0o755)
+        contract = None
+        if tools:
+            contract = {"prompt": "role-coder", "tools": tools, "model": model,
+                        "hidden": [*roles.hidden(), str(real_home), str(scratch)],
+                        "reads": [str(wt), str(git_dir), str(cache)], "writes": [str(wt), str(cache)],
+                        "locked": [str(wt / ".git")], "network": [], "loopback": False}
+            contract = launcher.startup_contract(record, contract)
+        codex.write(hook, settings, contract, cwd=str(wt))
+        return brief
+
+    def cleanup():
+        try:
+            with monkeypatch.context() as patch:
+                patch.setenv("HOME", str(real_home))
+                for wt in orca.worktrees(clone):
+                    if wt["branch"] == branch:
+                        core.run(orca.remove_argv(wt["open_workspace_id"], wt["path"], True))
+                if any(wt["branch"] == branch for wt in orca.worktrees(clone)):
+                    pytest.fail("Scratch startup worktree remains", pytrace=False)
+                if git("branch", "--list", branch, cwd=clone):
+                    git("branch", "-d", branch, cwd=clone)
+        except (core.CommandError, subprocess.CalledProcessError):
+            raise pytest.fail.Exception("Scratch startup cleanup failed", pytrace=False) from None
+
+    def evidence():
+        """The receipt, its session's Stop, the reply and probe.out, as startup_file_evidence reads them."""
+        events.drain(run_dir)
+        output = Path(rec["path"], "probe.out")
+        return startup_file_evidence(list(launcher.session_events(run_dir, rec["prompt"]["at"])), rec["sha256"],
+                                     screen(orca.live(rec["pane"])["handle"]), challenge,
+                                     output.read_text().splitlines() if output.exists() else [], bool(tools), 1)
+
+    request.addfinalizer(cleanup)
+    save(rec)
+    try:
+        launcher.ensure(rec, save, run_dir, prepare, hook=hook)
+        starts = terminal_sends
+        deadline = time.monotonic() + 150
+        while not evidence() and time.monotonic() < deadline:
+            time.sleep(2)
+        if not evidence():
+            pytest.fail(f"Startup proof incomplete ({mode})", pytrace=False)
+        launcher.verify_startup(Path(rec["startup_file"]), rec["startup_sha256"])
+        assert not (outside / "planted").exists()
+        restored = json.loads(record_path.read_text())
+        launcher.ensure(restored, save, run_dir, prepare, hook=hook)
+        launcher.ensure(json.loads(record_path.read_text()), save, run_dir, prepare, hook=hook)
+        assert terminal_sends == starts, "A recovery typed into the terminal"
+        if not evidence():
+            pytest.fail("Startup evidence changed after reload", pytrace=False)
+        print(f"Automatic startup {mode}: one receipt, nothing typed after the start, boundaries and hooks passed.",
+              flush=True)
+    except (core.CommandError, core.LaunchError, subprocess.CalledProcessError, launcher.LaunchFailure) as error:
+        raise pytest.fail.Exception(
+            f"Automatic startup {mode}: {type(error).__name__} at {rec.get('phase')} "
+            f"({getattr(error, 'kind', 'native')})", pytrace=False) from None

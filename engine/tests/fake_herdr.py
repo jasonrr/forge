@@ -1,10 +1,9 @@
 """herdr, git and `gh pr list` as a launch sees them, with herdr 0.9.3's documented agent behaviour.
 
 agent-automation.mdx: `agent start` returns once Claude is detected and idle-ready (or fails with
-the agent still there); `agent prompt --wait` returns the first working/blocked state, or
-agent_blocked before sending anything, or agent_prompt_stalled / timeout, which prove nothing about
-delivery. `start` and `prompt` modes pick the outcome; `on_submit(text)` stands for Claude's
-UserPromptSubmit hook. `handle(argv)` returns None for a command it does not model.
+the agent still there). Nothing is typed into an agent: `agent prompt` and `agent send-keys` raise. `start` picks
+the start outcome; the `prompt` knob picks the outcome `take` (the inbox stand-in) gives a message;
+`on_submit(text)` stands for Claude's UserPromptSubmit hook. `handle(argv)` returns None for a command it does not model.
 """
 
 import json
