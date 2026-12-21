@@ -85,9 +85,10 @@ def test_claude_starts_directly_is_named_and_a_finished_pane_is_made_again(sessi
     start_claude("live-claude", argv, ["FORGE_LIVE=1"], role, workspace, checkout, panes)
     # Claude stays at its trust dialog (blocked): accepting would write a trust entry in the person's own config.
     found = herdr.agent("live-claude")
-    print("LIVE agent keys:", sorted(found), "name:", found.get("name"), "status:", found.get("status"),
+    print("LIVE agent keys:", sorted(found), "name:", found.get("name"), "status:", found.get("agent_status"),
           "kind:", found.get("agent"))
     assert found and found.get("name") == "live-claude" and found.get("pane_id") == panes[-1]
+    assert found.get("agent_status") == "blocked"
     assert herdr.labelled(workspace, "live-claude", str(checkout)) == panes[-1]
     process = info(panes[-1])
     group = process["foreground_processes"]
@@ -138,7 +139,8 @@ def test_the_environment_equals_herdrs_typed_lines_in_a_real_pane(session, tmp_p
         for path in (typed_file, direct_file):
             for p in (path, Path(f"{path}.tmp")):
                 p.unlink(missing_ok=True)
-    assert "PATH" in before and "PATH" in after
+    whole = "PATH" in before and "PATH" in after  # a bool, so a failure never prints an environment
+    assert whole
     kept = {k for k in {*before, *after} if k not in PER_PANE}
     differ = sorted(k for k in kept if before.get(k) != after.get(k))  # names only
     print("LIVE environments differ in:", differ)
@@ -167,6 +169,7 @@ def test_what_herdr_keeps_on_disk_and_after_a_restart(session, tmp_path):
     print("LIVE after restart, claude agents:", sum("claude" in json.dumps(a) for a in agents))
     print("LIVE after restart, a process holds the canary:",
           any("FORGE_CANARY" in line[1] for line in multiplexers.processes().values()))
+
 
 @pytest.mark.parametrize("kind", ["pi", "omp"])
 def test_a_pi_or_omp_role_starts_directly_through_the_launcher(session, tmp_path, monkeypatch, request, kind):
