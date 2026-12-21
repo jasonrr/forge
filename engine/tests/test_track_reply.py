@@ -1,4 +1,4 @@
-"""track.reply_to and `muster reply`: the engine's state decides when the human's text may be typed into the agent."""
+"""track.reply_to and `muster reply`: the engine's state decides when the human's text may be sent to the agent."""
 import hashlib
 import json
 import os
@@ -144,6 +144,46 @@ def test_a_relay_gets_the_paths_not_the_named_text(card, fake, monkeypatch, tmp_
     assert send(card) == 0
     assert fake.calls == [("prompt", "r1", "look", {"expected_track": fake.calls[0][3]["expected_track"], "images": [p]}),
                           ("prompt", "r1", "go on", {"expected_track": fake.calls[0][3]["expected_track"]})]
+
+
+def relay_session(card, monkeypatch):
+    from muster import relay
+
+    monkeypatch.setattr(relay, "registry", lambda _: {"track": str(Path(card["cwd"]).resolve()), "track_version": 1})
+    track.hooked(runs.load(card["card"]), "stop", {"session_id": "s1", "address": {"multiplexer": "relay", "pane": "r1"}, "agent": "claude"})
+
+
+def test_a_working_relay_agent_gets_the_text_queued(card, fake, monkeypatch, capsys):
+    relay_session(card, monkeypatch)
+    fake.status = "working"
+    assert send(card) == 0
+    assert [c[:3] for c in fake.calls] == [("queue", "r1", "go on")] and "expected_track" in fake.calls[0][3]
+    assert said(capsys) == "Sent to the agent. It works now and takes the message when its turn ends."
+
+
+def test_a_relay_whose_agent_is_gone_is_sent_nothing(card, fake, monkeypatch, capsys):
+    relay_session(card, monkeypatch)
+    fake.alive = False
+    assert send(card) == 1 and fake.calls == []
+    assert said(capsys) == "Not sent: the agent's session is gone"
+
+
+def test_a_relay_text_is_one_line_and_not_empty(card, fake, monkeypatch, capsys):
+    relay_session(card, monkeypatch)
+    assert send(card, "a\x1b[201~b\x03c\nd") == 0
+    assert [c[:3] for c in fake.calls] == [("prompt", "r1", "a[201~bc d")]
+    fake.calls.clear()
+    capsys.readouterr()
+    assert send(card, "  \x1b\x03 ") == 1 and fake.calls == []
+    assert said(capsys) == "Not sent: the message is empty"
+
+
+def test_a_relay_that_refuses_or_fails_is_reported(card, fake, monkeypatch, capsys):
+    relay_session(card, monkeypatch)
+    fake.raises = multiplexers.Refused("the relay is busy")
+    assert send(card) == 1 and said(capsys) == "Not sent: the relay is busy"
+    fake.raises = core.CommandError("boom")
+    assert send(card) == 1 and said(capsys).startswith("Delivery could not be confirmed")
 
 
 def test_a_relay_of_older_code_is_not_sent_pictures(card, fake, monkeypatch, tmp_path, capsys):
@@ -347,7 +387,7 @@ def merge_request(card):
                                                                   "multi": False, "options": [{"label": "Merge PR #3", "description": ""}]}])
 
 
-def test_a_note_on_a_closed_full_access_request_is_not_typed(card, fake, monkeypatch, capsys):
+def test_a_note_on_a_closed_full_access_request_is_not_sent(card, fake, monkeypatch, capsys):
     waiting(monkeypatch, card, address=ADDRESS)
     req = merge_request(card)
     decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge"})
@@ -368,7 +408,7 @@ def test_a_note_that_equals_a_choice_label_is_that_choice_not_a_reply(card, fake
 
 
 
-def test_a_stale_reply_does_not_type_into_an_unavailable_run(card, fake, tree, monkeypatch):
+def test_a_stale_reply_is_not_sent_to_an_unavailable_run(card, fake, tree, monkeypatch):
     waiting(monkeypatch, card, address=ADDRESS)
     assert target(card)
     tree["wt"].rename(tree["wt"].with_name("moved"))
@@ -458,7 +498,7 @@ SID = "5f0c2a9e-0000-4000-8000-000000000001"
 
 def test_status_names_the_chat_of_a_terminal_session(card, fake, monkeypatch):
     assert snap(card)["chat"] is None                                    # no session
-    waiting(monkeypatch, card, session=SID, address=ADDRESS)  # no agent kind: nothing is typed, so it takes nothing
+    waiting(monkeypatch, card, session=SID, address=ADDRESS)  # no agent kind: it takes nothing
     assert snap(card)["chat"] == {"id": SID, "agent": None, "lines": False, "interrupt": False, "state": "idle",
                                   "reply": False, "reply_why": track.NO_INBOX}
     hook(monkeypatch, card, "ask", session_id=SID, address=ADDRESS, **QUESTION)
@@ -466,7 +506,7 @@ def test_status_names_the_chat_of_a_terminal_session(card, fake, monkeypatch):
 
 
 def test_a_session_with_no_agent_kind_gets_no_message_and_says_why(card, monkeypatch, capsys):
-    """Stage 3c: nothing is typed into a terminal, so a session file from before the hooks named the agent takes nothing."""
+    """Stage 3c: nothing goes to a terminal, so a session file from before the hooks named the agent takes nothing."""
     monkeypatch.setattr(multiplexers, "get", lambda name: pytest.fail(f"asked the {name} multiplexer"))
     hook(monkeypatch, card, "stop", address=TMUX)  # no agent key
     chat = snap(card)["chat"]

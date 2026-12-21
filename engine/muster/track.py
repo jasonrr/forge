@@ -495,8 +495,8 @@ def approve(args):
 
 
 def reply(args):
-    """`muster reply <card> --text <text>`: put the human's text in the inbox of the run's agent (claude, pi, omp) or send it through its own app-server
-    (codex), or to a relay agent by ACP; nothing is typed.
+    """`muster reply <card> --text <text>`: put the human's text in the inbox of the run's agent (claude, pi, omp) or send it
+    through its own app-server (codex), or to a relay agent by ACP; nothing is typed.
     Prints one line for Home; 0 when it was sent."""
     from . import chat, multiplexers  # lazy, as in gone(); chat imports track
 

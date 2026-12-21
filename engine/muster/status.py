@@ -80,7 +80,8 @@ def moved_at(rec):
 
 def chat_of(rec, now, presence, s, no_inbox=track.no_inbox):
     """The chat a Full access run has in a terminal, or None: the session's id and agent, what the multiplexer proved
-    for it, its own state (working, blocked or idle: chat.state_of), and whether it takes a message now (reply_why: why it takes none)."""
+    for it, its own state (working, blocked or idle: chat.state_of), and whether it takes a message now (reply_why:
+    why it takes none)."""
     from . import chat  # lazy, as track.reply_to
 
     if s is None:
