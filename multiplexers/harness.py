@@ -1,9 +1,10 @@
-"""Harness-neutral return address and report helper: an inbox for claude, pi and omp sessions, a conversation for codex."""
+"""Harness-neutral return address and report helper: an inbox for claude, pi and omp sessions, a conversation for codex, and a herdr start that types nothing."""
 
 import json
 import os
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import time
@@ -13,6 +14,81 @@ REPORT = re.compile(r'[a-z0-9][a-z0-9-]{0,62}: (done|blocked|failed) — PR #\S+
 
 
 CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f]')  # an escape code in a report would reach the dispatcher's terminal
+
+
+# The engine's start_line wrapper (engine/muster/multiplexers/__init__.py, not imported: the forge side never imports the
+# engine): the agent runs with a login shell's PATH as the pane's own program, and a login shell stays when it exits.
+HERDR_WRAP = ['/bin/zsh', '-lic', '"$@"; exec "$0" -li', '/bin/zsh']
+
+
+class StartUncertain(Exception):
+    """herdr may have made the tab: the request went out and no answer to it came back."""
+
+
+def herdr_socket(session=None):
+    """The socket that `herdr status server --json` names under "socket"; a named session's own with --session."""
+    try:
+        path = json.loads(command('herdr', *(['--session', session] if session else []), 'status', 'server', '--json')).get('socket')
+    except (ValueError, AttributeError):
+        path = None
+    if not isinstance(path, str) or not path.startswith('/'):
+        raise ValueError('herdr names no socket')
+    return path
+
+
+def herdr_start(workspace, cwd, label, argv, session=None):
+    """A new tab labelled label in workspace whose one pane, labelled label too, runs argv in cwd as its own program:
+    herdr's layout.apply, one JSON line out and one back (live 2026-12-21, herdr 0.9.5). Nothing is typed. Returns the
+    pane id. Refused (ValueError) before anything is sent; StartUncertain once it was sent with no answer of it.
+    Never sent again."""
+    if not workspace or not label or CONTROL.search(label) or not os.path.isabs(cwd) or not argv or not argv[0]:
+        raise ValueError('invalid arguments')
+    request = {'id': secrets.token_hex(4), 'method': 'layout.apply',
+               'params': {'workspace_id': workspace, 'tab_label': label, 'focus': False,
+                          'root': {'type': 'pane', 'command': [*HERDR_WRAP, *argv], 'cwd': cwd, 'label': label}}}
+    path, sent = herdr_socket(session), False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(10)
+            s.connect(path)
+            sent = True
+            s.sendall(json.dumps(request).encode() + b'\n')
+            got = json.loads(s.makefile('rb').readline())
+    except (OSError, ValueError):
+        if sent:
+            raise StartUncertain(label) from None
+        raise ValueError('herdr: no server at its socket') from None
+    if not isinstance(got, dict) or got.get('id') != request['id']:
+        raise StartUncertain(label)
+    if 'result' not in got:  # herdr's code only: its message may quote the params
+        error = got.get('error')
+        code = error.get('code') if isinstance(error, dict) else None
+        raise ValueError(f"herdr refused: {CONTROL.sub(' ', code) if code and isinstance(code, str) else 'no result'}")
+    try:
+        pane = got['result']['layout']['root']['pane_id']
+    except (KeyError, TypeError):
+        pane = None
+    if not pane or not isinstance(pane, str):
+        raise StartUncertain(label)
+    return pane
+
+
+def herdr_main(args):
+    session = None
+    if args[:1] == ['--session'] and len(args) > 1:
+        session, args = args[1], args[2:]
+    if len(args) < 5 or args[3] != '--':
+        print('start refused: usage: herdr-start [--session <name>] <workspace> <cwd> <label> -- <argv>...', file=sys.stderr)
+        return 1
+    try:
+        print(herdr_start(args[0], args[1], args[2], args[4:], session))
+    except StartUncertain:
+        print(f'start uncertain: herdr may have made the tab {args[2]}; look for it before you start again', file=sys.stderr)
+        return 2
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        print(f'start refused: {error}', file=sys.stderr)
+        return 1
+    return 0
 
 
 class ReportInvalid(ValueError):
@@ -137,6 +213,8 @@ def report(address, message):
 
 def main():
     kind = sys.argv[1] if len(sys.argv) > 1 else ''
+    if kind == 'herdr-start':
+        return herdr_main(sys.argv[2:])
     try:
         if len(sys.argv) == 3 and kind == 'address':
             print(json.dumps(address(sys.argv[2]), separators=(',', ':')))
