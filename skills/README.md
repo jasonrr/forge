@@ -4,14 +4,17 @@ A skill is a Markdown file of instructions, `SKILL.md`, that an agent harness lo
 
 ```mermaid
 flowchart LR
-  start[start] --> brainstorm[brainstorm]
-  brainstorm --> design[Design file<br/>docs/decisions]
-  design --> plan[plan]
-  plan --> planfile[Plan file<br/>docs/plans]
-  planfile --> build[build]
-  build --> pr[Draft pull request]
-  pr --> review[review-branch]
-  review --> merge[Merge]
+  start[start]
+  brainstorm[brainstorm]
+  plan[plan]
+  build[build]
+  review[review-branch]
+  merge([Merge])
+  start --> brainstorm
+  brainstorm -->|design file| plan
+  plan -->|plan file| build
+  build -->|pull request| review
+  review --> merge
 ```
 
 `start` can also go straight to `plan`, `build` or `debug`, by what already exists for the work.

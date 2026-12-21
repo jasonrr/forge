@@ -4,17 +4,17 @@ The show tool lets an agent draw charts, tables, diagrams, pictures and diffs in
 
 ```mermaid
 flowchart LR
-  call[Agent session]
+  session[Agent session]
   show[show.mjs]
   page[Page]
   pane[terminal-browser<br/>pane]
   picker[Picker<br/>fzf]
   mod[forge-show mod]
-  call -->|tool call| show
+  session -->|tool call| show
   show --> page
   page --> pane
   show -->|choice block| picker
-  picker -->|answer| call
+  picker -->|answer| session
   mod -->|theme| page
   mod -->|window| picker
 ```

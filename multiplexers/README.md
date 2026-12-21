@@ -6,12 +6,14 @@ An adapter file holds everything one terminal multiplexer needs, so the skills n
 
 ```mermaid
 flowchart LR
-  S[Skill in a session] --> D[Detect]
-  D --> A[Adapter file]
-  A --> M[Multiplexer commands]
-  M --> W[Child agent<br/>in a new pane]
-  W -->|when done| H[harness.py report]
-  H --> I[Dispatcher inbox]
+  skill[Skill in<br/>a session]
+  adapter[Adapter file]
+  commands[Multiplexer<br/>commands]
+  child[Child agent<br/>in a new pane]
+  skill -->|Detect| adapter
+  adapter --> commands
+  commands --> child
+  child -->|harness.py report| skill
 ```
 
 The diagram shows a dispatch. A skill reads this file and does **Detect**, which names the multiplexer the session is in, or none. It then runs the sections of that multiplexer's adapter file that it needs. `plan` and `start` use **Open work** to make a worktree and start a child agent in a new pane. `review-branch` uses **Reviewers** to start reviewer agents. Other skills use **Track** and **Close**. With no multiplexer, or one with no window, the skill works in its own session.
