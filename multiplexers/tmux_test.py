@@ -421,6 +421,27 @@ class DetectTest(unittest.TestCase):
                 tmux.codex_report(json.dumps(row), 'line')
             run.assert_not_called()
 
+    def test_an_own_server_must_still_have_its_codex(self):
+        identity = {'socket_path': '/private/tmp/fcx.Ab12Cd/s', 'socket_dev': 1, 'socket_ino': 2}
+        thread = '12345678-1234-1234-1234-123456789abc'
+        for endpoint, parent, program, expected in (
+                ('unix:///tmp/fcx.Ab12Cd/s', 11, '/opt/homebrew/bin/codex', True),
+                ('unix:///tmp/muster-501-ab12cd34/codex-0123456789abcdef.sock', 11, 'codex', True),
+                ('unix:///tmp/fcx.Ab12Cd/s', 1, 'codex', False),
+                ('unix:///tmp/fcx.Ab12Cd/s', 11, '/bin/zsh', False),
+                ('unix:///tmp/shared/s', 1, 'codex', True)):
+            address = json.dumps({'endpoint': endpoint, 'thread': thread, 'server_pid': 12, 'server_started': 'then', **identity})
+            with self.subTest(endpoint=endpoint, parent=parent, program=program), \
+                    patch.object(tmux, 'start_time', return_value='then'), patch.object(tmux, 'codex_endpoint', return_value=endpoint), \
+                    patch.object(tmux, 'codex_listener', return_value=identity), \
+                    patch.object(tmux, 'command', return_value=f'12 {parent}\n11 1\n'), \
+                    patch.object(tmux, 'process_argv', return_value=[program, '--remote', endpoint]):
+                if expected:
+                    self.assertEqual(tmux.validate_codex_address(address)['server_pid'], 12)
+                else:
+                    with self.assertRaisesRegex(tmux.CodexEnded, '^the Codex of this address has ended$'):
+                        tmux.validate_codex_address(address)
+
     def test_send_refuses_without_native_command(self):
         error = io.StringIO()
         with patch.object(tmux.sys, "argv", ["tmux.py", "send", "address", "claude", "report"]), patch.object(tmux, "command") as command, contextlib.redirect_stderr(error):
@@ -609,8 +630,9 @@ class PairTest(unittest.TestCase):
 
     def test_pair_proves_only_listed_pair(self):
         with patch.object(tmux, 'PAIRS', frozenset({('pi', 'claude'), ('pi', 'codex')})):
-            self.assertEqual(self.run_main('pair', 'pi', 'claude'), (0, 'proven\n', ''))
-            for worker, dispatcher in (('pi', 'omp'), ('claude', 'claude'), ('pi', 'codex')):
+            for worker, dispatcher in (('pi', 'claude'), ('pi', 'codex')):
+                self.assertEqual(self.run_main('pair', worker, dispatcher), (0, 'proven\n', ''))
+            for worker, dispatcher in (('pi', 'omp'), ('claude', 'claude'), ('claude', 'codex')):
                 self.assertEqual(self.run_main('pair', worker, dispatcher)[0], 1)
 
     def run_worker(self, pairs=frozenset({('pi', 'pi')}), argv=None, observe=None, owned=True, validate=None, descends=True):
@@ -633,7 +655,7 @@ class PairTest(unittest.TestCase):
     def test_launch_worker_refuses_without_launch(self):
         cases = {
             'pair': dict(pairs=frozenset()),
-            'codex dispatcher': dict(pairs=frozenset({('pi', 'codex')}), argv=self.worker_argv(kind='codex')),
+            'codex dispatcher with an inbox address': dict(pairs=frozenset({('pi', 'codex')}), argv=self.worker_argv(kind='codex')),
             'pane keys': dict(argv=self.worker_argv(pane={**self.pane, 'extra': 1})),
             'pane changed': dict(observe={**self.pane, 'pid': 99}),
             'not owned': dict(owned=False),
@@ -647,6 +669,23 @@ class PairTest(unittest.TestCase):
                 result, launch, *_ = self.run_worker(**case)
                 self.assertEqual(result[0], 1)
                 launch.assert_not_called()
+
+    def test_launch_worker_takes_a_codex_dispatcher_by_its_own_server(self):
+        codex = {'endpoint': 'unix:///tmp/fcx.Ab12Cd/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 13,
+                 'server_started': 'then', 'socket_path': '/private/tmp/fcx.Ab12Cd/s', 'socket_dev': 1, 'socket_ino': 2}
+        argv = ['launch-worker', json.dumps(self.pane), 'codex', json.dumps(codex), '/tmp/work', 'pi', 'm', 'brief']
+        with patch.object(tmux, 'validate_codex_address', return_value=codex) as check:
+            result, launch, obs, own, val, child = self.run_worker(pairs=frozenset({('pi', 'codex')}), argv=argv)
+        self.assertEqual(result[0], 0)
+        launch.assert_called_once()
+        val.assert_not_called()
+        self.assertEqual(check.call_count, 2)
+        self.assertEqual(own.call_args_list[0].args, (self.pane, 'codex'))
+        for name, options in (('server changed', {'side_effect': ValueError('server changed')}), ('foreign server', None)):
+            with self.subTest(name), patch.object(tmux, 'validate_codex_address', **(options or {'return_value': codex})):
+                result, launch, *_ = self.run_worker(pairs=frozenset({('pi', 'codex')}), argv=argv, descends=options is not None)
+            self.assertEqual(result[0], 1)
+            launch.assert_not_called()
 
     def test_descends_walks_to_pane_pid(self):
         table = '10 1\n11 10\n12 11\n20 1'
@@ -672,11 +711,13 @@ class PairTest(unittest.TestCase):
         cases = ('done', 'failed', 'blocked', 'blocked-then-done', 'blocked-then-failed', 'busy', 'approval', 'replacement', 'lost-sender-result')
 
         def passed(worker, dispatcher, case):
+            # A codex dispatcher counts only with its own server (codex-start.sh); shared-server rows are older evidence.
             return [r['outcome'] for r in gate if r['case'] == 'tmux-pair-' + case and r['result'] == 'pass'
-                    and r['sender']['kind'] == worker and r['receiver']['kind'] == dispatcher]
+                    and r['sender']['kind'] == worker and r['receiver']['kind'] == dispatcher
+                    and (dispatcher != 'codex' or r['receiver']['mode'] == 'own-server')]
 
         for worker in self.kinds:
-            for dispatcher in ('claude', 'pi', 'omp'):
+            for dispatcher in ('claude', 'codex', 'pi', 'omp'):
                 holds = True
                 for case in cases:
                     got = passed(worker, dispatcher, case)
@@ -686,7 +727,6 @@ class PairTest(unittest.TestCase):
                         holds = holds and bool(got)
                 with self.subTest(worker=worker, dispatcher=dispatcher):
                     self.assertEqual((worker, dispatcher) in tmux.PAIRS, holds)
-
 
 if __name__ == '__main__':
     unittest.main()

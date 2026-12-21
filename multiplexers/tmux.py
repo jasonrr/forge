@@ -163,6 +163,10 @@ class CodexAddressRefused(ValueError):
     pass
 
 
+class CodexEnded(ValueError):
+    pass
+
+
 def codex_address():
     thread = os.environ.get('CODEX_THREAD_ID', '')
     if not os.environ.get('CODEX_TOOL_CALL_ID'):
@@ -219,6 +223,16 @@ def validate_codex_address(address):
             or codex_listener(pid, endpoint, identity) != identity or codex_endpoint(pid) != endpoint
             or start_time(pid) != row['server_started']):
         raise ValueError('server changed')
+    if OWN_SERVER.fullmatch(endpoint):
+        # A server of its own stays, with parent pid 1, when its Codex screen ends and the pane's shell stays (seen live
+        # 2026-12-21). A message there would land in a thread that no pane shows.
+        parents = {}
+        for line in command('ps', '-A', '-o', 'pid=,ppid=').splitlines():
+            child, parent = map(int, line.split())
+            parents[child] = parent
+        screen = parents.get(pid, 1)
+        if screen <= 1 or os.path.basename((process_argv(screen) or [''])[0]) != 'codex':
+            raise CodexEnded('the Codex of this address has ended')
     return row
 
 
@@ -395,7 +409,7 @@ class LaunchUncertain(Exception):
     pass
 
 
-# (worker, dispatcher) pairs with a full pass in engine/tests/contract/messaging/gate.json. Cut test: without this gate a dispatcher makes a checkout for a worker that cannot report back.
+# (worker, dispatcher) pairs with a full pass in engine/tests/contract/messaging/gate.json (a codex dispatcher's rows must have receiver mode own-server). Cut test: without this gate a dispatcher makes a checkout for a worker that cannot report back.
 PAIRS = frozenset({('claude', 'claude'), ('codex', 'claude'), ('pi', 'claude'), ('omp', 'claude'),
                    ('claude', 'pi'), ('codex', 'pi'), ('pi', 'pi'), ('omp', 'pi'),
                    ('claude', 'omp'), ('codex', 'omp'), ('pi', 'omp'), ('omp', 'omp')})
@@ -406,7 +420,7 @@ class PairUnproved(Exception):
 
 
 def pair_proven(worker, dispatcher):
-    return dispatcher in ('claude', 'pi', 'omp') and worker in ('claude', 'codex', 'pi', 'omp') and (worker, dispatcher) in PAIRS
+    return dispatcher in ('claude', 'codex', 'pi', 'omp') and worker in ('claude', 'codex', 'pi', 'omp') and (worker, dispatcher) in PAIRS
 
 
 def descends(pid, root):
@@ -426,8 +440,14 @@ def descends(pid, root):
 def verify_dispatcher(pane, kind, address):
     if observe(pane['socket'], pane['pane_id']) != pane or not owned(pane, kind):
         raise ValueError('ownership unavailable')
-    row = harness.validate(address)
-    if row['kind'] != kind or not descends(row['pid'], pane['pid']):
+    if kind == 'codex':  # a Codex dispatcher's address is its own app-server, a child of its pane's process
+        pid = validate_codex_address(address)['server_pid']
+    else:
+        row = harness.validate(address)
+        if row['kind'] != kind:
+            raise ValueError('return address unavailable')
+        pid = row['pid']
+    if not descends(pid, pane['pid']):
         raise ValueError('return address unavailable')
 
 
