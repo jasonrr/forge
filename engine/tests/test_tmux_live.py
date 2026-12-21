@@ -475,8 +475,7 @@ def test_live_plain_prompt(server, monkeypatch, tmp_path, request, kind, mode):
     agent = tmux.agent(rec["pane"])
     assert agent and launcher.is_ours(agent, rec)
     assert tmux.terminal_identity(tmux.observe(socket, pane_id)) == rec["terminal"]
-    # (b) the prompt was the start argument
-    # (c) and (d): the exact prompt, then Stop, then the reply once
+    # (b), (c) and (d): the exact prompt (the start argument), then Stop, then the reply once
     seen, stop = run_dir / "prompt-seen.jsonl", run_dir / "activity" / "stop"
     deadline = time.monotonic() + 240
     sessions = set()
