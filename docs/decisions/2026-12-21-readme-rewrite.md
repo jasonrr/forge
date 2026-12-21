@@ -84,3 +84,4 @@ None.
 - T4 commit 80be4496 and its review fix — deviation: none (skills/README.md is safe: pi skips a root file with no description, omp loads only SKILL.md) — not fixed: none
 - T5 commit 30eac99b and its review fix — deviation: none — not fixed: none
 - T6 commit e51692ad and its review fix — deviation: architecture.md has a table of pipeline steps; design.md gives five reasons that the old file did not have — not fixed: none
+- T7 commit dfd5662a, dab77b5a and the review fix — deviation: long cells of the Surface API table moved to lists under it; stale facts corrected beyond the prose — not fixed: none
