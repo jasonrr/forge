@@ -19,6 +19,8 @@ Things only a live run shows:
 - (ii) The login shell that stays has no child processes (`pgrep -P` empty) on this machine, with the person's oh-my-zsh and prompt plugin, so the recovery is not refused.
 - (iii) In the first 2 s after `hc run`: the terminal is `live` at once; the first reading (about 60 ms) has no foreground; from about 400 ms the foreground is the program (`sleep 30`) in a probe with a fast program. (The wrapper zsh as foreground while it reads rc files did not show in this probe; the code still waits through it.)
 
+- (iv) `hc get` also has no foreground for a moment while the agent exits. One later run of the end-to-end case failed on it in the test itself; after the test waited through it, three runs in a row passed (9 of 9).
+
 Deviation: the Claude trust dialog was not accepted (it writes a lasting trust entry in the person's own Claude config), so no case reaches a ready prompt; every assertion holds with Claude `blocked`.
 
 Result: pass

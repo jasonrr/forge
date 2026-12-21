@@ -1772,7 +1772,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Claude draws a message that waits behind an open permission dialog above that dialog, and the running tool's clock counts → a whole-pane equality check during a Claude dialog fails by the inbox too; compare from the dialog's top rule down, or choose another rule.
 - An inbox reader that answers only after a turn starts keeps its taken set in memory → a plugin reload in that window delivers the prompt again; mark a command taken in OUT before delivering it.
 
-
 ## direct-start-herdr-app (PR #828, 2026-12-20)
 
 - `hc run` shows no foreground for about 1 s after the terminal is made → a start check waits through a missing foreground and never reads it as "no agent".
@@ -1784,3 +1783,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - SIGKILL of the terminal's process does not finish an `hc` terminal made with `--keep`: it comes back live as a shell → `hc kill` finishes a terminal in a test.
 - A simulated shell line ran the system `PATH` first after a login shell's `path_helper`, and `SHLVL` differed because `zsh -lic` execs its last command → a simulation puts the stand-ins first on `PATH` in the home's `.zprofile` and leaves `SHLVL` out of the comparison.
 - Accepting Claude's trust dialog in a live test writes to the person's config → leave the agent at the dialog when the assertion holds there.
+- A removal by name of a finished terminal took any workspace's one, because the workspace check saw only live terminals → a removal checks the label of the exact thing it removes, live or finished.
+- `hc get` also has no foreground for a moment while an agent exits (a live run failed on it) → a reader of `foreground` never indexes it, in a test too.
