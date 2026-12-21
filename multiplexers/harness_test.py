@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -215,6 +216,115 @@ class MainTest(Base):
         original = harness.send
         with patch.object(harness, 'send', side_effect=lambda a, *args, **kw: original(a, *args, **{**kw, 'wait': 0.3})):
             self.assertEqual(self.run_main('report', box.address(), REPORT), (2, '', 'uncertain: no answer\n'))
+
+
+class FakeHerdr:
+    """herdr's socket for one request: it records the JSON line it got and answers answer(request): bytes, or None to
+    close with no answer."""
+
+    def __init__(self, test, answer):
+        self.root = tempfile.mkdtemp(dir='/tmp')
+        self.path, self.got = self.root + '/s', []
+        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            self.server.bind(self.path)
+        except PermissionError:
+            self.close()
+            test.skipTest('this sandbox refuses a Unix socket')
+        self.server.listen(1)
+        threading.Thread(target=self.serve, args=(answer,), daemon=True).start()
+
+    def serve(self, answer):
+        conn, _ = self.server.accept()
+        with conn:
+            request = json.loads(conn.makefile('rb').readline())
+            self.got.append(request)
+            out = answer(request)
+            if out is not None:
+                conn.sendall(out)
+
+    def close(self):
+        self.server.close()
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
+def made(pane):
+    return lambda request: json.dumps({'id': request['id'], 'result': {'layout': {'root': {'pane_id': pane}}}}).encode() + b'\n'
+
+
+class HerdrStartTest(unittest.TestCase):
+    ARGV = ['claude', '--model', 'sonnet', '--', 'Read .forge-brief.md']
+
+    def herdr(self, answer):
+        fake = FakeHerdr(self, answer)
+        self.addCleanup(fake.close)
+        status = patch.object(harness, 'command', return_value=json.dumps({'socket': fake.path}))
+        self.command = status.start()
+        self.addCleanup(status.stop)
+        return fake
+
+    def test_one_layout_apply_runs_the_argv_as_the_panes_own_program(self):
+        fake = self.herdr(made('w1:p3'))
+        self.assertEqual(harness.herdr_start('w1', '/tmp/c', 'build-x', self.ARGV), 'w1:p3')
+        (request,) = fake.got
+        self.assertEqual(request['method'], 'layout.apply')
+        self.assertEqual(request['params'], {'workspace_id': 'w1', 'tab_label': 'build-x', 'focus': False, 'root': {
+            'type': 'pane', 'command': [*harness.HERDR_WRAP, *self.ARGV], 'cwd': '/tmp/c', 'label': 'build-x'}})
+        self.command.assert_called_once_with('herdr', 'status', 'server', '--json')
+
+    def test_a_named_session_asks_its_own_server(self):
+        self.herdr(made('w1:p3'))
+        harness.herdr_start('w1', '/tmp/c', 'build-x', self.ARGV, session='fx3c-ab12cd')
+        self.command.assert_called_once_with('herdr', '--session', 'fx3c-ab12cd', 'status', 'server', '--json')
+
+    def test_an_error_is_a_refusal_by_its_code_only(self):
+        self.herdr(lambda r: json.dumps({'id': r['id'], 'error': {'code': 'workspace_not_found', 'message': 'SECRET'}}).encode() + b'\n')
+        with self.assertRaises(ValueError) as caught:
+            harness.herdr_start('w1', '/tmp/c', 'build-x', self.ARGV)
+        self.assertIn('workspace_not_found', str(caught.exception))
+        self.assertNotIn('SECRET', str(caught.exception))
+
+    def test_no_answer_or_another_id_after_the_send_is_uncertain(self):
+        for answer in (lambda r: None, lambda r: b'{"id": "other", "result": {}}\n'):
+            with self.subTest(answer):
+                self.herdr(answer)
+                with self.assertRaises(harness.StartUncertain):
+                    harness.herdr_start('w1', '/tmp/c', 'build-x', self.ARGV)
+
+    def test_no_server_or_no_socket_is_a_refusal(self):
+        for status, why in ((json.dumps({'socket': '/tmp/none-such-herdr/s'}), 'no server'), ('not json', 'names no socket')):
+            with self.subTest(why), patch.object(harness, 'command', return_value=status):
+                with self.assertRaisesRegex(ValueError, why):
+                    harness.herdr_start('w1', '/tmp/c', 'build-x', self.ARGV)
+
+    def test_bad_arguments_ask_nothing(self):
+        with patch.object(harness, 'command', side_effect=AssertionError('asked herdr')):
+            for args in (('', '/tmp/c', 'x', self.ARGV), ('w1', 'rel', 'x', self.ARGV), ('w1', '/tmp/c', '', self.ARGV),
+                         ('w1', '/tmp/c', 'x', [])):
+                with self.subTest(args), self.assertRaisesRegex(ValueError, 'invalid arguments'):
+                    harness.herdr_start(*args)
+
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(sys, 'argv', ['harness.py', 'herdr-start', *args]), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            code = harness.main()
+        return code, out.getvalue(), err.getvalue()
+
+    def test_main_prints_the_pane_or_why_not(self):
+        with patch.object(harness, 'herdr_start', return_value='w1:p3') as start:
+            self.assertEqual(self.run_main('--session', 's1', 'w1', '/tmp/c', 'build-x', '--', *self.ARGV), (0, 'w1:p3\n', ''))
+            start.assert_called_once_with('w1', '/tmp/c', 'build-x', self.ARGV, 's1')
+            code, _, err = self.run_main('w1', '/tmp/c', 'build-x', *self.ARGV)  # no "--"
+            self.assertEqual(code, 1)
+            self.assertIn('start refused: usage', err)
+        with patch.object(harness, 'herdr_start', side_effect=harness.StartUncertain('build-x')):
+            code, out, err = self.run_main('w1', '/tmp/c', 'build-x', '--', *self.ARGV)
+            self.assertEqual((code, out), (2, ''))
+            self.assertIn('start uncertain', err)
+        with patch.object(harness, 'herdr_start', side_effect=ValueError('herdr refused: workspace_not_found')):
+            code, _, err = self.run_main('w1', '/tmp/c', 'build-x', '--', *self.ARGV)
+            self.assertEqual((code, err), (1, 'start refused: herdr refused: workspace_not_found\n'))
 
 
 if __name__ == '__main__':
