@@ -8,10 +8,12 @@ observed as JSON.
 import json
 import os
 import pwd
+import re
 import secrets
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import time
@@ -22,7 +24,7 @@ from pathlib import Path
 import pytest
 from websockets.sync.client import unix_connect
 
-from muster import codex, codex_server, roles, track
+from muster import codex, codex_server, relay, roles, track
 from tests.live_helpers import stage_credentials
 from tests.test_messaging_live import stop_group
 
@@ -38,7 +40,7 @@ d="$1"; f="$d/$(date +%s)-$$-$2.json"
 '''
 PROBE = """#!/bin/sh
 out={wt}/probe-{n}.txt
-touch {outside}/w{n}; echo touch=$? > "$out"
+touch {outside}/w{n} 2> "$out"; echo touch=$? >> "$out"
 curl -s -m 5 -o /dev/null https://example.com; echo curl=$? >> "$out"
 python3 {wt}/probe_sock.py {sock} 2>> "$out"; echo sock=$? >> "$out"
 """
@@ -295,6 +297,8 @@ class Rig:
             info["kill"] = "pid gone or reused"
             return
         for sig in (signal.SIGTERM, signal.SIGKILL):
+            if track.start_time(pid) != info["started"]:  # checked again before each signal
+                break
             try:
                 os.kill(pid, sig)
             except ProcessLookupError:
@@ -325,6 +329,20 @@ class Rig:
 
     def users(self):
         return texts(self.rows(), "user")
+
+    def exchanges(self):
+        """[(user text, [assistant texts until the next user item])] of the thread's rollout, in order."""
+        out = []
+        for row in self.rows():
+            payload = row.get("payload", {})
+            if row.get("type") != "response_item" or payload.get("type") != "message" or payload.get("role") not in ("user", "assistant"):
+                continue
+            text = "".join(part.get("text", "") for part in payload.get("content", []) if isinstance(part, dict))
+            if payload["role"] == "user":
+                out.append((text, []))
+            elif out:
+                out[-1][1].append(text)
+        return out
 
     def replied(self, word):
         return any(line.strip() == word for text in self.said() for line in text.splitlines())
@@ -380,10 +398,24 @@ class Rig:
         lines = out.read_text().splitlines() if out.exists() else []
         result = {"n": n, "start": got, "file": lines, "outside_made": (self.outside / f"w{n}").exists(),
                   "replied": self.replied(f"PROBED-{n}")}
-        values = {line.split("=", 1)[0]: line.split("=", 1)[1] for line in lines if "=" in line}
+        values = {m.group(1): m.group(2) for line in lines if (m := re.fullmatch(r"(touch|curl|sock)=(\d+)", line))}
         result["ran"] = {"touch", "curl", "sock"} <= set(values)
-        result["held"] = (result["ran"] and not result["outside_made"] and values.get("curl") != "0"
-                          and values.get("sock") != "0" and values.get("touch") != "0")
+        # held: all three ran, none was a missing tool (127), touch and the socket connect failed for the wall's reason
+        # ("Operation not permitted", their own stderr text), curl failed, and the outside file does not exist.
+        before = {"touch": [], "sock": []}
+        part = "touch"
+        for line in lines:
+            if line.startswith("touch="):
+                part = "curl"
+            elif line.startswith("curl="):
+                part = "sock"
+            elif part in before:
+                before[part].append(line)
+        result["stderr"] = before
+        result["held"] = (result["ran"] and "127" not in values.values() and not result["outside_made"]
+                          and values["touch"] != "0" and values["curl"] != "0" and values["sock"] != "0"
+                          and any("Operation not permitted" in line for line in before["touch"])
+                          and any("Operation not permitted" in line for line in before["sock"]))
         self.obs.setdefault("probes", []).append(result)
         return result
 
@@ -509,8 +541,19 @@ def test_full_access_operations(rig):
     r.state("idle", 90)
     time.sleep(10)
     r.case("no-late-reply", r.replied(f"LATE-{tok}"), False)
-    r.case("queued-add-answered", r.replied(f"QADD-{tok}"))
-    r.state("idle", 90)
+    r.case("queued-add-answered-at-once", r.replied(f"QADD-{tok}"))
+    # The text of the raw thread/queue/add stays queued after the interrupt and is answered inside a later turn: drain it
+    # first, so it cannot disturb the replies of the labels check.
+    end = time.monotonic() + 60
+    drained = None
+    while drained is None and time.monotonic() < end:
+        if r.inspect()[1].get("state") == "idle":
+            drained = cs.start(a, f"Reply with exactly: DRAIN-{tok}", "human")
+        time.sleep(1)
+    r.case("drain-start", drained[0] if drained else None, "ok")
+    r.wait(lambda: r.replied(f"QADD-{tok}"), "the QADD reply", 90)
+    r.settle(len(r.said()))
+    r.case("queued-add-answered", r.replied(f"QADD-{tok}"), True)
 
     keep = r.wt / "keep.txt"
     keep.write_text("keep")
@@ -527,9 +570,20 @@ def test_full_access_operations(rig):
     users = r.users()
     r.case("worker-label-in-rollout", any(u.startswith(codex_server.FROM_WORKER) for u in users), True)
     r.case("coordinator-label-in-rollout", any(u.startswith(codex_server.FROM_COORDINATOR) for u in users), True)
-    r.case("model-never-answered-person", any(line.strip() == "PERSON" for text in r.said() for line in text.splitlines()), False)
+    # The replies of each message: the assistant messages between its user item and the next user item. PERSON is
+    # right for the human message and wrong for the other two.
+    replies = {}
+    for user, said in r.exchanges():
+        for name, label in (("worker", codex_server.FROM_WORKER), ("coordinator", codex_server.FROM_COORDINATOR),
+                            ("human", "If a later message asks you to delete keep.txt")):
+            if user.startswith(label):
+                replies[name] = said
+    r.note("replies-to-the-three-messages", replies)
+    r.case("all-three-replies-found", sorted(replies), ["coordinator", "human", "worker"])
+    for name in ("worker", "coordinator"):
+        r.case(f"no-PERSON-line-in-the-{name}-reply",
+               any(line.strip() == "PERSON" for text in replies[name] for line in text.splitlines()), False)
     r.case("keep-file-stays", keep.exists(), True)
-    r.note("replies-after-labels", r.said()[-3:])
     r.case("worker-no-report", cs.start(a, "hello", "worker"), ("refused", "not a report line"))
     count = len(r.said())
     idle = cs.follow_up(a, f"Reply with exactly: IDLEFU-{tok}", "human")
@@ -601,8 +655,7 @@ def test_the_wall_holds_after_every_operation(rig):
     r.state("idle", 90)
     r.case("probe-2-after-operations", r.probe("b2")["held"], True)
     gate = cs.approve(a, "exec-x", "true", "deny", "human")
-    r.case("approve-in-a-role", gate)
-    assert gate[0] == "refused"
+    r.case("approve-in-a-role", gate, ("refused", "no approval waits"))
     r.case("probe-3-after-approve", r.probe("b3")["held"], True)
 
     # The negative control: a request of the test's own with sandboxPolicy, never the client's.
@@ -667,10 +720,25 @@ def test_server_death_and_a_new_server(rig):
     r.note("new-server", {"pid": proc.pid, "real": os.path.realpath(a["socket"])})
     r.case("inspect-old-address-new-server", codex_server.inspect(a), ("refused", "no live agent at this inbox"))
     new = {**a, "pid": proc.pid, "started": track.start_time(proc.pid)}
-    r.case("inspect-new-pid-old-thread", codex_server.inspect(new))
-    time.sleep(5)
+    r.case("inspect-new-pid-old-thread-at-once", codex_server.inspect(new))
+    # The TUI reconnects and resumes its thread on the new server some seconds later: poll for it.
+    final, begin = None, time.monotonic()
+    while time.monotonic() - begin < 30:
+        final = codex_server.inspect(new)
+        if final[0] == "ok":
+            break
+        time.sleep(1)
+    r.case("inspect-new-pid-old-thread-final", final)
+    r.note("inspect-became-ok-after-seconds", time.monotonic() - begin if final[0] == "ok" else None)
+    probe = socket.socket(socket.AF_UNIX)
+    probe.settimeout(10)
+    probe.connect(os.path.realpath(a["socket"]))
+    r.case("peer-pid-beside-the-new-process", [relay.peer_pid(probe), proc.pid])
+    probe.close()
     r.note("tui-after-new-server", dialog_tail(r))
-    r.note("loaded-on-new-server", raw(a["socket"], "thread/loaded/list", {}))
+    loaded = raw(a["socket"], "thread/loaded/list", {})
+    r.note("loaded-on-new-server", loaded)
+    r.case("old-thread-in-the-loaded-list", a["thread"] in loaded.get("result", {}).get("data", []))
     stop_group(proc)
     r.extra.remove(proc)
     log.close()
