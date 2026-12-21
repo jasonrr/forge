@@ -1160,8 +1160,9 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
         elif rec.get("resend"):
             agent = take_agent(rec, save, hook, env, creation)
         else:
+            then = "close it and launch again" if once else "recover with --resend"  # once: a --resend is refused above
             raise LaunchFailure("delivery-unknown", f"pane {rec['pane']} has no agent, and the brief may have been "
-                                                    f"sent before. Look at the pane, then recover with --resend")
+                                                    f"sent before. Look at the pane, then {then}")
     else:
         agent = take_agent(rec, save, hook, env, creation)
     stopping.check(card)

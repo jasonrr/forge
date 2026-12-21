@@ -410,6 +410,8 @@ def test_codex_takes_its_brief_as_the_start_argument_and_nothing_is_typed(world)
     assert last(world)["prompt"]["initial"] is True and last(world)["prompt"]["session"] == "s1"
     again = {**last(world), "prompt": {**last(world)["prompt"], "state": "unknown"}, "resend": True}
     world.exit_agent(again["pane"])
+    with pytest.raises(launcher.LaunchFailure, match="then close it and launch again"):  # not --resend: it is refused
+        ensure(world, {k: v for k, v in again.items() if k != "resend"})
     with pytest.raises(launcher.LaunchFailure, match="cannot send a brief again") as caught:
         ensure(world, again)
     assert caught.value.kind == "refused" and len(starts(world.calls)) == 1
