@@ -36,7 +36,7 @@ The inbox is for Claude Code, pi and omp. Codex receives a message through its o
 
 ## When events are reported
 
-`track.sh` reports only from a linked worktree of a repository whose dev-loop file says `routing: on`. It does nothing when `muster` or `jq` is missing. It always exits 0, runs in the background and prints nothing, with one exception: a `PermissionRequest` of any agent but Codex is held in the foreground (`muster hook permission`) until Home's answer, and prints that decision. Codex's approval prompt is not held; Home answers it through the agent's app-server. The address of the pane comes from `MUSTER_RELAY` first, then the Herdr desktop app, herdr and Orca.
+`track.sh` reports only from a linked worktree of a repository whose dev-loop file says `routing: on`. It does nothing when `muster` or `jq` is missing. It always exits 0, runs in the background and prints nothing, with one exception: a `PermissionRequest` of any agent but Codex is held in the foreground (`muster hook permission`) until Home's answer, and prints that decision. Codex's approval prompt is not held; Home answers it through the agent's app-server. The address of the pane comes from `MUSTER_RELAY` first, then from the Herdr desktop app, herdr, Orca or tmux.
 
 ## Tests
 
