@@ -1,0 +1,86 @@
+# Web Home
+
+Web Home is a local web server (`home/server.js`, Node, no packages and no build step). It shows each repository's forge work (worktrees, designs, plans, pull requests, issues) together with the engine's runs and requests, and sends a person's actions to `muster` and to the terminal multiplexer.
+
+```mermaid
+flowchart LR
+  browser[Browser]
+  server[server.js]
+  loader[Loader<br/>load.js]
+  actions[Actions<br/>actions.js]
+  muster[muster]
+  gh[gh and git]
+  mux[Multiplexer]
+  browser <--> server
+  server --> loader
+  server --> actions
+  loader --> muster
+  loader --> gh
+  actions --> muster
+  actions --> mux
+```
+
+| In the diagram | What it is |
+|---|---|
+| Browser | The pages are one app (`home/app/`, Preact) that needs JavaScript. It reads JSON from `/api/home`, `/api/backlog`, `/api/start` and `/api/track`, and follows `/events` for changes. |
+| `server.js` | Serves the pages and the API, checks the lock (see "Who may use it"), and finds each request's row again in its own data before it acts. |
+| Loader | Reads `muster status --json`, runs `gh` for pull requests and issues (cached for 60 seconds), and runs `git` for worktrees. `adapter.js` runs the commands. |
+| Actions | Build one `muster` command line for each action (table below) or start an agent. |
+| `muster` | The engine. Home reads its status every 5 seconds while a page is open. |
+| Multiplexer | The Herdr desktop app (`herdr-app.js`) or the relay (`relay.js`). `--multiplexer` (`herdr-app` or `relay`) picks where Start work opens an agent; both are listed. |
+
+Without `muster` set up on the machine (no `muster` command, or no `config.toml` in `$MUSTER_HOME`, default `~/.muster`), Home shows no runs and no requests. Worktrees, designs, plans, pull requests and issues still come from `git` and `gh`, and Start work offers only Full access.
+
+## What a person sees
+
+| Place | What it shows |
+|---|---|
+| Needs you | Rows that wait for a person, such as a request, a blocked run or a design that is needed. |
+| In progress | Tracks and runs that are being worked on. |
+| Up next | Issues assigned to the person and paused tracks. |
+| Done this week | Pull requests merged in the last week. |
+| Backlog | The repository's open issues, with search and filters. It opens as a dialog over Home. |
+| Start work | A dialog that starts an agent or a run from a draft, an issue or a brief. |
+| Track page | One track in tabs: Design, Plan, PR, Chat and Issues. A design or plan can be edited and saved. A rail beside the tabs shows the track's state. |
+| Chat | The conversation of a Full access agent that runs under the relay or in a terminal: pieces of its log, Send, Stop, and pictures in a message. |
+
+## Actions
+
+| Action | What it runs |
+|---|---|
+| Answer a request | `muster decisions answer <id>` with the chosen label, `--allow` or `--deny` |
+| Reply to an agent | `muster reply <card>` |
+| Stop an agent's turn | `muster interrupt <card>` |
+| Allow or deny a Codex command | `muster approve <card> --expect <id>` |
+| Archive a run | `muster archive <card>` |
+| Stop a Sandboxed run | `muster stop <card>` |
+| Try a failed launch again | `muster recover <card> --background` |
+| Mark an activation done | `muster activated <run> --unverified` |
+| Start a Sandboxed run | `muster launch` with `--design`, `--plan`, `--brief` or `--bug` |
+| Relay chat: send, stop, unqueue, answer, restart, end | `muster relay <verb>` |
+| Start work, Pause, a row's next step | Opens an agent through the multiplexer with the matching skill |
+| Open agent | Sets the label `forge.open` on the agent's terminal and runs `agent.focus` |
+| Save a design or plan | Writes the file in the track's worktree |
+| Check the release code | `muster release-code check` |
+
+## Who may use it
+
+Every port listens on `127.0.0.1` only. Another device reaches Home through `tailscale serve` on the tailnet port, and each request there must carry a `Tailscale-User-Login` from the `--allow` list. Release now and Roll back are answered only on a separate port, on a page that runs no script, and need the release code that `muster configure` sets. The full list of controls and the threat each one stops is in [`home/AGENTS.md`](AGENTS.md) and in "Web Home" in [`docs/surfaces.md`](../docs/surfaces.md).
+
+## Run and test
+
+```sh
+bash scripts/install-home.sh          # macOS: starts Home at login as the launchd agent com.forge.home
+node home/server.js --port 8801       # run it by hand
+node --test home/*.test.js            # tests
+node home/layout-check.mjs            # draws the pages in headless Chrome and checks the layout
+```
+
+`install-home.sh` takes `--allow <tailscale login>`, `--port`, `--name`, `--multiplexer herdr-app|relay` and `--link <name>=<address>`; `--remove` takes the agent out. After a change to the code, restart the server with `forge restart home`.
+
+## Links
+
+- [`home/AGENTS.md`](AGENTS.md): rules for agents that change Home
+- [`docs/surfaces.md`](../docs/surfaces.md): the contract between a surface and the engine
+- [`docs/decisions/2026-12-06-web-home.md`](../docs/decisions/2026-12-06-web-home.md): the design
+- [`herdr/mods/`](../herdr/mods/): the Herdr mods that open Home's pages and agents
