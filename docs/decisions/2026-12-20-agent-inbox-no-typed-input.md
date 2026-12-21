@@ -121,4 +121,4 @@ Spike code and records (scratch, can be lost at a restart): `/private/tmp/claude
 - Stage 4 T6 commit 82f33cac — deviation: the T1 to T5 lines were written as each task ended, not all in this task — not fixed: none
 - Stage 4 review commit 48019d96 — deviation: a finished terminal of the run's name is removed only when it carries this workspace's label (the plan removed any finished one of that name, which could be another checkout's last screen); the live tests wait through a missing foreground while an agent exits — not fixed: none
 - Stage 3a review commit 46b6b9d9 — deviation: a text with a lone surrogate raises ValueError ("text must hold whole characters") in start, follow_up and steer before any connection (follow_up to a busy agent and a worker text raised an encoding error, steer sent it) — not fixed: none
-- Stage 4b T1 commit 38369ebb — deviation: none — not fixed: none
+- Stage 4b T1 commit 38369ebb — deviation: review fix 440de3e9: a socket answer that is no JSON object raises CommandError, not AttributeError — not fixed: none
