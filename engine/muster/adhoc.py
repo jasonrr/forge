@@ -501,7 +501,7 @@ def stall(run, sent, agent, requests=None):
 
 
 def catch_up(card):
-    """Before a send-back is typed: the agent starts from its branch's newest commit on GitHub, or its push is
+    """Before a send-back is sent: the agent starts from its branch's newest commit on GitHub, or its push is
     refused. It skips only the agents the send does not go to: gone, or not ready (multiplexers.READY), so busy or in
     a state Muster does not know. Never raises: the send goes on, and the log says why the worktree stayed."""
     try:
@@ -637,14 +637,14 @@ SENT = "↩️ Sent\nThe agent received your answer."
 
 def blocked_request(run, contract):
     """The held question for a role's blocked note, as pipeline.stop makes its own (#436); None without a note. The human's
-    words are typed into the pane (answer_blocked); Stop archives the run."""
+    words go to the agent by its inbox or its own app-server (answer_blocked); Stop archives the run."""
     from . import pipeline  # lazy: pipeline imports this module at the top
 
     note = pipeline.blocked_note(contract)
     if note is None:
         return None
-    text = (f"The {run['role']} of {said(run['title'], 120)} is blocked. Type your answer: muster types it into the "
-            f"agent's pane as your words.\n\n{note}")
+    text = (f"The {run['role']} of {said(run['title'], 120)} is blocked. Type your answer: muster sends it to the "
+            f"agent as your words.\n\n{note}")
     options = [{"label": STOP, "description": "Archives the run. Nothing is merged or sent."}]
     return {"kind": "question", "held": True, "wait": None,
             "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
@@ -683,9 +683,9 @@ def with_blocked_request(run, args, names):
 
 def answer_blocked(run):
     """The flush's look at a role run's Blocked question, for a run marked blocked_request only. An answer is acted on:
-    Stop the run (from asking, working or revising) archives the run, words are typed into the pane while the run is still
-    asking. Any other question or answer a run that left asking holds ends stale (a prompt typed in the pane closes the
-    wait, never the request); a typed answer the agent already saw ends sent."""
+    Stop the run (from asking, working or revising) archives the run, words go to the agent by its inbox or its own
+    app-server while the run is still asking. Any other question or answer a run that left asking holds ends stale (a
+    prompt typed in the pane closes the wait, never the request); a typed answer the agent already saw ends sent."""
     card = run["card"]
     asked = blocked_questions(card, *decisions.PENDING)
     stored = states.stored(card) or {}

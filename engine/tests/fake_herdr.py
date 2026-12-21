@@ -1,10 +1,9 @@
 """herdr, git and `gh pr list` as a launch sees them, with herdr 0.9.3's documented agent behaviour.
 
 agent-automation.mdx: `agent start` returns once Claude is detected and idle-ready (or fails with
-the agent still there); `agent prompt --wait` returns the first working/blocked state, or
-agent_blocked before sending anything, or agent_prompt_stalled / timeout, which prove nothing about
-delivery. `start` and `prompt` modes pick the outcome; `on_submit(text)` stands for Claude's
-UserPromptSubmit hook. `handle(argv)` returns None for a command it does not model.
+the agent still there). Nothing is typed into an agent: `agent prompt` and `agent send-keys` raise. `start` picks
+the start outcome; the `prompt` knob picks the outcome `take` (the inbox stand-in) gives a message;
+`on_submit(text)` stands for Claude's UserPromptSubmit hook. `handle(argv)` returns None for a command it does not model.
 """
 
 import json
@@ -73,10 +72,11 @@ class World:
         self.remote_head = None    # what `git remote set-head origin -a` finds; None = it fails
         self.set_heads = 0
         self.panes = {}      # pane -> workspace
+        self.terminals, self.spaces = {}, {}  # pane -> terminal_id; workspace -> label (an analysis workspace)
         self.agents = {}     # pane -> agent dict
         self.agent_pids = {}
         self.dirty, self.ahead, self.prs = {}, {}, []
-        self.start, self.prompt = "ready", "working"
+        self.start, self.prompt = "ready", "working"  # prompt: the outcome `take` (the inbox stand-in) gives a message
         self.submitted, self.on_submit, self.calls = [], None, []
         self.clean_shells = set()  # panes whose shell a role run replaced
         self.on_base = set()  # paths git cat-file -e finds on the base (adhoc.launch_run's checks)
@@ -223,6 +223,8 @@ class World:
             path = argv[argv.index("--path") + 1]
             self.worktrees[path]["workspace"] = self.next_id("w")
             return json.dumps({"result": {"workspace": {"workspace_id": self.worktrees[path]["workspace"]}}})
+        if verb == ["workspace", "get"]:
+            return json.dumps({"result": {"workspace": {"workspace_id": argv[3], "label": self.spaces.get(argv[3])}}})
         if verb == ["pane", "get"]:
             if argv[3] not in self.panes:
                 fail(argv, "pane_not_found")
@@ -234,6 +236,7 @@ class World:
             workspace = argv[argv.index("--workspace") + 1]
             return json.dumps({"result": {"panes": [
                 {"pane_id": p, "workspace_id": w, **({"agent": self.kind} if p in self.agents else {}),
+                 **({"terminal_id": self.terminals[p]} if p in self.terminals else {}),
                  **({"label": self.labels[p]} if p in self.labels else {}), **({"cwd": self.cwds[p]} if p in self.cwds else {})}
                 for p, w in self.panes.items() if w == workspace]}})
         if verb == ["pane", "close"]:
@@ -277,8 +280,8 @@ class World:
             return json.dumps({"result": {"agent": agent}})
         if verb == ["agent", "start"]:
             return self.start_agent(argv)
-        if verb == ["agent", "prompt"]:
-            return self.submit(argv)
+        if verb in (["agent", "prompt"], ["agent", "send-keys"]):
+            raise AssertionError("typed into an agent")
         if verb == ["pane", "read"]:  # pipeline.lost: what the pane shows
             return getattr(self, "screens", {}).get(argv[3], "")
         raise AssertionError(argv)
@@ -359,7 +362,7 @@ class World:
         return pane in self.agents
 
     def take(self, pane, text):
-        """A message by the inbox of the agent in pane, with the outcome the prompt mode gives a typed one:
+        """A message by the inbox of the agent in pane, with the outcome the prompt knob gives a message:
         agent_blocked is a refusal, a mode that proves no turn is no answer (uncertain), lost raises no
         UserPromptSubmit."""
         agent = self.agents[pane]
@@ -378,25 +381,3 @@ class World:
 
     def busy(self, pane):
         return self.agents[pane]["agent_status"] == "working"
-
-    def submit(self, argv):
-        pane, text = argv[3], argv[4]
-        assert "--wait" in argv and argv.count("--until") == 2
-        agent = self.agents.get(pane)
-        if agent is None:
-            fail(argv, "agent_not_found")
-        if agent["agent_status"] == "blocked" or self.prompt == "agent_blocked":
-            fail(argv, "agent_blocked")  # rejected before any input is sent
-        self.submitted.append(text)
-        if self.on_submit and self.prompt != "lost":
-            self.on_submit(text)
-        self.seq += 1
-        mode = self.prompt
-        if mode in ("working", "blocked"):
-            agent.update(agent_status=mode, state_change_seq=self.seq)
-            return json.dumps({"result": {"agent": agent}})
-        if mode == "stalled-working":  # herdr missed it in 5 s, but Claude is on it now
-            agent.update(agent_status="working", state_change_seq=self.seq)
-        if mode == "stalled-done":     # the turn started and finished between two observations
-            agent.update(agent_status="done", state_change_seq=self.seq, completion_seq=self.seq)
-        fail(argv, "timeout" if mode == "timeout" else "agent_prompt_stalled")

@@ -1828,3 +1828,13 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: when the brief became the start argument, 11 older tests waited for a receipt that their fake world gave only for a sent prompt → a fake world gives every evidence the real start gives, in the same change that moves the evidence.
 - muster: "the start failed" was read as "the brief reached nobody", but a program can take its brief and then exit → before a start is forgotten so it can run again, read the receipts of that start.
 - muster: "the hook named no server" was read as "there is no server", but one failed `ps` in the hook gives the same event → drop a saved address only on proof that the process it names is gone.
+
+## remove-typed-input-engine (PR #834, 2026-12-21)
+
+- muster: deleting the tests of a typed route also deleted the only tests of paths that stay (the relay branches of `track.reply` and `decisions._send`, the Orca startup file and the role wall live proofs); each task's reviewer found it, the suite did not → before a test of a deleted route goes, name what else it holds, and move that to a test of its own first.
+- muster: the plan named a grep and its expected hits before each deletion, and no unexpected caller turned up in five tasks; only `HC_SENT` still had a reader and stayed → give every deletion step its grep and its expected answer.
+- muster: a session file with no agent name is bound as claude (`core.kind_of`'s default), so a waiting send-back ended as "replaced" when the same session named pi → when a wait must survive a record that fills in later, leave the filled-in field out of the identity check.
+- muster: the docs, the coordinate skill and the comments still said "typed" after the code stopped → search skills, docs and comments for the old route in the same task as the code, by the old words (`grep -nF`), and leave a person's typing, Orca's start line and history.
+- muster: new tests that were made in the same pass as the deletions were never seen red → write the one that holds the new rule first, run it, then delete.
+- muster: the herdr analysis start (`muster analysis-start`, a tab whose own program is Claude) is shown by unit tests with the fake herdr world, not live → run it live once before relying on it; herdr can hand a closed workspace's id to another, so the start checks the workspace first.
+- muster: a request's text to the person (`adhoc.blocked_request`) still said that muster types the answer into the pane, though the docstrings above and below it were corrected; the grep looked for `typed`, not `types it` → search for each form of the verb (type, types, typed, press, presses), and in strings that a person reads too.

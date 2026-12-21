@@ -1,4 +1,4 @@
-"""herdr: muster's runs in herdr (>= 0.9.5): a trusted worktree, a tab made with the agent in it (nothing typed), then the brief.
+"""herdr: muster's runs in herdr (>= 0.9.5): a trusted worktree, a tab made with the agent in it; nothing is typed (the brief is the start argument or goes by the agent's inbox).
 
 The two-phase protocol and every argv here are herdr's (agent-automation.mdx); muster.launcher's header explains
 why. Moved from launcher.py and cleanup.py unchanged when the multiplexer seam came in.
@@ -17,7 +17,6 @@ from . import (
     QUIET,
     READY,
     SHELLS,
-    Blocked,
     NotReady,
     codex_file_helper,
     codex_idle_child,
@@ -390,39 +389,6 @@ def start_agent(name, kind, pane_id, argv, env, clean=False, *, workspace, path,
             and argv[3:4] == ["--"] and argv[4:] and wrapped(argv[4:], kind)):
         return start_wrapped(name, kind, pane_id, argv, path, shell, save_shell, made)
     ready(name, kind, pane_id, path)
-
-
-def prompt(pane_id, text):
-    try:
-        got = result("agent", "prompt", pane_id, text, "--wait", "--until", "working", "--until", "blocked",
-                     "--timeout", "30000")
-    except core.CommandError as error:
-        if "agent_blocked" in str(error):  # refused before any input was sent (agent-automation.mdx)
-            raise Blocked(str(error)) from None
-        raise
-    return (got.get("agent") or {}).get("agent_status")
-
-
-def queue(pane_id, text):
-    """One prompt with no wait: herdr rejects it with agent_blocked, before any input, when a dialog is open."""
-    try:
-        result("agent", "prompt", pane_id, text)
-    except core.CommandError as error:
-        if "agent_blocked" in str(error):
-            raise Blocked(str(error)) from None
-        raise
-
-
-def press(pane_id, key):
-    """Press one named key (y, n) in an agent's pane: `herdr agent send-keys`."""
-    core.run(["herdr", "agent", "send-keys", pane_id, key])
-
-
-def interrupt(pane_id):
-    """Press Esc in an agent's pane: `herdr agent send-keys`, only when the agent works now (Esc in a dialog denies it)."""
-    if (agent(pane_id) or {}).get("agent_status") != "working":
-        raise Blocked(f"herdr: {pane_id} is not working; nothing pressed")
-    result("agent", "send-keys", pane_id, "esc")
 
 
 def screen(pane_id):

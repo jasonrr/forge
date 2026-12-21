@@ -886,7 +886,6 @@ def untyped(world, monkeypatch):
     """A world whose multiplexer types no prompt. start(answer) puts an agent at the launch's inbox."""
     agents = []
     world.kind = "pi"
-    monkeypatch.setattr(herdr, "prompt", lambda *_, **__: pytest.fail("the brief was typed"))
     monkeypatch.setattr(launcher, "INBOX_WAIT", 1)
     real = agent_inbox.send
     monkeypatch.setattr(agent_inbox, "send", lambda *a, **kw: real(*a, **{**kw, "wait": 0.3}))

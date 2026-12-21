@@ -26,14 +26,8 @@ shapes and fills only the fields it really has. A record made before this seam n
 - `start_agent(name, kind, pane, argv, env, clean=False)`: start the agent's whole command line (the adapter's
   command, muster/<kind>.py) in the pane, returning once it is ready or shows a dialog; raises core.CommandError otherwise (the caller then reads `agent(pane)` itself). clean (a
   role run): the agent starts with nothing inherited from the pane's shell but `clean_env`'s names, then env's pairs. herdr-core takes workspace and path too, and herdr workspace, path, tab and save_pane, and each makes the terminal with the agent as its program, typing nothing.
-- `prompt(pane, text) -> agent_status`: send one prompt; raises Blocked when refused before anything was sent,
-  Refused when safety cannot be proven before the write, core.CommandError when delivery is unproven. Orca
-  accepts expected_agent from the caller's agent observation, so an encoded pane cannot silently retarget a write.
-- `queue(pane, text)`: type one prompt and do not wait for a turn (the agent works now and takes it later); raises Blocked for a dialog, Refused for a safety refusal, core.CommandError for an unproven write.
+- relay only: `prompt(pane, text, …)` and `queue(pane, text, …)` send by ACP (muster.multiplexers.relay). No terminal multiplexer has them: nothing is typed into an agent's terminal (design docs/decisions/2026-12-20-agent-inbox-no-typed-input.md, What still types).
 - `screen(pane) -> text`: optional; what the pane shows now. A multiplexer without it is never asked.
-- `interrupt(pane)`: optional. Presses the agent's stop key; raises `core.CommandError` when it could not. herdr-core also waits until it saw the turn stop; herdr and orca only press the key. Only `muster interrupt` calls it.
-- `press(pane, key)`: optional; presses one named key (`y`, `n`) and pastes nothing. Only `muster approve` calls it, after it read `screen`. herdr-core and herdr have it; a multiplexer without it is never asked.
-- `width(pane) -> int | None`: optional; the pane's columns. `muster approve` needs it to match a command that Codex wrapped; without it only a command drawn on its own lines is answered. herdr-core has it (`cols` of `hc get`); herdr gives no pane's columns (its layout's width was one more than the pane's `tput cols`, 2026-12-16).
 - `quiet(workspace) -> list`: each pane's evidence, JSON-serialisable; raises NotReady when one is busy or unknown.
 - `remove_argv(workspace, path, force) -> argv`: the command that removes the checkout and its workspace.
 - `open_workspace(cwd, label) -> {"workspace", "terminal", "pane"}`: an analysis workspace.
@@ -43,7 +37,7 @@ shapes and fills only the fields it really has. A record made before this seam n
 
 What needs a terminal. A multiplexer whose agents are not processes in a terminal it can type into (a chat-thread tool such
 as T3 Code: `t3 thread start|send|show`) could meet `worktree_path`, `worktrees`, `create_worktree`, `open_worktree`,
-`agent`, `prompt`, `queue` and `remove_argv`. It could not meet `open_tab`, `close_tab`, `screen`, `start_agent` with muster's own
+`agent` and `remove_argv`. It could not meet `open_tab`, `close_tab`, `screen`, `start_agent` with muster's own
 command line (a role's sandbox wrapper, `clean`), the process half of `quiet`, or the analysis workspace members. So
 such a multiplexer can carry plain runs only when its own agent starter is enough, and no role run. The relay (muster.multiplexers.relay, docs/decisions/2026-12-14-acp-relay.md) is such a multiplexer: it leaves out open_tab, close_tab, screen, start_agent, remove_argv and the analysis members, and carries Full access sessions only.
 """
@@ -84,10 +78,6 @@ class Unknown(core.CommandError):
 
 class Refused(core.CommandError):
     """The multiplexer could not prove safe delivery and sent nothing."""
-
-
-class Blocked(core.CommandError):
-    """The multiplexer refused a prompt before sending anything: the agent shows a dialog."""
 
 
 def clean_env(env):

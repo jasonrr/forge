@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 import pytest
 
 from muster import adhoc, cli, config, core, decisions, events, multiplexers, publish, release, runs, status, track
+from tests.test_decisions import Inbox
 from tests.test_events import ns
 from tests.test_release import FakeGh, deploy_run
 from tests.test_runs import clone, machine, srt  # noqa: F401 - fixtures
@@ -43,16 +44,11 @@ class Gh(MergeGh):
 
 class Mux:
     def __init__(self):
-        self.alive, self.calls, self.status = False, [], "idle"
+        self.alive = False
 
     def agent(self, pane):
-        return {"pane": pane, "agent_status": self.status} if self.alive else None  # gone unless a reply step says it lives
+        return {"pane": pane, "agent_status": "idle"} if self.alive else None  # gone unless a step says it lives
 
-    def prompt(self, pane, text):
-        self.calls.append(("prompt", pane, text))
-
-    def queue(self, pane, text):
-        self.calls.append(("queue", pane, text))
 
 
 def sh(*argv):
@@ -85,12 +81,12 @@ def builds(card):
     return decisions.for_run_card(card, "build")
 
 
-def replies(mux, card, typed):
-    """`muster reply` while the agent lives: what the multiplexer was asked to type (None: nothing)."""
-    mux.alive, mux.calls, mux.status = True, [], "working" if typed == "queue" else "idle"
+def replies(box, card, expected):
+    """`muster reply`: whether the agent's inbox was given the text (False: nothing)."""
+    box.seen.clear()
     code = cli.standalone(["reply", card, "--text", "go on"])
-    mux.alive = False
-    assert (code, mux.calls) == ((0, [(typed, "t1", "go on")]) if typed else (1, []))
+    assert code == (0 if expected else 1)
+    assert [c["text"] for c in box.seen if c["op"] in ("start", "follow_up")][-1:] == (["go on"] if expected else [])
 
 
 def tap(req):
@@ -98,7 +94,7 @@ def tap(req):
     return decisions.load(req["id"])
 
 
-def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
+def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys, request):
     config.load_file()
     monkeypatch.setattr(decisions, "ASK_GITHUB", True)
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0)
@@ -109,6 +105,12 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(core, "run", run)
     mux = Mux()
+    box = Inbox(tmp_path / "box")
+    request.addfinalizer(lambda: (box.over.set(), box.thread.join()))
+
+    def agent_hook(monkeypatch, wt, event, session, **payload):
+        hook(monkeypatch, wt, event, session, agent="pi", **box.keys, **payload)
+
     monkeypatch.setattr(multiplexers, "get", lambda name: mux)
     clock = [time.time()]
     monkeypatch.setattr(time, "time", lambda: clock[0])
@@ -120,24 +122,24 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     assert cli.standalone(["track", "--cwd", str(wt)]) == 0
     card = capsys.readouterr().out.strip()
     assert not list((config.data_dir() / "cards").glob("*/*.json"))  # no card is made
-    hook(monkeypatch, wt, "prompt", "s1", address=ADDRESS)
+    agent_hook(monkeypatch, wt, "prompt", "s1", address=ADDRESS)
     assert seen(card, "working", "session")["reply"] is True
-    replies(mux, card, "queue")
+    replies(box, card, True)
     moved = wt.with_name("moved")
     wt.rename(moved)
     track.sweep()
     row = seen(card, "unavailable", "human")
     assert row["worktree_presence"] == "unavailable" and row["worktree_own"] is False
-    replies(mux, card, None)
+    replies(box, card, False)
     moved.rename(wt)
     assert seen(card, "working", "session")["worktree_presence"] == "available"
 
 
-    hook(monkeypatch, wt, "ask", "s1", address=ADDRESS, **QUESTION)
+    agent_hook(monkeypatch, wt, "ask", "s1", address=ADDRESS, **QUESTION)
     assert "Which color?" in seen(card, "asking", "human")["why"]
     assert seen(card, "asking", "human")["reply"] is False
-    replies(mux, card, None)
-    hook(monkeypatch, wt, "prompt", "s1", address=ADDRESS)
+    replies(box, card, False)
+    agent_hook(monkeypatch, wt, "prompt", "s1", address=ADDRESS)
     seen(card, "working", "session")
 
     looked = {}
@@ -154,34 +156,34 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     tapper = threading.Thread(target=tap_it)
     tapper.start()
     capsys.readouterr()
-    hook(monkeypatch, wt, "permission", "s1", address=ADDRESS, **QUESTION)
+    agent_hook(monkeypatch, wt, "permission", "s1", address=ADDRESS, **QUESTION)
     tapper.join()
     signal.signal(signal.SIGTERM, mine)
     assert looked["run"] and len(looked["requests"]) == 1
     assert '"behavior": "allow"' in capsys.readouterr().out
-    hook(monkeypatch, wt, "prompt", "s1", hook_event_name="PostToolUse", tool_name="AskUserQuestion",
+    agent_hook(monkeypatch, wt, "prompt", "s1", hook_event_name="PostToolUse", tool_name="AskUserQuestion",
          tool_input={**QUESTION["tool_input"], "answers": {"Which color?": "Red"}})  # PostToolUse adds the answers
     seen(card, "working", "session")
 
-    hook(monkeypatch, wt, "stop", "s1", address=ADDRESS)
+    agent_hook(monkeypatch, wt, "stop", "s1", address=ADDRESS)
     assert seen(card, "waiting", "human")["reply"] is True
-    replies(mux, card, "prompt")
+    replies(box, card, True)
     clock[0] += 86400
     seen(card, "idle", "nobody")
 
-    hook(monkeypatch, wt, "prompt", "s1")
+    agent_hook(monkeypatch, wt, "prompt", "s1")
     clock[0] += 900
     seen(card, "quiet", "nobody")
-    hook(monkeypatch, wt, "stop", "s1")
+    agent_hook(monkeypatch, wt, "stop", "s1")
     clock[0] += 1
-    hook(monkeypatch, wt, "prompt", "s2", address=ADDRESS)
+    agent_hook(monkeypatch, wt, "prompt", "s2", address=ADDRESS)
     clock[0] += 900
     runs.flush()
     seen(card, "ended-session", "human")
 
     clock[0] += 1
-    hook(monkeypatch, wt, "prompt", "s3")
-    hook(monkeypatch, wt, "stop", "s3")
+    agent_hook(monkeypatch, wt, "prompt", "s3")
+    agent_hook(monkeypatch, wt, "stop", "s3")
     gh.listed = True
     gh.pr.update(isDraft=True, body="- [x] T1 a\n- [ ] T2 b\n")
     clock[0] += 180
@@ -189,14 +191,14 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     assert "1 of 2 tasks done" in seen(card, "waiting", "human")["why"]
 
     gh.pr["isDraft"] = False
-    hook(monkeypatch, wt, "prompt", "s3")
+    agent_hook(monkeypatch, wt, "prompt", "s3")
     clock[0] += 180
     runs.flush()
     assert "reviews PR" in seen(card, "working", "session")["why"]
     assert builds(card) == []
     passed, gh.pr["statusCheckRollup"] = gh.pr["statusCheckRollup"], [{"__typename": "CheckRun", "name": "ci", "status": "IN_PROGRESS", "conclusion": None}]
-    mux.alive = True  # its agent lives, so the sweep does not end the session: the note can be typed
-    hook(monkeypatch, wt, "stop", "s3", address=ADDRESS)
+    mux.alive = True  # its agent lives, so the sweep does not end the session: the note can be sent
+    agent_hook(monkeypatch, wt, "stop", "s3", address=ADDRESS)
     runs.flush()
     assert seen(card, "ready", "nobody")["why"] == "PR #3 is not ready to merge: its checks still run"
     [held] = [r for r in status.snapshot()["requests"] if r["kind"] == "build"]

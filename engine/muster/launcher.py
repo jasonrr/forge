@@ -1,7 +1,7 @@
 """launcher: the pane launch and its recovery, shared by the issue route (muster.intake) and the ad-hoc route
 (muster.adhoc). ensure() brings a launch record from wherever it stopped to a delivered first prompt: a trusted
-herdr worktree, a tab, the agent started with no task, then the brief. A failed launch blocks its run as setup
-trouble (report_failure), and `muster recover` resumes it (recoverable).
+worktree, then the agent started as its terminal's own program, with the brief as its start argument or by its inbox;
+nothing is typed after Orca's start line. A failed launch blocks its run as setup trouble (report_failure), and `muster recover` resumes it (recoverable).
 The multiplexer (muster.multiplexers) does each step; herdr's protocol is described below, orca's in muster.multiplexers.orca.
 """
 
@@ -45,8 +45,8 @@ def setup_trouble(step, error):
 
 # --- The pane launch, shared with ad-hoc runs --------------------------------------------------------
 #
-# A launch starts its agent with no task, confirms it ready or at a dialog, then sends the first prompt (by its inbox
-# for claude, pi and omp; `agent prompt --wait` for codex on herdr; tmux passes it as the start argument). herdr and
+# A launch starts its agent with no task, confirms it ready or at a dialog, then gives it the first prompt (by its inbox
+# for claude, pi and omp; Codex on every multiplexer, and every kind on tmux, takes it as its start argument). herdr and
 # herdr-core make the agent's pane with the agent as its program and wait there (start_agent): nothing is typed. A
 # timeout or agent_prompt_stalled does not prove nothing arrived (herdr's agent-automation.mdx): the evidence is read
 # before anything is sent again, and an unknown is never resent without a person's --resend.
@@ -260,7 +260,8 @@ def holds(directory):
 
 # How Claude Code hands a long paste to UserPromptSubmit (sessions 43300d37, dae8bcbc): this exact shape only.
 PASTED = re.compile(r'\n\n<pasted_content id="([0-9a-f]+)">\n(?P<inner>.*)\n</pasted_content id="\1">\n', re.S)
-# How `hc send` types a prompt sent from inside an hc terminal (seen 2026-11-29 in a Codex pane).
+# How `hc send` typed a prompt sent from inside an hc terminal (seen 2026-11-29 in a Codex pane): muster no longer
+# types, but a person's or an old session's text can still carry it.
 HC_SENT = re.compile(r'<hc from="[^"]*">(?P<inner>.*)</hc>', re.S)
 
 
@@ -1052,45 +1053,27 @@ def send_prompt(rec, save, directory, agent):
     rec["prompt"] = {"state": "sending", "at": time.time(), "seq": agent.get("state_change_seq")}
     if rec.get("startup_file") and prompt.get("session"):
         rec["prompt"]["session"] = prompt["session"]
-    binding = {}
     if multiplexer.NAME in ("orca", "tmux"):
         rec["prompt"]["terminal"] = agent.get("terminal")
-        binding = {"expected_agent": agent}
-    receipt_wait = multiplexer.NAME == "orca" and core.kind_of(rec) == "codex" and bool(rec.get("startup_file"))
-    if receipt_wait:
-        binding["receipt_wait"] = True
     save(rec)
     stopping.check(rec["owner"])
-    deadline = receipt_clock() + orca.SUBMIT_WAIT if receipt_wait else None
     try:
-        target = rec["pane"]
         if wrapped_herdr:
-            target = rec["name"]
-            named = multiplexer.agent(target)
+            named = multiplexer.agent(rec["name"])
             if (not named or named.get("pane_id") != rec["pane"] or not is_ours(named, rec)
                     or stopping.same_session(rec, rec.get("identity")) is not True):
                 raise multiplexers.Refused("herdr: original wrapped agent ownership changed before submission")
-        state = prompt_by_inbox(rec, directory) if by_inbox else multiplexer.prompt(target, rec["text"], **binding)
+        state = prompt_by_inbox(rec, directory)
         if wrapped_herdr and stopping.same_session(rec, rec.get("identity")) is not True:
             raise core.CommandError("herdr: original wrapped agent changed after submission")
-        if not by_inbox and state not in ("working", "blocked"):
-            raise core.CommandError(f"{multiplexer.NAME} agent prompt: matched {state}")
     except multiplexers.Refused as error:
         note(rec, f"agent prompt: {error}")
         rec["prompt"] = {**rec["prompt"], "state": "not-sent"}
         save(rec)
         raise LaunchFailure("readiness", str(error)) from None
-    except multiplexers.Blocked as error:  # refused before any input was sent
-        note(rec, f"agent prompt: {error}")
-        rec["prompt"] = {**rec["prompt"], "state": "not-sent"}
-        save(rec)
-        raise LaunchFailure("readiness", f"{name} in pane {rec['pane']} showed a dialog, so its brief was not sent. "
-                                         f"Answer it in the pane, then recover") from None
     except core.CommandError as error:
         note(rec, f"agent prompt: {error}")
-        state = (wait_for_receipt(rec, directory, deadline)
-                 if receipt_wait and isinstance(error, orca.AcceptedWithoutTurn)
-                 else delivered(rec, directory))
+        state = delivered(rec, directory)
         if not state:
             rec["prompt"] = {**rec["prompt"], "state": "unknown"}
             save(rec)

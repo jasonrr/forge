@@ -271,32 +271,6 @@ def test_pending_stop_allows_merge_replay_readback_without_advancing_the_move(mo
     assert states.name_of(CARD) == "deciding-merge"
 
 
-@pytest.mark.parametrize("ready", [False, True])
-def test_stop_during_orchestrator_prompt_lookup_preserves_its_session(monkeypatch, ready):
-    from types import SimpleNamespace
-
-    from muster import multiplexers
-
-    save_run("working")
-    rec = {"pane": "p1", "kind": "codex"}
-    monkeypatch.setattr(decisions, "_inbox_of", lambda run: None)  # the typed route, which stage 3c deletes with this test
-    state = {"orchestrator": rec, "asking": {"n": 1, "at": None, "failed": 1}}
-
-    def agent(_):
-        stopping.request(CARD)
-        return {"agent_status": "idle"} if ready else None
-
-    def prompt(*_):
-        pytest.fail("Stop admitted an orchestrator prompt")
-
-    monkeypatch.setattr(multiplexers, "of", lambda _: SimpleNamespace(agent=agent, prompt=prompt))
-    monkeypatch.setattr(pipeline, "close_tabs", lambda *_: pytest.fail("Stop admitted unchecked session closure"))
-    with launcher.launch_lock(runs.run_dir(CARD)), pytest.raises(stopping.Cancelled):
-        pipeline.ask_orchestrator(runs.load(CARD), state)
-    assert state["orchestrator"] == rec
-    assert state["asking"]["failed"] == 1
-
-
 def test_checked_shutdown_retries_only_on_explicit_request(monkeypatch):
     from muster import effects
 

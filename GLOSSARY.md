@@ -99,10 +99,10 @@ _Avoid_: shelve, park, stop
 ### What a person sees
 
 **Reply**:
-Text the human sends from Home to the agent of a Full access run. It is typed into the agent's terminal as its next prompt, and it is not an answer to a request.
+Text the human sends from Home to the agent of a Full access run. It reaches the agent by its inbox (claude, pi, omp) or its own app-server (codex) as its next prompt, never typed into its terminal, and it is not an answer to a request.
 
 **Approval**:
-Allow or Deny for the command a Codex agent of a Full access run asks to run. Home sends it as one key to the agent's terminal, and it is not an answer to a request.
+Allow or Deny for the command a Codex agent of a Full access run asks to run. Home sends it to the agent's own app-server, never as a key in its terminal, and it is not an answer to a request.
 
 **Request**:
 A question for a person, with answers to pick from.

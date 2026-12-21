@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from muster import config, decisions, release
-from tests.test_decisions import rec_args, world  # noqa: F401
+from tests.test_decisions import box, rec_args, world  # noqa: F401
 
 GOLDEN = Path(__file__).parent / "golden" / "cards"
 FEEDBACK = ("In README.md, remove “Decide from your phone” from the benefits list. Describe chat (Slack or Telegram) "
@@ -90,22 +90,25 @@ def test_decision_cards(cards):
         assert text.count("]*") <= 1  # only the recommended button is primary
 
 
-def test_settled_cards(cards):
+def test_settled_cards(cards, box):
     pane = cards.world
+    pane.run_dict.update(agent_kind="pi", **box.keys)  # nothing is typed: the run's agent takes its text by an inbox
+    pane.launch.update(kind="pi", **box.keys)
     cards.settled("pr-sent-back", tap(cards.build("send-back", FEEDBACK), "send-back"))
-    pane.delivers = False
+    box.answer = None  # the agent never answers the command
     unclear = tap(cards.build("send-back", FEEDBACK), "send-back")
     [uncertain] = [req for req in decisions.for_run_card(unclear["run_card"], "feedback") if req["source"] == unclear["id"]]
     assert uncertain["status"] == "failed" and uncertain["delivery"]["phase"] == "uncertain"
     assert "could not be confirmed" in unclear["outcome"] and "retry" not in unclear["outcome"]
     assert uncertain["delivery"]["action"] == decisions.INSPECT_DELIVERY
-    pane.delivers, pane.agent = True, {"agent_status": "working"}
+    box.answer = {"ok": True}
+    pane.launch.update(inbox=None)  # the agent has no inbox now, so the answer waits
+    pane.run_dict.update(inbox=None)
     busy = tap(cards.build("send-back", FEEDBACK), "send-back")
     assert busy["status"] == "executing" and "outcome" not in busy
     [waiting] = [req for req in decisions.for_run_card(busy["run_card"], "feedback") if req["source"] == busy["id"]]
     assert waiting["status"] == "answered"
-    assert waiting["delivery"]["reason"] == "Answer waiting for delivery"
-    pane.agent = {"agent_status": "idle"}
+    assert waiting["delivery"]["reason"] == "Not sent yet: This agent has no inbox. Restart this agent"
     cards.settled("pr-left-open", tap(cards.build("nothing", summary=MERGE), "nothing"))
     cards.settled("pr-merged", tap(cards.build("merge", summary=MERGE), "merge"))  # last: the PR is merged after it
     compare(cards.shown)

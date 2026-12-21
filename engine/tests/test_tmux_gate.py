@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from muster import config, core, launcher, multiplexers, progress, relay, roles, stopping, track
-from muster.multiplexers import Refused, tmux
+from muster import config, launcher, multiplexers, progress, relay, roles, stopping, track
+from muster.multiplexers import tmux
 
 KINDS = ("claude", "codex", "pi", "omp")
 ROLE_TEXT = "tmux role delivery has not been proven"
@@ -47,7 +47,6 @@ class World:
         monkeypatch.setattr(tmux, "observe", lambda *args, **kwargs: self.row())
         monkeypatch.setattr(tmux, "recover_direct", lambda rec: self.row())
         monkeypatch.setattr(tmux, "agent", lambda *args, **kwargs: self.agent())
-        monkeypatch.setattr(tmux, "guarded_send", lambda *args, **kwargs: pytest.fail("typed into a pane"))
         now = [0.0]
         monkeypatch.setattr(launcher, "receipt_clock", lambda: now[0])
         monkeypatch.setattr(launcher, "receipt_sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
@@ -114,11 +113,6 @@ def refused_as_today(world, rec):
 @pytest.mark.parametrize("kind", KINDS)
 def test_an_empty_gate_keeps_every_route_shut(world, monkeypatch, kind):
     prove(monkeypatch)
-    expected = {"agent": kind, "terminal": TERMINAL}
-    with pytest.raises(Refused, match="^tmux: agent readiness and delivery are not yet proven$"):
-        tmux.prompt(PANE, "text", expected_agent=expected)
-    with pytest.raises(Refused, match="^tmux: queue acceptance is not yet proven$"):
-        tmux.queue(PANE, "text", expected_agent=expected)
     assert roles.multiplexer_refusal(kind) == ROLE_TEXT
     rec = world.rec(kind)
     refused_as_today(world, rec)
@@ -129,7 +123,6 @@ def test_an_empty_gate_keeps_every_route_shut(world, monkeypatch, kind):
 
 def test_a_proven_kind_starts_with_its_brief_and_types_nothing(world, monkeypatch):
     prove(monkeypatch, ("pi", "plain"))
-    monkeypatch.setattr(tmux, "prompt", lambda *args, **kwargs: pytest.fail("tmux.prompt called"))
     rec = world.rec("pi")
     start = world.launch
 
@@ -273,75 +266,15 @@ def test_a_receipt_counts_only_for_the_original_terminal(world, monkeypatch):
     assert launcher.delivered(rec, world.dir) is None
 
 
-@pytest.fixture
-def session(monkeypatch):
-    """One Full access session in the pane, stopped, as its hooks recorded it."""
-    saved = {"session": "one", "agent": "pi", "state": "stopped", "address": {"multiplexer": "tmux", "pane": PANE},
-             "native_owner": {"pid": 200, "started": "p"}}
-    monkeypatch.setattr(track, "records", lambda: [("t_run", {"card": "t_run"})])
-    monkeypatch.setattr(track, "sessions", lambda card: [saved])
-    monkeypatch.setattr(track, "reply_to", lambda run, now, session: saved)
-    return saved
-
-
-def test_a_claude_message_on_tmux_is_not_a_typed_queue():
-    """Claude takes a message by its inbox on tmux too (test_track_reply.py): no typed route needs the queue proof."""
-    assert not tmux.proven("claude", "queue")
-
-
-def test_a_message_needs_a_proven_kind_and_no_open_dialog(session, monkeypatch):
-    prove(monkeypatch, ("pi", "queue"))
-    sent = []
-    monkeypatch.setattr(tmux, "guarded_send", lambda *args, **kwargs: sent.append((args, kwargs)))
-    expected = {"agent": "pi", "terminal": TERMINAL}
-
-    def refuses(expected=expected):
-        for send in (tmux.prompt, tmux.queue):
-            with pytest.raises(Refused):
-                send(PANE, "text", expected_agent=expected)
-        assert not sent
-
-    refuses(None)
-    refuses({"agent": "pi"})
-    refuses({"agent": "codex", "terminal": TERMINAL})
-    refuses({"agent": "pi", "terminal": {**TERMINAL, "pid": 201}})  # another process than the one that reported
-    for key, value in (("state", "asking"), ("state", "working"), ("session", None), ("ended", True), ("gone", True),
-                       ("native_owner", None), ("address", {"multiplexer": "tmux", "pane": "other"})):
-        with monkeypatch.context() as patch:
-            patch.setitem(session, key, value)
-            refuses()
-    with monkeypatch.context() as patch:
-        patch.setattr(track, "reply_to", lambda *args, **kwargs: None)  # a request is open, or nobody knows
-        refuses()
-        patch.setattr(track, "reply_to", lambda *args, **kwargs: (_ for _ in ()).throw(tmux.Unknown("ps")))
-        refuses()
-    with monkeypatch.context() as patch:
-        patch.setattr(track, "sessions", lambda card: [session, session])
-        refuses()
-
-    assert tmux.prompt(PANE, "text", expected_agent=expected) == "working"
-    assert sent == [((PANE, "text"), {"expected_agent": expected})]
-    tmux.queue(PANE, "text", expected_agent=expected)
-    assert len(sent) == 2
-
-
-def test_an_uncertain_message_is_not_sent_twice(session, monkeypatch):
-    prove(monkeypatch, ("pi", "queue"))
-    sent = []
-
-    def lost(*args, **kwargs):
-        sent.append(args)
-        raise core.CommandError("tmux: submit delivery is uncertain")
-
-    monkeypatch.setattr(tmux, "guarded_send", lost)
-    with pytest.raises(core.CommandError, match="uncertain"):
-        tmux.prompt(PANE, "text", expected_agent={"agent": "pi", "terminal": TERMINAL})
-    assert len(sent) == 1
+def test_tmux_types_nothing_into_an_agent():
+    """Stage 3c: a message reaches an agent on tmux by its inbox or Codex's server; the pane takes only its start."""
+    assert not [name for name in ("prompt", "queue", "guarded_send", "no_dialog", "send_message") if hasattr(tmux, name)]
+    assert {mode for _, mode in tmux.PROVEN} <= {"plain", "role"}
 
 
 def test_the_gate_is_exactly_the_recorded_evidence():
     gate = json.loads((Path(__file__).parent / "contract" / "launch" / "gate.json").read_text())["tmux"]
-    assert {(kind, mode) for kind, mode in tmux.PROVEN if mode != "queue"} == {
+    assert set(tmux.PROVEN) == {
         (kind, mode) for kind in KINDS for mode in ("plain", "role") if gate[kind][mode]["result"] == "pass"}
 
 

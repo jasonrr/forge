@@ -120,8 +120,6 @@ def test_a_live_run_end_to_end(clone):
     assert herdr_core.agent(NAME)["agent_status"] == "blocked"  # the untrusted checkout's trust dialog
     with pytest.raises(multiplexers.NotReady):
         herdr_core.quiet(PATH)
-    with pytest.raises(multiplexers.Blocked):
-        herdr_core.prompt(NAME, "hello")
 
     core.run(["hc", "keys", NAME, "esc", "--json"])  # the dialog's "No, exit"
     deadline = time.time() + 10
@@ -200,7 +198,6 @@ def test_claude_starts_directly_plain_and_as_a_role(clone, monkeypatch, mode):
     if sh("/bin/zsh", "-lic", "command -v claude").returncode != 0:
         pytest.skip("claude is not found by /bin/zsh -lic: the wrapper is zsh")
     herdr_core.create_worktree(clone, BRANCH, "main", PATH, "live")
-    monkeypatch.setattr(herdr_core, "send", lambda *a, **k: pytest.fail("typed into a terminal"))
     name = unique()
     settings = ROOT / f"{name}-settings.json"
     settings.write_text("{}")
@@ -234,7 +231,6 @@ def test_claude_starts_directly_plain_and_as_a_role(clone, monkeypatch, mode):
 @LIVE
 def test_a_60_kb_argument_passes_byte_exact(clone, monkeypatch):
     herdr_core.create_worktree(clone, BRANCH, "main", PATH, "live")
-    monkeypatch.setattr(herdr_core, "send", lambda *a, **k: pytest.fail("typed into a terminal"))
     name, out = unique(), ROOT / f"{unique()}.sha"
     code = "import hashlib,sys; open(sys.argv[1],'w').write(hashlib.sha256(sys.argv[2].encode()).hexdigest())"
     try:
@@ -252,7 +248,6 @@ def test_the_environment_equals_the_typed_lines_in_a_real_terminal(clone, monkey
     from tests.test_herdr_core_start import typed_line
 
     herdr_core.create_worktree(clone, BRANCH, "main", PATH, "live")
-    monkeypatch.setattr(herdr_core, "send", lambda *a, **k: pytest.fail("typed into a terminal"))
     clean_ = mode == "role"
     ctrl, new = unique(), unique()
     files = {ctrl: ROOT / f"{ctrl}.json", new: ROOT / f"{new}.json"}
@@ -282,7 +277,6 @@ def test_the_environment_equals_the_typed_lines_in_a_real_terminal(clone, monkey
 @LIVE
 def test_a_finished_terminal_of_the_name_is_made_again_with_the_agent(clone, monkeypatch):
     herdr_core.create_worktree(clone, BRANCH, "main", PATH, "live")
-    monkeypatch.setattr(herdr_core, "send", lambda *a, **k: pytest.fail("typed into a terminal"))
     name = unique()
     args = (name, "claude", name, ["claude", "--model", "haiku"], [])
     try:

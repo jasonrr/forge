@@ -379,7 +379,7 @@ def answer(args):
             from . import track  # lazy: track imports decisions lazily too
 
             # A Full access run has no pane of the engine's and takes no send-back: a note on an open request that names
-            # no choice is a Reply, typed into the agent's terminal (track.reply), and the Merge request stays as it is.
+            # no choice is a Reply, sent to the agent (track.reply), and the Merge request stays as it is.
             return track.reply(argparse.Namespace(card=req["run_card"], text=args.text))
     if kind != "feedback" and req["status"] == "open" and (why := stale(req)):
         print(why)

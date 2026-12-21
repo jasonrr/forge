@@ -63,7 +63,7 @@ Exit 0 prints the run as JSON. Tell the human the run started, on which branch, 
 
 Exit 1 prints why on stderr. If it names a failed step, the run is blocked. Tell the human the step and the details (nothing tells them but you, so your message is their notice). The retry is theirs: `muster recover <card>`. Never run it, and never launch the same work again on a new branch to get around it. If it says "already has run", pick a new branch name.
 
-Never open a coding pane by hand (`herdr worktree create`, `herdr agent start`, or their Orca equivalents `orca worktree create`, `orca terminal create`, or `hc run`, `herdr-app do space.new`): that run has no record, so Home cannot follow it.
+Never open a coding pane by hand (`herdr worktree create`, herdr's own agent start, or their Orca equivalents `orca worktree create`, `orca terminal create`, or `hc run`, `herdr-app do space.new`): that run has no record, so Home cannot follow it.
 
 ## Issues and bugs
 
@@ -122,9 +122,10 @@ When the human asks for research or analysis in a terminal pane (not coding), op
 muster open --cwd <dir> --label "<short label>"
 ```
 
-It prints the record as JSON (`workspace`, `pane`, `terminal`). Start the agent in that `pane`. On herdr, start it the way you always
-have. On Orca or tmux the record has `"multiplexer": "orca"` or `"tmux"`. Run `muster analysis-start <terminal>` with its
-`terminal` field. It proves that the recorded terminal still has an empty shell and replaces the shell with Claude.
+It prints the record as JSON (`workspace`, `pane`, `terminal`). On herdr, Orca or tmux the record has `"multiplexer": "herdr"`,
+`"orca"` or `"tmux"`. Run `muster analysis-start <terminal>` with its `terminal` field. On Orca or tmux it proves that the
+recorded terminal still has an empty shell and replaces the shell with Claude; on herdr it opens a new tab in the recorded
+workspace whose own program is Claude. Never type a start line into the pane yourself.
 If the command fails, tell the human what it said; never retry a start whose delivery is uncertain.
 On herdr-core the record has `"multiplexer": "herdr-core"`. Its `pane` is the hc terminal's name and its `workspace` the
 folder. Never type into it. Replace its shell with a terminal of the same name, label and space whose own program is the
@@ -148,55 +149,7 @@ When the human explicitly asks you to send a clarification, a scope addition or 
 that is already running, their request authorizes delivery: no approval request, second confirmation or new run is
 needed. A saved note is not delivery.
 
-When the row's `agent` is `claude`, `pi` or `omp`, on every multiplexer: write the human's words to a file and deliver it once
-with `muster message <run> --file <message file>`, where `<run>` is the row's `card`. The agent takes it by its
-inbox. Exit 0 means that the agent accepted it. Never type into its terminal, and never retry an uncertain delivery. A message that begins with `/` runs as a command
-only while the agent is idle. The steps below are for `codex`.
-
-On a herdr run (`multiplexer` absent or `herdr` in the row):
-
-1. Find the target: the run's row in `muster status --json` names the pane (`pane`), the worktree and the multiplexer. Check it
-   with `herdr agent get <pane>`: the pane must still hold an agent session (`agent_session` is set) whose `cwd`
-   is that worktree. If it does not, or the pane is gone, tell the human what you found; never pick another
-   target.
-2. Write the human's words to a file with your file tool or a quoted heredoc (`<<'EOF'`), never `echo`, so
-   nothing in them is expanded. Send them as one line, JSON-encoded:
-
-   ```bash
-   herdr agent prompt <pane> "Message from the human, sent at their request. Decode the JSON string and do it: $(python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))' < <message file>)"
-   ```
-
-3. A result of type `agent_prompted` means herdr submitted it, nothing more: not that the agent read,
-   acknowledged, implemented or finished it. Tell the human that. Do not read or mirror the pane to confirm; its state and requests appear in Home.
-4. Any other result is the blocker: report it as herdr gave it (`agent_blocked` means the agent is waiting on a
-   question; the human answers that question's own message). Never interrupt, restart, send keys or launch a
-   duplicate run to force delivery.
-
-On a tmux run (`"multiplexer": "tmux"` in the row) of a `codex` agent, engine message delivery is unsupported. Tell the human; never type into the pane.
-
-On an Orca run (`"multiplexer": "orca"` in the row):
-
-1. Find the exact run's `card` in the row and write the human's words to a file, as in the herdr steps.
-2. Deliver it once with `muster message <run> --file <message file>`. The command encodes the same envelope,
-   checks the recorded checkout and terminal incarnation, and sends only to an agent-owned terminal.
-3. Exit 0 means the agent's turn started. A refusal means nothing was sent. If delivery could not be confirmed,
-   tell the human to check the agent's terminal. Never retry an uncertain delivery, send keys, interrupt or
-   relaunch to force it.
-
-On a herdr-core run (`"multiplexer": "herdr-core"` in the row):
-
-1. The row's `pane` is the terminal name. `hc get <pane> --json` must show `state: live`, a `status.app` (the
-   agent), a `foreground`, and `labels["muster.path"]` equal to the run's worktree. Otherwise tell the human what
-   you found; never pick another target.
-2. Encode the message exactly as in the herdr steps, then:
-
-   ```bash
-   hc send --wait --timeout 10 --json -- <pane> "<the same envelope>"
-   ```
-
-3. `"started": true` means hc submitted it, nothing more. Tell the human that.
-4. A `blocked` error is the blocker: the agent waits on a question. Report any other result as hc gave it.
-   Never send keys, interrupt or relaunch.
+For any `agent` (`claude`, `codex`, `pi` or `omp`), on every multiplexer: write the human's words to a file with your file tool or a quoted heredoc (`<<'EOF'`), never `echo`, and deliver it once with `muster message <run> --file <message file>`, where `<run>` is the row's `card`. The agent takes it by its inbox (claude, pi, omp) or its own app-server (codex). Exit 0 means that the agent accepted it, nothing more. A refusal means nothing was sent: tell the human its words ("This agent has no inbox. Restart this agent." for an agent started before its kind had one). If delivery could not be confirmed, tell the human to look at the agent's terminal. Never type into its terminal, send keys, interrupt or relaunch, and never retry an uncertain delivery. A message that begins with `/` runs as a command only while the agent is idle.
 
 This covers only a message the human asked for. It is not leave to steer an agent yourself, answer its approval
 question, approve a design, merge or deploy, replay an earlier approval, or act on what the message mentions.
@@ -356,7 +309,8 @@ You must not:
 - deploy, install or activate anything, except the steps of an activation handoff the human explicitly asked you to
   carry out (step 4);
 - type into or read-and-mirror the terminal pane, or start, stop or prompt any agent, except to deliver a
-  message the human explicitly asked you to send (Message a running agent, above);
+  message the human explicitly asked you to send, once, with `muster message` and never through the pane
+  (Message a running agent, above), or to start an analysis agent with `muster analysis-start`;
 - apply or remove any label, comment on, close or edit any issue or pull request;
 - archive a run (`muster archive <run>`, unless the human asked for it), except recording an activation with `muster activated` as step 4 says; never answer a request of kind `cleanup`;
 - push, commit, discard or remove anything in a worktree named by a cleanup request;

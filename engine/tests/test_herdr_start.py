@@ -309,3 +309,34 @@ def test_a_stop_before_the_pane_was_saved_finds_the_launchs_pane(world):
     with pytest.raises(RuntimeError, match="cannot be confirmed"):  # before: it returned and the agent ran on
         stopping.close_session(rec)
     assert herdr.pane(pane) is not None
+
+
+def test_analysis_start_makes_claude_the_own_program_of_a_new_tab_in_the_recorded_workspace(world, monkeypatch, tmp_path, capsys):
+    """Stage 3c: the coordinator types no start line into a herdr analysis pane; the engine starts Claude there."""
+    import json
+    from argparse import Namespace
+
+    from muster import cleanup
+    from tests import fake_herdr
+
+    monkeypatch.setitem(fake_herdr.AGENTS, "claude", ("claude-code", ["claude"], "claude"))  # a plain claude line
+    owned = tmp_path / "owned"
+    owned.mkdir()
+    monkeypatch.setattr(cleanup, "owned_dir", lambda: owned)
+    monkeypatch.delenv("MUSTER_PANE", raising=False)
+    record = {"kind": "analysis", "multiplexer": "herdr", "workspace": world.workspace, "label": "notes",
+              "cwd": world.path, "terminal": "term_7", "pane": "shell-pane", "created": 1}
+    (owned / "term_7.json").write_text(json.dumps(record))
+    world.panes["shell-pane"], world.terminals["shell-pane"] = world.workspace, "term_7"
+    world.spaces[world.workspace] = "somebody else's"  # closed by hand, and herdr gave its id to another workspace
+    assert track.analysis_start(Namespace(terminal="term_7")) == 1 and world.applied == []
+    assert "Analysis start could not be confirmed: workspace" in capsys.readouterr().out
+    world.spaces[world.workspace] = "notes"
+    assert track.analysis_start(Namespace(terminal="term_7")) == 0
+    assert [a["root"]["command"] for a in world.applied] == [multiplexers.start_line(["claude"], [])]
+    assert world.applied[0]["tab_label"] == "analysis" and world.applied[0]["root"]["label"] == "term_7"
+    pane = json.loads((owned / "term_7.json").read_text())["pane"]
+    assert herdr.agent(pane)["name"] == "term_7"
+    assert track.analysis_start(Namespace(terminal="term_7")) == 0  # the same pane: nothing new is made
+    assert len(world.applied) == 1
+    assert not [c for c in world.calls if isinstance(c, list) and c[:3] in TYPED]

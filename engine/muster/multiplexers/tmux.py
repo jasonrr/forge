@@ -37,7 +37,7 @@ PROC = Path("/proc")
 FIELDS = ("socket", "server_pid", "server_started", "pane_id", "pid", "started")
 # (kind, mode) routes with live evidence in tests/contract/launch/gate.json. Cut test: without this gate, enabling one proven kind would open every unproven kind.
 PROVEN = frozenset({("claude", "plain"), ("codex", "plain"), ("pi", "plain"), ("omp", "plain"),
-                    ("claude", "role"), ("codex", "role"), ("pi", "role"), ("omp", "role")})  # mode: plain or role (the brief as the start argument), queue (a message to a running agent)
+                    ("claude", "role"), ("codex", "role"), ("pi", "role"), ("omp", "role")})  # mode: plain or role (the brief as the start argument); nothing is typed to a running agent
 
 
 def proven(kind, mode):
@@ -223,82 +223,6 @@ def terminal_identity(row):
 
 def same_incarnation(saved, current):
     return saved == current
-
-
-def guarded_send(address, text, *, expected_agent):
-    from .orca import foreground_pids
-
-    proof = parse(address)
-    row = live(address)
-    table = processes()
-    kind_name = (expected_agent or {}).get('agent')
-    if (kind_name not in ('claude', 'codex', 'pi', 'omp')
-            or (expected_agent or {}).get('terminal') != proof
-            or row['pid'] not in table
-            or not runs(table[row['pid']][1].split(), kind_name)
-            or foreground_pids(row['pid'], table) != [row['pid']]):
-        raise Refused('tmux: direct foreground agent ownership is not proven')
-    condition = (f"#{{&&:#{{==:#{{pid}},{proof['server_pid']}}},"
-                 f"#{{&&:#{{==:#{{pane_id}},{proof['pane_id']}}},"
-                 f"#{{&&:#{{==:#{{pane_pid}},{proof['pid']}}},"
-                 "#{==:#{synchronize-panes},0}}}}}")
-    target = proof['pane_id']
-    def write(command):
-        return native(proof['socket'], 'if-shell', '-F', '-t', target, condition,
-                      f'{command} ; display-message -p muster-sent', 'display-message -p muster-refused')
-    try:
-        result = write(f'send-keys -l -t {target} -- {shlex.quote(text)}')
-    except Unknown:
-        raise core.CommandError('tmux: literal delivery is uncertain') from None
-    if result == 'muster-refused':
-        raise Unknown('tmux: pane changed or synchronized; nothing sent')
-    if result != 'muster-sent':
-        raise core.CommandError('tmux: literal delivery is uncertain')
-    try:
-        result = write(f'send-keys -t {target} Enter')
-    except Unknown:
-        raise core.CommandError('tmux: submit delivery is uncertain') from None
-    if result != 'muster-sent':
-        raise core.CommandError('tmux: submit delivery is uncertain')
-
-
-def no_dialog(address, expected_agent):
-    """Whether the recorded events of the one Full access session of exactly this process say that its turn ended and
-    no question or permission request is open. tmux itself shows no dialog, so anything less is False: a working
-    session can hide a dialog (track.REPLY)."""
-    kind_name, terminal = expected_agent["agent"], expected_agent.get("terminal") or {}
-    try:
-        found = [(run, saved) for card, run in track.records() for saved in track.sessions(card)
-                 if saved.get("address") == {"multiplexer": NAME, "pane": address}
-                 and not saved.get("gone") and not saved.get("ended")]
-        if len(found) != 1:
-            return False
-        run, saved = found[0]
-        owner = saved.get("native_owner") or {}
-        if (saved.get("agent") != kind_name or not saved.get("session") or not owner.get("pid")
-                or (owner["pid"], owner.get("started")) != (terminal.get("pid"), terminal.get("started"))):
-            return False
-        target = track.reply_to(run, time.time(), session=saved["session"])
-    except (core.CommandError, OSError, ValueError, KeyError, TypeError):
-        return False
-    return bool(target) and target.get("session") == saved["session"] and target.get("state") == "stopped"
-
-
-def send_message(address, text, expected_agent, unproven):
-    if not proven((expected_agent or {}).get("agent"), "queue"):
-        raise Refused(unproven)
-    if not no_dialog(address, expected_agent):
-        raise Refused("tmux: cannot prove that no dialog is open; nothing sent")
-    guarded_send(address, text, expected_agent=expected_agent)
-
-
-def prompt(pane, text, *, expected_agent=None):
-    send_message(pane, text, expected_agent, 'tmux: agent readiness and delivery are not yet proven')
-    return "working"
-
-
-def queue(pane, text, *, expected_agent=None):
-    send_message(pane, text, expected_agent, 'tmux: queue acceptance is not yet proven')
 
 
 def kind(row):

@@ -1,6 +1,6 @@
 """herdr-core: muster's runs in the Herdr desktop app's terminal core (`hc`): a git checkout, an hc terminal named
 after the agent and made with it as its program (nothing typed), the first prompt by the agent's inbox (Codex:
-`hc send --wait`).
+its own server).
 
 Every shape here was checked live on 2026-11-19 (docs/plans/2026-11-19-herdr-core-host.md, "Live check"). The
 workspace is the checkout path and a pane is the hc terminal's name (the agent name): names are unique among live
@@ -20,7 +20,6 @@ from . import (
     QUIET,
     READY,
     SHELLS,
-    Blocked,
     NotReady,
     codex_idle_child,
     git_worktrees,
@@ -42,7 +41,6 @@ STATES = ("idle", "working", "blocked", "done")  # hc status.state values muster
 APPS = {"claude-code": "claude"}  # hc status.app -> muster's agent kind; codex, pi and omp report their own names
 START_WAIT = 120   # s Claude may take to be ready (herdr's start --timeout 120000)
 WINDOW_WAIT = 30   # s a window muster opened may take to answer `herdr-app status`
-SEND_WAIT = "10"   # s `hc send --wait` waits on the turn before it checks in; `started: true` is proof either way
 clock, sleep = time.time, time.sleep  # tests replace both
 
 def own_shell(t):
@@ -78,11 +76,6 @@ def open_worktree(clone, path, label):
 
 def hc(*args):
     return json.loads(core.run(["hc", *args, "--json"]))
-
-
-def send(pane_id, text, *opts):
-    """`hc send` with the positionals after `--`, so a text starting with '-' is never read as a flag."""
-    return json.loads(core.run(["hc", "send", *opts, "--json", "--", pane_id, text]))
 
 
 def kind(error):
@@ -299,31 +292,9 @@ def session(rec, *, recheck=False):
     return (True if owned else None), proof
 
 
-def press(pane_id, key):
-    """Press one named key (y, n) in a terminal: `hc keys`. Unlike send it pastes nothing and presses no Enter."""
-    core.run(["hc", "keys", pane_id, key, "--json"], timeout=10)
-
-
-def interrupt(pane_id):
-    """Press the stop key (`hc interrupt`) and return when hc saw the turn stop. The status is read once more just
-    before the key: a dialog can open after the caller's check, and Esc in a dialog denies it."""
-    if agent(pane_id) is None:
-        raise core.CommandError(f"herdr-core: no agent in {pane_id}; nothing pressed")
-    if agent(pane_id).get("agent_status") != "working":
-        raise Blocked(f"herdr-core: {pane_id} is not working; nothing pressed")
-    out = json.loads(core.run(["hc", "interrupt", pane_id, "--json", "--timeout", "10"], timeout=30))
-    if out.get("outcome") != "stopped":
-        raise core.CommandError(f"herdr-core: the stop key did not stop {pane_id}: {out.get('outcome')}")
-
-
 def screen(pane_id):
     """What a terminal shows now, with no history above it, as text (pipeline.lost reads it)."""
     return core.run(["hc", "read", pane_id], timeout=10)
-
-
-def width(pane_id):
-    """The terminal's columns (`cols` of `hc get`), or None when there is no such live terminal."""
-    return (get(pane_id) or {}).get("cols")
 
 
 def agent(target):
@@ -384,35 +355,6 @@ def start_agent(name, kind_, pane_id, argv, env, clean=False, *, workspace, path
     if now and now.get("agent_status") == "blocked":
         return
     raise core.CommandError(f"herdr-core: {kind_} was not ready in {pane_id} within {START_WAIT} s")
-
-
-def prompt(pane_id, text):
-    """One prompt with hc's proof: `started: true` is delivered (blocked when the turn is at a dialog, else working);
-    hc's `blocked` refusal sent nothing; anything else is unproven. A pane with no agent gets nothing typed."""
-    if agent(pane_id) is None:
-        raise core.CommandError(f"herdr-core: no agent in {pane_id}; nothing sent")
-    try:
-        sent = send(pane_id, text, "--wait", "--timeout", SEND_WAIT)
-    except core.CommandError as error:
-        if kind(error) == "blocked":
-            raise Blocked(str(error)) from None
-        raise
-    if sent.get("started") is not True:
-        raise core.CommandError(f"herdr-core: hc took the prompt to {pane_id} but saw no turn start")
-    return "blocked" if (sent.get("wait") or {}).get("status") == "blocked" else "working"
-
-
-def queue(pane_id, text):
-    """One prompt typed with no wait for a turn: for an agent that works now, which takes it when its turn ends.
-    hc's `blocked` refusal sent nothing. A pane with no agent gets nothing typed."""
-    if agent(pane_id) is None:
-        raise core.CommandError(f"herdr-core: no agent in {pane_id}; nothing sent")
-    try:
-        send(pane_id, text)
-    except core.CommandError as error:
-        if kind(error) == "blocked":
-            raise Blocked(str(error)) from None
-        raise
 
 
 def quiet(workspace):

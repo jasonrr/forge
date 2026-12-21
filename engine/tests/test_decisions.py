@@ -722,32 +722,17 @@ def feedback_of(rid):
     return found
 
 
-def test_send_back_sends_the_cards_feedback_at_once(world):
+def test_send_back_sends_the_cards_feedback_at_once(inbox_world, box):
     """The card showed the feedback whole: the tap authorizes exactly it, sent through the feedback path (delivery
     evidence), with no confirmation message to tap again."""
-    rid = build(world, {"action": "send-back"})
+    rid = build(inbox_world, {"action": "send-back"})
     decisions.execute(rid, "b1")
     fb = feedback_of(rid)
     assert fb["status"] == "done" and fb["outcome"] == decisions.DELIVERED and fb["cycle"] == 1
-    assert world.prompts == [wire_of(fb["id"], cycle=1)] and launcher.seen(world.evidence, sha(wire_of(fb["id"], cycle=1)))
+    assert follow_ups(box) == [wire_of(fb["id"], cycle=1)] and launcher.seen(inbox_world.evidence, sha(wire_of(fb["id"], cycle=1)))
     assert state(rid) == ("done", decisions.DELIVERED) and decisions.load(rid)["resolved"] == "Fix the null case."
     assert [r for r in decisions.for_run_card("t_1") if r["status"] == "open"] == []  # nothing left to confirm
-    assert fb["run"] == world.run_dict and fb["pr"] == URL and fb["head"] == HEAD
-
-
-def test_a_busy_send_back_keeps_the_answer_until_the_original_session_is_ready(world):
-    world.agent = {"agent_status": "working"}
-    rid = build(world, {"action": "send-back"})
-    decisions.execute(rid)
-    fb = feedback_of(rid)
-    assert fb["status"] == "answered" and fb["delivery"]["phase"] == "waiting"
-    assert not world.prompts
-    world.agent = {"agent_status": "idle"}
-    inbox.sweep()
-    inbox.sweep()
-    assert state(fb["id"]) == ("done", decisions.DELIVERED)
-    assert state(rid) == ("done", decisions.DELIVERED)
-    assert len(world.prompts) == 1
+    assert fb["run"] == inbox_world.run_dict and fb["pr"] == URL and fb["head"] == HEAD
 
 
 def test_a_card_from_before_the_feedback_was_shown_still_asks_to_confirm_it(world):
@@ -788,20 +773,20 @@ def unreadable(world, monkeypatch, how):
 
 
 @pytest.mark.parametrize("how", ["missing", "failing", "malformed"])
-def test_a_send_back_fails_closed_when_github_cannot_confirm_the_pull_request(world, monkeypatch, how):
-    unreadable(world, monkeypatch, how)
-    rid = build(world, {"action": "send-back"})
+def test_a_send_back_fails_closed_when_github_cannot_confirm_the_pull_request(inbox_world, box, monkeypatch, how):
+    unreadable(inbox_world, monkeypatch, how)
+    rid = build(inbox_world, {"action": "send-back"})
     decisions.execute(rid)
     status, outcome = state(rid)
     assert status == "failed" and "GitHub could not confirm the pull request" in outcome and "Nothing was sent" in outcome
-    assert world.prompts == [] and decisions.for_run_card("t_1", "feedback") == []  # no feedback request, no send
+    assert follow_ups(box) == [] and decisions.for_run_card("t_1", "feedback") == []  # no feedback request, no send
     (again,) = [r for r in decisions.for_run_card("t_1", "build") if r["id"] != rid]  # the human may tap again
     assert again["status"] == "open" and again["head"] == HEAD and again["feedback"] == "Fix the null case."
     assert "hints" in again and "answer" not in again
-    monkeypatch.setattr(core, "run", world.run)  # GitHub answers again: the fresh card's tap sends
+    monkeypatch.setattr(core, "run", inbox_world.run)  # GitHub answers again: the fresh card's tap sends
     decisions.transition(again["id"], ("open",), "answered", answer={"action": "send-back"})
     decisions.execute(again["id"])
-    assert state(again["id"]) == ("done", decisions.DELIVERED) and len(world.prompts) == 1
+    assert state(again["id"]) == ("done", decisions.DELIVERED) and len(follow_ups(box)) == 1
 
 
 def test_a_fresh_card_for_a_pre_58_card_keeps_its_confirmation(world, monkeypatch):
@@ -815,8 +800,8 @@ def test_a_fresh_card_for_a_pre_58_card_keeps_its_confirmation(world, monkeypatc
     assert "hints" not in decisions.fresh(req)
 
 
-def test_build_free_text_is_a_send_back_with_the_humans_words(world):
-    rid = build(world, {"text": "also add a test"})
+def test_build_free_text_is_a_send_back_with_the_humans_words(inbox_world, box):
+    rid = build(inbox_world, {"text": "also add a test"})
     decisions.execute(rid)
     words = "Fix the null case.\n\nAdditional instructions from the human:\nalso add a test"
     assert state(rid) == ("done", decisions.DELIVERED) and feedback_of(rid)["feedback"] == words
@@ -861,96 +846,37 @@ def test_dont_send_is_a_clean_end(world):
     assert state(rid) == ("done", "Not sent\nYou chose not to send it; Muster sent nothing.") and world.prompts == []
 
 
-def test_send_delivers_and_confirms_by_the_prompt_hook(world):
-    rid = feedback(world, {"action": "send"})
+def test_send_delivers_and_confirms_by_the_prompt_hook(inbox_world, box):
+    rid = feedback(inbox_world, {"action": "send"})
     decisions.execute(rid, "b1")
     assert state(rid) == ("done", decisions.DELIVERED)
-    assert world.prompts == [wire_of(rid)]
+    assert follow_ups(box) == [wire_of(rid)]
     req = decisions.load(rid)
     assert req["delivery"]["revision"] == {"kind": "feedback", "pr": URL, "head": HEAD,
                                            "text_sha": sha(req["feedback"])}
     assert req["delivery"]["prompt_sha"] == sha(wire_of(rid))
-    assert req["delivery"]["phase"] == "delivered" and req["delivery"]["target"]["session"] == world.session
+    assert req["delivery"]["phase"] == "delivered" and req["delivery"]["target"]["session"] == inbox_world.session
     assert req["executing_boot"] == "b1"
-    assert launcher.seen(world.evidence, sha(wire_of(rid)))
+    assert launcher.seen(inbox_world.evidence, sha(wire_of(rid)))
 
 
-def test_the_herdr_prompt_call_is_the_documented_one(world, monkeypatch):
-    seen_argv = []
-    orig = world.run
-
-    def spy(argv, env=None, timeout=300):
-        seen_argv.append(argv)
-        return orig(argv, env)
-
-    monkeypatch.setattr(core, "run", spy)
-    rid = feedback(world, {"action": "send"})
-    decisions.execute(rid)
-    (prompt,) = [a for a in seen_argv if a[:3] == ["herdr", "agent", "prompt"]]
-    assert prompt == ["herdr", "agent", "prompt", "p_1", wire_of(rid), "--wait", "--until", "working", "--until",
-                      "blocked", "--timeout", "30000"]
-
-
-def test_typed_text_on_a_feedback_request_is_appended_and_sent(world):
-    rid = feedback(world, {"text": "and rename it"})
+def test_typed_text_on_a_feedback_request_is_appended_and_sent(inbox_world, box):
+    rid = feedback(inbox_world, {"text": "and rename it"})
     decisions.execute(rid)
     text = "Fix the null case.\n\nAdditional instructions from the human:\nand rename it"
-    assert state(rid)[0] == "done" and world.prompts == [wire_of(rid, text)]
+    assert state(rid)[0] == "done" and follow_ups(box) == [wire_of(rid, text)]
 
 
-def test_replace_text_replaces_the_whole_feedback(world):
-    rid = feedback(world, {"text": "replace: Just fix typos."})
+def test_replace_text_replaces_the_whole_feedback(inbox_world, box):
+    rid = feedback(inbox_world, {"text": "replace: Just fix typos."})
     decisions.execute(rid)
-    assert state(rid)[0] == "done" and world.prompts == [wire_of(rid, "Just fix typos.")]
+    assert state(rid)[0] == "done" and follow_ups(box) == [wire_of(rid, "Just fix typos.")]
 
 
-def test_feedback_with_non_ascii_text_is_json_escaped(world):
-    rid = feedback(world, {"action": "send"}, text="añade un test ✓")
+def test_feedback_with_non_ascii_text_is_json_escaped(inbox_world, box):
+    rid = feedback(inbox_world, {"action": "send"}, text="añade un test ✓")
     decisions.execute(rid)
-    assert world.prompts[0].isascii() and state(rid)[0] == "done"
-
-
-@pytest.mark.parametrize("status", ["working", "blocked"])
-def test_a_busy_agent_gets_nothing(world, status):
-    world.agent = {"agent_status": status}
-    rid = feedback(world, {"action": "send"})
-    decisions.execute(rid)
-    waiting = decisions.load(rid)
-    assert waiting["status"] == "answered" and waiting["delivery"]["phase"] == "waiting"
-    assert waiting["answer"] == {"action": "send"} and world.prompts == []
-    assert len(decisions.for_run_card("t_1", "feedback")) == 1
-    world.agent = {"agent_status": "idle"}
-    threads = [threading.Thread(target=inbox.sweep) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    assert decisions.load(rid)["delivery"]["phase"] == "delivered"
-    assert world.prompts == [wire_of(rid)]
-
-
-@pytest.mark.parametrize("status", ["unknown", "orca-thinking", "hc-paused", None])
-def test_an_agent_in_a_state_muster_does_not_know_gets_nothing(world, status):
-    """Each multiplexer passes on a state it does not know (multiplexers/__init__.py): neither ready nor delivered."""
-    world.agent = {"agent_status": status}
-    rid = feedback(world, {"action": "send"})
-    decisions.execute(rid)
-    assert decisions.load(rid)["delivery"]["phase"] == "waiting" and world.prompts == []
-
-
-def test_a_gone_agent_fails(world):
-    world.agent = None
-    rid = feedback(world, {"action": "send"})
-    decisions.execute(rid)
-    assert decisions.load(rid)["delivery"]["phase"] == "failed"
-    assert world.prompts == []
-
-
-def test_an_unreadable_multiplexer_leaves_the_answer_waiting(world):
-    world.agent = "down"
-    rid = feedback(world, {"action": "send"})
-    decisions.execute(rid)
-    assert decisions.load(rid)["delivery"]["phase"] == "waiting" and world.prompts == []
+    assert follow_ups(box)[0].isascii() and state(rid)[0] == "done"
 
 
 def test_a_run_without_evidence_is_never_sent_to(world):
@@ -960,25 +886,8 @@ def test_a_run_without_evidence_is_never_sent_to(world):
     assert decisions.load(rid)["delivery"]["phase"] == "failed" and world.prompts == []
 
 
-def test_a_prompt_that_never_shows_up_is_uncertain(world):
-    world.delivers = False
-    rid = feedback(world, {"text": "extra"})
-    decisions.execute(rid)
-    req = decisions.load(rid)
-    assert req["status"] == "failed" and req["delivery"]["phase"] == "uncertain"
-    assert req["resolved"] == "Fix the null case.\n\nAdditional instructions from the human:\nextra"
-    assert len(decisions.for_run_card("t_1", "feedback")) == 1
-
-
-def test_a_herdr_error_that_did_deliver_is_still_sent(world):
-    world.prompt_error = "herdr: exit 1\ntimeout"
-    rid = feedback(world, {"action": "send"})
-    decisions.execute(rid)
-    assert state(rid) == ("done", decisions.DELIVERED)
-
-
 @pytest.mark.parametrize("replace", [False, True, "parallel", "reset"])
-def test_full_access_feedback_uses_the_request_session_even_without_run_pane(world, monkeypatch, replace):
+def test_full_access_feedback_uses_the_request_session_even_without_run_pane(world, box, monkeypatch, replace):
     world.run_dict.update(kind="full-access", pane=None)
     presence = ["available"]
     checks = []
@@ -994,9 +903,9 @@ def test_full_access_feedback_uses_the_request_session_even_without_run_pane(wor
     monkeypatch.setattr(track, "branch_refusal", lambda run: None)
     monkeypatch.setattr(track, "record_presence", read_worktree)
     session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"},
-               "agent": None, "pid": 123, "started": "original"}  # a session from before the hooks named the agent: typed until stage 3c
+               "agent": "pi", "pid": 123, "started": "original", **box.keys}
     newer = {**session, "session": "unrelated", "pid": 456, "at": time.time()}
-    world.agent.update(agent=None, name="original", cwd=world.run_dict["worktree"], agent_status="working")
+    world.agent.update(agent="pi", name="original", cwd=world.run_dict["worktree"], agent_status="working")
     identity = {"pane": "p_1", "multiplexer": "herdr", "pid": 123, "started": "original"}
     monkeypatch.setattr(track, "delivery_sessions", lambda card: [session, newer])
     monkeypatch.setattr(track, "alive", lambda pid, started: True)
@@ -1005,13 +914,12 @@ def test_full_access_feedback_uses_the_request_session_even_without_run_pane(wor
     monkeypatch.setattr(stopping, "session_identity", lambda rec: identity if rec["pane"] == "p_1" else other_identity)
     monkeypatch.setattr(stopping, "same_session", same_session)
     rid = feedback(world, {"action": "send"})
+    presence[0] = "unavailable"  # the worktree is away, so the answer waits
     decisions.execute(rid)
     req = decisions.load(rid)
     assert req["delivery"]["phase"] == "waiting" and req["delivery"]["target"]["session"] == world.session
-    presence[0] = "unavailable"
-    world.agent["agent_status"] = "idle"
     inbox.sweep()
-    assert decisions.load(rid)["delivery"]["phase"] == "waiting" and world.prompts == []
+    assert decisions.load(rid)["delivery"]["phase"] == "waiting" and box.seen == []
     presence[0] = "available"
     if replace == "parallel":
         monkeypatch.setattr(track, "delivery_sessions", lambda card: [session, parallel])
@@ -1019,28 +927,15 @@ def test_full_access_feedback_uses_the_request_session_even_without_run_pane(wor
         launcher.session_ended(world.evidence, {"session_id": world.session})
     elif replace:
         monkeypatch.setattr(track, "delivery_sessions", lambda card: [{**session, "session": "replacement"}])
-    world.agent["agent_status"] = "idle"
     inbox.sweep()
     req = decisions.load(rid)
     invalid = replace in (True, "reset")
     assert req["delivery"]["phase"] == ("failed" if invalid else "delivered")
-    assert world.prompts == ([] if invalid else [wire_of(rid)])
+    assert world.prompts == []
+    assert box.seen == ([] if invalid else [{"op": "follow_up", "origin": "human", "text": wire_of(rid),
+                                              "session": world.session}])
     if not invalid:
         assert checks[-1] == "session"
-
-
-def test_only_late_evidence_from_the_original_session_and_attempt_counts(world):
-    world.delivers = False
-    rid = feedback(world, {"action": "send"})
-    launcher.prompt_seen(world.evidence, {"prompt": pasted(wire_of(rid)), "session_id": world.session})
-    decisions.execute(rid)
-    launcher.prompt_seen(world.evidence, {"prompt": pasted(wire_of(rid)), "session_id": "replacement"})
-    inbox.sweep()
-    assert decisions.load(rid)["delivery"]["phase"] == "uncertain"
-    launcher.prompt_seen(world.evidence, {"prompt": pasted(wire_of(rid)), "session_id": world.session})
-    inbox.sweep()
-    assert state(rid) == ("done", decisions.DELIVERED) and world.prompts == [wire_of(rid)]
-    assert not decisions.transition(rid, ("open",), "answered", answer={"action": "send"})[1]
 
 
 @pytest.mark.parametrize("change", ["replaced", "head", "superseded", "stop", "stopped", "missing"])
@@ -1308,12 +1203,12 @@ def test_recover_a_send_not_seen_is_uncertain_and_sends_nothing(world):
     assert not world.prompts and len(decisions.for_run_card("t_1", "feedback")) == 1
 
 
-def test_recover_an_executing_send_back_build_creates_its_feedback_once(world):
-    req = executing(world, "send-back")
+def test_recover_an_executing_send_back_build_creates_its_feedback_once(inbox_world, box):
+    req = executing(inbox_world, "send-back")
     decisions.recover(req)
     assert state(req["id"]) == ("done", decisions.DELIVERED) and feedback_of(req["id"])["status"] == "done"
     decisions.recover(dict(decisions.load(req["id"]), status="executing"))  # replayed: nothing is sent twice
-    assert len(world.prompts) == 1 and len(decisions.for_run_card("t_1", "feedback")) == 1
+    assert len(follow_ups(box)) == 1 and len(decisions.for_run_card("t_1", "feedback")) == 1
 
 
 # -- obsolete: a saved build or feedback request is checked against its pull request before it is shown ---------
@@ -1859,6 +1754,10 @@ def test_run_of_names_the_inbox_of_the_runs_current_launch():
     assert decisions.run_of("t_9")["codex"] == {"socket": "/tmp/x.sock", "pid": 5, "started": "s", "thread": "s1"}
 
 
+def follow_ups(box):
+    return [c["text"] for c in box.seen if c["op"] == "follow_up"]
+
+
 @pytest.fixture(params=INBOX_KIND)
 def inbox_world(world, box, request):
     """A Sandboxed role of each kind with an inbox."""
@@ -1933,7 +1832,157 @@ def test_a_send_back_to_a_full_access_session_uses_that_sessions_inbox(world, bo
         assert state(rid) == ("done", decisions.DELIVERED)
         assert box.seen == [{"op": "follow_up", "origin": "human", "text": wire_of(rid), "session": world.session}]
     else:
-        assert decisions.load(rid)["outcome"] == "Not sent: This agent has no inbox. Restart this agent" and box.seen == []
+        req = decisions.load(rid)
+        assert req["status"] == "answered" and req["delivery"]["phase"] == "waiting" and box.seen == []
+        assert req["delivery"]["reason"] == "Not sent yet: This agent has no inbox. Restart this agent"
+        session.update(box.keys)  # the same session's next hook event names its live inbox
+        inbox.sweep()
+        assert state(rid) == ("done", decisions.DELIVERED)
+        assert box.seen == [{"op": "follow_up", "origin": "human", "text": wire_of(rid), "session": world.session}]
+
+
+def test_a_run_whose_agent_takes_no_inbox_is_never_typed_to(monkeypatch, tmp_path):
+    monkeypatch.setattr(multiplexers, "of", lambda run: pytest.fail("a multiplexer was asked"))
+    run = {"evidence_dir": str(tmp_path), "agent_kind": None, "pane": "w1:p1", "card": "t_1"}
+    assert decisions.type_prompt("r1", run, "go on") == "Not sent: This agent has no inbox. Restart this agent"
+
+
+def test_a_send_back_to_a_session_with_no_agent_kind_waits_and_types_nothing(world, box, monkeypatch):
+    """Stage 3c: nothing is typed. The answer waits, with why, until the same session can take it by its inbox."""
+    world.run_dict.update(kind="full-access", pane=None, agent_kind=None)
+    session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"}, "agent": None,
+               "pid": 123, "started": "original"}  # a session file from before the hooks named the agent
+    identity = {"pane": "p_1", "multiplexer": "herdr", "pid": 123, "started": "original"}
+    world.agent.update(agent=None, name="original", cwd=world.run_dict["worktree"], agent_status="idle")
+    monkeypatch.setattr(track, "branch_refusal", lambda run: None)
+    monkeypatch.setattr(track, "record_presence", lambda card: "available")
+    monkeypatch.setattr(track, "delivery_sessions", lambda card: [session])
+    monkeypatch.setattr(track, "alive", lambda pid, started: True)
+    monkeypatch.setattr(stopping, "session_identity", lambda rec: identity)
+    monkeypatch.setattr(stopping, "same_session", lambda rec, saved: saved == identity)
+    rid = feedback(world, {"action": "send"})
+    decisions.execute(rid)
+    inbox.sweep()
+    req = decisions.load(rid)
+    assert req["status"] == "answered" and req["delivery"]["phase"] == "waiting"
+    assert req["delivery"]["reason"] == "Not sent yet: This agent has no inbox. Restart this agent"
+    assert world.prompts == [] and box.seen == []
+    world.agent["agent"] = "pi"
+    session.update(agent="pi", **box.keys)  # the same session's next hook event names the agent and its inbox
+    inbox.sweep()
+    assert state(rid) == ("done", decisions.DELIVERED)
+    assert box.seen == [{"op": "follow_up", "origin": "human", "text": wire_of(rid), "session": world.session}]
+
+
+@pytest.mark.parametrize("change", [{"pid": 456}, {"started": "replacement"}])
+def test_a_session_that_names_its_agent_and_is_another_process_ends_the_send_back_unsent(world, box, monkeypatch, change):
+    world.run_dict.update(kind="full-access", pane=None, agent_kind=None)
+    session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"}, "agent": None,
+               "pid": 123, "started": "original"}
+    identity = {"pane": "p_1", "multiplexer": "herdr", "pid": 123, "started": "original"}
+    world.agent.update(agent=None, name="original", cwd=world.run_dict["worktree"], agent_status="idle")
+    monkeypatch.setattr(track, "branch_refusal", lambda run: None)
+    monkeypatch.setattr(track, "record_presence", lambda card: "available")
+    monkeypatch.setattr(track, "delivery_sessions", lambda card: [session])
+    monkeypatch.setattr(track, "alive", lambda pid, started: True)
+    monkeypatch.setattr(stopping, "session_identity", lambda rec: identity)
+    monkeypatch.setattr(stopping, "same_session", lambda rec, saved: saved == identity)
+    rid = feedback(world, {"action": "send"})
+    decisions.execute(rid)
+    assert decisions.load(rid)["delivery"]["phase"] == "waiting"
+    world.agent["agent"] = "pi"
+    session.update(agent="pi", **change, **box.keys)  # named, but not the process that was bound
+    identity = {**identity, **change}
+    inbox.sweep()
+    assert decisions.load(rid)["delivery"]["phase"] == "failed" and box.seen == [] and world.prompts == []
+
+
+class Relay:
+    """A relay's multiplexer: its agent is read, never typed to by screen; prompt goes through ACP and is counted."""
+
+    NAME = "relay"
+
+    def __init__(self, world):
+        self.world, self.prompted, self.error, self.delivers = world, [], None, True
+
+    def agent(self, pane):
+        if self.world.agent == "down":
+            raise core.CommandError("relay: the registry is unreadable")
+        return self.world.agent
+
+    def prompt(self, pane, text, **binding):
+        self.prompted.append((pane, text, binding))
+        if self.error:
+            raise self.error
+        if self.delivers:
+            launcher.prompt_seen(self.world.evidence, {"prompt": pasted(text), "session_id": self.world.session})
+
+
+@pytest.fixture
+def relay(world, monkeypatch):
+    """A send-back whose original session is a relay agent."""
+    made = Relay(world)
+    world.launch["multiplexer"] = "relay"
+    monkeypatch.setattr(multiplexers, "of", lambda rec: made)
+    monkeypatch.setattr(multiplexers, "get", lambda name: made)
+    return made
+
+
+def test_a_relay_send_back_is_one_prompt_bound_to_the_runs_worktree_and_done_on_its_receipt(world, relay):
+    rid = feedback(world, {"action": "send"})
+    decisions.execute(rid)
+    assert state(rid) == ("done", decisions.DELIVERED)
+    assert relay.prompted == [("p_1", wire_of(rid), {"expected_track": "/wt"})]
+
+
+@pytest.mark.parametrize("agent", [{"agent_status": "working"}, {"agent_status": "blocked"},
+                                   {"agent_status": "unknown"}, {"agent_status": None}, "down"])
+def test_a_relay_agent_that_is_busy_unknown_or_unreadable_gets_nothing_and_waits(world, relay, agent):
+    world.agent = agent
+    rid = feedback(world, {"action": "send"})
+    decisions.execute(rid)
+    assert decisions.load(rid)["delivery"]["phase"] == "waiting" and relay.prompted == []
+    world.agent = {"agent_status": "idle"}
+    inbox.sweep()
+    assert state(rid) == ("done", decisions.DELIVERED) and len(relay.prompted) == 1
+
+
+def test_a_relay_whose_agent_is_gone_fails_unsent(world, relay):
+    world.agent = None
+    rid = feedback(world, {"action": "send"})
+    decisions.execute(rid)
+    assert decisions.load(rid)["delivery"]["phase"] == "failed" and relay.prompted == []
+
+
+def test_a_relay_refusal_fails_with_its_words(world, relay):
+    relay.error = multiplexers.Refused("the relay is busy")
+    rid = feedback(world, {"action": "send"})
+    decisions.execute(rid)
+    req = decisions.load(rid)
+    assert req["delivery"]["phase"] == "failed" and req["outcome"] == "Not sent: the relay is busy"
+
+
+def test_a_relay_prompt_with_no_receipt_is_uncertain_and_never_sent_again(world, relay):
+    relay.delivers = False
+    rid = feedback(world, {"action": "send"})
+    decisions.execute(rid)
+    assert decisions.load(rid)["delivery"]["phase"] == "uncertain"
+    inbox.sweep()
+    decisions.execute(rid)
+    assert decisions.load(rid)["delivery"]["phase"] == "uncertain" and len(relay.prompted) == 1
+
+
+def test_a_receipt_of_a_replacement_session_never_settles_an_uncertain_send_back_and_the_original_does(inbox_world, box):
+    box.answer = None
+    rid = feedback(inbox_world, {"action": "send"})
+    decisions.execute(rid)
+    assert decisions.load(rid)["delivery"]["phase"] == "uncertain" and len(follow_ups(box)) == 1
+    launcher.prompt_seen(inbox_world.evidence, {"prompt": pasted(wire_of(rid)), "session_id": "replacement"})
+    inbox.sweep()
+    assert decisions.load(rid)["delivery"]["phase"] == "uncertain"
+    launcher.prompt_seen(inbox_world.evidence, {"prompt": pasted(wire_of(rid)), "session_id": inbox_world.session})
+    inbox.sweep()
+    assert state(rid) == ("done", decisions.DELIVERED) and len(follow_ups(box)) == 1
 
 
 CODEX = {"socket": "/tmp/x.sock", "pid": os.getpid(), "started": "STARTED",
