@@ -317,7 +317,6 @@ def checkout(m, refs, check, out):
 
 
 MOD_PATHS = {
-    "forge-show": ("herdr/mods/forge-show/", "show/"),
     "forge-open": ("herdr/mods/forge-open/",),
 }
 HOME_PATHS = ("home/",)
@@ -352,7 +351,7 @@ def changed_paths(m, before, after):
         return ()
     status, text = m.run(["git", "diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "--no-renames",
                           before, after,
-                          "--", *HOME_PATHS, *MOD_PATHS["forge-show"], *MOD_PATHS["forge-open"], *MUSTER_PATHS], cwd=m.root)
+                          "--", *HOME_PATHS, *(path for paths in MOD_PATHS.values() for path in paths), *MUSTER_PATHS], cwd=m.root)
     return None if status else text.split("\0")
 
 
@@ -732,7 +731,7 @@ FORGE_REPO = "jasonrr/forge"
 PRODUCTION_REF = "refs/heads/production"
 REVISION_PREFIX = re.compile(r"[0-9a-fA-F]{7,40}")
 CACHE_SEGMENT = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}")
-CODEX_TREES = (".codex-plugin", "skills", "hooks", "multiplexers", "show")
+CODEX_TREES = (".codex-plugin", "skills", "hooks", "multiplexers")
 CODEX_SNAPSHOT_METADATA = ".codex-marketplace-install.json"
 OMP_CACHE_PREFIX = "forge___forge___"
 OMP_PROFILE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
