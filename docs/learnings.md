@@ -1786,6 +1786,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `websockets` 17.4 matched the plan's reading of its source in every name and argument → reading the installed package's source at plan time saved a fix round.
 - A live check that a model "never answers PERSON" failed because the person's own message may get that answer → tie each reply to the message before it, then judge only the replies to the messages under test.
 - A wall probe that counts any failure as "held" also passes when `curl` or `python3` is missing → require the wall's own error text, and run a control that gets through.
+- A text with a lone surrogate passed the length check and then raised from `encode()` in some operations and not in others → check that a text is whole characters once, where every operation reads it, before any connection.
 ## direct-start-herdr-app (PR #828, 2026-12-20)
 
 - `hc run` shows no foreground for about 1 s after the terminal is made → a start check waits through a missing foreground and never reads it as "no agent".
