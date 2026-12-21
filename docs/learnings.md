@@ -1863,3 +1863,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - The run left 5 new Codex thread files under `~/.codex/sessions`; `~/.codex` was not changed otherwise.
 - The first test of the skipped root ancestor passed with the fix taken out, because its fake answered for that ancestor without being asked to refuse → make the fake fail as the real call does, then take the fix out once and see the test fail.
 - The typed-lines check named the commands seen in use, so `tmux paste-buffer` and `orca terminal split --command` passed it → take the pattern from each multiplexer's `--help` list, not from the lines that exist.
+
+## scrub-typed-input (PR #840, 2026-12-21)
+
+- A plan's list of line-number citations written from a search misses the ends of ranges (`479-480, 503-504` was listed as `479`) → check a renumbering with a script that compares the text of each old line with the text of its new line, ranges included.
+- A plan's Verify `! grep -rn "<old name>" engine/tests` also reads `__pycache__` and fails on an old `.pyc` after a correct rename → use `git grep` for "the old name is gone".
