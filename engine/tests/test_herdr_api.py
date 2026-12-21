@@ -52,6 +52,14 @@ def test_an_api_error_names_herdrs_code_and_never_its_message(socket_base, monke
     assert "invalid_params" in str(caught.value) and "secret-canary" not in str(caught.value)
 
 
+def test_an_answer_that_is_no_object_is_no_answer(socket_base, monkeypatch):
+    path = socket_base / "h.sock"
+    serve(path, lambda r: [])
+    monkeypatch.setattr(herdr, "socket_path", lambda: str(path))
+    with pytest.raises(core.CommandError, match="no answer"):
+        real_api("layout.apply", {"root": {"type": "pane"}})
+
+
 def test_socket_path_is_the_one_herdr_status_server_names(monkeypatch):
     ran = []
     shown = {"status": "running", "running": True, "socket": "/x/sessions/t/herdr.sock", "session": "t"}

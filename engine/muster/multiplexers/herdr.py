@@ -65,6 +65,8 @@ def api(method, params):
             s.connect(socket_path())
             s.sendall(json.dumps(request).encode() + b"\n")
             got = json.loads(s.makefile("rb").readline())
+            if not isinstance(got, dict):
+                raise ValueError("not one object")
     except (OSError, ValueError) as error:
         raise core.CommandError(f"herdr {method}: no answer ({type(error).__name__})") from None
     if got.get("id") != request["id"] or "result" not in got:
