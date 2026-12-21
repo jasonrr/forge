@@ -29,3 +29,4 @@ None.
 
 - T1 commit 9f1d4412 — deviation: none; step 5 names "after it finds the agent's session" — not fixed: none
 - T2 commit 4a92a223 — deviation: the Orca `START_WAIT` comment says "after its start line", because Orca has no direct start; one more "Stage 3b" in the inbox README removed — not fixed: none
+- T3 commit 5cfad22f — deviation: two comments beside the new name corrected too (`test_orchestrator_hold.py`, `test_state_walk.py`); recording lists named `typed` in other tests stay, because the plan does not name them — not fixed: none
