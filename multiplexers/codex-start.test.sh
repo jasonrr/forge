@@ -128,4 +128,5 @@ set +e; wait "$helper"; code=$?; set -e
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do kill -0 "$(cat "$t/eight/server.pid")" 2>/dev/null || break; /bin/sleep 0.2; done
 ! kill -0 "$(cat "$t/eight/server.pid")" 2>/dev/null || fail "the server outlived a TERM to its start"
 [ ! -f "$t/eight/tui.args" ] || fail "the screen started after a TERM"
+[ ! -d "$(dirname "$(socket_of eight)")" ] || fail "a start ended by TERM left its folder"
 echo "codex-start.test.sh: OK"

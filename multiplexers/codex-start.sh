@@ -39,7 +39,7 @@ sock=$dir/s
   exec "$program" app-server "$@" --listen "unix://$sock"
 ) > "$dir/log" 2>&1 < /dev/null &
 server=$!
-trap 'kill "$server" 2>/dev/null; exit 130' INT TERM HUP  # a background job of sh ignores Ctrl-C: end it here
+trap 'kill "$server" 2>/dev/null; rm -rf "$dir"; exit 130' INT TERM HUP  # a background job of sh ignores Ctrl-C: end it here
 n=0
 until [ -S "$sock" ]; do
   n=$((n + 1))
