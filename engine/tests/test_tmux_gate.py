@@ -25,7 +25,14 @@ class World:
         self.out = tmp_path / "argv.json"
         for kind in KINDS:
             program = tmp_path / kind
-            program.write_text(f"#!{sys.executable}\nimport json, sys\njson.dump(sys.argv, open({str(self.out)!r}, 'w'))\n")
+            server = ("if sys.argv[1:2] == ['app-server']:\n"  # codex.start's server: binds its socket, then ends
+                      f"    json.dump(sys.argv, open({str(tmp_path / 'server.json')!r}, 'w'))\n"
+                      "    import socket, time\n"
+                      "    socket.socket(socket.AF_UNIX).bind(sys.argv[-1][len('unix://'):])\n"
+                      "    time.sleep(2)\n"
+                      "    sys.exit(0)\n") if kind == "codex" else ""
+            program.write_text(f"#!{sys.executable}\nimport json, sys\n{server}"
+                               f"json.dump(sys.argv, open({str(self.out)!r}, 'w'))\n")
             program.chmod(0o755)
         monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
         monkeypatch.setattr(stopping, "check", lambda card: None)
