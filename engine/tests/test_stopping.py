@@ -278,7 +278,8 @@ def test_stop_during_orchestrator_prompt_lookup_preserves_its_session(monkeypatc
     from muster import multiplexers
 
     save_run("working")
-    rec = {"pane": "p1", "kind": "codex"}  # a typed prompt: Codex's (a Claude orchestrator's goes by its inbox)
+    rec = {"pane": "p1", "kind": "codex"}
+    monkeypatch.setattr(decisions, "_inbox_of", lambda run: None)  # the typed route, which stage 3c deletes with this test
     state = {"orchestrator": rec, "asking": {"n": 1, "at": None, "failed": 1}}
 
     def agent(_):

@@ -344,10 +344,13 @@ def run_of(run_card):
                     "card": run_card, "multiplexer": None, "agent_kind": None}
         terminal = {"terminal": (run["launch"].get("prompt") or {}).get("terminal")} if run["launch"].get("multiplexer") == "orca" else {}
         folders = {key: run["launch"][key] for key in ("inbox", "outbox") if run["launch"].get(key)}
+        launch = run["launch"]
+        server = ({"codex": {**launch["codex"], "thread": launcher.thread_of(run_dir, launch)}}
+                  if launch.get("codex") else {})
         return {"repo": run["repo"], "branch": run["branch"], "base": run["base"], "worktree": run["launch"]["path"],
                 "pane": run["launch"]["pane"], "title": run["title"], "evidence_dir": str(run_dir),
                 "kind": "adhoc", "card": run_card, "multiplexer": run["launch"].get("multiplexer"),
-                "agent_kind": core.kind_of(run["launch"]), **terminal, **folders}
+                "agent_kind": core.kind_of(run["launch"]), **terminal, **folders, **server}
     raise core.CommandError(f"no run found for card {run_card}")
 
 
@@ -1843,11 +1846,9 @@ def delivered(req, froms, reason="The original session's prompt hook observed th
 
 
 def _inbox_of(run):
-    """The (in, out) folders of the run's current session, each None when its launch record names none (an agent from
-    before the inbox); None for a kind that has no inbox. run: run_of's, or a dict with the same keys of one launch."""
-    if run.get("agent_kind") not in agent_inbox.KINDS:
-        return None
-    return run.get("inbox"), run.get("outbox")
+    """The run as the record its agent takes text by (agent_inbox.deliver: a file inbox, or Codex's server), or None
+    for a record that names no such kind."""
+    return run if run.get("agent_kind") in agent_inbox.TAKES else None
 
 
 def _send_inbox(rid, run, text, origin, session=None):
@@ -1855,15 +1856,14 @@ def _send_inbox(rid, run, text, origin, session=None):
     coordinator's message raises no prompt hook."""
     from . import track
 
-    folders = _inbox_of(run)
     if not text:
         return "refused", "the message is empty"
     if agent_inbox.size(text) > agent_inbox.MAX_TEXT:
         return "refused", track.TOO_LONG
-    if not agent_inbox.usable(dict(zip(("inbox", "outbox"), folders, strict=True))):
+    if not agent_inbox.usable(run, run.get("agent_kind")):
         return "refused", track.NO_INBOX.rstrip(".")
     try:
-        outcome, detail = agent_inbox.send(*folders, "follow_up", origin=origin, text=text, session=session)
+        outcome, detail = agent_inbox.deliver(run["agent_kind"], run, "follow_up", origin=origin, text=text, session=session)
         if outcome == "ok":
             launcher.prompt_seen(run["evidence_dir"], {"prompt": text, "session_id": session})
     except OSError as caught:
@@ -1875,10 +1875,10 @@ def _send_inbox(rid, run, text, origin, session=None):
 
 
 def type_prompt(rid, run, text, since=0, origin="human"):
-    """Give text to the run's agent as its next prompt, once. A claude, pi or omp role takes it by its inbox, at work or
-    not, with origin saying whose words it is. Codex has it typed into its pane, and the prompt hook's evidence
-    is waited for. None once it was delivered, else why not. Typed only to an agent that is there and ready
-    (multiplexers.READY): not at work, not at a dialog, not in a state Muster does not know. Text with a receipt (at
+    """Give text to the run's agent as its next prompt, once. A claude, pi or omp agent takes it by its inbox and a Codex
+    by its server, at work or not, with origin saying whose words it is. Any other agent has it typed into its pane,
+    and the prompt hook's evidence is waited for. None once it was delivered, else why not. Typed only to an agent that
+    is there and ready (multiplexers.READY): not at work, not at a dialog, not in a state Muster does not know. Text with a receipt (at
     or after `since`, epoch seconds) is never sent again. run carries evidence_dir."""
     from . import stopping
 
@@ -2008,7 +2008,8 @@ def _send(req, boot):
         if track.is_ours(now):  # a Full access run has no launch record: its session's own record names kind and inbox
             session = next((s for s in track.delivery_sessions(card) if s["session"] == target["session"]), None)
             if session and track.by_inbox(session):
-                now.update(agent_kind=session["agent"], inbox=session.get("inbox"), outbox=session.get("outbox"))
+                now.update(agent_kind=session["agent"], inbox=session.get("inbox"), outbox=session.get("outbox"),
+                           codex=session.get("codex"), session=session.get("session"))
         by_inbox = _inbox_of(now) is not None
         mux, pane = multiplexers.of(target), target["incarnation"]["pane"]
         if not by_inbox:
@@ -2021,8 +2022,8 @@ def _send(req, boot):
                 return
             if agent.get("agent_status") not in multiplexers.READY:
                 return
-        elif run["kind"] == "adhoc" and all(_inbox_of(now)):  # catch_up moves no worktree under a working agent: wait, as for a typed one
-            outcome, seen = agent_inbox.send(*_inbox_of(now), "inspect")
+        elif run["kind"] == "adhoc" and agent_inbox.usable(now, now["agent_kind"]):  # catch_up moves no worktree under a working agent: wait, as for a typed one
+            outcome, seen = agent_inbox.deliver(now["agent_kind"], now, "inspect")
             if outcome == "ok" and seen.get("state") == "busy":
                 return
         if run["kind"] == "adhoc":

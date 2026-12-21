@@ -134,7 +134,8 @@ def test_a_stop_tapped_after_the_run_finished_ends_stale_and_archives_nothing(ma
 def test_an_answer_that_repeats_an_earlier_prompt_is_still_typed(machine, coder, monkeypatch):
     import hashlib
     asked(machine, coder, monkeypatch)
-    with_launch("codex")  # a typed answer: Codex's (Claude's goes by its inbox)
+    with_launch("codex")
+    monkeypatch.setattr(decisions, "_inbox_of", lambda run: None)  # the typed route, which stage 3c deletes with this test
     [req] = blocked("open")
     evidence = decisions.run_of(CARD)["evidence_dir"]
     sha = hashlib.sha256(b"ok").hexdigest()
@@ -167,7 +168,8 @@ def test_a_typed_answer_the_agent_saw_before_a_hook_moved_the_run_ends_sent(mach
 
 def test_a_kill_after_the_pane_took_the_answer_finishes_the_move_without_typing_again(machine, coder, monkeypatch):
     asked(machine, coder, monkeypatch)
-    with_launch("codex")  # a typed answer: Codex's (Claude's goes by its inbox)
+    with_launch("codex")
+    monkeypatch.setattr(decisions, "_inbox_of", lambda run: None)  # the typed route, which stage 3c deletes with this test
     [req] = blocked("open")
     seen = []
     monkeypatch.setattr(adhoc.launcher, "seen", lambda evidence, sha, since=0: bool(seen))  # the hook's evidence, once typed

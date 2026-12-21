@@ -2760,7 +2760,8 @@ def ask_orchestrator(run, state, question=None):
             why = decisions.type_prompt(asking.get("request") or card, {
                 "card": card, "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"],
                 "multiplexer": rec.get("multiplexer"), "terminal": (rec.get("prompt") or {}).get("terminal"),
-                "agent_kind": core.kind_of(rec), "inbox": rec.get("inbox"), "outbox": rec.get("outbox")},
+                "agent_kind": core.kind_of(rec), "inbox": rec.get("inbox"), "outbox": rec.get("outbox"),
+                "codex": {**rec["codex"], "thread": launcher.thread_of(runs.run_dir(card), rec)} if rec.get("codex") else None},
                 text, origin="coordinator")
     except stopping.Cancelled:
         raise
