@@ -164,3 +164,12 @@ Spike code and records (scratch, can be lost at a restart): `/private/tmp/claude
 - Stage 3b-forge T7 commit 074b7e97 — deviation: herdr.md keeps codex out of the agent start line, and a codex reviewer's first prompt is its start argument, not typed (72da1bda, from the task's review) — not fixed: none
 - Stage 3b-forge T8 commit b47493ee — deviation: two old sentences in tmux.md and one in multiplexers/README.md, which contradicted the new text, are corrected (ddaac395, from the task's review) — not fixed: none
 - Stage 3b-forge T9 commit ebbd74f2 — deviation: none; a server whose Codex screen ends before the runner first lists its processes is not seen by that case (the next start of the helper ends it) — not fixed: none
+- Stage 3b-forge T1 commit aeea3192 — deviation: a stop (TERM, INT or HUP) during the wait also removes the start's folder (71446680, from the task's review) — not fixed: none
+- Stage 3b-forge T2 commit 00f501fa — deviation: none — not fixed: none
+- Stage 3b-forge T3 commit 8017ff72 — deviation: the existing harness_test stub for tmux in test_a_failed_queue_command_is_uncertain gained a CodexEnded member, which the new import needs; tmux.py names the reason too when the Codex has ended (fc52caed, from the task's review) — not fixed: none
+- Stage 3b-forge T4 commit 1df6f048 (the same text landed on main first, with #832) — deviation: none — not fixed: none
+- Stage 3b-forge T5 commit 9fc1b2e0 — deviation: none — not fixed: none
+- Stage 3b-forge T6 commit 15397c60 — deviation: the brief line no longer asks for the dispatcher's $HC_TERMINAL_ID, which only the removed typed report used (b2dda2c8) — not fixed: none
+- Stage 3b-forge T7 commit 3690641d — deviation: herdr.md keeps codex out of the agent start line, and a codex reviewer's first prompt is its start argument, not typed (e2d60d7e, from the task's review) — not fixed: none
+- Stage 3b-forge T8 commit e5401b99 — deviation: two old sentences in tmux.md and one in multiplexers/README.md, which contradicted the new text, are corrected (44aa01c3, from the task's review) — not fixed: none
+- Stage 3b-forge T9 commit 09639903 — deviation: none; a server whose Codex screen ends before the runner first lists its processes is not seen by that case (the next start of the helper ends it) — not fixed: none
