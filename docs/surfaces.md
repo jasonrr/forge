@@ -1,6 +1,22 @@
 # Surfaces
 
-A surface is anything a human uses to start, watch and decide. All surfaces use the engine through the commands below. A surface never reads the data folder's files.
+A surface is a program a person uses to start runs, watch them and answer their requests. It does this by running `muster` commands and reading their JSON. It never reads the engine's data folder.
+
+```mermaid
+sequenceDiagram
+  participant Person
+  participant Surface
+  participant muster
+  participant Agent
+  Surface->>muster: status --json
+  muster-->>Surface: runs, requests
+  Surface->>Person: show request
+  Person->>Surface: answer
+  Surface->>muster: decisions answer
+  muster->>Agent: deliver answer
+```
+
+The commands are in the table below. The checklist at the end lists what a new surface's tests must show.
 
 ## Surface API v3
 
@@ -50,9 +66,9 @@ A surface reads the engine through `status`. Web Home follows multiplexer events
 
 Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions). This page does not restate it differently.
 
-**Version.** Every `--json` output carries `"api": 3`. A surface that sees another number shows "update forge" and reads nothing. Version 2 renamed the run field `host` to `multiplexer`. Version 3 renamed the field that names the run, of a request and of a review, to `run_card`.
+**Version.** Every `--json` output carries `"api": 3`. A surface that sees another number shows "update forge" and reads nothing. Adding a key does not change the number.
 
-**Chat.** A Full access run has the key `chat`: `null`, or `{"id": <the agent's session id>, "agent": <its kind>, "lines": bool, "interrupt": bool, "state": "working"|"blocked"|"idle"}` when its agent is in a terminal; a Sandboxed run has `null`. It also has `"reply": bool`. A chat is of one session (`chat.session_of` in `engine/muster/chat.py`): in the pane whose session was seen first, the oldest session whose process still runs, else the one seen last; a session that ended has none. So a second agent in another pane, and a child of an agent that reports its pid (Claude, pi, omp), do not change `id`. `state` and `reply` are of that session only, and a surface never works them out from `run_state` or the run's own `reply`: `blocked` means a dialog is open in that session's terminal, an ask the agent does not wait on is `idle`, and `reply` says that session takes a message now. `lines` and `interrupt` say that the multiplexer is proven to take a message of many lines and a Stop for that agent. A new key needs no new API number; a surface that does not know it ignores it.
+**Chat.** A Full access run has the key `chat`: `null`, or `{"id": <the agent's session id>, "agent": <its kind>, "lines": bool, "interrupt": bool, "state": "working"|"blocked"|"idle"}` when its agent is in a terminal; a Sandboxed run has `null`. It also has `"reply": bool`. A chat is of one session (`chat.session_of` in `engine/muster/chat.py`): in the pane whose session was seen first, the oldest session whose process still runs, else the one seen last; a session that ended has none. So a second agent in another pane, and a child of an agent that reports its pid (Claude, pi, omp), do not change `id`. `state` and `reply` are of that session only, and a surface never works them out from `run_state` or the run's own `reply`: `blocked` means a dialog is open in that session's terminal, an ask the agent does not wait on is `idle`, and `reply` says that session takes a message now. `lines` and `interrupt` say that the multiplexer is proven to take a message of many lines and a Stop for that agent. A surface that does not know a key ignores it.
 
 **Loop phase.** Home cards and the Track rail show phase beside activity. A Sandboxed run's step or role supplies its phase. A Full access run's optional `phase` is the explicit Forge skill of its owning session (`brainstorm`, `plan`, `build`, `review-branch` or `debug`). It stays visible while that session is idle or waiting. The existing routing hooks recognize explicit Claude and Codex invocations and native user skill expansion in pi and omp. Automatic skill reads and mentions leave phase unknown. A terminal with multiple live sessions and no process identity leaves phase unknown.
 
@@ -60,7 +76,7 @@ Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions). This 
 
 **Joins.** A request belongs to the run whose `card` equals the request's `run_card`, and a run joins a forge track by `(repo, branch)`.
 
-**Release.** A run's `release` is `null`, or `branch`, `sha`, `state`, `deploy` (the deploy run's address) and `live_at`. A request's `release` is `null`, or `ask` (`merge`, `release`, `waiting` or `not-live`), `repo`, `branch`, `sha` and `changes`. These keys were added in phase 9 without a new number, as keys that are only added keep it (it is `3` now, since a rename): a surface that does not know them shows the run by its `text` and the request by its `questions` and `choices`.
+**Release.** A run's `release` is `null`, or `branch`, `sha`, `state`, `deploy` (the deploy run's address) and `live_at`. A request's `release` is `null`, or `ask` (`merge`, `release`, `waiting` or `not-live`), `repo`, `branch`, `sha` and `changes`. A surface that does not know these keys shows the run by its `text` and the request by its `questions` and `choices`.
 
 **Kinds.** `--role`, `--plan`, `--design` and `--bug` run on `claude`, `codex`, `pi` and `omp` (`ROLE_KINDS` in `engine/muster/roles.py`). A pi or omp one runs only on the multiplexer herdr-core; on the herdr TUI and Orca the launch is refused before any card with a one-line reason, which a surface shows as it is. A surface passes `--agent` only for a kind it knows.
 
@@ -79,7 +95,7 @@ It has your tools and your logins. It works in the conversation you are in, and 
 It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask. Each step is
 tested and checked by a second agent before the next one starts.
 
-A surface that cannot start a sandboxed run does not draw that answer, and a surface that can only start a sandboxed run does not ask. Labels, options, cards and chat text say "Full access", "Sandboxed", "sandboxed run", "shut in", "locked in", "by itself", "Release now", "Don't release" and "live", and never name the engine. Command lines, code and this page may name it.
+A surface that cannot start a sandboxed run does not draw that answer, and a surface that can only start a sandboxed run does not ask. Labels, options and chat text say "Full access", "Sandboxed", "sandboxed run", "shut in", "locked in", "by itself", "Release now", "Don't release" and "live", and never name the engine. Command lines, code and this page may name it.
 
 ## The two shapes
 
@@ -119,13 +135,13 @@ A new surface's tests cover every row, or its page in this file says why a row d
 | Web Home | Loopback listeners, a local Host check, tailnet identity allow list, POST Origin checks, confirmation digests and a release code for Release now and Roll back; details below | Other devices, cross-origin pages, stale answers and unintended deploy changes |
 | The run's orchestrator | Only in a run started with `--mode auto` or `yolo`, only the questions its mode's table names (`engine/muster/orchestrator.py`), checked by muster before the answer stands; never Roll back, Release or Not live | A model's answer standing in for yours beyond what you chose |
 
-Shared OpenMausBot servers: not checked on mbp-dev yet (2026-11-30). The rule holds either way: when anyone but the operator can write to a bot, do not install the pack for that bot; use Home or the CLI to answer. Without --into the pack reaches every bot on the machine that reads ~/.claude/skills, so on such a server install it with --into for each operator-only bot.
+When anyone but the operator can write to a bot, do not install the pack for that bot; answer with Home or the CLI. Without `--into` the pack reaches every bot on the machine that reads `~/.claude/skills`, so on a shared server install it with `--into` for each operator-only bot.
 
 ## Members
 
 ### Web Home
 
-The panel is served by `home/server.js`, with commands in `home/adapter.js`, `home/actions.js` and the loader core. It reads `muster status --json`, refuses another API number, and runs `muster` for engine actions. The native Herdr panel is retired; the Herdr mods show pages and open agent terminals.
+The panel is served by `home/server.js`, with commands in `home/adapter.js`, `home/actions.js` and the loader core. It reads `muster status --json`, refuses another API number, and runs `muster` for engine actions. The Herdr mods show pages and open agent terminals.
 
 Both listeners bind to loopback (`127.0.0.1`). The local port checks its own Host. The tailnet port is the local port plus one: only that port is exposed through `tailscale serve`, and every request requires a `Tailscale-User-Login` in the allow list. Every POST checks Origin against that port's own addresses. Responses forbid framing from other origins and scripts from elsewhere. These boundaries also apply to reads and actions on the Track page.
 
@@ -139,9 +155,7 @@ A Claude Code, Codex, pi or omp session running forge's skills from `skills/`. I
 
 ### OpenMausBot
 
-muster wait: not built (wake: schedule) The design cuts it (point 5: nothing breaks at a one-minute poll, and OpenMausBot has its own schedules), and a new blocking command needs the human's yes. A bot polls status on a schedule, the design's answer to open question 2; the driver confirms it on mbp-dev.
-
-Not confirmed on a live bot (2026-11-30): the wake above is the answer read from OpenMausBot's source. Nobody has yet watched a scheduled turn on mbp-dev run a shell command, and Bean has not been asked to list the pack.
+No command blocks until a run changes. A bot polls `muster status --json` on its own schedule.
 
 A bot gets the skill pack: `forge-muster` (its rules for starting runs, watching and answering), `forge-coordinate` (`engine/skills/coordinate`) and `forge-show`. Bots are callers, not role hosts: a bot starts runs and never builds, so it gets none of forge's loop skills. Every link name starts with `forge-`, so a person's own `coordinate` skill is never replaced.
 
