@@ -263,10 +263,10 @@ def check_pairs(rows):
         assert row["case"].removeprefix("tmux-pair-") in PAIR_CASES
         assert row["sender"]["kind"] in KINDS and row["sender"]["mode"] == "interactive"
         assert row["receiver"]["kind"] in KINDS
-        assert row["receiver"]["mode"] == ("explicit-shared-server" if row["receiver"]["kind"] == "codex" else "interactive")
+        assert row["receiver"]["mode"] in (("explicit-shared-server", "own-server") if row["receiver"]["kind"] == "codex" else ("interactive",))
         assert row["transport"] in ((SOCKET_PAIRS, INBOX_PAIRS) if row["receiver"]["kind"] == "claude" else (SOCKET_PAIRS,))
         case = row["case"].removeprefix("tmux-pair-")
-        stale = case == "replacement" and row["receiver"]["kind"] != "codex"
+        stale = case == "replacement" and row["receiver"]["mode"] != "explicit-shared-server"
         assert row["operation"] == ("stale-refusal" if stale else "lost-ack" if case == "lost-sender-result" else "delivery")
         # Claude draws a waiting message above its dialog, by its removed socket route and by the inbox alike, so for
         # Claude only the dialog must stay equal. Reading a report inside the running turn was the socket route's only
@@ -355,6 +355,27 @@ def test_only_a_claude_dispatcher_may_change_its_pane_beside_an_open_dialog():
             check_pairs([pair_row("approval", kind, {**held, **change})])
 
 
+def test_a_codex_dispatcher_with_its_own_server_is_judged_as_pi_and_omp():
+    row = pair_row("done", "codex", {})
+    row["receiver"]["mode"] = "own-server"
+    check_pairs([row])
+    stale = pair_row("replacement", "codex", {})
+    stale["receiver"]["mode"] = "own-server"
+    with pytest.raises(AssertionError):
+        check_pairs([stale])  # its server died with the replaced Codex: only a stale refusal passes
+    stale["operation"] = "stale-refusal"
+    check_pairs([stale])
+    shared = copy.deepcopy(stale)
+    shared["receiver"]["mode"] = "explicit-shared-server"
+    with pytest.raises(AssertionError):
+        check_pairs([shared])
+    for mode in ("interactive", "app-server-unix"):
+        damaged = copy.deepcopy(row)
+        damaged["receiver"]["mode"] = mode
+        with pytest.raises(AssertionError):
+            check_pairs([damaged])
+
+
 @pytest.mark.parametrize("dispatcher", KINDS)
 def test_pairs_recorded(dispatcher):
     if dispatcher not in PAIR_DISPATCHERS:
@@ -364,9 +385,11 @@ def test_pairs_recorded(dispatcher):
         for case in PAIR_CASES:
             found = [row for row in rows if row["sender"]["kind"] == worker and row["case"] == f"tmux-pair-{case}"]
             want = ["blocked", case.removeprefix("blocked-then-")] if case.startswith("blocked-then-") else None
-            if want and any(row["result"] == "pass" for row in found):
-                assert [row["outcome"] for row in found] == want and all(row["result"] == "pass" for row in found), (worker, case)
             assert found, (worker, dispatcher, case)
+            for mode in {row["receiver"]["mode"] for row in found} if want else ():  # a Codex has rows of two modes
+                sets = [row for row in found if row["receiver"]["mode"] == mode]
+                if any(row["result"] == "pass" for row in sets):
+                    assert [row["outcome"] for row in sets] == want and all(row["result"] == "pass" for row in sets), (worker, case)
 
 
 def delivery():
