@@ -24,9 +24,7 @@ from . import (
     QUIET,
     READY,
     SHELLS,
-    Blocked,
     NotReady,
-    Refused,
     Unknown,
     clean_env,
     codex_idle_child,
@@ -409,82 +407,6 @@ def same_incarnation(saved, current):
     """A native incarnation can regain a handle or workspace address after reconnection."""
     return bool(saved and current and all(saved.get(field) and saved[field] == current.get(field)
                                           for field in ("incarnationId", "ptyId")))
-
-
-def guarded_send(pane_id, text, *, wait=False, expected_agent=None):
-    """Send only to the observed incarnation of an agent-owned terminal."""
-    try:
-        now = agent(pane_id)
-        if now is None:
-            raise Refused(f"orca: no agent in {pane_id}; nothing sent")
-        identity = now["terminal"]
-        if expected_agent is not None and expected_agent.get("terminal") != identity:
-            raise Refused(f"orca: the agent terminal changed in {pane_id}; nothing sent")
-        row = live(identity["handle"])
-        if (not all(identity.values()) or terminal_identity(row) != identity or row.get("writable") is not True
-                or not owned_agent(row, now["agent"])):
-            raise Refused(f"orca: cannot prove agent ownership of {pane_id}; nothing sent. "
-                          "Send in the agent's terminal, or restart it with an agent-owned terminal")
-        if now["agent_status"] == "blocked":
-            raise Blocked(f"orca: a dialog is open in {pane_id}")
-    except (Refused, Blocked):
-        raise
-    except core.CommandError as error:
-        raise Refused(f"{error}; nothing sent") from None
-    try:
-        sent = result("terminal", "send", "--terminal", identity["handle"], "--text", text, "--enter",
-                      *(["--wait-submit", str(SUBMIT_WAIT)] if wait else []))["send"]
-    except core.CommandError as error:
-        if "agent_prompt_blocked" in str(error):
-            raise Blocked(str(error)) from None
-        # Only a native refusal with explicit no-effects proof establishes non-delivery.
-        try:
-            failure = json.loads(error.stdout).get("error", {})
-        except ValueError:
-            failure = {}
-        if (failure.get("data") or {}).get("effectsApplied") is False and failure.get("code") in ("terminal_not_writable", "terminal_handle_stale"):
-            raise Refused(f"orca: terminal exited or changed; nothing sent ({pane_id})") from None
-        raise
-    proof = sent.get("prompt") or {}
-    if (sent.get("accepted") is not True or proof.get("processIncarnation") != identity["incarnationId"]
-            or "input_accepted" not in (proof.get("stages") or [])):
-        raise core.CommandError(f"orca: delivery to {pane_id} could not be confirmed")
-    return proof
-
-
-class AcceptedWithoutTurn(core.CommandError):
-    """Native input acceptance for the exact agent, without confirmed turn start."""
-
-
-def prompt(pane_id, text, *, expected_agent=None, receipt_wait=False):
-    """A proven turn start is delivered even when the subsequent state read fails."""
-    proof = guarded_send(pane_id, text, wait=True, expected_agent=expected_agent)
-    if "turn_started" not in (proof.get("stages") or []):
-        if receipt_wait:
-            raise AcceptedWithoutTurn(f"orca: the prompt to {pane_id} was accepted without confirmed turn start")
-        raise core.CommandError(f"orca: the prompt to {pane_id} was accepted; no turn start was seen in {SUBMIT_WAIT} s")
-    try:
-        now = agent(pane_id)
-    except core.CommandError:
-        return "working"
-    return "blocked" if now and now["agent_status"] == "blocked" else "working"
-
-
-def queue(pane_id, text, *, expected_agent=None):
-    """An accepted queue receipt is enough; never retry an uncertain write."""
-    guarded_send(pane_id, text, expected_agent=expected_agent)
-
-
-def interrupt(pane_id):
-    """Press the stop key: `orca terminal send --interrupt` with no text (one Esc byte; gate.json, 2026-12-17), only
-    when the agent works now (Esc in a dialog denies it)."""
-    row = live(pane_id)
-    now = agent(pane_id)
-    if now is None:
-        raise core.CommandError(f"orca: no agent in {pane_id}; nothing pressed")
-    if now["agent_status"] != "working":
-        raise Blocked(f"orca: {pane_id} is not working; nothing pressed")
-    result("terminal", "send", "--terminal", row["handle"], "--interrupt")
 
 
 def remove_argv(workspace, path, force):

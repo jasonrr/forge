@@ -328,8 +328,7 @@ def test_targeted_reregistration_refuses_unproven_checkout(w, change):
     elif change == "owner":
         git_dir, _ = launcher.owner_of(rec["path"])
         (git_dir / launcher.OWNER_FILE).unlink()
-    for action in (lambda: orca.find(old), lambda: orca.agent(old), lambda: orca.close_argv({"pane": old}),
-                   lambda: orca.prompt(old, "do not send")):
+    for action in (lambda: orca.find(old), lambda: orca.agent(old), lambda: orca.close_argv({"pane": old})):
         with pytest.raises(core.CommandError, match="checkout identity.*cannot be confirmed"):
             action()
     assert not w.submitted

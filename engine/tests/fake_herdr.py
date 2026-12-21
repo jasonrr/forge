@@ -76,7 +76,7 @@ class World:
         self.agents = {}     # pane -> agent dict
         self.agent_pids = {}
         self.dirty, self.ahead, self.prs = {}, {}, []
-        self.start, self.prompt = "ready", "working"
+        self.start, self.prompt = "ready", "working"  # prompt: the outcome `take` (the inbox stand-in) gives a message
         self.submitted, self.on_submit, self.calls = [], None, []
         self.clean_shells = set()  # panes whose shell a role run replaced
         self.on_base = set()  # paths git cat-file -e finds on the base (adhoc.launch_run's checks)
@@ -277,8 +277,8 @@ class World:
             return json.dumps({"result": {"agent": agent}})
         if verb == ["agent", "start"]:
             return self.start_agent(argv)
-        if verb == ["agent", "prompt"]:
-            return self.submit(argv)
+        if verb in (["agent", "prompt"], ["agent", "send-keys"]):
+            raise AssertionError("typed into an agent")
         if verb == ["pane", "read"]:  # pipeline.lost: what the pane shows
             return getattr(self, "screens", {}).get(argv[3], "")
         raise AssertionError(argv)
@@ -359,7 +359,7 @@ class World:
         return pane in self.agents
 
     def take(self, pane, text):
-        """A message by the inbox of the agent in pane, with the outcome the prompt mode gives a typed one:
+        """A message by the inbox of the agent in pane, with the outcome the prompt knob gives a message:
         agent_blocked is a refusal, a mode that proves no turn is no answer (uncertain), lost raises no
         UserPromptSubmit."""
         agent = self.agents[pane]
@@ -378,25 +378,3 @@ class World:
 
     def busy(self, pane):
         return self.agents[pane]["agent_status"] == "working"
-
-    def submit(self, argv):
-        pane, text = argv[3], argv[4]
-        assert "--wait" in argv and argv.count("--until") == 2
-        agent = self.agents.get(pane)
-        if agent is None:
-            fail(argv, "agent_not_found")
-        if agent["agent_status"] == "blocked" or self.prompt == "agent_blocked":
-            fail(argv, "agent_blocked")  # rejected before any input is sent
-        self.submitted.append(text)
-        if self.on_submit and self.prompt != "lost":
-            self.on_submit(text)
-        self.seq += 1
-        mode = self.prompt
-        if mode in ("working", "blocked"):
-            agent.update(agent_status=mode, state_change_seq=self.seq)
-            return json.dumps({"result": {"agent": agent}})
-        if mode == "stalled-working":  # herdr missed it in 5 s, but Claude is on it now
-            agent.update(agent_status="working", state_change_seq=self.seq)
-        if mode == "stalled-done":     # the turn started and finished between two observations
-            agent.update(agent_status="done", state_change_seq=self.seq, completion_seq=self.seq)
-        fail(argv, "timeout" if mode == "timeout" else "agent_prompt_stalled")

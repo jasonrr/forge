@@ -23,9 +23,6 @@ def fail(argv, kind, code=1):
 class HcWorld(OrcaWorld):
     def __init__(self, tmp_path):
         super().__init__(tmp_path)
-        self.pressed = []            # (terminal, *keys) of each `hc keys`
-        self.interrupted = []        # the terminal of each `hc interrupt`
-        self.interrupt_outcome = "stopped"  # what `hc interrupt` reports
         self.hc = {}                 # address -> {address, name, cwd, labels, pid, state, status, status_ms, turn,
                                      #             foreground}
         self.window = True           # a Herdr window answers `herdr-app status`
@@ -34,7 +31,7 @@ class HcWorld(OrcaWorld):
         # hc's own knobs: OrcaWorld's agent_start, send_mode and after_turn keep their orca meanings, because
         # AcceptanceWorld (Task 8) serves both multiplexers from one world.
         self.hc_start = "idle"       # what a typed `claude` reports first: idle | blocked | none
-        self.hc_send = "started"     # started | not_started | blocked
+        self.hc_send = "started"     # the outcome `take` (the inbox stand-in) gives a message: started | not_started | blocked
         self.hc_late = 0             # `hc get`s a new Claude answers with no status yet (booting)
         self.booting = {}            # address -> `hc get`s left before its status shows
         self.hc_runs = []            # each program argv given to `hc run` (none for a bare shell)
@@ -202,42 +199,8 @@ class HcWorld(OrcaWorld):
             key, value = args[2].split("=", 1)
             t["labels"][key] = value
             return json.dumps(self.shown(t))
-        if verb == "keys":
-            t = self.find(args[1])
-            if t is None or t["state"] != "live":
-                fail(argv, "not_found", 3)
-            self.pressed.append((args[1], *args[2:]))
-            return '{"status":"blocked","turn":1}'
-        if verb == "interrupt":
-            t = self.find(args[1])
-            if t is None or t["state"] != "live":
-                fail(argv, "not_found", 3)
-            self.interrupted.append(args[1])
-            return json.dumps({"key": "esc", "outcome": self.interrupt_outcome})
-        if verb == "send":
-            opts, (target, text) = args[1:], rest
-            t = self.find(target)
-            if t is None or t["state"] != "live":
-                fail(argv, "not_found", 3)
-            if t["foreground"] is None:  # a shell at its prompt: nothing types a start line into it any more
-                raise AssertionError(f"typed into a shell: {text[:80]}")
-            if (t["status"] or {}).get("state") == "blocked" or self.hc_send == "blocked":
-                fail(argv, "blocked", 9)  # refused before typing
-            assert opts in (["--wait", "--timeout", "10"], []), opts
-            before = t["status"]["state"]
-            self.submitted.append(text)
-            if self.on_submit:
-                self.on_submit(text)
-            if self.hc_send == "not_started":
-                return json.dumps({"started": False, "status": before, "turn": t["turn"]})
-            if not opts:  # queue: no wait, no proof of a turn
-                return json.dumps({"started": None, "status": before, "turn": t["turn"]})
-            self.seq += 1
-            t["status"] = {"app": AGENTS[self.kind][0], "state": "working"}
-            t["status_ms"] = self.seq
-            return json.dumps({"started": True, "status": before, "turn": t["turn"],
-                               "wait": {"status": "working", "reason": "timeout", "ended": False,
-                                        "turn": t["turn"]}})
+        if verb in ("keys", "interrupt", "send"):
+            raise AssertionError("typed into an agent")
         if verb == "kill":
             t = self.find(args[1])
             if t is None:

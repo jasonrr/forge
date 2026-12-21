@@ -73,13 +73,10 @@ def test_create_checks_out_an_existing_branch_as_it_is(w):
 
 def test_the_fake_answers_like_the_live_check(w):
     run = ["hc", "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name", "a", "--cwd", "/x", "--json"]
-    address = json.loads(core.run(run))["address"]
+    core.run(run)
     with pytest.raises(core.CommandError, match="name_taken"):
         core.run(run)
     assert json.loads(core.run(["hc", "get", "a", "--json"]))["foreground"]["argv"] == ["/bin/zsh", "-l"]
-    w.hc_claude(address, "blocked")
-    with pytest.raises(core.CommandError, match="blocked"):
-        core.run(["hc", "send", "--wait", "--timeout", "10", "--json", "--", "a", "x"])
     assert "labels" not in json.loads(core.run(["hc", "ls", "--json"]))["terminals"][0]
 
 
@@ -447,114 +444,6 @@ def test_open_tab_makes_no_terminal(w):
     path = checkout(w)
     assert herdr_core.open_tab(path, path, "run", [], "run-x") == "run-x"
     assert calls(w, "hc", "run") == []
-
-
-def test_prompt_delivers_with_turn_proof(w):
-    w.hc_live(w.clone, "muster/7", "run-x")
-    assert herdr_core.prompt("run-x", "the brief") == "working"
-    assert w.submitted == ["the brief"]
-    assert w.calls[-1] == ["hc", "send", "--wait", "--timeout", "10", "--json", "--", "run-x", "the brief"]
-
-
-def test_press_sends_one_named_key(w):
-    w.hc_live(w.clone, "muster/7", "run-x")
-    assert herdr_core.press("run-x", "n") is None
-    assert w.pressed == [("run-x", "n")]
-    assert w.calls[-1] == ["hc", "keys", "run-x", "n", "--json"]
-
-
-def test_interrupt_presses_the_stop_key_of_a_working_agent(w):
-    w.hc_live(w.clone, "muster/7", "t1", state="working")
-    assert herdr_core.interrupt("t1") is None
-    assert w.interrupted == ["t1"]
-    assert w.calls[-1] == ["hc", "interrupt", "t1", "--json", "--timeout", "10"]
-
-
-def test_interrupt_that_did_not_stop_the_turn_raises(w):
-    w.hc_live(w.clone, "muster/7", "t1", state="working")
-    w.interrupt_outcome = "no_effect"
-    with pytest.raises(core.CommandError, match="did not stop t1: no_effect"):
-        herdr_core.interrupt("t1")
-
-
-def test_interrupt_with_no_agent_presses_nothing(w):
-    with pytest.raises(core.CommandError, match="no agent in nope"):
-        herdr_core.interrupt("nope")
-    assert w.interrupted == []
-
-
-@pytest.mark.parametrize("state", ["blocked", "idle"])
-def test_interrupt_of_an_agent_not_working_presses_nothing(w, state):
-    w.hc_live(w.clone, "muster/7", "t1", state=state)
-    with pytest.raises(multiplexers.Blocked):
-        herdr_core.interrupt("t1")
-    assert w.interrupted == []
-
-
-def test_width_is_the_terminals_columns(w):
-    w.hc_live(w.clone, "muster/7", "run-x")
-    assert herdr_core.width("run-x") == 200 and herdr_core.width("nope") is None
-
-
-def test_prompt_reports_blocked_when_the_turn_stops_at_a_dialog(w, monkeypatch):
-    w.hc_live(w.clone, "muster/7", "run-x")
-    real = core.run
-
-    def run(argv, env=None, timeout=300):
-        out = real(argv, env)
-        if argv[:2] == ["hc", "send"] and "--wait" in argv:  # hc: the turn started, then waited at a dialog
-            return json.dumps({**json.loads(out), "wait": {"status": "blocked", "ended": False}})
-        return out
-    monkeypatch.setattr(core, "run", run)
-    assert herdr_core.prompt("run-x", "the brief") == "blocked"
-    assert w.submitted == ["the brief"]
-
-
-def test_prompt_on_a_dialog_raises_blocked_and_sends_nothing(w):
-    w.hc_live(w.clone, "muster/7", "run-x", state="blocked")
-    with pytest.raises(multiplexers.Blocked):
-        herdr_core.prompt("run-x", "the brief")
-    assert w.submitted == []
-
-
-def test_prompt_without_turn_proof_is_unproven(w):
-    w.hc_live(w.clone, "muster/7", "run-x")
-    w.hc_send = "not_started"
-    with pytest.raises(core.CommandError) as err:
-        herdr_core.prompt("run-x", "the brief")
-    assert not isinstance(err.value, multiplexers.Blocked)
-
-
-def test_prompt_to_a_bare_shell_or_a_stale_status_types_nothing(w):
-    w.term("sh-x", "/x")
-    with pytest.raises(core.CommandError):
-        herdr_core.prompt("sh-x", "the brief")
-    _, a = w.hc_live(w.clone, "muster/7", "run-x")
-    w.hc[a]["foreground"] = None
-    with pytest.raises(core.CommandError):
-        herdr_core.prompt("run-x", "the brief")
-    assert w.typed == w.submitted == []
-
-
-def test_queue_types_one_prompt_with_no_wait(w):
-    w.hc_live(w.clone, "muster/7", "run-x")
-    assert herdr_core.queue("run-x", "later") is None
-    assert w.submitted == ["later"]
-    assert w.calls[-1] == ["hc", "send", "--json", "--", "run-x", "later"]
-
-
-def test_queue_on_a_dialog_raises_blocked_and_sends_nothing(w):
-    w.hc_live(w.clone, "muster/7", "run-x", state="blocked")
-    with pytest.raises(multiplexers.Blocked):
-        herdr_core.queue("run-x", "later")
-    assert w.submitted == []
-
-
-def test_queue_to_a_bare_shell_types_nothing(w):
-    w.term("sh-x", "/x")
-    with pytest.raises(core.CommandError):
-        herdr_core.queue("sh-x", "later")
-    assert w.typed == w.submitted == []
 
 
 def test_panes_lists_muster_and_other_terminals_in_the_checkout(w):

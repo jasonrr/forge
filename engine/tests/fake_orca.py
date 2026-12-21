@@ -42,7 +42,7 @@ class OrcaWorld(World):
         self.headless = False   # `orca serve` with no window: --title is the tab title only, set-pane-title refused
         self.agent_start = "done"   # what a typed `claude` shows first: done | waiting | working | none
         self.boot = []          # states a started agent passes through, one per `worktree ps`, before agent_start
-        self.send_mode = "turn_started"  # turn_started | accepted (no turn proof) | blocked | lost (no hook)
+        self.send_mode = "turn_started"  # the outcome `take` (the inbox stand-in) gives a message: turn_started | accepted (no turn proof) | blocked | lost (no hook)
         self.after_turn = "working"     # the agent state right after a proven turn start
         self.pid = 1000
 
@@ -292,18 +292,7 @@ class OrcaWorld(World):
                         t["agent_pid"] = t["shell"]
                     self.orca_agents[handle]["boot"] = [*self.boot[1:], self.agent_start] if self.boot else []
                 return ok({"send": {"handle": handle, "accepted": True}})
-            if self.orca_agents[handle]["state"] == "waiting" or self.send_mode == "blocked":
-                fail(argv, "agent_prompt_blocked")  # refused before any input is sent
-            assert "--wait-submit" not in args or opt("--wait-submit") == "30"
-            self.submitted.append(text)
-            if self.on_submit and self.send_mode != "lost":
-                self.on_submit(text)
-            stages = ["input_accepted"]
-            if self.send_mode in ("turn_started", "lost"):
-                stages.append("turn_started")
-                self.seq += 1
-                self.orca_agents[handle].update(state=self.after_turn, stateStartedAt=self.seq)
-            return ok({"send": {"handle": handle, "accepted": True, "prompt": {"stages": stages, "processIncarnation": self.terminals[handle]["incarnationId"]}}})
+            raise AssertionError(f"typed into an agent: {(text or '--interrupt')[:80]}")
         if verb == ["terminal", "read"]:
             assert "--screen" in args
             return ok({"terminal": {"tail": [f"screen of {self.terminals[opt('--terminal')]['ptyId']}"]}})

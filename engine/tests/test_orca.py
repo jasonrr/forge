@@ -227,39 +227,6 @@ def test_start_requires_expected_owned_agent(world, monkeypatch, observation):
         orca.start_agent("run-x", "claude", p, ["claude"], [])
 
 
-def test_a_waiting_agent_reads_blocked_and_refuses_a_prompt(world):
-    world.agent_start = "waiting"
-    _, p = tab(world)
-    orca.start_agent("run-x", "claude", p, ["claude"], [])
-    assert orca.agent(p)["agent_status"] == "blocked"
-    with pytest.raises(multiplexers.Blocked):
-        orca.prompt(p, "hi")
-
-
-def test_a_proven_prompt_is_delivered_even_if_orca_still_reads_done(world):
-    world.after_turn = "done"
-    _, p = tab(world)
-    orca.start_agent("run-x", "claude", p, ["claude"], [])
-    assert orca.prompt(p, "hi") == "working"
-
-
-def test_a_proven_prompt_that_lands_on_a_dialog_is_delivered_and_blocked(world):
-    world.after_turn = "waiting"
-    _, p = tab(world)
-    orca.start_agent("run-x", "claude", p, ["claude"], [])
-    assert orca.prompt(p, "hi") == "blocked"
-    assert len(world.submitted) == 1
-
-
-def test_a_prompt_without_turn_proof_is_unproven(world):
-    world.send_mode = "accepted"
-    _, p = tab(world)
-    orca.start_agent("run-x", "claude", p, ["claude"], [])
-    with pytest.raises(core.CommandError) as e:
-        orca.prompt(p, "hi")
-    assert type(e.value) is core.CommandError
-
-
 def test_after_a_restart_the_pane_is_unknown_not_gone(world):
     _, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude"], [])
@@ -267,8 +234,6 @@ def test_after_a_restart_the_pane_is_unknown_not_gone(world):
     assert orca.pane(p) is not None
     with pytest.raises(core.CommandError, match="detached"):
         orca.agent(p)
-    with pytest.raises(core.CommandError, match="detached"):
-        orca.prompt(p, "x")
     world.adopt()
     assert orca.agent(p)["agent_status"] == "done"
 
@@ -277,8 +242,7 @@ def test_a_pane_key_with_a_stale_tab_and_leaf_does_not_match_its_title(world):
     ws, p = tab(world)
     stale = orca.key(ws, "run-x", "tab-gone:leaf-gone")
     assert orca.pane(stale) is None
-    with pytest.raises(core.CommandError):
-        orca.queue(stale, "do not send")
+    assert orca.agent(stale) is None
     orca.close_tab(stale)
     assert orca.pane(p) is not None
     assert orca.pane(orca.key(ws, "run-other", "tab-gone:leaf-gone")) is None
@@ -323,52 +287,6 @@ def test_an_orphan_elsewhere_does_not_stall_a_name_lookup(world):
     assert orca.agent("run-y", workspace=orca.parse(p)[0]) is None
 
 
-def test_a_delivered_prompt_stays_delivered_if_the_state_read_fails(world, monkeypatch):
-    _, p = tab(world)
-    orca.start_agent("run-x", "claude", p, ["claude"], [])
-    real = orca.agent
-
-    def agent(target):
-        if world.submitted:
-            raise core.CommandError("orca: flaky")
-        return real(target)
-    monkeypatch.setattr(orca, "agent", agent)
-    assert orca.prompt(p, "hi") == "working"
-
-
-def test_a_prompt_into_a_bare_shell_sends_nothing(world):
-    _, p = tab(world)
-    with pytest.raises(core.CommandError, match="nothing sent"):
-        orca.prompt(p, "hi")
-    assert not calls(world, "orca", "terminal", "send")
-
-
-def test_queue_types_one_prompt_with_no_wait(world):
-    _, p = tab(world)
-    orca.start_agent("run-x", "claude", p, ["claude"], [])
-    handle = orca.find(p)["handle"]
-    assert orca.queue(p, "later") is None
-    assert world.submitted == ["later"]
-    assert calls(world, "orca", "terminal", "send")[-1][:-1] == [
-        "orca", "terminal", "send", "--terminal", handle, "--text", "later", "--enter"]
-
-
-def test_queue_on_a_dialog_raises_blocked(world):
-    world.agent_start = "waiting"
-    _, p = tab(world)
-    orca.start_agent("run-x", "claude", p, ["claude"], [])
-    with pytest.raises(multiplexers.Blocked):
-        orca.queue(p, "later")
-    assert world.submitted == []
-
-
-def test_queue_into_a_bare_shell_sends_nothing(world):
-    _, p = tab(world)
-    with pytest.raises(core.CommandError, match="nothing sent"):
-        orca.queue(p, "later")
-    assert not calls(world, "orca", "terminal", "send")
-
-
 def test_a_terminal_handle_is_an_address(world):
     _, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude"], [])
@@ -378,10 +296,6 @@ def test_a_terminal_handle_is_an_address(world):
     assert orca.agent(handle)["agent"] == "claude"
     assert orca.agent("run-x", workspace=orca.parse(p)[0])["agent"] == "claude"
     assert orca.agent(p)["agent"] == "claude"
-    orca.prompt(handle, "x")
-    orca.queue(handle, "y")
-    sent = calls(world, "orca", "terminal", "send")[-2:]
-    assert [c[c.index("--terminal") + 1] for c in sent] == [handle, handle]
 
 
 def test_open_worktree_is_the_workspace_id(world):
@@ -755,68 +669,6 @@ def test_native_creation_proof_cannot_start_into_a_changed_shell(world, change):
     with pytest.raises(multiplexers.Unknown):
         orca.start_agent("run-y", "claude", target, ["claude"], [], creation=creation)
     assert len(world.typed) == 1
-
-
-@pytest.mark.parametrize("send", [orca.prompt, orca.queue])
-def test_nested_agent_refuses_delivery(world, send):
-    _, handle = world.orca_live(world.clone, "muster/7", "run-x")
-    with pytest.raises(core.CommandError, match="nothing sent"):
-        send(handle, "echo ORCA_CANARY")
-    assert not calls(world, "orca", "terminal", "send")
-
-
-@pytest.mark.parametrize("send", [orca.prompt, orca.queue])
-def test_replacement_at_write_boundary_never_receives_prompt(world, monkeypatch, send):
-    ws, pane = tab(world)
-    orca.start_agent("run-x", "claude", pane, ["claude"], [])
-    old = orca.find(pane)
-    original = orca.result
-
-    def replace(*args):
-        if args[:2] == ("terminal", "send"):
-            world.close(old["handle"])
-            replacement = world.terminal(ws, old["worktreePath"], "run-x")
-            world.terminals[replacement].update(tabId=old["tabId"], leafId=old["leafId"])
-        return original(*args)
-
-    monkeypatch.setattr(orca, "result", replace)
-    with pytest.raises(multiplexers.Refused):
-        send(pane, "echo ORCA_CANARY")
-    assert world.submitted == []
-    assert all("ORCA_CANARY" not in line for line in world.typed)
-
-
-@pytest.mark.parametrize("send", [orca.prompt, orca.queue])
-def test_discovery_replacement_refuses_original_observation(world, send):
-    ws, pane = tab(world)
-    orca.start_agent("run-x", "claude", pane, ["claude"], [])
-    old = orca.find(pane)
-    observed = orca.agent(pane)
-    world.close(old["handle"])
-    replacement = world.terminal(ws, old["worktreePath"], "run-x")
-    world.terminals[replacement].update(tabId=old["tabId"], leafId=old["leafId"])
-    orca.start_agent("run-x", "claude", pane, ["claude"], [])
-    with pytest.raises(core.CommandError, match="nothing sent"):
-        send(pane, "echo ORCA_CANARY", expected_agent=observed)
-    assert not world.submitted
-
-
-def test_queue_unknown_receipt_is_not_replayed(world, monkeypatch):
-    _, pane = tab(world)
-    orca.start_agent("run-x", "claude", pane, ["claude"], [])
-    original = orca.result
-
-    def lost_receipt(*args):
-        answer = original(*args)
-        if args[:2] == ("terminal", "send"):
-            raise core.CommandError("no answer")
-        return answer
-
-    monkeypatch.setattr(orca, "result", lost_receipt)
-    with pytest.raises(core.CommandError) as error:
-        orca.queue(pane, "one\nmessage")
-    assert type(error.value) is core.CommandError
-    assert world.submitted == ["one\nmessage"]
 
 
 @pytest.mark.parametrize("replace", [False, True])
