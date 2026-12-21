@@ -1875,3 +1875,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A present document used as the source for a rewrite → its false statements come along (which multiplexers take a pi or omp role, who draws the Track page, how long a permission request waits). A review of prose must compare each statement with the code, not with the old text.
 - A short true sentence about a safeguard ("backs up unsaved work first", "lets these logins open web Home") → a person relies on more than the code gives. Name what the safeguard leaves out in the same place (files git ignores; a login can also answer a merge).
 - A Mermaid node id that is a reserved word (`call`) → the diagram counts and reads well in review but does not draw. Draw each block before the pull request is ready.
+
+## split-show (PR #842, 2026-12-21)
+
+- A part of the installer that is "old" on every check, by design → `--check` could never exit 0 on a complete machine. When a part gets a new kind of end state, walk every reader of the state (`work`, `settled`, `--check`), not only the one the plan names.
+- A folder leaves the plugin payload, and `forge update` compares payload folders by a list → the updater that is running still has the old list, so the first update after the release says that a good Codex plugin differs and exits 1. The second run passes. Say so in the pull request and at the release.
+- A script retires an old link, but the installer runs that script only when its check says missing → the check must look for the old link too, or the retirement never runs on a machine that is otherwise done.

@@ -52,3 +52,4 @@ Two changes, in this order. The human answered questions 1 to 6; each other choi
 - T7 commit 0c2c02a7 — deviation: none — not fixed: none
 - T8 commit 2e824faa — deviation: none — not fixed: none
 - T9 commit a875199d — deviation: none — not fixed: none
+- review commit 3ce0fe1d — deviation: the installer's Herdr mod check says missing while this checkout's old forge-show link is there, so an installer run removes it; three document lines name one Herdr mod — not fixed: https://github.com/jasonrr/forge/issues/843
