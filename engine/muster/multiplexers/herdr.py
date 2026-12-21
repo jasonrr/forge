@@ -6,7 +6,9 @@ why. Moved from launcher.py and cleanup.py unchanged when the multiplexer seam c
 
 import hashlib
 import json
+import secrets
 import shlex
+import socket
 import time
 from pathlib import Path
 
@@ -31,11 +33,43 @@ from . import (
 NAME = "herdr"
 CLEAN_SHELL = ["/bin/zsh", "-f"]  # a role pane's shell: built from nothing, and -f reads no rc file to export again
 SHELL_WAIT = 10  # s the clean shell may take to replace the tab's (under 1 s observed)
+API_WAIT = 10  # s herdr's socket may take to answer one request
 clock, sleep = time.time, time.sleep  # tests replace both
 
 
 def result(*args):
     return json.loads(core.run(["herdr", *args]))["result"]
+
+
+def socket_path():
+    """The socket of the server every herdr command here reaches: the key `socket` of `herdr status server --json`
+    (under ~/.config/herdr/sessions/<name>/ for a named session). It goes through core.run, so a live test that adds
+    `--session` there reaches its own session here too. herdr names the socket even with no server running."""
+    try:
+        path = json.loads(core.run(["herdr", "status", "server", "--json"])).get("socket")
+    except (ValueError, AttributeError):  # not JSON, or not one object
+        path = None
+    if not isinstance(path, str) or not path.startswith("/"):
+        raise core.CommandError("herdr: `herdr status server --json` names no socket")
+    return path
+
+
+def api(method, params):
+    """One request on herdr's socket, for a method no herdr command sends (layout.apply): one JSON line out, one JSON
+    line back (`herdr api schema --json`). An error names herdr's code only: its message may quote params, and a start's
+    params hold the env pairs."""
+    request = {"id": secrets.token_hex(4), "method": method, "params": params}
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(API_WAIT)
+            s.connect(socket_path())
+            s.sendall(json.dumps(request).encode() + b"\n")
+            got = json.loads(s.makefile("rb").readline())
+    except (OSError, ValueError) as error:
+        raise core.CommandError(f"herdr {method}: no answer ({type(error).__name__})") from None
+    if got.get("id") != request["id"] or "result" not in got:
+        raise core.CommandError(f"herdr {method}: {(got.get('error') or {}).get('code') or 'no result'}")
+    return got["result"]
 
 
 def worktree_path(clone, branch):

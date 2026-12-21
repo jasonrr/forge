@@ -397,6 +397,8 @@ def clone(machine, tmp_path, monkeypatch):
     world.on_submit = lambda text: None
 
     def fake_run(argv, env=None, timeout=300):
+        if argv[:4] == ["ps", "-ww", "-A", "-o"]:  # multiplexers.processes: the world's panes, never this machine's
+            return world.dispatch(argv)
         if argv[:4] == ["ps", "-o", "lstart=", "-p"]:
             if proof := world.dispatch(argv):
                 return proof

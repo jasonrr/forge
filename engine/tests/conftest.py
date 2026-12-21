@@ -130,6 +130,15 @@ def inbox_stand_in(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def herdr_stand_in(monkeypatch):
+    """herdr's socket call (multiplexers.herdr.api) goes to the test's core.run, where a fake world answers it, and
+    herdr's waits take no time (tests/fake_herdr.py)."""
+    from tests import fake_herdr
+
+    fake_herdr.install(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
 def flush_once(monkeypatch):
     """`muster flush` flushes again after runs.AGAIN seconds: not in a test."""
     from muster import runs

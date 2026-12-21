@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from muster.multiplexers import herdr
+from muster.multiplexers.herdr import api as REAL_API
 from tests.live_helpers import has_reply, observe, observe_cleanup, sandbox_evidence, stage_credentials
 
 pytestmark = pytest.mark.skipif(os.environ.get("HERDR_LIVE") != "1", reason="set HERDR_LIVE=1")
@@ -182,9 +184,11 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
                                 contract["tools"] if mode == "role" else None))
         print(f"Attach in another terminal: HOME={shlex.quote(session_home)} HERDR_CONFIG_PATH={shlex.quote(env['HERDR_CONFIG_PATH'])} herdr session attach {session}", flush=True)
         observe(f"Inspect Herdr session {session}, pane {pane}; press Enter to start the agent: ")
+        monkeypatch.setattr(herdr, "api", REAL_API)
+        monkeypatch.setattr(herdr, "clock", time.time)
+        monkeypatch.setattr(herdr, "sleep", time.sleep)
         if mode == "role":
             from muster import launcher, stopping
-            from muster.multiplexers import herdr
 
             original_run = core.run
 
