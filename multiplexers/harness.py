@@ -62,11 +62,15 @@ def herdr_start(workspace, cwd, label, argv, session=None):
         raise StartUncertain(label)
     if 'result' not in got:  # herdr's code only: its message may quote the params
         error = got.get('error')
-        raise ValueError(f"herdr refused: {(error.get('code') if isinstance(error, dict) else None) or 'no result'}")
+        code = error.get('code') if isinstance(error, dict) else None
+        raise ValueError(f"herdr refused: {code if code and isinstance(code, str) else 'no result'}")
     try:
-        return got['result']['layout']['root']['pane_id']
+        pane = got['result']['layout']['root']['pane_id']
     except (KeyError, TypeError):
-        raise StartUncertain(label) from None
+        pane = None
+    if not pane or not isinstance(pane, str):
+        raise StartUncertain(label)
+    return pane
 
 
 def herdr_main(args):

@@ -291,6 +291,14 @@ class HerdrStartTest(unittest.TestCase):
                 with self.assertRaises(harness.StartUncertain):
                     harness.herdr_start('w1', '/tmp/c', 'build-x', self.ARGV)
 
+    def test_a_pane_id_or_a_code_that_is_no_text_is_never_printed(self):
+        self.herdr(made(None))
+        with self.assertRaises(harness.StartUncertain):
+            harness.herdr_start('w1', '/tmp/c', 'build-x', self.ARGV)
+        self.herdr(lambda r: json.dumps({'id': r['id'], 'error': {'code': {'message': 'SECRET'}}}).encode() + b'\n')
+        with self.assertRaisesRegex(ValueError, '^herdr refused: no result$'):
+            harness.herdr_start('w1', '/tmp/c', 'build-x', self.ARGV)
+
     def test_no_server_or_no_socket_is_a_refusal(self):
         for status, why in ((json.dumps({'socket': '/tmp/none-such-herdr/s'}), 'no server'), ('not json', 'names no socket')):
             with self.subTest(why), patch.object(harness, 'command', return_value=status):
