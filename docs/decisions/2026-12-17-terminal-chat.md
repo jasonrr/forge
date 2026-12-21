@@ -1,5 +1,7 @@
 # A chat in web Home for an agent in a terminal
 
+> Superseded in part (2026-12-21): Reply and Stop by typed text and keys (`hc interrupt`, `herdr agent send-keys`, `orca terminal send --interrupt`). Reading the agent's session file as the chat stays. Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
+
 Slug: `terminal-chat`. Branch: `feat/design-a-way-to-view-chat-and-interact-c`.
 
 ## Problem

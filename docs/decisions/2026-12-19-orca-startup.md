@@ -1,5 +1,7 @@
 # Deliver the first Orca Codex task through a private file
 
+> Superseded in part (2026-12-21): the typed short reference to the startup file and the receipt wait after a typed send. The private startup file stays. Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
+
 Approved by Jason on 2026-12-19. Branch `fix/orca-startup`. Applies to #104.
 
 ## Problem

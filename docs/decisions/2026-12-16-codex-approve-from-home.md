@@ -1,5 +1,7 @@
 # Approve a Codex command from Home (#450)
 
+> Superseded in part (2026-12-21): the key press and the screen read. The contract of `muster approve` stays: the id is a hash of the whole input, a command cut at 300 characters gets no Approve, Allow carries no message. Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
+
 ## Problem
 
 A Codex agent of a Full access run stops at its approval dialog ("Would you like to run the following command?"). Home's row says "The agent asks you to approve: Bash: …" and offers only Open tab: no Answer, no Reply. Seen live on 2026-12-16 (run `t_129eb4a6`, `fix/home-reconnect-retry`).

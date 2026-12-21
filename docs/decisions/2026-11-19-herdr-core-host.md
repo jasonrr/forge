@@ -1,5 +1,7 @@
 # herdr-core as an optional terminal host
 
+> Superseded in part (2026-12-21): Delivery: `start_agent` types a start line and `prompt` is `hc send --wait`. The start is `hc run -- <argv>` now. Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
+
 ## Problem
 
 Muster runs builders in herdr, the TUI server, by default, and in Orca as an option (#73). The Herdr desktop

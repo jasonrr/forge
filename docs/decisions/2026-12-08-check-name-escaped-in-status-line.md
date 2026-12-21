@@ -4,7 +4,7 @@ Status: the run's orchestrator read this root cause and chose to fix it. A debug
 
 ## Root cause
 
-The script does not show Telegram drawing a link. It shows that the raw `[x](url)` reaches Hermes's `adapter.send` / `edit_message`. Hermes's real adapter is not readable inside this run's walls. That it turns Markdown into Telegram MarkdownV2 comes from `docs/learnings.md:285`.
+The script does not show Telegram drawing a link. It shows that the raw `[x](url)` reaches Hermes's `adapter.send` / `edit_message`. Hermes's real adapter is not readable inside this run's walls. That it turns Markdown into Telegram MarkdownV2 comes from `docs/learnings.md:284`.
 
 # Root cause: Telegram's status message sends outside text with no escaping (#443)
 
@@ -12,7 +12,7 @@ The script does not show Telegram drawing a link. It shows that the raw `[x](url
 
 ## Cause
 
-`telegram.show()` (`engine/muster/channels/telegram.py:476-497`) builds `text = f"{progress.name(...)}\n{line}"` at line 487. It hands that text unchanged to `T.adapter.edit_message` (line 250, through `edit()`) and `T.adapter.send` (line 492). Hermes's `adapter.send` converts Markdown to MarkdownV2 (`docs/learnings.md:285`). So any `[x](url)` in the text is sent as a live link.
+`telegram.show()` (`engine/muster/channels/telegram.py:476-497`) builds `text = f"{progress.name(...)}\n{line}"` at line 487. It hands that text unchanged to `T.adapter.edit_message` (line 250, through `edit()`) and `T.adapter.send` (line 492). Hermes's `adapter.send` converts Markdown to MarkdownV2 (`docs/learnings.md:284`). So any `[x](url)` in the text is sent as a live link.
 
 Slack's `show()` escapes the same text in its own module: `slack.headline()` (`engine/muster/channels/slack.py:602-613`) runs the title and the line through `shared.slack_text`. `slack.mrkdwn()` (`slack.py:107-116`) also breaks links with `.replace("](", "]​(")`. Telegram has no matching step. That is the only difference between the two paths.
 

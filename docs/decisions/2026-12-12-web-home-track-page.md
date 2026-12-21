@@ -4,7 +4,7 @@
 
 A click on a track row in web Home (`home/`) does nothing. In Herdr the same work has the track pane: what the track waits on, its requests, its next step, the design, the plan, the pull request, the issues, its agents and its last commits. `docs/decisions/2026-12-06-web-home.md` cut that pane from web Home, because a browser cannot show a Herdr window. But the pane's content is data that web Home has or can read, so a page can show it. This design reverses that one cut, for reading, answering, the next step and Pause.
 
-Followed: `2026-12-06-web-home.md` (the lock, no script in a page, `load.js` loads and `home/` draws), `2026-12-11-web-home-keeps-its-place.md` (each form says where to go back), and `docs/learnings.md` line 479 (no second agent in a worktree that a run owns).
+Followed: `2026-12-06-web-home.md` (the lock, no script in a page, `load.js` loads and `home/` draws), `2026-12-11-web-home-keeps-its-place.md` (each form says where to go back), and `docs/learnings.md` line 478 (no second agent in a worktree that a run owns).
 
 ## Chosen approach
 

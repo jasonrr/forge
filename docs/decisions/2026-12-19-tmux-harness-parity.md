@@ -1,5 +1,7 @@
 # Automatic tmux reports and engine launches for all four harnesses
 
+> Superseded in part (2026-12-21): the private Unix socket for pi and omp reports. A file inbox replaces it. Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
+
 Draft for review · 2026-12-19 · `feat/tmux-harness-parity` · baseline [#804](https://github.com/jasonrr/forge/pull/804) at `564ca496`
 
 ## Problem

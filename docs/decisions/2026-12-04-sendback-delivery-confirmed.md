@@ -1,5 +1,7 @@
 # Root cause: jasonrr/forge#292
 
+> Superseded in part (2026-12-21): the send-back typed with `hc send`. Why `launcher.prompt_seen` unwraps `<hc from>` and pasted-content wrappers stays. Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
+
 Status: the run's orchestrator read this root cause and chose to fix it. A debugger that was shut in wrote it and the script below. The fix removes the cause, makes the script stop showing the failure, and adds a test that fails without the fix.
 
 ## Root cause

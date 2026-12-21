@@ -735,7 +735,7 @@ def timers_check(m, a):
 
 
 def timer_plist(m, label, command, every):
-    """The plist of one timer, run from the home folder (docs/learnings.md:722)."""
+    """The plist of one timer, run from the home folder (docs/learnings.md:721)."""
     env = {"PATH": os.environ["PATH"], "HOME": str(m.home)}
     if m.env("MUSTER_HOME"):
         env["MUSTER_HOME"] = m.env("MUSTER_HOME")

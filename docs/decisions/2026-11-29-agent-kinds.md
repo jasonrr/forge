@@ -1,5 +1,7 @@
 # Agent kinds: Codex, pi and omp beside Claude Code
 
+> Superseded in part (2026-12-21): the verdict typed into the pane and the typed launch line on herdr-core. Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
+
 Design approved 2026-11-29 (the session agent acted as approver, by the human's instruction). Three pull requests,
 in this order; each is built, reviewed and proven with a live run before the next starts.
 

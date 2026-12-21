@@ -6,7 +6,7 @@ Issue #647.
 
 `scripts/install-herdr-mod.sh` binds three keys in `~/.config/herdr-app/keys.json`, and all three open native Home (the Herdr mod): `cmd-shift-h` (split right, Home), `cmd-shift-n` (the Start window), `cmd-shift-j` (split right, the track pane). A person who wants web Home in Herdr types `terminal-browser open <address>` in a pane by hand. A key's action is fixed text, but two things change: web Home's address (different on each machine), and the track (found from the folder the new pane starts in).
 
-Followed: `docs/decisions/2026-12-06-web-home.md` (web Home, its address and routes), `docs/learnings.md` line 978 (a new Herdr terminal answers terminal-browser's graphics check "no" for its first ~150 ms; `PIXEL_SKIP_GRAPHICS_CHECK=1` skips the check).
+Followed: `docs/decisions/2026-12-06-web-home.md` (web Home, its address and routes), `docs/learnings.md` line 977 (a new Herdr terminal answers terminal-browser's graphics check "no" for its first ~150 ms; `PIXEL_SKIP_GRAPHICS_CHECK=1` skips the check).
 
 ## Chosen approach
 

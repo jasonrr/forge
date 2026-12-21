@@ -1,6 +1,6 @@
 # Native Home: one agent per tap, a refusal you can read, and one next step
 
-Paths are from the repository root. Fixes #575, #578 and #579, the faults left by `docs/decisions/2026-12-13-home-engine-actions.md` (pull request #577). Followed: that design, `2026-12-12-web-home-track-page.md` (web Home's tap memory) and `docs/learnings.md` lines 479, 884 and 959. This design reverses one line of that design's "Cut and why": "Tap memory in native Home". The human asked for the three fixes on 2026-12-13 and knew of that line.
+Paths are from the repository root. Fixes #575, #578 and #579, the faults left by `docs/decisions/2026-12-13-home-engine-actions.md` (pull request #577). Followed: that design, `2026-12-12-web-home-track-page.md` (web Home's tap memory) and `docs/learnings.md` lines 478, 883 and 958. This design reverses one line of that design's "Cut and why": "Tap memory in native Home". The human asked for the three fixes on 2026-12-13 and knew of that line.
 
 ## Problem
 

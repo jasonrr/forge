@@ -1,5 +1,7 @@
 # One stored run state, one move, one id
 
+> Superseded in part (2026-12-21): the effect-table row "Type into an agent's pane". An inbox send is the effect now, and an uncertain one stays uncertain. Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
+
 Code paths are relative to `engine/` unless they start `herdr/`. Follows `docs/decisions/2026-12-07-one-run-state.md` (its STATES and MOVES tables in `muster/states.py` are kept as they are) and issue #388 with its comment of 2026-12-10. Revised after a review by the main Forge session.
 
 ## Problem
