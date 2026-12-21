@@ -112,10 +112,27 @@ def start_line(argv, env, clean=False):
     return [ZSH, "-lic", AFTER, ZSH, *(["env", *env] if env else []), *argv]
 
 
+# Codex's one-pane start line (codex.start; design docs/decisions/2026-12-20-agent-inbox-no-typed-input.md, stage 3).
+# /bin/sh runs it with $1 the socket, $2 the log, $3 how many of the next words are the server's pairs, then the
+# screen's argv. The server starts in the background (the stage 3a live rig's way). The line waits at most 30 s for its
+# socket; when the socket never comes or the server ends, it ends the server and prints the log. A signal while it waits
+# ends the server and the line (live 2026-12-21: Ctrl-C kills the shell, not the background server). Then the screen
+# replaces the shell, with the server as its child. Single spaces only, so ps and a split cmdline show it whole.
+CODEX_START = (
+    'sock=$1 log=$2 n=$3; shift 3; rm -f "$sock"; (umask 077; : >"$log"); '
+    '(i=0; for a do if [ "$i" -lt "$n" ]; then set -- "$@" "$a"; fi; i=$((i+1)); done; shift $(($# - n)); '
+    'exec codex app-server "$@" --listen "unix://$sock") >>"$log" 2>&1 & pid=$!; '
+    "trap 'kill \"$pid\" 2>/dev/null; exit 1' INT TERM HUP; shift \"$n\"; i=0; "
+    'until [ -S "$sock" ]; do i=$((i+1)); if [ "$i" -gt 300 ] || ! kill -0 "$pid" 2>/dev/null; then '
+    'kill "$pid" 2>/dev/null; cat "$log"; exit 1; fi; sleep 0.1; done; trap - INT TERM HUP; exec "$@"')
+
+
 def starting(argv):
-    """The wrapper zsh before it has started the program (it reads its rc files): a start in progress. Matched in the
-    joined line, because a multiplexer that gives only a command line gives the script's words apart (herdr.words)."""
-    return AFTER in " ".join(argv)
+    """A start in progress: the wrapper zsh before it has started the program (it reads its rc files), or Codex's start
+    line while it waits for its server (CODEX_START, before its exec). Matched in the joined line, because a multiplexer
+    that gives only a command line gives the script's words apart (herdr.words); CODEX_START has single spaces only."""
+    line = " ".join(argv)
+    return AFTER in line or CODEX_START in line
 
 
 def settled(judge, sleep):

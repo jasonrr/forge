@@ -18,6 +18,7 @@ import tomllib
 from pathlib import Path
 
 from . import core
+from .multiplexers import CODEX_START
 
 NAME = "Codex"
 DIALOG = False
@@ -173,6 +174,32 @@ def command(model, hook_cmd, settings, tools=None, cwd=None):
     # --sandbox, --profile or the bypass: --sandbox danger-full-access on the command line breaks the -c wall
     # (measured 2026-11-29; tests/test_kinds.py asserts their absence).
     return [*argv, *json.loads(Path(settings).read_text())["argv"], "--dangerously-bypass-hook-trust"]
+
+
+def pairs(argv):
+    """The -c and --disable pairs of a codex argv, in order, without -m and the flags (the stage 3a rig's rule)."""
+    out, i = [], 1
+    while i < len(argv):
+        if argv[i] in ("-c", "--disable"):
+            out += argv[i:i + 2]
+            i += 2
+        else:
+            i += 2 if argv[i] == "-m" else 1
+    return out
+
+
+def start(model, hook_cmd, settings, tools=None, cwd=None, *, socket, log):
+    """The one-pane start line of a Codex agent: /bin/sh runs CODEX_START, which starts `codex app-server` in the
+    background on socket and then execs the screen, command() with --remote and --cd.
+    The server gets every -c and --disable pair and the model. Hooks run under the server, and pairs given only to the
+    screen are ignored. A role's wall must be on both, because a screen's own flags override the server's (live
+    2026-12-20). A plain run's server also gets the two pairs that equal the screen's bypass flag (the stage 3a rig). A
+    caller may append `--`, text: the first prompt, to the screen (`--`: a prompt that starts with "-" is no flag)."""
+    screen = command(model, hook_cmd, settings, tools, cwd)
+    server = [*pairs(screen), *(["-c", f"model={toml(model)}"] if model else []),
+              *(["-c", 'sandbox_mode="danger-full-access"', "-c", 'approval_policy="never"'] if tools is None else [])]
+    return ["/bin/sh", "-c", CODEX_START, "sh", str(socket), str(log), str(len(server)), *server,
+            *screen, "--remote", f"unix://{socket}", *(["--cd", cwd] if cwd else [])]
 
 
 def env(hook_cmd):
