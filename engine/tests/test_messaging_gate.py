@@ -268,14 +268,16 @@ def check_pairs(rows):
         case = row["case"].removeprefix("tmux-pair-")
         stale = case == "replacement" and row["receiver"]["kind"] != "codex"
         assert row["operation"] == ("stale-refusal" if stale else "lost-ack" if case == "lost-sender-result" else "delivery")
-        # Claude's removed socket route only (rows kept as history): Claude read a report inside its running turn and
-        # drew a line for a waiting message above its dialog. By the inbox Claude is judged as pi and omp.
-        claude = row["receiver"]["kind"] == "claude" and row["transport"] == SOCKET_PAIRS
+        # Claude draws a waiting message above its dialog, by its removed socket route and by the inbox alike, so for
+        # Claude only the dialog must stay equal. Reading a report inside the running turn was the socket route's only
+        # (rows kept as history): by the inbox a busy report starts its own later turn, as for pi and omp.
+        claude = row["receiver"]["kind"] == "claude"
         if row["result"] == "pass" and case == "approval":
             assert row["events"][-1].get("dialog_equal_while_held" if claude else "pane_equal_while_held") is True
             assert row["events"][-1]["held_receipt_count"] == 0
         if row["result"] == "pass" and case == "busy":
-            assert row["events"][-1].get("read_in_running_turn" if claude else "original_completed_before_delivery") is True
+            inside = claude and row["transport"] == SOCKET_PAIRS
+            assert row["events"][-1].get("read_in_running_turn" if inside else "original_completed_before_delivery") is True
 
 
 def test_pair_rows_are_well_formed():
@@ -294,7 +296,7 @@ def pair_row(case, receiver, observe, types=None):
     return row
 
 
-def test_a_claude_dispatcher_by_its_inbox_is_judged_as_pi_and_omp():
+def test_a_claude_dispatcher_by_its_inbox_is_judged_as_pi_and_omp_but_for_its_dialog():
     inside = ("send", "accept", "receive", "complete", "observe")
     row = pair_row("busy", "claude", {"original_completed_before_delivery": True})
     row["transport"] = INBOX_PAIRS
@@ -307,8 +309,12 @@ def test_a_claude_dispatcher_by_its_inbox_is_judged_as_pi_and_omp():
     held = pair_row("approval", "claude", {"dialog_equal_while_held": True, "pane_equal_while_held": False,
                                            "held_receipt_count": 0})
     held["transport"] = INBOX_PAIRS
-    with pytest.raises(AssertionError):
-        check_pairs([held])
+    check_pairs([held])  # Claude draws the waiting report above its dialog: only the dialog must stay equal
+    for change in ({"dialog_equal_while_held": False}, {"held_receipt_count": 1}):
+        damaged = copy.deepcopy(held)
+        damaged["events"][-1].update(change)
+        with pytest.raises(AssertionError):
+            check_pairs([damaged])
     for kind in ("pi", "omp"):
         other = pair_row("busy", kind, {"original_completed_before_delivery": True})
         other["transport"] = INBOX_PAIRS

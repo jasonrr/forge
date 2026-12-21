@@ -222,6 +222,19 @@ def count(transcript_text, needle):
     return sum(matches(event, needle) for event in events(transcript_text))
 
 
+def dialog(kind, screen):
+    """The part of a screen that must not change while a dialog is open. Claude draws a waiting message above its dialog
+    (by the inbox too: "› Prompt from the forge plugin" and the report, seen live 2026-12-20), so for Claude it is the
+    dialog alone, from its top rule down, or None with no dialog. Else the whole screen."""
+    if kind != 'claude':
+        return screen
+    lines = screen.splitlines()
+    asks = max((i for i, text in enumerate(lines) if re.search(DIALOG[kind], text)), default=0)
+    top = max((i for i, text in enumerate(lines[:asks]) if set(text.strip()) == {'─'} and lines[i + 1].strip() == 'Bash command'),
+              default=None)
+    return None if top is None else '\n'.join(lines[top:])
+
+
 def judge(transcript_text, base, line, reply):
     """None when one report made one turn with one exact ACK after event number base, else what is wrong."""
     seen = events(transcript_text)[base:]
@@ -666,11 +679,12 @@ class Case:
                     raise CaseFail('the first turn ended before the worker sent')
             elif self.case == 'approval':
                 self.fx.pause(QUIET)
-                equal = self.fx.capture(self.d.pane) == before
-                extra = {'pane_equal_while_held': equal,
+                part = 'dialog' if self.dispatcher == 'claude' else 'pane'
+                equal = dialog(self.dispatcher, self.fx.capture(self.d.pane)) == before
+                extra = {f'{part}_equal_while_held': equal,
                          'held_receipt_count': count(self.d.text(), line), 'operator_resolution': 'harness stand-in'}
                 if not equal:
-                    wrong.append('the pane changed while the dialog was open')
+                    wrong.append(f'the {part} changed while the dialog was open')
                 if extra['held_receipt_count']:
                     wrong.append('the report arrived while the dialog was open')
                 self.answer()
@@ -727,7 +741,10 @@ class Case:
             return screens[-1] == screens[-2] and re.search(DIALOG[self.dispatcher], screens[-1])
 
         self.fx.wait(check, 60, 'the approval dialog did not open, or its pane did not stay still')
-        return screens[-1]
+        shown = dialog(self.dispatcher, screens[-1])
+        if shown is None:
+            raise NotRun('the top of the approval dialog was not found')
+        return shown
 
     def replace(self):
         old = self.d
@@ -850,6 +867,14 @@ def self_test():
     busy = {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Bash', 'input': {'command': 'sleep 30'}}]}}
     assert judge(j(frame, said(reply)), 0, line, reply) is None
     assert 'running turn' in judge(j({'type': 'user', 'message': {'content': 'x'}}, busy, queued, said(reply)), 0, line, reply)
+
+    rule = '─' * 40
+    box = f'{rule}\n Bash command\n touch x\n{rule}\n Do you want to proceed?\n ❯ 1. Yes\n   4. No'
+    for kind in KINDS:
+        waits, moved = (dialog(kind, f'{top}\n{box}{end}') for top, end in ((f'{rule}\na\n> report', ''), ('a', '\n   5. More')))
+        assert (waits == dialog(kind, f'a\n{box}')) == (kind == 'claude') and moved != dialog(kind, f'a\n{box}')
+    assert dialog('claude', box) != dialog('claude', box.replace('touch x', 'touch y'))
+    assert dialog('claude', f'a\n{rule}\n❯ \n{rule}') is None and dialog('claude', 'Do you want to proceed?') is None
 
     def codex(kind, **payload):
         return {'type': kind, 'payload': payload}

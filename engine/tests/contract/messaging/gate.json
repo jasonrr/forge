@@ -7670,6 +7670,42 @@
     ]
   },
   {
+    "case": "tmux-pair-approval",
+    "result": "fail",
+    "reason": "one receipt, but 0 exact ACKs; the dialog part stayed equal and no report arrived while it was open (dialog-only rule restored, 2026-12-20)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "agent inbox",
+    "operation": "delivery",
+    "slug": "f-x-b-b-r-x",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
     "case": "tmux-pair-replacement",
     "result": "pass",
     "reason": "observed",
@@ -8464,6 +8500,42 @@
         "operator_resolution": "harness stand-in"
       }
     ]
+  },
+  {
+    "case": "tmux-pair-approval",
+    "result": "fail",
+    "reason": "one receipt, but 0 exact ACKs; the dialog part stayed equal and no report arrived while it was open (dialog-only rule restored, 2026-12-20)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "agent inbox",
+    "operation": "delivery",
+    "slug": "f-x-p-q-g-y",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
   },
   {
     "case": "tmux-pair-replacement",
@@ -9262,6 +9334,42 @@
     ]
   },
   {
+    "case": "tmux-pair-approval",
+    "result": "fail",
+    "reason": "one receipt, but 0 exact ACKs; the dialog part stayed equal and no report arrived while it was open (dialog-only rule restored, 2026-12-20)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "agent inbox",
+    "operation": "delivery",
+    "slug": "f-x-y-s-v-s",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
     "case": "tmux-pair-replacement",
     "result": "pass",
     "reason": "observed",
@@ -10045,6 +10153,42 @@
         "operator_resolution": "harness stand-in"
       }
     ]
+  },
+  {
+    "case": "tmux-pair-approval",
+    "result": "fail",
+    "reason": "one receipt, but 0 exact ACKs; the dialog part stayed equal and no report arrived while it was open (dialog-only rule restored, 2026-12-20)",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "agent inbox",
+    "operation": "delivery",
+    "slug": "f-x-f-j-l-e",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
   },
   {
     "case": "tmux-pair-replacement",
