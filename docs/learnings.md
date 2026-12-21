@@ -1786,3 +1786,16 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `websockets` 17.4 matched the plan's reading of its source in every name and argument → reading the installed package's source at plan time saved a fix round.
 - A live check that a model "never answers PERSON" failed because the person's own message may get that answer → tie each reply to the message before it, then judge only the replies to the messages under test.
 - A wall probe that counts any failure as "held" also passes when `curl` or `python3` is missing → require the wall's own error text, and run a control that gets through.
+## direct-start-herdr-app (PR #828, 2026-12-20)
+
+- `hc run` shows no foreground for about 1 s after the terminal is made → a start check waits through a missing foreground and never reads it as "no agent".
+- While the wrapper zsh reads its rc files the foreground is the wrapper itself, with the script in its argv → treat that as still starting, never as an agent that exited; `session` answers unknown and `quiet` raises NotReady.
+- `hc(*args)` puts `--json` last, and after a `--` it reached the program → build an `hc run` that has an argv by hand, with `--json` before the `--`.
+- A pane name was saved before its terminal existed, so recovery took the early return and skipped the step that labels the terminal → when a start moves to a later step, walk each recovery path that the earlier step did as a side effect.
+- The second lookup by name in `take_agent` found the pane's own booting agent and refused the launch → on a multiplexer whose terminal already exists, skip the lookup that guards a new one.
+- A test that compared whole environments printed the person's secret values on its first failure → compare, then report key names only; keep a dump at mode 0600 and remove it before anything that can fail.
+- SIGKILL of the terminal's process does not finish an `hc` terminal made with `--keep`: it comes back live as a shell → `hc kill` finishes a terminal in a test.
+- A simulated shell line ran the system `PATH` first after a login shell's `path_helper`, and `SHLVL` differed because `zsh -lic` execs its last command → a simulation puts the stand-ins first on `PATH` in the home's `.zprofile` and leaves `SHLVL` out of the comparison.
+- Accepting Claude's trust dialog in a live test writes to the person's config → leave the agent at the dialog when the assertion holds there.
+- A removal by name of a finished terminal took any workspace's one, because the workspace check saw only live terminals → a removal checks the label of the exact thing it removes, live or finished.
+- `hc get` also has no foreground for a moment while an agent exits (a live run failed on it) → a reader of `foreground` never indexes it, in a test too.

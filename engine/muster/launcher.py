@@ -513,6 +513,8 @@ def take_pane(rec, save, env):
                 if (original or rec["pane"].startswith("orca:")) and not multiplexer.same_incarnation(
                         original, multiplexer.terminal_identity(row)):
                     raise LaunchFailure("refused", f"Orca terminal for {rec['pane']} changed or has no saved incarnation")
+            if multiplexer.NAME == "herdr-core":  # labels a terminal made while no window was up into its space
+                multiplexer.open_tab(rec["workspace"], rec["path"], rec["tab"], env, rec["name"])
             return
         if multiplexer.NAME == "orca":
             raise LaunchFailure("refused", f"recorded pane {rec['pane']} is gone; check it before recovering")
@@ -532,7 +534,8 @@ def take_pane(rec, save, env):
         return
     rec["step"] = "tab"
     save(rec)
-    # ponytail: a crash between this create and the save below leaves one empty shell tab behind.
+    # ponytail: a crash between this create and the save below leaves one empty shell tab behind (none on herdr-core:
+    # open_tab makes no terminal there, start_agent does).
     # A fresh shell tab, not the layout's own claude pane: its start races any scripted exit.
     creation = {}
     options = {"creation": creation} if multiplexer.NAME == "orca" else {}
@@ -690,8 +693,10 @@ def take_agent(rec, save, hook, env, creation=None):
             raise LaunchFailure("readiness", f"cannot prove original wrapped agent ownership of {rec['pane']}")
         started = not rec.get("identity")
     if started:
+        # herdr-core: the pane IS the terminal's name, so a second lookup by name can only find this pane's own agent,
+        # one reading later; start_agent waits on it.
         elsewhere = (multiplexer.agent(rec["name"], workspace=rec["workspace"], **options) if multiplexer.NAME == "orca"
-                     else multiplexer.agent(rec["name"])) if agent is None else None
+                     else multiplexer.agent(rec["name"])) if agent is None and multiplexer.NAME != "herdr-core" else None
         if elsewhere:
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {elsewhere.get('pane_id')}")
         rec["step"] = "agent"
@@ -699,6 +704,8 @@ def take_agent(rec, save, hook, env, creation=None):
         stopping.check(rec["owner"])
         if multiplexer.NAME == "orca":
             options["expected_terminal"] = rec.get("terminal") or (rec.get("prompt") or {}).get("terminal")
+        if multiplexer.NAME == "herdr-core":
+            options.update(workspace=rec["workspace"], path=rec["path"])  # its start makes the terminal with the agent
         if wrapped_herdr:
             def save_shell(proof):
                 rec["role_shell"] = proof

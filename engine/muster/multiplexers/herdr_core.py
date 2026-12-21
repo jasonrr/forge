@@ -1,5 +1,6 @@
-"""herdr-core: muster's runs in the Herdr desktop app's terminal core (`hc`): a git checkout, an hc shell named
-after the agent, Claude typed into it, the brief sent with `hc send --wait`.
+"""herdr-core: muster's runs in the Herdr desktop app's terminal core (`hc`): a git checkout, an hc terminal named
+after the agent and made with it as its program (nothing typed), the first prompt by the agent's inbox (Codex:
+`hc send --wait`).
 
 Every shape here was checked live on 2026-11-19 (docs/plans/2026-11-19-herdr-core-host.md, "Live check"). The
 workspace is the checkout path and a pane is the hc terminal's name (the agent name): names are unique among live
@@ -14,7 +15,7 @@ import secrets
 import shlex
 import time
 
-from .. import config, core
+from .. import config, core, redact
 from . import (
     QUIET,
     READY,
@@ -41,6 +42,33 @@ START_WAIT = 120   # s Claude may take to be ready (herdr's start --timeout 1200
 WINDOW_WAIT = 30   # s a window muster opened may take to answer `herdr-app status`
 SEND_WAIT = "10"   # s `hc send --wait` waits on the turn before it checks in; `started: true` is proof either way
 clock, sleep = time.time, time.sleep  # tests replace both
+
+# The app's own wrapper for `herdr-app do space.new --argv` (live 2026-12-20): zsh runs the program, then becomes a login
+# shell when it exits, so the terminal stays live with a shell, as the typed line's shell did. Its pid is the terminal's;
+# the program is its depth-1 child and hc's foreground while it runs.
+ZSH = "/bin/zsh"
+AFTER = '"$@"; exec "$0" -li'
+
+
+def start_line(argv, env, clean=False):
+    """The argv `hc run` starts: the agent under the app's wrapper with env's pairs (`env K=V …`, as typed before), or
+    when clean `env -i` with clean_env's names, which the wrapper's own login shell expands as the typed line's shell
+    did, then env's pairs. Nothing is typed. The pairs are in this argv, so an error must never quote it."""
+    if clean:
+        return [ZSH, "-lic", f"{clean_env(())} {AFTER}", ZSH, *env, *argv]
+    return [ZSH, "-lic", AFTER, ZSH, *(["env", *env] if env else []), *argv]
+
+
+def starting(argv):
+    """The wrapper zsh before it has started the program (it reads its rc files): a start in progress."""
+    return any(a.endswith(AFTER) for a in argv)
+
+
+def own_shell(t):
+    """The terminal's foreground is a shell whose pid is the terminal's own: no program runs in it."""
+    fg = (t or {}).get("foreground") or {}
+    argv = fg.get("argv") or []
+    return bool(argv) and program(argv[0]) in SHELLS and fg.get("pid") == (t or {}).get("pid")
 
 # The app's own worktree layout is herdr's: <worktrees setting>/<repo>/<branch with / as ->.
 worktree_path = herdr.worktree_path
@@ -85,15 +113,20 @@ def kind(error):
         return None
 
 
-def get(target):
-    """hc's live terminal for a name or address, or None when there is none (unknown, or finished)."""
+def known(target):
+    """hc's terminal for a name or address, live or finished (hc answers a live one first), or None."""
     try:
-        t = hc("get", target)
+        return hc("get", target)
     except core.CommandError as error:
         if kind(error) == "not_found":
             return None
         raise
-    return t if t.get("state") == "live" else None
+
+
+def get(target):
+    """hc's live terminal for a name or address, or None when there is none (unknown, or finished)."""
+    t = known(target)
+    return t if t and t.get("state") == "live" else None
 
 
 
@@ -192,24 +225,51 @@ def panes(workspace):
     return found
 
 
-def open_tab(workspace, path, label, env, title):
-    """A login shell named title in the checkout, in the checkout's space. A live terminal already named title in
-    this workspace (a crash after create) is reused, and is labelled into a space if it has none yet (the window
-    was closed at create): setup runs on the reuse path too. env is applied when Claude starts. label: unused."""
-    found = get(title)
+def mine(found, workspace, title):
+    """Raise when found, the live terminal named title, belongs to another workspace. None, or one of this workspace,
+    passes."""
     if found and labels(found).get(LABEL) != workspace:
         raise core.CommandError(f"herdr-core: a live terminal named {title} belongs to "
                                 f"{labels(found).get(LABEL) or 'something muster did not start'}")
+
+
+def into_space(title, where):
+    """Label a terminal into its space. Like space(): visibility never fails a launch, so a failure is logged."""
+    try:
+        hc("label", title, f"herdr.space={where}")
+    except (core.CommandError, OSError) as error:
+        core.log("multiplexers", f"herdr-core: hc label herdr.space={where} failed for {title}: {error}")
+
+
+def create(workspace, path, title, argv=()):
+    """The terminal named title in the checkout, in the checkout's space: argv as its program (start_line), else a login
+    shell. A live terminal of that name in this workspace (a crash after create) is kept, and labelled into a space if
+    it has none yet. One of another workspace raises."""
+    found = get(title)
+    mine(found, workspace, title)
     where = labels(found or {}).get("herdr.space") or space(path)
     if found:
         if where and labels(found).get("herdr.space") != where:
-            hc("label", title, f"herdr.space={where}")
+            into_space(title, where)
         return title
-    hc("run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name", title, "--cwd", path,
-       "--label", f"{LABEL}={workspace}")
+    try:
+        core.run(["hc", "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name", title, "--cwd", path,
+                  "--label", f"{LABEL}={workspace}", "--json", *(["--", *argv] if argv else [])])
+    except core.CommandError as error:  # hc's stderr may echo the argv, and the argv holds the env pairs
+        first = (str(error).splitlines() or [""])[0]
+        raise core.CommandError(f"herdr-core: hc run failed for {title}: {first} ({kind(error) or 'no error kind'})") from None
     if where:
-        hc("label", title, f"herdr.space={where}")  # the shape checked live, the same call as the reuse path
+        into_space(title, where)  # the shape checked live, the same call as the reuse path
     return title
+
+
+def open_tab(workspace, path, label, env, title):
+    """The agent's terminal name. No terminal is made here: start_agent makes it with the agent as its program, so no line
+    is typed. One of that name in another workspace raises now; one of this workspace (a crash after hc run) is labelled
+    into a space if it has none yet. env, label: unused."""
+    found = get(title)
+    mine(found, workspace, title)
+    return create(workspace, path, title) if found else title
 
 
 def close_tab(pane):
@@ -248,7 +308,9 @@ def session(rec, *, recheck=False):
         return False, None
     foreground = terminal.get("foreground") or {}
     argv = foreground.get("argv") or []
-    if argv and program(argv[0]) in SHELLS and foreground.get("pid") == terminal.get("pid"):
+    if not argv or starting(argv):
+        return None, None  # no foreground yet, or the wrapper still reads its rc files: a start in progress, unknown
+    if own_shell(terminal):
         return False, None
     current = shape(terminal) if terminal.get("status") else None
     owned = bool(current and rec.get("name") and rec.get("path") and launcher.is_ours(current, rec))
@@ -288,32 +350,46 @@ def agent(target):
     return shape(get(target))
 
 
-def start_agent(name, kind_, pane_id, argv, env, clean=False):
-    """Type `env <env> <argv>` into the pane's shell (the env is the agent's alone: it does not outlive it in
-    the visible shell), or `env -i …` when clean (multiplexers.clean_env; hc still detects it, checked 2026-11-28), then wait until hc shows the agent ready or at a
-    dialog (herdr's start contract). A pane already running the agent (a crash after typing, Claude still booting
-    with no status yet) gets nothing typed and is waited on; a pane running anything else raises."""
+def start_agent(name, kind_, pane_id, argv, env, clean=False, *, workspace, path):
+    """Make the terminal pane_id with the agent as its own program (start_line, one `hc run`): nothing is typed. Then
+    wait until hc shows the agent ready or at a dialog (herdr's start contract). With no live terminal of that name, a
+    finished one of this workspace is removed first (hc names are unique among live terminals only). A live one that runs the agent (a
+    crash after hc run, an agent still booting), shows no foreground yet, or runs the wrapper still starting, gets
+    nothing new and is waited on. One whose foreground is its own shell with no child (the agent exited, or a shell
+    made before this change) is ended and made again with the agent. A shell with a child, anything else in it, or a
+    terminal of another workspace raises. An agent that exits during the wait raises with the screen's last lines."""
     t = get(pane_id)
+    mine(t, workspace, pane_id)
     if t is None:
-        raise core.CommandError(f"herdr-core: no live terminal {pane_id}")
-    running = (t.get("foreground") or {}).get("argv") or []
-    if running and program(running[0]) in SHELLS:
+        old = known(pane_id)
+        if old and labels(old).get(LABEL) == workspace:  # finished, and ours: --keep must not recover it
+            core.run(["sh", "-c", end_step(old["address"])])
+    running = ((t or {}).get("foreground") or {}).get("argv") or []
+    if starting(running):
+        running = []  # the wrapper still reads its rc files: wait on it
+    elif own_shell(t):
+        work = under(t["pid"], processes())
+        if work:
+            raise core.CommandError(f"herdr-core: {pane_id} has a shell with work in it ({work[0][2][:80]}); "
+                                    "nothing started")
+        core.run(["sh", "-c", end_step(t["address"])])  # nothing runs in it: make it again with the agent
         running = []
     if running and not runs(running, kind_):
-        raise core.CommandError(f"herdr-core: {pane_id} already runs {' '.join(running)[:80]}; nothing typed")
-    if not running:
-        line = " ".join(shlex.quote(a) for a in argv)
-        if clean:
-            line = clean_env(env) + " " + line
-        elif env:
-            line = "env " + " ".join(shlex.quote(pair) for pair in env) + " " + line
-        send(pane_id, line)
+        raise core.CommandError(f"herdr-core: {pane_id} already runs {' '.join(running)[:80]}; nothing started")
+    create(workspace, path, pane_id, start_line(argv, env, clean))
     deadline = clock() + START_WAIT
-    now = None
+    now, shells = None, 0
     while clock() < deadline:
-        now = agent(pane_id)
+        t = get(pane_id)
+        now = shape(t)
         if now and now["agent_status"] in (*READY, "blocked") and not now.get("startup_dialog"):
             return
+        fg = (t or {}).get("foreground") or {}
+        # Two readings in a row step over the moment with no foreground and the wrapper's exec.
+        shells = shells + 1 if own_shell(t) and not starting(fg.get("argv") or []) else 0
+        if shells == 2:  # the agent exited at start; the terminal stays for the person to read
+            lines = [redact.secrets(line.strip()) for line in screen(pane_id).splitlines() if line.strip()]
+            raise core.CommandError(f"herdr-core: {kind_} exited at start in {pane_id}: {' / '.join(lines[-3:])[:200]}")
         sleep(1)
     if now and now.get("agent_status") == "blocked":
         return
@@ -371,6 +447,8 @@ def quiet(workspace):
         if t.get("pid") not in table:
             raise NotReady(f"terminal {address}: its shell {t.get('pid')} is not running")
         status, fg = t.get("status") or {}, t.get("foreground") or {}
+        if not fg or starting(fg.get("argv") or []):
+            raise NotReady(f"terminal {address}: its agent is starting")
         tree = under(t["pid"], table)
         known.add(t["pid"])
         known.update(p for p, _, _ in tree)
@@ -426,7 +504,7 @@ def open_workspace(cwd, label):
     """A shell muster owns in a folder, in the folder's space. label: the record's; the terminal name is unique per
     open, so two opens of one folder stay apart (and is safe as a filename: cleanup names files after it)."""
     name = f"muster-{secrets.token_hex(4)}"
-    open_tab(cwd, cwd, label, [], name)
+    create(cwd, cwd, name)
     return {"workspace": cwd, "terminal": name, "pane": name}
 
 

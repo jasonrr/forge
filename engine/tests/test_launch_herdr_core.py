@@ -1,5 +1,3 @@
-import shlex
-
 import pytest
 
 import muster.agent_inbox as agent_inbox
@@ -14,8 +12,7 @@ from tests.test_launch import HOOK, ensure, kind_env, last, new_rec
 
 STEPS = {
     "worktree": lambda argv: argv[:1] == ["git"] and argv[3:5] == ["worktree", "add"],
-    "tab": lambda argv: argv[:2] == ["hc", "run"],
-    "typing": lambda argv: argv[:2] == ["hc", "send"] and "--wait" not in argv,
+    "start": lambda argv: argv[:2] == ["hc", "run"],  # the terminal is made with the agent
     "brief": lambda argv: argv[:2] == ["inbox", "start"],  # Claude takes its brief by its inbox (tests/fake_inbox.py)
 }
 
@@ -41,24 +38,25 @@ def w(tmp_path, monkeypatch):
     return world
 
 
-def test_a_fresh_launch_types_claude_then_delivers_the_brief(w):
+def test_a_fresh_launch_starts_claude_with_its_terminal_then_delivers_the_brief(w):
     rec = new_rec(w)
     assert ensure(w, rec) == "working"
     assert rec["multiplexer"] == "herdr-core"
     assert rec["pane"] == rec["name"]
     assert rec["workspace"] == rec["path"]
-    assert "--permission-mode auto --settings" in w.typed[0]
+    assert "--permission-mode" in w.hc_runs[0] and w.typed == []
     assert w.submitted == [rec["text"]]
 
 
 @pytest.mark.parametrize("kind", config.KINDS)
-def test_each_kind_is_typed_with_its_env_and_found_anywhere_in_the_foreground(w, monkeypatch, kind):
+def test_each_kind_starts_with_its_terminal_and_env_and_is_found_anywhere_in_the_foreground(w, monkeypatch, kind):
     w.kind = kind
     wire(w)
     rec = new_rec(w, kind=kind)
     assert ensure(w, rec) == "working"
     adapter = core.adapter(kind)
-    assert shlex.split(w.typed[0]) == ["env", "GH_TOKEN=", *kind_env(rec), *adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"])]
+    assert w.hc_runs == [herdr_core.start_line(adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"]), ["GH_TOKEN=", *kind_env(rec)])]
+    assert w.typed == []
     assert w.submitted == [rec["text"]]
     assert w.commands == ([("start", "human", rec["text"])] if kind in agent_inbox.KINDS else [])
 
@@ -69,7 +67,7 @@ def crash_then_recover(w, step):
         ensure(w, new_rec(w))
     ensure(w, last(w))
     assert len(calls(w, "hc", "run")) == 1
-    assert len(w.typed) == 1
+    assert len(w.hc_runs) == 1
     assert len(w.submitted) == 1
 
 
@@ -77,13 +75,10 @@ def test_a_crash_after_worktree_recovers_it(w):
     crash_then_recover(w, STEPS["worktree"])
 
 
-def test_a_crash_after_tab_recovers_it(w):
-    crash_then_recover(w, STEPS["tab"])
-
-
-def test_a_crash_after_typing_recovers_it(w):
-    w.hc_late = 3  # recovery meets a Claude still booting
-    crash_then_recover(w, STEPS["typing"])
+def test_a_crash_after_hc_run_meets_a_booting_agent_and_waits(w):
+    w.hc_late = 3
+    w.hc_fg_late = 2
+    crash_then_recover(w, STEPS["start"])
 
 
 def test_a_crash_after_brief_recovers_it(w):
@@ -102,7 +97,7 @@ def test_a_launch_with_no_window_runs_hidden(w, monkeypatch):
 def test_a_crash_after_hc_run_with_no_window_then_a_window_gets_a_space(w, monkeypatch):
     w.window = w.opens = False
     jump(monkeypatch, 0, 31)
-    w.crash_after = STEPS["tab"]
+    w.crash_after = STEPS["start"]
     with pytest.raises(KeyboardInterrupt):
         ensure(w, new_rec(w))
     w.window = True
@@ -181,3 +176,22 @@ def test_delivered_ensure_does_not_reopen_missing_resources(w, state, monkeypatc
     monkeypatch.setattr(launcher, "take_worktree", lambda *a: pytest.fail("reopened worktree"))
     monkeypatch.setattr(launcher, "take_pane", lambda *a: pytest.fail("reopened pane"))
     assert ensure(w, rec) == state
+
+
+def test_an_agent_gone_before_recovery_leaves_a_shell_that_is_made_again(w):
+    rec = new_rec(w)
+    w.crash_after = STEPS["start"]
+    with pytest.raises(KeyboardInterrupt):
+        ensure(w, rec)
+    old = w.find(rec["name"])["address"]
+    w.hc_exit(old)
+    ensure(w, last(w))
+    assert old not in w.hc and len(w.hc_runs) == 2 and w.typed == []
+    assert len(w.submitted) == 1
+
+
+def test_a_shell_left_from_before_this_change_is_made_again_with_the_agent(w):
+    rec = new_rec(w)
+    old = w.term(rec["name"], rec["path"], {"muster.path": rec["path"]})
+    assert ensure(w, rec) == "working"
+    assert old not in w.hc and len(w.hc_runs) == 1 and w.typed == []
