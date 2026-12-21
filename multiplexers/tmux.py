@@ -19,6 +19,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness
 
 PROC = Path("/proc")
+START = Path(__file__).with_name('codex-start.sh')  # a Codex with an app-server of its own, in one pane
+# The two endpoints of a Codex server of its own: codex-start.sh's, and the engine's (relay.sockets(), engine plan).
+OWN_SERVER = re.compile(r'unix:///tmp/(fcx\.[A-Za-z0-9]+/s|muster-[0-9]+-[0-9a-f]{8}/codex-[0-9a-f]{16}\.sock)')
 
 
 def command(*args, env=None, deadline=None):
@@ -353,7 +356,13 @@ def owned(row, kind, reporter=None, deadline=None):
                 ancestor = table[ancestor][0]
             if ancestor == root and tpgid > 0 and pgid == foreground:
                 members.append(pid)
-        if direct and current == root and foreground > 0 and group == foreground and members == [root] and observe(row['socket'], row['pane_id'], deadline=deadline) == row:
+        others = [pid for pid in members if pid != root]
+        # A Codex that codex-start.sh started has its own app-server as a direct child in its foreground group, and
+        # nothing else may be there (the human's decision, 2026-12-21).
+        server = (kind == 'codex' and len(others) == 1 and table[others[0]][0] == root
+                  and OWN_SERVER.fullmatch(codex_endpoint(others[0]) or '') is not None)
+        if (direct and current == root and foreground > 0 and group == foreground and root in members
+                and (not others or server) and observe(row['socket'], row['pane_id'], deadline=deadline) == row):
             return True
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
         pass
@@ -439,6 +448,8 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, cd=Fa
     if model:
         args.extend(['--model', model])
     args.extend(['--', brief])
+    if kind == 'codex' and remote is None:
+        args = ['sh', str(START), *args]  # an app-server of its own; a selected shared server keeps --remote
     stage = 'native create'
     try:
         create = ['new-session', '-d', '-s', name, '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args]
@@ -478,7 +489,7 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, cd=Fa
             raise ValueError('launch outcome uncertain')
         stage = 'direct owner unproved'
         if deadline is None:
-            end = time.monotonic() + 5  # an agent can briefly have foreground children while it starts
+            end = time.monotonic() + (35 if args[0] == 'sh' else 5)  # codex-start.sh waits up to 30 s for its server
             while not owned(row, kind):
                 if time.monotonic() >= end:
                     raise ValueError('launch outcome uncertain')

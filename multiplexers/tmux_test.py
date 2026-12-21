@@ -478,6 +478,61 @@ class DetectTest(unittest.TestCase):
             with self.subTest(kind=kind, parent=parent, child=child), patch.object(tmux, 'command', return_value=table), patch.object(tmux, 'observe', return_value=row):
                 self.assertIs(tmux.owned(row, kind), expected)
 
+    def test_a_codex_may_have_exactly_its_own_server_in_the_foreground(self):
+        row = {'socket': '/tmp/s', 'pane_id': '%1', 'pid': 11}
+        screen = '11 1 11 11 codex --remote unix:///tmp/fcx.Ab12Cd/s'
+        own = ['codex', 'app-server', '--listen', 'unix:///tmp/fcx.Ab12Cd/s']
+        cases = [
+            ('alone', 'codex', screen, own, True),
+            ('its own server', 'codex', screen + '\n12 11 11 11 codex app-server', own, True),
+            ('settings before listen', 'codex', screen + '\n12 11 11 11 codex app-server',
+             ['codex', 'app-server', '-c', 'a b="c d"', '--listen', 'unix:///tmp/fcx.Ab12Cd/s'], True),
+            ("the engine's own server", 'codex', screen + '\n12 11 11 11 codex app-server',
+             ['codex', 'app-server', '--listen', 'unix:///tmp/muster-501-ab12cd34/codex-0123456789abcdef.sock'], True),
+            ('another endpoint', 'codex', screen + '\n12 11 11 11 codex app-server',
+             ['codex', 'app-server', '--listen', 'unix:///tmp/shared/s'], False),
+            ('a server below another process', 'codex', screen + '\n13 11 13 0 zsh\n12 13 11 11 codex app-server', own, False),
+            ('two servers', 'codex', screen + '\n12 11 11 11 codex app-server\n14 11 11 11 codex app-server', own, False),
+            ('another kind', 'claude', '11 1 11 11 claude\n12 11 11 11 codex app-server', own, False),
+        ]
+        for name, kind, table, argv, expected in cases:
+            with self.subTest(name), patch.object(tmux, 'command', return_value=table), patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'process_argv', return_value=argv):
+                self.assertIs(tmux.owned(row, kind), expected)
+
+    def test_own_server_has_exactly_two_shapes(self):
+        for endpoint, expected in (('unix:///tmp/fcx.Ab12Cd/s', True),
+                                   ('unix:///tmp/muster-501-ab12cd34/codex-0123456789abcdef.sock', True),
+                                   ('unix:///tmp/fcx.Ab12Cd/s2', False), ('unix:///tmp/fcx./s', False),
+                                   ('unix:///private/tmp/fcx.Ab12Cd/s', False), ('unix:///tmp/shared/s', False),
+                                   ('unix:///tmp/muster-501-ab12cd34/codex-0123.sock', False),
+                                   ('unix:///tmp/muster-501-AB12CD34/codex-0123456789abcdef.sock', False)):
+            with self.subTest(endpoint):
+                self.assertIs(tmux.OWN_SERVER.fullmatch(endpoint) is not None, expected)
+
+    def test_codex_launch_starts_its_own_server_unless_a_server_is_selected(self):
+        self.assertTrue(tmux.START.is_file())
+        row = {'server_pid': 10, 'pid': 11}
+        for kind in ('codex', 'claude', 'pi', 'omp'):
+            with self.subTest(kind=kind), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t10/%1/11']) as command, patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
+                tmux.launch('/tmp/s', '/tmp', kind, '', 'brief')
+                native = list(command.call_args_list[0].args)
+                if kind == 'codex':
+                    start = native.index('sh')
+                    self.assertEqual(native[start:start + 3], ['sh', str(tmux.START), 'codex'])
+                else:
+                    self.assertNotIn('sh', native)
+
+    def test_a_codex_with_its_own_server_has_longer_to_start(self):
+        # On this path launch reads time.monotonic exactly twice: the end of the wait (0 + 35 or 0 + 5), then one check (6).
+        row = {'server_pid': 10, 'pid': 11}
+        for kind, started in (('codex', True), ('pi', False)):
+            with self.subTest(kind=kind), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t10/%1/11']), patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', side_effect=[False, True]), patch.object(tmux.time, 'sleep'), patch.object(tmux.time, 'monotonic', side_effect=[0, 6, 6]):
+                if started:
+                    self.assertEqual(tmux.launch('/tmp/s', '/tmp', kind, '', 'brief'), row)
+                else:
+                    with self.assertRaises(tmux.LaunchUncertain):
+                        tmux.launch('/tmp/s', '/tmp', kind, '', 'brief')
+
     def test_launch_success_unchanged(self):
         row = {'server_pid': 10, 'pid': 11}
         for kind in ('claude', 'codex', 'pi', 'omp'):
