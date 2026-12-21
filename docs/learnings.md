@@ -1804,3 +1804,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## direct-start-herdr (PR #830, 2026-12-20)
 
 - A typed role start ran under a middle `zsh -f`, which sets LOGNAME itself, so the plan's "equal but for PWD, OLDPWD, SHLVL and _" could not pass → before a plan states that two starts give equal environments, run both and list the names that differ.
+- The plan changed which process is the pane's own (the wrapper, no longer the srt line) but left one identity check on the old process → when a process tree gains a level, walk every line that compares a pid or an identity.
