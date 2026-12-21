@@ -14,16 +14,12 @@ import time
 from . import redact
 
 # engine/tests/contract/chat/gate.json holds the proofs; tests/test_chat.py holds these equal to it
-LINES = frozenset({
-    ("herdr-core", "claude"),
+LINES = frozenset({  # typed text; claude, pi and omp take theirs by their inbox (track.by_inbox)
     ("herdr-core", "codex"),
     ("herdr-core", "omp"),
-    ("orca", "claude"),
 })
-INTERRUPT = frozenset({  # the stop key; pi and omp stop by their inbox (track.by_inbox)
-    ("herdr-core", "claude"),
+INTERRUPT = frozenset({  # the stop key; claude, pi and omp stop by their inbox
     ("herdr-core", "codex"),
-    ("orca", "claude"),
 })
 
 _ROOTS = {

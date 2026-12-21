@@ -993,9 +993,9 @@ def test_full_access_feedback_uses_the_request_session_even_without_run_pane(wor
     monkeypatch.setattr(track, "branch_refusal", lambda run: None)
     monkeypatch.setattr(track, "record_presence", read_worktree)
     session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"},
-               "agent": "claude", "pid": 123, "started": "original"}
+               "agent": "codex", "pid": 123, "started": "original"}  # typed: Codex's (Claude's goes by its inbox)
     newer = {**session, "session": "unrelated", "pid": 456, "at": time.time()}
-    world.agent.update(agent="claude", name="original", cwd=world.run_dict["worktree"], agent_status="working")
+    world.agent.update(agent="codex", name="original", cwd=world.run_dict["worktree"], agent_status="working")
     identity = {"pane": "p_1", "multiplexer": "herdr", "pid": 123, "started": "original"}
     monkeypatch.setattr(track, "delivery_sessions", lambda card: [session, newer])
     monkeypatch.setattr(track, "alive", lambda pid, started: True)
@@ -1756,7 +1756,7 @@ def test_recovery_does_not_claim_it_made_an_external_merge_at_reviewed_head(worl
 
 # -- pi and omp: the inbox, never the terminal ------------------------------------------------------
 
-INBOX_KIND = ("pi", "omp")
+INBOX_KIND = ("pi", "omp", "claude")
 
 
 class NoTyping:
@@ -1808,7 +1808,7 @@ def role_of(box, tmp_path, kind="pi"):
 
 @pytest.mark.parametrize("kind", INBOX_KIND)
 @pytest.mark.parametrize("origin", ["human", "coordinator"])
-def test_a_prompt_to_a_pi_or_omp_role_is_one_command_however_often_it_is_called(box, tmp_path, kind, origin):
+def test_a_prompt_to_a_role_with_an_inbox_is_one_command_however_often_it_is_called(box, tmp_path, kind, origin):
     run = role_of(box, tmp_path, kind)
     assert decisions.type_prompt("r1", run, "go on", origin=origin) is None
     assert decisions.type_prompt("r1", run, "go on", origin=origin) is None
@@ -1849,70 +1849,72 @@ def test_run_of_names_the_inbox_of_the_runs_current_launch():
     path = runs.run_dir("t_9") / "run.json"
     path.write_text(json.dumps(run))
     assert decisions._inbox_of(decisions.run_of("t_9")) == ("/r/inbox-2", "/r/cache/outbox-2")
-    run["launch"]["kind"] = "claude"
+    run["launch"]["kind"] = "codex"
     path.write_text(json.dumps(run))
     assert decisions._inbox_of(decisions.run_of("t_9")) is None
 
 
-@pytest.fixture
-def pi_world(world, box):
-    world.run_dict.update(agent_kind="pi", **box.keys)
-    world.launch.update(kind="pi", **box.keys)
+@pytest.fixture(params=INBOX_KIND)
+def inbox_world(world, box, request):
+    """A Sandboxed role of each kind with an inbox."""
+    world.run_dict.update(agent_kind=request.param, **box.keys)
+    world.launch.update(kind=request.param, **box.keys)
     return world
 
 
-def test_a_send_back_to_a_pi_role_is_one_human_command_to_its_session(pi_world, box):
-    rid = feedback(pi_world, {"action": "send"})
+def test_a_send_back_to_a_role_with_an_inbox_is_one_human_command_to_its_session(inbox_world, box):
+    rid = feedback(inbox_world, {"action": "send"})
     decisions.execute(rid)
-    assert state(rid) == ("done", decisions.DELIVERED) and pi_world.prompts == []
+    assert state(rid) == ("done", decisions.DELIVERED) and inbox_world.prompts == []
     assert [c for c in box.seen if c["op"] != "inspect"] == [
-        {"op": "follow_up", "origin": "human", "text": wire_of(rid), "session": pi_world.session}]
-    assert launcher.seen(pi_world.evidence, sha(wire_of(rid)), 0, pi_world.session)
+        {"op": "follow_up", "origin": "human", "text": wire_of(rid), "session": inbox_world.session}]
+    assert launcher.seen(inbox_world.evidence, sha(wire_of(rid)), 0, inbox_world.session)
 
 
-def test_a_send_back_waits_for_a_working_role_so_its_worktree_can_follow_the_branch_first(pi_world, box):
+def test_a_send_back_waits_for_a_working_role_so_its_worktree_can_follow_the_branch_first(inbox_world, box):
     box.answer = {"ok": True, "state": "busy"}
-    rid = feedback(pi_world, {"action": "send"})
+    rid = feedback(inbox_world, {"action": "send"})
     decisions.execute(rid)
     assert decisions.load(rid)["status"] == "answered" and [c["op"] for c in box.seen] == ["inspect"]
 
 
-def test_an_unanswered_send_back_is_uncertain_until_the_prompt_hook_reports_it(pi_world, box):
+def test_an_unanswered_send_back_is_uncertain_until_the_prompt_hook_reports_it(inbox_world, box):
     box.answer = None
-    rid = feedback(pi_world, {"action": "send"})
+    rid = feedback(inbox_world, {"action": "send"})
     decisions.execute(rid)
     req = decisions.load(rid)
     assert req["status"] == "failed" and req["delivery"]["phase"] == "uncertain"
-    assert not launcher.seen(pi_world.evidence, sha(wire_of(rid)))
+    assert not launcher.seen(inbox_world.evidence, sha(wire_of(rid)))
     inbox.sweep()
     assert [c["op"] for c in box.seen] == ["inspect", "follow_up"]
-    launcher.prompt_seen(pi_world.evidence, {"prompt": wire_of(rid), "session_id": pi_world.session})
+    launcher.prompt_seen(inbox_world.evidence, {"prompt": wire_of(rid), "session_id": inbox_world.session})
     inbox.sweep()
     assert state(rid) == ("done", decisions.DELIVERED) and len(box.seen) == 2
 
 
-def test_a_refused_send_back_fails_with_the_reason(pi_world, box):
+def test_a_refused_send_back_fails_with_the_reason(inbox_world, box):
     box.answer = {"ok": False, "refused": "another session"}
-    rid = feedback(pi_world, {"action": "send"})
+    rid = feedback(inbox_world, {"action": "send"})
     decisions.execute(rid)
     req = decisions.load(rid)
     assert req["delivery"]["phase"] == "failed" and req["outcome"] == "Not sent: another session"
 
 
-def test_a_send_back_never_reaches_a_replaced_pi_session(pi_world, box):
-    rid = feedback(pi_world, {"action": "send"})
-    pi_world.launch["identity"] = {"pane": "p_1", "started": "replacement"}
+def test_a_send_back_never_reaches_a_replaced_session(inbox_world, box):
+    rid = feedback(inbox_world, {"action": "send"})
+    inbox_world.launch["identity"] = {"pane": "p_1", "started": "replacement"}
     decisions.execute(rid)
     assert decisions.load(rid)["delivery"]["phase"] == "failed" and box.seen == []
 
 
+@pytest.mark.parametrize("kind", INBOX_KIND)
 @pytest.mark.parametrize("live", [True, False])
-def test_a_send_back_to_a_full_access_pi_session_uses_that_sessions_inbox(world, box, monkeypatch, live):
+def test_a_send_back_to_a_full_access_session_uses_that_sessions_inbox(world, box, monkeypatch, live, kind):
     world.run_dict.update(kind="full-access", pane=None, agent_kind=None)
-    session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"}, "agent": "pi",
+    session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"}, "agent": kind,
                "pid": 123, "started": "original", **(box.keys if live else {})}
     identity = {"pane": "p_1", "multiplexer": "herdr", "pid": 123, "started": "original"}
-    world.agent.update(agent="pi", name="original", cwd=world.run_dict["worktree"], agent_status="working")
+    world.agent.update(agent=kind, name="original", cwd=world.run_dict["worktree"], agent_status="working")
     monkeypatch.setattr(track, "branch_refusal", lambda run: None)
     monkeypatch.setattr(track, "record_presence", lambda card: "available")
     monkeypatch.setattr(track, "delivery_sessions", lambda card: [session])
@@ -1929,24 +1931,26 @@ def test_a_send_back_to_a_full_access_pi_session_uses_that_sessions_inbox(world,
         assert decisions.load(rid)["outcome"] == "Not sent: This agent has no inbox. Restart this agent" and box.seen == []
 
 
-def test_a_claude_role_is_still_typed_to(world):
-    run = {**world.run_dict, "agent_kind": "claude"}
+def test_a_codex_role_is_still_typed_to(world):
+    run = {**world.run_dict, "agent_kind": "codex"}
     assert decisions.type_prompt("r1", run, "go on", origin="coordinator") is None
     assert world.prompts == ["go on"]
 
 
-def test_the_nudge_of_a_stopped_revision_is_the_coordinators(box, tmp_path, monkeypatch):
-    monkeypatch.setattr(decisions, "run_of", lambda card: role_of(box, tmp_path))
+@pytest.mark.parametrize("kind", INBOX_KIND)
+def test_the_nudge_of_a_stopped_revision_is_the_coordinators(box, tmp_path, monkeypatch, kind):
+    monkeypatch.setattr(decisions, "run_of", lambda card: role_of(box, tmp_path, kind))
     adhoc.stalled({"card": "t_1", "role": "coder"}, tmp_path, {"nudge": "r1", "key": "k"}, "no new commit")
     [command] = box.seen
     assert command["origin"] == "coordinator" and "no new commit" in command["text"]
 
 
-def test_the_answer_to_a_blocked_role_is_the_humans(box, tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind", INBOX_KIND)
+def test_the_answer_to_a_blocked_role_is_the_humans(box, tmp_path, monkeypatch, kind):
     req = decisions.create("question", "t_1", held=True, wait=None, run={}, choices=[[adhoc.STOP]],
                            **decisions.asked("blocked", "Which?", [{"label": adhoc.STOP}]))
     decisions.transition(req["id"], ("open",), "answered", answer={"Which?": "Take A"})
-    monkeypatch.setattr(decisions, "run_of", lambda card: role_of(box, tmp_path))
+    monkeypatch.setattr(decisions, "run_of", lambda card: role_of(box, tmp_path, kind))
     monkeypatch.setattr(states, "stored", lambda card: {"name": "asking"})
     monkeypatch.setattr(states, "standing", lambda card: "active")
     monkeypatch.setattr(events, "moved", lambda *a, **kw: None)
@@ -1956,23 +1960,25 @@ def test_the_answer_to_a_blocked_role_is_the_humans(box, tmp_path, monkeypatch):
     assert decisions.load(req["id"])["outcome"] == adhoc.SENT
 
 
-def test_a_later_orchestrator_question_is_the_coordinators_to_its_own_inbox(box, tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind", INBOX_KIND)  # the orchestrator is a Claude role; pi and omp take it the same way
+def test_a_later_orchestrator_question_is_the_coordinators_to_its_own_inbox(box, tmp_path, monkeypatch, kind):
     monkeypatch.setattr(pipeline, "save", lambda card, state: None)
     monkeypatch.setattr(pipeline, "write_question", lambda *a: None)
     run = {"card": "t_1", "launch": {"pane": "p_9", "kind": "pi", "inbox": "/the/coders", "outbox": "/the/coders"}}
     state = {"asking": {"n": 2, "request": "r1", "failed": 0, "at": None},
-             "orchestrator": {"pane": "p_1", "kind": "pi", "multiplexer": "tmux", **box.keys}}
+             "orchestrator": {"pane": "p_1", "kind": kind, "multiplexer": "tmux", **box.keys}}
     assert pipeline.ask_orchestrator(run, state, {"text": "Q"}) == ("wait", None)
     [command] = box.seen
     assert command["origin"] == "coordinator" and command["text"].startswith("Question 2 is in ")
 
 
-@pytest.mark.parametrize("kind", ["claude", "codex", *INBOX_KIND])
-def test_each_planned_session_names_its_own_inbox_and_only_pi_and_omp_have_one(kind):
+@pytest.mark.parametrize("kind", ["codex", *INBOX_KIND])
+def test_each_planned_session_names_its_own_inbox_and_only_codex_has_none(kind):
     run = {"card": "t_1", "repo": "acme/app", "clone": "/c", "branch": "fix/x", "base": "main", "title": "T", "launch": {"kind": kind}}
     directory = runs.run_dir("t_1")
     for n in (3, 4):
         rec = pipeline.plan_session(run, n, "coder", "m", "brief")
-        want = {"inbox": str(directory / f"inbox-{n}"), "outbox": str(directory / "cache" / f"outbox-{n}")}
-        assert {k: rec[k] for k in ("inbox", "outbox") if k in rec} == (want if kind in INBOX_KIND else {})
-        assert all(f"MUSTER_{k.upper()}={v}" in rec["env"] for k, v in want.items()) == (kind in INBOX_KIND)
+        outbox = directory / f"outbox-{n}" if kind == "claude" else directory / "cache" / f"outbox-{n}"  # outside the wall
+        want = {"inbox": str(directory / f"inbox-{n}"), "outbox": str(outbox)}
+        assert {k: rec[k] for k in ("inbox", "outbox") if k in rec} == ({} if kind == "codex" else want)
+        assert all(f"MUSTER_{k.upper()}={v}" in rec["env"] for k, v in want.items()) == (kind != "codex")

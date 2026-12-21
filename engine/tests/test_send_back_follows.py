@@ -1,5 +1,6 @@
 """A send-back finds its builder's worktree at the branch's newest commit on GitHub (issue 227). Real git, as
-test_outside_push; only the typing of the prompt is a fake."""
+test_outside_push; only the typing of the prompt is a fake. The builder is Codex, whose send-back is typed (Claude's
+goes by its inbox: tests/test_decisions.py)."""
 
 import time
 
@@ -21,7 +22,7 @@ def send(outside, monkeypatch):
     directory = runs.run_dir(CARD)
     identity = {"pane": run["pane"], "multiplexer": "herdr", "pid": 123, "started": "original"}
     session_id = "original-session"
-    launch = {"path": run["worktree"], "pane": run["pane"], "identity": identity, "multiplexer": "herdr",
+    launch = {"path": run["worktree"], "pane": run["pane"], "identity": identity, "multiplexer": "herdr", "kind": "codex",
               "sha256": decisions.text_sha("brief"), "prompt": {"at": time.time()}}
     core.save_json(directory / "run.json", {**run, "launch": launch})
     launcher.prompt_seen(directory, {"prompt": "brief", "session_id": session_id})

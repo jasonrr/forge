@@ -7,6 +7,7 @@ import json
 import shutil
 import signal
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -63,7 +64,7 @@ def ensure(w, rec, brief="Do the thing.\n", known=None):
 
 
 def kind_env(rec):
-    """The pairs of the record's kind: pi and omp get the inbox folders that the record names."""
+    """The pairs of the record's kind: pi, omp and claude get the inbox folders that the record names."""
     folders = [(rec["inbox"], rec["outbox"])] if rec["kind"] in agent_inbox.KINDS else []
     return core.adapter(rec["kind"]).env(HOOK, *folders)
 
@@ -75,6 +76,11 @@ def last(w):
 
 def herdr_calls(w, *verb):
     return [c for c in w.calls if isinstance(c, list) and c[1:1 + len(verb)] == list(verb) and c[0] == "herdr"]
+
+
+def inbox_calls(w, op="start"):
+    """The commands the agent's inbox took (tests/fake_inbox.py)."""
+    return [c for c in w.calls if isinstance(c, list) and c[:2] == ["inbox", op]]
 
 
 def saved_before(w, call):
@@ -91,12 +97,12 @@ def test_the_launch_runs_no_setup_command_before_the_brief(world):
     and the agent, then sends the brief once."""
     assert ensure(world, new_rec(world)) == "working"
     calls = [c for c in world.calls if isinstance(c, list)]
-    assert {c[0] for c in calls} <= {"herdr", "git", "gh", "ps"}
+    assert {c[0] for c in calls} <= {"herdr", "git", "gh", "ps", "inbox"}
     assert {tuple(c[1:3]) for c in calls if c[0] == "herdr"} <= {
         ("worktree", "list"), ("worktree", "create"), ("worktree", "open"), ("tab", "create"), ("pane", "get"),
-        ("pane", "list"), ("pane", "process-info"), ("agent", "get"), ("agent", "start"), ("agent", "prompt")}
+        ("pane", "list"), ("pane", "process-info"), ("agent", "get"), ("agent", "start")}
     assert {c[3] for c in calls if c[0] == "git"} <= {"fetch", "rev-parse", "rev-list", "update-ref", "status"}
-    [start], [submit] = herdr_calls(world, "agent", "start"), herdr_calls(world, "agent", "prompt")
+    [start], [submit] = herdr_calls(world, "agent", "start"), inbox_calls(world)
     assert calls.index(start) < calls.index(submit)
 
 
@@ -110,7 +116,7 @@ def test_a_record_from_before_multiplexers_launches_on_herdr(world):
     rec = new_rec(world)
     del rec["multiplexer"]
     assert ensure(world, rec) == "working"
-    assert {c[0] for c in world.calls if isinstance(c, list)} - {"git", "gh", "ps"} == {"herdr"}
+    assert {c[0] for c in world.calls if isinstance(c, list)} - {"git", "gh", "ps", "inbox"} == {"herdr"}
 
 
 def test_start_without_a_task_waits_for_idle_then_submits_the_brief_and_sees_it_working(world):
@@ -118,12 +124,12 @@ def test_start_without_a_task_waits_for_idle_then_submits_the_brief_and_sees_it_
     assert ensure(world, rec) == "working"
     [start] = herdr_calls(world, "agent", "start")
     tail = start[start.index("--") + 1:]
-    assert tail == ["--model", "opus", "--permission-mode", "auto", "--settings", str(world.dir / "settings.json")]
+    assert tail == ["--model", "opus", "--permission-mode", "auto", "--settings", str(world.dir / "settings.json"),
+                    "--plugin-dir", str(core.adapter("claude").INBOX)]
     assert not any("bypass" in a or "dangerously" in a for a in start)
-    [prompt] = herdr_calls(world, "agent", "prompt")
-    assert prompt[3] == rec["pane"] and prompt[5:] == ["--wait", "--until", "working", "--until", "blocked",
-                                                      "--timeout", "30000"]
-    assert json.loads(prompt[4].split("Task brief (JSON): ", 1)[1]) == "Do the thing.\n"
+    [prompt] = inbox_calls(world)  # the brief, by the inbox of the agent in the tab: never typed
+    assert prompt[2:] == [rec["pane"], rec["text"]] and world.commands == [("start", "human", rec["text"])]
+    assert json.loads(prompt[3].split("Task brief (JSON): ", 1)[1]) == "Do the thing.\n"
     assert world.calls.index(start) < world.calls.index(prompt)
     assert last(world)["prompt"]["state"] == "working" and last(world)["step"] == "done"
     launched = json.loads((progress.activity("t_card") / "launched").read_text())
@@ -136,16 +142,19 @@ def test_every_side_effect_is_preceded_by_a_saved_record_of_it(world):
     assert saved_before(world, herdr_calls(world, "worktree", "create")[0])["step"] == "worktree"
     assert saved_before(world, herdr_calls(world, "tab", "create")[0])["step"] == "tab"
     assert saved_before(world, herdr_calls(world, "agent", "start")[0])["step"] == "agent"
-    before = saved_before(world, herdr_calls(world, "agent", "prompt")[0])
+    before = saved_before(world, inbox_calls(world)[0])
     assert before["step"] == "prompt" and before["prompt"]["state"] == "sending"
     assert before["sha256"] and "version" not in before
 
 
 @pytest.mark.parametrize("text", ["line one\nline two\r\n", "tabs\tquotes ' \" ` $() ; \\ é →",
                                   "".join(chr(i) for i in range(128))])
-def test_raw_control_characters_reach_claude_losslessly_on_one_line(world, text):
-    ensure(world, new_rec(world), brief=text)
-    sent = herdr_calls(world, "agent", "prompt")[0][4]
+def test_raw_control_characters_reach_a_typed_agent_losslessly_on_one_line(world, text):
+    world.kind = "codex"  # Codex takes its brief typed; Claude, pi and omp by their inbox
+    ensure(world, new_rec(world, kind="codex"), brief=text)
+    [prompt] = herdr_calls(world, "agent", "prompt")
+    assert prompt[5:] == ["--wait", "--until", "working", "--until", "blocked", "--timeout", "30000"]
+    sent = prompt[4]
     assert not any(ord(c) < 32 or ord(c) == 127 for c in sent)
     assert sent.startswith("Execute the authorized task")
     assert json.loads(sent.split("Task brief (JSON): ", 1)[1]) == text
@@ -220,7 +229,7 @@ def test_an_unconfirmed_prompt_is_unknown_never_resent_without_a_person(world):
 
 def test_a_prompt_refused_by_a_dialog_was_not_sent_and_is_sent_once_it_is_answered(world):
     world.prompt = "agent_blocked"
-    with pytest.raises(launcher.LaunchFailure, match="was not sent") as caught:
+    with pytest.raises(launcher.LaunchFailure, match="did not take the brief: a dialog is open") as caught:
         ensure(world, new_rec(world))
     assert caught.value.kind == "readiness" and last(world)["prompt"]["state"] == "not-sent"
     world.prompt = "working"
@@ -238,14 +247,14 @@ def test_a_delivered_launch_does_nothing_more(world):
 # --- crash at every boundary, then a retry from the saved record -----------------------------
 
 
-BOUNDARIES = [("worktree", "create"), ("tab", "create"), ("agent", "start"), ("agent", "prompt")]
+BOUNDARIES = [("herdr", "worktree", "create"), ("herdr", "tab", "create"), ("herdr", "agent", "start"), ("inbox", "start")]
 
 
 @pytest.mark.parametrize("verb", BOUNDARIES)
 @pytest.mark.parametrize("after", [False, True])
 def test_a_crash_at_each_boundary_resumes_to_one_worktree_one_agent_one_brief(world, verb, after):
     def at(argv):
-        return isinstance(argv, list) and argv[:3] == ["herdr", *verb]
+        return isinstance(argv, list) and argv[:len(verb)] == list(verb)
     if after:
         world.crash_after = at
     else:
@@ -253,7 +262,7 @@ def test_a_crash_at_each_boundary_resumes_to_one_worktree_one_agent_one_brief(wo
     with pytest.raises(KeyboardInterrupt):
         ensure(world, new_rec(world))
     world.crash = None
-    if verb == ("agent", "prompt") and not after:
+    if verb == ("inbox", "start") and not after:
         # Killed after the record said "sending": nothing shows whether the brief went out, so a person
         # decides. (Had it gone out, the hook's sha256 or Claude's state would show it.)
         with pytest.raises(launcher.LaunchFailure) as caught:
@@ -267,11 +276,11 @@ def test_a_crash_at_each_boundary_resumes_to_one_worktree_one_agent_one_brief(wo
     assert len(world.agents) == 1 and len(herdr_calls(world, "agent", "start")) == 1
     assert len(world.submitted) == 1
     # ponytail's known corner: a crash right after `tab create` leaves one empty tab behind.
-    assert len(herdr_calls(world, "tab", "create")) == (2 if verb == ("tab", "create") and after else 1)
+    assert len(herdr_calls(world, "tab", "create")) == (2 if verb == ("herdr", "tab", "create") and after else 1)
 
 
 def test_a_crash_after_sending_with_no_evidence_waits_for_a_person(world):
-    world.on_submit, world.crash_after = None, lambda a: a[:3] == ["herdr", "agent", "prompt"]
+    world.on_submit, world.crash_after = None, lambda a: a[:2] == ["inbox", "start"]
     with pytest.raises(KeyboardInterrupt):
         ensure(world, new_rec(world))
     world.agents[last(world)["pane"]]["agent_status"] = "idle"  # and no hook, no completion: no evidence
@@ -291,7 +300,7 @@ def test_a_crash_after_sending_with_no_evidence_waits_for_a_person(world):
 @pytest.mark.parametrize("status, outcome", [("blocked", "blocked"), ("working", "working"), ("idle", "done"),
                                              ("done", "done"), ("unknown", "working")])
 def test_a_crash_after_sending_with_the_hooks_evidence_reports_what_claude_is_doing(world, status, outcome):
-    world.crash_after = lambda a: a[:3] == ["herdr", "agent", "prompt"]
+    world.crash_after = lambda a: a[:2] == ["inbox", "start"]
     with pytest.raises(KeyboardInterrupt):
         ensure(world, new_rec(world))
     world.agents[last(world)["pane"]]["agent_status"] = status  # the hook saw the exact bytes (on_submit)
@@ -299,10 +308,10 @@ def test_a_crash_after_sending_with_the_hooks_evidence_reports_what_claude_is_do
 
 
 def test_a_prompt_that_matched_neither_working_nor_blocked_is_not_called_delivered(world, monkeypatch):
-    world.on_submit = None
+    world.on_submit, world.kind = None, "codex"  # a typed prompt: Codex's
     monkeypatch.setattr(herdr, "prompt", lambda pane, text: "idle")  # herdr answered, but not with a delivered state
     with pytest.raises(launcher.LaunchFailure, match="matched idle") as caught:
-        ensure(world, new_rec(world))
+        ensure(world, new_rec(world, kind="codex"))
     assert caught.value.kind == "delivery-unknown" and last(world)["prompt"]["state"] == "unknown"
 
 
@@ -379,6 +388,7 @@ def test_a_live_agent_of_this_launch_is_adopted_not_restarted(world):
     path, _ = world.worktree(world.clone, "fix/x", owner="t_card")
     workspace = world.worktrees[path]["workspace"]
     world.live_agent(f"{workspace}:p1", workspace, "run-x", path)
+    world.readers[str(world.dir / "outbox-0")] = f"{workspace}:p1"  # its tab gave it this launch's inbox
     assert ensure(world, new_rec(world)) == "working"
     assert herdr_calls(world, "agent", "start") == [] and herdr_calls(world, "tab", "create") == []
     assert len(world.submitted) == 1
@@ -396,7 +406,7 @@ def test_a_live_agent_of_another_kind_is_not_adopted(world):
 @pytest.mark.parametrize("kind", config.KINDS)
 def test_each_kind_starts_its_own_command_line_with_its_env_on_the_tab(world, monkeypatch, kind):
     world.kind = kind
-    wire(monkeypatch, world)
+    wire(world)
     rec = new_rec(world, kind=kind)
     assert ensure(world, rec) == "working"
     adapter = core.adapter(kind)
@@ -618,7 +628,7 @@ def test_stop_identity_is_saved_before_the_first_prompt(world, monkeypatch):
     monkeypatch.setattr(herdr, "foreground_processes", lambda pane: [{"pid": 42, "argv": ["claude"]}])
     rec = new_rec(world)
     assert ensure(world, rec) == "working"
-    [prompt] = herdr_calls(world, "agent", "prompt")
+    [prompt] = inbox_calls(world)
     proof = saved_before(world, prompt)["identity"]
     assert proof == {"multiplexer": "herdr", "pane": rec["pane"], "pid": 42, "started": "start-42"}
     assert stopping.same_session(rec, proof) is True
@@ -790,7 +800,7 @@ def untyped(world, monkeypatch):
     monkeypatch.setattr(agent_inbox, "send", lambda *a, **kw: real(*a, **{**kw, "wait": 0.3}))
 
     def start(answer, seen=None):
-        agents.append(FileAgent(world.dir, seen, answer))
+        agents.append(FileAgent(world.dir, seen, answer, world.kind))
         return agents[-1]
     yield start
     for agent in agents:
@@ -798,7 +808,7 @@ def untyped(world, monkeypatch):
 
 
 @pytest.mark.parametrize("kind", agent_inbox.KINDS)
-def test_a_pi_or_omp_gets_its_brief_as_one_start_command_of_the_human(world, untyped, kind):
+def test_an_agent_with_an_inbox_gets_its_brief_as_one_start_command_of_the_human(world, untyped, kind):
     world.kind = kind
     agent = untyped({"ok": True}, world.on_submit)
     rec = new_rec(world, kind=kind)
@@ -876,6 +886,32 @@ def test_an_agent_started_before_the_inbox_is_told_so_at_once(world, untyped, mo
     assert agent.commands == []
     running = None  # it is gone: the agent that recover starts gets an inbox
     assert launcher.plain_inbox(rec, lambda _: None, True) and rec["inbox"]
+
+
+@pytest.mark.parametrize("multiplexer", [name for name in launcher.multiplexers.NAMES if name != "relay"])
+def test_a_plain_claude_gets_its_inbox_on_every_multiplexer_and_the_record_holds_it(world, multiplexer):
+    rec = new_rec(world, kind="claude", multiplexer=multiplexer)
+    [folders] = launcher.plain_inbox(rec, lambda _: None)
+    assert folders == (rec["inbox"], rec["outbox"]) == (str(world.dir / "inbox-0"), str(world.dir / "outbox-0"))
+    assert core.adapter("claude").env(HOOK, folders) == [f"MUSTER_INBOX={folders[0]}", f"MUSTER_OUTBOX={folders[1]}"]
+
+
+def test_a_claude_role_gets_both_folders_outside_its_cache(world):
+    settings = world.dir / "settings-3.json"
+    folders = adhoc.role_inbox("claude", settings)
+    assert folders == {"inbox": str(world.dir / "inbox-3"), "outbox": str(world.dir / "outbox-3")}
+    assert all(Path(p).is_dir() for p in folders.values())
+    assert core.adapter("claude").role_env(world.dir / "cache", settings) == [
+        f"MUSTER_INBOX={folders['inbox']}", f"MUSTER_OUTBOX={folders['outbox']}"]
+
+
+def test_a_claude_launch_from_before_the_inbox_gets_folders_only_for_a_new_agent(world, monkeypatch):
+    rec = new_rec(world, kind="claude", step="agent", pane="p_1")
+    running = {"agent": "claude"}
+    monkeypatch.setattr(launcher.multiplexers, "of", lambda rec: type("Mux", (), {"agent": staticmethod(lambda pane: running)}))
+    assert launcher.plain_inbox(rec, lambda _: None, True) == [] and not rec.get("inbox")
+    running = None
+    assert launcher.plain_inbox(rec, lambda _: None, True) == [(rec["inbox"], rec["outbox"])]
 
 
 def test_on_tmux_the_start_argument_carries_the_brief_and_no_command_is_written(world, untyped, monkeypatch):

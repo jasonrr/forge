@@ -138,10 +138,10 @@ When the human explicitly asks you to send a clarification, a scope addition or 
 that is already running, their request authorizes delivery: no approval request, second confirmation or new run is
 needed. A saved note is not delivery.
 
-When the row's `agent` is `pi` or `omp`, on every multiplexer: write the human's words to a file and deliver it once
+When the row's `agent` is `claude`, `pi` or `omp`, on every multiplexer: write the human's words to a file and deliver it once
 with `muster message <run> --file <message file>`, where `<run>` is the row's `card`. The agent takes it by its
-inbox. Exit 0 means that the agent accepted it. Never type into its terminal, and never retry an uncertain delivery. The
-steps below are for `claude` and `codex`.
+inbox. Exit 0 means that the agent accepted it. Never type into its terminal, and never retry an uncertain delivery. A message that begins with `/` runs as a command
+only while the agent is idle. The steps below are for `codex`.
 
 On a herdr run (`multiplexer` absent or `herdr` in the row):
 
@@ -162,7 +162,7 @@ On a herdr run (`multiplexer` absent or `herdr` in the row):
    question; the human answers that question's own message). Never interrupt, restart, send keys or launch a
    duplicate run to force delivery.
 
-On a tmux run (`"multiplexer": "tmux"` in the row), engine message delivery is unsupported. Tell the human; never type into the pane.
+On a tmux run (`"multiplexer": "tmux"` in the row) of a `codex` agent, engine message delivery is unsupported. Tell the human; never type into the pane.
 
 On an Orca run (`"multiplexer": "orca"` in the row):
 

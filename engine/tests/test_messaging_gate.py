@@ -47,8 +47,9 @@ def validate(rows):
         if row["result"] != "pass":
             continue
         types = [e["type"] for e in events]
-        if row["case"] == "tmux-pair-busy" and row["receiver"]["kind"] == "claude":
-            # Claude only: it reads a report inside its running turn, so the report has no turn or ACK of its own.
+        if row["case"] == "tmux-pair-busy" and row["receiver"]["kind"] == "claude" and row["transport"] == SOCKET_PAIRS:
+            # Claude by its removed socket route only: it read a report inside its running turn, so the report had no
+            # turn or ACK of its own. By the inbox a busy report starts its own later turn, as for pi and omp.
             assert row["operation"] == "delivery" and types == ["send", "accept", "receive", "complete", "observe"]
             assert events[1]["status"] == 0
             assert all(e["session"] == row["receiver"]["session"] and e["process"] == row["receiver"]["process"] for e in events[2:4])
@@ -199,7 +200,7 @@ def validate(rows):
             assert events[2]["accepted"] is True and events[3]["status"] == "interrupted"
             assert events[4]["matched"] is True and events[5]["matched"] is True
         elif row["operation"] == "agent-inbox":
-            assert row["transport"] == "agent inbox" and row["receiver"]["kind"] in {"pi", "omp"}
+            assert row["transport"] == "agent inbox" and row["receiver"]["kind"] in set(agent_inbox.KINDS)
             assert row["receiver"]["mode"] in {"plain", "role"}
             assert types == ["send", "answer", "observe"] and events[0]["op"] in agent_inbox.ALL_OPS
             assert events[1]["ok"] is (events[1].get("refused") is None) and events[2]["matched"] is True
@@ -234,6 +235,7 @@ def probe_rows(kind):
 
 
 def test_claude_inbox_probe_is_recorded():
+    """History: the socket route these rows prove was removed in stage 2 (Claude takes messages by its agent inbox)."""
     rows = probe_rows("claude")
     assert set(rows) == {f"tmux-inbox-probe-claude-{name}" for name in ("idle", "busy", "dialog", "bypass-recipient")}
     for row in rows.values():
@@ -252,23 +254,30 @@ def pair_rows():
     return [row for row in json.loads(GATE.read_text()) if row["case"].startswith("tmux-pair-")]
 
 
+SOCKET_PAIRS = "tmux standalone report"  # every pair row but the ones of a Claude dispatcher run since stage 2
+INBOX_PAIRS = "agent inbox"  # a report to a Claude dispatcher by its inbox (stage 2)
+
+
 def check_pairs(rows):
     for row in rows:
         assert row["case"].removeprefix("tmux-pair-") in PAIR_CASES
         assert row["sender"]["kind"] in KINDS and row["sender"]["mode"] == "interactive"
         assert row["receiver"]["kind"] in KINDS
         assert row["receiver"]["mode"] == ("explicit-shared-server" if row["receiver"]["kind"] == "codex" else "interactive")
-        assert row["transport"] == "tmux standalone report"
+        assert row["transport"] in ((SOCKET_PAIRS, INBOX_PAIRS) if row["receiver"]["kind"] == "claude" else (SOCKET_PAIRS,))
         case = row["case"].removeprefix("tmux-pair-")
         stale = case == "replacement" and row["receiver"]["kind"] != "codex"
         assert row["operation"] == ("stale-refusal" if stale else "lost-ack" if case == "lost-sender-result" else "delivery")
+        # Claude draws a waiting message above its dialog, by its removed socket route and by the inbox alike, so for
+        # Claude only the dialog must stay equal. Reading a report inside the running turn was the socket route's only
+        # (rows kept as history): by the inbox a busy report starts its own later turn, as for pi and omp.
         claude = row["receiver"]["kind"] == "claude"
         if row["result"] == "pass" and case == "approval":
-            # Claude draws a line for a waiting message above its dialog, so for Claude only the dialog must stay equal.
             assert row["events"][-1].get("dialog_equal_while_held" if claude else "pane_equal_while_held") is True
             assert row["events"][-1]["held_receipt_count"] == 0
         if row["result"] == "pass" and case == "busy":
-            assert row["events"][-1].get("read_in_running_turn" if claude else "original_completed_before_delivery") is True
+            inside = claude and row["transport"] == SOCKET_PAIRS
+            assert row["events"][-1].get("read_in_running_turn" if inside else "original_completed_before_delivery") is True
 
 
 def test_pair_rows_are_well_formed():
@@ -285,6 +294,32 @@ def pair_row(case, receiver, observe, types=None):
     assert row["events"][2].items() >= at.items()
     row["events"][-1].update(observe)
     return row
+
+
+def test_a_claude_dispatcher_by_its_inbox_is_judged_as_pi_and_omp_but_for_its_dialog():
+    inside = ("send", "accept", "receive", "complete", "observe")
+    row = pair_row("busy", "claude", {"original_completed_before_delivery": True})
+    row["transport"] = INBOX_PAIRS
+    validate([row])
+    check_pairs([row])
+    socket_rule = pair_row("busy", "claude", {"read_in_running_turn": True}, inside)
+    socket_rule["transport"] = INBOX_PAIRS
+    with pytest.raises(AssertionError):
+        validate([socket_rule])
+    held = pair_row("approval", "claude", {"dialog_equal_while_held": True, "pane_equal_while_held": False,
+                                           "held_receipt_count": 0})
+    held["transport"] = INBOX_PAIRS
+    check_pairs([held])  # Claude draws the waiting report above its dialog: only the dialog must stay equal
+    for change in ({"dialog_equal_while_held": False}, {"held_receipt_count": 1}):
+        damaged = copy.deepcopy(held)
+        damaged["events"][-1].update(change)
+        with pytest.raises(AssertionError):
+            check_pairs([damaged])
+    for kind in ("pi", "omp"):
+        other = pair_row("busy", kind, {"original_completed_before_delivery": True})
+        other["transport"] = INBOX_PAIRS
+        with pytest.raises(AssertionError):
+            check_pairs([other])
 
 
 def test_only_a_claude_dispatcher_may_read_a_report_in_its_running_turn():

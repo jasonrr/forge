@@ -9,6 +9,7 @@ from pathlib import Path
 
 import muster.core as core
 from muster.multiplexers.herdr_core import worktree_path
+from tests import fake_inbox
 from tests.fake_herdr import AGENTS
 from tests.fake_orca import OrcaWorld
 
@@ -36,6 +37,27 @@ class HcWorld(OrcaWorld):
         self.hc_send = "started"     # started | not_started | blocked
         self.hc_late = 0             # `hc get`s a new Claude answers with no status yet (booting)
         self.booting = {}            # address -> `hc get`s left before its status shows
+
+    def reading(self, address):
+        t = self.hc.get(address)
+        return bool(t and t["state"] == "live" and t["foreground"])
+
+    def take(self, address, text):
+        """A message by the inbox of the agent in the terminal at address, with the outcome hc_send gives a typed one
+        (fake_herdr.World.take)."""
+        t = self.hc[address]
+        if self.hc_send == "blocked" or (t["status"] or {}).get("state") == "blocked":
+            return "refused", "a dialog is open"
+        self.submitted.append(text)
+        if self.on_submit:
+            self.on_submit(text)
+        if self.hc_send == "started" and t["status"]:
+            self.seq += 1
+            t.update(status={**t["status"], "state": "working"}, status_ms=self.seq)
+        return "ok", {"ok": True}
+
+    def busy(self, address):
+        return (self.hc[address]["status"] or {}).get("state") == "working"
 
     def term(self, name, cwd, labels=None):
         """A live login shell; returns its address."""
@@ -177,6 +199,7 @@ class HcWorld(OrcaWorld):
             if t["foreground"] is None:  # a shell at its prompt: muster types Claude's command line
                 assert "--wait" not in opts
                 self.typed.append(text)
+                fake_inbox.started(self, t["address"], shlex.split(text))
                 if self.hc_start != "none":
                     self.hc_claude(t["address"], self.hc_start)
                 return json.dumps({"started": None, "status": None, "turn": t["turn"]})

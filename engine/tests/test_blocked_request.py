@@ -29,10 +29,12 @@ def asked(machine, coder, monkeypatch):  # noqa: F811 - machine, coder: fixtures
     runs.flush()
 
 
-def with_launch():
-    """run.json keeps the pane under launch, as a launched run does (decisions.run_of reads it)."""
+def with_launch(kind=None):
+    """run.json keeps the pane under launch, as a launched run does (decisions.run_of reads it); kind: its agent's,
+    none is claude's."""
     run = runs.load(CARD)
-    core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
+    launch = {"path": run["worktree"], "pane": run["pane"], **({"kind": kind} if kind else {})}
+    core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": launch})
 
 
 def blocked(status_=None):
@@ -132,6 +134,7 @@ def test_a_stop_tapped_after_the_run_finished_ends_stale_and_archives_nothing(ma
 def test_an_answer_that_repeats_an_earlier_prompt_is_still_typed(machine, coder, monkeypatch):
     import hashlib
     asked(machine, coder, monkeypatch)
+    with_launch("codex")  # a typed answer: Codex's (Claude's goes by its inbox)
     [req] = blocked("open")
     evidence = decisions.run_of(CARD)["evidence_dir"]
     sha = hashlib.sha256(b"ok").hexdigest()
@@ -143,7 +146,7 @@ def test_an_answer_that_repeats_an_earlier_prompt_is_still_typed(machine, coder,
     monkeypatch.setattr(decisions.time, "sleep", lambda s: None)
     monkeypatch.setattr(decisions, "SEEN_WAIT", 0)
     monkeypatch.setattr(decisions.multiplexers, "of", lambda run: type("M", (), {
-        "NAME": "fake", "agent": lambda self, pane: {"agent": "claude", "agent_status": "idle"},
+        "NAME": "fake", "agent": lambda self, pane: {"agent": "codex", "agent_status": "idle"},
         "prompt": lambda self, pane, text: typed_text.append(text)})())
     answer(req, "ok")
     runs.flush()
@@ -164,13 +167,14 @@ def test_a_typed_answer_the_agent_saw_before_a_hook_moved_the_run_ends_sent(mach
 
 def test_a_kill_after_the_pane_took_the_answer_finishes_the_move_without_typing_again(machine, coder, monkeypatch):
     asked(machine, coder, monkeypatch)
+    with_launch("codex")  # a typed answer: Codex's (Claude's goes by its inbox)
     [req] = blocked("open")
     seen = []
     monkeypatch.setattr(adhoc.launcher, "seen", lambda evidence, sha, since=0: bool(seen))  # the hook's evidence, once typed
     monkeypatch.setattr(decisions.time, "sleep", lambda s: None)
     typed_text = []
     monkeypatch.setattr(decisions.multiplexers, "of", lambda run: type("M", (), {
-        "NAME": "fake", "agent": lambda self, pane: {"agent": "claude", "agent_status": "idle"},
+        "NAME": "fake", "agent": lambda self, pane: {"agent": "codex", "agent_status": "idle"},
         "prompt": lambda self, pane, text: typed_text.append(text) or seen.append(1)})())
     answer(req, "Take A")
     real, failed = adhoc.events.moved, []

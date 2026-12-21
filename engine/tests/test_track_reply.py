@@ -111,8 +111,8 @@ def test_a_picture_is_named_after_the_words(card, fake, monkeypatch, tmp_path):
 
 def test_a_picture_is_named_on_its_own_line_where_lines_are_kept(card, fake, monkeypatch, tmp_path):
     p = png(tmp_path)
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
-    waiting(monkeypatch, card, address=HERD, agent="claude")
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "codex")}))
+    waiting(monkeypatch, card, address=HERD, agent="codex")
     assert send_image(card, "look", p) == 0
     assert fake.calls == [("prompt", "t1", "look\n\nPicture: " + p)]
 
@@ -413,15 +413,15 @@ MANY = "one\n  two  \n\n\n\nthree\x1b[31m\x03"
 
 
 def test_a_pasting_multiplexer_keeps_the_lines(card, fake, monkeypatch):
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
-    waiting(monkeypatch, card, address=HERD, agent="claude")
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "codex")}))
+    waiting(monkeypatch, card, address=HERD, agent="codex")
     assert send(card, MANY) == 0
     assert fake.calls == [("prompt", "t1", "one\n  two\n\nthree[31m")]
 
 
 def test_a_queued_reply_keeps_the_lines(card, fake, monkeypatch):
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
-    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=HERD, agent="claude")
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "codex")}))
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=HERD, agent="codex")
     fake.status = "working"
     assert send(card, MANY) == 0
     assert fake.calls == [("queue", "t1", "one\n  two\n\nthree[31m")]
@@ -429,20 +429,20 @@ def test_a_queued_reply_keeps_the_lines(card, fake, monkeypatch):
 
 def test_without_the_gate_the_lines_join(card, fake, monkeypatch):
     monkeypatch.setattr(chat, "LINES", frozenset())
-    waiting(monkeypatch, card, address=HERD, agent="claude")
+    waiting(monkeypatch, card, address=HERD, agent="codex")
     assert send(card, MANY) == 0
     assert fake.calls == [("prompt", "t1", "one two three[31m")]
 
 
 def test_only_blank_lines_is_empty(card, fake, monkeypatch, capsys):
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
-    waiting(monkeypatch, card, address=HERD, agent="claude")
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "codex")}))
+    waiting(monkeypatch, card, address=HERD, agent="codex")
     assert send(card, " \n \n") == 1 and fake.calls == []
     assert capsys.readouterr().out.strip() == "Not sent: the message is empty"
 
 
 def test_a_reply_names_its_session(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address=HERD, agent="claude")
+    waiting(monkeypatch, card, address=HERD, agent="codex")
     assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 0
     assert fake.calls == [("prompt", "t1", "go on")]
     fake.calls.clear()
@@ -453,15 +453,15 @@ def test_a_reply_names_its_session(card, fake, monkeypatch, capsys):
 
 
 def test_a_chat_reply_goes_to_its_own_session_when_a_newer_one_is_live(card, fake, monkeypatch):
-    waiting(monkeypatch, card, address=HERD, agent="claude")
-    waiting(monkeypatch, card, session="s2", address={**HERD, "pane": "t2"}, agent="claude")
+    waiting(monkeypatch, card, address=HERD, agent="codex")
+    waiting(monkeypatch, card, session="s2", address={**HERD, "pane": "t2"}, agent="codex")
     assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 0
     assert fake.calls == [("prompt", "t1", "go on")]
 
 
 def test_a_chat_reply_follows_its_own_sessions_state(card, fake, monkeypatch, capsys):
     other = {**HERD, "pane": "t2"}
-    waiting(monkeypatch, card, address=HERD, agent="claude")
+    waiting(monkeypatch, card, address=HERD, agent="codex")
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="s2", address=other)
     hook(monkeypatch, card, "ask", session_id="s2", address=other, **QUESTION)  # a dialog in the other agent's terminal
     assert snap(card)["chat"]["id"] == "s1" and snap(card)["chat"]["reply"] is True and snap(card)["reply"] is False
@@ -486,7 +486,7 @@ def test_a_send_of_a_chat_that_moved_on_types_nothing(card, fake, monkeypatch, c
 
 
 def test_an_agent_cannot_send_the_reply_of_a_person(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address=HERD, agent="claude")
+    waiting(monkeypatch, card, address=HERD, agent="codex")
     for name in ("MUSTER_RELAY", "MUSTER_PANE"):
         monkeypatch.setenv(name, "abc")
         assert send(card) == 1 and fake.calls == []
@@ -505,13 +505,13 @@ SID = "5f0c2a9e-0000-4000-8000-000000000001"
 
 def test_status_names_the_chat_of_a_terminal_session(card, fake, monkeypatch):
     assert snap(card)["chat"] is None                                    # no session
-    waiting(monkeypatch, card, session=SID, address=ADDRESS, agent="claude")
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
+    waiting(monkeypatch, card, session=SID, address=ADDRESS, agent="codex")
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "codex")}))
     monkeypatch.setattr(chat, "INTERRUPT", frozenset())
-    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": True, "interrupt": False, "state": "idle", "reply": True}
+    assert snap(card)["chat"] == {"id": SID, "agent": "codex", "lines": True, "interrupt": False, "state": "idle", "reply": True}
     monkeypatch.setattr(chat, "LINES", frozenset())
-    monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", "claude")}))
-    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": False, "interrupt": True, "state": "idle", "reply": True}
+    monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", "codex")}))
+    assert snap(card)["chat"] == {"id": SID, "agent": "codex", "lines": False, "interrupt": True, "state": "idle", "reply": True}
     hook(monkeypatch, card, "ask", session_id=SID, address=ADDRESS, **QUESTION)
     assert snap(card)["chat"]["state"] == "blocked"
 
@@ -711,7 +711,10 @@ def said(capsys):
     return capsys.readouterr().out.strip()
 
 
-@pytest.mark.parametrize("agent", agent_inbox.KINDS)
+INBOX_KIND = ("pi", "omp", "claude")
+
+
+@pytest.mark.parametrize("agent", INBOX_KIND)
 def test_a_reply_to_a_working_agent_is_one_follow_up(card, box, monkeypatch, capsys, agent):
     pi(monkeypatch, card, "prompt", agent=agent, **box.keys)
     assert send(card, "one\n  two\tthree") == 0
@@ -719,8 +722,9 @@ def test_a_reply_to_a_working_agent_is_one_follow_up(card, box, monkeypatch, cap
     assert box.seen == [{"op": "follow_up", "origin": "human", "text": "one\n  two\tthree", "session": "s1"}]
 
 
-def test_a_reply_to_a_stopped_agent_starts_a_turn(card, box, monkeypatch, capsys, tmp_path):
-    pi(monkeypatch, card, **box.keys)
+@pytest.mark.parametrize("agent", INBOX_KIND)
+def test_a_reply_to_a_stopped_agent_starts_a_turn(card, box, monkeypatch, capsys, tmp_path, agent):
+    pi(monkeypatch, card, agent=agent, **box.keys)
     p = png(tmp_path)
     assert send_image(card, "go", p) == 0 and said(capsys) == "Sent to the agent."
     assert box.seen == [{"op": "start", "origin": "human", "text": "go\n\nPicture: " + p, "session": "s1"}]
@@ -733,14 +737,16 @@ def test_a_start_refused_by_a_new_turn_is_sent_once_more_as_follow_up(card, box,
     assert [c["op"] for c in box.seen] == ["start", "follow_up"]
 
 
-def test_another_refusal_is_not_sent_again(card, box, monkeypatch, capsys):
-    pi(monkeypatch, card, **box.keys)
+@pytest.mark.parametrize("agent", INBOX_KIND)
+def test_another_refusal_is_not_sent_again(card, box, monkeypatch, capsys, agent):
+    pi(monkeypatch, card, agent=agent, **box.keys)  # the reader's session is another (after /clear): it says so
     box.answers = [{"ok": False, "refused": "another session"}]
     assert send(card) == 1 and said(capsys) == "Not sent: another session" and len(box.seen) == 1
 
 
-def test_no_answer_is_unconfirmed_and_never_sent_again(card, box, monkeypatch, capsys):
-    pi(monkeypatch, card, **box.keys)
+@pytest.mark.parametrize("agent", INBOX_KIND)
+def test_no_answer_is_unconfirmed_and_never_sent_again(card, box, monkeypatch, capsys, agent):
+    pi(monkeypatch, card, agent=agent, **box.keys)
     real = agent_inbox.send
     monkeypatch.setattr(agent_inbox, "send", lambda *a, **kw: real(*a, **{**kw, "wait": 0.3}))
     box.answers = [None]
@@ -748,10 +754,11 @@ def test_no_answer_is_unconfirmed_and_never_sent_again(card, box, monkeypatch, c
     assert len(box.seen) == 1
 
 
-def test_no_usable_inbox_is_refused_with_the_reason(card, box, monkeypatch, capsys):
-    pi(monkeypatch, card)
+@pytest.mark.parametrize("agent", INBOX_KIND)
+def test_no_usable_inbox_is_refused_with_the_reason(card, box, monkeypatch, capsys, agent):
+    pi(monkeypatch, card, agent=agent)  # an agent started before it had an inbox
     assert send(card) == 1 and said(capsys) == NO_INBOX
-    pi(monkeypatch, card, **box.keys)
+    pi(monkeypatch, card, agent=agent, **box.keys)
     (box.dirs[1] / "ready.json").unlink()
     assert send(card) == 1 and said(capsys) == NO_INBOX and box.seen == []
 
@@ -775,8 +782,9 @@ def stop(card):
     return cli.standalone(["interrupt", card["card"]])
 
 
-def test_stop_inspects_then_interrupts_that_turn(card, box, monkeypatch, capsys):
-    pi(monkeypatch, card, "prompt", **box.keys)
+@pytest.mark.parametrize("agent", INBOX_KIND)
+def test_stop_inspects_then_interrupts_that_turn(card, box, monkeypatch, capsys, agent):
+    pi(monkeypatch, card, "prompt", agent=agent, **box.keys)
     box.answers = [{"ok": True, "session": "s1", "state": "busy", "turn": 7, "waiting": None}]
     assert stop(card) == 0 and said(capsys) == "Stopped."
     assert box.seen == [{"op": "inspect"}, {"op": "interrupt", "turn": 7, "session": "s1"}]
@@ -793,8 +801,9 @@ def test_a_stop_that_does_not_happen_says_why(card, box, monkeypatch, capsys, an
     assert stop(card) == 1 and said(capsys) == line and len(box.seen) == sent
 
 
-def test_stop_without_an_inbox_says_so(card, box, monkeypatch, capsys):
-    pi(monkeypatch, card, "prompt")
+@pytest.mark.parametrize("agent", INBOX_KIND)
+def test_stop_without_an_inbox_says_so(card, box, monkeypatch, capsys, agent):
+    pi(monkeypatch, card, "prompt", agent=agent)
     assert stop(card) == 1 and said(capsys) == NO_INBOX and box.seen == []
 
 
@@ -806,9 +815,10 @@ def test_hooked_keeps_the_inbox_and_takes_only_two_absolute_paths(card, box, mon
         assert {k: session[k] for k in ("inbox", "outbox")} == box.keys
 
 
-@pytest.mark.parametrize("multiplexer", ["tmux", "herdr-core", "orca"])
-def test_a_coordinators_message_reaches_a_pi_role_by_its_inbox(box, monkeypatch, tmp_path, capsys, multiplexer):
-    launch = {"pane": "p", "multiplexer": multiplexer, "kind": "pi", "path": "/w", "owner": "t_1",
+@pytest.mark.parametrize("kind", INBOX_KIND)
+@pytest.mark.parametrize("multiplexer", ["tmux", "herdr", "herdr-core", "orca"])
+def test_a_coordinators_message_reaches_a_role_by_its_inbox(box, monkeypatch, tmp_path, capsys, multiplexer, kind):
+    launch = {"pane": "p", "multiplexer": multiplexer, "kind": kind, "path": "/w", "owner": "t_1",
               "prompt": {"state": "working", "session": "s1"}, **box.keys}
     run = {"card": "t_1", "branch": "b", "role": "coder", "pane": "p", "worktree": "/w", "launch": launch}
     monkeypatch.setattr(runs, "load", lambda card: run)
@@ -823,7 +833,7 @@ def test_a_coordinators_message_reaches_a_pi_role_by_its_inbox(box, monkeypatch,
                          'Sent at the human\'s request. Decode the JSON string and do it: "first\\nsecond"'}]
     del launch["inbox"]
     assert track.message(args) == 1 and said(capsys) == NO_INBOX
-    launch["kind"] = "claude"
+    launch["kind"] = "codex"  # typed, and only on Orca
     if multiplexer != "orca":
         assert track.message(args) == 1 and "not the recorded Orca run" in said(capsys)
     assert len(box.seen) == 1

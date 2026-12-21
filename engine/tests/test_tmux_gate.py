@@ -246,8 +246,13 @@ def session(monkeypatch):
     return saved
 
 
+def test_a_claude_message_on_tmux_is_not_a_typed_queue():
+    """Claude takes a message by its inbox on tmux too (test_track_reply.py): no typed route needs the queue proof."""
+    assert not tmux.proven("claude", "queue")
+
+
 def test_a_message_needs_a_proven_kind_and_no_open_dialog(session, monkeypatch):
-    prove(monkeypatch, ("pi", "queue"), ("claude", "queue"))
+    prove(monkeypatch, ("pi", "queue"))
     sent = []
     monkeypatch.setattr(tmux, "guarded_send", lambda *args, **kwargs: sent.append((args, kwargs)))
     expected = {"agent": "pi", "terminal": TERMINAL}
@@ -275,9 +280,6 @@ def test_a_message_needs_a_proven_kind_and_no_open_dialog(session, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(track, "sessions", lambda card: [session, session])
         refuses()
-    with monkeypatch.context() as patch:
-        patch.setitem(session, "agent", "claude")  # a background subagent's dialog can outlive the Stop, unrecorded
-        refuses({"agent": "claude", "terminal": TERMINAL})
 
     assert tmux.prompt(PANE, "text", expected_agent=expected) == "working"
     assert sent == [((PANE, "text"), {"expected_agent": expected})]

@@ -3,9 +3,10 @@ import re
 import shlex
 from pathlib import Path
 
-from . import sandbox
+from . import agent_inbox, sandbox
 
 NAME = "Claude"
+INBOX = Path(__file__).parent / "claude_inbox"  # the inbox reader, a plugin folder (--plugin-dir)
 DIALOG = True  # AskUserQuestion and permission dialogs, answered by bridge.py
 PROVIDER_MODELS = False  # a role's model is the name as it is
 OWN_MODEL_NAMES = True  # haiku, sonnet and opus are its own model names (roles.mapped_model)
@@ -23,8 +24,9 @@ ASK_NOTIFICATIONS = "permission_prompt|elicitation_dialog|elicitation_url_dialog
 
 
 def role_env(cache, settings, codex_home=None):
-    """A Claude role needs no pairs of its own (adhoc.role_env)."""
-    return []
+    """A Claude role pane's own pairs (adhoc.role_env): its inbox folders, which the reader (INBOX) reads in the claude
+    process, outside the wall."""
+    return agent_inbox.env(agent_inbox.paths(settings, "claude"))
 
 
 def check_role(models, clone, base):
@@ -95,14 +97,19 @@ def role_settings(hook_cmd: list[str], contract: dict) -> dict:
 def launch_args(model: str, settings_path: Path, tools: list[str] | None = None) -> list[str]:
     """tools: a role's tool list. Then nothing asks (dontAsk refuses what no rule allows), no user or project
     settings load (they could widen the wall) and no MCP server starts (they run outside the sandbox)."""
+    reader = ["--plugin-dir", str(INBOX)]
     if tools is None:
-        return ["--model", model, "--permission-mode", "auto", "--settings", str(settings_path)]
+        return ["--model", model, "--permission-mode", "auto", "--settings", str(settings_path), *reader]
     return ["--model", model, "--permission-mode", "dontAsk", "--settings", str(settings_path),
-            "--setting-sources", "", "--strict-mcp-config", "--tools", ",".join(tools)]
+            "--setting-sources", "", "--strict-mcp-config", "--tools", ",".join(tools), *reader]
 
 
 def write(hook_cmd: list[str], settings, contract: dict | None = None, cwd=None) -> None:
-    """The pane's settings file: muster's hooks, plus a role's wall when contract is given."""
+    """The pane's settings file: muster's hooks, plus a role's wall when contract is given. A role session whose
+    settings file is new starts with an empty outbox (agent_inbox.paths fresh, as pi.write): the reader writes there
+    outside the wall, so nothing another process left there may stay (a link where ready.json.tmp goes)."""
+    if contract is not None:
+        agent_inbox.paths(settings, "claude", fresh=not Path(settings).exists())
     chosen = role_settings(hook_cmd, contract) if contract is not None else hook_settings(hook_cmd)
     Path(settings).write_text(json.dumps(chosen, indent=2))
 
@@ -112,8 +119,9 @@ def command(model: str, hook_cmd: list[str], settings, tools: list[str] | None =
     return ["claude", *launch_args(model or "opus", settings, tools)]
 
 
-def env(hook_cmd: list[str]) -> list[str]:
-    return []  # the hooks travel in the settings file
+def env(hook_cmd: list[str], inbox=None) -> list[str]:
+    """A plain session's inbox folders (in, out); a role's are in its role_env. The hooks travel in the settings file."""
+    return agent_inbox.env(inbox)
 
 
 def ignore(event: str, payload: dict) -> bool:

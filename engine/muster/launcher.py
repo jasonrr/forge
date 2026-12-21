@@ -61,7 +61,7 @@ def setup_trouble(step, error):
 #   step                                            the side effect last begun: worktree|tab|agent|prompt|done
 #   phase                                           the step being checked, for a failure's words
 #   text, sha256                                    the exact startup prompt, fixed on first build
-#   inbox, outbox                                   a pi or omp session's message folders (muster.agent_inbox)
+#   inbox, outbox                                   a pi, omp or claude session's message folders (muster.agent_inbox)
 #   prompt {state, at, seq}                         sending|working|blocked|done|not-sent|unknown
 #   reused                                          what an adopted checkout already held
 #   evidence                                        the last diagnostics, newest last
@@ -805,7 +805,7 @@ def delivered(rec, directory, *, waiting=False):
 
 
 receipt_clock, receipt_sleep = time.monotonic, time.sleep
-INBOX_WAIT = 120  # seconds for a new pi or omp agent to open its inbox
+INBOX_WAIT = 120  # seconds for a new agent of a kind with an inbox to open it
 
 
 def wait_for_receipt(rec, directory, deadline):
@@ -826,7 +826,7 @@ def wait_for_receipt(rec, directory, deadline):
 
 
 def wait_for_inbox(rec, name):
-    """Returns once the new pi or omp agent reads its inbox. A dialog at its start (project trust) holds it back."""
+    """Returns once the new agent reads its inbox. A dialog at its start (project trust) holds it back."""
     from . import stopping
 
     if not rec.get("outbox"):
@@ -966,7 +966,7 @@ def reuse_note(reused):
 
 
 def plain_inbox(rec, save, attempted=False):
-    """What the kind's env() takes for a plain pi or omp session: its inbox folders, made once and kept in the record.
+    """What the kind's env() takes for a plain session of a kind with an inbox: its inbox folders, made once and kept in the record.
     A role's are in its own pairs (adhoc.role_env). attempted: the agent may already run; one whose record names no
     inbox was started without one, and never reads folders made now. With no agent in the pane a new one gets them."""
     if core.kind_of(rec) not in agent_inbox.KINDS or rec.get("tools") is not None:
@@ -974,10 +974,8 @@ def plain_inbox(rec, save, attempted=False):
     if not rec.get("inbox"):
         if attempted and multiplexers.of(rec).agent(rec["pane"]):
             return []
-        from . import pi
-
-        inbox, _, n = pi.inbox_paths(rec["settings"])
-        rec.update(zip(("inbox", "outbox"), map(str, agent_inbox.for_launch(inbox.parent, n)), strict=True))
+        inbox, outbox, _ = agent_inbox.paths(rec["settings"], core.kind_of(rec))
+        rec.update(inbox=str(inbox), outbox=str(outbox))
         save(rec)
     return [(rec["inbox"], rec["outbox"])]
 

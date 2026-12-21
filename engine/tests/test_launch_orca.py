@@ -43,7 +43,7 @@ def calls(w, *verb):
 @pytest.mark.parametrize("kind", config.KINDS)
 def test_each_kind_is_typed_after_its_exported_env(w, monkeypatch, kind):
     w.kind = kind
-    wire(monkeypatch, w)
+    wire(w)
     rec = new_rec(w, kind=kind)
     assert ensure(w, rec) == "working"
     adapter = core.adapter(kind)
@@ -101,7 +101,7 @@ def test_an_untrusted_checkout_stops_as_readiness(w):
 
 def test_plain_pi_recovers_after_project_trust_on_the_original_terminal(w, monkeypatch):
     w.kind = "pi"
-    wire(monkeypatch, w)
+    wire(w)
     w.agent_start = "waiting"
     with pytest.raises(launcher.LaunchFailure) as error:
         ensure(w, new_rec(w, kind="pi"))
@@ -111,7 +111,7 @@ def test_plain_pi_recovers_after_project_trust_on_the_original_terminal(w, monke
     w.orca_agents[saved["terminal"]["handle"]]["state"] = "done"
     assert ensure(w, last(w)) == "working"
     assert ensure(w, last(w)) == "working"
-    assert len(w.typed) == 1 and w.submitted == []
+    assert len(w.typed) == 1 and w.submitted == [saved["text"]]
     assert w.commands == [("start", "human", saved["text"])]
     assert last(w)["terminal"] == saved["terminal"]
 
@@ -374,7 +374,8 @@ def test_a_second_new_role_shell_can_launch_beside_a_live_agent(w):
 
 
 def test_unsafe_terminal_launch_refusal_is_not_sent(w, monkeypatch):
-    rec = new_rec(w)
+    w.kind = "codex"  # the guarded typed send of Codex: Claude takes its brief by its inbox
+    rec = new_rec(w, kind="codex")
     original = orca.owned_agent
     checks = iter([True, True, False])
     monkeypatch.setattr(orca, "owned_agent", lambda *args: original(*args) and next(checks, False))
@@ -418,7 +419,8 @@ def test_saved_encoded_pane_refuses_replacement_before_first_send(w):
 def test_role_prompt_requires_original_incarnation(w, target):
     from muster import decisions, runs
 
-    rec = new_rec(w)
+    w.kind = "codex"  # a typed prompt: Codex's (Claude's goes by its inbox)
+    rec = new_rec(w, kind="codex")
     ensure(w, rec)
     w.orca_agents[orca.find(rec["pane"])["handle"]]["state"] = "done"
     if target.startswith("legacy"):
@@ -430,7 +432,7 @@ def test_role_prompt_requires_original_incarnation(w, target):
         w.close(row["handle"])
         new = w.terminal(rec["workspace"], rec["path"], rec["name"])
         w.terminals[new].update(tabId=row["tabId"], leafId=row["leafId"])
-        orca.start_agent(rec["name"], "claude", rec["pane"], ["claude"], [])
+        orca.start_agent(rec["name"], "codex", rec["pane"], ["codex"], [])
     run = {"card": rec["owner"], "repo": rec["repo"], "branch": rec["branch"], "base": rec["base"],
            "title": rec["name"], "launch": rec}
     core.save_json(runs.run_dir(rec["owner"]) / "run.json", run)

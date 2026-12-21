@@ -2,6 +2,7 @@ import shlex
 
 import pytest
 
+import muster.agent_inbox as agent_inbox
 import muster.config as config
 import muster.core as core
 import muster.launcher as launcher
@@ -15,7 +16,7 @@ STEPS = {
     "worktree": lambda argv: argv[:1] == ["git"] and argv[3:5] == ["worktree", "add"],
     "tab": lambda argv: argv[:2] == ["hc", "run"],
     "typing": lambda argv: argv[:2] == ["hc", "send"] and "--wait" not in argv,
-    "brief": lambda argv: argv[:2] == ["hc", "send"] and "--wait" in argv,
+    "brief": lambda argv: argv[:2] == ["inbox", "start"],  # Claude takes its brief by its inbox (tests/fake_inbox.py)
 }
 
 
@@ -53,12 +54,13 @@ def test_a_fresh_launch_types_claude_then_delivers_the_brief(w):
 @pytest.mark.parametrize("kind", config.KINDS)
 def test_each_kind_is_typed_with_its_env_and_found_anywhere_in_the_foreground(w, monkeypatch, kind):
     w.kind = kind
-    wire(monkeypatch, w)
+    wire(w)
     rec = new_rec(w, kind=kind)
     assert ensure(w, rec) == "working"
     adapter = core.adapter(kind)
     assert shlex.split(w.typed[0]) == ["env", "GH_TOKEN=", *kind_env(rec), *adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"])]
-    assert w.submitted + w.commands == ([("start", "human", rec["text"])] if kind in ("pi", "omp") else [rec["text"]])
+    assert w.submitted == [rec["text"]]
+    assert w.commands == ([("start", "human", rec["text"])] if kind in agent_inbox.KINDS else [])
 
 
 def crash_then_recover(w, step):

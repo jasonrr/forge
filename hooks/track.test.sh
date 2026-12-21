@@ -217,6 +217,25 @@ git -C "$t/off" worktree add -q -b feat-p "$t/feat-p"
 for _ in 1 2; do printf '{"cwd":"%s"}' "$t/feat-p" | bash "$t/hooks/track.sh" Stop; sleep 1; done
 [ "$(wc -l < "$DLOG")" -eq 1 ] || bad "dev-loop.sh ran $(wc -l < "$DLOG") times"
 wt feat-d; MUSTER_PANE=1 none UserPromptSubmit "{\"cwd\":\"$t/feat-d\"}" "MUSTER_PANE"
+# a Claude session's inbox: opened after the routing check, reported once the reader wrote ready.json
+rp="$(cd "$t" && pwd -P)"; pd="$rp/data/inbox/4242"; wt feat-i
+CLAUDE_PLUGIN_DATA="$rp/data" CLAUDE_PID=4242 fire UserPromptSubmit "{\"cwd\":\"$t/feat-i\"}"
+[ -d "$pd/in" ] && [ -d "$pd/out" ] || bad "inbox folders not made"
+[ "$(stat -f %Lp "$pd/in" "$pd/out" "$pd" "$rp/data/inbox" 2>/dev/null | sort -u)" = 700 ] || bad "inbox folder modes"
+grep '^{' "$log" | jq -e 'has("inbox")|not' >/dev/null || bad "inbox key before ready.json: $(cat "$log")"
+: > "$pd/out/ready.json"
+CLAUDE_PLUGIN_DATA="$rp/data" CLAUDE_PID=4242 fire Stop "{\"cwd\":\"$t/feat-i\"}"
+sed -n 2p "$log" | jq -e '.inbox=="'"$pd/in"'" and .outbox=="'"$pd/out"'"' >/dev/null || bad "inbox keys: $(cat "$log")"
+rm -rf "$rp/data"
+CLAUDE_PLUGIN_DATA="$rp/data" CLAUDE_PID=4242 fire Stop "{\"cwd\":\"$t/feat-i\",\"turn_id\":\"x\"}"
+[ ! -e "$rp/data" ] || bad "a Codex payload made an inbox"
+sed -n 2p "$log" | jq -e 'has("inbox")|not' >/dev/null || bad "a Codex payload got inbox keys"
+CLAUDE_PLUGIN_DATA="$rp/data" CLAUDE_PID=12x fire Stop "{\"cwd\":\"$t/feat-i\"}"
+[ ! -e "$rp/data" ] || bad "a bad pid made an inbox"
+CLAUDE_PLUGIN_DATA="$rp/data" CLAUDE_PID=4242 none UserPromptSubmit "{\"cwd\":\"$t/feat-o\"}" "inbox with routing off"
+[ ! -e "$rp/data" ] || bad "routing off made an inbox"
+CLAUDE_PLUGIN_DATA="$rp/data" CLAUDE_PID=4242 MUSTER_PANE=1 none UserPromptSubmit "{\"cwd\":\"$t/feat-i\"}" "inbox with MUSTER_PANE"
+[ ! -e "$rp/data" ] || bad "MUSTER_PANE made an inbox"
 # no muster, no jq
 out="$(printf '{"cwd":"%s"}' "$w" | PATH="/usr/bin:/bin" bash "$here/track.sh" Stop 2>&1)"; [ $? -eq 0 ] && [ -z "$out" ] || bad "no muster: $out"
 mkdir -p "$t/nojq"; ln -s "$(command -v bash)" "$t/nojq/bash"; ln -s "$t/bin/muster" "$t/nojq/muster"
@@ -229,7 +248,7 @@ jq -e '.hooks | keys == ["PostToolUseFailure"]' "$here/claude-hooks.json" >/dev/
 jq -e '.hooks == "./hooks/claude-hooks.json"' "$here/../.claude-plugin/plugin.json" >/dev/null || bad "claude manifest hooks"
 # Codex (0.175 and 0.177) knows only these two keys in a hooks file: with any other it refuses the whole file and runs none of its hooks
 jq -e 'keys - ["description","hooks"] == []' "$here/hooks.json" >/dev/null || bad "hooks.json holds a key Codex refuses"
-# so the show module, which only Claude Code loads, is named in claude-hooks.json
-jq -e '.modules == ["./show.js"]' "$here/claude-hooks.json" >/dev/null || bad "claude-hooks.json modules"
+# so forge's one hooks module (show and the inbox reader), which only Claude Code loads, is named in claude-hooks.json
+jq -e '.modules == ["./forge.js"]' "$here/claude-hooks.json" >/dev/null || bad "claude-hooks.json modules"
 jq -e 'has("hooks") | not' "$here/../.codex-plugin/plugin.json" >/dev/null || bad "codex manifest hooks"
 exit $fail

@@ -1755,3 +1755,19 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: the file helper was not Codex's only child: after its first tool call Codex 0.179.0 also keeps `codex-code-mode-host` open, with or without a wall, and it was still there after 4 idle minutes → prove a "this agent is idle" check live after a turn that used a tool, not only on a fresh agent (#821).
 - muster: Codex's JavaScript cell can outlive its turn, but Codex 0.179.0 runs the commands it asks for only in a turn → a process that stays open is no proof of work; test it with a delayed command, and run the same command with the turn open as the control.
 - muster: a Codex sub-agent works on after the main turn ended while Herdr, the Herdr app and Orca all say done or idle, with no process of its own → "the agent is idle" covers one conversation; test an idle check with a sub-agent too.
+
+## agent-inbox-claude (PR #826, 2026-12-20)
+
+- A plan that adds a second Claude Code hooks module to a plugin → Claude Code 2.1.353 refuses it (one module per plugin, one unmatched hook per event); plan one entry module (`hooks/forge.js`) that imports the parts and registers each shared event once.
+- A plan that moves a kind from typed delivery to the inbox → every fake world that starts that kind by default (fake_herdr, fake_orca, fake_herdr_core, test_runs.machine) breaks (1,650 tests for claude); plan the fake-world inbox stand-in as its own task before the flip.
+- `$.prompt.submit` refuses a text that begins with `/` ("would run a command as the user") → a person's `/name` from Home goes through `$.command.run`, and only while the agent is idle.
+- A `$.prompt.submit` with `wait: false` resolves only when the turn ends → never await a submit in a poll pass; answer after a short race and let the call run on.
+- A mod's `session.start` does not fire again after `/clear`, and the session id changes → read `$.session.id()` at each use (the live run saw `ready.json` take the new id).
+- The classic `UserPromptSubmit` hook gets the bare text of a framed `$.prompt.submit` (not "The <plugin> plugin sent a message: ...") → a check of the prompt hook compares the bare text.
+- Claude's trust dialog for a scratch git folder under `/tmp` ("Trust this folder?" or "Trust this repository?") has "No, exit" as its first choice → a live test that may trust its own folder moves the selection down before Enter; Enter alone ends the session.
+- A role started with `--setting-sources ""` loads no project skill, so a person's `/skill` there fails → a live proof of a command in a role brings its skill in a plugin folder of the test's own.
+- haiku ran "sleep 20" in the background unless told otherwise, and the finished background command started a turn of its own later → a live test that needs a busy turn says "in the foreground", or a later case meets a turn it did not start.
+- A link planted at `ready.json.tmp` in a fresh Claude role's outbox kept the unwalled reader from opening → a new role session's outbox is emptied before its settings are written, for every kind whose reader writes there.
+- A system prompt section that a hooks module adds after the session's first prompt did not reach the model (it quoted the section only when the reader opened before the first prompt) → decide a section before the first prompt, or expect it only after `/clear` or a compaction.
+- Claude draws a message that waits behind an open permission dialog above that dialog, and the running tool's clock counts → a whole-pane equality check during a Claude dialog fails by the inbox too; compare from the dialog's top rule down, or choose another rule.
+- An inbox reader that answers only after a turn starts keeps its taken set in memory → a plugin reload in that window delivers the prompt again; mark a command taken in OUT before delivering it.
