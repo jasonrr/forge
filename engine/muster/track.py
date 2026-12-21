@@ -673,7 +673,7 @@ def analysis_start(args):
     """Start Claude in a recorded analysis workspace: on Orca and tmux in the exact recorded terminal's empty shell, on
     herdr in a new tab whose own program is Claude. Nothing is typed after Orca's start line."""
     from . import cleanup
-    from .multiplexers import orca
+    from .multiplexers import NotReady, orca
 
     handle = args.terminal
     try:
@@ -692,6 +692,8 @@ def analysis_start(args):
         if record.get("multiplexer") == "herdr":  # a new tab whose own program is Claude: nothing is typed (stage 3c)
             from .multiplexers import herdr
 
+            herdr.analysis_check(record)  # herdr can hand a closed workspace's id to another
+
             def save(pane):
                 record["pane"] = pane
                 core.save_json(cleanup.owned_dir() / f"{handle}.json", record)
@@ -707,7 +709,7 @@ def analysis_start(args):
             raise core.CommandError("the terminal does not match its analysis record")
         orca.start_agent(record["pane"], "claude", handle, ["claude"], [],
                          expected_terminal=orca.terminal_identity(row))
-    except runs.ERRORS as error:
+    except (*runs.ERRORS, NotReady) as error:
         print(f"Analysis start could not be confirmed: {error}")
         return 1
     print("Claude started in the analysis terminal.")

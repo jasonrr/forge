@@ -72,6 +72,7 @@ class World:
         self.remote_head = None    # what `git remote set-head origin -a` finds; None = it fails
         self.set_heads = 0
         self.panes = {}      # pane -> workspace
+        self.terminals, self.spaces = {}, {}  # pane -> terminal_id; workspace -> label (an analysis workspace)
         self.agents = {}     # pane -> agent dict
         self.agent_pids = {}
         self.dirty, self.ahead, self.prs = {}, {}, []
@@ -222,6 +223,8 @@ class World:
             path = argv[argv.index("--path") + 1]
             self.worktrees[path]["workspace"] = self.next_id("w")
             return json.dumps({"result": {"workspace": {"workspace_id": self.worktrees[path]["workspace"]}}})
+        if verb == ["workspace", "get"]:
+            return json.dumps({"result": {"workspace": {"workspace_id": argv[3], "label": self.spaces.get(argv[3])}}})
         if verb == ["pane", "get"]:
             if argv[3] not in self.panes:
                 fail(argv, "pane_not_found")
@@ -233,6 +236,7 @@ class World:
             workspace = argv[argv.index("--workspace") + 1]
             return json.dumps({"result": {"panes": [
                 {"pane_id": p, "workspace_id": w, **({"agent": self.kind} if p in self.agents else {}),
+                 **({"terminal_id": self.terminals[p]} if p in self.terminals else {}),
                  **({"label": self.labels[p]} if p in self.labels else {}), **({"cwd": self.cwds[p]} if p in self.cwds else {})}
                 for p, w in self.panes.items() if w == workspace]}})
         if verb == ["pane", "close"]:
