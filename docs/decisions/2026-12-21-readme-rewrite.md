@@ -82,3 +82,4 @@ None.
 - T2 commit f3b68339 and its review fix — deviation: the parts table has a Release row; "ad-hoc run" is "from a written request", a glossary word — not fixed: none
 - T3 commit 4c0f593e and its review fix — deviation: none — not fixed: none
 - T4 commit 80be4496 and its review fix — deviation: none (skills/README.md is safe: pi skips a root file with no description, omp loads only SKILL.md) — not fixed: none
+- T5 commit 30eac99b and its review fix — deviation: none — not fixed: none
