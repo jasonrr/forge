@@ -74,7 +74,7 @@ grep -qF -- 'add `--model <resolved-model>` for claude, pi or omp' <<<"$orca_age
 grep -qF -- 'codex-start.sh" codex --dangerously-bypass-approvals-and-sandbox' <<<"$orca_agent" || fail "multiplexers/orca.md: Codex must start with its own server"
 grep -qF -- 'with no resolved model, omit `--model`' <<<"$orca_agent" || fail "multiplexers/orca.md: missing unmapped default"
 grep -qF -- 'same model' <<<"$orca_agent" || fail "multiplexers/orca.md: retry must keep model"
-for needle in 'tmux.py pair ' 'launch-worker' 'harness.py report' 'forge_return_address'; do
+for needle in 'tmux.py pair ' 'launch-worker' 'harness.py report' 'forge_return_address' 'codex-start.sh' 'harness.py address codex'; do
   grep -qF -- "$needle" multiplexers/tmux.md || fail "multiplexers/tmux.md: missing $needle"
 done
 for f in herdr-app herdr orca; do
