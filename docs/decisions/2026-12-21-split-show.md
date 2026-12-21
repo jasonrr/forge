@@ -40,3 +40,7 @@ Two changes, in this order. The human answered questions 1 to 6; each other choi
 ## Open questions
 
 - None that blocks the plan. The plan must check with a live call that a second plugin's hooks module can register `session.start` and a tool beside forge's (documented behaviour of Claude Code plugins; the easel plugin on this machine does it).
+
+## Deviations
+
+- T1 commit 98ce41cf — deviation: none — not fixed: none
