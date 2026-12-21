@@ -1,9 +1,10 @@
-"""track.approve_of and the `approve` key of `muster status`: when a key can answer a Codex approval dialog."""
+"""track.approve_of and `muster approve`: Home answers a Codex approval through the agent's own server, by the exact command the hook named (stage 3b). A Codex started by hand has no server and no Approve."""
+import os
 import time
 
 import pytest
 
-from muster import cli, config, core, multiplexers, runs, status, track
+from muster import agent_inbox, cli, config, core, runs, status, track
 from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_sessions import hook
@@ -23,41 +24,46 @@ def snap(card):
     return run
 
 
-class Mux:
-    """A multiplexer that can read a screen and press a key."""
+class Server:
+    """codex_server's inspect, approve and follow_up for the Codex of the session. on_inspect runs once, at the first
+    inspect (a change while approve reads the agent)."""
+
     def __init__(self):
-        self.shown, self.pressed, self.prompts, self.raises, self.blocked, self.alive = "", [], [], None, 0, True
-        self.cols = 200
+        self.calls, self.served, self.waiting, self.on_inspect = [], True, "approval", None
+        self.answer, self.follow = ("ok", {"ok": True}), ("ok", {"ok": True, "queued": True})
 
-    def width(self, pane):
-        return self.cols
+    def inspect(self, address):
+        change, self.on_inspect = self.on_inspect, None
+        if change:
+            change()
+        return "ok", {"ok": True, "session": address["thread"], "state": "busy", "turn": "t-1", "waiting": self.waiting}
 
-    def agent(self, pane):
-        return {"pane": pane, "agent_status": "blocked"} if self.alive else None
+    def approve(self, address, approval_id, command, answer, origin):
+        self.calls.append(("approve", address["thread"], approval_id, command, answer, origin))
+        return self.answer
 
-    def screen(self, pane):
-        return self.shown
-
-    def press(self, pane, key):
-        if self.raises:
-            raise self.raises
-        self.pressed.append((pane, key))
-
-    def prompt(self, pane, text):
-        if self.blocked:
-            self.blocked -= 1
-            raise multiplexers.Blocked("dialog")
-        self.prompts.append((pane, text))
+    def follow_up(self, address, text, origin):
+        self.calls.append(("follow_up", address["thread"], text, origin))
+        return self.follow
 
 
 @pytest.fixture
-def mux(monkeypatch, card):
-    m = Mux()
-    monkeypatch.setattr(multiplexers, "get", lambda name: m)
-    return m
+def server(monkeypatch, card):
+    from muster import codex_server
+
+    made = Server()
+    for name in ("inspect", "approve", "follow_up"):
+        monkeypatch.setattr(codex_server, name, getattr(made, name))
+    monkeypatch.setattr(agent_inbox, "served", lambda address: made.served)
+    return made
+
+
+def own_server():
+    return {"socket": "/tmp/x.sock", "pid": os.getpid(), "started": track.start_time(os.getpid())}
 
 
 def asks(monkeypatch, card, command="touch x", agent="codex", **extra):
+    extra.setdefault("codex", own_server())
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", agent=agent, address=ADDRESS, **extra)
     hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", agent=agent,
          tool_input={"command": command, "description": "why"}, address=ADDRESS, **extra)
@@ -67,16 +73,24 @@ def of(card):
     return track.approve_of(runs.load(card["card"]), time.time())
 
 
-def test_a_codex_approval_with_a_terminal_can_be_answered(card, mux, monkeypatch):
+def test_a_codex_approval_with_its_server_can_be_answered(card, server, monkeypatch):
     asks(monkeypatch, card)
     ask = of(card)["ask"]
     assert ask["text"] == "Bash: touch x" and isinstance(ask["sha"], str) and ask["sha"]
+    assert ask["command"] == "touch x"
     run = snap(card)
     assert run["approve"] == {"text": "Bash: touch x", "id": ask["sha"]} and run["reply"] is False
     assert list(run)[-5:] == ["chat", "approve", "reply", "problems", "worktree_own"]
 
 
-def test_no_approval_no_key(card, mux, monkeypatch):
+def test_the_exact_command_stays_out_of_status(card, server, monkeypatch):
+    command = "curl -H 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789' x"
+    asks(monkeypatch, card, command=command)
+    assert of(card)["ask"]["command"] == command
+    assert command not in str(status.snapshot()) and "abcdefghijklmnopqrstuvwxyz0123456789" not in str(status.snapshot())
+
+
+def test_no_approval_no_key(card, server, monkeypatch):
     assert of(card) is None and snap(card)["approve"] is None      # no session at all
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", agent="codex", address=ADDRESS)
     assert of(card) is None                                        # working
@@ -84,74 +98,44 @@ def test_no_approval_no_key(card, mux, monkeypatch):
     assert of(card) is None and snap(card)["approve"] is None      # waiting
 
 
-def test_only_codex(card, mux, monkeypatch):
+def test_only_codex(card, server, monkeypatch):
     asks(monkeypatch, card, agent="claude")
     assert of(card) is None
 
 
-def test_a_session_with_no_terminal_address(card, mux, monkeypatch):
-    hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", agent="codex",
-         tool_input={"command": "touch x"})
-    assert of(card) is None
-
-
-def test_a_multiplexer_that_cannot_press(card, monkeypatch):
-    class NoPress:
-        def screen(self, pane):
-            return ""
-    monkeypatch.setattr(multiplexers, "get", lambda name: NoPress())
-    asks(monkeypatch, card)
+def test_a_codex_started_by_hand_has_no_approve(card, server, monkeypatch, capsys):
+    asks(monkeypatch, card, codex=None)
     assert of(card) is None and snap(card)["approve"] is None
+    assert tap(card, "--allow") == 1 and server.calls == []
+    assert capsys.readouterr().out.strip() == "Not sent: " + agent_inbox.NO_SERVER
 
 
-def test_an_unknown_multiplexer_name(card, monkeypatch):
-    asks(monkeypatch, card)
-
-    def boom(name):
-        raise config.ConfigError("no such multiplexer")
-    monkeypatch.setattr(multiplexers, "get", boom)
-    assert of(card) is None
-
-
-def test_a_command_too_long_to_show_whole(card, mux, monkeypatch):
+def test_a_command_too_long_to_show_whole(card, server, monkeypatch):
     asks(monkeypatch, card, command="echo " + "a" * 400)   # the ask's text is cut at 300 characters
     assert of(card) is None and snap(card)["approve"] is None
 
 
-def test_two_commands_have_two_ids(card, mux, monkeypatch):
+def test_two_commands_have_two_ids(card, server, monkeypatch):
     asks(monkeypatch, card, command="touch x")
     first = snap(card)["approve"]["id"]
     asks(monkeypatch, card, command="touch y")
     assert snap(card)["approve"] == {"text": "Bash: touch y", "id": of(card)["ask"]["sha"]} and snap(card)["approve"]["id"] != first
 
 
-def test_the_tools_own_end_closes_it(card, mux, monkeypatch):
+def test_the_tools_own_end_closes_it(card, server, monkeypatch):
     asks(monkeypatch, card)
     hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash", agent="codex",
          tool_input={"command": "touch x"}, address=ADDRESS)
     assert of(card) is None
 
 
-DIALOG = """
-  Would you like to run the following command?
-
-  Environment: local
-
-  Reason: May I run $ this?
-
-  $ {command}
-
-› 1. Yes, proceed (y)
-  2. Yes, and don't ask again for commands that start with `touch` (p)
-  3. No, and tell Codex what to do differently (esc)
-
-  Press enter to confirm or esc to cancel
-"""
-
-
 def tap(card, *flags, expect=None):
     expect = expect if expect is not None else ((of(card) or {}).get("ask") or {}).get("sha") or "none"
     return cli.standalone(["approve", card["card"], "--expect", expect, *flags])
+
+
+ALLOW = ("approve", "s1", None, "touch x", "allow", "human")
+DENY = ("approve", "s1", None, "touch x", "deny", "human")
 
 
 @pytest.fixture(autouse=True)
@@ -161,193 +145,99 @@ def no_agent(monkeypatch):
     monkeypatch.setattr(time, "sleep", lambda s: None)
 
 
-def test_allow_presses_y(card, mux, monkeypatch, capsys):
+def test_allow_goes_to_the_server(card, server, monkeypatch, capsys):
     asks(monkeypatch, card)
-    mux.shown = "old lines\n" + DIALOG.format(command="touch x")
-    assert tap(card, "--allow") == 0
-    assert mux.pressed == [("t1", "y")] and mux.prompts == []
+    assert tap(card, "--allow") == 0 and server.calls == [ALLOW]
     assert capsys.readouterr().out.strip() == "Allowed."
 
 
-def test_approval_screen_is_checked_after_the_final_worktree_read(card, mux, monkeypatch):
+def test_deny_goes_to_the_server(card, server, monkeypatch, capsys):
     asks(monkeypatch, card)
-    mux.shown = DIALOG.format(command="touch x")
-    original = track.record_presence
-
-    def changed(card_id):
-        mux.shown = DIALOG.format(command="touch y")
-        return original(card_id)
-
-    monkeypatch.setattr(track, "record_presence", changed)
-    assert tap(card, "--allow") == 1
-    assert not mux.pressed
-
-
-def test_deny_presses_n(card, mux, monkeypatch, capsys):
-    asks(monkeypatch, card)
-    mux.shown = DIALOG.format(command="touch x")
-    assert tap(card, "--deny") == 0
-    assert mux.pressed == [("t1", "n")] and mux.prompts == []
+    assert tap(card, "--deny") == 0 and server.calls == [DENY]
     assert capsys.readouterr().out.strip() == "Denied."
 
 
-def test_deny_sends_the_reason_once_the_dialog_is_gone(card, mux, monkeypatch, capsys):
+def test_a_deny_reason_is_the_persons_message(card, server, monkeypatch, capsys):
     asks(monkeypatch, card)
-    mux.shown, mux.blocked = DIALOG.format(command="touch x"), 2
-    assert tap(card, "--deny", "--message", "  use\x1b mv\n instead ") == 0
-    assert mux.pressed == [("t1", "n")] and mux.prompts == [("t1", "use mv instead")]
+    assert tap(card, "--deny", "--message", "use y") == 0
+    assert server.calls == [DENY, ("follow_up", "s1", "use y", "human")]
     assert capsys.readouterr().out.strip() == "Denied. The reason was sent to the agent."
 
 
-def test_a_reason_that_never_gets_in(card, mux, monkeypatch, capsys):
+def test_a_reason_that_never_gets_in(card, server, monkeypatch, capsys):
     asks(monkeypatch, card)
-    mux.shown, mux.blocked = DIALOG.format(command="touch x"), 99
+    server.follow = ("uncertain", "no answer")
     assert tap(card, "--deny", "--message", "no") == 1
-    assert mux.pressed == [("t1", "n")] and mux.prompts == []
+    assert server.calls == [DENY, ("follow_up", "s1", "no", "human")]
     assert capsys.readouterr().out.strip() == "Denied. The reason was not sent: use Reply"
 
 
-def test_a_long_command_wraps_on_the_screen(card, mux, monkeypatch):
-    command = "git add docs/a.md docs/b.md && git commit -m 'plan: x' && git push -u origin HEAD"
-    asks(monkeypatch, card, command=command)
-    mux.cols = 45   # Codex draws 41 columns of text: "$ git add docs/a.md docs/b.md && git" is 36, and "commit" does not fit
-    mux.shown = DIALOG.format(command="git add docs/a.md docs/b.md && git\n  commit -m 'plan: x' && git push -u origin\n  HEAD")
-    assert tap(card, "--allow") == 0 and mux.pressed == [("t1", "y")]
-
-
-def test_a_word_longer_than_a_line_is_cut_at_the_width(card, mux, monkeypatch):
-    command = "touch " + "a" * 50 + " x"   # as Codex 0.178 drew it live: the long word starts a line of its own
-    asks(monkeypatch, card, command=command)
-    mux.cols = 44
-    mux.shown = DIALOG.format(command="touch\n  " + "a" * 40 + "\n  " + "a" * 10 + " x")
-    assert tap(card, "--allow") == 0 and mux.pressed == [("t1", "y")]
-
-
-def test_a_command_of_two_lines(card, mux, monkeypatch):
-    command = "printf 'a  b' && echo one\necho two"
-    asks(monkeypatch, card, command=command)
-    mux.shown = DIALOG.format(command=command.replace("\n", "\n  "))
-    assert tap(card, "--allow") == 0 and mux.pressed == [("t1", "y")]
-
-
-@pytest.mark.parametrize("asked, drawn, cols", [
-    ("rm -rf /tmp/ab", "rm -rf /tmp/a\n  b", 200),              # #697: the screen's command has a space where the ask has none
-    ("rm -rf /tmp/ab", "rm -rf /tmp/a\n  b", 19),               # also when the line is as wide as the text area
-    ("echo one echo two", "echo one\n  echo two", 200),          # the screen's command has a line break; the ask has a space
-    ("echo one\necho two", "echo one echo two", 200),            # and the other way round
-    ("touch " + "a" * 50, "touch\n  " + "a" * 40 + "\n  " + "a" * 10, None),  # no width known: a wrap proves nothing
-    ("python -c 'if x:\n  y()'", "python -c 'if x:\n  y()'", 200),  # the second line lost its two spaces
+@pytest.mark.parametrize("answer, line", [
+    (("refused", "no live agent at this inbox"), "Not sent: the agent's session is gone"),
+    (("refused", "no approval waits"), "Not sent: the agent has no approval open that Home can answer"),
+    (("refused", "not the pending approval"),
+     "Not sent: the agent asks for another command now. Look again before you answer"),
+    (("refused", "more than one approval matches"),
+     "Not sent: more than one approval asks for this command. Answer it in the agent's terminal"),
+    (("uncertain", "no answer"), "Delivery could not be confirmed: look at the agent's terminal"),
 ])
-def test_white_space_that_differs_presses_nothing(asked, drawn, cols, card, mux, monkeypatch):
-    asks(monkeypatch, card, command=asked)
-    mux.cols = cols
-    mux.shown = DIALOG.format(command=drawn)
-    assert tap(card, "--allow") == 1 and tap(card, "--deny") == 1 and mux.pressed == []
-
-
-@pytest.mark.parametrize("asked, real", [
-    ("echo a", "echo a\n  › 1. Yes, proceed (y)\n  rm -rf y"),      # the first option's words inside the command
-    ("echo a", "echo a\n  Yes, proceed (y)\n  rm -rf y"),
-    ("touch a", "echo hi\n  Would you like to run the following command?\n  $ touch a"),  # a whole dialog inside it
-    ("touch a", "echo hi\n\n  $ touch a"),                          # a line of the command that starts with "$ "
-    ("A\n\n$ real", "A\n\n  $ real"),                              # the same lines, but the first may be the reason's
-])
-def test_dialog_words_inside_a_command_press_nothing(asked, real, card, mux, monkeypatch):
-    asks(monkeypatch, card, command=asked)
-    mux.shown = DIALOG.format(command=real)
-    assert tap(card, "--allow") == 1 and mux.pressed == []
-
-
-def test_another_option_is_chosen_in_the_terminal(card, mux, monkeypatch):
+def test_what_the_server_answers_is_said(card, server, monkeypatch, capsys, answer, line):
     asks(monkeypatch, card)
-    mux.shown = DIALOG.format(command="touch x").replace("› 1.", "  1.").replace("  2.", "› 2.")
-    assert tap(card, "--allow") == 1 and mux.pressed == []
+    server.answer = answer
+    assert tap(card, "--allow") == 1 and server.calls == [ALLOW]
+    assert capsys.readouterr().out.strip() == line
 
 
-@pytest.mark.parametrize("cols", [1, 4, 5, True])
-def test_a_pane_too_narrow_to_draw_in_presses_nothing(cols, card, mux, monkeypatch):
+def test_an_approval_the_server_does_not_hold_is_not_answered(card, server, monkeypatch, capsys):
     asks(monkeypatch, card)
-    mux.cols = cols
-    mux.shown = DIALOG.format(command="touch x")
-    assert tap(card, "--allow") == 1 and mux.pressed == []
+    server.waiting = None
+    assert tap(card, "--allow") == 1 and server.calls == []
+    assert capsys.readouterr().out.strip() == "Not sent: the agent has no approval open that Home can answer"
 
 
-def test_a_multiplexer_with_no_width_answers_a_command_on_whole_lines(card, monkeypatch):
-    class NoWidth(Mux):
-        width = None
-    m = NoWidth()
-    monkeypatch.setattr(multiplexers, "get", lambda name: m)
+def test_a_message_with_allow_is_refused(card, server, monkeypatch, capsys):
     asks(monkeypatch, card)
-    m.shown = DIALOG.format(command="touch x")
-    assert tap(card, "--allow") == 0 and m.pressed == [("t1", "y")]
-
-
-def test_a_message_with_allow_is_refused(card, mux, monkeypatch, capsys):
-    asks(monkeypatch, card)
-    mux.shown = DIALOG.format(command="touch x")
-    assert tap(card, "--allow", "--message", "hi") == 1 and mux.pressed == [] and mux.prompts == []
+    assert tap(card, "--allow", "--message", "hi") == 1 and server.calls == []
     assert capsys.readouterr().out.strip() == "Not sent: a message goes only with --deny. Nothing was pressed"
 
 
-@pytest.mark.parametrize("screen", [
-    "",                                                        # nothing
-    "› Ask Codex to do anything",                              # the dialog was answered in the terminal
-    DIALOG.format(command="touch x && rm -rf y"),              # another command that starts the same
-    DIALOG.format(command="touch y"),                          # another command
-    DIALOG.format(command="touch x").replace("Yes, proceed (y)", "Yes"),  # not the dialog this code knows
-    DIALOG.format(command="touch x") + DIALOG.format(command="touch y"),  # an older dialog above a newer one
-    DIALOG.format(command="touchx"),                           # white space removed, it would read the same
-    DIALOG.format(command="touch x") + "\n• Ran touch x\n\n› Ask Codex to do anything\n",  # #699: answered; newer output below
-    DIALOG.format(command="touch x").replace("  Press enter to confirm or esc to cancel\n", ""),  # no footer: not the open dialog
-])
-def test_the_guard_presses_nothing(screen, card, mux, monkeypatch, capsys):
-    asks(monkeypatch, card)
-    mux.shown = screen
-    assert tap(card, "--allow") == 1 and tap(card, "--deny") == 1
-    assert mux.pressed == []
-    assert capsys.readouterr().out.splitlines() == ["Not sent: the agent's terminal does not show this approval now. Look at the agent's terminal"] * 2
-
-
-def test_a_dollar_inside_the_command(card, mux, monkeypatch):
+def test_a_dollar_inside_the_command(card, server, monkeypatch):
     command = "awk '{print $ 1}' a.txt"
     asks(monkeypatch, card, command=command)
-    mux.shown = DIALOG.format(command=command)
-    assert tap(card, "--allow") == 0 and mux.pressed == [("t1", "y")]
+    assert tap(card, "--allow") == 0 and server.calls == [("approve", "s1", None, command, "allow", "human")]
 
 
-def test_a_tap_for_a_command_the_agent_no_longer_asks(card, mux, monkeypatch, capsys):
+def test_a_tap_for_a_command_the_agent_no_longer_asks(card, server, monkeypatch, capsys):
     asks(monkeypatch, card, command="touch x")
     old = of(card)["ask"]["sha"]                      # what a page drawn now would send back
     asks(monkeypatch, card, command="rm -rf y")       # the agent asks for another command; the page is still open
-    mux.shown = DIALOG.format(command="rm -rf y")     # and the terminal shows that newer dialog
-    assert tap(card, "--allow", expect=old) == 1 and mux.pressed == []
+    assert tap(card, "--allow", expect=old) == 1 and server.calls == []
     assert capsys.readouterr().out.strip() == "Not sent: the agent asks for another command now. Look again before you answer"
 
 
-def test_the_session_is_gone(card, mux, monkeypatch, capsys):
+def test_the_session_is_gone(card, server, monkeypatch, capsys):
     asks(monkeypatch, card)
-    mux.shown, mux.alive = DIALOG.format(command="touch x"), False
-    assert tap(card, "--allow") == 1 and mux.pressed == []
+    server.served = False
+    assert tap(card, "--allow") == 1 and server.calls == []
     assert capsys.readouterr().out.strip() == "Not sent: the agent's session is gone"
 
 
-def test_refusals(card, mux, monkeypatch, capsys):
+def test_refusals(card, server, monkeypatch, capsys):
     assert tap(card, "--allow") == 1
     assert capsys.readouterr().out.strip() == "Not sent: the agent has no approval open that Home can answer"
     assert cli.standalone(["approve", "t_nope", "--expect", "x", "--allow"]) == 1
     assert capsys.readouterr().out.strip() == "Not sent: this is not a Full access run"
     asks(monkeypatch, card)
-    mux.shown = DIALOG.format(command="touch x")
     monkeypatch.setenv("MUSTER_RELAY", "abc")
-    assert tap(card, "--allow") == 1 and mux.pressed == []
+    assert tap(card, "--allow") == 1 and server.calls == []
     assert capsys.readouterr().out.startswith("Not sent: an agent cannot approve a command")
     monkeypatch.delenv("MUSTER_RELAY")
-    mux.raises = core.CommandError("boom")
+    server.answer = ("uncertain", "no answer")
     assert tap(card, "--allow") == 1
     assert capsys.readouterr().out.strip() == "Delivery could not be confirmed: look at the agent's terminal"
 
 
-def test_allow_or_deny_is_required(card, mux):
+def test_allow_or_deny_is_required(card, server):
     with pytest.raises(SystemExit):
         tap(card)
     with pytest.raises(SystemExit):
@@ -356,44 +246,33 @@ def test_allow_or_deny_is_required(card, mux):
         cli.standalone(["approve", card["card"], "--allow"])   # no --expect
 
 
-
-def test_a_stale_approval_does_not_press_a_key_for_an_unavailable_run(card, mux, tree, monkeypatch):
+def test_a_stale_approval_does_not_press_a_key_for_an_unavailable_run(card, server, tree, monkeypatch):
     asks(monkeypatch, card)
     sha = of(card)["ask"]["sha"]
     tree["wt"].rename(tree["wt"].with_name("moved"))
     assert cli.standalone(["approve", card["card"], "--expect", sha, "--allow"]) == 1
-    assert mux.pressed == [] and mux.prompts == []
+    assert server.calls == []
 
 
-def test_approval_rechecks_branch_after_reading_the_screen(card, mux, monkeypatch, capsys):
+def test_approval_rechecks_branch_after_inspect(card, server, monkeypatch, capsys):
     asks(monkeypatch, card)
-    mux.shown = DIALOG.format(command="touch x")
-    screen = mux.screen
-
-    def switched(pane):
-        track.git(card["cwd"], "checkout", "-b", "feat/other")
-        return screen(pane)
-
-    monkeypatch.setattr(mux, "screen", switched)
-    assert tap(card, "--allow") == 1 and mux.pressed == []
+    server.on_inspect = lambda: track.git(card["cwd"], "checkout", "-b", "feat/other")
+    assert tap(card, "--allow") == 1 and server.calls == []
     assert "feat/other" in capsys.readouterr().out
     assert of(card) is None
 
 
-def test_native_move_during_approval_screen_read_presses_nothing(card, mux, monkeypatch):
+def test_native_move_during_approval_presses_nothing(card, server, monkeypatch):
     owner = {"pid": 123, "started": "start"}
     address = {"multiplexer": "herdr", "pane": "pane"}
     path = track.binding_path("herdr", "pane")
     core.save_json(path, {"owner": owner, "card": card["card"], "track": card["cwd"], "at": 1})
     monkeypatch.setattr(track, "native_owner", lambda *args: owner)
-    payload = {"session_id": "s1", "agent": "codex", "address": address, "native_track": True,
+    payload = {"session_id": "s1", "agent": "codex", "address": address, "native_track": True, "codex": own_server(),
                "native_reporter": 123, "at": time.time(), "hook_event_name": "PermissionRequest",
                "tool_name": "Bash", "tool_input": {"command": "touch x"}}
     track.hooked(card, "ask", payload)
     expect = of(card)["ask"]["sha"]
-    def moved(pane):
-        core.save_json(path, {"owner": owner, "card": None, "track": "/main", "at": time.time()})
-        return DIALOG.format(command="touch x")
-    monkeypatch.setattr(mux, "screen", moved)
+    server.on_inspect = lambda: core.save_json(path, {"owner": owner, "card": None, "track": "/main", "at": time.time()})
     assert tap(card, "--allow", expect=expect) == 1
-    assert mux.pressed == []
+    assert server.calls == []

@@ -379,30 +379,32 @@ def reply_ask(target):
 
 
 def approve_of(run, now, presence=None):
-    """The Codex session whose open approval dialog a key can answer (`muster approve`), or None. Codex's
-    PermissionRequest hook only reports (hooks/track.sh: a held hook hides Codex's own prompt), so there is no
-    request to answer: the dialog is answered by one key in its terminal. Only a multiplexer that can read the
-    screen and press a key qualifies (design docs/decisions/2026-12-16-codex-approve-from-home.md)."""
-    from . import multiplexers  # lazy, as in gone()
-
+    """The Codex session whose open approval Home can answer through its own server (`muster approve`), or None.
+    Codex's PermissionRequest hook only reports (hooks/track.sh: a held hook hides Codex's own prompt) and names no
+    approval id, so the answer goes to the server's pending request with the exact command the hook gave (the client
+    answers only when exactly one pending approval has it). A Codex started by hand has no server: None."""
     presence = presence or worktree_presence(run)
     if (presence != "available" or run.get("retired") or branch_refusal(run)
             or answer(run, now, presence)["state"] != "asking"):
         return None
     asking = next((s for s in sessions(run["card"]) if not s.get("gone") and s.get("state") == "asking"), None)  # the session answer() names
-    ask, address = (asking or {}).get("ask") or {}, (asking or {}).get("address")
-    text, sha = ask.get("text"), ask.get("sha")
-    if (asking is None or asking.get("agent") != "codex" or ask.get("kind") != "approval" or ask.get("held")
+    ask = (asking or {}).get("ask") or {}
+    text, sha, command = ask.get("text"), ask.get("sha"), ask.get("command")
+    if (asking is None or asking.get("agent") != "codex" or not isinstance(asking.get("codex"), dict)
+            or ask.get("kind") != "approval" or ask.get("held")
             or not isinstance(text, str) or len(text) >= ASK_CUT  # cut: Home could show only its start
-            or not isinstance(sha, str) or not sha or not isinstance(address, dict)
-            or not isinstance(address.get("multiplexer"), str) or not isinstance(address.get("pane"), str)):
+            or not isinstance(sha, str) or not sha or not isinstance(command, str) or not command):
         return None
-    try:
-        mux = multiplexers.get(address["multiplexer"])
-    except Exception:  # noqa: BLE001 - a multiplexer name this engine does not know
-        return None
-    return asking if (callable(getattr(mux, "press", None)) and callable(getattr(mux, "screen", None))
-                      and session_owns_track(run["card"], asking)) else None
+    return asking if session_owns_track(run["card"], asking) else None
+
+
+SERVER_SAYS = {  # what codex_server refuses an approve with, as Home says it
+    "no live agent at this inbox": "Not sent: the agent's session is gone",
+    "no approval waits": "Not sent: the agent has no approval open that Home can answer",
+    "not the pending approval": "Not sent: the agent asks for another command now. Look again before you answer",
+    "more than one approval matches": "Not sent: more than one approval asks for this command. Answer it in the "
+                                      "agent's terminal",
+}
 
 
 def one_line(text):
@@ -493,11 +495,10 @@ def shown(screen, text, width=None):
 
 
 def approve(args):
-    """`muster approve <card> --expect <id> --allow | --deny [--message <text>]`: answer the approval dialog of the run's Codex
-    agent with one key in its terminal (y, or n), only when the agent still asks for the command Home drew (--expect: the
-    id from the status's approve key) and the terminal's screen shows the dialog for that command.
-    Prints one line for Home; 0 when the key was pressed (and, with a reason, the reason was sent)."""
-    from . import multiplexers  # lazy, as in gone()
+    """`muster approve <card> --expect <id> --allow | --deny [--message <text>]`: answer the pending approval of the run's
+    Codex agent through its own server, only when the agent still asks for the command Home drew (--expect: the id from
+    the status's approve key) and the server holds an approval for exactly that command. Prints one line for Home; 0
+    when the answer was given (and, with a reason, the reason was sent)."""
 
     os.environ.pop("HC_TERMINAL_ID", None)  # inside an hc terminal, `hc send` wraps the reason in <hc from="…">
 
@@ -524,56 +525,49 @@ def approve(args):
     if target is None:
         if why := branch_refusal(run):
             return say(f"Not sent. {why}")
+        asking = next((s for s in sessions(run["card"]) if not s.get("gone") and s.get("state") == "asking"), None)
+        if why := no_server(asking):
+            return say(f"Not sent: {why}")
         return say("Not sent: the agent has no approval open that Home can answer")
     if target["ask"]["sha"] != args.expect:  # the page that was tapped drew another command (a page can be minutes old)
         return say("Not sent: the agent asks for another command now. Look again before you answer")
-    pane = target["address"]["pane"]
     if not alive(target.get("pid"), target.get("started")):  # as reply: an agent in that pane now would be another one (#465)
         return say("Not sent: the agent's session is gone")
+    session = target.get("session")
     try:
-        mux = multiplexers.get(target["address"]["multiplexer"])
-        if mux.agent(pane) is None:
-            return say("Not sent: the agent's session is gone")
-        if record_presence(run["card"]) != "available":
-            return say(UNAVAILABLE)
-        if not alive(target.get("pid"), target.get("started")):
-            return say("Not sent: the agent's session is gone")
-        width = mux.width(pane) if callable(getattr(mux, "width", None)) else None
-        if not shown(mux.screen(pane), target["ask"]["text"], width):
-            return say("Not sent: the agent's terminal does not show this approval now. Look at the agent's terminal")
-        # The read and the key are two commands: hc and herdr have no "press only if the screen is still this" call
-        # (both API schemas read, 2026-12-16). So both keys are letters, never esc: when a person answered the dialog in
-        # the terminal in that instant, a letter lands in Codex's message box and stops nothing, where esc would
-        # interrupt the turn (#699). Codex 0.178 takes n as its "No" (seen live; test_approve_live.py holds it).
-        if why := branch_refusal(run):
-            return say(f"Not sent. {why}")
-        if not session_owns_track(run["card"], target):
-            return say("Not sent: the terminal changed tracks")
-        mux.press(pane, "y" if args.allow else "n")
-    except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
+        outcome, detail = agent_inbox.deliver("codex", target, "inspect", session=session)
+        if outcome == "ok" and detail.get("waiting") != "approval":
+            return say(SERVER_SAYS["no approval waits"])
+        if outcome == "ok":
+            if record_presence(run["card"]) != "available":
+                return say(UNAVAILABLE)
+            if not alive(target.get("pid"), target.get("started")):
+                return say("Not sent: the agent's session is gone")
+            if why := branch_refusal(run):
+                return say(f"Not sent. {why}")
+            if not session_owns_track(run["card"], target):
+                return say("Not sent: the terminal changed tracks")
+            outcome, detail = agent_inbox.deliver("codex", target, "approve", origin="human", text=target["ask"]["command"],
+                                                  answer="allow" if args.allow else "deny", session=session)
+    except Exception as error:  # noqa: BLE001 - OSError, or anything the client did not foresee
         core.log("track", f"{args.card} approve: {' '.join(str(error).split())}")
+        return say("Delivery could not be confirmed: look at the agent's terminal")
+    if outcome == "refused":
+        return say(SERVER_SAYS.get(detail) or f"Not sent: {detail}")
+    if outcome != "ok":
         return say("Delivery could not be confirmed: look at the agent's terminal")
     if args.allow:
         return say("Allowed.", 0)
     reason = one_line(args.message)
     if not reason:
         return say("Denied.", 0)
-    for _ in range(10):  # Codex closes the dialog a moment after the key; until then the multiplexer refuses the text
-        try:
-            if record_presence(run["card"]) != "available":
-                break
-            if why := branch_refusal(run):
-                return say(f"Denied. The reason was not sent. {why}")
-            if not session_owns_track(run["card"], target):
-                return say("Denied. The reason was not sent because the terminal changed tracks")
-            mux.prompt(pane, reason)
-            return say("Denied. The reason was sent to the agent.", 0)
-        except multiplexers.Blocked:
-            time.sleep(0.5)
-        except Exception as error:  # noqa: BLE001 - as above
-            core.log("track", f"{args.card} approve reason: {' '.join(str(error).split())}")
-            break
-    return say("Denied. The reason was not sent: use Reply")
+    if why := branch_refusal(run):
+        return say(f"Denied. The reason was not sent. {why}")
+    if not session_owns_track(run["card"], target):
+        return say("Denied. The reason was not sent because the terminal changed tracks")
+    outcome, _ = agent_inbox.deliver("codex", target, "follow_up", origin="human", text=reason, session=session)
+    return say("Denied. The reason was sent to the agent.", 0) if outcome == "ok" else say(
+        "Denied. The reason was not sent: use Reply")
 
 
 def reply(args):
@@ -1000,7 +994,8 @@ def ask_of(payload):
         kind, question = "approval", {"text": redact.secrets(f"{tool}: {detail}")[:ASK_CUT], "options": []}
     blocks = question_blocks(questions) if nowait and first else []
     return {"kind": kind, **question, "text": question["text"][:ASK_CUT], **({"questions": blocks} if blocks else {}),
-            "nowait": nowait, "tool": None if nowait else tool, "sha": None if nowait else fingerprint(tool, payload.get("tool_input"))}
+            "nowait": nowait, "tool": None if nowait else tool, "sha": None if nowait else fingerprint(tool, payload.get("tool_input")),
+            **({"command": spec["command"]} if kind == "approval" and payload.get("agent") == "codex" and isinstance(spec.get("command"), str) else {})}
 
 
 SKILL_PHASES = ("brainstorm", "plan", "build", "review-branch", "debug")
