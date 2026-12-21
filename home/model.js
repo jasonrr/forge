@@ -366,7 +366,7 @@ export const termControls = (state, caps) => ({
   stop: state === "gone" ? TERM_OFF.gone : state === "blocked" ? TERM_OFF.stopDialog : !caps.interrupt ? TERM_OFF.noStop : state !== "working" ? TERM_OFF.idle : null,
   hint: state === "working" ? "It reaches the agent when this turn ends." : "",
 });
-// The arguments of an approval (engine/muster/track.py approve): one key in the terminal of a Full access run's Codex agent. The engine's approve key says when; Home never decides that.
+// The arguments of an approval (engine/muster/track.py approve): an answer to a Full access run's Codex agent through its own app-server. The engine's approve key says when; Home never decides that.
 // --expect: the id of the approval as the engine has it now; actions.js approve first checks it is the one the surface drew.
 export const approveArgv = (run, input) => { const base = ["approve", run.card, `--expect=${run.approve.id}`]; return input?.allow ? { argv: [...base, "--allow"] }
   : input?.deny ? { argv: [...base, "--deny", ...(String(input.message ?? "").trim() ? [`--message=${String(input.message).trim()}`] : [])] } : { error: "Allow or deny." }; };
