@@ -81,3 +81,4 @@ None.
 - T1 commit af0e7369, ea707b1c — deviation: the README has a table row for messages to a running agent (the design asks for it, the plan does not); the ACP relay is named as a multiplexer that has no panes — not fixed: none
 - T2 commit f3b68339 and its review fix — deviation: the parts table has a Release row; "ad-hoc run" is "from a written request", a glossary word — not fixed: none
 - T3 commit 4c0f593e and its review fix — deviation: none — not fixed: none
+- T4 commit 80be4496 and its review fix — deviation: none (skills/README.md is safe: pi skips a root file with no description, omp loads only SKILL.md) — not fixed: none
