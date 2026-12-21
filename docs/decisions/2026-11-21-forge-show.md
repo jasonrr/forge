@@ -1,5 +1,7 @@
 # Forge show: charts beside the session without cockpit
 
+> Moved (2026-12-21): the show tool is now jasonrr/show.
+
 Issue: #51. Date: 2026-11-21. Approved by the owner on 2026-11-21.
 
 ## Problem

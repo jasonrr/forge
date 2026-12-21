@@ -1,5 +1,7 @@
 # Show pages from remote machines in a local floating window
 
+> Moved (2026-12-21): the show tool is now jasonrr/show.
+
 ## Problem
 
 A show page opened by an agent on another machine (mbp-dev) runs terminal-browser there. The Mac only views its pixels over Herdr's remote path, and every new frame there can blank the whole pane: page updates, hover, every scroll tick. A desktop viewing a local terminal never flickers (see docs/learnings.md, show-pane-remote). Herdr keeps every pane of a remote space on that machine, and a mod pane can't hold a terminal, so the page can't become a local pane. A local floating window can show it.

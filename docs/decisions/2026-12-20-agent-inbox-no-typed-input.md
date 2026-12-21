@@ -1,5 +1,7 @@
 # One inbox for each agent: no typed terminal input
 
+> Superseded in part (2026-12-21): the show tool is no longer forge code (jasonrr/show); its typed pick, issue #839, moved with it.
+
 Date: 2026-12-20. Replaces the unapproved draft `2026-12-20-tmux-message-running-agent.md` (removed from the repository).
 
 ## Problem

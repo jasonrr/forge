@@ -21,18 +21,16 @@ The inbox is for Claude Code, pi and omp. Codex receives a message through its o
 |---|---|---|
 | `hooks/hooks.json` | Read by Claude Code and Codex. | Runs `session-start.sh` on SessionStart, and `track.sh` on UserPromptSubmit, PostToolUse, PermissionRequest, Stop and SessionEnd. |
 | `hooks/claude-hooks.json` | Read by Claude Code only (`.claude-plugin/plugin.json` names it). | Loads `forge.js` as the plugin's hooks module and runs `track.sh` on PostToolUseFailure. It is separate because Codex refuses a hooks file with keys other than `description` and `hooks`. |
-| `hooks/session-start.sh` | SessionStart of Claude Code and Codex. | Prints the routing block as session context when the dev-loop file says `routing: on`, with one line naming the mode when it is `auto` or `yolo`. Starts the show watcher on a machine that opted in. |
+| `hooks/session-start.sh` | SessionStart of Claude Code and Codex. | Prints the routing block as session context when the dev-loop file says `routing: on`, with one line naming the mode when it is `auto` or `yolo`. |
 | `hooks/dev-loop.sh` | Called by `session-start.sh`, `track.sh`, `pi/extensions/routing.ts`, the skills and web Home. | Prints the dev-loop file as the main branch has it, or nothing. |
 | `hooks/routing.md` | Never run. | The routing block: which skill an agent runs for which kind of request. `session-start.sh` and `routing.ts` read it. |
 | `hooks/track.sh` | Each event in `hooks.json`, and PostToolUseFailure. `track.ts` calls it for pi and omp. | Reports the event to `muster track` and `muster hook`. See below. |
-| `hooks/forge.js` | Claude Code loads it from `claude-hooks.json`. | The one hooks module of the plugin. Registers `session.start` and `prompt.compose` once and calls `show.js` and `inbox.js`. |
-| `hooks/show.js` | Called by `forge.js`. | Part of the show tool: see [show/README.md](../show/README.md). |
+| `hooks/forge.js` | Claude Code loads it from `claude-hooks.json`. | The one hooks module of the plugin. Registers `session.start` and `prompt.compose` once and calls `inbox.js`. |
 | `hooks/inbox.js` | Called by `forge.js`. | Reads command files from the session's inbox folder and writes answers to its outbox folder. It opens when `<CLAUDE_PLUGIN_DATA>/inbox/<pid>/in` exists, which `track.sh` or the tool `forge_return_address` makes. A copy of `engine/muster/claude_inbox/hooks/inbox.js`. |
 | `pi/extensions/routing.ts` | pi and omp, before each agent turn. | Adds the routing block to the system prompt when the dev-loop file says `routing: on`, with the same mode line. |
-| `pi/extensions/show.ts` | pi and omp, at load. | Part of the show tool: see [show/README.md](../show/README.md). |
 | `pi/extensions/track.ts` | pi and omp, at their events. | Reports them through `track.sh`, holds permission requests for web Home's answer, and reads the inbox. Registers the tool `forge_return_address`, and in pi `forge_ask`. In pi it refuses an `ask_user` call with one question and choices, and names `forge_ask` in its reason. |
 
-`package.json` lists the three extensions, and pi and omp load them from that list.
+`package.json` lists the two extensions, and pi and omp load them from that list.
 
 ## When events are reported
 
@@ -49,7 +47,6 @@ bash hooks/back-out.test.sh
 bash hooks/standards.test.sh
 node --test hooks/inbox.test.mjs
 node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs
-node --test show/*.test.mjs
 node --experimental-strip-types --input-type=module -e 'await import(new URL("pi/extensions/routing.ts", "file://" + process.cwd() + "/"))'
 ```
 

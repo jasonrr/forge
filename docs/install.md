@@ -13,7 +13,8 @@ It installs uv when it is missing. Then it asks:
 - which agents you use: Claude Code, Codex, pi, omp;
 - which multiplexers you use: the Herdr desktop app, the herdr TUI, Orca, tmux; and, when you pick more than one, which one starts new work;
 - whether you want web Home;
-- whether you want Sandboxed runs.
+- whether you want Sandboxed runs;
+- when you pick the Herdr desktop app, whether you want [show](#show-optional).
 
 It lists each part as done or missing, asks once, and installs the missing parts. It can stop for a sign-in or for muster's settings. muster and its three timers are always on the list. You can run it again at any time.
 
@@ -126,7 +127,7 @@ For the Herdr desktop app:
 
     bash scripts/install-herdr-mod.sh
 
-It links forge's Herdr mods and adds three keys, which open web Home in `terminal-browser`:
+It links forge's Herdr mod and adds three keys, which open web Home in `terminal-browser`:
 
 | Key | Page |
 |---|---|
@@ -138,22 +139,26 @@ It does not replace a key you already use. The keys need Node to install, and He
 
 The keys open `http://127.0.0.1:8801`. When web Home runs on another machine, add `--home-url https://<tailnet name>:8802`. A later run without `--home-url` keeps the address.
 
-Install the mods on the machine where you use Herdr. `forge-open` is a 1 px strip at the bottom of the window. It lets **Open agent** in web Home show that agent in this window, also when web Home runs on another machine.
+Install the mod on the machine where you use Herdr. `forge-open` is a 1 px strip at the bottom of the window. It lets **Open agent** in web Home show that agent in this window, also when web Home runs on another machine.
 
 ## OpenMausBot
 
 On the machine that runs [OpenMausBot](https://github.com/milind-soni/OpenMausBot):
 
-    bash scripts/install-openmausbot-skill.sh
+    bash scripts/install-openmausbot-skill.sh --pack
 
-It links skills for a bot into `~/.claude/skills`. Use `--pack` to give the bot the skills that start and watch runs.
+It links the skills that start and watch runs into `~/.claude/skills`.
 
 | Option | What it does |
 |---|---|
-| `--pack` | Links `forge-muster` and `forge-coordinate`, the skills to start and watch runs. |
+| `--pack` | Required. Links `forge-muster` and `forge-coordinate`, the skills to start and watch runs. |
 | `--into <folder>` | Links into this folder instead, for one bot. |
 
 Read [docs/surfaces.md](surfaces.md) before you use `--pack`: it says which bots must not have it.
+
+## Show (optional)
+
+Show draws charts, tables and pages beside an agent in the Herdr desktop app. It is a separate repository, [jasonrr/show](https://github.com/jasonrr/show), and forge works without it. `bash scripts/install.sh` offers it when you pick the Herdr desktop app. It clones the repository to `~/.local/share/show` and runs its `install.sh`. `forge update` pulls that folder and runs `install.sh` again. The repository's README says how to use it.
 
 ## Engine
 

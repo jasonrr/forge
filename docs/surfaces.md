@@ -219,7 +219,7 @@ A Claude Code, Codex, pi or omp session running forge's skills from `skills/`. I
 
 A bot polls `muster status --json` on its own schedule. No command blocks until a run changes.
 
-A bot gets the skill pack: `forge-muster` (its rules for starting runs, watching and answering), `forge-coordinate` (`engine/skills/coordinate`) and `forge-show`. Bots call `muster` and never build, so they get none of forge's loop skills. Every link name starts with `forge-`, so a person's own `coordinate` skill is never replaced.
+A bot gets the skill pack: `forge-muster` (its rules for starting runs, watching and answering), `forge-coordinate` (`engine/skills/coordinate`). Bots call `muster` and never build, so they get none of forge's loop skills. Every link name starts with `forge-`, so a person's own `coordinate` skill is never replaced.
 
 Run one of these from the main checkout:
 
@@ -228,4 +228,4 @@ Run one of these from the main checkout:
 
 A Claude bot reads `~/.claude/skills` only with "Also use my Claude Code skills" (`claudeUserSkills`) on. A Codex bot needs `--into FOLDER/.agents/skills`.
 
-Without `--into`, the pack reaches every bot on this machine that reads `~/.claude/skills`, and every Claude Code session there, which gets `forge-show` and `forge-muster` (its description and first line tell a session that is not a bot to ignore it) and `forge-coordinate` (beside `forge:coordinate` where Claude Code has the forge plugin). `--into` installs it for one bot. On a machine with a bot that anyone but the operator can write to, use `--into` for the operator-only bots only.
+Without `--into`, the pack reaches every bot on this machine that reads `~/.claude/skills`, and every Claude Code session there, which gets `forge-muster` (its description and first line tell a session that is not a bot to ignore it) and `forge-coordinate` (beside `forge:coordinate` where Claude Code has the forge plugin). `--into` installs it for one bot. On a machine with a bot that anyone but the operator can write to, use `--into` for the operator-only bots only.

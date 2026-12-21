@@ -1,5 +1,7 @@
 # Show tool edge fixes
 
+> Moved (2026-12-21): the show tool is now jasonrr/show.
+
 Status: approved by Jason on 2026-12-17 through dispatcher t3zk. Issues: #76, #71, #254, #54.
 
 ## Findings and scope

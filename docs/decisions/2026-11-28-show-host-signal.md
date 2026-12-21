@@ -1,5 +1,7 @@
 # forge show: tell omp from plain pi by `pi.arktype`, not `pi.typebox`
 
+> Moved (2026-12-21): the show tool is now jasonrr/show.
+
 Issue #60 (from PR #58).
 
 ## Problem
