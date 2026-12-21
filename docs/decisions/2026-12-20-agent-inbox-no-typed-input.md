@@ -109,3 +109,4 @@ Spike code and records (scratch, can be lost at a restart): `/private/tmp/claude
 - review commit 43fa26b4 — deviation: the Claude reader writes OUT/<id>.taken before it delivers and skips a command that has one (a reload no longer delivers twice); forge_return_address awaits an opening in progress — not fixed: none
 - Stage 3a T1 commit 2cde0600 — deviation: none — not fixed: none
 - Stage 3a T2 commit 9e7a5bd1 — deviation: none (websockets 17.4 has every name the plan uses) — not fixed: none
+- Stage 3a T3 commit 50338287 f6ab5ffe — deviation: review added: a thread/read answer of the wrong shape is refused (it raised), and an answer with no result to the request that acts is uncertain (it was ok); review p3 left as is: every non-zero exit of codex queue is uncertain, as the contract says — not fixed: none
