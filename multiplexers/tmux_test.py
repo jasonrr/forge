@@ -371,16 +371,16 @@ class DetectTest(unittest.TestCase):
         env = {'CODEX_THREAD_ID': thread, 'CODEX_SESSION_ID': thread, 'CODEX_TOOL_CALL_ID': 'call'}
         me = os.getuid()
         table = f'10 20 {me}\n20 30 {me}\n30 1 0'
-        endpoint = 'unix:///tmp/a'
 
-        def argv(pid):
-            self.assertNotEqual(pid, 30)
-            return endpoint
+        def endpoint(pid):
+            if pid == 30:
+                raise OSError('process arguments unavailable')
+            return 'unix:///tmp/a' if pid == 20 else None
 
-        with patch.dict(os.environ, env, clear=True), patch.object(tmux.os, 'getpid', return_value=10), patch.object(tmux, 'command', return_value=table), patch.object(tmux, 'codex_endpoint', side_effect=lambda pid: argv(pid) if pid == 20 else None), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_listener', return_value={'socket_path': '/tmp/a', 'socket_dev': 1, 'socket_ino': 2}):
-            self.assertEqual(tmux.codex_address()['server_pid'], 20)
-            own = table.replace('30 1 0', f'30 1 {me}')
-            with patch.object(tmux, 'command', return_value=own), patch.object(tmux, 'codex_endpoint', side_effect=lambda pid: endpoint if pid == 20 else (_ for _ in ()).throw(OSError('x')) if pid == 30 else None):
+        with patch.dict(os.environ, env, clear=True), patch.object(tmux.os, 'getpid', return_value=10), patch.object(tmux, 'codex_endpoint', side_effect=endpoint), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_listener', return_value={'socket_path': '/tmp/a', 'socket_dev': 1, 'socket_ino': 2}):
+            with patch.object(tmux, 'command', return_value=table):
+                self.assertEqual(tmux.codex_address()['server_pid'], 20)
+            with patch.object(tmux, 'command', return_value=table.replace('30 1 0', f'30 1 {me}')):
                 with self.assertRaisesRegex(tmux.CodexAddressRefused, 'ancestor arguments unavailable'):
                     tmux.codex_address()
 
