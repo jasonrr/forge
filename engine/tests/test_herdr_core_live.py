@@ -46,7 +46,7 @@ def under(path):
 
 
 @pytest.fixture
-def clone(request):
+def clone():
     core.prepare_env()  # the sandbox fixture rewrote PATH; this puts ~/.local/bin back
     path = ROOT / "clone"
     if not path.exists():
@@ -77,7 +77,7 @@ def clean(clone):
 
 @pytest.fixture(autouse=True)
 def leftovers(request):
-    if os.environ.get("HC_LIVE") != "1" or "live_payload" in request.node.name:  # an offline run and the offline test touch no hc
+    if os.environ.get("HC_LIVE") != "1" or not request.node.get_closest_marker("skipif"):  # an offline run and the offline test (no LIVE mark) touch no hc
         yield
         return
     clone = request.getfixturevalue("clone")
@@ -148,7 +148,11 @@ def test_a_killed_name_can_be_reused(clone):
     assert herdr_core.get(NAME)["state"] == "live"
 
 
-STAND_IN = "import json,os,sys; json.dump(dict(os.environ), open(sys.argv[1],'w'))"
+# The dump holds the person's whole environment: mode 0600 from the start, renamed when whole.
+STAND_IN = ("import json,os,sys; p=sys.argv[1]; f=os.fdopen(os.open(p+'.tmp',os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'w'); "
+            "json.dump(dict(os.environ),f); f.close(); os.rename(p+'.tmp',p)")
+# Per terminal, not per start: hc's ids, and the typed interactive shell's tty and prompt-plugin (p10k) names.
+PER_TERMINAL = {"_", "SHLVL", "OLDPWD", "HC_SCOPE", "OSC7577_TOKEN", "HC_TERMINAL_ID", "P9K_TTY", "_P9K_TTY", "_P9K_SSH_TTY"}
 LIVE_PAIRS = ["GH_TOKEN=", "FORGE_LIVE=1", "ODD=a b"]
 
 
@@ -259,17 +263,19 @@ def test_the_environment_equals_the_typed_lines_in_a_real_terminal(clone, monkey
         herdr_core.create(PATH, PATH, new,
                           herdr_core.start_line([sys.executable, "-c", STAND_IN, str(files[new])], LIVE_PAIRS, clean_))
         before, after = saved(files[ctrl]), saved(files[new])
-        marks = {ctrl, new, herdr_core.get(ctrl)["address"], herdr_core.get(new)["address"]}
     finally:
-        for n, path in files.items():
-            herdr_core.close_tab(n)
-            path.unlink(missing_ok=True)
-    # Per terminal, not per start: hc's scope and token, and the interactive shell's tty and prompt-plugin (p10k) names.
-    dropped = sorted(k for k in {*before, *after} if k in ("_", "SHLVL", "OLDPWD", "HC_SCOPE", "OSC7577_TOKEN")
-                     or k.lstrip("_").startswith("P9K") or any(m in str(d.get(k, "")) for m in marks for d in (before, after)))
-    kept = {k for k in {*before, *after} if k not in dropped}
+        for path in files.values():  # the dumps hold secrets: gone first, whatever close_tab does
+            for p in (path, Path(f"{path}.tmp")):
+                p.unlink(missing_ok=True)
+        for n in files:
+            try:
+                herdr_core.close_tab(n)
+            except core.CommandError as error:  # the other one is still closed
+                print("LIVE close_tab failed:", str(error)[:120])
+    assert "PATH" in before and "PATH" in after
+    kept = {k for k in {*before, *after} if k not in PER_TERMINAL}
     differ = sorted(k for k in kept if before.get(k) != after.get(k))  # names only: the values hold the person's secrets
-    assert not differ, f"environments differ in {differ} (dropped {dropped})"
+    assert not differ, f"environments differ in {differ}"
 
 
 @LIVE
@@ -280,13 +286,14 @@ def test_a_finished_terminal_of_the_name_is_made_again_with_the_agent(clone, mon
     args = (name, "claude", name, ["claude", "--model", "haiku"], [])
     try:
         herdr_core.start_agent(*args, workspace=PATH, path=PATH)  # returns at the trust dialog, left as it is
-        old = herdr_core.get(name)
-        os.kill(old["pid"], signal.SIGKILL)  # the terminal's own pid (the wrapper zsh), from its own hc get
-        gone = until(lambda: herdr_core.get(name) is None)
-        print("LIVE after SIGKILL of the wrapper: finished" if gone else f"LIVE after SIGKILL: {herdr_core.get(name)}")
+        old = herdr_core.get(name)["address"]
+        core.run(["hc", "kill", name, "--json"])  # leaves the terminal finished; it keeps its name
+        assert until(lambda: herdr_core.get(name) is None)
+        assert json.loads(core.run(["hc", "get", old, "--json"]))["state"] != "live"
         herdr_core.start_agent(*args, workspace=PATH, path=PATH)
         t = herdr_core.get(name)
-        assert t["address"] != old["address"] and t["state"] == "live"
+        assert t["address"] != old and t["state"] == "live"
+        assert sh("hc", "get", old, "--json").returncode != 0  # the finished one was removed
         assert multiplexers.runs(t["foreground"]["argv"], "claude")
     finally:
         herdr_core.close_tab(name)
