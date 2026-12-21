@@ -22,7 +22,6 @@ from . import (
     SHELLS,
     Blocked,
     NotReady,
-    clean_env,
     codex_idle_child,
     git_worktrees,
     helper,
@@ -31,6 +30,9 @@ from . import (
     processes,
     program,
     runs,
+    settled,
+    start_line,
+    starting,
     under,
 )
 
@@ -42,27 +44,6 @@ START_WAIT = 120   # s Claude may take to be ready (herdr's start --timeout 1200
 WINDOW_WAIT = 30   # s a window muster opened may take to answer `herdr-app status`
 SEND_WAIT = "10"   # s `hc send --wait` waits on the turn before it checks in; `started: true` is proof either way
 clock, sleep = time.time, time.sleep  # tests replace both
-
-# The app's own wrapper for `herdr-app do space.new --argv` (live 2026-12-20): zsh runs the program, then becomes a login
-# shell when it exits, so the terminal stays live with a shell, as the typed line's shell did. Its pid is the terminal's;
-# the program is its depth-1 child and hc's foreground while it runs.
-ZSH = "/bin/zsh"
-AFTER = '"$@"; exec "$0" -li'
-
-
-def start_line(argv, env, clean=False):
-    """The argv `hc run` starts: the agent under the app's wrapper with env's pairs (`env K=V …`, as typed before), or
-    when clean `env -i` with clean_env's names, which the wrapper's own login shell expands as the typed line's shell
-    did, then env's pairs. Nothing is typed. The pairs are in this argv, so an error must never quote it."""
-    if clean:
-        return [ZSH, "-lic", f"{clean_env(())} {AFTER}", ZSH, *env, *argv]
-    return [ZSH, "-lic", AFTER, ZSH, *(["env", *env] if env else []), *argv]
-
-
-def starting(argv):
-    """The wrapper zsh before it has started the program (it reads its rc files): a start in progress."""
-    return any(a.endswith(AFTER) for a in argv)
-
 
 def own_shell(t):
     """The terminal's foreground is a shell whose pid is the terminal's own: no program runs in it."""
@@ -364,18 +345,26 @@ def start_agent(name, kind_, pane_id, argv, env, clean=False, *, workspace, path
         old = known(pane_id)
         if old and labels(old).get(LABEL) == workspace:  # finished, and ours: --keep must not recover it
             core.run(["sh", "-c", end_step(old["address"])])
-    running = ((t or {}).get("foreground") or {}).get("argv") or []
-    if starting(running):
-        running = []  # the wrapper still reads its rc files: wait on it
-    elif own_shell(t):
-        work = under(t["pid"], processes())
-        if work:
-            raise core.CommandError(f"herdr-core: {pane_id} has a shell with work in it ({work[0][2][:80]}); "
-                                    "nothing started")
-        core.run(["sh", "-c", end_step(t["address"])])  # nothing runs in it: make it again with the agent
-        running = []
-    if running and not runs(running, kind_):
-        raise core.CommandError(f"herdr-core: {pane_id} already runs {' '.join(running)[:80]}; nothing started")
+
+    def empty():
+        """The terminal when it is at its own shell with nothing under it, None when it is to be waited on; else raises."""
+        now = get(pane_id)
+        running = ((now or {}).get("foreground") or {}).get("argv") or []
+        if starting(running):
+            return None  # the wrapper still reads its rc files: wait on it
+        if own_shell(now):
+            work = under(now["pid"], processes())
+            if work:
+                raise core.CommandError(f"herdr-core: {pane_id} has a shell with work in it ({work[0][2][:80]}); "
+                                        "nothing started")
+            return now
+        if running and not runs(running, kind_):
+            raise core.CommandError(f"herdr-core: {pane_id} already runs {' '.join(running)[:80]}; nothing started")
+        return None
+
+    left = settled(empty, sleep)
+    if left:
+        core.run(["sh", "-c", end_step(left["address"])])  # nothing runs in it: make it again with the agent
     create(workspace, path, pane_id, start_line(argv, env, clean))
     deadline = clock() + START_WAIT
     now, shells = None, 0

@@ -15,6 +15,7 @@ import muster.pipeline as pipeline
 import muster.runs as runs
 import muster.states as states
 from tests import steps, stored
+from tests.fake_herdr import starts
 from tests.test_role_runs import orca_machine, srt  # noqa: F401 - fixture
 from tests.test_runs import clone, fire, machine  # noqa: F401 - fixtures
 
@@ -38,7 +39,7 @@ def launch(clone, tmp_path, **kw):
 
 
 def tabs(machine):
-    return [c for c in machine["calls"] if c[:3] == ["herdr", "tab", "create"]]
+    return [c for c in machine["calls"] if c[:3] == ["herdr", "api", "layout.apply"]]
 
 
 def args(**kw):
@@ -160,7 +161,7 @@ def test_ensure_sessions_finishes_a_session_whose_agent_did_not_start(machine, c
     with launcher.launch_lock(runs.run_dir(card)):
         pipeline.ensure_sessions(run, state)
     [session] = pipeline.load(card)["sessions"]
-    assert session["prompt"]["state"] in multiplexers.DELIVERED and len(tabs(machine)) == 1
+    assert session["prompt"]["state"] in multiplexers.DELIVERED and len(tabs(machine)) == 2  # the pane whose agent exited at start is closed and made again
     assert runs.load(card)["launched"] is True
 
 
@@ -427,8 +428,8 @@ def test_every_codex_session_gets_the_mapped_model(machine, clone, srt, tmp_path
         pipeline.start_session(run, state, "reviewer", "sonnet", "Review it.", out="/x/findings.json",
                                label="t1-reviewer")
     assert state["sessions"][1]["model"] == "gpt-mid"
-    starts = [c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"]]
-    assert [c[c.index("-m") + 1] for c in starts] == ["gpt-small", "gpt-mid"]
+    made = starts(machine["calls"])
+    assert [c[c.index("-m") + 1] for c in made] == ["gpt-small", "gpt-mid"]
 
 
 @pytest.mark.parametrize("kind", ["plan", "design"])

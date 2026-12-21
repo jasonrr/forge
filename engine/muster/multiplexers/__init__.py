@@ -14,7 +14,7 @@ shapes and fills only the fields it really has. A record made before this seam n
 - `open_worktree(clone, path, label) -> workspace`: the multiplexer's workspace for an existing checkout.
 - `panes(workspace) -> [{"pane_id", "workspace_id", "terminal_id", "agent"}]`: agent is the kind, or None.
 - `pane(pane) -> {"pane_id", "workspace_id"} | None`: None only when the pane is gone.
-- `open_tab(workspace, path, label, env, title) -> pane`: a shell tab in the checkout; title names the agent; herdr-core makes none: its start_agent makes the terminal with the agent.
+- `open_tab(workspace, path, label, env, title) -> pane`: a shell tab in the checkout; title names the agent; herdr-core and herdr make none: their start_agent makes the terminal with the agent.
 - `session(rec) -> (present, identity)`: native incarnation evidence for Stop. False presence requires native absence; None means uncertainty.
 - `close_tab(pane)`: end and remove one pane muster opened (open_tab); one already gone counts as closed.
 - `agent(target) -> {"agent", "name", "cwd", "foreground_cwd", "agent_status", "state_change_seq",
@@ -25,7 +25,7 @@ shapes and fills only the fields it really has. A record made before this seam n
   "reason" (herdr-core: hc's status kind and msg, "auth: Login reached its time limit · Please run /login").
 - `start_agent(name, kind, pane, argv, env, clean=False)`: start the agent's whole command line (the adapter's
   command, muster/<kind>.py) in the pane, returning once it is ready or shows a dialog; raises core.CommandError otherwise (the caller then reads `agent(pane)` itself). clean (a
-  role run): the agent starts with nothing inherited from the pane's shell but `clean_env`'s names, then env's pairs. herdr-core takes workspace and path too and makes the terminal with the agent as its program, typing nothing.
+  role run): the agent starts with nothing inherited from the pane's shell but `clean_env`'s names, then env's pairs. herdr-core takes workspace and path too, and herdr workspace, path, tab and save_pane, and each makes the terminal with the agent as its program, typing nothing.
 - `prompt(pane, text) -> agent_status`: send one prompt; raises Blocked when refused before anything was sent,
   Refused when safety cannot be proven before the write, core.CommandError when delivery is unproven. Orca
   accepts expected_agent from the caller's agent observation, so an encoded pane cannot silently retarget a write.
@@ -94,6 +94,42 @@ def clean_env(env):
     """`env -i` with BASICS from the shell the line is typed into (`NAME="$NAME"`, which that shell expands), then
     env's pairs: what follows starts with nothing else, so nothing the operator's shell exports needs scrubbing."""
     return " ".join(["env -i", *(f'{name}="${name}"' for name in BASICS), *(shlex.quote(pair) for pair in env)])
+
+
+# The Herdr app's own wrapper for a program (live 2026-12-20), which herdr TUI's start uses too (stage 4b): zsh runs the
+# program, then becomes a login shell when it exits, so the terminal stays live with a shell, as the typed line's shell
+# did. Its pid is the terminal's own; the program is its depth-1 child and the foreground while it runs.
+ZSH = "/bin/zsh"
+AFTER = '"$@"; exec "$0" -li'
+
+
+def start_line(argv, env, clean=False):
+    """The argv a Herdr terminal or herdr pane starts with: the agent under the wrapper with env's pairs (`env K=V …`, as
+    typed before), or when clean `env -i` with clean_env's names, which the wrapper's own login shell expands as the typed
+    line's shell did, then env's pairs. Nothing is typed. The pairs are in this argv, so an error must never quote it."""
+    if clean:
+        return [ZSH, "-lic", f"{clean_env(())} {AFTER}", ZSH, *env, *argv]
+    return [ZSH, "-lic", AFTER, ZSH, *(["env", *env] if env else []), *argv]
+
+
+def starting(argv):
+    """The wrapper zsh before it has started the program (it reads its rc files): a start in progress. Matched in the
+    joined line, because a multiplexer that gives only a command line gives the script's words apart (herdr.words)."""
+    return AFTER in " ".join(argv)
+
+
+def settled(judge, sleep):
+    """judge() for a terminal of the launch that is to be waited on or made again; a refusal (core.CommandError) stands
+    only after 10 s of refusals. A login shell that has just started (its agent exited, or herdr came back after a
+    restart) runs its rc files for a second or two, and in that time looks like other work (live 2026-12-20: stty,
+    path_helper, a second zsh, or an agent record not yet dropped)."""
+    for left in reversed(range(20)):
+        try:
+            return judge()
+        except core.CommandError:
+            if not left:
+                raise
+        sleep(0.5)
 
 
 def get(name):

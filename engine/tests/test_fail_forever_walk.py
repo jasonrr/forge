@@ -201,7 +201,7 @@ def sending(ship, tmp_path):
     finished_run(ship)
     recommend(ship, tmp_path, "send-back", feedback="Rename x.")
     pane = runs.load(ship["card"])["pane"]
-    ship["world"].agents.pop(pane)
+    ship["world"].exit_agent(pane)
     typed = []
     ship["world"].on_submit = typed.append
     tap(ship, "send-back")

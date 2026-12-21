@@ -1,4 +1,5 @@
-"""The Herdr app start (herdr_core.start_line) gives each agent the argv and environment the typed start line gave.
+"""The direct start (multiplexers.start_line) of the Herdr app and of herdr TUI gives each agent the argv and environment the
+typed start lines gave.
 Real processes: /bin/zsh runs both, and a stand-in for each agent program saves what it got. No hc, no network.
 One known difference: a typed line went through the person's zsh aliases and precmd hooks; the direct start does not."""
 import json
@@ -10,12 +11,16 @@ import sys
 import pytest
 
 from muster import core, multiplexers
-from muster.multiplexers import clean_env, herdr_core
+from muster.multiplexers import clean_env
 
 pytestmark = pytest.mark.skipif(not os.path.exists("/bin/zsh"), reason="needs /bin/zsh (the Herdr app's shell)")
 KINDS = ("claude", "codex", "pi", "omp")
 HOOK = ["muster", "hook", "--card", "t_card"]
 PAIRS = ["GH_TOKEN=", "MUSTER_HOOK=muster hook --card 't 1'", "ODD=a \"b\" `c` $d\nnext"]
+
+# Set by the shells of the typed lines (herdr's tab login shell, a role's middle `zsh -f`) and by the wrapper's own shell,
+# so they differ by shell, not by start: ignored on both sides. Any other differing name is a finding to report.
+IGNORED = {"PWD", "OLDPWD", "SHLVL", "_"}
 
 
 def typed_line(argv, env, clean):
@@ -71,16 +76,42 @@ def command(kind, mode, settings):
                                       cwd=str(settings.parent))
 
 
+def herdr_core_typed(kind, argv, env, clean):
+    """What herdr-core ran before stage 4 (ac9b7e33): the typed line in a login shell."""
+    return ["/bin/zsh", "-lic", typed_line(argv, env, clean)], {}
+
+
+def herdr_typed(kind, argv, env, clean):
+    """What herdr TUI ran before stage 4b (80743b62), as one /bin/zsh -lic and the env its tab added: `herdr tab create
+    --env` gave the tab's login shell env's pairs; a pi or omp role typed `exec <clean_env> <srt line>` (`herdr pane run`);
+    another role first typed `exec <clean_env> /bin/zsh -f`; then `herdr agent start` typed the kind's name and argv[1:]."""
+    tab = dict(pair.split("=", 1) for pair in env)
+    if clean and argv[0] == "srt":
+        return ["/bin/zsh", "-lic", f"exec {clean_env(env)} {shlex.join(argv)}"], tab
+    line = shlex.join([kind, *argv[1:]])
+    if clean:
+        return ["/bin/zsh", "-lic", f"exec {clean_env(env)} /bin/zsh -f -c {shlex.quote(line)}"], tab
+    return ["/bin/zsh", "-lic", line], tab
+
+
+@pytest.mark.parametrize("typed", [herdr_core_typed, herdr_typed], ids=["herdr-core", "herdr"])
 @pytest.mark.parametrize("mode", ["plain", "role"])
 @pytest.mark.parametrize("kind", KINDS)
-def test_the_direct_start_gives_what_the_typed_line_gave(world, kind, mode):
+def test_the_direct_start_gives_what_the_typed_line_gave(world, kind, mode, typed):
     tmp, env, out = world
     argv, clean = command(kind, mode, tmp / "settings.json"), mode == "role"
-    before = seen(["/bin/zsh", "-lic", typed_line(argv, PAIRS, clean)], env, tmp, out)
-    after = seen(herdr_core.start_line(argv, PAIRS, clean), env, tmp, out)
-    assert after == before
-    assert after["argv"] == argv[1:]
+    line, tab = typed(kind, argv, PAIRS, clean)
+    before = seen(line, {**env, **tab}, tmp, out)
+    after = seen(multiplexers.start_line(argv, PAIRS, clean), env, tmp, out)
+    assert after["argv"] == before["argv"] == argv[1:]
+    names = {*before["env"], *after["env"]} - IGNORED
+    differ = sorted(k for k in names if before["env"].get(k) != after["env"].get(k))  # names only
+    # The one known difference (stage 4b T2): herdr TUI's typed claude or codex role ran under a middle `zsh -f`, which sets
+    # LOGNAME itself. The direct start has no middle shell and leaves it out, as the Herdr app's roles always did.
+    known = ["LOGNAME"] if typed is herdr_typed and clean and argv[0] != "srt" else []
+    assert differ == known, f"environments differ in {differ}"
+    assert "LOGNAME" not in known or "LOGNAME" not in after["env"]
     assert ("FROM_THE_TERMINAL" in after["env"]) is not clean
     if clean:
-        assert set(after["env"]) - {"PWD"} <= {*multiplexers.BASICS, "__CF_USER_TEXT_ENCODING", *(p.split("=", 1)[0] for p in PAIRS)}
+        assert set(after["env"]) - IGNORED <= {*multiplexers.BASICS, "__CF_USER_TEXT_ENCODING", *(p.split("=", 1)[0] for p in PAIRS)}
         assert after["env"]["PATH"]  # expanded by the wrapper's login shell, not passed as the text $PATH

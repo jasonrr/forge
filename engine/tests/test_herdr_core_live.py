@@ -272,7 +272,8 @@ def test_the_environment_equals_the_typed_lines_in_a_real_terminal(clone, monkey
                 herdr_core.close_tab(n)
             except core.CommandError as error:  # the other one is still closed
                 print("LIVE close_tab failed:", str(error)[:120])
-    assert "PATH" in before and "PATH" in after
+    whole = "PATH" in before and "PATH" in after  # a bool, so a failure never prints an environment
+    assert whole
     kept = {k for k in {*before, *after} if k not in PER_TERMINAL}
     differ = sorted(k for k in kept if before.get(k) != after.get(k))  # names only: the values hold the person's secrets
     assert not differ, f"environments differ in {differ}"

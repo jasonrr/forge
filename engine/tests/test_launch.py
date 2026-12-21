@@ -19,7 +19,7 @@ import muster.launcher as launcher
 import muster.multiplexers.herdr as herdr
 import muster.progress as progress
 import muster.pulls as pulls
-from tests.fake_herdr import World
+from tests.fake_herdr import World, split_start, starts
 from tests.fake_inbox import FileAgent, wire
 
 HOOK = ["muster", "hook", "--card", "t_card"]
@@ -99,10 +99,10 @@ def test_the_launch_runs_no_setup_command_before_the_brief(world):
     calls = [c for c in world.calls if isinstance(c, list)]
     assert {c[0] for c in calls} <= {"herdr", "git", "gh", "ps", "inbox"}
     assert {tuple(c[1:3]) for c in calls if c[0] == "herdr"} <= {
-        ("worktree", "list"), ("worktree", "create"), ("worktree", "open"), ("tab", "create"), ("pane", "get"),
-        ("pane", "list"), ("pane", "process-info"), ("agent", "get"), ("agent", "start")}
+        ("worktree", "list"), ("worktree", "create"), ("worktree", "open"), ("api", "layout.apply"), ("pane", "get"),
+        ("pane", "list"), ("pane", "process-info"), ("agent", "get"), ("agent", "rename")}
     assert {c[3] for c in calls if c[0] == "git"} <= {"fetch", "rev-parse", "rev-list", "update-ref", "status"}
-    [start], [submit] = herdr_calls(world, "agent", "start"), inbox_calls(world)
+    [start], [submit] = herdr_calls(world, "api", "layout.apply"), inbox_calls(world)
     assert calls.index(start) < calls.index(submit)
 
 
@@ -122,15 +122,16 @@ def test_a_record_from_before_multiplexers_launches_on_herdr(world):
 def test_start_without_a_task_waits_for_idle_then_submits_the_brief_and_sees_it_working(world):
     rec = new_rec(world)
     assert ensure(world, rec) == "working"
-    [start] = herdr_calls(world, "agent", "start")
-    tail = start[start.index("--") + 1:]
+    [start] = starts(world.calls)
+    tail = split_start(start)[1][1:]
     assert tail == ["--model", "opus", "--permission-mode", "auto", "--settings", str(world.dir / "settings.json"),
                     "--plugin-dir", str(core.adapter("claude").INBOX)]
     assert not any("bypass" in a or "dangerously" in a for a in start)
     [prompt] = inbox_calls(world)  # the brief, by the inbox of the agent in the tab: never typed
     assert prompt[2:] == [rec["pane"], rec["text"]] and world.commands == [("start", "human", rec["text"])]
     assert json.loads(prompt[3].split("Task brief (JSON): ", 1)[1]) == "Do the thing.\n"
-    assert world.calls.index(start) < world.calls.index(prompt)
+    [apply] = herdr_calls(world, "api", "layout.apply")
+    assert world.calls.index(apply) < world.calls.index(prompt)
     assert last(world)["prompt"]["state"] == "working" and last(world)["step"] == "done"
     launched = json.loads((progress.activity("t_card") / "launched").read_text())
     assert launched == {"dir": str(world.dir), "sha256": rec["sha256"]}
@@ -140,8 +141,8 @@ def test_start_without_a_task_waits_for_idle_then_submits_the_brief_and_sees_it_
 def test_every_side_effect_is_preceded_by_a_saved_record_of_it(world):
     ensure(world, new_rec(world))
     assert saved_before(world, herdr_calls(world, "worktree", "create")[0])["step"] == "worktree"
-    assert saved_before(world, herdr_calls(world, "tab", "create")[0])["step"] == "tab"
-    assert saved_before(world, herdr_calls(world, "agent", "start")[0])["step"] == "agent"
+    assert saved_before(world, herdr_calls(world, "api", "layout.apply")[0])["step"] == "agent"
+    assert saved_before(world, herdr_calls(world, "agent", "rename")[0])["pane"] == last(world)["pane"]
     before = saved_before(world, inbox_calls(world)[0])
     assert before["step"] == "prompt" and before["prompt"]["state"] == "sending"
     assert before["sha256"] and "version" not in before
@@ -158,13 +159,6 @@ def test_raw_control_characters_reach_a_typed_agent_losslessly_on_one_line(world
     assert not any(ord(c) < 32 or ord(c) == 127 for c in sent)
     assert sent.startswith("Execute the authorized task")
     assert json.loads(sent.split("Task brief (JSON): ", 1)[1]) == text
-
-
-def test_a_start_that_times_out_with_claude_idle_still_proceeds_once(world):
-    world.start = "timeout-idle"
-    assert ensure(world, new_rec(world)) == "working"
-    assert len(herdr_calls(world, "agent", "start")) == 1 and len(world.submitted) == 1
-    assert any("agent start" in e for e in last(world)["evidence"])
 
 
 def test_a_start_with_no_agent_is_a_readiness_failure(world):
@@ -184,7 +178,7 @@ def test_a_dialog_at_startup_is_not_called_did_not_start_and_resumes_after_it_is
     assert "did not become ready" in launcher.trouble("agent", caught.value)
     world.agents[last(world)["pane"]]["agent_status"] = "idle"  # the human answered it in the pane
     assert ensure(world, last(world)) == "working"
-    assert len(herdr_calls(world, "agent", "start")) == 1 and len(world.submitted) == 1
+    assert len(herdr_calls(world, "api", "layout.apply")) == 1 and len(world.submitted) == 1
 
 
 # --- the prompt's outcome ---------------------------------------------------------------------
@@ -247,7 +241,7 @@ def test_a_delivered_launch_does_nothing_more(world):
 # --- crash at every boundary, then a retry from the saved record -----------------------------
 
 
-BOUNDARIES = [("herdr", "worktree", "create"), ("herdr", "tab", "create"), ("herdr", "agent", "start"), ("inbox", "start")]
+BOUNDARIES = [("herdr", "worktree", "create"), ("herdr", "api", "layout.apply"), ("herdr", "agent", "rename"), ("inbox", "start")]
 
 
 @pytest.mark.parametrize("verb", BOUNDARIES)
@@ -273,10 +267,8 @@ def test_a_crash_at_each_boundary_resumes_to_one_worktree_one_agent_one_brief(wo
     state = ensure(world, last(world))
     assert state in ("working", "done")
     assert len(herdr_calls(world, "worktree", "create")) == 1
-    assert len(world.agents) == 1 and len(herdr_calls(world, "agent", "start")) == 1
+    assert len(world.agents) == 1 and len(herdr_calls(world, "api", "layout.apply")) == 1
     assert len(world.submitted) == 1
-    # ponytail's known corner: a crash right after `tab create` leaves one empty tab behind.
-    assert len(herdr_calls(world, "tab", "create")) == (2 if verb == ("herdr", "tab", "create") and after else 1)
 
 
 def test_a_crash_after_sending_with_no_evidence_waits_for_a_person(world):
@@ -355,7 +347,7 @@ def test_dirty_files_and_local_commits_of_an_adopted_checkout_are_kept_and_named
     world.dirty[path], world.ahead["fix/x"] = ["notes.md", "src/a.py"], 3
     with pytest.raises(launcher.LaunchFailure, match="belongs to launch t_old") as caught:
         ensure(world, new_rec(world))
-    assert caught.value.kind == "refused" and herdr_calls(world, "tab", "create") == []
+    assert caught.value.kind == "refused" and herdr_calls(world, "api", "layout.apply") == []
     assert ensure(world, {**last(world), "adopt": True}) == "working"
     brief = json.loads(world.submitted[0].split("Task brief (JSON): ", 1)[1])
     assert "3 commits not on origin and 2 uncommitted or untracked files" in brief and "never reset" in brief
@@ -369,7 +361,7 @@ def test_an_unrecorded_checkout_is_refused_unless_the_caller_knows_its_owner(wor
     path, _ = world.worktree(world.clone, "fix/x", path=world.tmp / "elsewhere" / "x")
     with pytest.raises(launcher.LaunchFailure, match="no launcher record"):
         ensure(world, new_rec(world))
-    assert herdr_calls(world, "agent", "start") == []
+    assert herdr_calls(world, "api", "layout.apply") == []
     assert ensure(world, last(world), known=lambda git_dir: "muster card t_old") == "working"
     assert last(world)["path"] == path
 
@@ -390,7 +382,7 @@ def test_a_live_agent_of_this_launch_is_adopted_not_restarted(world):
     world.live_agent(f"{workspace}:p1", workspace, "run-x", path)
     world.readers[str(world.dir / "outbox-0")] = f"{workspace}:p1"  # its tab gave it this launch's inbox
     assert ensure(world, new_rec(world)) == "working"
-    assert herdr_calls(world, "agent", "start") == [] and herdr_calls(world, "tab", "create") == []
+    assert herdr_calls(world, "api", "layout.apply") == []
     assert len(world.submitted) == 1
 
 
@@ -400,21 +392,18 @@ def test_a_live_agent_of_another_kind_is_not_adopted(world):
     world.live_agent(f"{workspace}:p1", workspace, "run-x", path)  # a claude: world.kind
     with pytest.raises(launcher.LaunchFailure, match="runs claude named run-x, not codex named run-x"):
         ensure(world, new_rec(world, kind="codex"))
-    assert herdr_calls(world, "agent", "start") == [] and world.submitted == []
+    assert herdr_calls(world, "api", "layout.apply") == [] and world.submitted == []
 
 
 @pytest.mark.parametrize("kind", config.KINDS)
-def test_each_kind_starts_its_own_command_line_with_its_env_on_the_tab(world, monkeypatch, kind):
+def test_each_kind_starts_its_own_command_line_with_its_env_pairs(world, monkeypatch, kind):
     world.kind = kind
     wire(world)
     rec = new_rec(world, kind=kind)
     assert ensure(world, rec) == "working"
     adapter = core.adapter(kind)
-    [start] = herdr_calls(world, "agent", "start")
-    assert start[start.index("--kind") + 1] == kind
-    assert start[start.index("--") + 1:] == adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"])[1:]
-    [tab] = herdr_calls(world, "tab", "create")
-    assert [tab[i + 1] for i, a in enumerate(tab) if a == "--env"] == ["GH_TOKEN=", *kind_env(rec)]
+    [start] = starts(world.calls)
+    assert split_start(start) == (["GH_TOKEN=", *kind_env(rec)], adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"]))
     assert last(world)["kind"] == kind
 
 
@@ -425,8 +414,8 @@ def test_a_record_names_the_configured_kind_and_one_from_before_kinds_starts_cla
     rec = new_rec(world)
     del rec["kind"]
     assert ensure(world, rec) == "working"
-    [start] = herdr_calls(world, "agent", "start")
-    assert start[start.index("--kind") + 1] == "claude"
+    [start] = starts(world.calls)
+    assert split_start(start)[1][0].rsplit("/", 1)[-1] == "claude"
 
 
 def test_is_ours_matches_the_records_kind_name_and_checkout():
@@ -460,14 +449,14 @@ def test_an_agent_name_already_live_elsewhere_is_refused(world):
     world.live_agent("w99:p1", "w99", "run-x", "/somewhere")
     with pytest.raises(launcher.LaunchFailure, match="already runs in pane w99:p1"):
         ensure(world, new_rec(world))
-    assert herdr_calls(world, "tab", "create") == [] and world.submitted == []
+    assert herdr_calls(world, "api", "layout.apply") == [] and world.submitted == []
 
 
 def test_a_checkout_on_another_branch_at_the_planned_path_is_refused(world):
     world.worktree(world.clone, "fix/y", path=launcher.worktree_path(world.clone, "fix/x"), owner="t_card")
     with pytest.raises(launcher.LaunchFailure, match="is on fix/y, not fix/x") as caught:
         ensure(world, new_rec(world))
-    assert caught.value.kind == "refused" and herdr_calls(world, "tab", "create") == []
+    assert caught.value.kind == "refused" and herdr_calls(world, "api", "layout.apply") == []
 
 
 def test_a_checkout_the_multiplexer_put_elsewhere_is_recorded_and_used(world, monkeypatch):
@@ -478,7 +467,7 @@ def test_a_checkout_the_multiplexer_put_elsewhere_is_recorded_and_used(world, mo
     rec = new_rec(world)
     assert ensure(world, rec) == "working"
     assert rec["path"] == rec["planned"] == elsewhere and last(world)["path"] == elsewhere
-    assert herdr_calls(world, "tab", "create")[0][herdr_calls(world, "tab", "create")[0].index("--cwd") + 1] == elsewhere
+    assert json.loads(herdr_calls(world, "api", "layout.apply")[0][3])["root"]["cwd"] == elsewhere
 
 
 def test_a_recorded_pane_in_another_workspace_is_not_reused(world):
@@ -490,7 +479,7 @@ def test_a_recorded_pane_in_another_workspace_is_not_reused(world):
     del world.agents[stale]
     world.panes[stale] = "w99"  # herdr handed the id to another workspace
     assert ensure(world, last(world)) == "working"
-    assert last(world)["pane"] != stale and len(herdr_calls(world, "tab", "create")) == 2
+    assert last(world)["pane"] != stale and len(herdr_calls(world, "api", "layout.apply")) == 2
 
 
 def test_the_startup_prompt_is_fixed_once_and_a_retry_sends_the_same_bytes(world):
@@ -571,7 +560,7 @@ def test_a_missing_prompt_file_fails_the_launch_before_any_agent_starts(world, m
     save = world.saved.append
     with pytest.raises(FileNotFoundError):
         launcher.ensure(rec, save, world.dir, lambda r, g: adhoc.role_footer(run, {"prompt": "role-coder"}), hook=HOOK)
-    assert not herdr_calls(world, "agent", "start") and not herdr_calls(world, "agent", "prompt")
+    assert not herdr_calls(world, "api", "layout.apply") and not herdr_calls(world, "agent", "prompt")
 
 
 def test_pull_requests_name_the_open_and_merged_ones_not_a_closed_one(monkeypatch):
@@ -584,7 +573,7 @@ def test_pull_requests_name_the_open_and_merged_ones_not_a_closed_one(monkeypatc
 
 def test_close_tab_removes_the_pane_and_a_second_close_runs_no_command(world):
     path, _ = world.worktree(world.clone, "fix/x")
-    pane = herdr.open_tab(world.worktrees[path]["workspace"], path, "l", [], "run-x")
+    pane = herdr.make(world.worktrees[path]["workspace"], path, "l", "run-x", ["/bin/zsh", "-l"])
     herdr.close_tab(pane)
     assert herdr.pane(pane) is None
     world.calls.clear()
@@ -646,7 +635,7 @@ def test_herdr_wrapped_role_recovery_refuses_replaced_process(world, monkeypatch
     monkeypatch.setattr(stopping, "same_session", lambda *_: False)
     with pytest.raises(launcher.LaunchFailure, match="ownership"):
         launcher.take_agent(rec, lambda _: None, HOOK, [])
-    assert not herdr_calls(world, "agent", "prompt") and not herdr_calls(world, "agent", "start")
+    assert not herdr_calls(world, "agent", "prompt") and not herdr_calls(world, "api", "layout.apply")
 
 
 def test_herdr_wrapped_session_proves_same_child_and_exact_command(world, monkeypatch, tmp_path):

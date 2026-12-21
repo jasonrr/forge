@@ -17,7 +17,7 @@ import muster.intake as intake
 import muster.launcher as launcher
 from muster import config, runs
 from tests import stored
-from tests.fake_herdr import World
+from tests.fake_herdr import World, starts
 
 REPO = "Radical-Candor-LLC/radicalcandorai"
 JASON = {"login": "jasonrr", "id": 108170}
@@ -430,7 +430,7 @@ def test_a_labelled_bug_is_started_with_the_issue_as_data(tmp_path, monkeypatch)
     _, args, kwargs = run
     assert kwargs["bug"] == pipeline.BUG_FROM_ISSUE and kwargs["issue"] == 397 and kwargs["card"] == "t_abc123"
     assert args[1] is None and args[2] == "Add a unit test"
-    assert not any(isinstance(c, list) and c[:3] == ["herdr", "agent", "start"] for c in calls)
+    assert not starts(calls)
 
 
 def test_an_approved_issue_gets_one_run(tmp_path, monkeypatch, capsys):
@@ -450,7 +450,7 @@ def test_a_label_whose_agent_cannot_be_shut_in_starts_nothing_and_records_start_
     monkeypatch.setattr(intake, "unwalled_reason", lambda: "omp cannot be shut in on Orca")
     assert tick() == 0
     assert not any(c[0] == "launch_run" for c in calls)
-    assert not any(isinstance(c, list) and c[:3] == ["herdr", "agent", "start"] for c in calls)
+    assert not starts(calls)
     record = json.loads((core.intake_dir() / "t_abc123" / "start-needed.json").read_text())
     assert (record["repo"], record["issue"], record["reason"]) == (REPO, 397, "omp cannot be shut in on Orca")
     assert "start needed: omp cannot be shut in on Orca" in capsys.readouterr().out

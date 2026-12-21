@@ -1800,3 +1800,17 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Accepting Claude's trust dialog in a live test writes to the person's config → leave the agent at the dialog when the assertion holds there.
 - A removal by name of a finished terminal took any workspace's one, because the workspace check saw only live terminals → a removal checks the label of the exact thing it removes, live or finished.
 - `hc get` also has no foreground for a moment while an agent exits (a live run failed on it) → a reader of `foreground` never indexes it, in a test too.
+
+## direct-start-herdr (PR #830, 2026-12-20)
+
+- A typed role start ran under a middle `zsh -f`, which sets LOGNAME itself, so the plan's "equal but for PWD, OLDPWD, SHLVL and _" could not pass → before a plan states that two starts give equal environments, run both and list the names that differ.
+- The plan changed which process is the pane's own (the wrapper, no longer the srt line) but left one identity check on the old process → when a process tree gains a level, walk every line that compares a pid or an identity.
+- A Stop that starts to look something up can fail where it returned at once before: `herdr pane list --workspace <gone>` answers `workspace_not_found` → for each new lookup in a stop or cleanup path, ask what it answers when the thing is already gone.
+- A fake world's "agent gone" that only drops the agent leaves the start wrapper running, so two tests waited out the 120 s start → model an exit as what the real process tree does next.
+- A live record said "every assertion holds with it `blocked`" while the test printed a wrong key and asserted no status → read a live test's printed values against its record before you take the record.
+- `assert "PATH" in env` prints the whole environment when it fails, though the comparison after it prints names only → reduce every check on an environment to a bool or to names before the assert.
+- After a stop and start of a herdr session, a `layout.apply` pane comes back with its label and with no agent: herdr does not run the pane's command again, and keeps neither its argv nor its env pairs in the session's files → a recovery after a herdr restart finds the pane by its label at a shell and makes it again.
+- While an agent exits, the pane's foreground passes through `stty` and `path_helper` before the login shell settles → wait for the pane's own shell; never judge one reading.
+- A live case passed in one run and failed in the next: after an agent exits, its login shell looks like other work for a second or two (`stty`, `path_helper`, a second `zsh`, an old agent record), and herdr leaves the key `foreground_processes` out for a moment. A fix for the one shape first seen did not hold → repeat a live start-again case many times (24 here), keep each failure's text, and give the whole judgement a settle time instead of naming shapes.
+- `starting` matched one argv element, but herdr may give only a command line, which is then split into words → match a script in the joined line.
+- A skill block that replaces a terminal had no check that the terminal is empty, so a second run would have stopped a live agent → a block that stops something first proves what is in it, and each step runs only after the one before passed.

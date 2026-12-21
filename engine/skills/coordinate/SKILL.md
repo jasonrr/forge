@@ -126,9 +126,19 @@ It prints the record as JSON (`workspace`, `pane`, `terminal`). Start the agent 
 have. On Orca or tmux the record has `"multiplexer": "orca"` or `"tmux"`. Run `muster analysis-start <terminal>` with its
 `terminal` field. It proves that the recorded terminal still has an empty shell and replaces the shell with Claude.
 If the command fails, tell the human what it said; never retry a start whose delivery is uncertain.
-On herdr-core the record has
-`"multiplexer": "herdr-core"`. Its `pane` is the hc terminal's name. Type the agent's command line into it with
-`hc send --json -- <pane> "claude"`. The record
+On herdr-core the record has `"multiplexer": "herdr-core"`. Its `pane` is the hc terminal's name and its `workspace` the
+folder. Never type into it. Replace its shell with a terminal of the same name, label and space whose own program is the
+agent, under the Herdr app's wrapper, which leaves a login shell when the agent exits. The first line stops the block when
+a program (an agent you already started, or one still starting) runs in the terminal:
+
+```bash
+space=$(hc get <pane> --json | python3 -c 'import json,sys; t=json.load(sys.stdin); f=t.get("foreground") or {}; f.get("pid") == t["pid"] and len(f.get("argv") or []) < 3 or sys.exit("not an empty shell: nothing stopped"); print((t.get("labels") or {}).get("herdr.space", ""))') &&
+hc kill <pane> --json && hc rm <pane> --json &&
+hc run --bg --no-parent --outlive-parent --keep --name <pane> --cwd <workspace> --label muster.path=<workspace> --json -- /bin/zsh -lic '"$@"; exec "$0" -li' /bin/zsh claude &&
+{ [ -z "$space" ] || hc label <pane> "herdr.space=$space" --json; }
+```
+
+If a command fails, tell the human what it said; never run the start again on a guess. The record
 lets cleanup close the workspace after 30 minutes with every pane quiet; no file is deleted. Never open
 one with `herdr workspace create` or `orca terminal create` yourself: without the record it stays open forever.
 
