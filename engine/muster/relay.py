@@ -251,13 +251,18 @@ OLD_SERVER = ("muster serve runs older code than this command and could not be s
 STOP_WAIT = 5  # seconds the old server may take to go
 
 
+def peer_pid(conn):
+    """The pid of the process at the other end of a connected Unix socket."""
+    if hasattr(socket, "SO_PEERCRED"):  # Linux: pid, uid, gid
+        return struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]
+    return struct.unpack("i", conn.getsockopt(0, 2, 4))[0]  # macOS: SOL_LOCAL, LOCAL_PEERPID
+
+
 def server_pid(path):
     """The process that listens at the socket, from the socket itself: no pid file, and it works for a server of any age."""
     with socket.socket(socket.AF_UNIX) as conn:
         conn.connect(str(path))
-        if hasattr(socket, "SO_PEERCRED"):  # Linux: pid, uid, gid
-            return struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]
-        return struct.unpack("i", conn.getsockopt(0, 2, 4))[0]  # macOS: SOL_LOCAL, LOCAL_PEERPID
+        return peer_pid(conn)
 
 
 def stop_server():
