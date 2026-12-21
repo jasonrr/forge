@@ -13,7 +13,7 @@ Each case ran in its own isolated named herdr session (`herdr_session`); after e
 - test_the_environment_equals_herdrs_typed_lines_in_a_real_pane[role]: pass, differs in exactly LOGNAME and PWD (see Things only a live run shows)
 - test_a_pi_or_omp_role_starts_directly_through_the_launcher[pi]: pass (start, saved identity, srt wrapper plus agent child proven, second take_agent recovers the same identity)
 - test_a_pi_or_omp_role_starts_directly_through_the_launcher[omp]: pass (same)
-- test_what_herdr_keeps_on_disk_and_after_a_restart: pass (records only; see below)
+- test_what_herdr_keeps_on_disk_and_after_a_restart: pass (see below)
 
 Things only a live run shows:
 - (i) `shell_pid` is the start wrapper: its command begins `/bin/zsh -lic "$@"; exec "$0" -li /bin/zsh env FORGE_LIVE=1` (plain) or `/bin/zsh -lic env -i PATH="$PATH" HOME="$HOME" TERM="$TERM"` (role). The agent (claude) is the one foreground process and its parent pid is `shell_pid`.
@@ -25,7 +25,7 @@ Things only a live run shows:
 
 Records of the last case (the named session's own files, then a stop and start of that session):
 - Session files holding the canary value: none. Session files holding the argv (a word of it, the settings path): none.
-- After the stop and start: the workspace "live" came back with a pane labelled `live-disk` (and its root pane); no claude agent was listed (0) and no process had FORGE_CANARY in its command. So the pane's command was not run again as a second agent; the pane came back without the agent (a shell or an empty pane; which of the two was not read).
+- After the stop and start: the workspace "live" came back with a pane labelled `live-disk` (and its root pane); no claude agent was listed (0) and no process had FORGE_CANARY in its command. So the pane's command was not run again as a second agent; the pane came back without the agent, at a new login shell, and the ownership rule finds it again by its label and path. Its foreground holds the shell and what its rc files run for a moment, and in that moment `keep` refused it ("already runs zsh"); it now waits for the shell to settle and answers "remake" (asserted; 3 runs of 3).
 
 Deviations:
 - The role environment case asserts differ == ["LOGNAME", "PWD"], not ["LOGNAME"], because PWD also differs (above).

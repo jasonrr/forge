@@ -113,8 +113,9 @@ def start_line(argv, env, clean=False):
 
 
 def starting(argv):
-    """The wrapper zsh before it has started the program (it reads its rc files): a start in progress."""
-    return any(a.endswith(AFTER) for a in argv)
+    """The wrapper zsh before it has started the program (it reads its rc files): a start in progress. Matched in the
+    joined line, because a multiplexer that gives only a command line gives the script's words apart (herdr.words)."""
+    return AFTER in " ".join(argv)
 
 
 def get(name):

@@ -76,6 +76,27 @@ def test_keep_remakes_a_shell_whose_exited_agent_herdr_still_names(world, monkey
     assert herdr.keep(pane, "claude") == "remake"
 
 
+def test_keep_waits_for_a_shell_that_still_reads_its_rc_files(world, monkeypatch):
+    """After a herdr restart the pane comes back at a new login shell (live 2026-12-20): for a moment its foreground
+    group holds the shell and what its rc files run."""
+    pane = made(world)
+    world.exit_agent(pane)
+    real, booting, left = herdr.result, {"pid": 999, "argv": ["/usr/libexec/path_helper", "-s"]}, [3]
+
+    def result(*args):
+        got = real(*args)
+        if args[:2] == ("pane", "process-info") and left[0]:
+            got["process_info"]["foreground_processes"].append(booting)
+        return got
+
+    monkeypatch.setattr(herdr, "result", result)
+    monkeypatch.setattr(herdr, "sleep", lambda seconds: left.__setitem__(0, left[0] - 1))
+    assert herdr.keep(pane, "claude") == "remake" and left == [0]
+    left[0] = 10_000  # it never settles: refused, nothing closed
+    with pytest.raises(core.CommandError, match="already runs"):
+        herdr.keep(pane, "claude")
+
+
 def test_an_own_shell_with_work_under_it_raises_and_is_not_remade(world, monkeypatch):
     pane = made(world)
     world.exit_agent(pane)
@@ -172,6 +193,15 @@ def test_a_stop_with_no_pane_passes_a_gone_workspace_and_raises_on_any_other_fai
     monkeypatch.setattr(core, "run", failing("server_error"))
     with pytest.raises(core.CommandError, match="server_error"):
         stopping.close_session(rec)
+
+
+def test_a_starting_wrapper_that_herdr_gives_only_as_a_command_line_is_waited_on(world, monkeypatch):
+    pane = made(world, start="never")
+    shell = world.shells[pane]
+    group = [{"pid": shell, "argv": None, "cmdline": " ".join(START)}]
+    monkeypatch.setattr(herdr, "result", lambda *_: {"process_info": {"shell_pid": shell, "foreground_processes": group}})
+    monkeypatch.setattr(herdr, "agent", lambda target: None)
+    assert not herdr.own_shell(pane) and herdr.keep(pane, "claude") == "wait"
 
 
 def test_no_pane_yet_asks_herdr_nothing(world):

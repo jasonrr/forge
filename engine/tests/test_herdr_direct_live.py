@@ -150,6 +150,7 @@ def test_the_environment_equals_herdrs_typed_lines_in_a_real_pane(session, tmp_p
 
 
 def test_what_herdr_keeps_on_disk_and_after_a_restart(session, tmp_path):
+    """Records what the session's files hold, and proves that a recovery after a herdr restart can make the agent again."""
     _, checkout, workspace, name, run, restart = session
     argv, settings = claude_argv(checkout, tmp_path, False)
     canary = f"FORGE_CANARY={secrets.token_hex(8)}"
@@ -165,6 +166,9 @@ def test_what_herdr_keeps_on_disk_and_after_a_restart(session, tmp_path):
         listed = json.loads(run("pane", "list", "--workspace", space["workspace_id"], check=False).stdout or "{}")
         print("LIVE after restart, workspace", space.get("label"), "pane labels:",
               [p.get("label") for p in listed.get("result", {}).get("panes", [])])
+    pane = herdr.labelled(workspace, "live-disk", str(checkout))
+    assert pane and until(lambda: herdr.own_shell(pane), 15)
+    assert herdr.keep(pane, "claude") == "remake"  # so a recovery after a herdr restart makes the agent again
     agents = json.loads(run("agent", "list", check=False).stdout or "{}").get("result", {}).get("agents", [])
     print("LIVE after restart, claude agents:", sum("claude" in json.dumps(a) for a in agents))
     print("LIVE after restart, a process holds the canary:",

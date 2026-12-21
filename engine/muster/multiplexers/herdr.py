@@ -216,7 +216,14 @@ def keep(pane_id, kind):
     agent the wrapper no longer runs (a person's own, started in the login shell left after the run's agent exited), a
     shell with work in it, or anything else. A message names the program only: an argv may hold env pairs."""
     current = agent(pane_id)
-    group = foreground_processes(pane_id)
+    for _ in range(20):  # a login shell that still reads its rc files (a herdr restart makes one) shares the foreground
+        info = result("pane", "process-info", "--pane", pane_id)["process_info"]
+        group = info["foreground_processes"]
+        if len(group) < 2 or info.get("shell_pid") not in [p.get("pid") for p in group]:
+            break
+        if any(starting(words(p)) for p in group):
+            break
+        sleep(0.5)
     if not group or any(starting(words(p)) for p in group):
         return "wait"
     if own_shell(pane_id):  # before herdr's agent record, which may still name an agent that has just exited
