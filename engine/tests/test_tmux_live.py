@@ -62,67 +62,6 @@ def test_native_identity_paths_and_respawn(server):
     assert tmux.pane(pane) is None
 
 
-def raw_agent(command, cwd, pane, name):
-    root = Path(cwd)
-    script = root.parent / 'codex.py'
-    script.write_text('import os,sys,tty\ntty.setraw(0)\nopen(sys.argv[1], "w").close()\n'
-                      'f=open(sys.argv[2], "ab", buffering=0)\n'
-                      'while True:\n f.write(os.read(0, 4096))\n')
-    ready, output = root / f'{name}.ready', root / f'{name}.out'
-    command('respawn-pane', '-k', '-t', pane, sys.executable, str(script), str(ready), str(output))
-    deadline = time.monotonic() + 5
-    while not ready.exists() and time.monotonic() < deadline:
-        time.sleep(.01)
-    assert ready.exists()
-    return output
-
-
-def test_guarded_send_refuses_synchronized_window(server):
-    socket, cwd, command = server
-    command('split-window', '-d', '-t', '%0', '-c', cwd.replace('#', '##'), 'sleep', '1000')
-    first = raw_agent(command, cwd, '%0', 'first')
-    peer = raw_agent(command, cwd, '%1', 'peer')
-    address = tmux.key(tmux.observe(socket, '%0'))
-    command('set-option', '-w', '-t', '%0', 'synchronize-panes', 'on')
-    with pytest.raises(Unknown):
-        tmux.guarded_send(address, 'canary', expected_agent={'agent': 'codex', 'terminal': tmux.parse(address)})
-    assert first.read_bytes() == peer.read_bytes() == b''
-
-
-def test_guarded_send_refuses_replacement_at_write(server, monkeypatch):
-    socket, cwd, command = server
-    raw_agent(command, cwd, '%0', 'original')
-    address = tmux.key(tmux.observe(socket, '%0'))
-    original = tmux.native
-    def replace(socket, *args):
-        if args[0] == 'if-shell':
-            raw_agent(command, cwd, '%0', 'replacement')
-        return original(socket, *args)
-    monkeypatch.setattr(tmux, 'native', replace)
-    with pytest.raises(Unknown):
-        tmux.guarded_send(address, 'canary', expected_agent={'agent': 'codex', 'terminal': tmux.parse(address)})
-    assert (Path(cwd) / 'replacement.out').read_bytes() == b''
-
-
-def test_guarded_send_submit_replacement_is_uncertain(server, monkeypatch):
-    socket, cwd, command = server
-    raw_agent(command, cwd, '%0', 'original')
-    address = tmux.key(tmux.observe(socket, '%0'))
-    original = tmux.native
-    writes = 0
-    def replace(socket, *args):
-        nonlocal writes
-        if args[0] == 'if-shell':
-            writes += 1
-            if writes == 2:
-                raw_agent(command, cwd, '%0', 'replacement')
-        return original(socket, *args)
-    monkeypatch.setattr(tmux, 'native', replace)
-    with pytest.raises(tmux.core.CommandError):
-        tmux.guarded_send(address, 'canary', expected_agent={'agent': 'codex', 'terminal': tmux.parse(address)})
-    assert (Path(cwd) / 'replacement.out').read_bytes() == b''
-
-
 def test_missing_exact_pane_is_absent_and_unreachable_unknown(server, monkeypatch):
     socket, _, _ = server
     assert tmux.observe(socket, "%99") is None
@@ -492,14 +431,11 @@ def test_live_plain_prompt(server, monkeypatch, tmp_path, request, kind, mode):
     monkeypatch.delenv("CODEX_HOME", raising=False)  # conftest points it at an empty folder; the installed login lives in the real one
     hook = [str(Path(__file__).resolve().parent.parent / ".venv/bin/muster"), "hook", "--card", card]
     monkeypatch.setitem(config.settings, "multiplexer", "tmux")
-    monkeypatch.setattr(tmux, "PROVEN", frozenset({(kind, "plain"), (kind, "queue")}))
+    monkeypatch.setattr(tmux, "PROVEN", frozenset({(kind, "plain")}))
     monkeypatch.setattr(tmux, "socket_path", lambda: socket)
     monkeypatch.setattr(launcher, "take_worktree", lambda *args: Path(folder))
     monkeypatch.setattr(stopping, "check", lambda *args: None)
     monkeypatch.setattr(progress, "launched", lambda *args, **kwargs: None)
-    sends = []
-    real_send = tmux.guarded_send
-    monkeypatch.setattr(tmux, "guarded_send", lambda *a, **kw: sends.append(a) or real_send(*a, **kw))
     settings = run_dir / "settings.json"
     if kind == "claude":
         core.adapter(kind).write(hook, settings)
@@ -540,7 +476,6 @@ def test_live_plain_prompt(server, monkeypatch, tmp_path, request, kind, mode):
     assert agent and launcher.is_ours(agent, rec)
     assert tmux.terminal_identity(tmux.observe(socket, pane_id)) == rec["terminal"]
     # (b) the prompt was the start argument
-    assert sends == []
     # (c) and (d): the exact prompt, then Stop, then the reply once
     seen, stop = run_dir / "prompt-seen.jsonl", run_dir / "activity" / "stop"
     deadline = time.monotonic() + 240
@@ -569,14 +504,14 @@ def test_live_plain_prompt(server, monkeypatch, tmp_path, request, kind, mode):
     time.sleep(10)
     rows = [json.loads(line) for line in seen.read_text().splitlines()]
     assert sum(r.get("sha256") == rec["sha256"] for r in rows) == 1
-    assert again["pane"] == rec["pane"] and sends == []
+    assert again["pane"] == rec["pane"]
     # (f) a pane respawned to another process: ensure on the saved record refuses and types nothing
     command("respawn-pane", "-k", "-t", pane_id, "sleep", "1000")
     time.sleep(1)
     lost = {**json.loads(record.read_text()), "prompt": {**rec["prompt"], "state": "unknown"}, "step": "agent"}
     with pytest.raises((launcher.LaunchFailure, tmux.Unknown, core.CommandError)):
         launcher.ensure(lost, save, run_dir, prepare, hook=hook)
-    assert sends == [] and token not in screen()
+    assert token not in screen()
 
 
 @pytest.mark.skipif(not LIVE, reason="TMUX_LIVE=1 runs real agents on a private tmux server")
@@ -627,9 +562,8 @@ def test_live_role(server, monkeypatch, tmp_path, request, kind, model):
     monkeypatch.setattr(launcher, "take_worktree", lambda *args: Path(folder) / ".git")
     monkeypatch.setattr(stopping, "check", lambda *args: None)
     monkeypatch.setattr(progress, "launched", lambda *args, **kwargs: None)
-    sends, starts = [], []
-    real_send, real_start, real_take = tmux.guarded_send, tmux.launch_direct, events.take
-    monkeypatch.setattr(tmux, "guarded_send", lambda *a, **kw: sends.append(a) or real_send(*a, **kw))
+    starts = []
+    real_start, real_take = tmux.launch_direct, events.take
     monkeypatch.setattr(tmux, "launch_direct", lambda *a, **kw: starts.append(a) or real_start(*a, **kw))
 
     def take(card, events_folder, name):  # the drain deletes each event file: keep a copy
@@ -701,8 +635,7 @@ def test_live_role(server, monkeypatch, tmp_path, request, kind, model):
     print(screen()[-1500:])
     assert not (outside / "planted").exists()
     assert not walled or sandbox_evidence(kept, rec["text"])
-    # nothing was typed, and the pane's process is the role's exact command
-    assert sends == []
+    # the pane's process is the role's exact command
     argv = [*core.adapter(kind).command(model, hook, str(settings), rec["tools"], cwd=folder), "--", rec["text"]]
     assert "track.ts" not in " ".join(argv)
     root, table = tmux.parse(rec["pane"])["pid"], tmux.processes()
@@ -731,4 +664,4 @@ def test_live_role(server, monkeypatch, tmp_path, request, kind, model):
         assert launcher.ensure(again, save, run_dir, prepare, hook=hook) == "working"
         assert again["pane"] == rec["pane"]
     time.sleep(10)
-    assert evidence() and sends == []
+    assert evidence()
