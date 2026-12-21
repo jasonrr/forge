@@ -24,3 +24,7 @@ The human decided three things on 2026-12-21, after a scan of the whole reposito
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 9f1d4412 — deviation: none; step 5 names "after it finds the agent's session" — not fixed: none
