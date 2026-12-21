@@ -22,7 +22,6 @@ from . import (
     SHELLS,
     Blocked,
     NotReady,
-    clean_env,
     codex_idle_child,
     git_worktrees,
     helper,
@@ -31,6 +30,8 @@ from . import (
     processes,
     program,
     runs,
+    start_line,
+    starting,
     under,
 )
 
@@ -42,27 +43,6 @@ START_WAIT = 120   # s Claude may take to be ready (herdr's start --timeout 1200
 WINDOW_WAIT = 30   # s a window muster opened may take to answer `herdr-app status`
 SEND_WAIT = "10"   # s `hc send --wait` waits on the turn before it checks in; `started: true` is proof either way
 clock, sleep = time.time, time.sleep  # tests replace both
-
-# The app's own wrapper for `herdr-app do space.new --argv` (live 2026-12-20): zsh runs the program, then becomes a login
-# shell when it exits, so the terminal stays live with a shell, as the typed line's shell did. Its pid is the terminal's;
-# the program is its depth-1 child and hc's foreground while it runs.
-ZSH = "/bin/zsh"
-AFTER = '"$@"; exec "$0" -li'
-
-
-def start_line(argv, env, clean=False):
-    """The argv `hc run` starts: the agent under the app's wrapper with env's pairs (`env K=V …`, as typed before), or
-    when clean `env -i` with clean_env's names, which the wrapper's own login shell expands as the typed line's shell
-    did, then env's pairs. Nothing is typed. The pairs are in this argv, so an error must never quote it."""
-    if clean:
-        return [ZSH, "-lic", f"{clean_env(())} {AFTER}", ZSH, *env, *argv]
-    return [ZSH, "-lic", AFTER, ZSH, *(["env", *env] if env else []), *argv]
-
-
-def starting(argv):
-    """The wrapper zsh before it has started the program (it reads its rc files): a start in progress."""
-    return any(a.endswith(AFTER) for a in argv)
-
 
 def own_shell(t):
     """The terminal's foreground is a shell whose pid is the terminal's own: no program runs in it."""

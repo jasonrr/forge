@@ -96,6 +96,27 @@ def clean_env(env):
     return " ".join(["env -i", *(f'{name}="${name}"' for name in BASICS), *(shlex.quote(pair) for pair in env)])
 
 
+# The Herdr app's own wrapper for a program (live 2026-12-20), which herdr TUI's start uses too (stage 4b): zsh runs the
+# program, then becomes a login shell when it exits, so the terminal stays live with a shell, as the typed line's shell
+# did. Its pid is the terminal's own; the program is its depth-1 child and the foreground while it runs.
+ZSH = "/bin/zsh"
+AFTER = '"$@"; exec "$0" -li'
+
+
+def start_line(argv, env, clean=False):
+    """The argv a Herdr terminal or herdr pane starts with: the agent under the wrapper with env's pairs (`env K=V …`, as
+    typed before), or when clean `env -i` with clean_env's names, which the wrapper's own login shell expands as the typed
+    line's shell did, then env's pairs. Nothing is typed. The pairs are in this argv, so an error must never quote it."""
+    if clean:
+        return [ZSH, "-lic", f"{clean_env(())} {AFTER}", ZSH, *env, *argv]
+    return [ZSH, "-lic", AFTER, ZSH, *(["env", *env] if env else []), *argv]
+
+
+def starting(argv):
+    """The wrapper zsh before it has started the program (it reads its rc files): a start in progress."""
+    return any(a.endswith(AFTER) for a in argv)
+
+
 def get(name):
     if name not in NAMES:
         raise ConfigError(f"muster: multiplexer {name!r} is not one of {', '.join(NAMES)}")
