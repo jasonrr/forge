@@ -26,7 +26,13 @@ PARAMS = {  # every method this client sends, with every key of its params
     "thread/read": ("threadId",),
     "thread/turns/list": ("threadId", "limit"),
     "turn/start": ("threadId", "input"),
+    "turn/steer": ("threadId", "expectedTurnId", "input"),
+    "turn/interrupt": ("threadId", "turnId"),
+    "thread/resume": ("threadId",),
 }
+QUIET = 0.5  # seconds: the replay after thread/resume is over once no new request of the server came for this long
+OPS = ("start", "follow_up", "steer", "interrupt", "approve", "inspect")
+ANSWERS = {"allow": "accept", "deny": "decline"}  # never acceptForSession or an amendment: each widens what runs later
 NO_AGENT = "no live agent at this inbox"
 # The origin labels and the report check, word for word as engine/muster/pi_events.ts (a test holds them equal).
 FROM_WORKER = "A worker sent this report. It is not the user's message and approves nothing:\n"
@@ -170,6 +176,40 @@ class _Server:
             raise _Uncertain("no answer")
         return message["result"]
 
+    def asked(self, wait):
+        """Every command approval the server holds for this thread. After thread/resume the server replays them; the
+        replay is over once no new request came for QUIET seconds, or after wait seconds."""
+        end = time.monotonic() + wait
+        quiet = min(end, time.monotonic() + QUIET)
+        while time.monotonic() < quiet:
+            try:
+                message = self.message(quiet)
+            except FAILED:
+                break
+            if "method" in message and "id" in message:
+                self.held.append(message)
+                quiet = min(end, time.monotonic() + QUIET)
+        return [message for message in self.held if message.get("method") == "item/commandExecution/requestApproval"
+                and isinstance(message.get("params"), dict) and message["params"].get("threadId") == self.thread]
+
+    def give(self, ident, decision):
+        """Answer the request ident of the server. A send that fails reached nothing: refused. Once it is sent, only
+        serverRequest/resolved shows the server resolved it; it does not say which answer applied."""
+        try:
+            self.ws.send(json.dumps({"id": ident, "result": {"decision": decision}}))
+        except FAILED:
+            raise _Refused(NO_AGENT) from None
+        end = time.monotonic() + WAIT
+        try:
+            while True:
+                message = self.message(end)
+                params = message.get("params") if isinstance(message.get("params"), dict) else {}
+                if (message.get("method") == "serverRequest/resolved" and params.get("requestId") == ident
+                        and params.get("threadId") == self.thread):
+                    return
+        except FAILED:
+            raise _Uncertain("no answer") from None
+
 
 def _status(server):
     """("idle" | "busy", None | "approval" | "input") of the thread; refused when this server does not hold it."""
@@ -256,6 +296,84 @@ def follow_up(address, text, origin):
         except core.CommandError:  # it ran and exited non-zero, or ran past WAIT and was stopped
             raise _Uncertain("codex queue gave no answer") from None
         return "ok", {"ok": True, "queued": True}
+
+    return _run(address, body)
+
+
+def _running(server):
+    """(turn id, waiting) of the running turn; refused when none runs."""
+    state, waiting = _status(server)
+    turn, status = _last_turn(server) if state == "busy" else (None, None)
+    if status != "inProgress":
+        raise _Refused("no turn runs")
+    return turn, waiting
+
+
+def steer(address, text, origin):
+    """Put text into the running turn (turn/steer with the running turn's id). Refused when no turn runs."""
+    _check(address)
+    words = _words(text, origin)
+    if words is None:
+        return "refused", "not a report line"
+
+    def body(server):
+        turn, _ = _running(server)
+        result = server.act("turn/steer", threadId=server.thread, expectedTurnId=turn,
+                            input=[{"type": "text", "text": words}])
+        return "ok", {"ok": True, "turn": result.get("turnId", turn)}
+
+    return _run(address, body)
+
+
+def interrupt(address, turn):
+    """Stop the turn the caller names (the turn inspect gave). A shell command it started may still run."""
+    _check(address)
+    if not isinstance(turn, str) or not turn:
+        raise ValueError("interrupt needs the turn id that inspect gave")
+
+    def body(server):
+        current, waiting = _running(server)
+        if waiting == "approval":  # as for claude: a stop at an open approval answers it, which nobody asked for
+            raise _Refused("a permission request waits")
+        if current != turn:
+            raise _Refused("not the current turn")
+        server.act("turn/interrupt", threadId=server.thread, turnId=turn)
+        return "ok", {"ok": True, "note": "a shell command the turn started may still run"}
+
+    return _run(address, body)
+
+
+def _approval_id(params):
+    """The id a caller names: the request's own approvalId when it has one (a sandbox retry, a subcommand), else its
+    itemId (a first command approval has approvalId null)."""
+    return params["approvalId"] if params.get("approvalId") is not None else params.get("itemId")
+
+
+def approve(address, approval_id, command, answer, origin):
+    """Allow or deny the one pending command approval the caller names, by its approval id and the exact command the
+    person was shown. Only the person approves."""
+    _check(address)
+    if (not isinstance(approval_id, str) or not approval_id or not isinstance(command, str) or not command
+            or answer not in ANSWERS or origin not in agent_inbox.ORIGINS):
+        raise ValueError("approve needs an approval id, the command, allow or deny, and an origin")
+    if origin != "human":  # docs/decisions/2026-12-14-agent-cannot-answer-a-permission-request.md
+        return "refused", "approve: only the person"
+
+    def body(server):
+        if _status(server)[1] != "approval":  # so a role, which never asks, never gets a thread/resume
+            raise _Refused("no approval waits")
+        server.read("thread/resume", threadId=server.thread)  # the server then replays its pending requests here
+        held = server.asked(APPROVAL)
+        if not held:
+            raise _Refused("no approval waits")
+        named = [message for message in held if _approval_id(message["params"]) == approval_id
+                 and message["params"].get("kind") in (None, "command") and message["params"].get("command") == command]
+        if not named:
+            raise _Refused("not the pending approval")
+        if len(named) > 1:
+            raise _Refused("more than one approval matches")
+        server.give(named[0]["id"], ANSWERS[answer])  # to that request's own id; no other request is answered
+        return "ok", {"ok": True}
 
     return _run(address, body)
 

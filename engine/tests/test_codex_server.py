@@ -1,5 +1,6 @@
 """The engine's Codex app-server client (muster/codex_server.py): its contract cases, a fake server, and the allow-list
 of every request it sends. Wire: tests/contract/inbox/README.md ("Operations for codex")."""
+import inspect as pyinspect
 import json
 import os
 import socket
@@ -39,7 +40,6 @@ def test_the_codex_client_cases_have_the_contract_shape():
 THREAD = "01a29439-9495-7851-8bba-74ca7ba5ae45"
 
 PI_EVENTS = Path(codex_server.__file__).with_name("pi_events.ts")
-RUN = ("inspect", "start", "follow_up")  # the operations of this task; Task 4 removes this filter
 ALLOWED = {  # every request the client may send, with every key of its params
     "initialize": {"clientInfo", "capabilities"}, "thread/read": {"threadId"},
     "thread/turns/list": {"threadId", "limit"}, "turn/start": {"threadId", "input"},
@@ -128,7 +128,7 @@ def shown(message):
     return ["(answer)", message] if "method" not in message else [message["method"], message.get("params")]
 
 
-@pytest.mark.parametrize("case", [c for c in CASES if c["op"] in RUN], ids=lambda c: c["name"])
+@pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
 def test_the_client_sends_exactly_the_cases_requests(case, monkeypatch):
     result, seen, queued, names, bad = run_case(case, monkeypatch)
     assert bad == []
@@ -155,7 +155,7 @@ def keys(value):
 
 def test_every_request_the_client_can_send_keeps_to_the_allow_list(monkeypatch):
     sent = set()
-    for case in [c for c in CASES if c["op"] in RUN]:
+    for case in CASES:
         _, seen, queued, _, _ = run_case(case, monkeypatch)
         for message in seen:
             assert not FORBIDDEN & set(keys(message)), case["name"]
@@ -299,3 +299,14 @@ def test_an_answer_with_no_result_to_the_request_that_acts_is_uncertain(monkeypa
         assert codex_server.start(address, "hello", "human") == ("uncertain", "no answer")
     finally:
         fake.close()
+
+
+def test_the_client_has_six_operations_with_explicit_arguments():
+    assert codex_server.OPS == ("start", "follow_up", "steer", "interrupt", "approve", "inspect")
+    assert {op: list(pyinspect.signature(getattr(codex_server, op)).parameters) for op in codex_server.OPS} == {
+        "start": ["address", "text", "origin"], "follow_up": ["address", "text", "origin"],
+        "steer": ["address", "text", "origin"], "interrupt": ["address", "turn"],
+        "approve": ["address", "approval_id", "command", "answer", "origin"], "inspect": ["address"]}
+    public = {name for name, value in vars(codex_server).items() if not name.startswith("_") and callable(value)
+              and getattr(value, "__module__", None) == codex_server.__name__}
+    assert public == set(codex_server.OPS)
