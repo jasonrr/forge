@@ -161,3 +161,4 @@ Spike code and records (scratch, can be lost at a restart): `/private/tmp/claude
 - Stage 3b-forge T4 commit daa2a9c0 — deviation: none — not fixed: none
 - Stage 3b-forge T5 commit 6f165aa2 — deviation: none — not fixed: none
 - Stage 3b-forge T6 commit 020e5c16 — deviation: the brief line no longer asks for the dispatcher's $HC_TERMINAL_ID, which only the removed typed report used (400aad3d) — not fixed: none
+- Stage 3b-forge T7 commit 074b7e97 — deviation: herdr.md keeps codex out of the agent start line, and a codex reviewer's first prompt is its start argument, not typed (72da1bda, from the task's review) — not fixed: none
