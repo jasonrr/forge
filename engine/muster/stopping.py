@@ -194,6 +194,10 @@ def same_session(rec, identity):
 def close_session(rec):
     from . import multiplexers
 
+    if not rec.get("pane") and multiplexers.of(rec).NAME == "herdr" and rec.get("workspace") and rec.get("name") \
+            and rec.get("path"):
+        # herdr makes the pane with the agent and saves it just after: a Stop in between finds it by the ownership rule
+        rec = {**rec, "pane": multiplexers.of(rec).labelled(rec["workspace"], rec["name"], rec["path"])}
     if not rec.get("pane"):
         return
     identity = rec.get("identity")

@@ -45,12 +45,11 @@ def setup_trouble(step, error):
 
 # --- The pane launch, shared with ad-hoc runs --------------------------------------------------------
 #
-# Herdr 0.9.3 (docs agent-automation.mdx) launches an agent in two phases. `agent start` returns
-# only once Claude is detected AND idle-ready; a task passed as Claude's own argument starts work
-# before that, so start times out while Claude works. So: start with no task, confirm the agent,
-# then `agent prompt --wait`. A timeout or agent_prompt_stalled does not prove nothing arrived
-# (same page): the evidence is read before anything is sent again, and an unknown is never resent
-# without a person's --resend.
+# A launch starts its agent with no task, confirms it ready or at a dialog, then sends the first prompt (by its inbox
+# for claude, pi and omp; `agent prompt --wait` for codex on herdr; tmux passes it as the start argument). herdr and
+# herdr-core make the agent's pane with the agent as its program and wait there (start_agent): nothing is typed. A
+# timeout or agent_prompt_stalled does not prove nothing arrived (herdr's agent-automation.mdx): the evidence is read
+# before anything is sent again, and an unknown is never resent without a person's --resend.
 #
 # The launch record, a dict the caller persists with `save`, is written before every side effect:
 #   owner, repo, clone, branch, base, path, label   the planned worktree (path is passed as --path,
@@ -534,8 +533,7 @@ def take_pane(rec, save, env):
         return
     rec["step"] = "tab"
     save(rec)
-    # ponytail: a crash between this create and the save below leaves one empty shell tab behind (none on herdr-core:
-    # open_tab makes no terminal there, start_agent does).
+    # ponytail: a crash between this create and the save below leaves one empty shell tab behind (none on herdr-core and herdr: open_tab makes no pane there, start_agent does).
     # A fresh shell tab, not the layout's own claude pane: its start races any scripted exit.
     creation = {}
     options = {"creation": creation} if multiplexer.NAME == "orca" else {}
@@ -684,7 +682,7 @@ def take_agent(rec, save, hook, env, creation=None):
     agent = multiplexer.agent(rec["pane"], **options)
     if multiplexer.NAME == "tmux" and agent is None:
         raise LaunchFailure("refused", "cannot prove the original tmux agent is running")
-    started = agent is None or agent.get("startup_dialog", False)
+    started = agent is None or agent.get("startup_dialog", False) or (multiplexer.NAME == "herdr" and agent.get("name") != rec["name"])  # herdr names its agent in start_agent's wait, whatever name it had; start_agent keeps or refuses the pane by the ownership rule
     wrapped_herdr = multiplexer.NAME == "herdr" and multiplexer.wrapped_role(rec)
     if wrapped_herdr:
         if rec.get("identity") and stopping.same_session(rec, rec["identity"]) is not True:
@@ -706,11 +704,16 @@ def take_agent(rec, save, hook, env, creation=None):
             options["expected_terminal"] = rec.get("terminal") or (rec.get("prompt") or {}).get("terminal")
         if multiplexer.NAME == "herdr-core":
             options.update(workspace=rec["workspace"], path=rec["path"])  # its start makes the terminal with the agent
+        if multiplexer.NAME == "herdr":  # its start makes the pane with the agent and records it before any wait
+            def save_pane(pane):
+                rec["pane"] = pane
+                save(rec)
+            options.update(workspace=rec["workspace"], path=rec["path"], tab=rec["tab"], save_pane=save_pane)
         if wrapped_herdr:
             def save_shell(proof):
                 rec["role_shell"] = proof
                 save(rec)
-            options.update(checkout=rec["path"], shell=rec.get("role_shell"), save_shell=save_shell)
+            options.update(shell=rec.get("role_shell"), save_shell=save_shell)
         try:
             started_identity = multiplexer.start_agent(rec["name"], kind, rec["pane"],
                              adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"]), env,

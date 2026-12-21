@@ -3,7 +3,7 @@ wait. Nothing types."""
 import pytest
 
 import muster.core as core
-from muster import multiplexers, track
+from muster import multiplexers, stopping, track
 from muster.multiplexers import NotReady, herdr
 from tests.fake_herdr import World
 
@@ -162,3 +162,69 @@ def test_words_reads_argv_then_cmdline_then_argv0():
 def test_no_pane_yet_asks_herdr_nothing(world):
     world.calls.clear()
     assert herdr.agent(None) is None and herdr.pane(None) is None and world.calls == []
+
+
+def start(w, pane=None, path=None):
+    """herdr.start_agent for a plain claude in w's checkout; save_pane leaves a mark in w.calls."""
+    return herdr.start_agent("run-x", "claude", pane, ["claude", "--settings", "s.json"], ["A=1"],
+                             workspace=w.workspace, path=path or w.path, tab="run",
+                             save_pane=lambda p: w.calls.append({"saved": p}))
+
+
+def saved(w):
+    return [c["saved"] for c in w.calls if isinstance(c, dict)]
+
+
+def test_start_makes_one_pane_saves_it_before_any_wait_and_names_the_agent(world):
+    start(world)
+    [pane] = saved(world)
+    [apply] = [c for c in world.calls if isinstance(c, list) and c[:3] == ["herdr", "api", "layout.apply"]]
+    mark = world.calls.index({"saved": pane})
+    assert world.calls.index(apply) < mark < world.calls.index(renames(world)[0])
+    assert herdr.agent("run-x")["pane_id"] == pane and len(world.applied) == 1
+
+
+def test_a_finished_older_run_of_the_name_in_another_path_is_left_alone(world, tmp_path):
+    world.start = "none"
+    older = herdr.make(world.workspace, str(tmp_path), "run", "run-x", START)  # its agent exited; its shell stays
+    world.start = "ready"
+    start(world, pane=older)  # even when a record names it
+    assert herdr.pane(older) is not None and older not in saved(world) and len(world.applied) == 2
+    assert not [c for c in world.calls if isinstance(c, list) and c[:3] == ["herdr", "pane", "close"]]
+    assert herdr.agent("run-x")["pane_id"] == saved(world)[-1]
+
+
+def test_an_agent_a_person_started_in_the_left_login_shell_makes_the_start_raise(world):
+    start(world)
+    [pane] = saved(world)
+    world.exit_agent(pane)
+    world.live_agent(pane, world.workspace, None, world.path)
+    with pytest.raises(core.CommandError, match="already runs claude"):
+        start(world, pane=pane)
+    assert len(world.applied) == 1 and len(renames(world)) == 1 and herdr.agent(pane)["name"] is None
+
+
+def test_an_agent_that_exited_at_start_is_closed_and_made_again(world):
+    world.start = "none"
+    with pytest.raises(core.CommandError, match="exited at start"):
+        start(world)
+    [old] = saved(world)
+    world.start = "ready"
+    start(world, pane=old)
+    assert herdr.pane(old) is None and len(world.applied) == 2 and herdr.agent("run-x")["pane_id"] == saved(world)[-1]
+
+
+def test_a_recovery_renames_an_agent_herdr_named_itself(world):
+    pane = made(world)  # a crash after layout.apply, before the rename
+    world.agents[pane]["name"] = "claude"
+    start(world, pane=pane)
+    assert herdr.agent("run-x")["pane_id"] == pane and len(world.applied) == 1
+
+
+def test_a_stop_before_the_pane_was_saved_finds_the_launchs_pane(world):
+    pane = made(world)  # layout.apply ran; the record holds no pane yet
+    rec = {"multiplexer": "herdr", "kind": "claude", "name": "run-x", "path": world.path,
+           "workspace": world.workspace, "pane": None}
+    with pytest.raises(RuntimeError, match="cannot be confirmed"):  # before: it returned and the agent ran on
+        stopping.close_session(rec)
+    assert herdr.pane(pane) is not None

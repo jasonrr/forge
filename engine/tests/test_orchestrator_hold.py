@@ -318,7 +318,7 @@ def test_the_orchestrator_s_session_is_saved_open(auto, monkeypatch):
 def test_an_orchestrator_can_be_the_first_session(auto):
     """Issue 183. The state is made by hand (seq 0): no launch path was found that reaches it."""
     s = state(auto)
-    auto["world"].agents.pop(s["sessions"][0]["pane"])  # its agent name ends in s1, the one the next session gets
+    auto["world"].exit_agent(s["sessions"][0]["pane"])  # its agent name ends in s1, the one the next session gets
     s.update(seq=0, sessions=[])
     steps.save(auto["card"], s)
     with steps.lock(auto["card"]):

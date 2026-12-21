@@ -33,7 +33,7 @@ import muster.status as status
 import muster.track as track
 from muster import carries
 from tests import steps, stored
-from tests.fake_herdr import World
+from tests.fake_herdr import World, split_start, starts
 
 CARD = "t_run1"
 RUN = {"card": CARD, "repo": "o/r", "clone": "/clone", "branch": "fix/x", "base": "main", "title": "T",
@@ -483,7 +483,7 @@ def test_launch_settings_hook_the_run_card_including_stop_and_session_end(machin
     assert command["PermissionRequest"].endswith(f"hook --card {card} permission || exit 0")
     assert {name: entry[0]["hooks"][0]["timeout"] for name, entry in hooks.items()} == {
         **{name: 30 for name in hooks}, "PermissionRequest": 86400}
-    start = next(c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"])
+    start = starts(machine["calls"])[0]
     assert start[start.index("--settings") + 1] == str(runs.run_dir(card) / "settings.json")
 
 
@@ -498,7 +498,7 @@ def test_launch_opens_a_trusted_worktree_and_starts_claude_in_dont_ask_mode(mach
     launch(clone)
     create = next(c for c in machine["calls"] if c[:3] == ["herdr", "worktree", "create"])
     assert "--trust-repository" in create
-    start = next(c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"])
+    start = starts(machine["calls"])[0]
     assert start[start.index("--permission-mode") + 1] == "dontAsk" and "--settings" in start
     assert "bypassPermissions" not in start and "--dangerously-skip-permissions" not in start
 
@@ -510,8 +510,8 @@ def test_launch_saves_the_settings_kind_and_agent_overrides_it_for_one_run(machi
     machine["world"].kind = "claude"
     run = adhoc.launch_run(clone["path"], "fix/y", "Fix another", clone["brief"], agent="claude", role="coder", verify="pytest -q")
     assert run["launch"]["kind"] == "claude" and config.settings["agent_kind"] == "codex"
-    starts = [c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"]]
-    assert [c[c.index("--kind") + 1] for c in starts] == ["codex", "claude"]
+    made = starts(machine["calls"])
+    assert [split_start(c)[1][0].rsplit("/", 1)[-1] for c in made] == ["codex", "claude"]
 
 
 def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(machine, clone, srt, monkeypatch):
@@ -520,7 +520,7 @@ def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(ma
     run = adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], agent="codex", role="coder", verify="pytest -q")
     other = adhoc.launch_run(clone["path"], "fix/y", "Fix another", clone["brief"], model="gpt-x", agent="codex", role="coder", verify="pytest -q")
     assert run["launch"]["model"] == "" and other["launch"]["model"] == "gpt-x"
-    first, second = [c[c.index("--") + 1:] for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"]]
+    first, second = [split_start(c)[1][1:] for c in starts(machine["calls"])]
     assert "-m" not in first
     assert second[second.index("-m") + 1] == "gpt-x"
 
@@ -570,14 +570,15 @@ def test_a_role_on_claude_is_not_refused_when_the_setting_names_another_kind(mac
 def test_launch_first_prompt_is_the_humans_start_command_not_a_read_of_its_file(machine, clone, srt):
     card = launch(clone)["card"]
     calls = machine["world"].calls
-    [start] = [c for c in calls if c[:3] == ["herdr", "agent", "start"]]
+    [start] = starts(calls)
     [submit] = [c for c in calls if c[:2] == ["inbox", "start"]]  # by the agent's inbox, never typed
     brief = (runs.run_dir(card) / "brief.md").read_text()
     assert "Execute the authorized task" not in " ".join(start)  # start carries no task
     assert machine["world"].commands == [("start", "human", submit[3])]
     assert submit[3].startswith("Execute the authorized task")
     assert json.loads(submit[3].split("Task brief (JSON): ", 1)[1]) == brief
-    assert calls.index(start) < calls.index(submit)
+    [apply] = [c for c in calls if c[:3] == ["herdr", "api", "layout.apply"]]
+    assert calls.index(apply) < calls.index(submit)
 
 
 def test_a_second_launch_on_the_same_branch_is_refused(machine, clone, srt):
@@ -734,7 +735,7 @@ def test_a_killed_launch_still_blocks_its_run(machine, clone, srt, monkeypatch):
     real = core.run
 
     def run(argv, env=None, timeout=300):
-        if argv[:3] == ["herdr", "agent", "start"]:
+        if argv[:3] == ["herdr", "api", "layout.apply"]:
             raise KeyboardInterrupt
         return real(argv, env=env, timeout=timeout)
     monkeypatch.setattr(core, "run", run)
@@ -779,7 +780,7 @@ def test_recover_resumes_a_launch_whose_agent_never_became_ready(machine, clone,
     world.agents["w1:p2"]["agent_status"] = "idle"
     assert recover("t_wait1") == 0
     assert len(world.submitted) == 1 and states.blocked("t_wait1") is None
-    assert len([c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"]]) == 1
+    assert len(starts(machine["calls"])) == 1
 
 
 def test_recover_refuses_a_run_with_a_pull_request(machine, clone, srt, capsys):

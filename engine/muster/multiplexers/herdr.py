@@ -1,4 +1,4 @@
-"""herdr: muster's runs in herdr (>= 0.9.3): a trusted worktree, a tab, Claude started empty, then the brief.
+"""herdr: muster's runs in herdr (>= 0.9.5): a trusted worktree, a tab made with the agent in it (nothing typed), then the brief.
 
 The two-phase protocol and every argv here are herdr's (agent-automation.mdx); muster.launcher's header explains
 why. Moved from launcher.py and cleanup.py unchanged when the multiplexer seam came in.
@@ -7,7 +7,6 @@ why. Moved from launcher.py and cleanup.py unchanged when the multiplexer seam c
 import hashlib
 import json
 import secrets
-import shlex
 import socket
 import time
 from pathlib import Path
@@ -20,21 +19,19 @@ from . import (
     SHELLS,
     Blocked,
     NotReady,
-    clean_env,
     codex_idle_child,
     helper,
     process_identity,
     processes,
     program,
     runs,
+    start_line,
     starting,
     under,
     wrapped,
 )
 
 NAME = "herdr"
-CLEAN_SHELL = ["/bin/zsh", "-f"]  # a role pane's shell: built from nothing, and -f reads no rc file to export again
-SHELL_WAIT = 10  # s the clean shell may take to replace the tab's (under 1 s observed)
 API_WAIT = 10  # s herdr's socket may take to answer one request
 MADE_WAIT = 5  # s a pane layout.apply made may take to show when its answer was lost
 START_WAIT = 120  # s an agent may take to be ready (herdr agent start --timeout 120000 before stage 4b)
@@ -115,12 +112,9 @@ def pane(pane_id):
 
 
 def open_tab(workspace, path, label, env, title):
-    """A fresh shell tab, not the layout's own claude pane: its start races any scripted exit. title: unused
-    (herdr names the agent at start)."""
-    argv = ["herdr", "tab", "create", "--workspace", workspace, "--cwd", path, "--label", label]
-    for pair in env:
-        argv += ["--env", pair]
-    return json.loads(core.run([*argv, "--no-focus"]))["result"]["root_pane"]["pane_id"]
+    """No pane is made here (stage 4b): start_agent makes the agent's pane with the agent as its own program, so no line is
+    typed, and the launch records the pane it made. Returns None. workspace, path, label, env, title: unused."""
+    return None
 
 
 def close_tab(pane_id):
@@ -139,15 +133,6 @@ def agent(target):
         if "agent_not_found" in str(error) or "pane_not_found" in str(error):
             return None
         raise
-
-
-def foreground(pane_id):
-    """The argv of the pane's foreground process; None when there is not exactly one, or herdr cannot say now."""
-    try:
-        found = foreground_processes(pane_id)
-        return found[0]["argv"] if len(found) == 1 else None
-    except (core.CommandError, KeyError, IndexError, TypeError):
-        return None
 
 
 def foreground_processes(pane_id):
@@ -292,44 +277,39 @@ def wrapped_pid(pane_id, argv, kind, checkout, shell=None):
     return None
 
 
-def empty_shell(pane_id, checkout):
-    info = result("pane", "process-info", "--pane", pane_id)["process_info"]
-    group = info["foreground_processes"]
-    if (len(group) != 1 or group[0].get("pid") != info.get("shell_pid")
-            or not group[0].get("cwd") or not checkout or Path(group[0]["cwd"]).resolve() != Path(checkout).resolve()
-            or program(group[0].get("argv0") or (group[0].get("argv") or [""])[0]) not in SHELLS
-            or agent(pane_id) is not None):
-        return None
-    return process_identity(NAME, pane_id, info["shell_pid"])
-
-
-def start_wrapped(name, kind, pane_id, argv, env, checkout, shell, save_shell):
-    if shell:
+def start_wrapped(name, kind, pane_id, argv, path, shell, save_shell, made):
+    """A pi or omp role's pane: its own process is the start wrapper (herdr's shell_pid). A pane made now saves the
+    wrapper's identity at once, before any wait. A kept one must still have the saved one, so a pane kept with none
+    saved (a crash between layout.apply and that save) raises: close it, then recover. Then wait for the srt line, the
+    wrapper's child, and its agent child (wrapped_pid), prove them with the ownership rule (ours, wrapper_runs) and
+    name the agent. Returns the agent child's identity."""
+    now = None
+    for _ in range(20):  # herdr may need a moment to show a new pane's process
         info = result("pane", "process-info", "--pane", pane_id)["process_info"]
-        if process_identity(NAME, pane_id, info.get("shell_pid")) != shell:
-            raise core.CommandError("herdr: original wrapped role shell changed; nothing typed")
-    else:
-        shell = empty_shell(pane_id, checkout)
-        if not shell or not save_shell:
-            raise core.CommandError("herdr: cannot prove and save the role shell identity; nothing typed")
+        now = process_identity(NAME, pane_id, info.get("shell_pid"))
+        if now:
+            break
+        sleep(0.5)
+    if made and now and save_shell:
+        shell = now
         save_shell(shell)
-        if empty_shell(pane_id, checkout) != shell:
-            raise core.CommandError("herdr: role shell changed before startup; nothing typed")
-        core.run(["herdr", "pane", "run", pane_id, f"exec {clean_env(env)} {shlex.join(argv)}"])
-    deadline = clock() + 120
+    elif not shell or now != shell:
+        raise core.CommandError(f"herdr: cannot prove the role's wrapper in {pane_id} is the one this launch made; "
+                                "close it, then recover")
+    deadline = clock() + START_WAIT
     while clock() < deadline:
         current = agent(pane_id)
-        pid = wrapped_pid(pane_id, argv, kind, checkout, shell)
+        pid = wrapped_pid(pane_id, argv, kind, path, shell)
         if current and pid:
             identity = process_identity(NAME, pane_id, pid)
             elsewhere = agent(name)
-            if (not identity or current.get("agent") != kind or current.get("name") not in (None, "", name)
-                    or elsewhere and elsewhere.get("pane_id") != pane_id):
+            if (not identity or current.get("agent") != kind or not ours(pane_id, name, path)
+                    or not wrapper_runs(pane_id) or elsewhere and elsewhere.get("pane_id") != pane_id):
                 raise core.CommandError("herdr: cannot prove wrapped role ownership")
             if current.get("agent_status") in READY or current.get("agent_status") == "blocked":
                 if current.get("name") != name:
                     core.run(["herdr", "agent", "rename", pane_id, name])
-                if process_identity(NAME, pane_id, wrapped_pid(pane_id, argv, kind, checkout, shell)) != identity:
+                if process_identity(NAME, pane_id, wrapped_pid(pane_id, argv, kind, path, shell)) != identity:
                     raise core.CommandError("herdr: wrapped role changed during startup")
                 return identity
         sleep(0.5)
@@ -367,30 +347,28 @@ def session(rec, *, recheck=False):
     return (True if owned else None), proof
 
 
-def start_agent(name, kind, pane_id, argv, env, clean=False, *, checkout=None, shell=None, save_shell=None):
-    """env: unused (the tab already carries it). herdr returns once the agent is idle-ready. herdr types kind itself (--kind is its
-    canonical executable), so argv's program word is dropped, and when clean that shell is first replaced by CLEAN_SHELL under `env -i` (multiplexers.clean_env),
-    and herdr still detects the agent there (checked 2026-11-28, herdr 0.9.5)."""
+def start_agent(name, kind, pane_id, argv, env, clean=False, *, workspace, path, tab, save_pane, shell=None,
+                save_shell=None):
+    """Make the agent's pane with the agent as its own program: one layout.apply of start_line(argv, env, clean), a new
+    tab labelled tab whose one pane is labelled name (make). Nothing is typed. save_pane(pane) runs before any wait.
+    A pane of this launch by the ownership rule (pane_id, or the one labelled name in path after a crash before that
+    save) is kept and waited on, or closed and made again, by keep's rules; a pane that is not this launch's is left
+    alone. Then wait until herdr finds the agent ready or at a dialog and name it (ready). A pi or omp role (its srt
+    line) also proves its wrapper and agent child (start_wrapped)."""
+    if pane_id and not ours(pane_id, name, path):
+        pane_id = None  # another launch's pane (another path, another label): left alone, a new one is made
+    pane_id = pane_id or labelled(workspace, name, path)
+    if pane_id and keep(pane_id, kind) == "remake":
+        close_tab(pane_id)
+        pane_id = None
+    made = not pane_id
+    if made:
+        pane_id = make(workspace, path, tab, name, start_line(argv, env, clean))
+    save_pane(pane_id)
     if (clean and kind in ("pi", "omp") and program(argv[0]) == "srt" and argv[1:2] == ["--settings"]
             and argv[3:4] == ["--"] and argv[4:] and wrapped(argv[4:], kind)):
-        return start_wrapped(name, kind, pane_id, argv, env, checkout, shell, save_shell)
-    if argv[0].rsplit("/", 1)[-1] != kind:
-        raise core.CommandError(f"herdr: the herdr multiplexer starts {kind} itself and cannot start it through a wrapper "
-                                f"({' '.join(argv)[:80]})")
-    if clean:
-        now = foreground(pane_id)
-        if now is None:  # never start a role's Claude in a shell that may still carry everything
-            raise core.CommandError(f"herdr: cannot tell what runs in {pane_id}; nothing typed")
-        # A pane already past its plain shell (the clean one, or a Claude a crashed start left booting there) gets
-        # nothing typed: in Claude the line would be a prompt.
-        if now != CLEAN_SHELL and program(now[0]) in SHELLS:
-            core.run(["herdr", "pane", "run", pane_id, f"exec {clean_env(env)} {' '.join(CLEAN_SHELL)}"])
-            deadline = clock() + SHELL_WAIT
-            while foreground(pane_id) != CLEAN_SHELL:
-                if clock() >= deadline:
-                    raise core.CommandError(f"herdr: the clean shell did not start in {pane_id} within {SHELL_WAIT} s")
-                sleep(0.5)
-    core.run(["herdr", "agent", "start", name, "--kind", kind, "--pane", pane_id, "--timeout", "120000", "--", *argv[1:]])
+        return start_wrapped(name, kind, pane_id, argv, path, shell, save_shell, made)
+    ready(name, kind, pane_id, path)
 
 
 def prompt(pane_id, text):

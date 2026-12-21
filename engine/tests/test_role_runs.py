@@ -4,7 +4,6 @@ import argparse
 import io
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import time
@@ -26,7 +25,7 @@ import muster.roles as roles
 import muster.runs as runs
 import muster.sandbox as sandbox
 import muster.states as states
-from tests import stored
+from tests import fake_herdr, stored
 from tests.test_runs import CARD, PR, RUN, clone, fire, machine, run1, srt  # noqa: F401 - fixtures
 
 REAL_RUN = core.run  # the real subprocess seam, kept before the coder fixture replaces it
@@ -102,7 +101,7 @@ def test_a_role_launch_writes_the_wall_into_the_settings_file(machine, clone, sr
 
 def test_a_role_pane_starts_with_the_roles_tools_and_no_gh_login(machine, clone, srt):
     run = launch(clone, role="debugger", verify=None)
-    start = next(c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"])
+    [start] = fake_herdr.starts(machine["calls"])
     assert start[start.index("--permission-mode") + 1] == "dontAsk"
     assert start[start.index("--tools") + 1] == "Bash,Read,Write,Glob,Grep"
     assert "--strict-mcp-config" in start and start[start.index("--setting-sources") + 1] == ""
@@ -112,11 +111,9 @@ def test_a_role_pane_starts_with_the_roles_tools_and_no_gh_login(machine, clone,
     assert f"XDG_CACHE_HOME={runs.run_dir(run['card']) / 'cache'}" in env
     # git reads $XDG_CONFIG_HOME/git/ignore: there, not in the home folder the role cannot read.
     assert f"XDG_CONFIG_HOME={runs.run_dir(run['card']) / 'cache' / 'config'}" in env
-    # Claude starts in a shell built from nothing, before herdr types it (multiplexers.herdr.start_agent).
-    order = [c[:3] for c in machine["calls"] if c[:3] in (["herdr", "pane", "run"], ["herdr", "agent", "start"])]
-    assert order == [["herdr", "pane", "run"], ["herdr", "agent", "start"]]
-    shell = next(c for c in machine["calls"] if c[:3] == ["herdr", "pane", "run"])[-1]
-    assert shell == f"exec {multiplexers.clean_env(env)} /bin/zsh -f"
+    # The role's claude starts under the wrapper with env -i and clean_env's names, then the pairs: nothing is typed.
+    assert start[2] == f"{multiplexers.clean_env(())} {multiplexers.AFTER}"
+    assert fake_herdr.split_start(start)[0] == env
 
 
 def test_a_roles_shell_commands_find_the_worktrees_tools_first_as_the_verify_command_does(machine, clone, srt):
@@ -501,45 +498,43 @@ def test_a_symlinked_report_does_not_count(machine, coder):
     assert adhoc.finish(run) == (None, "not written yet: root-cause.md")
 
 
-def test_a_clean_shell_that_never_starts_fails_the_start(monkeypatch):
-    ran = []
-    monkeypatch.setattr(core, "run", lambda argv: ran.append(argv) or json.dumps(
-        {"result": {"process_info": {"foreground_processes": [{"argv": ["-zsh"]}]}}}))
-    now = iter(range(0, 100, 5))
-    monkeypatch.setattr(herdr, "clock", lambda: next(now))
-    monkeypatch.setattr(herdr, "sleep", lambda s: None)
-    with pytest.raises(core.CommandError, match="clean shell did not start"):
-        herdr.start_agent("run-x", "claude", "w1:p1", ["claude"], ["A=1"], clean=True)
-    assert not [argv for argv in ran if argv[1:3] == ["agent", "start"]]
+def herdr_world(tmp_path, monkeypatch, kind="claude"):
+    """A fake herdr world with one checkout and its workspace, for one adapter call (tests/fake_herdr.py)."""
+    world = fake_herdr.World(tmp_path)
+    world.kind = kind
+    monkeypatch.setattr(core, "run", lambda argv, env=None, timeout=300: world.handle(argv))
+    world.path, _ = world.worktree(tmp_path / "clone", "fix/x")
+    world.workspace = world.worktrees[world.path]["workspace"]
+    return world
 
 
-def herdr_with(monkeypatch, foreground):
-    """herdr's process-info answers foreground (a reply dict); every call is recorded."""
-    ran = []
-    monkeypatch.setattr(core, "run", lambda argv: ran.append(argv) or json.dumps(
-        {"result": foreground} if argv[1:3] == ["pane", "process-info"] else {"result": {}}))
-    return ran
+def herdr_start(world, argv, pane=None, **options):
+    """herdr.start_agent for a role (clean) in world's checkout; save_pane and save_shell leave a mark in world.calls."""
+    return herdr.start_agent("run-x", world.kind, pane, argv, ["A=1"], clean=True, workspace=world.workspace,
+                             path=world.path, tab="run", save_pane=lambda p: world.calls.append({"pane": p}),
+                             **{"save_shell": lambda proof: world.calls.append({"shell": proof}), **options})
 
 
-def test_a_clean_start_types_nothing_into_a_pane_whose_claude_is_already_booting(monkeypatch):
-    ran = herdr_with(monkeypatch, {"process_info": {"foreground_processes": [{"argv": ["claude", "--model", "x"]}]}})
-    herdr.start_agent("run-x", "claude", "w1:p1", ["claude"], ["A=1"], clean=True)
-    assert [argv[1:3] for argv in ran if argv[1:3] != ["pane", "process-info"]] == [["agent", "start"]]
+def test_a_recorded_role_pane_whose_claude_is_already_booting_gets_no_new_pane_and_is_named(tmp_path, monkeypatch):
+    world = herdr_world(tmp_path, monkeypatch)
+    argv = ["claude", "--settings", "s.json"]
+    pane = herdr.make(world.workspace, world.path, "run", "run-x", multiplexers.start_line(argv, ["A=1"], True))
+    world.calls.clear()  # a crash after layout.apply: herdr shows the agent, not named yet
+    herdr_start(world, argv, pane)
+    assert not fake_herdr.starts(world.calls) and {"pane": pane} in world.calls
+    assert herdr.agent("run-x")["pane_id"] == pane
 
 
-def test_herdr_starts_the_kind_itself_and_refuses_a_wrapper(monkeypatch):
-    ran = herdr_with(monkeypatch, {})
-    with pytest.raises(core.CommandError, match="herdr multiplexer starts pi itself.*wrapper"):
-        herdr.start_agent("run-x", "pi", "w1:p1", ["srt", "--settings", "x.json", "--", "pi"], [])
-    assert ran == []
-
-
-@pytest.mark.parametrize("reply", [{}, {"process_info": {"foreground_processes": []}}])
-def test_a_clean_start_refuses_a_pane_herdr_cannot_describe(monkeypatch, reply):
-    ran = herdr_with(monkeypatch, reply)
-    with pytest.raises(core.CommandError, match="cannot tell"):
-        herdr.start_agent("run-x", "claude", "w1:p1", ["claude"], ["A=1"], clean=True)
-    assert [argv for argv in ran if argv[1:3] != ["pane", "process-info"]] == []
+def test_a_recorded_role_pane_that_runs_another_program_raises_and_makes_no_pane(tmp_path, monkeypatch):
+    world = herdr_world(tmp_path, monkeypatch)
+    world.start = "none"
+    pane = herdr.make(world.workspace, world.path, "run", "run-x", ["/bin/zsh", "-l"])
+    world.exited.discard(pane)
+    world.programs[pane] = ["vim", "notes"]  # a person's program in the launch's pane
+    world.calls.clear()
+    with pytest.raises(core.CommandError, match="already runs vim"):
+        herdr_start(world, ["claude", "--settings", "s.json"], pane)
+    assert not fake_herdr.starts(world.calls) and not [c for c in world.calls if isinstance(c, dict)]
 
 
 def codex_launch(clone, machine, role="coder", verify="pytest -q", model=None):
@@ -551,8 +546,7 @@ def codex_launch(clone, machine, role="coder", verify="pytest -q", model=None):
 def test_a_codex_role_starts_walled_with_its_own_tmp_and_codex_home(machine, clone, srt):
     run = codex_launch(clone, machine)
     directory = runs.run_dir(run["card"])
-    start = next(c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"])
-    assert start[start.index("--kind") + 1] == "codex"
+    [start] = fake_herdr.starts(machine["calls"])
     assert "--dangerously-bypass-approvals-and-sandbox" not in start and "--sandbox" not in start
     assert 'default_permissions="muster"' in start and 'approval_policy="never"' in start
     saved = json.loads((directory / "settings.json").read_text())["argv"]
@@ -563,8 +557,8 @@ def test_a_codex_role_starts_walled_with_its_own_tmp_and_codex_home(machine, clo
     assert env["TMPDIR"] == str(directory / "cache" / "tmp") and (directory / "cache" / "tmp").is_dir()
     assert env["CODEX_HOME"] == os.environ["CODEX_HOME"]  # conftest's, never the operator's
     assert {"GH_TOKEN", "GITHUB_TOKEN", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"} <= set(env)
-    shell = next(c for c in machine["calls"] if c[:3] == ["herdr", "pane", "run"])[-1]
-    assert shell == f"exec {multiplexers.clean_env(run['launch']['env'])} /bin/zsh -f"  # the pairs reach the clean pane
+    assert start[2] == f"{multiplexers.clean_env(())} {multiplexers.AFTER}"
+    assert fake_herdr.split_start(start)[0] == run["launch"]["env"]  # the pairs reach the clean pane
 
 
 def test_a_codex_debugger_launches_and_a_claude_roles_pairs_are_unchanged(machine, clone, srt):
@@ -607,7 +601,7 @@ def test_a_codex_role_whose_checkout_has_codex_settings_starts_no_agent(machine,
     monkeypatch.setattr(adhoc, "role_prepare", prepare)
     with pytest.raises(core.LaunchError, match=r"\.codex"):
         codex_launch(clone, machine)
-    assert not [c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"]]
+    assert not fake_herdr.starts(machine["calls"])
 
 
 TICK = chr(96)  # a backtick: the prompts put paths and commands in code spans
@@ -810,106 +804,52 @@ def test_a_provider_model_from_model_names_on_a_codex_role_is_refused_before_any
     assert machine["made"] == []
 
 
+def wrapped_argv(tmp_path, kind):
+    """A pi or omp role's srt line (muster/pi.py, muster/omp.py): omp runs under srt's sh wrapper."""
+    child = [kind] if kind == "pi" else ["/bin/sh", "-c", multiplexers.SH_WRAPPER, kind]
+    return ["srt", "--settings", str(tmp_path / "settings.srt.json"), "--", *child, "-e", "/m/pi_events.ts",
+            "--model", "provider/model"]
+
+
 @pytest.mark.parametrize("kind", ["pi", "omp"])
-@pytest.mark.parametrize("crash", [False, True])
-def test_herdr_starts_proved_wrapped_role_only_from_its_shell(monkeypatch, tmp_path, kind, crash):
-    from muster import track
-    from muster.multiplexers import SH_WRAPPER
-
-    child = [kind] if kind == "pi" else ["/bin/sh", "-c", SH_WRAPPER, kind]
-    argv = ["srt", "--settings", str(tmp_path / "settings.srt.json"), "--", *child, "--model", "provider/model"]
-    shell = {"shell_pid": 10, "foreground_processes": [{"pid": 10, "argv": ["zsh"], "cwd": str(tmp_path)}]}
-    group = {"shell_pid": 10, "foreground_processes": [{"pid": 11, "argv0": kind, "cwd": str(tmp_path)},
-                                                        {"pid": 10, "argv0": "node", "cwd": str(tmp_path)}]}
-    state = {"launched": False, "name": None}
-    commands = []
-    persisted = []
-
-    def result(*args):
-        commands.append(args)
-        if args[:2] == ("pane", "process-info"):
-            return {"process_info": group if state["launched"] else shell}
-        raise ValueError("action has no JSON result")
-
-    def action(argv):
-        args = tuple(argv[1:])
-        commands.append(args)
-        if args[:2] == ("pane", "run"):
-            assert persisted and persisted[-1]["pid"] == 10
-            state["launched"] = True
-            if crash:
-                raise KeyboardInterrupt
-        if args[:2] == ("agent", "rename"):
-            state["name"] = args[-1]
-        return "queued"
-
-    def agent(target):
-        if not state["launched"] or target not in ("pane", state["name"]):
-            return None
-        return {"agent": kind, "name": state["name"], "cwd": str(tmp_path), "agent_status": "idle", "pane_id": "pane"}
-
-    monkeypatch.setattr(herdr, "result", result)
-    monkeypatch.setattr(core, "run", action)
-    monkeypatch.setattr(herdr, "agent", agent)
-    monkeypatch.setattr(herdr, "processes", lambda: {10: (1, "node " + " ".join(argv)), 11: (10, f"{kind} --model provider/model")})
-    monkeypatch.setattr(track, "start_time", lambda pid: f"start-{pid}")
-    if crash:
-        with pytest.raises(KeyboardInterrupt):
-            herdr.start_agent("run-x", kind, "pane", argv, ["A=1"], clean=True,
-                              checkout=str(tmp_path), save_shell=persisted.append)
-        with pytest.raises(core.CommandError):
-            herdr.start_agent("run-x", kind, "pane", argv, [], clean=True, checkout=str(tmp_path),
-                              shell={**persisted[-1], "started": "replacement"}, save_shell=persisted.append)
-        herdr.start_agent("run-x", kind, "pane", argv, [], clean=True, checkout=str(tmp_path),
-                          shell=persisted[-1], save_shell=persisted.append)
-    else:
-        herdr.start_agent("run-x", kind, "pane", argv, ["A=1"], clean=True,
-                          checkout=str(tmp_path), save_shell=persisted.append)
-    assert state == {"launched": True, "name": "run-x"}
-    [start] = [c for c in commands if c[:2] == ("pane", "run")]
-    assert start[-1].startswith("exec env -i ") and start[-1].endswith(shlex.join(argv))
-    with pytest.raises(core.CommandError):
-        herdr.start_agent("run-x", kind, "pane", argv, [], clean=True)
-    assert len([c for c in commands if c[:2] == ("pane", "run")]) == 1
+def test_herdr_starts_a_wrapped_role_in_one_made_pane_and_saves_its_wrapper_before_any_wait(tmp_path, monkeypatch,
+                                                                                         kind):
+    world = herdr_world(tmp_path, monkeypatch, kind)
+    argv = wrapped_argv(tmp_path, kind)
+    identity = herdr_start(world, argv)
+    assert fake_herdr.starts(world.calls) == [multiplexers.start_line(argv, ["A=1"], True)]
+    [pane] = [c["pane"] for c in world.calls if isinstance(c, dict) and "pane" in c]
+    [proof] = [c["shell"] for c in world.calls if isinstance(c, dict) and "shell" in c]
+    shell = world.shells[pane]
+    assert proof == {"multiplexer": "herdr", "pane": pane, "pid": shell, "started": f"start-{shell}"}
+    first_get = next(i for i, c in enumerate(world.calls) if isinstance(c, list) and c[:3] == ["herdr", "agent", "get"])
+    assert world.calls.index({"shell": proof}) < first_get  # saved before any wait on the agent
+    assert identity["pid"] == world.agent_pids[pane] and herdr.agent("run-x")["pane_id"] == pane
 
 
-def test_herdr_wrapped_start_rechecks_shell_after_saving_proof(monkeypatch, tmp_path):
-    from muster import track
-
-    foreground = {"pid": 10, "argv": ["zsh"], "cwd": str(tmp_path)}
-    monkeypatch.setattr(herdr, "result", lambda *_: {"process_info": {"shell_pid": 10, "foreground_processes": [foreground]}})
-    monkeypatch.setattr(herdr, "agent", lambda _: None)
-    monkeypatch.setattr(track, "start_time", lambda _: "original")
-    ticks = iter((0, 121))
-    monkeypatch.setattr(herdr, "clock", lambda: next(ticks))
-    sent = []
-    monkeypatch.setattr(core, "run", lambda argv: sent.append(argv) or "queued")
-
-    def save(_proof):
-        foreground["argv"] = ["vim"]
-
-    with pytest.raises(core.CommandError, match="shell changed"):
-        herdr.start_agent("run-x", "pi", "pane", ["srt", "--settings", "role.json", "--", "pi"], [], clean=True,
-                          checkout=str(tmp_path), save_shell=save)
-    assert sent == []
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_herdr_keeps_a_wrapped_role_pane_only_with_its_saved_wrapper(tmp_path, monkeypatch, kind):
+    world = herdr_world(tmp_path, monkeypatch, kind)
+    argv = wrapped_argv(tmp_path, kind)
+    world.crash_after = lambda a: a[:3] == ["herdr", "api", "layout.apply"]
+    with pytest.raises(KeyboardInterrupt):  # killed after layout.apply, before the pane and its wrapper were saved
+        herdr_start(world, argv)
+    pane = herdr.labelled(world.workspace, "run-x", world.path)
+    with pytest.raises(core.CommandError, match="cannot prove the role's wrapper"):
+        herdr_start(world, argv)  # found again, but with no saved wrapper it is never proved
+    proof = multiplexers.process_identity("herdr", pane, world.shells[pane])
+    with pytest.raises(core.CommandError, match="cannot prove the role's wrapper"):
+        herdr_start(world, argv, pane, shell={**proof, "started": "replacement"})
+    herdr_start(world, argv, pane, shell=proof)
+    assert len(fake_herdr.starts(world.calls)) == 1 and herdr.agent("run-x")["pane_id"] == pane
 
 
-def test_herdr_wrapped_start_does_not_retry_ambiguous_saved_shell(monkeypatch, tmp_path):
-    from muster import track
-
-    foreground = {"pid": 10, "argv": ["zsh"], "cwd": str(tmp_path)}
-    monkeypatch.setattr(herdr, "result", lambda *_: {"process_info": {"shell_pid": 10, "foreground_processes": [foreground]}})
-    monkeypatch.setattr(herdr, "agent", lambda _: None)
-    monkeypatch.setattr(track, "start_time", lambda _: "original")
-    ticks = iter((0, 121))
-    monkeypatch.setattr(herdr, "clock", lambda: next(ticks))
-    sent = []
-    monkeypatch.setattr(core, "run", lambda argv: sent.append(argv) or "queued")
-    shell = {"multiplexer": "herdr", "pane": "pane", "pid": 10, "started": "original"}
+def test_herdr_wrapped_start_gives_up_when_no_agent_shows_and_makes_one_pane(tmp_path, monkeypatch):
+    world = herdr_world(tmp_path, monkeypatch, "pi")
+    world.start = "never"
     with pytest.raises(core.CommandError, match="did not become ready"):
-        herdr.start_agent("run-x", "pi", "pane", ["srt", "--settings", "role.json", "--", "pi"], [], clean=True,
-                          checkout=str(tmp_path), shell=shell)
-    assert sent == []
+        herdr_start(world, wrapped_argv(tmp_path, "pi"))
+    assert len(fake_herdr.starts(world.calls)) == 1
 
 
 @pytest.fixture

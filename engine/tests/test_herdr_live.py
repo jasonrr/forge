@@ -209,7 +209,7 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
             monkeypatch.setitem(config.settings, "multiplexer", "herdr")
             name = f"proof-{kind}"
             record = launcher.plan(card, "scratch/live", clone, "fix/proof", "main", "proof", name, model, settings, "proof", kind=kind)
-            record.update(path=str(checkout), pane=pane, workspace=made["result"]["workspace"]["workspace_id"], tools=contract["tools"])
+            record.update(path=str(checkout), pane=None, workspace=made["result"]["workspace"]["workspace_id"], tools=contract["tools"])
 
             def save(rec):
                 core.save_json(run_dir / "run.json", {"card": card, "repo": "scratch/live", "branch": "fix/proof",
@@ -219,6 +219,7 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
             print("Herdr probe: production launcher.take_agent startup.", flush=True)
             try:
                 launcher.take_agent(record, save, hook, role_pairs)
+                pane = record["pane"]  # the pane start_agent made with the agent
                 identity = record["identity"]
                 print("Herdr probe: production startup and identity proved; checking saved recovery.", flush=True)
                 recovered = json.loads((run_dir / "run.json").read_text())["launch"]
@@ -226,7 +227,7 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
                 assert recovered["identity"] == identity and stopping.same_session(recovered, identity) is True
             except (launcher.LaunchFailure, ValueError, KeyError, TypeError) as error:
                 print(f"Herdr probe: production startup/recovery failed ({type(error).__name__}).", flush=True)
-                process = herdr.result("pane", "process-info", "--pane", pane)["process_info"]
+                process = herdr.result("pane", "process-info", "--pane", record.get("pane") or pane)["process_info"]
                 print(f"Herdr shell PID {process.get('shell_pid')}; foreground {[(Path(p.get('argv0') or '').name, p.get('pid')) for p in process['foreground_processes']]}.", flush=True)
                 print(f"Herdr exact diagnostic wrapper proof: {role_process_proof(process['foreground_processes'], multiplexers.processes(), argv, kind, checkout)}.", flush=True)
                 raise

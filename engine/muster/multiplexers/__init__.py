@@ -14,7 +14,7 @@ shapes and fills only the fields it really has. A record made before this seam n
 - `open_worktree(clone, path, label) -> workspace`: the multiplexer's workspace for an existing checkout.
 - `panes(workspace) -> [{"pane_id", "workspace_id", "terminal_id", "agent"}]`: agent is the kind, or None.
 - `pane(pane) -> {"pane_id", "workspace_id"} | None`: None only when the pane is gone.
-- `open_tab(workspace, path, label, env, title) -> pane`: a shell tab in the checkout; title names the agent; herdr-core makes none: its start_agent makes the terminal with the agent.
+- `open_tab(workspace, path, label, env, title) -> pane`: a shell tab in the checkout; title names the agent; herdr-core and herdr make none: their start_agent makes the terminal with the agent.
 - `session(rec) -> (present, identity)`: native incarnation evidence for Stop. False presence requires native absence; None means uncertainty.
 - `close_tab(pane)`: end and remove one pane muster opened (open_tab); one already gone counts as closed.
 - `agent(target) -> {"agent", "name", "cwd", "foreground_cwd", "agent_status", "state_change_seq",
@@ -25,7 +25,7 @@ shapes and fills only the fields it really has. A record made before this seam n
   "reason" (herdr-core: hc's status kind and msg, "auth: Login reached its time limit · Please run /login").
 - `start_agent(name, kind, pane, argv, env, clean=False)`: start the agent's whole command line (the adapter's
   command, muster/<kind>.py) in the pane, returning once it is ready or shows a dialog; raises core.CommandError otherwise (the caller then reads `agent(pane)` itself). clean (a
-  role run): the agent starts with nothing inherited from the pane's shell but `clean_env`'s names, then env's pairs. herdr-core takes workspace and path too and makes the terminal with the agent as its program, typing nothing.
+  role run): the agent starts with nothing inherited from the pane's shell but `clean_env`'s names, then env's pairs. herdr-core takes workspace and path too, and herdr workspace, path, tab and save_pane, and each makes the terminal with the agent as its program, typing nothing.
 - `prompt(pane, text) -> agent_status`: send one prompt; raises Blocked when refused before anything was sent,
   Refused when safety cannot be proven before the write, core.CommandError when delivery is unproven. Orca
   accepts expected_agent from the caller's agent observation, so an encoded pane cannot silently retarget a write.
