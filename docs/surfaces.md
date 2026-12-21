@@ -27,7 +27,7 @@ The commands are in the next section. The checklist at the end lists what a new 
 | Start a run from a small job | `muster launch --cwd DIR --branch NAME --title TEXT --brief FILE --role coder --verify CMD` (the test command must pass before anything is published) |
 | Find a root cause only | `muster launch --cwd DIR --branch NAME --title TEXT --brief FILE --role debugger` |
 | Start a run from a bug | `muster launch --cwd DIR --branch NAME --title TEXT --bug FILE` (a debugger finds the root cause; the person then gets a request with Fix it, Record it and Dismiss it, and Fix it continues the run as a design run) |
-| Options | `muster launch --agent KIND --base BRANCH`, `muster launch --issue N`, `muster launch --mode ask|auto|yolo` and `muster launch --model NAME` on the rows above; see "Launch options" |
+| Options | `muster launch --agent KIND --base BRANCH`, `muster launch --issue N`, `muster launch --mode ask\|auto\|yolo` and `muster launch --model NAME` on the rows above; see "Launch options" |
 | Watch | `muster status --json` |
 | List | `muster decisions list --json`, `muster decisions show ID` |
 | Answer | `muster decisions answer ID --choice LABEL`, `muster decisions answer ID --text WORDS`, `muster decisions answer ID --allow`, `muster decisions answer ID --deny --message WHY`; see "Answering" |
@@ -62,7 +62,7 @@ The commands are in the next section. The checklist at the end lists what a new 
 
 ## Reading the status
 
-`muster status --json` is read-only, with one exception: it reads GitHub for pull requests. It reads a reviewed pull request's checks and saves them in the run's folder when the sweep has left none or one older than 3 minutes (at most 3 reads of 8 seconds each). In the same budget it reads the pull request of each Full access run (`gh pr list --head BRANCH`, saved as `runs/CARD/pr.json`). The sweep makes that read each minute. It also asks the multiplexer whether a quiet agent is gone, which status never does.
+`muster status --json` is read-only, with one exception: it reads GitHub for pull requests. It reads a reviewed pull request's checks and saves them in the run's folder when the sweep has left none or one older than 3 minutes (at most 3 reads of 8 seconds each). In the same budget it reads the pull request of each Full access run (`gh pr list --head BRANCH`, saved as `runs/CARD/pr.json`). The sweep makes that read each minute. The sweep also asks the multiplexer whether a quiet agent is gone; `status` never does.
 
 ```json
 {"api": 3, "backend": "files",
@@ -128,11 +128,11 @@ Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions).
 
 ### Chat
 
-A Full access run has the key `chat`. It is `null` unless the agent is in a terminal. Otherwise it is `{"id": SESSION_ID, "agent": KIND, "lines": bool, "interrupt": bool, "state": "working"|"blocked"|"idle"}`. A Sandboxed run has `null`.
+A Full access run has the key `chat`. It is `null` unless the agent is in a terminal. Otherwise it is `{"id": SESSION_ID, "agent": KIND, "lines": bool, "interrupt": bool, "state": "working"|"blocked"|"idle", "reply": bool}`. A Sandboxed run has `null`.
 
 - A chat belongs to one session (`chat.session_of` in `engine/muster/chat.py`). That is the oldest session whose process still runs, in the pane whose session was seen first. With no such proof it is the session seen last. A session that ended has no chat.
 - A second agent in another pane, and a child of an agent that reports its pid (Claude, pi, omp), do not change `id`.
-- `state` and `reply` belong to that session only. A surface never works them out from `state` or the run's own `reply`.
+- `state` and `reply` belong to that session only. A surface never works them out from `run_state` or the run's own `reply`.
 - `blocked` means a dialog is open in that session's terminal. A question the agent does not wait on is `idle`.
 - `reply` says that the session takes a message now.
 - `lines` and `interrupt` say that the multiplexer is proven to take a message of many lines, and a Stop, for that agent.
@@ -140,7 +140,7 @@ A Full access run has the key `chat`. It is `null` unless the agent is in a term
 ### Kinds
 
 - `--role`, `--plan`, `--design` and `--bug` run on `claude`, `codex`, `pi` and `omp` (`ROLE_KINDS` in `engine/muster/roles.py`).
-- `multiplexer_refusal` in that file refuses a launch with a one-line reason. A surface shows the reason as it is. The relay is refused for every kind. On tmux a kind starts only on a route listed in `PROVEN` in `engine/muster/multiplexers/tmux.py` (now all four kinds). A pi or omp role starts only on `herdr-core`, `orca` and `herdr`.
+- `multiplexer_refusal` in that file refuses a launch with a one-line reason. A surface shows the reason as it is. All four kinds start on `herdr`, `herdr-core` and `orca`. On `tmux` the kinds in `PROVEN` (`engine/muster/multiplexers/tmux.py`) start, now all four. On the relay none does.
 - A surface passes `--agent` only for a kind it knows.
 
 ### What a run starts from
@@ -203,9 +203,11 @@ A new surface's tests cover every row, or its page in this file says why a row d
 
 Web Home is served by `home/server.js`, with commands in `home/adapter.js`, `home/actions.js` and the loader core. It reads `muster status --json`, refuses another API number, and runs `muster` for engine actions. Home, Backlog, Start and the Track page are one app that needs JavaScript. It draws them from `GET /api/home`, `/api/backlog`, `/api/start` and `/api/track`. The Herdr mods show pages and open agent terminals.
 
-Every port listens on `127.0.0.1` only, and the local port checks its own Host. With `--allow` a second port, the local port plus one, is the only one exposed through `tailscale serve`, and every request on it needs a `Tailscale-User-Login` in the allow list. Every POST checks its `Origin` against that port's own addresses. An answer posts an id and a label, and the server finds the request again in its own rows. An action that needs confirmation carries a digest of the request shown. The loader reads the engine again before comparing it, and a changed request runs nothing. Release now and Roll back are answered only on the separate release origin (the app port plus two, plus three on the tailnet). They need the release code, checked through `muster release-code check`. Five wrong codes block them for fifteen minutes. Release now needs passed CI in the engine before production moves.
+Every port listens on `127.0.0.1` only, and the local port checks its own Host. With `--allow` there are two more ports, one for the app and one for the release page. Only these are exposed through `tailscale serve`, and every request on them needs a `Tailscale-User-Login` in the allow list. Every POST checks its `Origin` against that port's own addresses. Every response carries a Content-Security-Policy that lets only Home's own scripts run and no other origin frame the page. The Track page has the same checks.
 
-The app follows `GET /events` and reads its JSON again when the server sends a change. The server reads the engine every five seconds while a page is open, and GitHub data keeps a sixty-second cache. Without a stream a page refreshes each minute. A field with text or focus holds new data back and shows New data. An open Start form or confirmation is never replaced. The Refresh button forces a read through `POST /refresh`.
+An answer posts an id and a label, and the server finds the request again in its own rows. An action that needs confirmation carries a digest of the request shown. The loader reads the engine again before comparing it, and a changed request runs nothing. Release now and Roll back are answered only on the separate release origin (the app port plus two, plus three on the tailnet). They need the release code, checked through `muster release-code check`. Five wrong codes block them for fifteen minutes. Release now needs passed CI in the engine before production moves.
+
+The app follows `GET /events` and reads its JSON again when the server sends a change. The server follows the multiplexer's events and watches each open track's documents and `HEAD`. The server reads the engine every five seconds while a page is open, and GitHub data keeps a sixty-second cache. Without a stream a page refreshes each minute. A field with text or focus holds new data back and shows New data. An open Start form or confirmation is never replaced, and an open Backlog is read again only after a search, a filter or opening it again. The Refresh button forces a read through `POST /refresh`.
 
 Controls and accepted limits: [home/AGENTS.md](../home/AGENTS.md).
 
