@@ -110,3 +110,4 @@ Spike code and records (scratch, can be lost at a restart): `/private/tmp/claude
 - Stage 3a T1 commit 2cde0600 — deviation: none — not fixed: none
 - Stage 3a T2 commit 9e7a5bd1 — deviation: none (websockets 17.4 has every name the plan uses) — not fixed: none
 - Stage 3a T3 commit 50338287 f6ab5ffe — deviation: review added: a thread/read answer of the wrong shape is refused (it raised), and an answer with no result to the request that acts is uncertain (it was ok); review p3 left as is: every non-zero exit of codex queue is uncertain, as the contract says — not fixed: none
+- Stage 3a T4 commit 8d4301f2 5caeb314 — deviation: review added: a request that serverRequest/resolved names while approve collects the replay is dropped (it got a stray answer and a 10 s wait), and an answer that is no string raises ValueError; whether a client that leaves an unanswered request ends it is for the T5 gate — not fixed: none
