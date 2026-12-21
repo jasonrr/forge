@@ -106,7 +106,15 @@ test("focus fails only when the mark and agent.focus both fail, with agent.focus
 test("open", async () => {
   let f = fx(base());
   assert.deepEqual(await herdrApp(f.exec).open({ folder: "/w", argv: ["claude"], task: "/forge:start #1" }), { folder: "/w", address: null });
-  assert.deepEqual(f.calls.at(-1), ["herdr-app", "do", "space.new", "--folder", "/w", "--argv", '["claude"]', "--task", "/forge:start #1", "--focus", "false"]);
+  assert.deepEqual(f.calls.at(-1), ["herdr-app", "do", "space.new", "--folder", "/w", "--argv", '["claude","--","/forge:start #1"]', "--focus", "false"]);
+
+  f = fx(base());
+  await herdrApp(f.exec).open({ folder: "/w", argv: ["pi"], task: "/skill:start #1" });
+  assert.deepEqual(f.calls.at(-1), ["herdr-app", "do", "space.new", "--folder", "/w", "--argv", '["pi","--","/skill:start #1"]', "--focus", "false"]);
+
+  f = fx(base());
+  await herdrApp(f.exec).open({ folder: "/w", argv: ["omp"], task: "/skill:start #1" });
+  assert.deepEqual(f.calls.at(-1), ["herdr-app", "do", "space.new", "--folder", "/w", "--argv", '["omp","--","/skill:start #1"]', "--focus", "false"]);
 
   f = fx(base({ "herdr-app ls": { stdout: '{"spaces":[{"id":"sp1","folder":"/w","machine":null}]}' } }));
   await herdrApp(f.exec).open({ folder: "/w", argv: ["claude"], task: "t" });
@@ -122,6 +130,11 @@ test("open", async () => {
   f = fx(base());
   await herdrApp(f.exec).open({ folder: "/w", argv: [], task });
   assert.equal(f.calls.at(-1)[f.calls.at(-1).indexOf("--task") + 1], task);
+
+  f = fx(base());
+  await herdrApp(f.exec).open({ folder: "/w", argv: ["claude"], task });
+  assert.deepEqual(JSON.parse(f.calls.at(-1)[f.calls.at(-1).indexOf("--argv") + 1]), ["claude", "--", task]);
+  assert.ok(!f.calls.at(-1).includes("--task"));
 });
 
 test("events: hc events --json when the app is up, nothing when herdr-app status fails or cannot run (#643)", async () => {
