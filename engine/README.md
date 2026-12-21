@@ -1,6 +1,6 @@
 # Muster
 
-`muster` is a Python command that starts coding agents (Claude Code, Codex, pi or omp) in multiplexer panes, each limited by a sandboxed role. It keeps a record of each run in files under its data folder (`~/.muster/data`) and holds each question for a person as a request, answered in web Home or with `muster decisions`. Where a repository has release rules, it also follows a merged pull request to its release.
+`muster` is a Python command that starts coding agents (Claude Code, Codex, pi or omp) in multiplexer panes, in sandboxed roles. It keeps a record of each run in files under its data folder (`~/.muster/data`) and holds each question for a person as a request, answered in web Home or with `muster decisions`. Where a repository has release rules, it also follows a merged pull request to its release.
 
 A run that starts from a design:
 
@@ -21,8 +21,8 @@ flowchart LR
   run <-->|questions, answers| requests
   run --> planner
   planner --> coder
-  coder --> reviewer
-  reviewer --> pr
+  coder <--> reviewer
+  coder --> pr
   pr --> merge
   merge --> release
 ```
@@ -49,7 +49,7 @@ Modules are in `muster/`.
 | Part | Module or folder | What it does |
 |---|---|---|
 | Runs and records | `adhoc.py`, `intake.py`, `launcher.py`, `runs.py`, `states.py` | Start a run from the command line or a labelled issue, store its record and events, and define its states. |
-| Requests and decisions | `decisions.py`, `inbox.py`, `bridge.py` | Store each request in a file, take the answer and carry it out. |
+| Requests and decisions | `decisions.py`, `inbox.py`, `bridge.py` | Store each request in a file, take the answer (`muster decisions`) and carry it out. |
 | Roles and the sandbox | `roles.py`, `sandbox.py`, `publish.py` | Say what each role may read, write and reach; run test commands inside those limits; commit, push and open the pull request. |
 | Pipeline | `pipeline.py`, `orchestrator.py` | Moves a run from a plan, a design or a bug through its steps. |
 | Release | `release.py` | Applies a repository's merge, release and roll back rules, and runs its live check. |
@@ -73,13 +73,13 @@ Then run three commands from cron or launchd: `muster tick` and `muster flush` e
 
 ## Start work
 
-**From a GitHub issue.** The approver set in the configuration adds the label `agent-ready`. An issue that also has the label `bug` starts a run; any other issue is listed as "design needed". A bot can approve its own issues with [automatic approvals](../docs/muster/setup.md#automatic-approvals).
+**From a GitHub issue.** The approver set in the configuration adds the approving label (`agent-ready` unless the `label` setting names another). An issue that also has the label `bug` starts a run; any other issue is listed as "design needed". A bot can approve its own issues with [automatic approvals](../docs/muster/setup.md#automatic-approvals).
 
 ```bash
 gh issue edit 42 --add-label agent-ready
 ```
 
-**From a written request.** Give `muster launch` a `--brief`, `--design`, `--plan` or `--bug` file, or ask a coordinator (an agent with the `coordinate` skill) to do it. A brief needs a role, and a coder needs a test command. See [`muster launch`](../docs/muster/reference.md#ad-hoc-runs).
+**From a written request.** Give `muster launch` a `--brief`, `--design`, `--plan` or `--bug` file, or ask a coordinator (an agent with the [`coordinate`](../skills/coordinate/SKILL.md) skill of the forge plugin) to do it. A brief needs a role, and a coder needs a test command. See [`muster launch`](../docs/muster/reference.md#ad-hoc-runs).
 
 ```bash
 muster launch --cwd ~/Code/app --branch feat/json-export --title "Add --json to export" \
@@ -118,6 +118,7 @@ Two settings let muster act without asking: a repository's rules set to `by-itse
 - A role has no GitHub login, and its commands have no network. A reviewer can reach servers on this machine; a pi or omp agent can reach the model hosts you list.
 - A role can read the rest of the disk, and what a coder reads can end up in the pull request. A pi or omp role can also read the credential it runs on and write to your other terminals.
 - A Full access agent is not sandboxed: it runs as you.
+- An agent in a pane cannot run `muster decisions answer`. Prompts tell an agent to treat issue text as data.
 - Pushes use your `gh` login, or the one in `gh_config_dir`. Merges use yours.
 
 See [security and disclosure](../docs/muster/reference.md#security-and-disclosure) and [cleanup](../docs/muster/reference.md#cleanup).
