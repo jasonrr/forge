@@ -1809,3 +1809,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A fake world's "agent gone" that only drops the agent leaves the start wrapper running, so two tests waited out the 120 s start → model an exit as what the real process tree does next.
 - A live record said "every assertion holds with it `blocked`" while the test printed a wrong key and asserted no status → read a live test's printed values against its record before you take the record.
 - `assert "PATH" in env` prints the whole environment when it fails, though the comparison after it prints names only → reduce every check on an environment to a bool or to names before the assert.
+- After a stop and start of a herdr session, a `layout.apply` pane comes back with its label and with no agent: herdr does not run the pane's command again, and keeps neither its argv nor its env pairs in the session's files → a recovery after a herdr restart finds the pane by its label at a shell and makes it again.
+- While an agent exits, the pane's foreground passes through `stty` and `path_helper` before the login shell settles → wait for the pane's own shell; never judge one reading.
