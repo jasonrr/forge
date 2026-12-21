@@ -1,12 +1,14 @@
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
 import pytest
 
-from muster import agent_inbox, claude, roles, runs, track
+from muster import agent_inbox, claude, multiplexers, roles, runs, track
 
 CASES = json.loads((Path(__file__).parent / "contract" / "inbox" / "cases.json").read_text())["sender"]
 
@@ -182,3 +184,85 @@ def test_a_new_claude_role_session_starts_with_an_empty_outbox(tmp_path):
     live(tmp_path / "outbox-2")
     claude.write(["hook"], tmp_path / "settings-2.json", contract)
     assert agent_inbox.ready(tmp_path / "outbox-2") and target.read_text() == "keep"
+
+
+THREAD = "01a29439-9495-7851-8bba-74ca7ba5ae45"
+SERVER = {"socket": "/tmp/x.sock", "pid": os.getpid(), "started": "STARTED"}
+HAND = {"socket": None, "pid": None, "started": None, "thread": THREAD}
+NO_WEBSOCKETS = ("refused", "this muster has no websockets package: install muster again")
+
+
+@pytest.fixture
+def client(monkeypatch):
+    from muster import codex_server
+
+    seen = []
+    for name in ("start", "follow_up", "steer", "interrupt", "approve", "inspect"):
+        monkeypatch.setattr(codex_server, name, lambda *args, name=name: seen.append((name, *args)) or ("ok", {"ok": True}))
+    monkeypatch.setattr(agent_inbox, "served", lambda server: server.get("pid") == os.getpid())
+    return seen
+
+
+def test_codex_goes_by_its_server_at_the_thread_of_its_session(client):
+    record, address = {"codex": SERVER, "session": THREAD}, {**SERVER, "thread": THREAD}
+    assert agent_inbox.deliver("codex", record, "start", origin="human", text="hi") == ("ok", {"ok": True})
+    agent_inbox.deliver("codex", record, "follow_up", origin="worker", text="r")
+    agent_inbox.deliver("codex", record, "steer", origin="coordinator", text="s")
+    agent_inbox.deliver("codex", record, "interrupt", turn="t-1")
+    agent_inbox.deliver("codex", record, "inspect")
+    agent_inbox.deliver("codex", record, "approve", origin="human", text="touch a", answer="deny")
+    assert client == [("start", address, "hi", "human"), ("follow_up", address, "r", "worker"),
+                      ("steer", address, "s", "coordinator"), ("interrupt", address, "t-1"), ("inspect", address),
+                      ("approve", address, None, "touch a", "deny", "human")]
+
+
+def test_a_launch_names_its_thread_in_its_server_or_by_session(client):
+    agent_inbox.deliver("codex", {"codex": {**SERVER, "thread": THREAD}}, "inspect")
+    agent_inbox.deliver("codex", {"codex": SERVER}, "inspect", session=THREAD)
+    assert client == [("inspect", {**SERVER, "thread": THREAD})] * 2
+
+
+def test_a_codex_started_by_hand_gets_the_hand_address(client):
+    agent_inbox.deliver("codex", {"session": THREAD}, "follow_up", origin="human", text="hi")
+    assert client == [("follow_up", HAND, "hi", "human")]
+
+
+def test_codex_with_no_thread_or_no_live_server_is_refused_before_the_client(client):
+    assert agent_inbox.deliver("codex", {"codex": SERVER}, "inspect") == ("refused", "no live agent at this inbox")
+    assert agent_inbox.deliver("codex", {"codex": {"socket": "/tmp/x.sock"}, "session": THREAD}, "inspect") == (
+        "refused", "no live agent at this inbox")
+    assert client == []
+
+
+def test_other_kinds_go_by_their_file_inbox(monkeypatch):
+    sent = []
+    monkeypatch.setattr(agent_inbox, "send", lambda *args, **kw: sent.append((args, kw)) or ("ok", {"ok": True}))
+    agent_inbox.deliver("pi", {"inbox": "/i", "outbox": "/o"}, "start", origin="human", text="x", session="s1")
+    assert sent == [(("/i", "/o", "start"), {"origin": "human", "text": "x", "turn": None, "session": "s1", "wait": 10.0})]
+
+
+def test_codex_is_usable_only_while_its_server_is_the_child_of_a_live_screen(monkeypatch):
+    line = "codex app-server -c a=1 --listen unix:///tmp/x.sock"
+    under_screen = {900: (1, "codex -m m --remote unix:///tmp/x.sock"), os.getpid(): (900, line)}
+    left_behind = {os.getpid(): (1, line)}  # the screen ended and the pane's shell stayed (live 2026-12-21)
+    monkeypatch.setattr(multiplexers, "processes", lambda: under_screen)
+    assert agent_inbox.usable({"codex": SERVER}, "codex")
+    monkeypatch.setattr(multiplexers, "processes", lambda: left_behind)
+    assert not agent_inbox.usable({"codex": SERVER}, "codex")
+    assert agent_inbox.deliver("codex", {"codex": SERVER, "session": THREAD}, "inspect") == (
+        "refused", "no live agent at this inbox")
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    assert not agent_inbox.usable({"codex": {**SERVER, "pid": dead.pid}}, "codex")
+    assert agent_inbox.usable({"session": THREAD}, "codex")
+    assert not agent_inbox.usable({}, "codex")
+    assert agent_inbox.TAKES == ("pi", "omp", "claude", "codex")
+
+
+def test_a_muster_without_websockets_refuses_codex_with_why(monkeypatch):
+    import muster
+
+    monkeypatch.setattr(agent_inbox, "served", lambda server: True)
+    monkeypatch.delattr(muster, "codex_server", raising=False)
+    monkeypatch.setitem(sys.modules, "muster.codex_server", None)  # its import now raises ImportError
+    assert agent_inbox.deliver("codex", {"codex": SERVER, "session": THREAD}, "inspect") == NO_WEBSOCKETS

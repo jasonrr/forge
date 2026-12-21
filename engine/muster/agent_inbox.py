@@ -1,4 +1,5 @@
-"""The sender of the agent inbox (pi, omp and claude): one command file in, one answer file out. The wire is in
+"""The sender of the agent inbox (pi, omp and claude) and the one seam for every kind (deliver: codex by its server): one
+command file in, one answer file out. The wire is in
 tests/contract/inbox/README.md. The forge side has its own copy (multiplexers/harness.py); neither imports the other.
 Trust: IN carries authority, OUT only the agent's own claim (a pi or omp role can write its own OUT; a Claude role's OUT is outside its wall)."""
 import json
@@ -15,6 +16,7 @@ from . import core
 KINDS = ("pi", "omp", "claude")
 OPS = {kind: ("start", "follow_up", "steer", "interrupt", "inspect") for kind in KINDS}
 ALL_OPS = ("start", "follow_up", "steer", "interrupt", "inspect", "approve")
+TAKES = (*KINDS, "codex")  # every kind that takes a message with no typed input: KINDS by a file inbox, codex by its server
 ORIGINS = ("human", "worker", "coordinator")
 MAX_ANSWER = 65536
 MAX_TEXT = 65536  # characters of a message, as size counts them
@@ -97,7 +99,25 @@ def ready(out_dir, wait=0.0):
         time.sleep(0.1)
 
 
-def usable(record):
+def served(server):
+    """Whether server ({socket, pid, started}: a Codex launch's or session's) is Codex's own server under a live Codex
+    screen now (multiplexers.codex_server_child). A server whose screen ended while the pane's shell stayed lives on with
+    parent 1 and its socket (live 2026-12-21): it is no inbox. The client checks the start time at its connection."""
+    from . import multiplexers  # lazy, as track is in ready
+
+    pid = server.get("pid") if isinstance(server, dict) else None
+    if type(pid) is not int:
+        return False
+    table = multiplexers.processes()
+    return pid in table and multiplexers.codex_server_child(pid, table)
+
+
+def usable(record, kind=None):
+    """Whether the agent of record takes a message now. A file inbox: its reader is ready. kind "codex": its server is
+    the child of its live screen (served), or, started by hand (no "codex" key), it has a thread for codex queue."""
+    if kind == "codex":
+        server = record.get("codex")
+        return bool(record.get("session")) if server is None else served(server)
     return bool(record.get("inbox") and record.get("outbox") and ready(record["outbox"]) is not None)
 
 
@@ -138,3 +158,35 @@ def send(in_dir, out_dir, op, *, origin=None, text=None, turn=None, session=None
     if answer["ok"]:
         return "ok", answer
     return "refused", core.display(" ".join(str(answer.get("refused", "refused")).split()))[:200]  # only the agent's own words
+
+
+def deliver(kind, record, op, *, origin=None, text=None, turn=None, session=None, answer=None, wait=10.0):
+    """One operation to the agent of record, the way its kind takes it; answers as send does. codex: its server, by
+    muster/codex_server.py, at record["codex"] (socket, pid, started) and the thread session, else record["codex"]
+    ["thread"] (a launch), else record["session"] (a session file). A Codex started by hand has no "codex" key; the
+    client takes start and follow_up for it by codex queue and refuses the rest with why. approve: text is the exact
+    command the person was shown, answer allow or deny; no approval id reaches the engine. Every other kind: its file
+    inbox (send)."""
+    if kind != "codex":
+        return send(record.get("inbox"), record.get("outbox"), op, origin=origin, text=text, turn=turn, session=session,
+                    wait=wait)
+    try:
+        from . import codex_server  # lazy: it imports this module, and an install without websockets fails here
+    except ImportError:
+        return "refused", "this muster has no websockets package: install muster again"
+    server = record.get("codex")
+    thread = session or (server or {}).get("thread") or record.get("session")
+    if not thread or (server is not None and not served(server)):
+        return "refused", codex_server.NO_AGENT
+    server = server or {}
+    address = {"socket": server.get("socket"), "pid": server.get("pid"), "started": server.get("started"),
+               "thread": thread}
+    if op == "inspect":
+        return codex_server.inspect(address)
+    if op == "interrupt":
+        return codex_server.interrupt(address, turn)
+    if op == "approve":
+        return codex_server.approve(address, None, text, answer, origin)
+    if op in ("start", "follow_up", "steer"):
+        return getattr(codex_server, op)(address, text, origin)
+    raise ValueError(f"unknown op {op!r}")
