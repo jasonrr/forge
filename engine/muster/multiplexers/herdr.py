@@ -1,4 +1,4 @@
-"""herdr: muster's runs in herdr (>= 0.9.5): a trusted worktree, a tab made with the agent in it (nothing typed), then the brief.
+"""herdr: muster's runs in herdr (>= 0.9.5): a trusted worktree, a tab made with the agent in it; nothing is typed (the brief is the start argument or goes by the agent's inbox).
 
 The two-phase protocol and every argv here are herdr's (agent-automation.mdx); muster.launcher's header explains
 why. Moved from launcher.py and cleanup.py unchanged when the multiplexer seam came in.
