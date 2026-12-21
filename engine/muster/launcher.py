@@ -724,6 +724,23 @@ def bind_codex(rec, save):
     save(rec)
 
 
+def forget_codex_start(rec, save):
+    """A Codex start that failed with no Codex under the pane: its brief reached no turn, so the prompt goes and a
+    server it left is ended (stopping.end_codex_server), and the launch can be tried again. While anything but a server
+    names the socket (a screen, or the start line still waiting), the prompt stays and nothing is sent again."""
+    from . import stopping
+
+    socket = (rec.get("codex") or {}).get("socket")
+    if core.kind_of(rec) != "codex" or not (rec.get("prompt") or {}).get("initial") or not socket:
+        return
+    if any(f"unix://{socket}" in command and not multiplexers.codex_server(command)
+           for _, command in multiplexers.processes().values()):
+        return
+    rec.pop("prompt")
+    save(rec)
+    stopping.end_codex_server(rec)
+
+
 def take_agent(rec, save, hook, env, creation=None):
     """The agent in the pane, ready for its first prompt: started here with no task, or adopted."""
     from . import stopping
@@ -771,9 +788,13 @@ def take_agent(rec, save, hook, env, creation=None):
                 rec["role_shell"] = proof
                 save(rec)
             options.update(shell=rec.get("role_shell"), save_shell=save_shell)
+        argv = agent_argv(rec, save, hook)
+        if kind == "codex":  # the brief is the start argument (design stage 4): the client needs the thread a hook names
+            rec["prompt"] = {"state": "sending", "at": time.time(), "initial": True}  # saved first: a crash may have sent it
+            save(rec)
+            argv = [*argv, "--", rec["text"]]
         try:
-            started_identity = multiplexer.start_agent(rec["name"], kind, rec["pane"],
-                             agent_argv(rec, save, hook), env,
+            started_identity = multiplexer.start_agent(rec["name"], kind, rec["pane"], argv, env,
                              clean=rec.get("tools") is not None, **options)
         except core.CommandError as error:
             started_identity = None
@@ -781,11 +802,13 @@ def take_agent(rec, save, hook, env, creation=None):
             save(rec)
             agent = multiplexer.agent(rec["pane"])
             if agent is None:
+                forget_codex_start(rec, save)
                 raise LaunchFailure("start", f"{adapter.NAME} did not start in pane {rec['pane']}: "
                                                  f"{' '.join(str(error).split())}") from None
         else:
             agent = multiplexer.agent(rec["pane"])
             if agent is None:
+                forget_codex_start(rec, save)
                 raise LaunchFailure("start", f"{multiplexer.NAME} reported a start but shows no agent in pane {rec['pane']}")
     else:
         note(rec, f"adopted the agent already in pane {rec['pane']} ({agent.get('agent_status')})")
@@ -802,7 +825,7 @@ def take_agent(rec, save, hook, env, creation=None):
             raise LaunchFailure("readiness", f"cannot prove wrapped agent ownership of {rec['pane']}")
         save(rec)
     status = agent.get("agent_status")
-    if status in READY or (multiplexer.NAME == "tmux" and (rec.get("prompt") or {}).get("initial")):
+    if status in READY or (rec.get("prompt") or {}).get("initial"):
         return agent  # tmux shows no status; the brief went with the start, so send_prompt only reads its receipt
     if status == "blocked":
         raise LaunchFailure("readiness", agent.get("reason") or
@@ -817,6 +840,17 @@ def delivered(rec, directory, *, waiting=False):
     from . import events, stopping
 
     multiplexer = multiplexers.of(rec)
+    if rec["prompt"].get("initial") and multiplexer.NAME != "tmux":  # the brief went with the start (Codex)
+        agent = multiplexer.agent(rec["pane"])
+        if not agent or not is_ours(agent, rec):
+            return None
+        if events.drain(directory) is False:
+            return False if waiting else None
+        session = first_prompt_session(directory, rec, missing=False if waiting else None)
+        if not session:
+            return session
+        rec["prompt"]["session"] = session  # the thread the client's address names
+        return "working"
     if multiplexer.NAME == "tmux":
         if not tmux_proven(rec):
             return None
@@ -936,7 +970,7 @@ def send_prompt(rec, save, directory, agent):
     if rec.get("startup_file"):
         check_startup(directory, rec)
     prompt = rec.get("prompt") or {}
-    if multiplexer.NAME == "tmux" and prompt.get("initial"):
+    if prompt.get("initial"):
         state = wait_for_receipt(rec, directory, receipt_clock() + orca.SUBMIT_WAIT)
         rec["prompt"]["state"] = state or "unknown"
         save(rec)
@@ -966,6 +1000,11 @@ def send_prompt(rec, save, directory, agent):
     rec.pop("resend", None)
     rec["step"] = "prompt"
     by_inbox = core.kind_of(rec) in agent_inbox.KINDS and multiplexer.NAME != "tmux"
+    if not by_inbox:  # stage 3b: no agent takes a typed brief (Codex takes its brief at its start)
+        rec["prompt"] = {**prompt, "state": "not-sent"}
+        save(rec)
+        raise LaunchFailure("refused", f"{name} in pane {rec['pane']} was not started with its brief by this launch, "
+                                       f"and a brief is never typed. Close the pane, then launch again")
     if by_inbox:  # before "sending" is saved: a Stop or a kill in this wait has sent nothing
         try:
             wait_for_inbox(rec, name)
@@ -1065,11 +1104,13 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
         progress.launched(rec["owner"], directory, rec.get("sha256"), again=True)  # a crash may have come before the first
         return state
     direct = multiplexers.of(rec).NAME == "tmux"
+    once = direct or core.kind_of(rec) == "codex"  # the brief went with the start: it is never sent again
     if direct:
         hook = rec.get("tmux_hook", hook)
-        if rec.get("prompt") and rec.pop("resend", None):
-            save(rec)  # without the flag, so a later plain recover still reads a late receipt
-            raise LaunchFailure("refused", "tmux cannot send a brief again: close the pane and launch again")
+    if once and rec.get("prompt") and rec.pop("resend", None):
+        save(rec)  # without the flag, so a later plain recover still reads a late receipt
+        raise LaunchFailure("refused", f"{multiplexers.of(rec).NAME} cannot send a brief again: close the pane and "
+                                       f"launch again")
     attempted = rec.get("step") in ("agent", "prompt", "done") or bool(rec.get("prompt"))
     env = [*rec["env"], *core.adapter(core.kind_of(rec)).env(hook, *plain_inbox(rec, save, attempted))]  # the pane's, then the kind's own
     stopping.check(card)

@@ -54,9 +54,10 @@ def test_each_kind_starts_with_its_terminal_and_env_and_is_found_anywhere_in_the
     wire(w)
     rec = new_rec(w, kind=kind)
     assert ensure(w, rec) == "working"
-    assert w.hc_runs == [herdr_core.start_line(started_argv(w, rec, kind), ["GH_TOKEN=", *kind_env(rec)])]
+    assert w.hc_runs == [herdr_core.start_line(
+        [*started_argv(w, rec, kind), *(["--", rec["text"]] if kind == "codex" else [])], ["GH_TOKEN=", *kind_env(rec)])]
     assert w.typed == []
-    assert w.submitted == [rec["text"]]
+    assert w.submitted == ([] if kind == "codex" else [rec["text"]])
     assert w.commands == ([("start", "human", rec["text"])] if kind in agent_inbox.KINDS else [])
 
 

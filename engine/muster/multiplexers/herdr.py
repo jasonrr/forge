@@ -249,11 +249,11 @@ def ready(name, kind, pane_id, path):
     """Wait until herdr finds kind in the pane ready or at a dialog, then name it name (herdr's own start named it before
     stage 4b; `herdr agent rename`), whatever name herdr gave it first, but only by the ownership rule (ours and
     wrapper_runs). Raises when the agent exits at start (two readings of the pane's own shell), with the screen's last
-    lines redacted, or after START_WAIT."""
+    lines redacted, or after START_WAIT. Working also ends it: a brief that came with the start (Codex)."""
     deadline, shells = clock() + START_WAIT, 0
     while clock() < deadline:
         now = agent(pane_id)
-        if now and now.get("agent") == kind and now.get("agent_status") in (*READY, "blocked"):
+        if now and now.get("agent") == kind and now.get("agent_status") in (*READY, "blocked", "working"):
             if now.get("name") != name:
                 if not (ours(pane_id, name, path) and wrapper_runs(pane_id)):
                     raise core.CommandError(f"herdr: the {kind} in {pane_id} is not this launch's; not named")

@@ -160,19 +160,6 @@ def test_every_side_effect_is_preceded_by_a_saved_record_of_it(world):
     assert before["sha256"] and "version" not in before
 
 
-@pytest.mark.parametrize("text", ["line one\nline two\r\n", "tabs\tquotes ' \" ` $() ; \\ é →",
-                                  "".join(chr(i) for i in range(128))])
-def test_raw_control_characters_reach_a_typed_agent_losslessly_on_one_line(world, text):
-    world.kind = "codex"  # Codex takes its brief typed; Claude, pi and omp by their inbox
-    ensure(world, new_rec(world, kind="codex"), brief=text)
-    [prompt] = herdr_calls(world, "agent", "prompt")
-    assert prompt[5:] == ["--wait", "--until", "working", "--until", "blocked", "--timeout", "30000"]
-    sent = prompt[4]
-    assert not any(ord(c) < 32 or ord(c) == 127 for c in sent)
-    assert sent.startswith("Execute the authorized task")
-    assert json.loads(sent.split("Task brief (JSON): ", 1)[1]) == text
-
-
 def test_a_start_with_no_agent_is_a_readiness_failure(world):
     world.start = "none"
     with pytest.raises(launcher.LaunchFailure, match="Claude did not start") as caught:
@@ -311,14 +298,6 @@ def test_a_crash_after_sending_with_the_hooks_evidence_reports_what_claude_is_do
     assert ensure(world, last(world)) == outcome and len(world.submitted) == 1
 
 
-def test_a_prompt_that_matched_neither_working_nor_blocked_is_not_called_delivered(world, monkeypatch):
-    world.on_submit, world.kind = None, "codex"  # a typed prompt: Codex's
-    monkeypatch.setattr(herdr, "prompt", lambda pane, text: "idle")  # herdr answered, but not with a delivered state
-    with pytest.raises(launcher.LaunchFailure, match="matched idle") as caught:
-        ensure(world, new_rec(world, kind="codex"))
-    assert caught.value.kind == "delivery-unknown" and last(world)["prompt"]["state"] == "unknown"
-
-
 def test_a_concurrent_retry_is_refused_not_queued(world):
     def hung(*_):
         raise TimeoutError("the second launch_lock queued instead of being refused")
@@ -414,8 +393,59 @@ def test_each_kind_starts_its_own_command_line_with_its_env_pairs(world, monkeyp
     rec = new_rec(world, kind=kind)
     assert ensure(world, rec) == "working"
     [start] = starts(world.calls)
-    assert split_start(start) == (["GH_TOKEN=", *kind_env(rec)], started_argv(world, rec, kind))
+    assert split_start(start) == (["GH_TOKEN=", *kind_env(rec)], [*started_argv(world, rec, kind),
+                                                                  *(["--", rec["text"]] if kind == "codex" else [])])
     assert last(world)["kind"] == kind
+
+
+def test_codex_takes_its_brief_as_the_start_argument_and_nothing_is_typed(world):
+    world.kind = "codex"
+    wire(world)
+    rec = new_rec(world, kind="codex")
+    assert ensure(world, rec) == "working"
+    [start] = starts(world.calls)
+    _, argv = split_start(start)
+    assert argv[-2:] == ["--", rec["text"]]
+    assert not herdr_calls(world, "agent", "prompt") and not herdr_calls(world, "pane", "send-text")
+    assert last(world)["prompt"]["initial"] is True and last(world)["prompt"]["session"] == "s1"
+    again = {**last(world), "prompt": {**last(world)["prompt"], "state": "unknown"}, "resend": True}
+    world.exit_agent(again["pane"])
+    with pytest.raises(launcher.LaunchFailure, match="cannot send a brief again") as caught:
+        ensure(world, again)
+    assert caught.value.kind == "refused" and len(starts(world.calls)) == 1
+
+
+def test_no_brief_is_typed_to_an_agent_started_without_it(world):
+    rec = new_rec(world, kind="codex", pane="w1:p9", text="brief", sha256="x")
+    with pytest.raises(launcher.LaunchFailure, match="Close the pane, then launch again") as caught:
+        launcher.send_prompt(rec, lambda r: None, world.dir, {"agent_status": "idle"})
+    assert caught.value.kind == "refused" and not herdr_calls(world, "agent", "prompt")
+
+
+def test_a_codex_that_did_not_start_can_be_launched_again(world, monkeypatch):
+    world.kind = "codex"
+    wire(world)
+    world.start = "none"  # the program exits at start: the pane is at the wrapper's login shell
+    ended = []
+    monkeypatch.setattr(stopping, "end_codex_server", lambda rec: ended.append(rec["codex"]["socket"]))
+    monkeypatch.setattr(multiplexers, "processes", lambda: {})
+    with pytest.raises(launcher.LaunchFailure) as caught:
+        ensure(world, new_rec(world, kind="codex"))
+    assert caught.value.kind == "start"
+    assert "prompt" not in last(world) and ended == [last(world)["codex"]["socket"]]
+
+
+def test_a_codex_whose_screen_may_run_keeps_its_prompt(world, monkeypatch):
+    world.kind = "codex"
+    wire(world)
+    world.start = "none"
+    ended = []
+    monkeypatch.setattr(stopping, "end_codex_server", lambda rec: ended.append(rec))
+    monkeypatch.setattr(multiplexers, "processes", lambda: {
+        5: (1, f"codex -m m --remote unix://{last(world)['codex']['socket']} -- brief")})
+    with pytest.raises(launcher.LaunchFailure):
+        ensure(world, new_rec(world, kind="codex"))
+    assert last(world)["prompt"]["initial"] is True and ended == []
 
 
 def test_codex_starts_with_its_server_and_binds_it(world, monkeypatch):

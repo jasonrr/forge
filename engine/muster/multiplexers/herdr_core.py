@@ -338,7 +338,8 @@ def start_agent(name, kind_, pane_id, argv, env, clean=False, *, workspace, path
     crash after hc run, an agent still booting), shows no foreground yet, or runs the wrapper still starting, gets
     nothing new and is waited on. One whose foreground is its own shell with no child (the agent exited, or a shell
     made before this change) is ended and made again with the agent. A shell with a child, anything else in it, or a
-    terminal of another workspace raises. An agent that exits during the wait raises with the screen's last lines."""
+    terminal of another workspace raises. An agent that exits during the wait raises with the screen's last lines. A wait also ends at working: a brief
+    that came with the start (Codex)."""
     t = get(pane_id)
     mine(t, workspace, pane_id)
     if t is None:
@@ -371,7 +372,7 @@ def start_agent(name, kind_, pane_id, argv, env, clean=False, *, workspace, path
     while clock() < deadline:
         t = get(pane_id)
         now = shape(t)
-        if now and now["agent_status"] in (*READY, "blocked") and not now.get("startup_dialog"):
+        if now and now["agent_status"] in (*READY, "blocked", "working") and not now.get("startup_dialog"):
             return
         fg = (t or {}).get("foreground") or {}
         # Two readings in a row step over the moment with no foreground and the wrapper's exec.
