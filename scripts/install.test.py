@@ -230,6 +230,20 @@ def main_when_all_settled():
 
 
 @test
+def main_check_counts_an_always_old_optional_part_as_fine():
+    old = lambda m, a: ("old", "show, update")
+    done = install.Part("done", "Done", lambda a: True, lambda m, a: ("done", "here"), lambda m, a, ask: True)
+    show = install.Part("show", "Show", lambda a: True, old, lambda m, a, ask: True, optional=True)
+    with parts(done, show):
+        code, out = printed(lambda: install.main(["--check"], Script(), Fake()))
+    assert code == 0, (code, out)
+    must = install.Part("must", "Must", lambda a: True, old, lambda m, a, ask: True)
+    with parts(done, must):
+        code, out = printed(lambda: install.main(["--check"], Script(), Fake()))
+    assert code == 1, (code, out)
+
+
+@test
 def main_check_with_no_parts():
     ask = Script()
     with parts():

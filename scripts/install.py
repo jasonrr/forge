@@ -684,7 +684,7 @@ PARTS += [
          lambda m, a: present("terminal-browser", m.which("terminal-browser")),
          lambda m, a, ask: installer(m, "https://terminal-browser.sh/install")),
     Part("fzf", "Install fzf", multiplexer("herdr-core"), lambda m, a: present("fzf", m.which("fzf")), fzf_act),
-    Part("herdr-mods", "Link the Herdr mods", multiplexer("herdr-core"), mods_check,
+    Part("herdr-mods", "Link the Herdr mod", multiplexer("herdr-core"), mods_check,
          lambda m, a, ask: m.run(["bash", str(m.root / "scripts/install-herdr-mod.sh")])[0] == 0,
          needs=("herdr-core",)),
     Part("show", "Install show", show_wanted, show_check, show_act, needs=("herdr-core",), optional=True),
@@ -1014,7 +1014,8 @@ def main(argv, ask=None, m=None):
         a["starts"] = a["starts"] or next(iter(a["multiplexers"]), None)
         rows = listing(m, a)
         show(rows, print)
-        return 0 if all(settled(row) for row in rows) else 1
+        # show is an optional part that is "old" on every check (it is pulled each run): that is not a missing thing
+        return 0 if all(settled(row) or (row[0].optional and row[1] == "old") for row in rows) else 1
     try:
         ask = ask or Questions()
         a = ask_answers(m, ask, survey(m))
