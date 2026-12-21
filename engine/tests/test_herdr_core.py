@@ -9,6 +9,7 @@ import muster.core as core
 import muster.multiplexers as multiplexers
 import muster.multiplexers.herdr_core as herdr_core
 from muster.multiplexers import NotReady
+from tests.fake_herdr import AGENTS
 from tests.fake_herdr_core import HcWorld
 
 
@@ -78,6 +79,25 @@ def test_the_fake_answers_like_the_live_check(w):
     with pytest.raises(core.CommandError, match="blocked"):
         core.run(["hc", "send", "--wait", "--timeout", "10", "--json", "--", "a", "x"])
     assert "labels" not in json.loads(core.run(["hc", "ls", "--json"]))["terminals"][0]
+
+
+def test_the_fake_starts_a_program_given_to_hc_run_as_the_terminals_own(w):
+    """Live 2026-12-20: hc run starts argv as the terminal's own process; for about 1 s hc get has no foreground; after
+    the program exits, the app's wrapper execs a login shell, which is then the terminal's own foreground."""
+    w.hc_fg_late = 1
+    program = ["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", "claude"]
+    run = ["hc", "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name", "a", "--cwd", "/x", "--json"]
+    address = json.loads(core.run([*run, "--", *program]))["address"]
+    assert w.hc_runs == [program] and w.typed == []
+    assert "foreground" not in json.loads(core.run(["hc", "get", "a", "--json"]))
+    fg = json.loads(core.run(["hc", "get", "a", "--json"]))["foreground"]
+    assert fg["argv"] == list(AGENTS[w.kind][1]) and fg["pid"] != w.hc[address]["pid"]
+    w.hc_exit(address)
+    fg = json.loads(core.run(["hc", "get", "a", "--json"]))["foreground"]
+    assert fg["argv"] == ["/bin/zsh", "-li"] and fg["pid"] == w.hc[address]["pid"]
+    with pytest.raises(AssertionError):  # --json after -- would be the program's argument
+        core.run(["hc", "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name", "b", "--cwd", "/x",
+                  "--", "claude", "--json"])
 
 
 def labelled(w, name):
