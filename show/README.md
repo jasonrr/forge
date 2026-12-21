@@ -4,13 +4,13 @@ The show tool lets an agent draw charts, tables, diagrams, pictures and diffs in
 
 ```mermaid
 flowchart LR
-  call[Agent's tool call]
+  call[Agent session]
   show[show.mjs]
   page[Page]
   pane[terminal-browser<br/>pane]
   picker[Picker<br/>fzf]
   mod[forge-show mod]
-  call --> show
+  call -->|tool call| show
   show --> page
   page --> pane
   show -->|choice block| picker
@@ -61,7 +61,7 @@ A page served on another machine opens on the machine that runs `show.mjs watch`
 
 ## In OpenMausBot
 
-`show.mjs page <file>` writes the same page as a folder (`.forge-show/<pane>/`) and calls nothing from Herdr. The skill `openmausbot/forge-show/` tells an OpenMausBot bot to run it and show the folder with its `show_html` tool. `scripts/install-openmausbot-skill.sh` links the skill into `~/.claude/skills`.
+`show.mjs page <file>` writes the same page as a folder (`.forge-show/<pane>/`) and calls nothing from Herdr. The skill `openmausbot/forge-show/` tells an OpenMausBot bot to run its `page.mjs`, which does the same, and to show the folder with its `show_html` tool. `scripts/install-openmausbot-skill.sh` links the skill into `~/.claude/skills`.
 
 ## Test
 

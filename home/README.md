@@ -22,7 +22,7 @@ flowchart LR
 
 | In the diagram | What it is |
 |---|---|
-| Browser | The pages are one app (`home/app/`, Preact) that needs JavaScript. It reads JSON from `/api/home`, `/api/backlog`, `/api/start` and `/api/track`, and follows `/events` for changes. |
+| Browser | The pages are a Preact app (`home/app/`) that needs JavaScript. It reads JSON from `/api/home`, `/api/backlog`, `/api/start` and `/api/track`, and follows `/events` for changes. |
 | `server.js` | Serves the pages and the API, checks the lock (see "Who may use it"), and finds each request's row again in its own data before it acts. |
 | Loader | Reads `muster status --json`, runs `gh` for pull requests and issues (cached for 60 seconds), and runs `git` for worktrees. `adapter.js` runs the commands. |
 | Actions | Build one `muster` command line for each action (table below) or start an agent. |
@@ -37,8 +37,8 @@ Without `muster` set up on the machine (no `muster` command, or no `config.toml`
 |---|---|
 | Needs you | Rows that wait for a person, such as a request, a blocked run or a design that is needed. |
 | In progress | Tracks and runs that are being worked on. |
-| Up next | Issues assigned to the person and paused tracks. |
-| Done this week | Pull requests merged in the last week. |
+| Up next | Open issues assigned to the person, and the person's issues with the label `paused`. |
+| Done this week | The person's pull requests, and runs, that were merged in the last 7 days. |
 | Backlog | The repository's open issues, with search and filters. It opens as a dialog over Home. |
 | Start work | A dialog that starts an agent or a run from a draft, an issue or a brief. |
 | Track page | One track in tabs: Design, Plan, PR, Chat and Issues. A design or plan can be edited and saved. A rail beside the tabs shows the track's state. |
@@ -57,10 +57,10 @@ Without `muster` set up on the machine (no `muster` command, or no `config.toml`
 | Try a failed launch again | `muster recover <card> --background` |
 | Mark an activation done | `muster activated <run> --unverified` |
 | Start a Sandboxed run | `muster launch` with `--design`, `--plan`, `--brief` or `--bug` |
-| Relay chat: send, stop, unqueue, answer, restart, end | `muster relay <verb>` |
+| Relay chat: send, stop, unqueue, answer, restart, end | `muster relay send`, `cancel`, `unqueue`, `answer`, `restart`, `end` |
 | Start work, Pause, a row's next step | Opens an agent through the multiplexer with the matching skill |
 | Open agent | Sets the label `forge.open` on the agent's terminal and runs `agent.focus` |
-| Save a design or plan | Writes the file in the track's worktree |
+| Save a design or plan | Writes the file in the track's worktree, through `save-document.py` (needs `python3`) |
 | Check the release code | `muster release-code check` |
 
 ## Who may use it
