@@ -7,12 +7,14 @@ import functools
 import inspect
 import json
 import os
+import re
 import threading
 from pathlib import Path
 
 import muster.agent_inbox as agent_inbox
 import muster.codex_server as codex_server
 import muster.launcher as launcher
+import muster.runs as runs
 from muster.multiplexers import CODEX_START
 
 world = None  # the fake world of this test; its agents of world.kind read an inbox when the kind is in world.reads
@@ -44,8 +46,13 @@ def started(made, where, words):
     socket = codex_socket(words)
     if socket:
         made.readers[socket] = where
-        if len(words) > 1 and words[-2] == "--" and getattr(made, "on_submit", None):
-            made.on_submit(words[-1])  # the prompt hook's receipt of the start argument
+        if len(words) > 1 and words[-2] == "--":  # the prompt hook's receipt of the start argument
+            if getattr(made, "on_submit", None):
+                made.on_submit(words[-1])
+            card = next((m.group(1) for w in words if (m := re.search(r"--card\s+(\S+)", w))), None)
+            if card and runs.run_dir(card).is_dir():  # a run's own hook writes the receipt into its run folder
+                made.threads = getattr(made, "threads", 0) + 1  # one thread for each start, as a real Codex makes
+                launcher.prompt_seen(runs.run_dir(card), {"prompt": words[-1], "session_id": f"s{made.threads}"})
 
 
 def install(monkeypatch):
