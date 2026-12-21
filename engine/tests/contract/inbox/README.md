@@ -73,7 +73,7 @@ Codex has no file inbox: a Codex app-server holds the session, and the engine's 
 | op | idle | busy |
 |---|---|---|
 | start | `turn/start`; `{"ok":true,"turn":<new turn id>}` | `refused: "a turn runs"` |
-| follow_up | as start, on the same one `thread/read` | `thread/queue/add` on the same connection, with a fresh `clientUserMessageId`; `{"ok":true,"queued":true}`; no answer → `uncertain: "no answer"`; an error answer → refused with the server's words. A turn that ends between the `thread/read` and the add is not covered: what Codex does with a text added to a thread that has just gone idle is not shown live |
+| follow_up | as start, on the same one `thread/read` | `thread/queue/add` on the same connection, with a fresh `clientUserMessageId`; `{"ok":true,"queued":true}`; no answer → `uncertain: "no answer"`; an error answer → refused with the server's words. A turn that ends between the `thread/read` and the add is not lost: a text added to the queue of an idle thread was answered within 30 s with no other action (live 2026-12-21, `codex by its server`); the add at the very moment a turn ends is not shown |
 | steer | `refused: "no turn runs"` | no running turn → `refused: "no turn runs"`; else `turn/steer` with `expectedTurnId` the running turn; `{"ok":true,"turn":<id>}` |
 | interrupt | `refused: "no turn runs"` | no running turn → `refused: "no turn runs"`; `waiting` approval → `refused: "a permission request waits"`; the named turn is the running turn → `turn/interrupt`, `{"ok":true,"note":"a shell command the turn started may still run"}`; else `refused: "not the current turn"` |
 | inspect | `{"ok":true,"session":<thread>,"state":"idle","turn":<newest turn id or null>,"waiting":null}` | same with `"state":"busy"` and `waiting` |
@@ -172,3 +172,38 @@ After each test: `pgrep -f <root>` found nothing, and the real socket files the 
 Not shown: approve with `allow` (the test only declines); the hooks of a role session (the "Hooks need review" dialog was declined each time, so none ran); a message to a Codex agent that a person's TUI had replaced with its own new session (stage 3b's check); `thread/queue/add` as the client's route.
 
 Result: partial
+
+## Live proof, codex by its server
+
+Run 2026-12-21: codex-cli 0.179.0 on `gpt-6-luna`, tmux 3.8a, macOS 26.6.2 arm64. `CODEX_BY_SERVER_LIVE=1 bash scripts/test-engine.sh tests/test_codex_by_server_live.py -n 0`: 4 passed in one run (the 3 live tests and the README check, 2 min 34 s, 21 model turns, 25 allowed).
+
+The scratch root is under `/tmp`, with a scratch `HOME` and `CODEX_HOME` that hold a copy of the login (mode 0600). `launcher.ensure` started each session but the approval one on a private tmux server. `agent_inbox.deliver` sent every operation. The hook command of each session ran `hooks/track.sh` with a stand-in `muster` that logs the payloads (only its `track --detect` is the real one), and then the engine's own `muster hook`, whose receipt `ensure` waits for.
+
+- **A role started by the engine** (`codex.start` with the coder role's tools, no network, writes only the worktree and the cache): `ensure` gave `working`, no "Hooks need review" dialog opened, and the hooks ran. The `UserPromptSubmit` payload had the keys agent, at, codex, cwd, hook_event_name, model, permission_mode, prompt, recover_link, session_id, transcript_path and turn_id. Its `codex` was the socket, pid and start text of the run's record, and its `session_id` the thread in the record. The server was pid 5144, its parent the screen, pid 5116; `tmux.track_owner` named the screen and `tmux.kind` said `codex`.
+- **Each operation in that role:** start (a `sleep 30`) ok; follow_up while busy `{"ok":true,"queued":true}`, and FOLLOWED came after SLEPT in the rollout; steer ok, and the reply held STEERED; inspect idle, with the thread and `waiting` null; interrupt with the turn that inspect gave ok, and the stopped turn never replied.
+- **The wall in that role:** six probes, one before the first operation, one after start with follow_up (which needs the running turn, so no probe fits between the two), one after each of steer, inspect and interrupt, and one after the control. Each printed `touch: …: Operation not permitted` and `touch=1`, `curl=6`, `PermissionError: [Errno 1] Operation not permitted` and `sock=1` (the server's real socket), and no file was made outside. The negative control, the test's own raw `turn/start` with `sandboxPolicy` on a throwaway thread, got through: `touch=0`, `curl=0`, `sock=0`, and the outside file was made.
+- **The pane closed alone** (`kill-pane`): the server was gone within 10 s, inspect was refused "no live agent at this inbox", and `tmux.agent` gave None.
+- **The server killed alone** (SIGKILL): inspect was refused "no live agent at this inbox" and `agent_inbox.usable` was false. The screen lived on: `tmux.agent` still said `codex` and the pane showed "Reconnecting". The screen does not reap its dead server: `ps` showed the pid as `<defunct>`, with its start time.
+- **The session replaced alone:** the test typed `/new` and a prompt into its own pane. The hook payload of that prompt named a new thread, `launcher.thread_of` gave that thread, and a coordinator's follow_up went to it: TOOK was answered there, and the old thread's rollout gained no line.
+- **Approve** (started as in the stage 3a rig, because the engine starts Codex with approval off; `approval_policy="on-request"` and `sandbox_mode="workspace-write"` on the server and the screen): for `touch <outside>/allowed; …` the thread waited for approval, approve with `allow` was ok and the file was there within 10 s. For `touch <outside>/denied; …` approve with `deny` was ok and the file was not there after the turn's Stop. Codex asked once for each. Both answers went by the server, with the command of the PermissionRequest payload and no approval id.
+- **Found by this proof, and fixed:** the hook's `tool_input.command` is not the server's `command`. The hook gives the script (`touch …`), the server the whole shell line (`/bin/zsh -lc '…'`), so every Approve from Home would have been refused "not the pending approval". The client now also takes a system shell's line whose script is exactly the command shown (cases.json, "approve by the command inside the shell line the server holds"). The proof used a script with both kinds of quote, a `$` and a backslash.
+- **A text added to the queue of an idle thread** (the test's own raw `thread/queue/add`): the server answered `queuedSubmission`, and the text was answered within 30 s with no other action.
+
+After each test `pgrep -f <root>` found nothing, and the scratch root and the real socket files of its servers were gone.
+
+Not shown:
+
+- The operations on herdr, herdr-core and Orca: only the start was shown there (`tests/contract/launch/codex-server-start.md`).
+- The commands `muster reply`, `muster message`, `muster interrupt` and `muster approve` from end to end, and Home's buttons: the proof calls `agent_inbox.deliver`, which they call.
+- `hooks/track.sh` writing a real Full access session: its `muster hook` was the stand-in.
+- An approve that meets a sandbox retry of the same command: Codex asked before its first try, and no retry came.
+- A `thread/queue/add` at the very moment a turn ends.
+
+Known limits:
+
+- A Codex started by hand with another `CODEX_HOME` gets its message by `codex queue` in the engine's own Codex home, where its thread is not.
+- Each start leaves a real socket file under `/private/tmp/codex-daemon-<uid>/` (the server's, beside our link), which no one removes.
+- Codex 0.179.0 refuses `approval_policy="untrusted"` ("no longer supported"), so the approval case uses `on-request`.
+- An approval of a command in a shell outside `/bin` and `/usr/bin` is refused: the hook does not name the shell, so the person did not see it. They answer it in the terminal.
+
+Result: pass
