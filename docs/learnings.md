@@ -1842,3 +1842,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## herdr-start-helper (PR #835, 2026-12-21)
 
 - A live probe recorded an agent's version from the probe's own shell → `hc run` had started another install of pi (1.5.0, not 1.10.0), because the app's PATH and a login shell's PATH differ. Read the version from the agent's own screen, or start it by its full path.
+- `hc wait --children all` right after `hc run` → it returned "idle" for agents that had not begun their first turn, so half-made reports were read. Wait for the report's own END OF REVIEW line, not for idle.
