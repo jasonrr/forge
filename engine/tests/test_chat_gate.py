@@ -5,7 +5,7 @@ from pathlib import Path
 
 DIR = Path(__file__).parent / "contract" / "chat"
 KINDS = {"claude", "codex", "pi", "omp"}
-TYPED = KINDS - {"claude"}  # rows of a multiplexer: Claude takes text and Stop by its inbox, as pi and omp do
+TYPED = {"pi", "omp"}  # rows of a multiplexer: Claude and Codex take text and Stop with no typing  # rows of a multiplexer: Claude takes text and Stop by its inbox, as pi and omp do
 STEPS = {"lines", "mid-turn", "interrupt"}
 
 

@@ -4,6 +4,7 @@ import argparse
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import time
@@ -888,4 +889,6 @@ def test_orca_codex_role_gets_only_its_private_startup_file(machine, clone, srt,
     assert json.dumps(str(config.home().resolve())) + '="deny"' in wall
     assert str(path) not in roles.resolve(run)["reads"]
     assert path.read_text() == launcher.startup_prompt((directory / "brief.md").read_text())
-    assert orca_machine.submitted == [launcher.startup_reference(path)]
+    assert orca_machine.submitted == []  # the reference is the start argument, never typed after it
+    assert [shlex.split(t)[-2:] for t in orca_machine.typed if t.endswith(shlex.quote(launcher.startup_reference(path)))] == [
+        ["--", launcher.startup_reference(path)]]

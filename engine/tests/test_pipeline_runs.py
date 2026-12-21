@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import shlex
 import subprocess
 
 import pytest
@@ -547,4 +548,7 @@ def test_orca_codex_pipeline_gives_each_session_its_own_startup_read(machine, cl
         assert all(str(other) not in wall for other in paths if other != path)
     mirror = json.loads((directory / "settings.json").read_text())
     assert mirror == json.loads((directory / records[-2]["settings"]).read_text())
-    assert orca_machine.submitted == [launcher.startup_reference(path) for path in paths]
+    assert orca_machine.submitted == []  # each reference is a start argument, never typed after it
+    for path in paths:
+        ref = launcher.startup_reference(path)
+        assert [shlex.split(t)[-2:] for t in orca_machine.typed if t.endswith(shlex.quote(ref))] == [["--", ref]]

@@ -89,7 +89,7 @@ def chat_of(rec, now, presence, s, no_inbox=track.no_inbox):
     pair = (s["address"]["multiplexer"], s.get("agent"))
     inbox, why = track.by_inbox(s), no_inbox(s)
     return {"id": s["session"], "agent": s.get("agent"), "lines": inbox or pair in chat.LINES,
-            "interrupt": why is None if inbox else pair in chat.INTERRUPT,
+            "interrupt": why is None and not track.no_server(s) if inbox else pair in chat.INTERRUPT,
             "state": chat.state_of(rec, now, presence, s["session"]),
             "reply": why is None and track.reply_to(rec, now, presence, session=s["session"]) is not None,
             **({"reply_why": why} if why else {})}

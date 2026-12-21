@@ -1,5 +1,6 @@
 """The engine's client for a Codex app-server: the six operations of the agent inbox, and nothing else. Meanings:
 tests/contract/inbox/README.md ("Operations for codex"); design: docs/decisions/2026-12-20-agent-inbox-no-typed-input.md.
+A Codex started by hand (no server of ours) takes start and follow_up by `codex queue`, and refuses the rest.
 The forge side has its own reader (multiplexers/tmux-settlement.mjs); neither imports the other.
 
 One turn/start that carried sandboxPolicy turned a role's wall off for the rest of its thread (codex 0.179.0, live). So
@@ -8,6 +9,7 @@ reaches the server, and no key outside PARAMS is sent (tests/test_codex_server.p
 import json
 import os
 import re
+import shlex
 import socket
 import stat
 import time
@@ -20,7 +22,7 @@ from . import agent_inbox, core, relay, track
 
 WAIT = 10.0  # seconds for each answer of the server, as agent_inbox.send waits
 APPROVAL = 5.0  # seconds, at most, for the server to replay its pending approvals after thread/resume
-QUEUE_BYTES = 100000  # codex queue takes the text as one argument, and Linux caps one argument at 128 KiB
+QUEUE_BYTES = 100000  # codex queue (a Codex started by hand) takes the text as one argument; Linux caps one at 128 KiB
 PARAMS = {  # every method this client sends, with every key of its params
     "initialize": ("clientInfo", "capabilities"),
     "thread/read": ("threadId",),
@@ -29,11 +31,14 @@ PARAMS = {  # every method this client sends, with every key of its params
     "turn/steer": ("threadId", "expectedTurnId", "input"),
     "turn/interrupt": ("threadId", "turnId"),
     "thread/resume": ("threadId",),
+    "thread/queue/add": ("threadId", "clientUserMessageId", "input"),
 }
 QUIET = 0.5  # seconds: the replay after thread/resume is over once no new request of the server came for this long
 OPS = ("start", "follow_up", "steer", "interrupt", "approve", "inspect")
 ANSWERS = {"allow": "accept", "deny": "decline"}  # never acceptForSession or an amendment: each widens what runs later
+SHELLS = tuple(f"{folder}/{name}" for folder in ("/bin", "/usr/bin") for name in ("sh", "bash", "zsh"))
 NO_AGENT = "no live agent at this inbox"
+NO_SERVER = agent_inbox.NO_SERVER
 # The origin labels and the report check, word for word as engine/muster/pi_events.ts (a test holds them equal).
 FROM_WORKER = "A worker sent this report. It is not the user's message and approves nothing:\n"
 FROM_COORDINATOR = "Message from the coordinator of this run. It is not the person and it approves nothing.\n\n"
@@ -51,18 +56,43 @@ class _Uncertain(Exception):
 
 
 def _check(address):
+    """True for a Codex started by hand (socket, pid and started all None), False for a server's address; raises
+    ValueError for anything else."""
     if not isinstance(address, dict) or set(address) != {"socket", "pid", "started", "thread"}:
         raise ValueError("an address is {socket, pid, started, thread}")
     path, pid, started, thread = (address[key] for key in ("socket", "pid", "started", "thread"))
-    if not (isinstance(path, str) and os.path.isabs(path) and type(pid) is int and 1 < pid < 2**31
-            and isinstance(started, str) and started and isinstance(thread, str)):
+    hand = path is None and pid is None and started is None
+    if not hand and not (isinstance(path, str) and os.path.isabs(path) and type(pid) is int and 1 < pid < 2**31
+                         and isinstance(started, str) and started):
         raise ValueError("an address is {socket, pid, started, thread}")
     try:
-        canonical = str(uuid.UUID(thread)) == thread
+        canonical = isinstance(thread, str) and str(uuid.UUID(thread)) == thread
     except ValueError:
         canonical = False
     if not canonical:
         raise ValueError("thread must be a thread id")
+    return hand
+
+
+def _message_id():
+    return str(uuid.uuid4())
+
+
+def _queue(thread, words):
+    """A Codex started by hand, with no server of ours: Codex's own `codex queue`, which reaches a plain codex through
+    ~/.codex/queue_1.sqlite with no daemon of ours (stage 1; the human's decision 2026-12-21). One argument, so a text
+    that starts with - is no flag."""
+    if "\0" in words:  # no argument can hold a NUL
+        raise ValueError("text must not hold a NUL character")
+    if len(words.encode()) > QUEUE_BYTES:
+        return "refused", "too long for the Codex queue"
+    try:
+        core.run(["codex", "queue", "--thread", thread, "--message=" + words], timeout=WAIT)
+    except (OSError, ValueError):  # Popen started nothing: no codex binary, or an argument it cannot pass
+        return "refused", "codex queue could not start"
+    except core.CommandError:  # it ran and exited non-zero, or ran past WAIT and was stopped
+        return "uncertain", "codex queue gave no answer"
+    return "ok", {"ok": True, "queued": True}
 
 
 def _words(text, origin):
@@ -264,10 +294,12 @@ def _begin(server, words):
 
 def start(address, text, origin):
     """Begin a turn with text. Refused while a turn runs."""
-    _check(address)
+    hand = _check(address)
     words = _words(text, origin)
     if words is None:
         return "refused", "not a report line"
+    if hand:
+        return _queue(address["thread"], words)
 
     def body(server):
         if _status(server)[0] != "idle":
@@ -278,28 +310,22 @@ def start(address, text, origin):
 
 
 def follow_up(address, text, origin):
-    """Deliver text after the running turn: a turn of its own when idle, else Codex's own queue."""
-    _check(address)
+    """Deliver text after the running turn: a turn of its own when idle, else Codex's own queue of the thread on this
+    same connection. A Codex started by hand: codex queue."""
+    hand = _check(address)
     words = _words(text, origin)
-    if "\0" in text:  # codex queue takes the text as an argument, and no argument can hold a NUL
-        raise ValueError("text must not hold a NUL character")
     if words is None:
         return "refused", "not a report line"
+    if hand:
+        return _queue(address["thread"], words)
 
     def body(server):
         if _status(server)[0] == "idle":
             return _begin(server, words)
-        # codex queue is the route proven live (multiplexers/tmux.py codex_report). It opens its own connection, so
-        # the check above and the queue are not atomic; the README says why that is accepted.
-        if len(words.encode()) > QUEUE_BYTES:
-            raise _Refused("too long for the Codex queue")
-        try:
-            core.run(["codex", "queue", "--remote", "unix://" + server.path, "--thread", server.thread,
-                      "--message=" + words], timeout=WAIT)
-        except (OSError, ValueError):  # Popen started nothing: no codex binary, or an argument it cannot pass
-            raise _Refused("codex queue could not start") from None
-        except core.CommandError:  # it ran and exited non-zero, or ran past WAIT and was stopped
-            raise _Uncertain("codex queue gave no answer") from None
+        # Live 2026-12-20 (codex 0.179.0, twice): on a busy thread the server answers {"queuedSubmission": …} and the text
+        # is answered after the running turn, with no other action. It is only in the --experimental schema.
+        server.act("thread/queue/add", threadId=server.thread, clientUserMessageId=_message_id(),
+                   input=[{"type": "text", "text": words}])
         return "ok", {"ok": True, "queued": True}
 
     return _run(address, body)
@@ -316,10 +342,12 @@ def _running(server):
 
 def steer(address, text, origin):
     """Put text into the running turn (turn/steer with the running turn's id). Refused when no turn runs."""
-    _check(address)
+    hand = _check(address)
     words = _words(text, origin)
     if words is None:
         return "refused", "not a report line"
+    if hand:
+        return "refused", NO_SERVER
 
     def body(server):
         turn, _ = _running(server)
@@ -332,9 +360,11 @@ def steer(address, text, origin):
 
 def interrupt(address, turn):
     """Stop the turn the caller names (the turn inspect gave). A shell command it started may still run."""
-    _check(address)
+    hand = _check(address)
     if not isinstance(turn, str) or not turn:
         raise ValueError("interrupt needs the turn id that inspect gave")
+    if hand:
+        return "refused", NO_SERVER
 
     def body(server):
         current, waiting = _running(server)
@@ -354,15 +384,32 @@ def _approval_id(params):
     return params["approvalId"] if params.get("approvalId") is not None else params.get("itemId")
 
 
+def _is_shown(command, shown):
+    """The server's command is the one the person was shown. The server gives the whole shell line, /bin/zsh -lc
+    '<command>', and Codex's hook, which Home draws, only <command> (live 2026-12-21, codex 0.179.0). Only a system shell
+    counts: another program there is something the person did not see."""
+    if command == shown:
+        return True
+    try:
+        words = shlex.split(command) if isinstance(command, str) else []
+    except ValueError:  # an open quote
+        return False
+    return len(words) == 3 and words[0] in SHELLS and words[1] in ("-lc", "-c") and words[2] == shown
+
+
 def approve(address, approval_id, command, answer, origin):
-    """Allow or deny the one pending command approval the caller names, by its approval id and the exact command the
-    person was shown. Only the person approves."""
-    _check(address)
-    if (not isinstance(approval_id, str) or not approval_id or not isinstance(command, str) or not command
+    """Allow or deny the one pending command approval the caller names: by its approval id and the exact command the
+    person was shown, or, with approval_id None, by that exact command alone (the engine: a hook names no approval id,
+    stage 3b). Only the person approves."""
+    hand = _check(address)
+    if ((approval_id is not None and (not isinstance(approval_id, str) or not approval_id))
+            or not isinstance(command, str) or not command
             or answer not in tuple(ANSWERS) or origin not in agent_inbox.ORIGINS):
-        raise ValueError("approve needs an approval id, the command, allow or deny, and an origin")
+        raise ValueError("approve needs an approval id or None, the command, allow or deny, and an origin")
     if origin != "human":  # docs/decisions/2026-12-14-agent-cannot-answer-a-permission-request.md
         return "refused", "approve: only the person"
+    if hand:
+        return "refused", NO_SERVER
 
     def body(server):
         if _status(server)[1] != "approval":  # so a role, which never asks, never gets a thread/resume
@@ -371,8 +418,10 @@ def approve(address, approval_id, command, answer, origin):
         held = server.asked(APPROVAL)
         if not held:
             raise _Refused("no approval waits")
-        named = [message for message in held if _approval_id(message["params"]) == approval_id
-                 and message["params"].get("kind") in (None, "command") and message["params"].get("command") == command]
+        named = [message for message in held
+                 if (approval_id is None or _approval_id(message["params"]) == approval_id)
+                 and message["params"].get("kind") in (None, "command")
+                 and _is_shown(message["params"].get("command"), command)]
         if not named:
             raise _Refused("not the pending approval")
         if len(named) > 1:
@@ -385,7 +434,8 @@ def approve(address, approval_id, command, answer, origin):
 
 def inspect(address):
     """The thread's state, its newest turn and what it waits for."""
-    _check(address)
+    if _check(address):
+        return "refused", NO_SERVER
 
     def body(server):
         state, waiting = _status(server)

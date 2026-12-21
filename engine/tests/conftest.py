@@ -104,7 +104,10 @@ def socket_base(monkeypatch):
     socket path is at most 104 bytes on macOS."""
     from muster import relay
 
-    base = Path(tempfile.mkdtemp(prefix="m"))
+    try:
+        base = Path(tempfile.mkdtemp(prefix="m", dir="/tmp"))  # not TMPDIR: macOS's own is too long for a Codex socket
+    except PermissionError:  # a sandbox: its tests that bind a socket skip
+        base = Path(tempfile.mkdtemp(prefix="m"))
     monkeypatch.setattr(relay, "SOCKET_BASE", base)
     yield base
     shutil.rmtree(base, ignore_errors=True)

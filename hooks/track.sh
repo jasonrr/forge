@@ -22,11 +22,35 @@ payload="$(jq -c --arg ppid "$PPID" --arg hc "${HC_TERMINAL_ID:-}" --arg he "${H
 held=0  # Codex hides its own prompt while a hook waits, so its hook only reports
 [ "$event" = PermissionRequest ] && [ "$(jq -r '.agent' <<<"$payload")" != codex ] && held=1
 native_reporter="$(jq -r '.pid // empty' <<<"$payload")"
+# A server-started Codex (codex-start.sh, or the engine): hook shell -> `codex app-server … --listen unix://<socket>` -> the Codex screen
+# (the pane's own process; probe 2026-12-20). Exactly one such hop is walked, and only when its parent is codex and is
+# neither such a server nor the file helper.
+codex_server="" codex_socket=""
+server_hop() {
+  local line up upline
+  [ -z "$codex_server" ] || return 1
+  line="$(ps -ww -o command= -p "$1")"
+  up="$(ps -o comm= -p "$2")"
+  [ "${up##*/}" = codex ] || return 1
+  upline="$(ps -ww -o command= -p "$2")"
+  # The screen's own program and first words only: its first prompt follows "--" on the same line.
+  [[ "$upline" =~ ^([^\ ]*/)?codex\ app-server\  ]] && return 1
+  [[ "$upline" =~ ^([^\ ]*/)?codex\ --codex-run-as-fs-helper$ ]] && return 1
+  case "$line" in *" --listen "*" --listen "*) return 1 ;; esac
+  [[ "$line" =~ ^([^\ ]*/)?codex\ app-server\ (-c|--disable|--listen)\  ]] || return 1
+  [[ "$line" =~ \ --listen\ unix://(/[^\ ]+)$ ]] || return 1
+  codex_socket="${BASH_REMATCH[1]}"
+  codex_server="$1"
+}
 if [ -z "$native_reporter" ]; then
   native_reporter="$PPID"
   for _ in 1 2 3 4; do
     read -r parent command <<<"$(ps -o ppid= -o comm= -p "$native_reporter")"
-    case "${command##*/}" in sh|bash|zsh|dash|fish) native_reporter="$parent" ;; *) break ;; esac
+    case "${command##*/}" in
+      sh|bash|zsh|dash|fish) native_reporter="$parent" ;;
+      codex) server_hop "$native_reporter" "$parent" && native_reporter="$parent"; break ;;
+      *) break ;;
+    esac
   done
 fi
 foreground_reporter() {
@@ -35,7 +59,10 @@ foreground_reporter() {
   for depth in 1 2 3 4; do
     [ "$current" = "$wanted" ] && return 0
     read -r parent command <<<"$(ps -o ppid= -o comm= -p "$current")"
-    case "${command##*/}" in sh|bash|zsh|dash|fish) current="$parent" ;; *) return 1 ;; esac
+    case "${command##*/}" in
+      sh|bash|zsh|dash|fish) current="$parent" ;;
+      *) if [ -n "$codex_server" ] && [ "$current" = "$codex_server" ]; then current="$parent"; else return 1; fi ;;
+    esac
     [ -n "$current" ] && [ "$current" -gt 1 ] || return 1
   done
   [ "$current" = "$wanted" ]
@@ -43,6 +70,11 @@ foreground_reporter() {
 reporter_started="$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
 reporter_proven=0
 foreground_reporter "$native_reporter" && reporter_proven=1
+if [ -n "$codex_server" ]; then  # the client's address (muster/codex_server.py); the thread is the payload's session_id
+  codex_started="$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$codex_server" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  [ -z "$codex_started" ] || payload="$(jq -c --arg s "$codex_socket" --argjson p "$codex_server" --arg t "$codex_started" \
+    '.codex = {socket: $s, pid: $p, started: $t}' <<<"$payload")"
+fi
 report() {
   local cwd gd common no to ibx pid info proof started reporter mux pane kind rc bound=0 native=0
   if [ -z "${MUSTER_RELAY:-}" ] && [ -n "${TMUX:-}${TMUX_PANE:-}" ]; then

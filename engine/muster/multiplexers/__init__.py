@@ -112,10 +112,27 @@ def start_line(argv, env, clean=False):
     return [ZSH, "-lic", AFTER, ZSH, *(["env", *env] if env else []), *argv]
 
 
+# Codex's one-pane start line (codex.start; design docs/decisions/2026-12-20-agent-inbox-no-typed-input.md, stage 3).
+# /bin/sh runs it with $1 the socket, $2 the log, $3 how many of the next words are the server's pairs, then the
+# screen's argv. The server starts in the background (the stage 3a live rig's way). The line waits at most 30 s for its
+# socket; when the socket never comes or the server ends, it ends the server and prints the log. A signal while it waits
+# ends the server and the line (live 2026-12-21: Ctrl-C kills the shell, not the background server). Then the screen
+# replaces the shell, with the server as its child. Single spaces only, so ps and a split cmdline show it whole.
+CODEX_START = (
+    'sock=$1 log=$2 n=$3; shift 3; rm -f "$sock"; (umask 077; : >"$log"); '
+    '(i=0; for a do if [ "$i" -lt "$n" ]; then set -- "$@" "$a"; fi; i=$((i+1)); done; shift $(($# - n)); '
+    'exec codex app-server "$@" --listen "unix://$sock") >>"$log" 2>&1 & pid=$!; '
+    "trap 'kill \"$pid\" 2>/dev/null; exit 1' INT TERM HUP; shift \"$n\"; i=0; "
+    'until [ -S "$sock" ]; do i=$((i+1)); if [ "$i" -gt 300 ] || ! kill -0 "$pid" 2>/dev/null; then '
+    'kill "$pid" 2>/dev/null; cat "$log"; exit 1; fi; sleep 0.1; done; trap - INT TERM HUP; exec "$@"')
+
+
 def starting(argv):
-    """The wrapper zsh before it has started the program (it reads its rc files): a start in progress. Matched in the
-    joined line, because a multiplexer that gives only a command line gives the script's words apart (herdr.words)."""
-    return AFTER in " ".join(argv)
+    """A start in progress: the wrapper zsh before it has started the program (it reads its rc files), or Codex's start
+    line while it waits for its server (CODEX_START, before its exec). Matched in the joined line, because a multiplexer
+    that gives only a command line gives the script's words apart (herdr.words); CODEX_START has single spaces only."""
+    line = " ".join(argv)
+    return AFTER in line or CODEX_START in line
 
 
 def settled(judge, sleep):
@@ -292,11 +309,34 @@ def codex_file_helper(pid, table):
             and own[1:] == CODEX_FILE_HELPER and above[1:] != CODEX_FILE_HELPER)
 
 
+def codex_server(command):
+    """The server line of codex.start as ps shows it: `codex app-server`, then a -c or --disable pair (or the listen
+    pair), and `--listen unix://<absolute path>` last and only once. ps joins the argv with spaces, and a pair may hold
+    one (a hook's command), so the pairs between are not read word by word: the start line is the engine's own."""
+    words = command.split()
+    return (len(words) >= 4 and program(words[0]) == "codex" and words[1] == "app-server"
+            and words[2] in ("-c", "--disable", "--listen") and words[-2] == "--listen"
+            and words[-1].startswith("unix:///") and words.count("--listen") == 1)
+
+
+def codex_server_child(pid, table):
+    """Codex's own server (codex.start) as the direct child of the one Codex screen. It is no second agent and no work
+    of its own; its children are judged as the screen's were. The human approved exactly this one (2026-12-21, design
+    docs/decisions/2026-12-20-agent-inbox-no-typed-input.md): its parent runs codex and is neither such a server nor the
+    file helper."""
+    parent, command = table[pid]
+    above = table.get(parent, (0, ""))[1]
+    return (codex_server(command) and program(above) == "codex" and not codex_server(above)
+            and above.split()[1:] != CODEX_FILE_HELPER)
+
+
 CODEX_CODE_MODE = ["--listen", "grpc+stdio://"]
 
 
 def codex_idle_child(pid, table):
-    """A child an idle Codex keeps open, which is no work that cleanup would end: its file helper, or the JavaScript process
+    """A child an idle Codex keeps open, which is no work that cleanup would end: its file helper, Codex's own server
+    (codex_server_child, whose code-mode-host and file helper are judged as the screen's were; a tool command under it
+    is work), or the JavaScript process
     it starts at its first tool call (0.179.0, walled or not): its direct child, that program, these arguments. Codex runs
     what that process asks for only in a turn (checked live and in Codex's source, 2026-12-20), and a command already
     started is Codex's own child, which still counts. Known limit: a sub-agent has a turn of its own, and no multiplexer
@@ -304,7 +344,7 @@ def codex_idle_child(pid, table):
     two (2026-12-20, #821). Cut test: without it cleanup refuses each workspace whose idle Codex has used a tool."""
     parent, command = table[pid]
     own, above = command.split(), table.get(parent, (0, ""))[1].split()
-    return codex_file_helper(pid, table) or (
+    return codex_file_helper(pid, table) or codex_server_child(pid, table) or (
         bool(own and above) and own[0].rsplit("/", 1)[-1] == "codex-code-mode-host" and own[1:] == CODEX_CODE_MODE
         and above[0].rsplit("/", 1)[-1] == "codex" and above[1:] != CODEX_FILE_HELPER)
 
@@ -321,9 +361,12 @@ def track_owner(multiplexer, pane, root, table, kind, reporter=None, foreground=
     from .. import track
 
     descendants = [(root, 0, table[root][1])] + under(root, table) if root in table else []
+    servers = {pid for pid, _, command in descendants if codex_server(command) and not codex_server_child(pid, table)}
+    if servers and kind not in ("claude", "pi", "omp"):
+        return None  # a server whose screen has not started yet (codex.start waits for it), or under anything else
     candidates = [pid for pid, _, command in descendants
                   if any(runs(command.split(), name) for name in ("claude", "codex", "pi", "omp"))
-                  and not codex_file_helper(pid, table)]
+                  and not codex_file_helper(pid, table) and not codex_server_child(pid, table) and pid not in servers]
     if len(candidates) != 1 or not runs(table[candidates[0]][1].split(), kind):
         return None
     pid = candidates[0]
@@ -339,7 +382,8 @@ def track_owner(multiplexer, pane, root, table, kind, reporter=None, foreground=
     observed = [(root, 0, current[root][1])] + under(root, current) if root in current else []
     agents = [p for p, _, command in observed
               if any(runs(command.split(), name) for name in ("claude", "codex", "pi", "omp"))
-              and not codex_file_helper(p, current)]
+              and not codex_file_helper(p, current) and not codex_server_child(p, current)
+              and not (kind in ("claude", "pi", "omp") and codex_server(command))]
     if agents != candidates:
         return None
     for child in (pid, *([reporter] if reporter is not None else []), *(foreground or [])):

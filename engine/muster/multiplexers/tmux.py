@@ -17,6 +17,8 @@ from . import (
     Refused,
     Unknown,
     codex_file_helper,
+    codex_server,
+    codex_server_child,
     herdr_core,
     processes,
     program,
@@ -308,9 +310,12 @@ def kind(row):
             raise NotReady("tmux: pane process gone")
         raise Unknown("tmux: pane process unavailable")
     observed = [(root, 0, table[root][1]), *under(root, table)]
+    if any(codex_server(command) and not codex_server_child(pid, table) for pid, _, command in observed):
+        return "unknown"  # codex.start before its screen runs, or a server of no Codex screen
     inner = next((found for name in ("pi", "omp") if (found := role_agent(root, name, table))), None)
     candidates = [kind for pid, _, command in observed for kind in ("claude", "codex", "pi", "omp")
-                  if runs(command.split(), kind) and not (inner and pid == root) and not codex_file_helper(pid, table)]
+                  if runs(command.split(), kind) and not (inner and pid == root) and not codex_file_helper(pid, table)
+                  and not codex_server_child(pid, table)]
     if len(candidates) == 1:
         return candidates[0]
     return None if len(observed) == 1 and program(table[root][1]) in SHELLS else "unknown"

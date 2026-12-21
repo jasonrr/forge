@@ -1,5 +1,6 @@
 """decisions: a persisted request store; transition is the one guard against double clicks and replays."""
 
+import hashlib
 import json
 import os
 import re
@@ -993,9 +994,9 @@ def test_full_access_feedback_uses_the_request_session_even_without_run_pane(wor
     monkeypatch.setattr(track, "branch_refusal", lambda run: None)
     monkeypatch.setattr(track, "record_presence", read_worktree)
     session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"},
-               "agent": "codex", "pid": 123, "started": "original"}  # typed: Codex's (Claude's goes by its inbox)
+               "agent": None, "pid": 123, "started": "original"}  # a session from before the hooks named the agent: typed until stage 3c
     newer = {**session, "session": "unrelated", "pid": 456, "at": time.time()}
-    world.agent.update(agent="codex", name="original", cwd=world.run_dict["worktree"], agent_status="working")
+    world.agent.update(agent=None, name="original", cwd=world.run_dict["worktree"], agent_status="working")
     identity = {"pane": "p_1", "multiplexer": "herdr", "pid": 123, "started": "original"}
     monkeypatch.setattr(track, "delivery_sessions", lambda card: [session, newer])
     monkeypatch.setattr(track, "alive", lambda pid, started: True)
@@ -1848,10 +1849,14 @@ def test_run_of_names_the_inbox_of_the_runs_current_launch():
     runs.run_dir("t_9").mkdir(parents=True)
     path = runs.run_dir("t_9") / "run.json"
     path.write_text(json.dumps(run))
-    assert decisions._inbox_of(decisions.run_of("t_9")) == ("/r/inbox-2", "/r/cache/outbox-2")
+    assert decisions.run_of("t_9")["inbox"] == "/r/inbox-2" and decisions.run_of("t_9")["outbox"] == "/r/cache/outbox-2"
+    assert decisions._inbox_of(decisions.run_of("t_9")) is not None
     run["launch"]["kind"] = "codex"
     path.write_text(json.dumps(run))
-    assert decisions._inbox_of(decisions.run_of("t_9")) is None
+    assert "codex" not in decisions.run_of("t_9")
+    run["launch"].update(codex={"socket": "/tmp/x.sock", "pid": 5, "started": "s"}, prompt={"at": 1, "session": "s1"})
+    path.write_text(json.dumps(run))
+    assert decisions.run_of("t_9")["codex"] == {"socket": "/tmp/x.sock", "pid": 5, "started": "s", "thread": "s1"}
 
 
 @pytest.fixture(params=INBOX_KIND)
@@ -1931,10 +1936,27 @@ def test_a_send_back_to_a_full_access_session_uses_that_sessions_inbox(world, bo
         assert decisions.load(rid)["outcome"] == "Not sent: This agent has no inbox. Restart this agent" and box.seen == []
 
 
-def test_a_codex_role_is_still_typed_to(world):
-    run = {**world.run_dict, "agent_kind": "codex"}
-    assert decisions.type_prompt("r1", run, "go on", origin="coordinator") is None
-    assert world.prompts == ["go on"]
+CODEX = {"socket": "/tmp/x.sock", "pid": os.getpid(), "started": "STARTED",
+         "thread": "01a29439-9495-7851-8bba-74ca7ba5ae45"}
+
+
+def test_a_codex_run_takes_text_by_its_server(monkeypatch, tmp_path):
+    from muster import codex_server
+
+    monkeypatch.setattr(agent_inbox, "served", lambda server: True)
+    seen = []
+    monkeypatch.setattr(codex_server, "follow_up",
+                        lambda address, text, origin: seen.append((address, text, origin)) or ("ok", {"ok": True}))
+    run = {"evidence_dir": str(tmp_path), "agent_kind": "codex", "codex": CODEX}
+    assert decisions._inbox_of(run) is run
+    assert decisions._send_inbox("r1", run, "go on", "coordinator") == ("ok", {"ok": True})
+    assert seen == [(CODEX, "go on", "coordinator")]
+    assert launcher.seen(str(tmp_path), hashlib.sha256(b"go on").hexdigest())
+
+
+def test_a_codex_run_with_no_server_is_refused_with_why(tmp_path):
+    run = {"evidence_dir": str(tmp_path), "agent_kind": "codex"}
+    assert decisions._send_inbox("r1", run, "go on", "human") == ("refused", "This agent has no inbox. Restart this agent")
 
 
 @pytest.mark.parametrize("kind", INBOX_KIND)

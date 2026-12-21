@@ -511,7 +511,7 @@ def test_launch_saves_the_settings_kind_and_agent_overrides_it_for_one_run(machi
     run = adhoc.launch_run(clone["path"], "fix/y", "Fix another", clone["brief"], agent="claude", role="coder", verify="pytest -q")
     assert run["launch"]["kind"] == "claude" and config.settings["agent_kind"] == "codex"
     made = starts(machine["calls"])
-    assert [split_start(c)[1][0].rsplit("/", 1)[-1] for c in made] == ["codex", "claude"]
+    assert [split_start(c)[1][0].rsplit("/", 1)[-1] for c in made] == ["sh", "claude"]  # codex.start: /bin/sh runs its server and screen
 
 
 def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(machine, clone, srt, monkeypatch):

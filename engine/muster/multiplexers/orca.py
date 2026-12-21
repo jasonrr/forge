@@ -368,7 +368,8 @@ def session(rec, *, recheck=False):
 
 def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None, expected_terminal=None):
     """Replace the pane's shell with the agent, using clean_env for a clean launch,
-    then wait until the agent is ready or shows a dialog (herdr's start contract)."""
+    then wait until the agent is ready, shows a dialog, or is working on a brief that came with the start (Codex)
+    (herdr's start contract)."""
     row = live(pane_id)
     if expected_terminal is not None and not same_incarnation(expected_terminal, terminal_identity(row)):
         raise Unknown(f"orca: the terminal for {pane_id} changed before agent start")
@@ -390,7 +391,7 @@ def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None, e
         try:
             now = agent(row["handle"])
             current = live(row["handle"])
-            if (now and now["agent"] == kind and now["agent_status"] in (*READY, "blocked")
+            if (now and now["agent"] == kind and now["agent_status"] in (*READY, "blocked", "working")
                     and same_incarnation(terminal_identity(row), terminal_identity(current))
                     and owned_agent(current, kind)):
                 return

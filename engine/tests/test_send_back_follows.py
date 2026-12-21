@@ -1,11 +1,13 @@
 """A send-back finds its builder's worktree at the branch's newest commit on GitHub (issue 227). Real git, as
-test_outside_push; only the typing of the prompt is a fake. The builder is Codex, whose send-back is typed (Claude's
-goes by its inbox: tests/test_decisions.py)."""
+test_outside_push; only the Codex server is a stand-in."""
 
+import os
 import time
 
 import pytest
 
+import muster.agent_inbox as agent_inbox
+import muster.codex_server as codex_server
 import muster.core as core
 import muster.decisions as decisions
 import muster.launcher as launcher
@@ -23,18 +25,24 @@ def send(outside, monkeypatch):
     identity = {"pane": run["pane"], "multiplexer": "herdr", "pid": 123, "started": "original"}
     session_id = "original-session"
     launch = {"path": run["worktree"], "pane": run["pane"], "identity": identity, "multiplexer": "herdr", "kind": "codex",
-              "sha256": decisions.text_sha("brief"), "prompt": {"at": time.time()}}
+              "sha256": decisions.text_sha("brief"), "prompt": {"at": time.time(), "session": session_id},
+              "codex": {"socket": "/tmp/x.sock", "pid": os.getpid(), "started": "s"}}
     core.save_json(directory / "run.json", {**run, "launch": launch})
     launcher.prompt_seen(directory, {"prompt": "brief", "session_id": session_id})
     monkeypatch.setattr(herdr, "session", lambda rec, *, recheck: (True, identity))
     monkeypatch.setattr(decisions, "view", lambda url, fields: {**outside["machine"]["prs"][0], "headRefName": run["branch"]})
     typed = []
 
-    def prompt(pane, text):
-        assert pane == identity["pane"]
+    monkeypatch.setattr(agent_inbox, "served", lambda server: True)
+    monkeypatch.setattr(codex_server, "inspect", lambda address: (
+        "ok", {"ok": True, "session": session_id, "turn": "t-1", "waiting": None,
+               "state": "busy" if outside["machine"]["agent"] == "working" else "idle"}))
+
+    def follow_up(address, text, origin):
         typed.append(at(outside))
         launcher.prompt_seen(directory, {"prompt": text, "session_id": session_id})
-    monkeypatch.setattr(herdr, "prompt", prompt)
+        return "ok", {"ok": True}
+    monkeypatch.setattr(codex_server, "follow_up", follow_up)
 
     def send():
         req = decisions.create("feedback", CARD, status="answered", answer={"action": "send"}, feedback="Fix it.",
@@ -59,14 +67,6 @@ def test_the_worktree_follows_in_any_state_the_send_types_into(outside, send):
 
 def test_the_worktree_of_an_agent_at_work_stays(outside, send):
     outside["machine"]["agent"] = "working"
-    push(outside)
-    req, typed = send()
-    assert req["delivery"]["phase"] == "waiting" and typed == []
-    assert at(outside) == outside["old"]
-
-
-def test_the_worktree_of_an_agent_in_an_unknown_state_stays(outside, send):
-    outside["machine"]["agent"] = "unknown"
     push(outside)
     req, typed = send()
     assert req["delivery"]["phase"] == "waiting" and typed == []

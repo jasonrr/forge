@@ -405,6 +405,37 @@ def first_prompt_session(directory, launch, *, missing=None):
     return session
 
 
+def thread_of(directory, launch):
+    """The thread a message to an engine-started Codex goes to, read at send time: the newest live session among the
+    run's prompt receipts since the launch's first prompt (a person's /new and a typed prompt make a new thread in the same
+    screen), else the first prompt's own session. Sessions another launch of this run took as its first prompt are
+    skipped. ponytail: a sibling's later thread in the same run is not told apart (the receipts name no launch); its id
+    is no thread of this launch's server, which is the client's only route. A launch id in the hook command is the
+    upgrade."""
+    prompt = launch.get("prompt") or {}
+    first = prompt.get("session")
+    if not first or not prompt.get("at"):
+        return first
+    try:
+        run = json.loads((Path(directory) / "run.json").read_text())
+    except (FileNotFoundError, ValueError):
+        run = {}
+    pipeline = run.get("pipeline_state") or {}
+    siblings = [other for other in [run.get("launch") or {}, *pipeline.get("sessions", []), pipeline.get("orchestrator") or {}]
+                if other.get("settings") != launch.get("settings")]
+    others = {(other.get("prompt") or {}).get("session") for other in siblings}
+    briefs = {other.get("sha256") for other in siblings} - {None, launch.get("sha256")}
+    live = []
+    for record in session_events(directory, prompt["at"]):
+        session = record.get("session")
+        if briefs & {record.get("sha256"), record.get("inner")}:
+            others.add(session)  # a sibling still starting: its receipt is here before its record names the session
+        if not valid_session(session) or session in others:
+            continue
+        live = [s for s in live if s != session] + ([] if record.get("ended") else [session])
+    return live[-1] if live else first
+
+
 def owner_of(path):
     git_dir = Path(core.run(["git", "-C", path, "rev-parse", "--absolute-git-dir"]).strip())
     marker = git_dir / OWNER_FILE
@@ -595,8 +626,7 @@ def take_tmux(rec, save, hook, env):
         brief = ["--", rec["text"]]  # every kind's command, a role's wrapper too, passes it on to the agent
         rec["prompt"] = {"state": "sending", "at": time.time(), "initial": True}  # saved first: a crash now may have sent it
     save(rec)
-    adapter = core.adapter(core.kind_of(rec))
-    argv = adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"])
+    argv = agent_argv(rec, save, hook)
     inherited = ({name: os.environ[name] for name in multiplexers.BASICS if name in os.environ}
                  if rec.get("tools") is not None else dict(os.environ))
     inherited.update(pair.split("=", 1) for pair in env)
@@ -632,7 +662,7 @@ def take_tmux(rec, save, hook, env):
         except FileNotFoundError:
             pass
     lost = "delivery-unknown" if brief else "refused"  # the brief went with the start, so the agent may work on it
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + (35 if core.kind_of(rec) == "codex" else 5)  # codex.start waits up to 30 s for its server
     while time.monotonic() < deadline:
         try:
             agent = multiplexer.agent(rec["pane"], startup=True)
@@ -669,6 +699,81 @@ def check_agent(rec, agent):
                                        f"not {kind} named {rec['name']}")
     cwd = agent.get("foreground_cwd") or agent.get("cwd") or ""
     raise LaunchFailure("refused", f"agent {rec['name']} runs in {cwd}, not in {rec['path']}")
+
+
+def agent_argv(rec, save, hook):
+    """The argv that starts the launch's agent: its adapter's command; for Codex, the one-pane start line with its own
+    server (codex.start), on a socket made once per launch and kept in the record beside inbox and outbox."""
+    kind = core.kind_of(rec)
+    args = (rec["model"], hook, rec["settings"], rec.get("tools"))
+    if kind != "codex":
+        return core.adapter(kind).command(*args, cwd=rec["path"])
+    from . import codex, relay, stopping  # lazy, as stopping is everywhere here
+
+    if not (rec.get("codex") or {}).get("socket"):
+        digest = hashlib.sha256(os.path.realpath(rec["settings"]).encode()).hexdigest()[:16]
+        rec["codex"] = {"socket": str(relay.sockets() / f"codex-{digest}.sock")}  # a socket path: at most 104 bytes
+        save(rec)
+    else:  # a second start of this launch: end the server the first one left, and forget it so bind_codex names the new one
+        ended, deadline = stopping.end_codex_server(rec), time.monotonic() + 5
+        while ended and ended in multiplexers.processes() and time.monotonic() < deadline:
+            time.sleep(0.1)  # it removes the link at that path as it ends, which must not be the new server's
+        rec["codex"] = {"socket": rec["codex"]["socket"]}
+        save(rec)
+    return codex.start(*args, cwd=rec["path"], socket=rec["codex"]["socket"],
+                       log=str(Path(rec["settings"]).with_suffix(".codex.log")))
+
+
+def codex_listener(path):
+    """(pid, start text) of the process listening at path when it is the Codex screen's own server
+    (multiplexers.codex_server_child) listening at exactly that path; None otherwise."""
+    from . import relay, track
+
+    try:
+        pid = relay.server_pid(path)
+    except OSError:
+        return None
+    table = multiplexers.processes()
+    if pid not in table or not multiplexers.codex_server_child(pid, table) or table[pid][1].split()[-1] != f"unix://{path}":
+        return None
+    started = track.start_time(pid)
+    return (pid, started) if started else None
+
+
+def bind_codex(rec, save):
+    """Once a Codex launch's screen runs (ensure calls it just before send_prompt, on every path): the pid and start text
+    of the server at its socket, saved in rec["codex"], so the client's address names that incarnation. A saved one is
+    kept: a new server at the path is another agent."""
+    server = rec.get("codex") or {}
+    if core.kind_of(rec) != "codex" or not server.get("socket") or server.get("pid"):
+        return
+    found = codex_listener(server["socket"])
+    if not found:
+        lost = "delivery-unknown" if (rec.get("prompt") or {}).get("initial") else "readiness"
+        raise LaunchFailure(lost, f"cannot prove the Codex server of pane {rec['pane']}")
+    rec["codex"] = {**server, "pid": found[0], "started": found[1]}
+    save(rec)
+
+
+def forget_codex_start(rec, save):
+    """A Codex start that failed with no Codex under the pane: its brief reached no turn, so the prompt goes and a
+    server it left is ended (stopping.end_codex_server), and the launch can be tried again. While anything but a server
+    names the socket (a screen, or the start line still waiting), or a receipt says that the brief did reach a turn before
+    the screen ended, the prompt stays and nothing is sent again."""
+    from . import events, stopping
+
+    socket = (rec.get("codex") or {}).get("socket")
+    if core.kind_of(rec) != "codex" or not (rec.get("prompt") or {}).get("initial") or not socket:
+        return
+    if any(f"unix://{socket}" in command and not multiplexers.codex_server(command)
+           for _, command in multiplexers.processes().values()):
+        return
+    directory = Path(rec["settings"]).parent  # the run folder
+    if events.drain(directory) is False or first_prompt_session(directory, rec, missing=False) is not False:
+        return
+    rec.pop("prompt")
+    save(rec)
+    stopping.end_codex_server(rec)
 
 
 def take_agent(rec, save, hook, env, creation=None):
@@ -718,9 +823,13 @@ def take_agent(rec, save, hook, env, creation=None):
                 rec["role_shell"] = proof
                 save(rec)
             options.update(shell=rec.get("role_shell"), save_shell=save_shell)
+        argv = agent_argv(rec, save, hook)
+        if kind == "codex":  # the brief is the start argument (design stage 4): the client needs the thread a hook names
+            rec["prompt"] = {"state": "sending", "at": time.time(), "initial": True}  # saved first: a crash may have sent it
+            save(rec)
+            argv = [*argv, "--", rec["text"]]
         try:
-            started_identity = multiplexer.start_agent(rec["name"], kind, rec["pane"],
-                             adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"]), env,
+            started_identity = multiplexer.start_agent(rec["name"], kind, rec["pane"], argv, env,
                              clean=rec.get("tools") is not None, **options)
         except core.CommandError as error:
             started_identity = None
@@ -728,11 +837,13 @@ def take_agent(rec, save, hook, env, creation=None):
             save(rec)
             agent = multiplexer.agent(rec["pane"])
             if agent is None:
+                forget_codex_start(rec, save)
                 raise LaunchFailure("start", f"{adapter.NAME} did not start in pane {rec['pane']}: "
                                                  f"{' '.join(str(error).split())}") from None
         else:
             agent = multiplexer.agent(rec["pane"])
             if agent is None:
+                forget_codex_start(rec, save)
                 raise LaunchFailure("start", f"{multiplexer.NAME} reported a start but shows no agent in pane {rec['pane']}")
     else:
         note(rec, f"adopted the agent already in pane {rec['pane']} ({agent.get('agent_status')})")
@@ -749,7 +860,7 @@ def take_agent(rec, save, hook, env, creation=None):
             raise LaunchFailure("readiness", f"cannot prove wrapped agent ownership of {rec['pane']}")
         save(rec)
     status = agent.get("agent_status")
-    if status in READY or (multiplexer.NAME == "tmux" and (rec.get("prompt") or {}).get("initial")):
+    if status in READY or (rec.get("prompt") or {}).get("initial"):
         return agent  # tmux shows no status; the brief went with the start, so send_prompt only reads its receipt
     if status == "blocked":
         raise LaunchFailure("readiness", agent.get("reason") or
@@ -764,6 +875,17 @@ def delivered(rec, directory, *, waiting=False):
     from . import events, stopping
 
     multiplexer = multiplexers.of(rec)
+    if rec["prompt"].get("initial") and multiplexer.NAME != "tmux":  # the brief went with the start (Codex)
+        agent = multiplexer.agent(rec["pane"])
+        if not agent or not is_ours(agent, rec):
+            return None
+        if events.drain(directory) is False:
+            return False if waiting else None
+        session = first_prompt_session(directory, rec, missing=False if waiting else None)
+        if not session:
+            return session
+        rec["prompt"]["session"] = session  # the thread the client's address names
+        return "working"
     if multiplexer.NAME == "tmux":
         if not tmux_proven(rec):
             return None
@@ -883,7 +1005,7 @@ def send_prompt(rec, save, directory, agent):
     if rec.get("startup_file"):
         check_startup(directory, rec)
     prompt = rec.get("prompt") or {}
-    if multiplexer.NAME == "tmux" and prompt.get("initial"):
+    if prompt.get("initial"):
         state = wait_for_receipt(rec, directory, receipt_clock() + orca.SUBMIT_WAIT)
         rec["prompt"]["state"] = state or "unknown"
         save(rec)
@@ -913,6 +1035,11 @@ def send_prompt(rec, save, directory, agent):
     rec.pop("resend", None)
     rec["step"] = "prompt"
     by_inbox = core.kind_of(rec) in agent_inbox.KINDS and multiplexer.NAME != "tmux"
+    if not by_inbox:  # stage 3b: no agent takes a typed brief (Codex takes its brief at its start)
+        rec["prompt"] = {**prompt, "state": "not-sent"}
+        save(rec)
+        raise LaunchFailure("refused", f"{name} in pane {rec['pane']} was not started with its brief by this launch, "
+                                       f"and a brief is never typed. Close the pane, then launch again")
     if by_inbox:  # before "sending" is saved: a Stop or a kill in this wait has sent nothing
         try:
             wait_for_inbox(rec, name)
@@ -1012,11 +1139,13 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
         progress.launched(rec["owner"], directory, rec.get("sha256"), again=True)  # a crash may have come before the first
         return state
     direct = multiplexers.of(rec).NAME == "tmux"
+    once = direct or core.kind_of(rec) == "codex"  # the brief went with the start: it is never sent again
     if direct:
         hook = rec.get("tmux_hook", hook)
-        if rec.get("prompt") and rec.pop("resend", None):
-            save(rec)  # without the flag, so a later plain recover still reads a late receipt
-            raise LaunchFailure("refused", "tmux cannot send a brief again: close the pane and launch again")
+    if once and rec.get("prompt") and rec.pop("resend", None):
+        save(rec)  # without the flag, so a later plain recover still reads a late receipt
+        raise LaunchFailure("refused", f"{multiplexers.of(rec).NAME} cannot send a brief again: close the pane and "
+                                       f"launch again")
     attempted = rec.get("step") in ("agent", "prompt", "done") or bool(rec.get("prompt"))
     env = [*rec["env"], *core.adapter(core.kind_of(rec)).env(hook, *plain_inbox(rec, save, attempted))]  # the pane's, then the kind's own
     stopping.check(card)
@@ -1066,13 +1195,15 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
         elif rec.get("resend"):
             agent = take_agent(rec, save, hook, env, creation)
         else:
+            then = "close it and launch again" if once else "recover with --resend"  # once: a --resend is refused above
             raise LaunchFailure("delivery-unknown", f"pane {rec['pane']} has no agent, and the brief may have been "
-                                                    f"sent before. Look at the pane, then recover with --resend")
+                                                    f"sent before. Look at the pane, then {then}")
     else:
         agent = take_agent(rec, save, hook, env, creation)
     stopping.check(card)
     progress.activity(rec["owner"]).mkdir(parents=True, exist_ok=True)  # a turn can end before send_prompt returns
     stopping.check(card)
+    bind_codex(rec, save)
     state = send_prompt(rec, save, directory, agent)
     stopping.check(card)
     rec["step"] = "done"

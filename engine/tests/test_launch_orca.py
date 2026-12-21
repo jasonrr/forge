@@ -8,7 +8,7 @@ import muster.launcher as launcher
 import muster.multiplexers.orca as orca
 from tests.fake_inbox import wire
 from tests.fake_orca import OrcaWorld
-from tests.test_launch import HOOK, ensure, kind_env, last, new_rec
+from tests.test_launch import HOOK, ensure, kind_env, last, new_rec, started_argv
 
 
 @pytest.fixture
@@ -46,10 +46,9 @@ def test_each_kind_is_typed_after_its_exported_env(w, monkeypatch, kind):
     wire(w)
     rec = new_rec(w, kind=kind)
     assert ensure(w, rec) == "working"
-    adapter = core.adapter(kind)
     exported, line = w.typed[0].split("; ", 1)
     assert shlex.split(exported) == ["export", "GH_TOKEN=", *kind_env(rec)]
-    assert shlex.split(line) == ["exec", "env", *adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"])]
+    assert shlex.split(line) == ["exec", "env", *started_argv(w, rec, kind), *(["--", rec["text"]] if kind == "codex" else [])]
 
 
 def test_a_fresh_orca_launch_types_claude_then_delivers_the_brief(w):
@@ -377,11 +376,11 @@ def test_unsafe_terminal_launch_refusal_is_not_sent(w, monkeypatch):
     w.kind = "codex"  # the guarded typed send of Codex: Claude takes its brief by its inbox
     rec = new_rec(w, kind="codex")
     original = orca.owned_agent
-    checks = iter([True, True, False])
+    checks = iter([True, False])  # no guarded send follows the start now
     monkeypatch.setattr(orca, "owned_agent", lambda *args: original(*args) and next(checks, False))
     with pytest.raises(launcher.LaunchFailure, match="cannot prove agent ownership"):
         ensure(w, rec)
-    assert rec["prompt"]["state"] == "not-sent"
+    assert rec["prompt"]["initial"] is True and rec["prompt"]["state"] == "sending"  # the brief went with the start
     assert w.submitted == []
 
 
@@ -413,38 +412,6 @@ def test_saved_encoded_pane_refuses_replacement_before_first_send(w):
     with pytest.raises(launcher.LaunchFailure, match="terminal.*changed"):
         ensure(w, rec)
     assert not w.typed and not w.submitted
-
-
-@pytest.mark.parametrize("target", ["original", "replacement", "legacy", "legacy-raw"])
-def test_role_prompt_requires_original_incarnation(w, target):
-    from muster import decisions, runs
-
-    w.kind = "codex"  # a typed prompt: Codex's (Claude's goes by its inbox)
-    rec = new_rec(w, kind="codex")
-    ensure(w, rec)
-    w.orca_agents[orca.find(rec["pane"])["handle"]]["state"] = "done"
-    if target.startswith("legacy"):
-        rec["prompt"].pop("terminal")
-        if target == "legacy-raw":
-            rec["pane"] = orca.find(rec["pane"])["handle"]
-    elif target == "replacement":
-        row = orca.find(rec["pane"])
-        w.close(row["handle"])
-        new = w.terminal(rec["workspace"], rec["path"], rec["name"])
-        w.terminals[new].update(tabId=row["tabId"], leafId=row["leafId"])
-        orca.start_agent(rec["name"], "codex", rec["pane"], ["codex"], [])
-    run = {"card": rec["owner"], "repo": rec["repo"], "branch": rec["branch"], "base": rec["base"],
-           "title": rec["name"], "launch": rec}
-    core.save_json(runs.run_dir(rec["owner"]) / "run.json", run)
-    w.submitted.clear()
-    w.on_submit = lambda text: launcher.prompt_seen(runs.run_dir(rec["owner"]), {"prompt": text, "session_id": "s2"})
-    why = decisions.type_prompt("question", decisions.run_of(rec["owner"]), "do not send")
-    if target in ("original", "legacy-raw"):
-        assert why is None
-        assert w.submitted == ["do not send"]
-    else:
-        assert why.startswith("Not sent:")
-        assert not w.submitted
 
 
 def test_created_terminal_refuses_replacement_before_record(w, monkeypatch):
@@ -487,212 +454,6 @@ def test_recovery_refuses_replacement_at_agent_launch_boundary(w, monkeypatch):
     assert not w.typed and not w.submitted
 
 
-def test_codex_ensure_recovers_accepted_prompt_without_another_turn(w):
-    w.kind = "codex"
-    w.send_mode = "accepted"
-    rec = new_rec(w, kind="codex")
-    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--wait-submit" in argv
-    with pytest.raises(KeyboardInterrupt):
-        ensure(w, rec)
-    saved = last(w)
-    assert saved["prompt"]["state"] == "sending"
-    assert ensure(w, saved) in ("working", "done")
-    assert ensure(w, last(w)) in ("working", "done")
-    assert saved["terminal"] == rec["terminal"]
-    assert saved["text"] == rec["text"]
-    assert w.submitted == [rec["text"]]
-    assert len(w.typed) == 1
-
-
-@pytest.mark.parametrize("native_elapsed", [0, 29])
-def test_codex_receipt_after_first_empty_read(w, monkeypatch, native_elapsed):
-    w.kind = "codex"
-    w.send_mode = "accepted"
-    submitted = w.on_submit
-    w.on_submit = None
-    original = launcher.first_prompt_session
-    native = orca.guarded_send
-
-    def slow_send(*args, **kwargs):
-        proof = native(*args, **kwargs)
-        w.receipt_clock += native_elapsed
-        return proof
-
-    monkeypatch.setattr(orca, "guarded_send", slow_send)
-
-    def late_receipt(directory, launch, **kwargs):
-        session = original(directory, launch, **kwargs)
-        if not session:
-            submitted(launch["text"])
-        return session
-
-    monkeypatch.setattr(launcher, "first_prompt_session", late_receipt)
-    assert ensure(w, new_rec(w, kind="codex")) == "done"
-    assert ensure(w, last(w)) == "done"
-    assert w.submitted == [last(w)["text"]]
-    assert w.receipt_clock == native_elapsed + 0.25
-
-
-@pytest.mark.parametrize("native_elapsed", [0, 29, 30, 35])
-def test_codex_receipt_wait_has_only_original_budget(w, monkeypatch, native_elapsed):
-    w.kind = "codex"
-    w.send_mode = "accepted"
-    w.on_submit = None
-    original = orca.guarded_send
-
-    def slow_send(*args, **kwargs):
-        result = original(*args, **kwargs)
-        w.receipt_clock += native_elapsed
-        w.orca_agents[orca.find(args[0])["handle"]]["state"] = "working"
-        return result
-
-    monkeypatch.setattr(orca, "guarded_send", slow_send)
-    with pytest.raises(launcher.LaunchFailure) as caught:
-        ensure(w, new_rec(w, kind="codex"))
-    assert caught.value.kind == "delivery-unknown"
-    elapsed = w.receipt_clock
-    assert native_elapsed <= elapsed <= max(30, native_elapsed)
-    if native_elapsed == 0:
-        assert elapsed == 30
-    saved = last(w)
-    with pytest.raises(launcher.LaunchFailure) as caught:
-        ensure(w, saved)
-    assert caught.value.kind == "delivery-unknown"
-    assert w.receipt_clock == elapsed
-    launcher.prompt_seen(w.dir, {"prompt": saved["text"], "session_id": "s1"})
-    assert ensure(w, last(w)) == "working"
-    assert w.submitted == [saved["text"]]
-
-
-@pytest.mark.parametrize("change", [
-    "ambiguous", "ended", "replacement", "dialog", "ownership",
-    "conflicting-known", "conflicting-known-then-match", "conflicting-unknown-then-match",
-])
-def test_codex_receipt_wait_stops_on_invalid_evidence(w, monkeypatch, change):
-    w.kind = "codex"
-    w.send_mode = "accepted"
-    w.on_submit = None
-    original = launcher.first_prompt_session
-
-    def invalid_after_empty(directory, launch, **kwargs):
-        session = original(directory, launch, **kwargs)
-        if session is False:
-            handle = orca.find(launch["pane"])["handle"]
-            if change.startswith("conflicting"):
-                if change.startswith("conflicting-known"):
-                    launch["prompt"]["session"] = "s1"
-                launcher.prompt_seen(directory, {"prompt": "different prompt", "session_id": "s1"})
-                if change.endswith("then-match"):
-                    launcher.prompt_seen(directory, {"prompt": launch["text"], "session_id": "s1"})
-                return session
-            launcher.prompt_seen(directory, {"prompt": launch["text"], "session_id": "s1"})
-            if change == "ambiguous":
-                launcher.prompt_seen(directory, {"prompt": launch["text"], "session_id": "s2"})
-            elif change == "ended":
-                launcher.session_ended(directory, {"session_id": "s1"})
-            elif change == "replacement":
-                w.terminals[handle]["incarnationId"] = "changed"
-            elif change == "dialog":
-                w.orca_agents[handle]["state"] = "waiting"
-            elif change == "ownership":
-                monkeypatch.setattr(orca, "owned_agent", lambda *_args: False)
-        return session
-
-    monkeypatch.setattr(launcher, "first_prompt_session", invalid_after_empty)
-    with pytest.raises(launcher.LaunchFailure) as caught:
-        ensure(w, new_rec(w, kind="codex"))
-    assert caught.value.kind == "delivery-unknown"
-    assert w.receipt_clock == 0.25
-    assert w.submitted == [last(w)["text"]]
-
-
-@pytest.mark.parametrize("interrupted", [False, True])
-@pytest.mark.parametrize("history, accepted", [
-    ([(1, "other"), (2, "startup")], False),
-    ([(2, "startup"), (1, "other")], False),
-    ([(1, "startup"), (1, "other")], False),
-    ([(1, "startup"), (2, "other")], True),
-    ([(2, "other"), (3, "startup"), (1, "startup")], True),
-])
-def test_codex_first_prompt_by_event_time(w, interrupted, history, accepted):
-    w.kind = "codex"
-    w.send_mode = "accepted"
-    rec = new_rec(w, kind="codex")
-
-    def submit(text):
-        for offset, kind in history:
-            prompt = text if kind == "startup" else "later operator input"
-            launcher.prompt_seen(w.dir, {"prompt": prompt, "session_id": "s1"}, at=rec["prompt"]["at"] + offset)
-        if interrupted:
-            raise KeyboardInterrupt
-
-    w.on_submit = submit
-    if interrupted:
-        with pytest.raises(KeyboardInterrupt):
-            ensure(w, rec)
-        rec = last(w)
-        assert rec["prompt"]["state"] == "sending"
-    for _ in range(2):
-        if accepted:
-            assert ensure(w, rec) == "done"
-            assert last(w)["prompt"]["session"] == "s1"
-        else:
-            with pytest.raises(launcher.LaunchFailure) as caught:
-                ensure(w, rec)
-            assert caught.value.kind == "delivery-unknown"
-        rec = last(w)
-    assert w.submitted == [rec["text"]]
-
-
-@pytest.mark.parametrize("session", ["s1", "replacement"])
-def test_operator_probe_submits_once_before_recovery(w, session):
-    import time
-
-    from tests.test_orca_live import operator_before_recovery
-
-    w.kind = "codex"
-    w.send_mode = "accepted"
-    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--wait-submit" in argv
-    with pytest.raises(KeyboardInterrupt):
-        ensure(w, new_rec(w, kind="codex"))
-    saved = last(w)
-    w.crash_after = None
-
-    def followup(text):
-        at = time.time()
-        launcher.prompt_seen(w.dir, {"prompt": text, "session_id": session}, at=at)
-        launcher.append_receipt(w.dir, {"event": "stop"}, {"session_id": session}, at + 1)
-
-    w.on_submit = followup
-    if session == "s1":
-        assert operator_before_recovery(w.dir, saved) == session
-        assert ensure(w, saved) == ensure(w, last(w)) == "done"
-    else:
-        with pytest.raises(AssertionError, match="original session"):
-            operator_before_recovery(w.dir, saved)
-    assert w.submitted == [saved["text"], "Reply only with OK. Do not use tools."]
-
-
-def test_codex_ensure_recovers_operator_submitted_buffered_prompt(w):
-    w.kind = "codex"
-    w.send_mode = "accepted"
-    w.on_submit = None
-    rec = new_rec(w, kind="codex")
-    with pytest.raises(launcher.LaunchFailure) as caught:
-        ensure(w, rec)
-    assert caught.value.kind == "delivery-unknown"
-    saved = last(w)
-    assert saved["prompt"]["state"] == "unknown"
-    assert w.submitted == [rec["text"]]
-
-    # The operator submits the text already in Codex's input box.
-    launcher.prompt_seen(w.dir, {"prompt": saved["text"], "session_id": "operator-submitted"})
-    assert ensure(w, saved) == "done"
-    assert ensure(w, last(w)) == "done"
-    assert w.submitted == [rec["text"]]
-    assert len(w.typed) == 1
-
-
 def test_codex_new_launch_sends_only_the_private_file_reference(w):
     w.kind = "codex"
     rec = new_rec(w, kind="codex")
@@ -701,8 +462,9 @@ def test_codex_new_launch_sends_only_the_private_file_reference(w):
     assert path.read_text() == launcher.startup_prompt("private challenge")
     assert rec["startup_file"] == str(path)
     launcher.verify_startup(path, rec["startup_sha256"])
-    assert w.submitted == [launcher.startup_reference(path)]
-    assert rec["text"] == w.submitted[0]
+    assert w.submitted == [] and len(w.typed) == 1
+    assert shlex.split(w.typed[0].split("; ", 1)[1])[-2:] == ["--", launcher.startup_reference(path)]
+    assert rec["text"] == launcher.startup_reference(path)
 
 
 @pytest.mark.parametrize("receipt", ["missing", "wrong", "ambiguous", "ended"])
@@ -711,7 +473,7 @@ def test_codex_file_recovery_requires_unique_live_receipt(w, receipt):
     w.send_mode = "accepted"
     w.on_submit = None
     rec = new_rec(w, kind="codex")
-    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--wait-submit" in argv
+    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--enter" in argv
     with pytest.raises(KeyboardInterrupt):
         ensure(w, rec)
     saved = last(w)
@@ -725,26 +487,26 @@ def test_codex_file_recovery_requires_unique_live_receipt(w, receipt):
     with pytest.raises(launcher.LaunchFailure) as caught:
         ensure(w, saved)
     assert caught.value.kind == "delivery-unknown"
-    assert w.submitted == [rec["text"]]
+    assert w.submitted == [] and len(w.typed) == 1
 
 
 def test_codex_recovery_refuses_missing_frozen_file(w):
     w.kind = "codex"
     rec = new_rec(w, kind="codex")
-    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--wait-submit" in argv
+    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--enter" in argv
     with pytest.raises(KeyboardInterrupt):
         ensure(w, rec)
     launcher.startup_path(w.dir, rec).unlink()
     with pytest.raises(launcher.LaunchFailure, match="startup file"):
         ensure(w, last(w))
-    assert w.submitted == [rec["text"]]
+    assert w.submitted == []
 
 
 @pytest.mark.parametrize("change", ["path", "digest", "reference", "link"])
 def test_codex_refuses_changed_frozen_evidence_before_prepare(w, monkeypatch, change):
     w.kind = "codex"
     rec = new_rec(w, kind="codex")
-    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--wait-submit" in argv
+    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--enter" in argv
     with pytest.raises(KeyboardInterrupt):
         ensure(w, rec)
     saved = last(w)
@@ -760,7 +522,7 @@ def test_codex_refuses_changed_frozen_evidence_before_prepare(w, monkeypatch, ch
         path.symlink_to(w.dir / "adjacent.md")
     with pytest.raises(launcher.LaunchFailure, match="startup"):
         launcher.ensure(saved, lambda rec: None, w.dir, lambda *_: pytest.fail("prepare ran"), hook=HOOK)
-    assert w.submitted == [rec["text"]]
+    assert w.submitted == []
 
 
 def test_legacy_codex_frozen_inline_prompt_is_preserved(w):
@@ -771,7 +533,7 @@ def test_legacy_codex_frozen_inline_prompt_is_preserved(w):
     rec = new_rec(w, kind="codex", text=text, sha256=hashlib.sha256(text.encode()).hexdigest())
     assert ensure(w, rec) == "working"
     assert not rec.get("startup_file")
-    assert w.submitted == [text]
+    assert w.submitted == [] and shlex.split(w.typed[0].split("; ", 1)[1])[-2:] == ["--", text]
 
 
 @pytest.mark.parametrize("changed", [False, True])
@@ -795,7 +557,7 @@ def test_codex_reuses_only_identical_file_after_publication_crash(w, monkeypatch
         assert not w.submitted
     else:
         assert ensure(w, saved) == "working"
-        assert w.submitted == [saved["text"]]
+        assert w.submitted == [] and shlex.split(w.typed[0].split("; ", 1)[1])[-2:] == ["--", saved["text"]]
 
 
 @pytest.mark.parametrize("drained", [True, False])
@@ -804,7 +566,7 @@ def test_codex_file_recovery_requires_complete_event_drain(w, monkeypatch, drain
 
     w.kind = "codex"
     w.send_mode = "accepted"
-    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--wait-submit" in argv
+    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--enter" in argv
     with pytest.raises(KeyboardInterrupt):
         ensure(w, new_rec(w, kind="codex"))
     saved = last(w)
@@ -818,4 +580,4 @@ def test_codex_file_recovery_requires_complete_event_drain(w, monkeypatch, drain
     with pytest.raises(launcher.LaunchFailure) as caught:
         ensure(w, saved)
     assert caught.value.kind == "delivery-unknown"
-    assert w.submitted == [saved["text"]]
+    assert w.submitted == []

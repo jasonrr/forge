@@ -285,6 +285,7 @@ class OrcaWorld(World):
                             argv = argv[1:]
                         while argv and "=" in argv[0]:
                             argv.pop(0)
+                        argv = fake_inbox.codex_screen(argv) or argv  # a Codex start line: its shell execs the screen
                         command = self.procs.pop(child)[1]
                         self.procs[t["shell"]] = (t["login"], " ".join(argv) if argv else command)
                         self.cwds.pop(child)

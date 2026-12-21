@@ -19,7 +19,9 @@ from . import (
     SHELLS,
     Blocked,
     NotReady,
+    codex_file_helper,
     codex_idle_child,
+    codex_server_child,
     helper,
     process_identity,
     processes,
@@ -247,11 +249,11 @@ def ready(name, kind, pane_id, path):
     """Wait until herdr finds kind in the pane ready or at a dialog, then name it name (herdr's own start named it before
     stage 4b; `herdr agent rename`), whatever name herdr gave it first, but only by the ownership rule (ours and
     wrapper_runs). Raises when the agent exits at start (two readings of the pane's own shell), with the screen's last
-    lines redacted, or after START_WAIT."""
+    lines redacted, or after START_WAIT. Working also ends it: a brief that came with the start (Codex)."""
     deadline, shells = clock() + START_WAIT, 0
     while clock() < deadline:
         now = agent(pane_id)
-        if now and now.get("agent") == kind and now.get("agent_status") in (*READY, "blocked"):
+        if now and now.get("agent") == kind and now.get("agent_status") in (*READY, "blocked", "working"):
             if now.get("name") != name:
                 if not (ours(pane_id, name, path) and wrapper_runs(pane_id)):
                     raise core.CommandError(f"herdr: the {kind} in {pane_id} is not this launch's; not named")
@@ -347,7 +349,10 @@ def session(rec, *, recheck=False):
         current = agent(address)
         owned = bool(pid and current and launcher.is_ours(current, rec))
         return (True if owned else None), process_identity(NAME, address, pid) if owned or recheck else None
-    foreground = foreground_processes(address)
+    table = processes()
+    foreground = [p for p in foreground_processes(address)  # Codex's server and file helper share its process group
+                  if not (p.get("pid") in table
+                          and (codex_server_child(p["pid"], table) or codex_file_helper(p["pid"], table)))]
     if len(foreground) != 1:
         return None, None
     process = foreground[0]
