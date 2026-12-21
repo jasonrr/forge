@@ -9,12 +9,14 @@ flowchart LR
   S[Skill in a session] --> D[Detect]
   D --> A[Adapter file]
   A --> M[Multiplexer commands]
-  M --> W[Worktree and agent<br/>in a new pane]
-  W --> H[harness.py report]
+  M --> W[Child agent<br/>in a new pane]
+  W -->|when done| H[harness.py report]
   H --> I[Dispatcher inbox]
 ```
 
-A skill that dispatches work (plan, start, brainstorm, debug, pause, review-branch) reads this file and does **Detect**. Detect names the multiplexer the session is in, or none, and that multiplexer's adapter file. The skill then runs that file's commands to make a checkout and start an agent in a new pane. The skill puts a return address in the child's brief. When the child is done it runs `harness.py report` with that address and one report line, and the line reaches the dispatcher's inbox, or the dispatcher's own app-server for a Codex, with nothing typed into its terminal.
+The diagram shows a dispatch. A skill reads this file and does **Detect**, which names the multiplexer the session is in, or none. It then runs the sections of that multiplexer's adapter file that it needs. `plan` and `start` use **Open work** to make a worktree and start a child agent in a new pane. `review-branch` uses **Reviewers** to start reviewer agents. Other skills use **Track** and **Close**. With no multiplexer, or one with no window, the skill works in its own session.
+
+The skill puts a return address in the child's brief. When the child is done, it runs `harness.py report` with that address and one report line. The line goes to the dispatcher's inbox folder (Claude Code, pi, omp) or to its app-server (Codex). Nothing is typed into its terminal.
 
 ## Adapters
 
@@ -22,16 +24,16 @@ The table is a summary. `## Detect` below holds the order of precedence.
 
 | Multiplexer | File | Detected by | Has a window |
 |---|---|---|---|
-| Herdr desktop app | `multiplexers/herdr-app.md` | `$HC_TERMINAL_ID` is set | Not when `herdr-app status` fails; a skill then opens and closes nothing |
-| herdr | `multiplexers/herdr.md` | `$HERDR_ENV` is `1` | Its Detect does not test |
-| Orca | `multiplexers/orca.md` | `$ORCA_TERMINAL_HANDLE` is set | When `orca status --json` exits 0 |
+| Herdr desktop app | `multiplexers/herdr-app.md` | `$HC_TERMINAL_ID` is set | Yes, unless `herdr-app status` fails; a skill then opens and closes nothing |
+| herdr | `multiplexers/herdr.md` | `$HERDR_ENV` is `1` | Yes |
+| Orca | `multiplexers/orca.md` | `$ORCA_TERMINAL_HANDLE` is set | Yes, when `orca status --json` exits 0 |
 | ACP relay | `multiplexers/relay.md` | `$MUSTER_RELAY` is set | No |
-| tmux | `multiplexers/tmux.md` | `multiplexers/tmux.py detect` proves ownership | Its Detect does not test |
+| tmux | `multiplexers/tmux.md` | `multiplexers/tmux.py detect` proves ownership | Yes |
 
 ## Helpers
 
-- `multiplexers/harness.py`: `address` prints a return address for a dispatcher, `validate` checks one, `report` sends one report line to it, `herdr-start` starts an agent in a new herdr tab without typing.
-- `multiplexers/codex-start.sh`: starts Codex with an app-server of its own in the same pane, so a report reaches it without typed input.
+- `multiplexers/harness.py`: `address codex` prints a Codex dispatcher's return address (Claude Code, pi and omp get theirs from the `forge_return_address` tool). `validate` checks a Claude Code, pi or omp address. `report` sends one report line to an address. `herdr-start` starts an agent in a new herdr tab without typing.
+- `multiplexers/codex-start.sh`: starts Codex with an app-server of its own in the same pane, so a report reaches it without typed input. It also ends such servers that earlier starts left running.
 - `multiplexers/tmux.py`: tmux ownership proof (`detect`, `select-server`), the dispatcher and worker pair check (`pair`), worker launch, Codex address and report, and `close`.
 - `multiplexers/tmux-settlement.mjs`: reads a shared Codex app-server and refuses unless the worker's checkout has no active thread; `tmux.py codex-settled` runs it before a worker's pane or checkout is removed.
 - `multiplexers/pairs_live.py`: live test that runs one worker and dispatcher pair on a private tmux server and records the evidence.
