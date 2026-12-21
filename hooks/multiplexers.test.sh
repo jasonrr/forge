@@ -121,6 +121,28 @@ done
 100 1 /opt/homebrew/bin/claude claude"
   forge_track_owner 300 100 || fail "herdr-app.md Track: a plain shell hop is refused"
 )
+# Nothing types into an agent's terminal (design docs/decisions/2026-12-20-agent-inbox-no-typed-input.md, "What still
+# types"). ALLOWED_TYPED holds exactly the one line that may: Orca's Codex start line. "One check" lines are read-only and match nothing here. Orca's own
+# `orca agent launch --prompt` is Orca's start, not ours, and is not in TYPED. A person may still type in their own pane;
+# this checks only what an agent is told to run.
+TYPED='herdr agent (prompt|send-keys|start)|herdr pane (run|send-text|send-keys)|hc (send|keys|interrupt)( |`|$)|orca (terminal send|orchestration send)|orca terminal create [^`]*--command|tmux send-keys|herdr-app do [^`]*--task|herdr-app do terminal\.(send_key|paste|paste_image)'
+ALLOWED_TYPED=(
+'    orca terminal create --worktree "path:<checkout>" --command '"'"'sh "<plugin>/multiplexers/codex-start.sh" codex --dangerously-bypass-approvals-and-sandbox -- "Read .forge-brief.md in this folder, delete it, then follow it."'"'"' --json'
+)
+typed=$({ grep -nE -- "$TYPED" multiplexers/*.md engine/skills/coordinate/SKILL.md || true; } | while IFS= read -r hit; do
+  for ok in "${ALLOWED_TYPED[@]+"${ALLOWED_TYPED[@]}"}"; do [ "${hit#*:*:}" = "$ok" ] && continue 2; done
+  printf '%s\n' "$hit"
+done)
+[ -z "$typed" ] || fail "a command that types into an agent's terminal, outside ALLOWED_TYPED:
+$typed"
+for ok in "${ALLOWED_TYPED[@]+"${ALLOWED_TYPED[@]}"}"; do
+  [ "$(cat multiplexers/*.md | grep -cxF -- "$ok" || true)" = 1 ] || fail "an allowed start line is not in multiplexers/*.md exactly once: $ok"
+done
+# hc types notes about a child into its parent agent unless told not to (hc run --help: --no-notify).
+if grep -nE 'hc run ' multiplexers/*.md engine/skills/coordinate/SKILL.md | grep -vE -- '--no-notify|--no-parent'; then
+  fail "an hc run above lets hc type notes into its parent agent: add --no-notify"
+fi
+grep -qF -- 'harness.py herdr-start' multiplexers/herdr.md || fail "multiplexers/herdr.md: agents start with harness.py herdr-start"
 PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/tmux_test.py
 PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/harness_test.py
 node --test multiplexers/tmux-settlement.test.mjs
