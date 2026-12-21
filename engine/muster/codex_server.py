@@ -71,6 +71,8 @@ def _words(text, origin):
         raise ValueError(f"origin must be one of {agent_inbox.ORIGINS}")
     if not isinstance(text, str) or not 1 <= agent_inbox.size(text) <= agent_inbox.MAX_TEXT:
         raise ValueError(f"text must be 1 to {agent_inbox.MAX_TEXT} characters")
+    if any(0xD800 <= ord(char) <= 0xDFFF for char in text):  # a lone surrogate has no UTF-8: no wire can carry it
+        raise ValueError("text must hold whole characters")
     if origin == "worker":
         if len(text.encode()) > 2000 or not REPORT.fullmatch(text) or CONTROL.search(text):
             return None

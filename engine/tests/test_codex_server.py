@@ -332,3 +332,11 @@ def test_an_approval_answer_that_is_no_word_raises_a_value_error():
     address = {"socket": "/tmp/x.sock", "pid": 5, "started": "s", "thread": THREAD}
     with pytest.raises(ValueError):
         codex_server.approve(address, "exec-1", "true", ["allow"], "human")
+
+
+@pytest.mark.parametrize("op", ["start", "follow_up", "steer"])
+@pytest.mark.parametrize("origin", ["human", "worker"])
+def test_a_text_with_half_a_character_raises_before_any_connection(op, origin):
+    address = {"socket": str(relay.sockets() / "none.sock"), "pid": os.getpid(), "started": "STARTED", "thread": THREAD}
+    with pytest.raises(ValueError, match="whole characters"):
+        getattr(codex_server, op)(address, "a" + chr(0xD800) + "b", origin)
