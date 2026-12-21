@@ -18,7 +18,7 @@ flowchart LR
 
 The diagram shows a dispatch. A skill reads this file and does **Detect**, which names the multiplexer the session is in, or none. It then runs the sections of that multiplexer's adapter file that it needs. `plan` and `start` use **Open work** to make a worktree and start a child agent in a new pane. `review-branch` uses **Reviewers** to start reviewer agents. Other skills use **Track** and **Close**. With no multiplexer, or one with no window, the skill works in its own session.
 
-The skill puts a return address in the child's brief. When the child is done, it runs `harness.py report` with that address and one report line. The line goes to the dispatcher's inbox folder (Claude Code, pi, omp) or to its app-server (Codex). Nothing is typed into its terminal.
+The skill puts a return address in the child's brief. When the child is done, it runs `harness.py report` with that address and one report line. The line goes to the dispatcher's session, through its inbox folder (Claude Code, pi, omp) or its app-server (Codex). Nothing is typed into its terminal.
 
 ## Adapters
 

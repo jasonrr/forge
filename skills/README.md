@@ -17,7 +17,7 @@ flowchart LR
   review --> merge
 ```
 
-`start` can also go straight to `plan`, `build` or `debug`, by what already exists for the work.
+`start` can also go straight to `plan`, `build`, `review-branch` or `debug`, by what already exists for the work.
 
 ## The skills
 

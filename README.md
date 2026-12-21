@@ -28,16 +28,16 @@ flowchart LR
 | Person | Starts work, answers questions and approves designs, in web Home or in an agent session. |
 | Web Home | A web page, served by one machine, that lists the work in each repository. It can also start an agent session (Start work), in the Herdr desktop app or on the relay. |
 | muster engine | The `muster` command and its timers. It starts runs and stores their records and open questions in files. |
-| Multiplexer panes | The terminals that hold the agents, in the Herdr desktop app, herdr, Orca or tmux. The relay holds an agent with no terminal. |
+| Multiplexer panes | The terminals that hold the agents. Forge works with the Herdr desktop app, herdr (its version that runs in a terminal), Orca and tmux. A fifth, the relay (part of muster), holds an agent with no terminal. |
 | Agent session | Claude Code, Codex, pi or omp with the forge plugin installed. |
-| Build agent | An agent that `/forge:plan` starts in the worktree of the work, to run `/forge:build`. It reports hook events too. |
-| Run | Work that muster does with sandboxed agents, in its own worktree. |
+| Build agent, Full access | An agent with your own tools and logins, that `/forge:plan` starts in the worktree of the work, to run `/forge:build`. It reports hook events too. |
+| Run, Sandboxed | Work that muster does with agents whose access the operating system limits, in a git worktree of its own. |
 | Pull request | A build agent opens its own. For a run, muster commits, pushes and opens it. |
 | muster commands | Web Home reads `muster status --json` and sends answers with `muster decisions answer`. |
-| hook events | `hooks/track.sh` (in pi and omp, `pi/extensions/track.ts`) reports a session's events to `muster track` when the repository has `routing: on`. |
-| Messages to a running agent (not drawn) | Web Home sends them with `muster reply` (Full access); a coordinator uses `muster message` (Sandboxed). Claude Code, pi and omp get a file in the agent's inbox folder, Codex gets a request to its own app-server, and a relay agent gets it over ACP (`muster relay send`). Nothing is typed into the terminal. |
+| hook events | `hooks/track.sh` (in pi and omp, `pi/extensions/track.ts`) reports a session's events (a prompt, a tool call, a stop) to `muster track`, when the repository's settings file `.claude/dev-loop.md` says `routing: on`. |
+| Messages to a running agent (not drawn) | Web Home sends them with `muster reply` (Full access); a coordinator, an agent that uses the skill `/forge:coordinate`, sends them with `muster message` (Sandboxed). Claude Code, pi and omp get a file in the agent's inbox folder, Codex gets a request to its own app-server, and a relay agent gets it over ACP (`muster relay send`). Nothing is typed into the terminal. |
 | starts (session to build agent) | The session uses the commands in its multiplexer's file under `multiplexers/`. |
-| starts (engine to run) | `muster launch` starts it, or the label that the approver puts on a GitHub issue about a bug. |
+| starts (engine to run) | `muster launch` starts it, or a label on a GitHub issue about a bug, set by the account named as approver in muster's settings. |
 
 ## Parts
 
