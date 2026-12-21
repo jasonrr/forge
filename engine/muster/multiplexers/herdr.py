@@ -36,7 +36,7 @@ from . import (
 NAME = "herdr"
 API_WAIT = 10  # s herdr's socket may take to answer one request
 MADE_WAIT = 5  # s a pane layout.apply made may take to show when its answer was lost
-START_WAIT = 120  # s an agent may take to be ready (herdr agent start --timeout 120000 before stage 4b)
+START_WAIT = 120  # s the engine waits for the agent to be ready after the direct start
 clock, sleep = time.time, time.sleep  # tests replace both
 
 

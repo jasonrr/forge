@@ -1,5 +1,7 @@
 # Multiplexer adapters for Orca, Herdr, tmux and Rex
 
+> Superseded in part (2026-12-21): item 2, the guards of typed prompt and queue delivery. Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
+
 Approved by Jason on 2026-12-18.
 
 ## Problem

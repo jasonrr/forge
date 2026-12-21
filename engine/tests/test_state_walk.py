@@ -570,8 +570,8 @@ def github(br, monkeypatch):
     monkeypatch.setattr(core, "run", run_)
     monkeypatch.setattr(decisions, "human_gh_env", lambda: {})
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0)
-    # decisions.type_prompt runs: herdr's agent prompt reaches the fake pane, whose UserPromptSubmit hook leaves the
-    # evidence type_prompt waits for (launcher.prompt_seen), as the real hook does.
+    # decisions.give_prompt runs: its send reaches the fake agent's inbox, whose UserPromptSubmit hook leaves the
+    # evidence give_prompt waits for (launcher.prompt_seen), as the real hook does.
     monkeypatch.setattr(decisions, "SEEN_WAIT", 1)
     br["world"].on_submit = lambda text: launcher.prompt_seen(runs.run_dir(br["card"]), {"prompt": text,
                                                                                           "session_id": "s1"})
@@ -841,7 +841,7 @@ def test_revising_to_finished_with_no_new_commit(ship, tmp_path, monkeypatch):
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
     monkeypatch.setattr(adhoc, "branch_heads", lambda run: (["git"], "h1", "h1"))  # the worktree at GitHub's head, h1
     typed = []
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text, **_: typed.append(text))
+    monkeypatch.setattr(decisions, "give_prompt", lambda rid, run, text, **_: typed.append(text))
     ship["world"].agents[run(ship)["pane"]]["agent_status"] = "idle"  # the multiplexer: its turn is over
     adhoc.revised(run(ship))  # the flush's look starts the idle clock
     adhoc.revised(run(ship))  # idle: the nudge
@@ -866,7 +866,7 @@ def test_an_undelivered_nudge_asks_the_human_and_ends_no_revision(ship, tmp_path
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
     monkeypatch.setattr(adhoc, "branch_heads", lambda run: (["git"], "h1", "h1"))
     typed = []
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text, **_: typed.append(text) or
+    monkeypatch.setattr(decisions, "give_prompt", lambda rid, run, text, **_: typed.append(text) or
                         "Not sent: the agent's session is gone, so Muster did not send it")
     ship["world"].agents[run(ship)["pane"]]["agent_status"] = "idle"
     adhoc.revised(run(ship))  # the clock starts
@@ -990,7 +990,7 @@ def test_a_finished_pipelines_blocked_coder_asks_and_a_typed_answer_resumes_it(s
         (Path(run(ship)["worktree"]) / "BLOCKED.md").unlink()  # the agent goes on: its note is gone
         prompt_hook(ship, monkeypatch, text)
         typed.append((to["pane"], text))
-    monkeypatch.setattr(decisions, "type_prompt", pane_takes)
+    monkeypatch.setattr(decisions, "give_prompt", pane_takes)
     answer_note(req, "Leave the body")
     runs.flush()
     assert typed == [(run(ship)["pane"], "Leave the body")] and state_of(card) == "revising"

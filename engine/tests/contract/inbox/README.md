@@ -1,6 +1,6 @@
 # Agent inbox
 
-Design: docs/decisions/2026-12-20-agent-inbox-no-typed-input.md. Stage 1 covers pi and omp; stage 2 adds claude; stage 3a adds the client for Codex's app-server (`muster/codex_server.py`), which no caller uses yet.
+Design: docs/decisions/2026-12-20-agent-inbox-no-typed-input.md. Stage 1 covers pi and omp; stage 2 adds claude; stage 3a adds the client for Codex's app-server (`muster/codex_server.py`); every caller reaches it through `agent_inbox.deliver`.
 
 ### The inbox wire (the contract)
 
@@ -35,7 +35,7 @@ An inbox is two folders: `IN` (commands, written by the sender) and `OUT` (answe
 | start | deliver; `{"ok":true}` | `refused: "a turn runs"` |
 | follow_up | deliver as start does | deliver (Claude Code queues it until the turn ends); `{"ok":true}` |
 | steer | `refused: "no turn runs"` | when `mode` is `auto`: deliver with `wait:false`, `{"ok":true}`; else `refused: "steer: only in auto mode"` |
-| interrupt | `refused: "no turn runs"` | when status is `waiting` with `permission prompt`: `refused: "a permission request waits"` (a stop at a dialog is a denial: learnings :1336); else when `turn` equals the counter: `await $.turn.abort({turnId})`, `{"ok":true}`; else `refused: "not the current turn"` |
+| interrupt | `refused: "no turn runs"` | when status is `waiting` with `permission prompt`: `refused: "a permission request waits"` (a stop at a dialog is a denial: learnings :1327); else when `turn` equals the counter: `await $.turn.abort({turnId})`, `{"ok":true}`; else `refused: "not the current turn"` |
 | inspect | `{"ok":true,"session":id,"state":"idle","turn":n,"waiting":null}` | same with `"state":"busy"`; `"waiting":"approval"` when status is `waiting` and `waitingFor` is `permission prompt`; `"waiting":"input"` for any other `waiting` |
 | approve | `refused: "approve: answered by the held permission request"` | same |
 
@@ -50,7 +50,7 @@ Before it delivers a start, follow_up or steer, or runs a command, the reader wr
 
 ### Operations for codex
 
-Codex has no file inbox: a Codex app-server holds the session, and the engine's client `muster/codex_server.py` acts on it over the server's own socket. Stage 3b's callers reach it through `agent_inbox.deliver`.
+Codex has no file inbox: a Codex app-server holds the session, and the engine's client `muster/codex_server.py` acts on it over the server's own socket. Every caller reaches it through `agent_inbox.deliver`.
 
 - **Address:** `{"socket": "<listen path>", "pid": <server pid>, "started": "<its start text>", "thread": "<thread id>"}`. `started` is `track.start_time` text. The listen path is a link to the server's real socket. The client follows it, connects, and goes on only when the pid at the other end of that one connection (`relay.peer_pid`) is `pid` and its start text is `started`; otherwise `refused: "no live agent at this inbox"`, and nothing is sent. This check proves the server's incarnation: a new server on the same path is another pid or start, so it never gets a message meant for the old one. It does not prove that the thread is the one the meant agent's terminal shows. Codex delivers to a stale thread id (messaging README, the replacement control), and after the TUI's own "new session" the old thread stays loaded in the same server. That check is stage 3b's: the caller addresses the thread its hooks last reported.
 - **Wire:** JSON-RPC over WebSocket on the socket, `{"id","method","params"}` with no `"jsonrpc"` key. First `initialize` with `{"clientInfo":{"name":"muster","version":"1"},"capabilities":{"experimentalApi":true}}`, then the notification `{"method":"initialized"}`. The params of each request are exactly the keys of this table, built by the client from its own arguments:
@@ -68,7 +68,7 @@ Codex has no file inbox: a Codex app-server holds the session, and the engine's 
 
   `input` is `[{"type":"text","text":<text>}]`. The answer to a request of the server is `{"id":<its id>,"result":{"decision":"accept"|"decline"}}`, sent only to the one command approval `approve` names. Never sent, in any request: `sandboxPolicy`, `approvalPolicy`, `cwd`, `model`, `config`, `sandbox`, `permissions`, `approvalsReviewer`, `collaborationMode`, `environments`, or any key not in the table (one `turn/start` that carried `sandboxPolicy` turned a role's wall off for the rest of its thread). The client answers no other request of the server: it leaves it unanswered and closes the connection. What Codex then does with it is recorded in `## Live proof, codex client`.
 - **State:** from `thread/read`. `idle` is idle. `active` is busy, with `waiting` `"approval"` when `activeFlags` has `waitingOnApproval`, `"input"` when it has `waitingOnUserInput`, else null. Any other status (`notLoaded`: this server does not hold the thread; `systemError`), and an error answer, is `refused: "no live agent at this inbox"`. The turn is the newest of `thread/turns/list` (limit 1, newest first). It runs when its `status` is `inProgress`.
-- **Turn:** for codex, `turn` is the server's own turn id (a string), not a counter. A caller passes back unchanged the `turn` that `inspect` gave. Stage 3b's `track.interrupt` does inspect, then interrupt with that string.
+- **Turn:** for codex, `turn` is the server's own turn id (a string), not a counter. A caller passes back unchanged the `turn` that `inspect` gave. `track.interrupt` does inspect, then interrupt with that string.
 
 | op | idle | busy |
 |---|---|---|

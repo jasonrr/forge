@@ -171,7 +171,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A hook that opens a wait card without reading the ledger first → a wait card on a finished or blocked ledger; read the ledger first.
 - Removing a worktree without checking the pane's agent state yourself → a live agent loses its checkout; check state before `worktree remove`.
 - Idle judged from a clock or a single sample → false idle; idle is a persisted first-seen time of an unchanged fingerprint.
-- Starting the agent with the task in its argv → the brief is lost or mangled when the agent is slow to start; start the agent empty, then prompt.
 - Judging a prompt delivered by the call returning → a brief that never arrived looks sent; save "sending" before the prompt call and judge delivery by herdr state + `completion_seq` + the UserPromptSubmit hook's sha256.
 - Trusting `kanban show --json` for the block kind → it lacks `block_kind`; read it from the board sqlite read-only.
 - Treating an untrusted-path `agent_not_ready` as a failure → a retry loop on a question only a person can answer; it is a person-wait.
@@ -1187,16 +1186,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## codex-approve-from-home (2026-12-16)
 
-- Codex hides its own approval prompt while its PermissionRequest hook waits → a held hook cannot answer it from Home; one key in its terminal can (`y`, and `n` since #699; first `esc`), and only after the engine read the screen and matched the whole command, because a key into a changed dialog approves another command.
 - An action that answers "what the agent asks now" from a page that can be minutes old approves a command the person never saw → the tap carries the id of what was drawn (`--expect`), and the engine compares it before it acts. The same holds for a text the engine cut: what cannot be shown whole is not offered.
-- A screen match by "the command is somewhere in the dialog" passes a longer command that starts the same (`touch x` and `touch x && rm -rf y`) → compare the whole command of the last dialog.
 - Text sent from inside an hc terminal arrives wrapped as `<hc from="…">` → pop HC_TERMINAL_ID before a send, as `muster reply` does (seen again in the 2026-12-16 spike).
 - Codex shows a "Hooks need review" dialog the first time it runs in a new worktree path → a live walk that starts Codex in a fresh scratch repo must pass that dialog first (option 3, continue without trusting), or it waits on the wrong dialog.
-- A screen match that drops spaces to undo a terminal's line wrap also matches two commands that differ only by a space (`rm a b` and `rm ab`) → a wrap-tolerant compare needs the line width, not a blanket space strip (#697).
-- Codex's dialog shows a line break of the command and its own wrap as the same thing (a new line, 2 columns in) → a compare that ignores line ends takes `echo a` + line break + `rm x` for `echo a rm x`; draw the asked command as Codex would at the terminal's width (wrap at spaces 4 columns short, a too-long word on a line of its own and cut) and compare line for line. With no width, match only an unwrapped command.
-- A check of the screen and a key press are two commands in every multiplexer here → the key can land after the dialog closed; pick a key that does no harm there (a letter lands in the message box; `esc` interrupts the turn), and want the dialog's footer as the last line so an answered dialog is never answered again.
-- A screen parser that finds a dialog by its words (`rfind` of the heading, `find` of the first option) can be led by a command that holds those words → mark the dialog only by lines the command cannot draw (Codex puts every command line 2 columns in; the chosen option's `›` is at column 0), take the widest block, and let a longer block match nothing (review of PR #705).
-- Text the model writes in the same dialog (Codex's `Reason:`) can stand as the start of the command block → refuse an asked command whose later line could be such a start, so a match proves where the block starts (review of PR #705).
 - A wrap loop that cuts `row[:width]` never ends at a width of 0 or less → check the width before the loop; a width comes from a multiplexer unchecked (review of PR #705).
 ## web-home-agent-link (PR #689, 2026-12-16)
 
@@ -1278,7 +1270,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A NUL-delimited Git registry can contain a carriage return in a path → normalizing line endings can turn a registered worktree into a false removal.
 - Git can omit a worktree from a successful listing when its admin link is missing → verify the registry is complete before treating an absent path as removal.
-- A worktree read between checking an approval dialog and pressing its key can outlast that dialog → check the screen after the worktree read.
 - A presence probe can outlast the original answer target → check the exact session or proposal again before delivery.
 
 ## revision-ended-status (PR #719, 2026-12-16)
@@ -1648,7 +1639,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - muster: An observation pause can raise EOF or interrupt during teardown → put cleanup in finally and test both exits.
 - muster: A probe module is also imported through runpy from an isolated working directory → import test-only helpers inside the live entry point.
-- muster: Orca can accept long startup text into the Codex input box without submitting it → preserve uncertain delivery, let the operator submit the exact buffered text once, and recover the original launch from matching hook evidence without replay.
 - muster: omp 19.7.1 encrypts new credential stores using the OS vault by default → configure the disposable role import and runtime consistently to carry only the short-lived credential without vault dependency; preserve operator store settings.
 - muster: Herdr directly execs srt with node as the shell PID and the agent as a direct foreground child → check the exact wrapper, child identity, checkout and assigned name; native action acknowledgments are not necessarily JSON.
 - muster: Herdr omp can report a stalled native prompt wait after the actual turn completes → settle uncertain delivery only from matching evidence of the original session.
@@ -1873,3 +1863,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - The run left 5 new Codex thread files under `~/.codex/sessions`; `~/.codex` was not changed otherwise.
 - The first test of the skipped root ancestor passed with the fix taken out, because its fake answered for that ancestor without being asked to refuse → make the fake fail as the real call does, then take the fix out once and see the test fail.
 - The typed-lines check named the commands seen in use, so `tmux paste-buffer` and `orca terminal split --command` passed it → take the pattern from each multiplexer's `--help` list, not from the lines that exist.
+
+## scrub-typed-input (PR #840, 2026-12-21)
+
+- A plan's list of line-number citations written from a search misses the ends of ranges (`479-480, 503-504` was listed as `479`) → check a renumbering with a script that compares the text of each old line with the text of its new line, ranges included.
+- A plan's Verify `! grep -rn "<old name>" engine/tests` also reads `__pycache__` and fails on an old `.pyc` after a correct rename → use `git grep` for "the old name is gone".

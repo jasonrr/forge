@@ -1706,35 +1706,35 @@ def role_of(box, tmp_path, kind="pi"):
 @pytest.mark.parametrize("origin", ["human", "coordinator"])
 def test_a_prompt_to_a_role_with_an_inbox_is_one_command_however_often_it_is_called(box, tmp_path, kind, origin):
     run = role_of(box, tmp_path, kind)
-    assert decisions.type_prompt("r1", run, "go on", origin=origin) is None
-    assert decisions.type_prompt("r1", run, "go on", origin=origin) is None
+    assert decisions.give_prompt("r1", run, "go on", origin=origin) is None
+    assert decisions.give_prompt("r1", run, "go on", origin=origin) is None
     assert box.seen == [{"op": "follow_up", "origin": origin, "text": "go on"}]
 
 
 def test_an_unanswered_command_is_unconfirmed_leaves_no_receipt_and_is_not_repeated(box, tmp_path):
     box.answer = None
     run = role_of(box, tmp_path)
-    assert decisions.type_prompt("r1", run, "go on") == "Delivery could not be confirmed"
+    assert decisions.give_prompt("r1", run, "go on") == "Delivery could not be confirmed"
     assert len(box.seen) == 1 and not launcher.seen(run["evidence_dir"], sha("go on"))
 
 
 def test_a_message_the_inbox_cannot_take_is_refused_with_the_reason(box, tmp_path):
     run = role_of(box, tmp_path)
-    assert decisions.type_prompt("r1", run, "x" * 65537) == "Not sent: the message is longer than 65536 characters"
-    assert decisions.type_prompt("r1", run, "") == "Not sent: the message is empty"
+    assert decisions.give_prompt("r1", run, "x" * 65537) == "Not sent: the message is longer than 65536 characters"
+    assert decisions.give_prompt("r1", run, "") == "Not sent: the message is empty"
     for gone in ({"inbox": None}, {"outbox": str(tmp_path)}):
-        assert decisions.type_prompt("r1", {**run, **gone}, "go") == "Not sent: This agent has no inbox. Restart this agent"
-    assert "session is gone" in decisions.type_prompt("r1", {**run, "pane": None}, "go")
+        assert decisions.give_prompt("r1", {**run, **gone}, "go") == "Not sent: This agent has no inbox. Restart this agent"
+    assert "session is gone" in decisions.give_prompt("r1", {**run, "pane": None}, "go")
     assert box.seen == []
     box.answer = {"ok": False, "refused": "another session"}
-    assert decisions.type_prompt("r1", run, "go") == "Not sent: another session"
+    assert decisions.give_prompt("r1", run, "go") == "Not sent: another session"
     assert not launcher.seen(run["evidence_dir"], sha("go"))
 
 
 def test_a_stop_ends_a_prompt_before_the_inbox(box, tmp_path, monkeypatch):
     monkeypatch.setattr(stopping, "cancelled", lambda card: True)
     with pytest.raises(stopping.Cancelled):
-        decisions.type_prompt("r1", role_of(box, tmp_path), "go")
+        decisions.give_prompt("r1", role_of(box, tmp_path), "go")
     assert box.seen == []
 
 
@@ -1844,7 +1844,7 @@ def test_a_send_back_to_a_full_access_session_uses_that_sessions_inbox(world, bo
 def test_a_run_whose_agent_takes_no_inbox_is_never_typed_to(monkeypatch, tmp_path):
     monkeypatch.setattr(multiplexers, "of", lambda run: pytest.fail("a multiplexer was asked"))
     run = {"evidence_dir": str(tmp_path), "agent_kind": None, "pane": "w1:p1", "card": "t_1"}
-    assert decisions.type_prompt("r1", run, "go on") == "Not sent: This agent has no inbox. Restart this agent"
+    assert decisions.give_prompt("r1", run, "go on") == "Not sent: This agent has no inbox. Restart this agent"
 
 
 def test_a_send_back_to_a_session_with_no_agent_kind_waits_and_types_nothing(world, box, monkeypatch):

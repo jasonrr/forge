@@ -1,6 +1,6 @@
 # Home actions: one module runs them, and a row names its own
 
-Paths are from the repository root. From the architecture review of 2026-12-13 (candidates 1 and 2) and the human's ten answers in that conversation. Followed: `docs/decisions/2026-12-06-web-home.md` (the loader core and its adapter; "each row's next step is data from `model.js`"), `2026-12-11-home-answer-block-follows-its-request.md`, `2026-12-11-web-home-keeps-its-place.md` (the confirm digest, #367), `2026-12-12-web-home-track-page.md` (Pause and the step read the engine first), `2026-12-11-release-requests-roll-up.md`, and `docs/learnings.md` lines 41, 479, 690, 884, 885. This design reverses one line of the web-home design, by the human's answers 2 and 5: "Native Home must look and act as it does today".
+Paths are from the repository root. From the architecture review of 2026-12-13 (candidates 1 and 2) and the human's ten answers in that conversation. Followed: `docs/decisions/2026-12-06-web-home.md` (the loader core and its adapter; "each row's next step is data from `model.js`"), `2026-12-11-home-answer-block-follows-its-request.md`, `2026-12-11-web-home-keeps-its-place.md` (the confirm digest, #367), `2026-12-12-web-home-track-page.md` (Pause and the step read the engine first), `2026-12-11-release-requests-roll-up.md`, and `docs/learnings.md` lines 41, 478, 689, 883, 884. This design reverses one line of the web-home design, by the human's answers 2 and 5: "Native Home must look and act as it does today".
 
 ## Problem
 

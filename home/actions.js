@@ -111,7 +111,7 @@ export const engineActions = (A) => ({
       if (a.error) return { refused: a.error };
       return { done: await engine(this, A, a.argv, "reply", 60000, on, call) };
     },
-    // One Esc for the agent of a chat that runs in a terminal. The engine's interrupt flag says when it is safe; Home never decides that by itself.
+    // Stop for the agent of a chat that runs in a terminal, sent by its inbox or its own app-server (muster interrupt). The engine's interrupt flag says when it is safe; Home never decides that by itself.
     async interrupt(card, { on = null, call, session = null } = {}) {
       const find = () => this.musterOf(on)?.runs.find((r) => r.card === card);
       if (find()?.worktreePresence) {
@@ -122,7 +122,7 @@ export const engineActions = (A) => ({
       if (!of || !of.chat?.interrupt) return { refused: "That agent cannot be stopped from here now." };
       return { done: await engine(this, A, interruptArgv(of, session).argv, "interrupt", 60000, on, call) };
     },
-    // One key for the approval dialog of a Full access run's Codex agent. The engine's approve key says when a key is safe, and the command reads the terminal's screen before it presses.
+    // An answer to the approval a Full access run's Codex agent asks for, sent through its own app-server by the exact command (muster approve --expect). No key is pressed and no screen is read. The engine's approve id says when it can be answered.
     async approve(card, input, { on = null, call } = {}) {
       const find = () => this.musterOf(on)?.runs.find((r) => r.card === card);
       if (find()?.worktreePresence) {

@@ -60,7 +60,7 @@ export default class ForgeShow extends View {
         }
       } catch (e) { /* a bad request draws nothing; the script falls back to its default palette */ }
       try { await put(`${DIR}/ack.json`, JSON.stringify({ id })); } catch (e) { }
-      if (props()?.overlay) closeOverlay(props().overlay); // only this overlay, by its captured id (docs/learnings.md:14)
+      if (props()?.overlay) closeOverlay(props().overlay); // only this overlay, by its captured id (docs/learnings.md, "`props()` read after an await")
     });
   }
   render() {

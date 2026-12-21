@@ -35,7 +35,7 @@ shapes and fills only the fields it really has. A record made before this seam n
 - `analysis_check(rec)`: raises NotReady unless the record still names what is there.
 - `close_argv(rec) -> argv`: closes an analysis workspace; raises NotReady when it cannot be named now.
 
-What needs a terminal. A multiplexer whose agents are not processes in a terminal it can type into (a chat-thread tool such
+What needs a terminal. A multiplexer whose agents are not processes in a pane it can start or read (a chat-thread tool such
 as T3 Code: `t3 thread start|send|show`) could meet `worktree_path`, `worktrees`, `create_worktree`, `open_worktree`,
 `agent` and `remove_argv`. It could not meet `open_tab`, `close_tab`, `screen`, `start_agent` with muster's own
 command line (a role's sandbox wrapper, `clean`), the process half of `quiet`, or the analysis workspace members. So
@@ -77,7 +77,7 @@ class Unknown(core.CommandError):
 
 
 class Refused(core.CommandError):
-    """The multiplexer could not prove safe delivery and sent nothing."""
+    """A start or an inbox send was refused, and nothing was sent."""
 
 
 def clean_env(env):
@@ -87,16 +87,16 @@ def clean_env(env):
 
 
 # The Herdr app's own wrapper for a program (live 2026-12-20), which herdr TUI's start uses too (stage 4b): zsh runs the
-# program, then becomes a login shell when it exits, so the terminal stays live with a shell, as the typed line's shell
-# did. Its pid is the terminal's own; the program is its depth-1 child and the foreground while it runs.
+# program, then becomes a login shell when it exits, so the terminal stays live with a shell, as the old typed start line's
+# shell did. Its pid is the terminal's own; the program is its depth-1 child and the foreground while it runs.
 ZSH = "/bin/zsh"
 AFTER = '"$@"; exec "$0" -li'
 
 
 def start_line(argv, env, clean=False):
-    """The argv a Herdr terminal or herdr pane starts with: the agent under the wrapper with env's pairs (`env K=V …`, as
-    typed before), or when clean `env -i` with clean_env's names, which the wrapper's own login shell expands as the typed
-    line's shell did, then env's pairs. Nothing is typed. The pairs are in this argv, so an error must never quote it."""
+    """The argv a Herdr terminal or herdr pane starts with: the agent under the wrapper with env's pairs (`env K=V …`),
+    or when clean `env -i` with clean_env's names, which the wrapper's own login shell expands, then env's pairs.
+    Nothing is typed. The pairs are in this argv, so an error must never quote it."""
     if clean:
         return [ZSH, "-lic", f"{clean_env(())} {AFTER}", ZSH, *env, *argv]
     return [ZSH, "-lic", AFTER, ZSH, *(["env", *env] if env else []), *argv]

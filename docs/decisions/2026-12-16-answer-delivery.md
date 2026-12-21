@@ -1,5 +1,7 @@
 # Answers remain owned until delivery
 
+> Superseded in part (2026-12-21): the retry until the agent is ready and the typed queue. An answer kept until the same session accepts it stays. Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
+
 ## Problem
 
 #335 reports a design answer discarded while its agent works. The old `_type_design` producer was removed in `f6a0ddbe`. Today feedback uses `decisions._send` and held questions use `bridge.wait`; surviving legacy requests must fail visibly without reviving the deleted builder.

@@ -1,5 +1,7 @@
 # Harness messaging across execution modes
 
+> Superseded in part (2026-12-21): the ranking of typed multiplexer delivery. The agent inbox replaces it. Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
+
 Approved by Jason on 2026-12-19 for the capability spike and design. Branch `feat/harness-messaging`.
 
 ## Problem

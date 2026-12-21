@@ -1,6 +1,6 @@
 # Facts in fields: the engine reads no words made for a person
 
-Paths are from `engine/muster/` unless they start with another folder. From the architecture review of 2026-12-13 (candidate 3) and the human's answers in that conversation, marked (A1) to (A15). Followed: `docs/decisions/2026-12-12-one-run-record-no-cards.md` (no fact about a run has a second copy; old records stay readable), `2026-12-07-one-run-state.md` (the run state is worked out from records, so a record must say its fact), `2026-12-08-run-state-five.md` (who is taken in for a release), `2026-12-04-glossary-renames.md` (one-time rewrites of saved files), and `docs/learnings.md` lines 268, 665, 667, 911, 917, 919 and 944.
+Paths are from `engine/muster/` unless they start with another folder. From the architecture review of 2026-12-13 (candidate 3) and the human's answers in that conversation, marked (A1) to (A15). Followed: `docs/decisions/2026-12-12-one-run-record-no-cards.md` (no fact about a run has a second copy; old records stay readable), `2026-12-07-one-run-state.md` (the run state is worked out from records, so a record must say its fact), `2026-12-08-run-state-five.md` (who is taken in for a release), `2026-12-04-glossary-renames.md` (one-time rewrites of saved files), and `docs/learnings.md` lines 267, 664, 666, 910, 916, 918 and 943.
 
 ## Problem
 

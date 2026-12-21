@@ -1,5 +1,7 @@
 # A blocked coder gets a request
 
+> Superseded in part (2026-12-21): the answer typed into the agent's pane (`decisions.type_prompt`, now `decisions.give_prompt`, which sends by the inbox). Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
+
 ## Problem
 
 Issue #436, seen twice in real use (run cards t_7a9b7ff8 on 2026-12-08, t_d17d8979 on 2026-12-11). A role run whose coder writes `BLOCKED.md` and stops gets only a wait card, with its text cut after the first line, and no request:

@@ -420,7 +420,7 @@ def one_line(text):
 def approve(args):
     """`muster approve <card> --expect <id> --allow | --deny [--message <text>]`: answer the pending approval of the run's
     Codex agent through its own server, only when the agent still asks for the command Home drew (--expect: the id from
-    the status's approve key) and the server holds an approval for exactly that command. Prints one line for Home; 0
+    the status's approve id) and the server holds an approval for exactly that command. Prints one line for Home; 0
     when the answer was given (and, with a reason, the reason was sent)."""
 
     def say(line, code=1):
@@ -428,7 +428,7 @@ def approve(args):
         return code
 
     if args.allow and one_line(args.message):  # before any answer: an Allow carries no message (#698)
-        return say("Not sent: a message goes only with --deny. Nothing was pressed")
+        return say("Not sent: a message goes only with --deny. Nothing was sent")
     if core.agent_calling():  # as inbox.answer refuses a permission request: the person approves, never an agent
         return say("Not sent: an agent cannot approve a command; the person does it in Home or in the agent's terminal")
     try:

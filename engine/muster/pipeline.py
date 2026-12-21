@@ -2729,7 +2729,7 @@ def orchestrated(run, state, req, klass):
 
 def ask_orchestrator(run, state, question=None):
     """Put question asking["n"] to the orchestrator: write its file when question is given, then start a session the
-    first time, else send it as the live one's next prompt (decisions.type_prompt, as a send-back is sent). Returns
+    first time, else send it as the live one's next prompt (decisions.give_prompt, as a send-back is sent). Returns
     ("wait", None), or what orchestrator_failed returns when it could not be put."""
     card, asking = run["card"], state["asking"]
     stopping.check(card)
@@ -2757,7 +2757,7 @@ def ask_orchestrator(run, state, question=None):
         else:
             rec["open"] = True
             save(card, state)
-            why = decisions.type_prompt(asking.get("request") or card, {
+            why = decisions.give_prompt(asking.get("request") or card, {
                 "card": card, "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"],
                 "multiplexer": rec.get("multiplexer"), "terminal": (rec.get("prompt") or {}).get("terminal"),
                 "agent_kind": core.kind_of(rec), "inbox": rec.get("inbox"), "outbox": rec.get("outbox"),

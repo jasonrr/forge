@@ -1,4 +1,5 @@
-"""orca: muster's runs in Orca: a checkout, a terminal titled with the agent's name, Claude typed into it.
+"""orca: muster's runs in Orca: a checkout, a terminal titled with the agent's name. Only the start line is typed.
+Messages go by the agent's inbox or its own server.
 
 Every shape here was checked live on 2026-11-12 (docs/plans/2026-11-12-orca-host.md, "Live check"), and the live
 test passed again on 2026-12-02 (CLI and app 1.4.287). A CLI newer than the running app made `orca worktree rm` hang
@@ -6,8 +7,8 @@ test passed again on 2026-12-02 (CLI and app 1.4.287). A CLI newer than the runn
 when Orca restarts, and its rows come back orphaned (no title, no agent, recordedPaneKey = the old
 tab:leaf), so muster's pane is its own durable key, "orca:<worktree id>#<title>#<tab id>:<leaf id>", resolved on
 every call. An orphaned match is unknown, never gone. Orca's agent detection rides on its wrapper around `claude`
-in its shells (a shim first on the shell's PATH), so Claude is typed into a shell; a role run's `env -i` line keeps
-that PATH (multiplexers.clean_env).
+in its shells (a shim first on the shell's PATH), so the start line is typed into a shell; a role run's
+`env -i` line keeps that PATH (multiplexers.clean_env).
 """
 
 import hashlib
@@ -42,9 +43,9 @@ ROOT = "~/orca/workspaces"  # Orca's default workspace directory: <ROOT>/<clone 
 # Orca's agent states (live check) -> muster's. Anything else passes through prefixed: never ready, never delivered.
 STATE = {"working": "working", "waiting": "blocked", "done": "done", "idle": "idle"}
 TITLE_WAIT = 5    # s a new terminal takes to show its pane title (about 1 s observed)
-START_WAIT = 120  # s Claude may take to be ready (herdr's start --timeout 120000)
+START_WAIT = 120  # s the engine waits for the agent to be ready after its start line
 FIND_WAIT = 60    # s Orca may take to find a checkout git made (about 16 s observed; no rescan command)
-SUBMIT_WAIT = 30
+SUBMIT_WAIT = 30  # s to wait for a startup receipt
 clock, sleep = time.time, time.sleep  # tests replace both
 
 
