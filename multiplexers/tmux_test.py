@@ -266,8 +266,8 @@ class DetectTest(unittest.TestCase):
             alias.symlink_to(target)
 
             def capture_command(*args, **kwargs):
-                if args == ('ps', '-A', '-o', 'pid=,ppid='):
-                    return f'{pid} 1'
+                if args == ('ps', '-A', '-o', 'pid=,ppid=,uid='):
+                    return f'{pid} 1 {os.getuid()}'
                 return native_command(*args, **kwargs)
 
             with patch.dict(os.environ, env), patch.object(tmux, 'command', side_effect=capture_command):
@@ -352,7 +352,7 @@ class DetectTest(unittest.TestCase):
     def test_codex_address_requires_matching_context_and_owned_explicit_endpoint(self):
         thread = '12345678-1234-1234-1234-123456789abc'
         env = {'CODEX_THREAD_ID': thread, 'CODEX_SESSION_ID': thread, 'CODEX_TOOL_CALL_ID': 'call'}
-        with patch.dict(os.environ, env, clear=True), patch.object(tmux.os, 'getpid', return_value=10), patch.object(tmux, 'command', return_value='10 20\n20 1'), patch.object(tmux, 'process_argv', side_effect=lambda pid: ['tool'] if pid == 10 else ['codex', 'app-server', '--listen', 'unix:///tmp/a b']), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_listener', return_value={'socket_path': '/tmp/a b', 'socket_dev': 1, 'socket_ino': 2}):
+        with patch.dict(os.environ, env, clear=True), patch.object(tmux.os, 'getpid', return_value=10), patch.object(tmux, 'command', return_value=f'10 20 {os.getuid()}\n20 1 {os.getuid()}'), patch.object(tmux, 'process_argv', side_effect=lambda pid: ['tool'] if pid == 10 else ['codex', 'app-server', '--listen', 'unix:///tmp/a b']), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_listener', return_value={'socket_path': '/tmp/a b', 'socket_dev': 1, 'socket_ino': 2}):
             self.assertEqual(tmux.codex_address(), {'endpoint': 'unix:///tmp/a b', 'thread': thread, 'server_pid': 20, 'server_started': 'start', 'socket_path': '/tmp/a b', 'socket_dev': 1, 'socket_ino': 2})
             with patch.object(tmux, 'codex_listener', side_effect=ValueError('unowned')), self.assertRaises(ValueError):
                 tmux.codex_address()
@@ -364,6 +364,25 @@ class DetectTest(unittest.TestCase):
                 tmux.codex_address()
             with patch.object(tmux, 'process_argv', return_value=['codex', 'app-server']), self.assertRaises(ValueError):
                 tmux.codex_address()
+
+    def test_codex_address_skips_ancestor_of_another_user(self):
+        # macOS refuses another user's process arguments: a root-owned login above Codex must not end the walk.
+        thread = '12345678-1234-1234-1234-123456789abc'
+        env = {'CODEX_THREAD_ID': thread, 'CODEX_SESSION_ID': thread, 'CODEX_TOOL_CALL_ID': 'call'}
+        me = os.getuid()
+        table = f'10 20 {me}\n20 30 {me}\n30 1 0'
+        endpoint = 'unix:///tmp/a'
+
+        def argv(pid):
+            self.assertNotEqual(pid, 30)
+            return endpoint
+
+        with patch.dict(os.environ, env, clear=True), patch.object(tmux.os, 'getpid', return_value=10), patch.object(tmux, 'command', return_value=table), patch.object(tmux, 'codex_endpoint', side_effect=lambda pid: argv(pid) if pid == 20 else None), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_listener', return_value={'socket_path': '/tmp/a', 'socket_dev': 1, 'socket_ino': 2}):
+            self.assertEqual(tmux.codex_address()['server_pid'], 20)
+            own = table.replace('30 1 0', f'30 1 {me}')
+            with patch.object(tmux, 'command', return_value=own), patch.object(tmux, 'codex_endpoint', side_effect=lambda pid: endpoint if pid == 20 else (_ for _ in ()).throw(OSError('x')) if pid == 30 else None):
+                with self.assertRaisesRegex(tmux.CodexAddressRefused, 'ancestor arguments unavailable'):
+                    tmux.codex_address()
 
     def test_codex_endpoint_accepts_only_config_settings_before_listen(self):
         listen = ['--listen', 'unix:///tmp/s']
@@ -388,7 +407,7 @@ class DetectTest(unittest.TestCase):
             setup.enter_context(patch.dict(os.environ, env, clear=True))
             setup.enter_context(patch.object(tmux.sys, 'argv', ['tmux.py', 'codex-address']))
             setup.enter_context(patch.object(tmux.os, 'getpid', return_value=10))
-            setup.enter_context(patch.object(tmux, 'command', return_value='10 20\n20 30\n30 1'))
+            setup.enter_context(patch.object(tmux, 'command', return_value=f'10 20 {os.getuid()}\n20 30 {os.getuid()}\n30 1 {os.getuid()}'))
             setup.enter_context(patch.object(tmux, 'codex_endpoint', side_effect=lambda pid: endpoint if pid == 20 else None))
             setup.enter_context(patch.object(tmux, 'start_time', return_value='start'))
             setup.enter_context(patch.object(tmux, 'codex_listener', return_value={'socket_path': '/private/CANARY', 'socket_dev': 1, 'socket_ino': 2}))
