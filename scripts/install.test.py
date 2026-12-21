@@ -2156,6 +2156,39 @@ def update_checkout_integrations_links_a_mod_missing_while_this_checkout_owns_th
 
 
 @test
+def update_pulls_show_and_runs_its_installer_when_it_is_a_clone():
+    u = load_updater()
+    with checkout_install(u) as m:
+        rows = []
+        assert u.show_update(m, False, rows.append) is True and rows == [], rows  # no show folder: nothing said
+        folder = u.show_dir(m)  # the folder install.py names: there is one copy of it
+        folder.mkdir(parents=True)
+        ran, status = [], [0]
+
+        def run(argv, timeout=120, cwd=None):
+            ran.append((tuple(argv), cwd))
+            return (status.pop(0) if status else 0), ""
+
+        m.run = run
+        assert u.show_update(m, False, rows.append) is True and ran == [], (ran, rows)  # not a clone: left alone
+        assert rows == ["manual: show (not a git clone; left alone)"], rows
+        (folder / ".git").mkdir()
+        rows.clear()
+        assert u.show_update(m, True, rows.append) is True
+        assert ran == [] and rows == ["installed: show (forge update pulls it)"], (ran, rows)
+        rows.clear()
+        assert u.show_update(m, False, rows.append) is True
+        assert ran == [(("git", "-C", str(folder), "pull", "--ff-only"), folder),
+                       (("bash", str(folder / "install.sh")), folder)], ran
+        assert rows == ["updated: show (pulled; its install.sh ran)"], rows
+        ran.clear()
+        rows.clear()
+        status[:] = [1]  # a failed pull stops before the installer
+        assert u.show_update(m, False, rows.append) is False
+        assert ran == [(("git", "-C", str(folder), "pull", "--ff-only"), folder)] and rows == ["failed: show (git pull exited 1)"], (ran, rows)
+
+
+@test
 def update_mod_linked_here_reads_current_link():
     u = load_updater()
     with checkout_install(u) as m:
