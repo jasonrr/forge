@@ -200,3 +200,8 @@ def test_a_codex_started_by_hand_is_not_stopped_and_says_why(card, fake, monkeyp
     assert "codex" not in saved(card)
     check(capsys, fake, 1, "Not stopped: " + agent_inbox.NO_SERVER, stop(card))
     assert track.interrupt_to(runs.load(card["card"]), time.time()) is None
+
+
+def test_a_session_with_no_agent_kind_is_not_stopped_and_says_why(card, fake, monkeypatch, capsys):
+    working(monkeypatch, card, agent=None, codex=None)
+    check(capsys, fake, 1, track.NO_INBOX, stop(card))

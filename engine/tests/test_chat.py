@@ -19,20 +19,6 @@ def run(kind):
     return [e for r in rows(kind) for e in chat.events(kind, r)]
 
 
-def gate(key, extra=None):
-    return {
-        (m, k)
-        for m, kinds in GATE["multiplexers"].items()
-        for k, v in kinds.items()
-        if v[key] == "pass" and (extra is None or v[extra] == "pass")
-    }
-
-
-def test_gate_matches():
-    assert chat.LINES == gate("lines", "mid-turn")
-    assert chat.INTERRUPT == gate("interrupt")
-
-
 def test_ok_id():
     assert chat.ok_id("a1-B_2.c")
     for bad in ("", None, "*", "../x", "a/b", 5):

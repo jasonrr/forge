@@ -309,7 +309,7 @@ def answer(run, now, presence=None, only=None):
 
 
 # ponytail: a dialog that makes no request (a Claude subagent's prompt, a Codex approval) can still read `working` after
-# an identical parallel call ends; then only the multiplexer's own refusal (Blocked) stops the text.
+# an identical parallel call ends; then the agent's inbox or server refuses the text.
 REPLY = ("waiting", "working", "idle", "ready")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
 
 
@@ -354,8 +354,12 @@ def by_inbox(session):
 
 
 def no_inbox(session):
-    """NO_INBOX when the session's agent takes messages only by an inbox and has no live one, else None."""
-    return NO_INBOX if session and by_inbox(session) and not agent_inbox.usable(session, session.get("agent")) else None
+    """NO_INBOX when the session's agent cannot take a message or a Stop now: its kind has an inbox or its own server
+    and none is live, or its kind takes none (a session file from before the hooks named the agent). Nothing is ever
+    typed into a terminal (stage 3c). None for a relay session: the relay holds its agents."""
+    if not session or session["address"]["multiplexer"] == "relay":
+        return None
+    return NO_INBOX if not by_inbox(session) or not agent_inbox.usable(session, session.get("agent")) else None
 
 
 def no_server(session):
@@ -412,86 +416,6 @@ def one_line(text):
     # paste early, Ctrl-C interrupts the agent)
     words = ("".join(ch for ch in word if ch >= " " and not "\x7f" <= ch <= "\x9f") for word in (text or "").split())
     return " ".join(word for word in words if word)
-
-
-def many_lines(text):
-    # the lines kept: a multiplexer that pastes takes them as one prompt (engine/tests/contract/chat/gate.json). Every other
-    # control character goes, as in one_line: ESC ends a bracketed paste early, Ctrl-C interrupts the agent
-    lines = ["".join(ch for ch in line if ch >= " " and not "\x7f" <= ch <= "\x9f").rstrip() for line in (text or "").replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n").replace("\u2029", "\n").replace("\t", "    ").replace("\x0b", " ").replace("\x0c", " ").split("\n")]
-    out = []
-    for line in lines:
-        if line or (out and out[-1]):  # at most one empty line in a row, none at the start
-            out.append(line)
-    while out and not out[-1]:
-        out.pop()
-    return "\n".join(out)
-
-
-# Codex 0.178's approval dialog as its terminal shows it (seen live, 2026-12-16): this heading, lines of text, "$ <command>",
-# then the options, the first of which is PROCEED, then FOOTER as the screen's last line. Another Codex with other words
-# reads as "not shown": nothing is pressed. Codex draws the command 2 columns in and wraps it MARGIN columns short of the
-# terminal's width (measured at 200 columns: 196 of text).
-DIALOG, PROCEED, FOOTER = "Would you like to run the following command?", "Yes, proceed (y)", "Press enter to confirm or esc to cancel"
-MARGIN = 4
-
-
-def wrapped(text, width):
-    """text as Codex's dialog draws it in width columns, a list of lines (measured live, Codex 0.178): a line of the text
-    stays a line; a word that does not fit starts the next line, and the spaces before it are dropped; a word longer
-    than a line starts a line of its own and is cut at the width. Spaces inside a line are kept."""
-    rows = []
-    for line in text.split("\n"):
-        row = None
-        for gap, word in re.findall(r"( *)([^ ]+)", line):
-            if row is None:
-                row = gap + word  # the line's own indent stays
-            elif len(row) + len(gap) + len(word) <= width:
-                row += gap + word
-                continue
-            else:
-                rows.append(row)
-                row = word
-            while len(row) > width:
-                rows.append(row[:width])
-                row = row[width:]
-        rows.append(row or "")
-    return rows
-
-
-def shown(screen, text, width=None):
-    """Whether the terminal shows, open and as its last thing, the approval dialog for exactly the command the ask names
-    (text: "<tool>: <command>", never cut: approve_of gives no cut text). width: the terminal's columns, or None when
-    the multiplexer cannot say. The lines from the first one that starts with "$ " to the first option must be, line for
-    line and space for space, what Codex draws for that command at that width (wrapped). So a command that differs by
-    one space or one line break is another command (#697). With no width a wrap proves nothing: only a command Codex
-    drew on its own lines matches. What is left: two commands that Codex draws as the very same lines from the first
-    "$ " line to the options (a line break where a wrap would fall anyway); a person at the terminal could not tell
-    those apart either.
-    The dialog is open only while FOOTER is the screen's last line: an answered one has newer output below it (#699)."""
-    want = text.split(": ", 1)[1] if ": " in text else ""
-    cols = width - MARGIN if width else ASK_CUT  # no width: wider than any text approve_of lets through, so no wrap
-    lines = [line.rstrip() for line in screen.rstrip().split("\n")]
-    if not want.strip() or cols < 1 or lines[-1].strip() != FOOTER:
-        return False
-    # The dialog's own lines, which no command can draw: Codex puts every line of a command 2 columns in, and only the
-    # chosen option's mark stands at column 0. So the end is the last "› 1. …" line. The start is the first heading and
-    # the first "$ " line after it: a heading or a "$ " that a command or a reason holds only makes the block longer,
-    # and a longer block matches nothing.
-    try:
-        top = lines.index("  " + DIALOG)
-        end = len(lines) - 1 - lines[::-1].index("› 1. " + PROCEED)
-    except ValueError:
-        return False
-    first = next((i for i in range(top + 1, end) if lines[i].startswith("  $ ")), None)
-    drawn = lines[first:end] if first is not None else []
-    while drawn and not drawn[-1]:
-        drawn.pop()
-    if not drawn or any(line and not line.startswith("  ") for line in drawn):
-        return False
-    rows = wrapped("$ " + want.rstrip(), cols)
-    # Only the first row may start with "$ ". Then a match proves that the block starts at the command's own first
-    # line, and not at a "$ " line of the reason above it (the model writes the reason) with the real command below.
-    return not any(row.startswith("$ ") for row in rows[1:]) and [line[2:] for line in drawn] == rows
 
 
 def approve(args):
@@ -571,8 +495,8 @@ def approve(args):
 
 
 def reply(args):
-    """`muster reply <card> --text <text>`: type the human's text into the terminal of the run's agent, or put it in
-    the inbox of an agent that has one (by_inbox).
+    """`muster reply <card> --text <text>`: put the human's text in the inbox of the run's agent (claude, pi, omp) or send it through its own app-server
+    (codex), or to a relay agent by ACP; nothing is typed.
     Prints one line for Home; 0 when it was sent."""
     from . import chat, multiplexers  # lazy, as in gone(); chat imports track
 
@@ -615,16 +539,15 @@ def reply(args):
     if target is None:
         if why := branch_refusal(run):
             return say(f"Not sent. {why}")
-        return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
+        return say("Not sent: the agent has a dialog open, or its session cannot take a message")
     pane = target["address"]["pane"]
 
     inbox = by_inbox(target)
-    lines = inbox or (target["address"]["multiplexer"], target.get("agent")) in chat.LINES
-    if lines:
-        text = args.text.strip() if inbox else many_lines(args.text)
+    if inbox:
+        text = args.text.strip()
     relay_target = target["address"]["multiplexer"] == "relay"
     if not relay_target:
-        text = pictures.named(text, images, lines)
+        text = pictures.named(text, images, inbox)
     if not alive(target.get("pid"), target.get("started")):  # the session's agent exited: an agent in that pane now is another one (#465)
         return say("Not sent: the agent's session is gone")
     if why := no_inbox(target):
@@ -667,9 +590,7 @@ def reply(args):
             if target["agent"] == "codex":  # Codex's queue is answered only when a later turn starts (stage 3a)
                 busy += " If the turn is stopped, the message waits for the next turn."
             return say("Sent to the agent." if op == "start" else busy, 0)
-        binding = {"expected_track": run["worktree"]} if relay_target else {}
-        if target["address"]["multiplexer"] in ("orca", "tmux"):
-            binding = {"expected_agent": now}
+        binding = {"expected_track": run["worktree"]}
         if relay_target and images:
             from . import relay
 
@@ -683,18 +604,15 @@ def reply(args):
         return say("Sent to the agent.", 0)
     except multiplexers.Refused as error:
         return say(f"Not sent: {error}")
-    except multiplexers.Blocked:
-        return say("Not sent: a dialog is open in the agent's terminal")
     except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
         core.log("track", f"{args.card} reply: {' '.join(str(error).split())}")
         return say("Delivery could not be confirmed: look at the agent's terminal")
 
 
 def message(args):
-    """Deliver the coordinator's one-shot envelope to the run's recorded agent: on any multiplexer by the inbox of an
-    agent that takes one: by its inbox (claude, pi, omp) or its server (codex), else typed into Orca's terminal."""
+    """Deliver the coordinator's one-shot envelope to the run's recorded agent, by the inbox or own app-server of the
+    agent; nothing is typed."""
     from . import multiplexers, status, stopping
-    from .multiplexers import orca
 
     def refuse(reason):
         print(f"Not sent: {reason}")
@@ -714,53 +632,40 @@ def message(args):
         path = launch.get("path")
         kind = core.kind_of(launch)
         inbox = kind in agent_inbox.TAKES
-        if (run.get("card") != args.card or is_ours(run) or run.get("retired") or
-                not inbox and launch.get("multiplexer") != "orca" or launch.get("owner") != args.card or not pane or
+        if not inbox:
+            return refuse(NO_INBOX.rstrip("."))
+        if (run.get("card") != args.card or is_ours(run) or run.get("retired") or launch.get("owner") != args.card or not pane or
                 run.get("pane") != pane or run.get("worktree") != path or
                 (launch.get("prompt") or {}).get("state") not in multiplexers.DELIVERED):
-            return refuse("this is not the recorded run's running agent" if inbox else "this is not the recorded Orca run's running agent")
+            return refuse("this is not the recorded run's running agent")
         if not status.worktree_own(args.card, path):
             return refuse("the worktree is no longer owned by this run")
         if why := branch_refusal(run):
             return refuse(why)
         if stopping.cancelled(args.card):
             return refuse("the run is stopping")
-        if inbox:
-            if not agent_inbox.usable(launch, kind):
-                print(NO_INBOX)
-                return 1
-        else:
-            now = orca.agent(pane)
-            if not now or now.get("agent") != kind or now.get("cwd") != path:
-                return refuse("the recorded agent is gone or in another checkout")
-            original = (launch.get("prompt") or {}).get("terminal")
-            if (original or pane.startswith("orca:")) and not orca.same_incarnation(original, now.get("terminal")):
-                return refuse("the original Orca terminal changed or has no saved incarnation. Use the agent's terminal.")
+        if not agent_inbox.usable(launch, kind):
+            print(NO_INBOX)
+            return 1
         if runs.load(args.card).get("launch") != launch:
             return refuse("the run's agent changed")
     except runs.ERRORS as error:
         return refuse(error)
     # The inbox labels a coordinator's message as not the person's, so the envelope there does not say that it is.
-    envelope = (("Sent at the human's request. " if inbox else "Message from the human, sent at their request. ")
-                + "Decode the JSON string and do it: " + json.dumps(text))
+    envelope = "Sent at the human's request. Decode the JSON string and do it: " + json.dumps(text)
     try:
-        if inbox:
-            if agent_inbox.size(envelope) > agent_inbox.MAX_TEXT:
-                return refuse(TOO_LONG)
-            thread = (launcher.thread_of(runs.run_dir(run["card"]), launch) if kind == "codex"
-                      else (launch.get("prompt") or {}).get("session"))
-            outcome, detail = agent_inbox.deliver(kind, launch, "follow_up", origin="coordinator", text=envelope,
-                                                  session=thread)
-            if outcome == "refused":
-                return refuse(detail)
-            if outcome != "ok":
-                raise core.CommandError(detail)
-        else:
-            orca.prompt(pane, envelope, expected_agent=now)
+        if agent_inbox.size(envelope) > agent_inbox.MAX_TEXT:
+            return refuse(TOO_LONG)
+        thread = (launcher.thread_of(runs.run_dir(run["card"]), launch) if kind == "codex"
+                  else (launch.get("prompt") or {}).get("session"))
+        outcome, detail = agent_inbox.deliver(kind, launch, "follow_up", origin="coordinator", text=envelope,
+                                              session=thread)
+        if outcome == "refused":
+            return refuse(detail)
+        if outcome != "ok":
+            raise core.CommandError(detail)
     except multiplexers.Refused as error:
         return refuse(error)
-    except multiplexers.Blocked:
-        return refuse("a dialog is open in the agent's terminal")
     except core.CommandError:
         print("Delivery could not be confirmed: look at the agent's terminal")
         return 1
@@ -807,8 +712,6 @@ def interrupt_to(run, now, presence=None, session=None, proven=True):
     word (no Stop event came since its last prompt or tool), however long ago and whatever its pull request's
     state: a quiet agent may be stuck in a turn. proven=False: whether a turn runs, even where no Stop is proven
     for the terminal (the chat's state)."""
-    from . import chat, multiplexers  # lazy, as in reply_to
-
     presence = presence or worktree_presence(run)
     target = reply_to(run, now, presence, REPLY + ("quiet",), session)  # no dialog open, in any state a turn can run in
     state = answer(run, now, presence, session)["state"]
@@ -816,22 +719,15 @@ def interrupt_to(run, now, presence=None, session=None, proven=True):
         return None
     if not proven:
         return target
-    if by_inbox(target):
-        return target if agent_inbox.usable(target, target.get("agent")) and not no_server(target) else None
-    name = target["address"]["multiplexer"]
-    if (name, target.get("agent")) not in chat.INTERRUPT:
+    if not by_inbox(target):  # nothing is pressed in a terminal; a relay turn stops by `muster relay cancel`
         return None
-    try:
-        mux = multiplexers.get(name)
-    except Exception:  # noqa: BLE001 - a multiplexer name this engine does not know
-        return None
-    return target if callable(getattr(mux, "interrupt", None)) else None
+    return target if agent_inbox.usable(target, target.get("agent")) and not no_server(target) else None
 
 
 def interrupt(args):
-    """`muster interrupt <card>`: press the stop key of the run's working agent, or stop its turn by its inbox. Prints one line for Home; 0 when
-    the turn was stopped."""
-    from . import chat, multiplexers  # lazy, as in gone(); chat imports track
+    """`muster interrupt <card>`: stop the run's working agent's turn by its inbox, or through its own app-server (codex).
+    Prints one line for Home; 0 when the turn was stopped."""
+    from . import chat  # lazy, as in gone(); chat imports track
 
     os.environ.pop("HC_TERMINAL_ID", None)  # as reply does
 
@@ -865,43 +761,28 @@ def interrupt(args):
         if why := no_server(interrupt_to(run, time.time(), presence, session, proven=False)):
             return say(f"Not stopped: {why}")
         return say("Not stopped: the agent is not working, has a dialog open, or Stop is not available for its terminal")
-    pane = target["address"]["pane"]
     if not alive(target.get("pid"), target.get("started")):
         return say(gone)
-    inbox = by_inbox(target)
     try:
-        mux = None if inbox else multiplexers.get(target["address"]["multiplexer"])
-        now = None if inbox else mux.agent(pane)
-        if now is None and not inbox:
-            return say(gone)
         if record_presence(run["card"]) != "available":
             return say(UNAVAILABLE)
         if not alive(target.get("pid"), target.get("started")):
             return say(gone)
-        if not inbox and now.get("agent_status") == "blocked":
-            return say("Not stopped: a dialog is open in the agent's terminal")
-        if not inbox and now.get("agent_status") != "working":
-            return say("Not stopped: the agent is not working")
         if why := branch_refusal(run):
             return say(f"Not stopped. {why}")
         if not session_owns_track(run["card"], target):
             return say("Not stopped: the terminal changed tracks")
-        if inbox:
-            outcome, detail = agent_inbox.deliver(target["agent"], target, "inspect")
-            if outcome == "ok":
-                if detail.get("state") != "busy":
-                    return say("Not stopped: the agent is not working")
-                outcome, detail = agent_inbox.deliver(target["agent"], target, "interrupt", turn=detail.get("turn"),
-                                                      session=target.get("session"))
-            if outcome == "refused":
-                return say(f"Not stopped: {detail}")
-            if outcome != "ok":
-                return say("Stop could not be confirmed: look at the agent's terminal")
-            return say("Stopped.", 0)
-        mux.interrupt(pane)
+        outcome, detail = agent_inbox.deliver(target["agent"], target, "inspect")
+        if outcome == "ok":
+            if detail.get("state") != "busy":
+                return say("Not stopped: the agent is not working")
+            outcome, detail = agent_inbox.deliver(target["agent"], target, "interrupt", turn=detail.get("turn"),
+                                                  session=target.get("session"))
+        if outcome == "refused":
+            return say(f"Not stopped: {detail}")
+        if outcome != "ok":
+            return say("Stop could not be confirmed: look at the agent's terminal")
         return say("Stopped.", 0)
-    except multiplexers.Blocked:
-        return say("Not stopped: a dialog is open in the agent's terminal")
     except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
         core.log("track", f"{args.card} interrupt: {' '.join(str(error).split())}")
         return say("Stop could not be confirmed: look at the agent's terminal")

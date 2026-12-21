@@ -84,11 +84,11 @@ def waiting(monkeypatch, card, session="s1", **extra):
     hook(monkeypatch, card, "stop", session_id=session, **extra)
 
 
-def test_waiting_takes_a_prompt(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address=ADDRESS)
+def test_waiting_takes_a_prompt(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card, **box.keys)
     assert send(card) == 0
-    assert fake.calls == [("prompt", "t1", "go on")]
-    assert capsys.readouterr().out.strip() == "Sent to the agent."
+    assert [c["text"] for c in box.seen] == ["go on"]
+    assert said(capsys) == "Sent to the agent."
     assert snap(card)["reply"] is True and list(snap(card))[-3:] == ["reply", "problems", "worktree_own"]
     assert snap(card)["approve"] is None
 
@@ -103,43 +103,34 @@ def send_image(card, text, *images):
     return cli.standalone(["reply", card["card"], "--text", text] + [a for i in images for a in ("--image", i)])
 
 
-def test_a_picture_is_named_after_the_words(card, fake, monkeypatch, tmp_path):
+
+
+
+
+
+
+def test_a_picture_alone_is_a_message(card, box, monkeypatch, tmp_path):
     p = png(tmp_path)
-    waiting(monkeypatch, card, address=ADDRESS)
-    assert send_image(card, "look", p) == 0
-    assert fake.calls == [("prompt", "t1", "look Picture: " + p)]
-
-
-def test_a_picture_is_named_on_its_own_line_where_lines_are_kept(card, fake, monkeypatch, tmp_path):
-    p = png(tmp_path)
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", None)}))
-    waiting(monkeypatch, card, address=HERD)
-    assert send_image(card, "look", p) == 0
-    assert fake.calls == [("prompt", "t1", "look\n\nPicture: " + p)]
-
-
-def test_a_picture_alone_is_a_message(card, fake, monkeypatch, tmp_path):
-    p = png(tmp_path)
-    waiting(monkeypatch, card, address=ADDRESS)
+    pi(monkeypatch, card, **box.keys)
     assert send_image(card, "", p) == 0
-    assert fake.calls == [("prompt", "t1", "Picture: " + p)]
+    assert [c["text"] for c in box.seen] == ["Picture: " + p]
 
 
-def test_a_file_that_is_no_picture_sends_nothing(card, fake, monkeypatch, tmp_path, capsys):
+def test_a_file_that_is_no_picture_sends_nothing(card, box, monkeypatch, tmp_path, capsys):
     bad = tmp_path / "x.png"
     bad.write_text("hello")
-    waiting(monkeypatch, card, address=ADDRESS)
+    pi(monkeypatch, card, **box.keys)
     assert send_image(card, "look", str(bad)) == 1
-    assert capsys.readouterr().out.strip() == f"Not sent: not a PNG, JPEG, GIF or WebP picture: {bad}"
-    assert fake.calls == []
+    assert said(capsys) == f"Not sent: not a PNG, JPEG, GIF or WebP picture: {bad}"
+    assert box.seen == []
 
 
-def test_five_pictures_are_refused(card, fake, monkeypatch, tmp_path, capsys):
+def test_five_pictures_are_refused(card, box, monkeypatch, tmp_path, capsys):
     p = png(tmp_path)
-    waiting(monkeypatch, card, address=ADDRESS)
+    pi(monkeypatch, card, **box.keys)
     assert send_image(card, "look", *[p] * 5) == 1
-    assert capsys.readouterr().out.strip() == "Not sent: at most 4 pictures in one message"
-    assert fake.calls == []
+    assert said(capsys) == "Not sent: at most 4 pictures in one message"
+    assert box.seen == []
 
 
 def test_a_relay_gets_the_paths_not_the_named_text(card, fake, monkeypatch, tmp_path):
@@ -167,46 +158,38 @@ def test_a_relay_of_older_code_is_not_sent_pictures(card, fake, monkeypatch, tmp
     assert send(card) == 0
 
 
-def test_working_queues(card, fake, monkeypatch, capsys):
-    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=ADDRESS)
-    fake.status = "working"
-    assert send(card) == 0
-    assert fake.calls == [("queue", "t1", "go on")]
 
 
-def test_a_crashed_turn_takes_a_prompt(card, fake, monkeypatch, capsys):
-    """#463: no Stop came, so the session file reads working; the agent in the terminal is idle."""
-    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=ADDRESS)
-    assert send(card) == 0
-    assert fake.calls == [("prompt", "t1", "go on")] and capsys.readouterr().out.strip() == "Sent to the agent."
 
 
-def test_an_agent_that_exited_takes_nothing_even_with_a_new_agent_in_its_pane(card, fake, monkeypatch, capsys):
+
+
+def test_an_agent_that_exited_takes_nothing_even_with_a_new_agent_in_its_pane(card, box, monkeypatch, capsys):
     """#465: the session ended with no SessionEnd, and another agent runs in the same pane now."""
     exited = subprocess.Popen(["true"])  # noqa: S603, S607
     exited.wait()
-    waiting(monkeypatch, card, address=ADDRESS, pid=exited.pid)
-    assert send(card) == 1 and fake.calls == []
-    assert capsys.readouterr().out.strip() == "Not sent: the agent's session is gone"
-    waiting(monkeypatch, card, address=ADDRESS, pid=os.getpid())
+    pi(monkeypatch, card, pid=exited.pid, **box.keys)
+    assert send(card) == 1 and box.seen == []
+    assert said(capsys) == "Not sent: the agent's session is gone"
+    pi(monkeypatch, card, pid=os.getpid(), **box.keys)
     assert send(card) == 0
-    waiting(monkeypatch, card, address=ADDRESS, pid=2**70)  # out of range: unknown, so alive
+    pi(monkeypatch, card, pid=2**70, **box.keys)  # out of range: unknown, so alive
     assert send(card) == 0
 
 
-def test_a_dialog_takes_nothing(card, fake, monkeypatch, capsys):
-    hook(monkeypatch, card, "ask", address=ADDRESS, **QUESTION)
+def test_a_dialog_takes_nothing(card, box, monkeypatch, capsys):
+    hook(monkeypatch, card, "ask", address=TMUX, agent="pi", **box.keys, **QUESTION)
     assert target(card) is None
     assert send(card) == 1
-    assert fake.calls == [] and capsys.readouterr().out.startswith("Not sent:")
+    assert box.seen == [] and said(capsys).startswith("Not sent:")
     assert snap(card)["reply"] is False
 
 
-def test_a_nowait_ask_takes_a_prompt_after_stop(card, fake, monkeypatch):
-    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input", tool_input={}, address=ADDRESS)
-    hook(monkeypatch, card, "stop", address=ADDRESS)
+def test_a_nowait_ask_takes_a_prompt_after_stop(card, box, monkeypatch):
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input", tool_input={}, address=TMUX, agent="pi", **box.keys)
+    hook(monkeypatch, card, "stop", address=TMUX, agent="pi", **box.keys)
     assert send(card) == 0
-    assert fake.calls == [("prompt", "t1", "go on")]
+    assert [c["text"] for c in box.seen] == ["go on"]
 
 
 def test_no_address_no_reply(card, fake, monkeypatch, capsys):
@@ -215,30 +198,27 @@ def test_no_address_no_reply(card, fake, monkeypatch, capsys):
     assert send(card) == 1 and fake.calls == []
 
 
-def test_an_older_session_with_an_address_takes_it(card, fake, monkeypatch):
-    waiting(monkeypatch, card, "s1", address={"multiplexer": "herdr-core", "pane": "old"})
+def test_an_older_session_with_an_address_takes_it(card, box, monkeypatch):
+    pi(monkeypatch, card, **box.keys)
     waiting(monkeypatch, card, "s2")
     assert send(card) == 0
-    assert fake.calls == [("prompt", "old", "go on")]
+    assert [c["text"] for c in box.seen] == ["go on"]
 
 
-def test_a_gone_agent(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address=ADDRESS)
-    fake.alive = False
-    assert send(card) == 1 and fake.calls == []
-    assert capsys.readouterr().out.strip() == "Not sent: the agent's session is gone"
 
 
-def test_a_reused_pid_is_not_the_agent(card, fake, monkeypatch, capsys):
+
+def test_a_reused_pid_is_not_the_agent(card, box, monkeypatch, capsys):
     real = core.run
     printed = ["Mon Dec  7 10:00:00 2026"]
     monkeypatch.setattr(core, "run", lambda argv, **kw: printed[0] if argv[:1] == ["ps"] else real(argv, **kw))
-    waiting(monkeypatch, card, address=ADDRESS, pid=os.getpid())
+    box.ready()  # its start time is what ps says now
+    pi(monkeypatch, card, pid=os.getpid(), **box.keys)
     assert send(card) == 0
-    fake.calls.clear()
+    box.seen.clear()
     printed[0] = "Tue Dec  8 11:11:11 2026"
-    assert send(card) == 1 and fake.calls == []
-    assert capsys.readouterr().out.strip().endswith("Not sent: the agent's session is gone")
+    assert send(card) == 1 and box.seen == []
+    assert said(capsys).endswith("Not sent: the agent's session is gone")
 
 
 def ps_says(monkeypatch, answer):
@@ -279,35 +259,21 @@ def test_alive_is_false_when_ps_cannot_find_the_pid(monkeypatch):
     assert track.alive(os.getpid()) is True
 
 
-def test_blocked_and_unconfirmed(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address=ADDRESS)
-    fake.raises = multiplexers.Blocked("dialog")
-    assert send(card) == 1
-    assert capsys.readouterr().out.strip() == "Not sent: a dialog is open in the agent's terminal"
-    fake.raises = core.CommandError("boom")
-    assert send(card) == 1
-    assert capsys.readouterr().out.startswith("Delivery could not be confirmed")
 
 
-def test_the_text_is_one_line_and_not_empty(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address=ADDRESS)
-    assert send(card, "  ") == 1
-    assert capsys.readouterr().out.strip() == "Not sent: the message is empty" and fake.calls == []
-    assert send(card, "a\nb   c") == 0
-    assert fake.calls == [("prompt", "t1", "a b c")]
 
 
-def test_control_characters_are_dropped(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address=ADDRESS)
-    assert send(card, "a\x1b[201~b\x03c\x04 \x7f\x85d") == 0
-    assert fake.calls == [("prompt", "t1", "a[201~bc d")]
-    assert send(card, "\x1b\x03\x04") == 1
-    assert capsys.readouterr().out.strip().endswith("Not sent: the message is empty")
+
+
+
 
 
 def test_hc_terminal_id_is_removed(card, fake, monkeypatch):
+    from muster import relay
+
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
-    waiting(monkeypatch, card, address=ADDRESS)
+    monkeypatch.setattr(relay, "registry", lambda _: {"track": str(Path(card["cwd"]).resolve()), "track_version": 1})
+    track.hooked(runs.load(card["card"]), "stop", {"session_id": "s1", "address": {"multiplexer": "relay", "pane": "r1"}, "agent": "claude"})
     assert send(card) == 0 and fake.env is None
 
 
@@ -319,14 +285,14 @@ def test_no_run_json(monkeypatch, standalone_home, capsys):
 
 
 @pytest.mark.parametrize("kind", ["question", "permission"])
-def test_an_open_request_wins_over_the_session_file(card, fake, monkeypatch, kind):
-    hook(monkeypatch, card, "ask", address=ADDRESS, **QUESTION)
+def test_an_open_request_wins_over_the_session_file(card, box, monkeypatch, kind):
+    hook(monkeypatch, card, "ask", address=TMUX, agent="pi", **box.keys, **QUESTION)
     decisions.create(kind, card["card"], questions=[], choices=[])
-    hook(monkeypatch, card, "prompt", address=ADDRESS, **TOOL)
-    hook(monkeypatch, card, "prompt", address=ADDRESS, **TOOL)
+    hook(monkeypatch, card, "prompt", address=TMUX, agent="pi", **box.keys, **TOOL)
+    hook(monkeypatch, card, "prompt", address=TMUX, agent="pi", **box.keys, **TOOL)
     assert target(card) is None
     assert snap(card)["reply"] is False
-    assert send(card) == 1 and fake.calls == []
+    assert send(card) == 1 and box.seen == []
 
 
 def test_a_request_of_another_session_does_not_stop_a_chats_reply(card, fake, monkeypatch):
@@ -346,23 +312,23 @@ def test_a_request_no_session_owns_stops_a_chats_reply(card, fake, monkeypatch):
     assert track.reply_to(runs.load(card["card"]), time.time(), session="s1") is None
 
 
-def test_a_release_request_does_not_stop_a_reply(card, fake, monkeypatch):
+def test_a_release_request_does_not_stop_a_reply(card, box, monkeypatch):
     """The run's first pull request merged and its Release request is open; the agent goes on in the same worktree."""
-    waiting(monkeypatch, card, address=ADDRESS)
+    pi(monkeypatch, card, **box.keys)
     decisions.create("question", card["card"], held=True, wait=None, run={"repo": "o/r", "kind": "adhoc"},
                      release={"ask": "release", "repo": "o/r", "branch": "production", "sha": "c3", "changes": []},
                      questions=[{"text": "Release it?", "header": "Release", "multi": False, "options": []}], choices=[[]])
     assert snap(card)["reply"] is True and send(card) == 0
 
 
-def test_a_merge_request_does_not_stop_a_reply(card, fake, monkeypatch):
-    waiting(monkeypatch, card, address=ADDRESS)
+def test_a_merge_request_does_not_stop_a_reply(card, box, monkeypatch):
+    pi(monkeypatch, card, **box.keys)
     decisions.create("build", card["card"], questions=[], choices=[])
     assert send(card) == 0
 
 
-def test_a_note_on_a_full_access_merge_request_is_typed_to_the_agent_and_the_request_stays(card, fake, monkeypatch):
-    waiting(monkeypatch, card, address=ADDRESS)
+def test_a_note_on_a_full_access_merge_request_is_sent_to_the_agent_and_the_request_stays(card, box, monkeypatch):
+    pi(monkeypatch, card, **box.keys)
     core.save_json(runs.run_dir(card["card"]) / "pr.json", {"at": time.time(), "state": "ready", "number": 3,
                                                            "url": "https://github.com/o/r/pull/3", "head": "h1"})
     req = decisions.create("build", card["card"], run={"repo": "o/r", "kind": "full-access"}, head="h1", pr="https://github.com/o/r/pull/3", actions=["merge"],
@@ -370,9 +336,9 @@ def test_a_note_on_a_full_access_merge_request_is_typed_to_the_agent_and_the_req
                                                                  "multi": False, "options": [{"label": "Merge PR #3", "description": ""}]}])
     monkeypatch.setattr(decisions, "obsolete", lambda req: None)  # the pull request is not read here
     assert cli.standalone(["decisions", "answer", req["id"], "--text", "fix the conflict with main"]) == 0
-    assert fake.calls == [("prompt", "t1", "fix the conflict with main")]
+    assert [c["text"] for c in box.seen] == ["fix the conflict with main"]
     assert decisions.load(req["id"])["status"] == "open"
-    assert track.answer(runs.load(card["card"]), time.time())["state"] == "ready"  # the note is typed at ready too, not only at waiting
+    assert track.answer(runs.load(card["card"]), time.time())["state"] == "ready"  # the note is sent at ready too, not only at waiting
 
 
 def merge_request(card):
@@ -413,92 +379,78 @@ HERD = {"multiplexer": "herdr-core", "pane": "t1"}
 MANY = "one\n  two  \n\n\n\nthree\x1b[31m\x03"
 
 
-def test_a_pasting_multiplexer_keeps_the_lines(card, fake, monkeypatch):
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", None)}))
-    waiting(monkeypatch, card, address=HERD)
-    assert send(card, MANY) == 0
-    assert fake.calls == [("prompt", "t1", "one\n  two\n\nthree[31m")]
 
 
-def test_a_queued_reply_keeps_the_lines(card, fake, monkeypatch):
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", None)}))
-    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=HERD)
-    fake.status = "working"
-    assert send(card, MANY) == 0
-    assert fake.calls == [("queue", "t1", "one\n  two\n\nthree[31m")]
 
 
-def test_without_the_gate_the_lines_join(card, fake, monkeypatch):
-    monkeypatch.setattr(chat, "LINES", frozenset())
-    waiting(monkeypatch, card, address=HERD)
-    assert send(card, MANY) == 0
-    assert fake.calls == [("prompt", "t1", "one two three[31m")]
 
 
-def test_only_blank_lines_is_empty(card, fake, monkeypatch, capsys):
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", None)}))
-    waiting(monkeypatch, card, address=HERD)
-    assert send(card, " \n \n") == 1 and fake.calls == []
-    assert capsys.readouterr().out.strip() == "Not sent: the message is empty"
 
 
-def test_a_reply_names_its_session(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address=HERD)
+
+def test_only_blank_lines_is_empty(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card, **box.keys)
+    assert send(card, " \n \n") == 1 and box.seen == []
+    assert said(capsys) == "Not sent: the message is empty"
+
+
+def test_a_reply_names_its_session(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card, **box.keys)
     assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 0
-    assert fake.calls == [("prompt", "t1", "go on")]
-    fake.calls.clear()
+    assert [c["text"] for c in box.seen] == ["go on"]
+    box.seen.clear()
     capsys.readouterr()
     assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "other"]) == 1
-    assert fake.calls == []
-    assert capsys.readouterr().out.strip() == "Not sent: this chat is of another session of the agent. Load the page again."
+    assert box.seen == []
+    assert said(capsys) == "Not sent: this chat is of another session of the agent. Load the page again."
 
 
-def test_a_chat_reply_goes_to_its_own_session_when_a_newer_one_is_live(card, fake, monkeypatch):
-    waiting(monkeypatch, card, address=HERD)
-    waiting(monkeypatch, card, session="s2", address={**HERD, "pane": "t2"})
+def test_a_chat_reply_goes_to_its_own_session_when_a_newer_one_is_live(card, box, monkeypatch):
+    pi(monkeypatch, card, **box.keys)
+    other = {**TMUX, "pane": "tmux:2"}
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="s2", address=other, agent="pi", **box.keys)
+    hook(monkeypatch, card, "stop", session_id="s2", address=other, agent="pi", **box.keys)
     assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 0
-    assert fake.calls == [("prompt", "t1", "go on")]
+    assert [c["text"] for c in box.seen] == ["go on"]
 
 
-def test_a_chat_reply_follows_its_own_sessions_state(card, fake, monkeypatch, capsys):
-    other = {**HERD, "pane": "t2"}
-    waiting(monkeypatch, card, address=HERD)
-    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="s2", address=other)
-    hook(monkeypatch, card, "ask", session_id="s2", address=other, **QUESTION)  # a dialog in the other agent's terminal
+def test_a_chat_reply_follows_its_own_sessions_state(card, box, monkeypatch, capsys):
+    other = {**TMUX, "pane": "tmux:2"}
+    pi(monkeypatch, card, **box.keys)
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="s2", address=other, agent="pi")
+    hook(monkeypatch, card, "ask", session_id="s2", address=other, agent="pi", **QUESTION)  # a dialog in the other agent's terminal
     assert snap(card)["chat"]["id"] == "s1" and snap(card)["chat"]["reply"] is True and snap(card)["reply"] is False
     assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 0
-    assert fake.calls == [("prompt", "t1", "go on")]
-    fake.calls.clear()
+    assert [c["text"] for c in box.seen] == ["go on"]
+    box.seen.clear()
     capsys.readouterr()
-    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s2"]) == 1 and fake.calls == []
-    assert capsys.readouterr().out.strip() == "Not sent: this chat is of another session of the agent. Load the page again."
-    hook(monkeypatch, card, "ask", session_id="s1", address=HERD, **QUESTION)
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s2"]) == 1 and box.seen == []
+    assert said(capsys) == "Not sent: this chat is of another session of the agent. Load the page again."
+    hook(monkeypatch, card, "ask", session_id="s1", address=TMUX, agent="pi", **box.keys, **QUESTION)
     assert snap(card)["chat"]["reply"] is False and snap(card)["chat"]["state"] == "blocked"
-    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 1 and fake.calls == []
-    assert capsys.readouterr().out.strip() == "Not sent: the agent has a dialog open, or its session has no terminal to type into"
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 1 and box.seen == []
+    assert said(capsys) == "Not sent: the agent has a dialog open, or its session cannot take a message"
 
 
-def test_a_send_of_a_chat_that_moved_on_types_nothing(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, session="old", address=HERD)  # it died with no SessionEnd: no pid, nobody knows
-    waiting(monkeypatch, card, session="new", address=HERD)  # the next agent in the same terminal
-    assert cli.standalone(["reply", card["card"], "--text", "for the old one", "--session", "old"]) == 1 and fake.calls == []
-    assert capsys.readouterr().out.strip() == "Not sent: this chat is of another session of the agent. Load the page again."
+def test_a_send_of_a_chat_that_moved_on_sends_nothing(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card, session_id="old", **box.keys)  # it died with no SessionEnd: no pid, nobody knows
+    pi(monkeypatch, card, session_id="new", **box.keys)  # the next agent in the same terminal
+    assert cli.standalone(["reply", card["card"], "--text", "for the old one", "--session", "old"]) == 1 and box.seen == []
+    assert said(capsys) == "Not sent: this chat is of another session of the agent. Load the page again."
     assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "new"]) == 0
 
 
-def test_an_agent_cannot_send_the_reply_of_a_person(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address=HERD)
+def test_an_agent_cannot_send_the_reply_of_a_person(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card, **box.keys)
     for name in ("MUSTER_RELAY", "MUSTER_PANE"):
         monkeypatch.setenv(name, "abc")
-        assert send(card) == 1 and fake.calls == []
-        assert capsys.readouterr().out.strip() == "Not sent: an agent cannot send a message for the person"
+        assert send(card) == 1 and box.seen == []
+        assert said(capsys) == "Not sent: an agent cannot send a message for the person"
         monkeypatch.delenv(name)
     assert send(card) == 0
 
 
-def test_many_lines_keeps_words_apart_at_a_tab_and_breaks_at_a_unicode_separator():
-    assert track.many_lines("a\tb\x0bc\x0cd") == "a    b c d"
-    assert track.many_lines("x\u2028y\u2029z") == "x\ny\nz"
+
 
 
 SID = "5f0c2a9e-0000-4000-8000-000000000001"
@@ -506,15 +458,20 @@ SID = "5f0c2a9e-0000-4000-8000-000000000001"
 
 def test_status_names_the_chat_of_a_terminal_session(card, fake, monkeypatch):
     assert snap(card)["chat"] is None                                    # no session
-    waiting(monkeypatch, card, session=SID, address=ADDRESS)
-    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", None)}))
-    monkeypatch.setattr(chat, "INTERRUPT", frozenset())
-    assert snap(card)["chat"] == {"id": SID, "agent": None, "lines": True, "interrupt": False, "state": "idle", "reply": True}
-    monkeypatch.setattr(chat, "LINES", frozenset())
-    monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", None)}))
-    assert snap(card)["chat"] == {"id": SID, "agent": None, "lines": False, "interrupt": True, "state": "idle", "reply": True}
+    waiting(monkeypatch, card, session=SID, address=ADDRESS)  # no agent kind: nothing is typed, so it takes nothing
+    assert snap(card)["chat"] == {"id": SID, "agent": None, "lines": False, "interrupt": False, "state": "idle",
+                                  "reply": False, "reply_why": track.NO_INBOX}
     hook(monkeypatch, card, "ask", session_id=SID, address=ADDRESS, **QUESTION)
     assert snap(card)["chat"]["state"] == "blocked"
+
+
+def test_a_session_with_no_agent_kind_gets_no_message_and_says_why(card, monkeypatch, capsys):
+    """Stage 3c: nothing is typed into a terminal, so a session file from before the hooks named the agent takes nothing."""
+    monkeypatch.setattr(multiplexers, "get", lambda name: pytest.fail(f"asked the {name} multiplexer"))
+    hook(monkeypatch, card, "stop", address=TMUX)  # no agent key
+    chat = snap(card)["chat"]
+    assert chat["reply_why"] == track.NO_INBOX and chat["lines"] is False and chat["interrupt"] is False
+    assert send(card) == 1 and said(capsys) == track.NO_INBOX
 
 
 def test_status_names_no_chat_for_a_relay_session(card, fake, monkeypatch):
@@ -522,56 +479,60 @@ def test_status_names_no_chat_for_a_relay_session(card, fake, monkeypatch):
     assert snap(card)["chat"] is None
 
 
-def test_nowait_question_reply_is_bound_to_all_questions_and_the_occurrence(card, fake, monkeypatch):
+def test_nowait_question_reply_is_bound_to_all_questions_and_the_occurrence(card, box, monkeypatch):
     questions = [{"title": "Color?", "options": [{"label": "Blue"}]}, {"question": "Size?", "options": ["Small"]}]
 
     monkeypatch.setattr(track.time, "time_ns", lambda: 123)
 
-    def ask(session="s1", address=ADDRESS):
-        hook(monkeypatch, card, "ask", session_id=session, address=address, hook_event_name="PostToolUse",
-             tool_name="request_user_input_async", tool_input={"questions": questions})
+    def ask(session="s1", address=TMUX, **more):
+        hook(monkeypatch, card, "ask", session_id=session, address=address, agent="pi", hook_event_name="PostToolUse",
+             tool_name="request_user_input_async", tool_input={"questions": questions}, **more)
 
-    ask()
+    ask(**box.keys)
     first = snap(card)["ask"]
     assert first["questions"] == [{"text": "Color?", "options": ["Blue"]}, {"text": "Size?", "options": ["Small"]}]
-    hook(monkeypatch, card, "stop", session_id="s1", address=ADDRESS)
+    hook(monkeypatch, card, "stop", session_id="s1", address=TMUX, agent="pi", **box.keys)
     assert snap(card)["ask"] == first
-    monkeypatch.setattr(fake, "agent", lambda pane: ask() or {"agent_status": "idle"})
+    presence = track.record_presence
+    monkeypatch.setattr(track, "record_presence", lambda card_id: ask(**box.keys) or presence(card_id))  # a new ask while reply checks the run
     assert cli.standalone(["reply", card["card"], "--text=Color? Blue", "--expect-ask", first["id"]]) == 1
-    assert not fake.calls
+    assert not box.seen
     second = snap(card)["ask"]
     assert second["id"] != first["id"] and second["questions"] == first["questions"]
-    monkeypatch.setattr(fake, "agent", lambda pane: {"agent_status": "idle"})
+    monkeypatch.setattr(track, "record_presence", presence)
     assert cli.standalone(["reply", card["card"], "--text=Color? Blue", "--expect-ask", second["id"]]) == 0
-    assert fake.calls == [("prompt", "t1", "Color? Blue")]
+    assert [c["text"] for c in box.seen] == ["Color? Blue"]
 
-    fake.calls.clear()
-    hook(monkeypatch, card, "prompt", session_id="s1", address=ADDRESS)
-    ask("s2", {**ADDRESS, "pane": "t2"})
+    box.seen.clear()
+    hook(monkeypatch, card, "prompt", session_id="s1", address=TMUX, agent="pi", **box.keys)
+    ask("s2", {**TMUX, "pane": "tmux:2"}, **box.keys)
     assert snap(card)["ask"]["id"] != second["id"]
     assert cli.standalone(["reply", card["card"], "--text=Color? Blue", "--expect-ask", second["id"]]) == 1
-    assert not fake.calls
+    assert not box.seen
 
 
 @pytest.mark.parametrize("during_lookup", [False, True])
-def test_reply_expecting_no_question_refuses_a_new_ask(card, fake, monkeypatch, during_lookup):
-    waiting(monkeypatch, card, address=ADDRESS)
+def test_reply_expecting_no_question_refuses_a_new_ask(card, box, monkeypatch, during_lookup):
+    pi(monkeypatch, card, **box.keys)
     args = ["reply", card["card"], "--text=go on", "--expect-ask="]
     assert cli.standalone(args) == 0
-    assert fake.calls == [("prompt", "t1", "go on")]
-    fake.calls.clear()
+    assert [c["text"] for c in box.seen] == ["go on"]
+    box.seen.clear()
 
     def ask():
-        hook(monkeypatch, card, "ask", address=ADDRESS, hook_event_name="PostToolUse",
+        hook(monkeypatch, card, "ask", address=TMUX, agent="pi", **box.keys, hook_event_name="PostToolUse",
              tool_name="request_user_input_async", tool_input={"questions": [{"title": "Color?"}]})
 
     if during_lookup:
-        monkeypatch.setattr(fake, "agent", lambda pane: ask() or {"agent_status": "idle"})
+        presence = track.record_presence
+        monkeypatch.setattr(track, "record_presence", lambda card_id: ask() or presence(card_id))
     else:
         ask()
     ret = cli.standalone(args)
-    assert ret == 1 and not fake.calls
-    assert send(card) == 0 and fake.calls == [("prompt", "t1", "go on")]
+    assert ret == 1 and not box.seen
+    if during_lookup:
+        monkeypatch.setattr(track, "record_presence", presence)
+    assert send(card) == 0 and [c["text"] for c in box.seen] == ["go on"]
 
 
 def test_an_off_branch_reply_is_withheld_in_status_and_cli(card, fake, tree, monkeypatch, capsys):
@@ -584,17 +545,17 @@ def test_an_off_branch_reply_is_withheld_in_status_and_cli(card, fake, tree, mon
     assert "feat/other" in capsys.readouterr().out
 
 
-def test_reply_rechecks_after_reading_the_terminal(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address=ADDRESS)
-    agent = fake.agent
+def test_reply_rechecks_after_reading_the_run(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card, **box.keys)
+    presence = track.record_presence
 
-    def switched(pane):
+    def switched(card_id):
         subprocess.run(["git", "-C", card["cwd"], "checkout", "--detach"], check=True, capture_output=True)
-        return agent(pane)
+        return presence(card_id)
 
-    monkeypatch.setattr(fake, "agent", switched)
-    assert send(card) == 1 and fake.calls == []
-    assert "detached HEAD" in capsys.readouterr().out
+    monkeypatch.setattr(track, "record_presence", switched)
+    assert send(card) == 1 and box.seen == []
+    assert "detached HEAD" in said(capsys)
 
 
 
@@ -618,36 +579,10 @@ def test_moved_native_terminal_leaves_its_previous_run_without_chat_or_reply(car
     assert send(card) == 1 and fake.calls == []
 
 
-def test_orca_reply_refusal_is_distinct_from_unknown_delivery(card, fake, monkeypatch, capsys):
-    waiting(monkeypatch, card, address={"multiplexer": "orca", "pane": "term_original"})
-    observed = {"agent_status": "idle", "terminal": {"handle": "term_original"}}
-    monkeypatch.setattr(fake, "agent", lambda pane: observed)
-
-    def refuse(pane, text, *, expected_agent):
-        assert expected_agent is observed
-        raise multiplexers.Refused("cannot prove agent ownership; use the terminal")
-
-    monkeypatch.setattr(fake, "prompt", refuse)
-    assert send(card) == 1
-    assert capsys.readouterr().out.strip() == "Not sent: cannot prove agent ownership; use the terminal"
 
 
-def test_native_move_after_reply_selection_sends_nothing(card, fake, monkeypatch):
-    owner = {"pid": 123, "started": "one"}
-    address = {"multiplexer": "orca", "pane": "term1"}
-    path = track.binding_path("orca", "term1")
-    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
-    core.save_json(path, {"owner": owner, "track": card["cwd"], "card": card["card"], "at": 1})
-    track.hooked(card, "stop", {"session_id": "s1", "native_track": True,
-                                "native_reporter": 123, "address": address})
 
-    def moved(pane):
-        core.save_json(path, {"owner": owner, "track": "/other", "card": None, "at": time.time()})
-        return {"pane": pane, "agent_status": "idle"}
 
-    monkeypatch.setattr(fake, "agent", moved)
-    assert send(card) == 1
-    assert fake.calls == []
 
 
 # pi and omp: the inbox, never the terminal (docs/decisions/2026-12-20-agent-inbox-no-typed-input.md)

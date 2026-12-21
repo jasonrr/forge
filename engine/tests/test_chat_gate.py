@@ -5,22 +5,13 @@ from pathlib import Path
 
 DIR = Path(__file__).parent / "contract" / "chat"
 KINDS = {"claude", "codex", "pi", "omp"}
-TYPED = {"pi", "omp"}  # rows of a multiplexer: Claude and Codex take text and Stop with no typing  # rows of a multiplexer: Claude takes text and Stop by its inbox, as pi and omp do
-STEPS = {"lines", "mid-turn", "interrupt"}
 
 
 def test_gate_shape():
     gate = json.loads((DIR / "gate.json").read_text())
-    assert {"session-id", "multiplexers", "notes"} <= set(gate)
+    assert {"session-id", "notes"} <= set(gate) and "multiplexers" not in gate  # stage 3c: no typed text or stop key to prove
     assert set(gate["session-id"]) == KINDS
-    assert set(gate["multiplexers"]) == {"herdr-core", "herdr", "orca", "tmux"}
-    values = list(gate["session-id"].values())
-    for kinds in gate["multiplexers"].values():
-        assert set(kinds) == TYPED
-        for steps in kinds.values():
-            assert set(steps) == STEPS
-            values += steps.values()
-    assert set(values) <= {"pass", "fail", "not-run"}
+    assert set(gate["session-id"].values()) <= {"pass", "fail", "not-run"}
     assert isinstance(gate["notes"], str) and gate["notes"].strip()
 
 
