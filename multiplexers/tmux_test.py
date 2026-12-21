@@ -427,8 +427,8 @@ class DetectTest(unittest.TestCase):
         for endpoint, parent, program, expected in (
                 ('unix:///tmp/fcx.Ab12Cd/s', 11, '/opt/homebrew/bin/codex', True),
                 ('unix:///tmp/muster-501-ab12cd34/codex-0123456789abcdef.sock', 11, 'codex', True),
-                ('unix:///tmp/fcx.Ab12Cd/s', 1, 'codex', False),
-                ('unix:///tmp/fcx.Ab12Cd/s', 11, '/bin/zsh', False),
+                ('unix:///tmp/fcx.Ab12Cd/s', 1, 'codex', 'the Codex of this address has ended'),
+                ('unix:///tmp/fcx.Ab12Cd/s', 11, '/bin/zsh', 'the parent of this Codex server is no codex program'),
                 ('unix:///tmp/shared/s', 1, 'codex', True)):
             address = json.dumps({'endpoint': endpoint, 'thread': thread, 'server_pid': 12, 'server_started': 'then', **identity})
             with self.subTest(endpoint=endpoint, parent=parent, program=program), \
@@ -436,10 +436,10 @@ class DetectTest(unittest.TestCase):
                     patch.object(tmux, 'codex_listener', return_value=identity), \
                     patch.object(tmux, 'command', return_value=f'12 {parent}\n11 1\n'), \
                     patch.object(tmux, 'process_argv', return_value=[program, '--remote', endpoint]):
-                if expected:
+                if expected is True:
                     self.assertEqual(tmux.validate_codex_address(address)['server_pid'], 12)
                 else:
-                    with self.assertRaisesRegex(tmux.CodexEnded, '^the Codex of this address has ended$'):
+                    with self.assertRaisesRegex(tmux.CodexEnded, f'^{expected}$'):
                         tmux.validate_codex_address(address)
 
     def test_send_refuses_without_native_command(self):
@@ -531,6 +531,20 @@ class DetectTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '^the Codex of this address could not be checked$'):
                 tmux.codex_report(address, 'line')
         run.assert_not_called()
+
+    def test_only_a_missing_process_is_an_ended_codex(self):
+        address = json.dumps({'endpoint': 'unix:///tmp/fcx.Ab12Cd/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 50,
+                              'server_started': 'start', 'socket_path': '/tmp/x', 'socket_dev': 1, 'socket_ino': 2})
+        with patch.object(tmux, 'start_time', return_value='start'), \
+                patch.object(tmux, 'codex_endpoint', side_effect=subprocess.CalledProcessError(1, 'ps')):
+            with self.assertRaisesRegex(ValueError, '^the Codex of this address could not be checked$'):
+                tmux.codex_report(address, 'line')
+
+    def test_a_queue_command_with_unreadable_output_may_have_sent_the_report(self):
+        broken = UnicodeDecodeError('utf-8', b'\xff', 0, 1, 'invalid start byte')  # a ValueError, but the queue command ran
+        with patch.object(tmux, 'validate_codex_address', return_value={'socket_path': '/tmp/x', 'thread': 't'}), \
+                patch.object(tmux, 'command', side_effect=broken), self.assertRaises(subprocess.SubprocessError):
+            tmux.codex_report('{}', 'line')
 
     def test_own_server_has_exactly_two_shapes(self):
         for endpoint, expected in (('unix:///tmp/fcx.Ab12Cd/s', True),

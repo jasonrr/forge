@@ -219,7 +219,11 @@ def validate_codex_address(address):
             or row['socket_dev'] < 0 or type(row['socket_ino']) is not int or row['socket_ino'] <= 0):
         raise ValueError('invalid address')
     identity = {key: row[key] for key in ('socket_path', 'socket_dev', 'socket_ino')}
-    if (start_time(pid) != row['server_started'] or codex_endpoint(pid) != endpoint
+    try:
+        started = start_time(pid)
+    except subprocess.CalledProcessError:  # ps knows no such process
+        raise CodexEnded('the Codex of this address has ended') from None
+    if (started != row['server_started'] or codex_endpoint(pid) != endpoint
             or codex_listener(pid, endpoint, identity) != identity or codex_endpoint(pid) != endpoint
             or start_time(pid) != row['server_started']):
         raise ValueError('server changed')
@@ -231,8 +235,10 @@ def validate_codex_address(address):
             child, parent = map(int, line.split())
             parents[child] = parent
         screen = parents.get(pid, 1)
-        if screen <= 1 or os.path.basename((process_argv(screen) or [''])[0]) != 'codex':
+        if screen <= 1:
             raise CodexEnded('the Codex of this address has ended')
+        if os.path.basename((process_argv(screen) or [''])[0]) != 'codex':
+            raise CodexEnded('the parent of this Codex server is no codex program')
     return row
 
 
@@ -241,12 +247,13 @@ def codex_report(address, message):
         raise ValueError('invalid message')
     try:
         row = validate_codex_address(address)
-    except subprocess.CalledProcessError:  # ps knows no such process
-        raise CodexEnded('the Codex of this address has ended') from None
     except (OSError, subprocess.SubprocessError):  # nothing is sent yet, so this is no uncertain outcome
         raise ValueError('the Codex of this address could not be checked') from None
     # The native CLI opens its own connection, so this check and queue are not atomic.
-    command('codex', 'queue', '--remote', 'unix://' + row['socket_path'], '--thread', row['thread'], '--message', message)
+    try:
+        command('codex', 'queue', '--remote', 'unix://' + row['socket_path'], '--thread', row['thread'], '--message', message)
+    except ValueError:  # it ran, but its output is no text: the report may be sent, so this is no refusal
+        raise subprocess.SubprocessError('unreadable output') from None
 
 
 class CodexSettlementRefused(ValueError):
