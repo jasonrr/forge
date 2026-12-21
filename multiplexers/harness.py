@@ -198,10 +198,10 @@ def report(address, message):
         raise ReportInvalid('invalid message')
     row = json.loads(address)
     if 'thread' in row:
-        from tmux import CodexEnded, codex_report
+        from tmux import codex_report
         try:
             return codex_report(address, message)
-        except CodexEnded as error:  # a fixed reason, never the session's data
+        except ValueError as error:  # the address was refused, with a fixed reason, never the session's data
             raise ReportRefused(str(error)) from None
         except subprocess.SubprocessError:  # the queue command may have sent it before it failed or timed out
             raise ReportUncertain from None

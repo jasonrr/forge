@@ -239,7 +239,12 @@ def validate_codex_address(address):
 def codex_report(address, message):
     if not isinstance(message, str):
         raise ValueError('invalid message')
-    row = validate_codex_address(address)
+    try:
+        row = validate_codex_address(address)
+    except subprocess.CalledProcessError:  # ps knows no such process
+        raise CodexEnded('the Codex of this address has ended') from None
+    except (OSError, subprocess.SubprocessError):  # nothing is sent yet, so this is no uncertain outcome
+        raise ValueError('the Codex of this address could not be checked') from None
     # The native CLI opens its own connection, so this check and queue are not atomic.
     command('codex', 'queue', '--remote', 'unix://' + row['socket_path'], '--thread', row['thread'], '--message', message)
 

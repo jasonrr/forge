@@ -520,6 +520,18 @@ class DetectTest(unittest.TestCase):
             with self.subTest(name), patch.object(tmux, 'command', return_value=table), patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'process_argv', return_value=argv):
                 self.assertIs(tmux.owned(row, kind), expected)
 
+    def test_a_codex_that_is_gone_is_a_refusal_with_its_reason_and_nothing_is_queued(self):
+        address = json.dumps({'endpoint': 'unix:///tmp/fcx.Ab12Cd/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 50,
+                              'server_started': 'start', 'socket_path': '/tmp/x', 'socket_dev': 1, 'socket_ino': 2})
+        gone = subprocess.CalledProcessError(1, 'ps')  # ps exits 1 for a process that is gone
+        with patch.object(tmux, 'start_time', side_effect=gone), patch.object(tmux, 'command') as run:
+            with self.assertRaisesRegex(tmux.CodexEnded, '^the Codex of this address has ended$'):
+                tmux.codex_report(address, 'line')
+        with patch.object(tmux, 'start_time', side_effect=subprocess.TimeoutExpired('ps', 10)), patch.object(tmux, 'command') as run:
+            with self.assertRaisesRegex(ValueError, '^the Codex of this address could not be checked$'):
+                tmux.codex_report(address, 'line')
+        run.assert_not_called()
+
     def test_own_server_has_exactly_two_shapes(self):
         for endpoint, expected in (('unix:///tmp/fcx.Ab12Cd/s', True),
                                    ('unix:///tmp/muster-501-ab12cd34/codex-0123456789abcdef.sock', True),

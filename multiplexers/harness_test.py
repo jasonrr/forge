@@ -181,7 +181,7 @@ class ShapeTest(Base):
 class CodexTest(Base):
     def test_a_failed_queue_command_is_uncertain(self):
         failed = harness.subprocess.TimeoutExpired('codex', 10)
-        fake = types.SimpleNamespace(CodexEnded=type('Ended', (ValueError,), {}), codex_report=Mock(side_effect=failed))
+        fake = types.SimpleNamespace(codex_report=Mock(side_effect=failed))
         with patch.dict(sys.modules, {'tmux': fake}), self.assertRaises(harness.ReportUncertain):
             harness.report('{"thread": "t"}', REPORT)
         fake.codex_report.assert_called_once_with('{"thread": "t"}', REPORT)
@@ -207,11 +207,10 @@ class MainTest(Base):
             self.assertEqual(self.run_main('address', 'codex'), (1, '', 'address refused: explicit app-server ancestor unavailable\n'))
 
     def test_a_report_to_a_codex_that_ended_says_why(self):
-        class Ended(ValueError):
-            pass
-        fake = types.SimpleNamespace(CodexEnded=Ended, codex_report=Mock(side_effect=Ended('the Codex of this address has ended')))
-        with patch.dict(sys.modules, {'tmux': fake}):
-            self.assertEqual(self.run_main('report', '{"thread": "t"}', REPORT), (1, '', 'report refused: the Codex of this address has ended\n'))
+        for reason in ('the Codex of this address has ended', 'server changed'):
+            fake = types.SimpleNamespace(codex_report=Mock(side_effect=ValueError(reason)))
+            with self.subTest(reason), patch.dict(sys.modules, {'tmux': fake}):
+                self.assertEqual(self.run_main('report', '{"thread": "t"}', REPORT), (1, '', f'report refused: {reason}\n'))
 
     def test_refusals_print_the_reason(self):
         box = self.inbox({'ok': False, 'refused': 'a turn runs'})
