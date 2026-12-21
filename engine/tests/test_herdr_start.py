@@ -159,6 +159,21 @@ def test_words_reads_argv_then_cmdline_then_argv0():
     assert herdr.words({"argv": None, "argv0": "z"}) == ["z"] and herdr.words({"pid": 1}) == []
 
 
+def test_a_stop_with_no_pane_passes_a_gone_workspace_and_raises_on_any_other_failure(monkeypatch):
+    rec = {"multiplexer": "herdr", "pane": None, "workspace": "w99", "name": "run-x", "path": "/x"}
+
+    def failing(code):
+        def run(argv, env=None, timeout=300):
+            raise core.CommandError(f'herdr pane list: exit 1\n{{"error":{{"code":"{code}"}}}}')
+        return run
+
+    monkeypatch.setattr(core, "run", failing("workspace_not_found"))  # herdr 0.9.5's answer, live 2026-12-20
+    assert herdr.labelled("w99", "run-x", "/x") is None and stopping.close_session(rec) is None
+    monkeypatch.setattr(core, "run", failing("server_error"))
+    with pytest.raises(core.CommandError, match="server_error"):
+        stopping.close_session(rec)
+
+
 def test_no_pane_yet_asks_herdr_nothing(world):
     world.calls.clear()
     assert herdr.agent(None) is None and herdr.pane(None) is None and world.calls == []

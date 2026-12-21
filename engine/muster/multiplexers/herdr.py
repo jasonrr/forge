@@ -159,9 +159,15 @@ def ours(pane_id, name, path):
 
 def labelled(workspace, name, path):
     """This launch's pane in workspace by the ownership rule (ours), found again after a crash between layout.apply and
-    the save, or a lost answer. None when there is none; a pane of that label in another path is left alone."""
-    return next((p["pane_id"] for p in panes(workspace)
-                 if p.get("label") == name and same_path(p.get("cwd"), path)), None)
+    the save, or a lost answer. None when there is none, or the workspace itself is gone (a Stop after a person closed
+    it); a pane of that label in another path is left alone. Any other herdr failure raises."""
+    try:
+        found = panes(workspace)
+    except core.CommandError as error:
+        if "workspace_not_found" in str(error):
+            return None
+        raise
+    return next((p["pane_id"] for p in found if p.get("label") == name and same_path(p.get("cwd"), path)), None)
 
 
 def wrapper_runs(pane_id):

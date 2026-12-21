@@ -533,7 +533,8 @@ def take_pane(rec, save, env):
         return
     rec["step"] = "tab"
     save(rec)
-    # ponytail: a crash between this create and the save below leaves one empty shell tab behind (none on herdr-core and herdr: open_tab makes no pane there, start_agent does).
+    # ponytail: a crash between this create and the save below leaves one empty shell tab behind (none on herdr-core and
+    # herdr: open_tab makes no pane there, start_agent does).
     # A fresh shell tab, not the layout's own claude pane: its start races any scripted exit.
     creation = {}
     options = {"creation": creation} if multiplexer.NAME == "orca" else {}
@@ -682,7 +683,10 @@ def take_agent(rec, save, hook, env, creation=None):
     agent = multiplexer.agent(rec["pane"], **options)
     if multiplexer.NAME == "tmux" and agent is None:
         raise LaunchFailure("refused", "cannot prove the original tmux agent is running")
-    started = agent is None or agent.get("startup_dialog", False) or (multiplexer.NAME == "herdr" and agent.get("name") != rec["name"])  # herdr names its agent in start_agent's wait, whatever name it had; start_agent keeps or refuses the pane by the ownership rule
+    # herdr names its agent in start_agent's wait, whatever name it had; start_agent keeps or refuses the pane by the
+    # ownership rule.
+    started = (agent is None or agent.get("startup_dialog", False)
+               or multiplexer.NAME == "herdr" and agent.get("name") != rec["name"])
     wrapped_herdr = multiplexer.NAME == "herdr" and multiplexer.wrapped_role(rec)
     if wrapped_herdr:
         if rec.get("identity") and stopping.same_session(rec, rec["identity"]) is not True:
