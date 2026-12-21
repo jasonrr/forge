@@ -29,7 +29,7 @@ def codex_socket(words):
 
 def codex_screen(words):
     """The screen's argv of a Codex start line (what its shell execs once the server listens): the words after
-    CODEX_START, "sh", the socket, the log, the count n and the n server pairs. None for any other argv."""
+    CODEX_START, "sh", the socket, the log, the count n and the n words of the server. None for any other argv."""
     i = next((i for i, word in enumerate(words) if word == CODEX_START), None)
     return None if i is None else words[i + 5 + int(words[i + 4]):]
 
@@ -96,6 +96,8 @@ def install(monkeypatch):
             args = tuple(inspect.signature(real).bind(address, *args, **kwargs).arguments.values())[1:]
             where = world.readers[address["socket"]]
             text = args[0] if op in ("start", "follow_up", "steer") else None
+            if text is not None and codex_server._words(text, args[1]) is None:  # raises for a text the client would not send
+                return "refused", "not a report line"
             argv = ["inbox", op, where, *([text] if text else [])]
             if getattr(world, "crash", None) and world.crash(argv):
                 raise KeyboardInterrupt
