@@ -1772,6 +1772,21 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Claude draws a message that waits behind an open permission dialog above that dialog, and the running tool's clock counts → a whole-pane equality check during a Claude dialog fails by the inbox too; compare from the dialog's top rule down, or choose another rule.
 - An inbox reader that answers only after a turn starts keeps its taken set in memory → a plugin reload in that window delivers the prompt again; mark a command taken in OUT before delivering it.
 
+## codex-server-client (PR #829, 2026-12-20)
+
+- muster: a Codex app-server with the role's wall and a `codex --remote` TUI with Full access flags → the wall was off for the thread: the TUI's own flags override the server's. The TUI alone with the wall held, and the wall on both held → stage 3b puts the wall flags on the TUI always, and on the server too.
+- muster: under `--remote` the app-server runs the hooks, not the TUI (every hook command's parent pid was the server's) → a check of a hook's parent process expects the server's pid.
+- muster: "Hooks need review" opened at the start of every role session with `--remote`, and not in a Full access one, so the hooks of a role with a server were never seen to run → stage 3b must settle this dialog before a role depends on its hooks.
+- muster: `kill -9` of a Codex app-server left the listen link and the real socket file too (not a dangling link, as the plan said) → a path that exists is no live server; connect and check the pid and start time. The client then answers "no live agent at this inbox".
+- muster: the TUI reconnected by itself to a new server at the same path and loaded its old thread there, about 1 s later → the thread id outlives the server; a check right after a server start sees "not loaded", so wait for the TUI before the first message, and record the new pid and start.
+- muster: Codex 0.179.0 loads two threads after the first prompt of one TUI → `thread/loaded/list` does not say which one the person sees; take the thread id from the session's own hooks or rollout.
+- muster: a second client that asks for the pending approvals (`thread/resume`) and leaves without an answer did not end the approval or its dialog → reading a pending approval by `thread/resume` is safe. A first command approval carries no `approvalId` key at all, so its id is `itemId`.
+- muster: `thread/queue/add` works in 0.179.0 though the schema file does not list it; a text queued so, before an interrupt, waited until a later turn had ended → a live test with a queued text drains the queue before it counts replies.
+- muster: the client needs the new package `websockets` → an installed muster gets it by `forge update` or `uv tool install --editable engine --reinstall`; do that before stage 3b imports the client, or every command that imports it fails.
+- `websockets` 17.4 matched the plan's reading of its source in every name and argument → reading the installed package's source at plan time saved a fix round.
+- A live check that a model "never answers PERSON" failed because the person's own message may get that answer → tie each reply to the message before it, then judge only the replies to the messages under test.
+- A wall probe that counts any failure as "held" also passes when `curl` or `python3` is missing → require the wall's own error text, and run a control that gets through.
+- A text with a lone surrogate passed the length check and then raised from `encode()` in some operations and not in others → check that a text is whole characters once, where every operation reads it, before any connection.
 ## direct-start-herdr-app (PR #828, 2026-12-20)
 
 - `hc run` shows no foreground for about 1 s after the terminal is made → a start check waits through a missing foreground and never reads it as "no agent".

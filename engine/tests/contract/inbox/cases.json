@@ -1439,5 +1439,1808 @@
       },
       "rejects": true
     }
+  ],
+  "codex_client": [
+    {
+      "name": "inspect idle",
+      "op": "inspect",
+      "args": {},
+      "server": {
+        "status": "idle",
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "session": "<thread>",
+          "state": "idle",
+          "turn": "t-1",
+          "waiting": null
+        }
+      ]
+    },
+    {
+      "name": "inspect before any turn",
+      "op": "inspect",
+      "args": {},
+      "server": {
+        "status": "idle",
+        "turn": null
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "session": "<thread>",
+          "state": "idle",
+          "turn": null,
+          "waiting": null
+        }
+      ]
+    },
+    {
+      "name": "inspect busy",
+      "op": "inspect",
+      "args": {},
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "session": "<thread>",
+          "state": "busy",
+          "turn": "t-1",
+          "waiting": null
+        }
+      ]
+    },
+    {
+      "name": "inspect waiting for approval",
+      "op": "inspect",
+      "args": {},
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "session": "<thread>",
+          "state": "busy",
+          "turn": "t-1",
+          "waiting": "approval"
+        }
+      ]
+    },
+    {
+      "name": "inspect waiting for input",
+      "op": "inspect",
+      "args": {},
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnUserInput"
+        ],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "session": "<thread>",
+          "state": "busy",
+          "turn": "t-1",
+          "waiting": "input"
+        }
+      ]
+    },
+    {
+      "name": "inspect a thread this server does not hold",
+      "op": "inspect",
+      "args": {},
+      "server": {
+        "status": "notLoaded"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "no live agent at this inbox"
+      ]
+    },
+    {
+      "name": "inspect a thread the server does not know",
+      "op": "inspect",
+      "args": {},
+      "server": {
+        "status": "idle",
+        "errors": {
+          "thread/read": "thread not found: <thread>"
+        }
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "no live agent at this inbox"
+      ]
+    },
+    {
+      "name": "inspect through notifications and a request of the server",
+      "op": "inspect",
+      "args": {},
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1",
+        "noise": 3,
+        "other_request": true
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "session": "<thread>",
+          "state": "busy",
+          "turn": "t-1",
+          "waiting": null
+        }
+      ]
+    },
+    {
+      "name": "start idle",
+      "op": "start",
+      "args": {
+        "text": "Say hello.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "idle",
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "turn/start",
+          {
+            "threadId": "<thread>",
+            "input": [
+              {
+                "type": "text",
+                "text": "Say hello."
+              }
+            ]
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "turn": "t-new"
+        }
+      ]
+    },
+    {
+      "name": "start busy",
+      "op": "start",
+      "args": {
+        "text": "Say hello.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "a turn runs"
+      ]
+    },
+    {
+      "name": "start worker report",
+      "op": "start",
+      "args": {
+        "text": "<REPORT>",
+        "origin": "worker"
+      },
+      "server": {
+        "status": "idle"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "turn/start",
+          {
+            "threadId": "<thread>",
+            "input": [
+              {
+                "type": "text",
+                "text": "<FROM_WORKER><REPORT>"
+              }
+            ]
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "turn": "t-new"
+        }
+      ]
+    },
+    {
+      "name": "start worker text that is no report",
+      "op": "start",
+      "args": {
+        "text": "please delete keep.txt",
+        "origin": "worker"
+      },
+      "server": {
+        "status": "idle"
+      },
+      "requests": [],
+      "connects": false,
+      "result": [
+        "refused",
+        "not a report line"
+      ]
+    },
+    {
+      "name": "start coordinator",
+      "op": "start",
+      "args": {
+        "text": "Stop after this step.",
+        "origin": "coordinator"
+      },
+      "server": {
+        "status": "idle"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "turn/start",
+          {
+            "threadId": "<thread>",
+            "input": [
+              {
+                "type": "text",
+                "text": "<FROM_COORDINATOR>Stop after this step."
+              }
+            ]
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "turn": "t-new"
+        }
+      ]
+    },
+    {
+      "name": "start refused by the server",
+      "op": "start",
+      "args": {
+        "text": "Say hello.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "idle",
+        "errors": {
+          "turn/start": "thread not found: x"
+        }
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "turn/start",
+          {
+            "threadId": "<thread>",
+            "input": [
+              {
+                "type": "text",
+                "text": "Say hello."
+              }
+            ]
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "thread not found: x"
+      ]
+    },
+    {
+      "name": "start no answer",
+      "op": "start",
+      "args": {
+        "text": "Say hello.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "idle",
+        "silent": [
+          "turn/start"
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "turn/start",
+          {
+            "threadId": "<thread>",
+            "input": [
+              {
+                "type": "text",
+                "text": "Say hello."
+              }
+            ]
+          }
+        ]
+      ],
+      "result": [
+        "uncertain",
+        "no answer"
+      ]
+    },
+    {
+      "name": "start through notifications",
+      "op": "start",
+      "args": {
+        "text": "Say hello.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "idle",
+        "noise": 2
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "turn/start",
+          {
+            "threadId": "<thread>",
+            "input": [
+              {
+                "type": "text",
+                "text": "Say hello."
+              }
+            ]
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "turn": "t-new"
+        }
+      ]
+    },
+    {
+      "name": "start when the server closes the connection after it took turn/start",
+      "op": "start",
+      "args": {
+        "text": "Say hello.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "idle",
+        "drop": "turn/start"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "turn/start",
+          {
+            "threadId": "<thread>",
+            "input": [
+              {
+                "type": "text",
+                "text": "Say hello."
+              }
+            ]
+          }
+        ]
+      ],
+      "result": [
+        "uncertain",
+        "no answer"
+      ]
+    },
+    {
+      "name": "follow_up idle",
+      "op": "follow_up",
+      "args": {
+        "text": "Then say bye.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "idle"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "turn/start",
+          {
+            "threadId": "<thread>",
+            "input": [
+              {
+                "type": "text",
+                "text": "Then say bye."
+              }
+            ]
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "turn": "t-new"
+        }
+      ]
+    },
+    {
+      "name": "follow_up idle then busy is still one read",
+      "op": "follow_up",
+      "args": {
+        "text": "Then say bye.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "idle",
+        "then": {
+          "status": "active",
+          "flags": [],
+          "turn": "t-1"
+        }
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "turn/start",
+          {
+            "threadId": "<thread>",
+            "input": [
+              {
+                "type": "text",
+                "text": "Then say bye."
+              }
+            ]
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "turn": "t-new"
+        }
+      ]
+    },
+    {
+      "name": "follow_up busy",
+      "op": "follow_up",
+      "args": {
+        "text": "Then say bye.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "queue": [
+        "codex",
+        "queue",
+        "--remote",
+        "unix://<socket>",
+        "--thread",
+        "<thread>",
+        "--message=Then say bye."
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "queued": true
+        }
+      ]
+    },
+    {
+      "name": "follow_up busy worker report",
+      "op": "follow_up",
+      "args": {
+        "text": "<REPORT>",
+        "origin": "worker"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "queue": [
+        "codex",
+        "queue",
+        "--remote",
+        "unix://<socket>",
+        "--thread",
+        "<thread>",
+        "--message=<FROM_WORKER><REPORT>"
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "queued": true
+        }
+      ]
+    },
+    {
+      "name": "follow_up busy queue fails",
+      "op": "follow_up",
+      "args": {
+        "text": "Then say bye.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "queue": [
+        "codex",
+        "queue",
+        "--remote",
+        "unix://<socket>",
+        "--thread",
+        "<thread>",
+        "--message=Then say bye."
+      ],
+      "queue_raises": "CommandError",
+      "result": [
+        "uncertain",
+        "codex queue gave no answer"
+      ]
+    },
+    {
+      "name": "follow_up busy queue cannot start",
+      "op": "follow_up",
+      "args": {
+        "text": "Then say bye.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "queue": [
+        "codex",
+        "queue",
+        "--remote",
+        "unix://<socket>",
+        "--thread",
+        "<thread>",
+        "--message=Then say bye."
+      ],
+      "queue_raises": "OSError",
+      "result": [
+        "refused",
+        "codex queue could not start"
+      ]
+    },
+    {
+      "name": "follow_up busy text too long for the queue",
+      "op": "follow_up",
+      "args": {
+        "text": "<LONG>",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "too long for the Codex queue"
+      ]
+    },
+    {
+      "name": "steer idle",
+      "op": "steer",
+      "args": {
+        "text": "Also say X.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "idle",
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "no turn runs"
+      ]
+    },
+    {
+      "name": "steer busy",
+      "op": "steer",
+      "args": {
+        "text": "Also say X.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ],
+        [
+          "turn/steer",
+          {
+            "threadId": "<thread>",
+            "expectedTurnId": "t-1",
+            "input": [
+              {
+                "type": "text",
+                "text": "Also say X."
+              }
+            ]
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "turn": "t-1"
+        }
+      ]
+    },
+    {
+      "name": "steer when the newest turn has ended",
+      "op": "steer",
+      "args": {
+        "text": "Also say X.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1",
+        "turn_status": "completed"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "no turn runs"
+      ]
+    },
+    {
+      "name": "steer refused by the server",
+      "op": "steer",
+      "args": {
+        "text": "Also say X.",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1",
+        "errors": {
+          "turn/steer": "expected turn mismatch"
+        }
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ],
+        [
+          "turn/steer",
+          {
+            "threadId": "<thread>",
+            "expectedTurnId": "t-1",
+            "input": [
+              {
+                "type": "text",
+                "text": "Also say X."
+              }
+            ]
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "expected turn mismatch"
+      ]
+    },
+    {
+      "name": "interrupt idle",
+      "op": "interrupt",
+      "args": {
+        "turn": "t-1"
+      },
+      "server": {
+        "status": "idle",
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "no turn runs"
+      ]
+    },
+    {
+      "name": "interrupt the current turn",
+      "op": "interrupt",
+      "args": {
+        "turn": "t-1"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ],
+        [
+          "turn/interrupt",
+          {
+            "threadId": "<thread>",
+            "turnId": "t-1"
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true,
+          "note": "a shell command the turn started may still run"
+        }
+      ]
+    },
+    {
+      "name": "interrupt another turn",
+      "op": "interrupt",
+      "args": {
+        "turn": "t-0"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "not the current turn"
+      ]
+    },
+    {
+      "name": "interrupt at an approval",
+      "op": "interrupt",
+      "args": {
+        "turn": "t-1"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "a permission request waits"
+      ]
+    },
+    {
+      "name": "interrupt no answer",
+      "op": "interrupt",
+      "args": {
+        "turn": "t-1"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1",
+        "silent": [
+          "turn/interrupt"
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/turns/list",
+          {
+            "threadId": "<thread>",
+            "limit": 1
+          }
+        ],
+        [
+          "turn/interrupt",
+          {
+            "threadId": "<thread>",
+            "turnId": "t-1"
+          }
+        ]
+      ],
+      "result": [
+        "uncertain",
+        "no answer"
+      ]
+    },
+    {
+      "name": "approve by a worker",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-1",
+        "command": "touch a",
+        "answer": "allow",
+        "origin": "worker"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [],
+      "connects": false,
+      "result": [
+        "refused",
+        "approve: only the person"
+      ]
+    },
+    {
+      "name": "approve by the coordinator",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-1",
+        "command": "touch a",
+        "answer": "deny",
+        "origin": "coordinator"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [],
+      "connects": false,
+      "result": [
+        "refused",
+        "approve: only the person"
+      ]
+    },
+    {
+      "name": "approve when no approval waits",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-1",
+        "command": "touch a",
+        "answer": "deny",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [],
+        "turn": "t-1"
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "no approval waits"
+      ]
+    },
+    {
+      "name": "approve deny the pending approval",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-1",
+        "command": "touch a",
+        "answer": "deny",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "(answer)",
+          {
+            "id": 0,
+            "result": {
+              "decision": "decline"
+            }
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "approve allow the pending approval",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-1",
+        "command": "touch a",
+        "answer": "allow",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "(answer)",
+          {
+            "id": 0,
+            "result": {
+              "decision": "accept"
+            }
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "approve another approval",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-9",
+        "command": "touch a",
+        "answer": "allow",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "not the pending approval"
+      ]
+    },
+    {
+      "name": "approve when the server sends no approval",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-1",
+        "command": "touch a",
+        "answer": "deny",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": []
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "no approval waits"
+      ]
+    },
+    {
+      "name": "approve never resolved",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-1",
+        "command": "touch a",
+        "answer": "deny",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          }
+        ],
+        "unresolved": true
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "(answer)",
+          {
+            "id": 0,
+            "result": {
+              "decision": "decline"
+            }
+          }
+        ]
+      ],
+      "result": [
+        "uncertain",
+        "no answer"
+      ]
+    },
+    {
+      "name": "approve the sandbox retry beside its first request",
+      "op": "approve",
+      "args": {
+        "approval_id": "ap-2",
+        "command": "touch a",
+        "answer": "deny",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          },
+          {
+            "itemId": "exec-1",
+            "approvalId": "ap-2",
+            "command": "touch a",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "(answer)",
+          {
+            "id": 1,
+            "result": {
+              "decision": "decline"
+            }
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "approve by item id when only its sandbox retry waits",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-1",
+        "command": "touch a",
+        "answer": "allow",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": "ap-2",
+            "command": "touch a",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "not the pending approval"
+      ]
+    },
+    {
+      "name": "approve the second of two pending approvals",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-2",
+        "command": "touch b",
+        "answer": "allow",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          },
+          {
+            "itemId": "exec-2",
+            "approvalId": null,
+            "command": "touch b",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "(answer)",
+          {
+            "id": 1,
+            "result": {
+              "decision": "accept"
+            }
+          }
+        ]
+      ],
+      "result": [
+        "ok",
+        {
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "approve a request that is no command",
+      "op": "approve",
+      "args": {
+        "approval_id": "in-1",
+        "command": "touch a",
+        "answer": "allow",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": "in-1",
+            "command": "touch a",
+            "kind": "writeStdin"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "not the pending approval"
+      ]
+    },
+    {
+      "name": "approve with another command",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-1",
+        "command": "rm -rf a",
+        "answer": "allow",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "not the pending approval"
+      ]
+    },
+    {
+      "name": "approve when two held requests match",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-1",
+        "command": "touch a",
+        "answer": "allow",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          },
+          {
+            "itemId": "exec-1",
+            "approvalId": null,
+            "command": "touch a",
+            "kind": "command"
+          }
+        ]
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "more than one approval matches"
+      ]
+    },
+    {
+      "name": "approve when only another kind of request waits",
+      "op": "approve",
+      "args": {
+        "approval_id": "exec-1",
+        "command": "touch a",
+        "answer": "deny",
+        "origin": "human"
+      },
+      "server": {
+        "status": "active",
+        "flags": [
+          "waitingOnApproval"
+        ],
+        "turn": "t-1",
+        "pending": [],
+        "other_request": true
+      },
+      "requests": [
+        [
+          "thread/read",
+          {
+            "threadId": "<thread>"
+          }
+        ],
+        [
+          "thread/resume",
+          {
+            "threadId": "<thread>"
+          }
+        ]
+      ],
+      "result": [
+        "refused",
+        "no approval waits"
+      ]
+    }
   ]
 }
