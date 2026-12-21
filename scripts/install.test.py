@@ -636,6 +636,96 @@ def fzf_act_skips_clone_when_there():
     assert m.links["/h/.local/bin/fzf"] == "/h/.local/share/forge/fzf/bin/fzf", m.links
 
 
+SHOW_DIR, SHOW_GIT, SHOW_INSTALL = "/h/.local/share/show", "/h/.local/share/show/.git", "/h/.local/share/show/install.sh"
+SHOW_CLONE = {SHOW_DIR: "", SHOW_GIT: "", SHOW_INSTALL: ""}
+SHOW_ANSWERS = {"agents": ["claude"], "multiplexers": ["herdr-core"], "starts": "herdr-core", "home": False,
+                "sandboxed": False, "show": True}
+SHOW_MANUAL = "manual: show (not a git clone; left alone)"
+
+
+@test
+def show_question_comes_only_with_the_herdr_app():
+    found = install.survey(Fake())
+    ask = Script(["claude"], ["herdr-core"], False, False, True)
+    a = install.ask_answers(Fake(), ask, found)
+    assert a["show"] is True and ask.asked[-1].startswith("Show, to draw"), (a, ask.asked)
+    ask = Script(["claude"], ["tmux"], False, False)
+    a = install.ask_answers(Fake(), ask, found)
+    assert a["show"] is False and not any(q.startswith("Show") for q in ask.asked), (a, ask.asked)
+    assert install.survey(Fake(files={SHOW_INSTALL: ""}))["show"] is True
+    assert install.survey(Fake())["show"] is False
+
+
+@test
+def show_part_is_listed_only_when_asked_for_with_the_app():
+    core = dict(SHOW_ANSWERS, show=False)
+
+    def keys(a):
+        return [part.key for part, _, _ in install.listing(Fake(), a)]
+
+    assert "show" not in keys(core) and "show" not in keys({k: v for k, v in core.items() if k != "show"})
+    assert "show" in keys(SHOW_ANSWERS)
+    assert "show" not in keys(dict(SHOW_ANSWERS, multiplexers=["tmux"], starts="tmux"))
+
+
+@test
+def show_act_clones_then_runs_its_installer():
+    part = find("show")
+    m = Fake()
+    assert part.check(m, {}) == ("missing", "show")
+    m.ok(("git", "clone"))
+    m.effects[("git", "clone")] = lambda machine, argv: machine.files.update(SHOW_CLONE)
+    assert part.act(m, {}, Script()) is True
+    assert ("run", ("git", "clone", "https://github.com/jasonrr/show", SHOW_DIR)) in m.calls, m.calls
+    assert ("hand", ("bash", SHOW_INSTALL)) in m.calls, m.calls
+    assert part.check(m, {}) == ("old", "show, update")  # a clone is always run again: no done state
+    broken = Fake()  # git fails: its installer does not run
+    assert part.act(broken, {}, Script()) is False
+    assert not [call for call in broken.calls if call[0] == "hand"], broken.calls
+
+
+@test
+def show_act_pulls_a_clone_that_is_there():
+    part = find("show")
+    m = Fake(files=dict(SHOW_CLONE))
+    m.ok(("git", "-C"))
+    assert part.check(m, {}) == ("old", "show, update")
+    assert part.act(m, {}, Script()) is True
+    assert ("run", ("git", "-C", SHOW_DIR, "pull", "--ff-only")) in m.calls, m.calls
+    assert not [call for call in m.calls if call[:2] == ("run", ("git", "clone"))], m.calls
+    assert ("hand", ("bash", SHOW_INSTALL)) in m.calls, m.calls
+    assert part.check(m, {}) == ("old", "show, update")
+
+
+@test
+def show_runs_again_after_an_install_that_failed():
+    part = find("show")
+    m = Fake(files=dict(SHOW_CLONE))
+    m.ok(("git", "-C"))
+    m.effects[("bash", SHOW_INSTALL)] = lambda machine, argv: 1  # install.sh fails, or is interrupted
+    with parts(part):
+        left, out = printed(lambda: install.work(m, SHOW_ANSWERS, Script(), print))
+    assert left == {"show"} and "Install show ... failed" in out, (left, out)
+    m.effects[("bash", SHOW_INSTALL)] = lambda machine, argv: 0  # the next run runs it again, and it ends well
+    with parts(part):
+        left, out = printed(lambda: install.work(m, SHOW_ANSWERS, Script(), print))
+    assert left == set() and "Install show ... done" in out, (left, out)
+    assert [call for call in m.calls if call == ("hand", ("bash", SHOW_INSTALL))] == [("hand", ("bash", SHOW_INSTALL))] * 2
+
+
+@test
+def show_folder_that_is_not_a_clone_is_left_alone():
+    part = find("show")
+    m = Fake(files={SHOW_DIR: "", SHOW_INSTALL: ""})
+    assert part.check(m, {}) == ("cannot", SHOW_MANUAL)
+    with parts(part):
+        left, out = printed(lambda: install.work(m, SHOW_ANSWERS, Script(), print))
+    assert left == set() and SHOW_MANUAL in out, (left, out)  # optional: it does not fail the install
+    assert part.act(m, {}, Script()) is False
+    assert not [call for call in m.calls if call[0] in ("run", "hand")], m.calls
+    assert all(install.settled(row) for row in install.listing(m, SHOW_ANSWERS) if row[0].key == "show")
+
+
 @test
 def herdr_mods_check_requires_the_current_link():
     check = find("herdr-mods").check
@@ -1148,7 +1238,7 @@ def whole(m, ask, argv=()):
         return printed(lambda: install.main(list(argv), ask, m))
 
 
-BARE_ANSWERS = (["claude", "omp"], ["herdr-core", "orca"], "herdr-core", True, True)
+BARE_ANSWERS = (["claude", "omp"], ["herdr-core", "orca"], "herdr-core", True, True, False)  # the last: no show
 
 
 def bare_machine():
@@ -1218,7 +1308,7 @@ def whole_design_mac():
     assert left[0][0] == "old", left
     home = [detail for part, state, detail in rows if part.key == "home" and state == "done"]
     assert home and home[0].endswith("opens agents on the relay)"), rows
-    ask = Script(["claude", "codex"], ["herdr-core"], True, False, True)
+    ask = Script(["claude", "codex"], ["herdr-core"], True, False, False, True)  # home, no Sandboxed, no show, go
     code, out = whole(m, ask)
     assert code == 0, out
     assert out.rstrip().endswith("Forge is fully running. Restart Claude Code, or run /reload-plugins."), out
