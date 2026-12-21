@@ -3,7 +3,11 @@ name = "hermes-muster"
 version = "0.21.3"
 description = "Human-directed coding agents in terminal panes: runs, requests, a pipeline and cleanup, with decisions in Home or on the command line."
 requires-python = ">=3.11"
-dependencies = ["questionary>=2", "tomlkit>=0.13"]
+dependencies = [
+    "questionary>=2",
+    "tomlkit>=0.13",
+    "websockets>=17.4",
+]
 
 [build-system]
 requires = ["setuptools>=68"]
