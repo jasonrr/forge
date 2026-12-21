@@ -37,6 +37,9 @@ class HcWorld(OrcaWorld):
         self.hc_send = "started"     # started | not_started | blocked
         self.hc_late = 0             # `hc get`s a new Claude answers with no status yet (booting)
         self.booting = {}            # address -> `hc get`s left before its status shows
+        self.hc_runs = []            # each program argv given to `hc run` (none for a bare shell)
+        self.hc_fg_late = 0          # `hc get`s a terminal made with a program answers with no foreground (live: about 1 s)
+        self.fg_late = {}            # address -> such `hc get`s left
 
     def reading(self, address):
         t = self.hc.get(address)
@@ -66,7 +69,7 @@ class HcWorld(OrcaWorld):
         self.procs[self.pid] = (1, "-/bin/zsh -l")
         self.hc[address] = {"address": address, "name": name, "cwd": cwd, "labels": dict(labels or {}),
                             "pid": self.pid, "state": "live", "status": None, "status_ms": None, "turn": 0,
-                            "foreground": None}
+                            "foreground": None, "argv": None}
         return address
 
     def hc_claude(self, address, state):
@@ -80,6 +83,13 @@ class HcWorld(OrcaWorld):
                  foreground={"argv": list(argv), "cwd": t["cwd"], "name": "2.1.328" if self.kind == "claude" else argv[0],
                              "pid": self.pid})
         self.booting[address] = self.hc_late
+
+    def hc_exit(self, address):
+        """The agent exited: the app's wrapper execs a login shell, the terminal's own process; hc keeps the status."""
+        t = self.hc[address]
+        for pid in [p for p, (ppid, _) in self.procs.items() if ppid == t["pid"]]:
+            del self.procs[pid]
+        t.update(foreground=None, argv=["/bin/zsh", "-li"])
 
     def hc_live(self, clone, branch, name, state="idle"):
         """A checkout with a named, labelled terminal running Claude, made before this test. Returns (path, address)."""
@@ -96,7 +106,9 @@ class HcWorld(OrcaWorld):
                     del self.procs[pid]
                 self.pid += 1
                 self.procs[self.pid] = (1, "-/bin/zsh -l")
-                t.update(pid=self.pid, status=None, foreground=None)
+                t.update(pid=self.pid, status=None, foreground=None, argv=None)
+                self.fg_late.pop(t["address"], None)  # a restarted shell shows its foreground at once
+                self.booting.pop(t["address"], None)
 
     def find(self, target):
         """The live terminal with this name or address, else a finished one, else None."""
@@ -142,19 +154,23 @@ class HcWorld(OrcaWorld):
     def shown(self, t):
         """`hc get`'s shape (live check): a shell at its prompt is its own foreground (`/bin/zsh -l`); a booting
         Claude has no status yet."""
-        out = {k: v for k, v in t.items() if k != "foreground"}
+        out = {k: v for k, v in t.items() if k not in ("foreground", "argv")}
+        if self.fg_late.get(t["address"]):
+            self.fg_late[t["address"]] -= 1
+            return out | {"cols": 200}  # live: no foreground key for about 1 s after hc run
         if self.booting.get(t["address"]):
             self.booting[t["address"]] -= 1
             out["status"] = None
-        shell = {"argv": ["/bin/zsh", "-l"], "cwd": t["cwd"], "name": "zsh", "pid": t["pid"]}
+        shell = {"argv": t["argv"] or ["/bin/zsh", "-l"], "cwd": t["cwd"], "name": "zsh", "pid": t["pid"]}
         return out | {"cols": 200, "foreground": t["foreground"] or shell}
 
     def hc_cmd(self, argv):
         if argv[1] == "read":
             t = self.find(argv[2])
             return f"screen of {t['address']}\n"
-        assert "--json" in argv, argv
-        args = [a for a in argv[1:] if a != "--json"]
+        cut = argv.index("--") if "--" in argv else len(argv)
+        assert "--json" in argv[:cut], argv  # after `--` it would be the program's or the text's own word
+        args, rest = [a for a in argv[1:cut] if a != "--json"], argv[cut + 1:]
         verb = args[0]
         if verb == "run":
             assert {"--bg", "--no-parent", "--outlive-parent", "--keep"} <= set(args), argv
@@ -162,7 +178,15 @@ class HcWorld(OrcaWorld):
             if any(t["name"] == name and t["state"] == "live" for t in self.hc.values()):
                 fail(argv, "name_taken")
             labels = dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "--label")
-            return json.dumps(self.row(self.hc[self.term(name, cwd, labels)]))
+            address = self.term(name, cwd, labels)
+            if rest:  # hc starts it as the terminal's own process (live 2026-12-20): nothing is typed
+                self.hc_runs.append(rest)
+                self.hc[address]["argv"] = rest
+                self.fg_late[address] = self.hc_fg_late
+                fake_inbox.started(self, address, rest)
+                if self.hc_start != "none":
+                    self.hc_claude(address, self.hc_start)
+            return json.dumps(self.row(self.hc[address]))
         if verb == "get":
             t = self.find(args[1])
             if t is None:
@@ -191,18 +215,12 @@ class HcWorld(OrcaWorld):
             self.interrupted.append(args[1])
             return json.dumps({"key": "esc", "outcome": self.interrupt_outcome})
         if verb == "send":
-            cut = args.index("--")
-            opts, (target, text) = args[1:cut], args[cut + 1:]
+            opts, (target, text) = args[1:], rest
             t = self.find(target)
             if t is None or t["state"] != "live":
                 fail(argv, "not_found", 3)
-            if t["foreground"] is None:  # a shell at its prompt: muster types Claude's command line
-                assert "--wait" not in opts
-                self.typed.append(text)
-                fake_inbox.started(self, t["address"], shlex.split(text))
-                if self.hc_start != "none":
-                    self.hc_claude(t["address"], self.hc_start)
-                return json.dumps({"started": None, "status": None, "turn": t["turn"]})
+            if t["foreground"] is None:  # a shell at its prompt: nothing types a start line into it any more
+                raise AssertionError(f"typed into a shell: {text[:80]}")
             if (t["status"] or {}).get("state") == "blocked" or self.hc_send == "blocked":
                 fail(argv, "blocked", 9)  # refused before typing
             assert opts in (["--wait", "--timeout", "10"], []), opts
