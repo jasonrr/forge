@@ -534,7 +534,8 @@ def take_pane(rec, save, env):
         return
     rec["step"] = "tab"
     save(rec)
-    # ponytail: a crash between this create and the save below leaves one empty shell tab behind.
+    # ponytail: a crash between this create and the save below leaves one empty shell tab behind (none on herdr-core:
+    # open_tab makes no terminal there, start_agent does).
     # A fresh shell tab, not the layout's own claude pane: its start races any scripted exit.
     creation = {}
     options = {"creation": creation} if multiplexer.NAME == "orca" else {}
