@@ -47,3 +47,4 @@ Two changes, in this order. The human answered questions 1 to 6; each other choi
 - T2 commit 39ef3011 — deviation: none — not fixed: none
 - T3 commit 04e93214 — deviation: none — not fixed: none
 - T4 commit 852466ab — deviation: none — not fixed: none
+- T5 commit 5fa7d5a8 — deviation: none — not fixed: none
