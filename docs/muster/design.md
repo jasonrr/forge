@@ -47,17 +47,16 @@ muster starts the ordinary terminal program of Claude Code, Codex, pi or omp in 
 
 **Cost:** a Sandboxed run needs a multiplexer with terminals: the herdr TUI (the default), the Herdr desktop app, Orca or tmux. Each has a module of its own in `muster/multiplexers/`, and each agent has one in `muster/`, to keep in step with new versions of those programs. The relay holds an agent with no terminal, for Full access work only.
 
-## Messages do not go through the terminal
+## Messages go to an inbox
 
-A message to a running agent is a file in its inbox folder (Claude Code, pi, omp) or a request to its app-server (Codex). The agent's program confirms that it accepted the message, and the message says whether a person, a worker or a coordinator sent it. Text typed into a terminal gives neither.
-
+A message to a running agent is a file in its inbox folder (Claude Code, pi, omp) or a request to its app-server (Codex). The agent's program confirms that it accepted the message, and the message says whether a person, a worker or a coordinator sent it.
 **Cost:** an agent that was started without an inbox cannot get a message. If no confirmation arrives, muster reports the result as uncertain and does not send again, because a second copy could repeat the work.
 
 ## The operating system limits a role
 
-A prompt can ask an agent to stay within limits, but cannot enforce them. A role therefore runs in a macOS sandbox. It cannot read your home folder or muster's own files, except its own run's files and the paths in `sandbox_reads`, and it writes only to the folders in its contract (`muster/roles.py`).
+An instruction in a prompt does not enforce a limit, so a role runs in a macOS sandbox. It cannot read your home folder or muster's own files, except its own run's files and the paths in `sandbox_reads`, and it writes only to the folders in its contract (`muster/roles.py`).
 
-**Cost:** Sandboxed runs need macOS and `srt`, Anthropic's sandbox runtime. A role's commands have no network, so dependencies are installed before it starts. A role can still read the rest of the disk, and a pi or omp role can read the credential it runs on. [Security and disclosure](reference.md#security-and-disclosure) has the details.
+**Cost:** Sandboxed runs need macOS and `srt`, Anthropic's sandbox runtime. A role's commands reach no network host, except that a reviewer can reach servers on this machine. Dependencies are installed by a separate command, `role_prepare`, which can reach only the hosts in `role_prepare_domains`. A role can still read the rest of the disk, and a pi or omp role can read the credential it runs on. [Security and disclosure](reference.md#security-and-disclosure) has the details.
 
 ## muster commits and publishes
 
@@ -69,7 +68,7 @@ A role cannot write to the git directory. muster runs the test command in the sa
 
 The reviews are done by agents, so by default a person makes the last check. A finished pull request becomes a request with three answers: merge it, send feedback or leave it open. muster merges the commit that was reviewed; if the branch has changed since, GitHub refuses the merge. Questions about stuck work also become requests, so a person can answer without opening the agent's terminal.
 
-**Cost:** work waits until the person answers. Two settings remove the wait: `merge_rule` for a repository and `--mode yolo` for a run. Both need a clean branch review and no check that failed or still runs.
+**Cost:** work waits until the person answers. Two settings remove the wait: `merge_rule` for a repository and `--mode yolo` for a run. Both need a clean review of the branch and passed checks. `merge_rule` also needs every changed file to be inside `merge_paths`; where a condition is not met, muster asks the person.
 
 ## GitHub identity limits what a role can do
 
