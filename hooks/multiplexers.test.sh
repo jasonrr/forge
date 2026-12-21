@@ -70,7 +70,8 @@ orca_agent=$(sed -n '/^### Agent$/,/^## /p' multiplexers/orca.md)
 for kind in claude codex pi omp; do
   grep -qF -- "\`$kind\`" <<<"$orca_agent" || fail "multiplexers/orca.md: missing model kind $kind"
 done
-grep -qF -- 'add `--model <resolved-model>` for any of the four kinds' <<<"$orca_agent" || fail "multiplexers/orca.md: resolved model must apply to every supported kind"
+grep -qF -- 'add `--model <resolved-model>` for claude, pi or omp' <<<"$orca_agent" || fail "multiplexers/orca.md: resolved model must apply to claude, pi and omp"
+grep -qF -- 'codex-start.sh" codex --dangerously-bypass-approvals-and-sandbox' <<<"$orca_agent" || fail "multiplexers/orca.md: Codex must start with its own server"
 grep -qF -- 'with no resolved model, omit `--model`' <<<"$orca_agent" || fail "multiplexers/orca.md: missing unmapped default"
 grep -qF -- 'same model' <<<"$orca_agent" || fail "multiplexers/orca.md: retry must keep model"
 for needle in 'tmux.py pair ' 'launch-worker' 'harness.py report' 'forge_return_address'; do
@@ -82,12 +83,13 @@ for f in herdr-app herdr orca; do
   done
 done
 # A Codex that forge starts runs codex-start.sh, and a codex dispatcher's report is never typed.
-for f in herdr-app; do
+for f in herdr-app herdr orca; do
   for needle in 'multiplexers/codex-start.sh' 'harness.py address codex'; do
     grep -qF -- "$needle" multiplexers/$f.md || fail "multiplexers/$f.md: missing $needle"
   done
 done
 ! grep -n 'hc send <dispatcher-terminal>' multiplexers/herdr-app.md || fail "multiplexers/herdr-app.md: a typed report is back"
+! grep -nE 'herdr agent prompt <dispatcher-pane-id>|orca orchestration send' multiplexers/herdr.md multiplexers/orca.md || fail "a typed Codex-dispatcher report is back"
 # A tool of a Codex with its own app-server (codex-start.sh, or the engine) runs under that server: Track's owner walk passes exactly that hop.
 (
   eval "$(sed -n '/^forge_track_owner() {$/,/^}$/p' multiplexers/herdr-app.md)"

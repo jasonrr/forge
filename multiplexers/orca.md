@@ -1,6 +1,6 @@
 # Orca
 
-Checked against Orca CLI 1.4.272 on 2026-12-02: an agent in an Orca terminal followed this file to open a checkout, start a child, get its report and look at it once. Close was checked by hand on 1.4.287 the same day (all but "The space you are in"). Orca starts the agent itself: this file passes a kind and holds no command line for any agent.
+Checked against Orca CLI 1.4.272 on 2026-12-02: an agent in an Orca terminal followed this file to open a checkout, start a child, get its report and look at it once. Close was checked by hand on 1.4.287 the same day (all but "The space you are in"). Orca starts claude, pi and omp itself: this file passes their kind. A Codex starts with forge's start helper (**Agent**), because Orca's own launch gives it no app-server of its own.
 
 ## Detect
 
@@ -24,30 +24,29 @@ From a skill that is already in the track's worktree: the checkout exists, so ma
 
 ### Agent
 
-Your kind is the agent you are: `claude`, `codex`, `pi` or `omp`. It must be an `id` in `orca agent installed --json` (`.result.agents[].id`); any other kind: do not dispatch, say why and offer to work in this session. Write the first prompt (the brief) to `<checkout>/.forge-brief.md`, then:
+Your kind is the agent you are: `claude`, `codex`, `pi` or `omp`. It must be an `id` in `orca agent installed --json` (`.result.agents[].id`); any other kind: do not dispatch, say why and offer to work in this session. A `codex` start is the one below, not `orca agent launch`. For claude, pi or omp, write the first prompt (the brief) to `<checkout>/.forge-brief.md`, then:
 
     orca agent launch --agent <kind> --worktree "path:<checkout>" --surface terminal --prompt "Read .forge-brief.md in this folder, delete it, then follow it." --json
 
-`--surface terminal` is needed: an agent Orca opens as a chat has no handle and cannot send its report. The resolved model is the skill's chosen model name for Claude and the value mapped to that name by the dev-loop file's `<kind>-models:` line for Codex, pi or omp, as the skill says. With a resolved model, add `--model <resolved-model>` for any of the four kinds; for pi use the provider/id from the mapping, as listed by `orca agent models --agent pi --worktree "path:<checkout>" --json`. With no selection (or no mapped value for Codex, pi or omp), there is no resolved model; with no resolved model, omit `--model` and use the agent's own default. If the launch is refused for the model, say what Orca said and offer to work in this session; never launch without the selected model as a fallback. A short first prompt with no backtick, quote or dollar sign may go in `--prompt` directly. The child's handle is `.result.outcome.handle`. If the reply is an error with `operationId`, run the same command again with the same model (if selected) and `--retry-launch <operationId>`, once; never start a second launch. For the skill's dispatch log: the checkout path, the branch and the child's handle. Orca starts the agent in the permission mode the human set in Orca for new agents.
+`--surface terminal` is needed: an agent Orca opens as a chat has no handle and cannot send its report. The resolved model is the skill's chosen model name for Claude and the value mapped to that name by the dev-loop file's `<kind>-models:` line for Codex, pi or omp, as the skill says. With a resolved model, add `--model <resolved-model>` for claude, pi or omp; for pi use the provider/id from the mapping, as listed by `orca agent models --agent pi --worktree "path:<checkout>" --json`. With no selection (or no mapped value for Codex, pi or omp), there is no resolved model; with no resolved model, omit `--model` and use the agent's own default. If the launch is refused for the model, say what Orca said and offer to work in this session; never launch without the selected model as a fallback. A short first prompt with no backtick, quote or dollar sign may go in `--prompt` directly. The child's handle is `.result.outcome.handle`. If the reply is an error with `operationId`, run the same command again with the same model (if selected) and `--retry-launch <operationId>`, once; never start a second launch. For the skill's dispatch log: the checkout path, the branch and the child's handle. Orca starts the agent in the permission mode the human set in Orca for new agents.
 
 If the launch fails after the checkout exists, the checkout stays: tell the human its path and offer to go on there in this session.
 
 From /forge:start: the same command, with the skill's first prompt and no model.
 
+**codex:** write the brief to `<checkout>/.forge-brief.md`, then:
+
+    orca terminal create --worktree "path:<checkout>" --command 'sh "<plugin>/multiplexers/codex-start.sh" codex --dangerously-bypass-approvals-and-sandbox -- "Read .forge-brief.md in this folder, delete it, then follow it."' --json
+
+With a resolved model, add `-m <resolved-model>` after the bypass flag, before `--`; with none, Codex uses its own default. The child's handle is `.result.terminal.handle`. Orca types this one start line into the new terminal's shell: Orca has no start by argument list, and nothing else is typed. The bypass turns off Codex's own sandbox, as in the other multiplexers; Orca's setting for new agents does not apply to this start. If the command fails, do not run it again: tell the human what Orca said.
+
+From /forge:start, for codex: write the start line to `<checkout>/.forge-start.txt`, and use `"$(cat .forge-start.txt)"` in place of the quoted prompt, after the same `--`. Once `orca terminal read --terminal <handle> --screen --json` shows the Codex screen, remove `<checkout>/.forge-start.txt`.
+
 ## Return address
 
 **When you (the dispatcher) are claude, pi or omp:** call your `forge_return_address` tool and put its JSON in the brief as the return address. The child reports with `python3 <plugin>/multiplexers/harness.py report '<address-json>' "<report line>"` and never types into your terminal. Put these rules in the brief too: exit 2 means the outcome is uncertain, so tell the human and never send again; `report not sent` means the line has the wrong shape, so correct it and run the command again; any other failure means refused, so tell the human. In Claude Code the tool's full name is `mcp__forge__forge_return_address`. If you have no such tool (a forge plugin from before this change, or a session outside a multiplexer), do not dispatch: work in this session and say why.
 
-The command below is for a codex dispatcher only.
-
-Your address is your `$ORCA_TERMINAL_HANDLE`. Put this block in the brief with it filled in:
-
-    Report back when you finish, on every exit path — done, blocked awaiting the operator,
-    stopped by a stop condition, or abandoned. Your last action is:
-    orca orchestration send --to <dispatcher-handle> --subject "<slug>" --body "<report line>" --json
-    If it fails, do only what its message says, once, then tell the human the report could not be delivered. Never type into the dispatcher's terminal instead.
-
-When the report comes, Orca types a notice into your terminal: "You have 1 orchestration message. Run `orca orchestration check`." Run that command; its output is the report. The child's send prints a warning that your address "is a live terminal-only mailbox": that is expected.
+**When you (the dispatcher) are codex:** run `python3 <plugin>/multiplexers/harness.py address codex` in your shell tool, and put the JSON it prints in the brief as the return address. The child reports with the same `harness.py report` command and the same rules as above. The report reaches you through your own app-server (`codex queue`), with nothing typed. This works only for a Codex that the start helper started (`<plugin>/multiplexers/codex-start.sh`, as **Agent** starts every Codex). When the command exits 1, it prints `address refused: <reason>`. The usual cause is a Codex that neither the start helper nor the engine started, with no app-server of its own, or a Codex whose screen has ended. Then do not dispatch: work in this session, and tell the human the reason and that a Codex started with the helper can dispatch.
 
 ## Close
 
