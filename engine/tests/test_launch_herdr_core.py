@@ -94,9 +94,7 @@ def test_a_launch_with_no_window_runs_hidden(w, monkeypatch):
     assert "herdr.space" not in w.find(rec["name"])["labels"]
 
 
-def test_a_crash_after_hc_run_with_no_window_recovers_once_a_window_is_up(w, monkeypatch):
-    # ponytail: the pane is saved before hc run, so recovery skips take_pane and a hidden terminal is not labelled into
-    # the new window's space (open_tab did it on a crash inside it); add a label in take_agent if that bites.
+def test_a_crash_after_hc_run_with_no_window_then_a_window_gets_a_space(w, monkeypatch):
     w.window = w.opens = False
     jump(monkeypatch, 0, 31)
     w.crash_after = STEPS["start"]
@@ -105,6 +103,7 @@ def test_a_crash_after_hc_run_with_no_window_recovers_once_a_window_is_up(w, mon
     w.window = True
     ensure(w, last(w))
     assert len(calls(w, "hc", "run")) == 1
+    assert [c for c in calls(w, "hc", "label") if any(a.startswith("herdr.space=") for a in c)]
     assert len(w.submitted) == 1
 
 

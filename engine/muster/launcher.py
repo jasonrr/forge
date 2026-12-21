@@ -513,6 +513,8 @@ def take_pane(rec, save, env):
                 if (original or rec["pane"].startswith("orca:")) and not multiplexer.same_incarnation(
                         original, multiplexer.terminal_identity(row)):
                     raise LaunchFailure("refused", f"Orca terminal for {rec['pane']} changed or has no saved incarnation")
+            if multiplexer.NAME == "herdr-core":  # labels a terminal made while no window was up into its space
+                multiplexer.open_tab(rec["workspace"], rec["path"], rec["tab"], env, rec["name"])
             return
         if multiplexer.NAME == "orca":
             raise LaunchFailure("refused", f"recorded pane {rec['pane']} is gone; check it before recovering")
@@ -690,9 +692,11 @@ def take_agent(rec, save, hook, env, creation=None):
             raise LaunchFailure("readiness", f"cannot prove original wrapped agent ownership of {rec['pane']}")
         started = not rec.get("identity")
     if started:
+        # herdr-core: the pane IS the terminal's name, so a second lookup by name can only find this pane's own agent,
+        # one reading later; start_agent waits on it.
         elsewhere = (multiplexer.agent(rec["name"], workspace=rec["workspace"], **options) if multiplexer.NAME == "orca"
-                     else multiplexer.agent(rec["name"])) if agent is None else None
-        if elsewhere and elsewhere.get("pane_id") != rec["pane"]:  # the pane's own agent, still booting, is not another
+                     else multiplexer.agent(rec["name"])) if agent is None and multiplexer.NAME != "herdr-core" else None
+        if elsewhere:
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {elsewhere.get('pane_id')}")
         rec["step"] = "agent"
         save(rec)

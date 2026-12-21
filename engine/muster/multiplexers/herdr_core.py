@@ -358,7 +358,7 @@ def start_agent(name, kind_, pane_id, argv, env, clean=False, *, workspace, path
             raise core.CommandError(f"herdr-core: {pane_id} has a shell with work in it ({work[0][2][:80]}); "
                                     "nothing started")
         core.run(["sh", "-c", end_step(t["address"])])  # nothing runs in it: make it again with the agent
-        t, running = None, []
+        running = []
     if running and not runs(running, kind_):
         raise core.CommandError(f"herdr-core: {pane_id} already runs {' '.join(running)[:80]}; nothing started")
     create(workspace, path, pane_id, start_line(argv, env, clean))
