@@ -1919,7 +1919,9 @@ def current_delivery(card, target, evidence, bound_at, *, drain=True):
                 return None
             return False
         rec, identity, session = delivery_record(card, target, drain=drain, presence=presence)
-        if delivery_target(rec, identity, session) != target:
+        # the kind is not compared: a session bound before its hooks named its agent was bound as claude (core.kind_of's
+        # default), and its next hook event naming pi is still that session. Its id, pane, pid and start stay compared.
+        if {**delivery_target(rec, identity, session), "agent_kind": target["agent_kind"]} != target:
             return False
         return stopping.same_session(rec, identity)
     except (OSError, TypeError, ValueError, KeyError, core.CommandError):
