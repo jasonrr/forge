@@ -2729,7 +2729,7 @@ def orchestrated(run, state, req, klass):
 
 def ask_orchestrator(run, state, question=None):
     """Put question asking["n"] to the orchestrator: write its file when question is given, then start a session the
-    first time, else type it as the live one's next prompt (decisions.type_prompt, as a send-back is typed). Returns
+    first time, else send it as the live one's next prompt (decisions.type_prompt, as a send-back is sent). Returns
     ("wait", None), or what orchestrator_failed returns when it could not be put."""
     card, asking = run["card"], state["asking"]
     stopping.check(card)
