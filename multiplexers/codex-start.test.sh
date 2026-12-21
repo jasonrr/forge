@@ -62,7 +62,7 @@ sock=$(socket_of one)
 case $sock in /tmp/fcx.??????/s) ;; *) fail "unexpected socket path $sock" ;; esac
 [ "$(ls -ld "$(dirname "$sock")" | cut -c1-10)" = drwx------ ] || fail "the socket folder is not 0700"
 printf '%s\0' app-server --listen "unix://$sock" | cmp -s - "$t/one/server.args" || fail "the server got other arguments"
-printf '%s\0' --remote "unix://$sock" "${args[@]:1}" | cmp -s - "$t/one/tui.args" || fail "the screen got other arguments"
+printf '%s\0' --remote "unix://$sock" --dangerously-bypass-hook-trust "${args[@]:1}" | cmp -s - "$t/one/tui.args" || fail "the screen got other arguments"
 
 # 2. Each start makes a new folder.
 set +e; start two ok "" codex; set -e
@@ -88,13 +88,14 @@ set +e; start five ok "" claude --x; code=$?; set -e
 [ "$code" = 2 ] || fail "another program gave exit $code"
 [ ! -f "$t/five/server.args" ] || fail "a server started for another program"
 
-# 6. The -c pairs before "--" also go to the server, before --listen; --no-daemon before "--" is dropped for the screen;
+# 6. The -c pairs before "--" also go to the server, before --listen; --no-daemon before "--" is dropped for the screen,
+# which gets the hook-trust flag once, also when the caller gave it (the server has no such flag);
 # what follows "--" is never touched.
-set +e; start six ok "" codex --no-daemon -c 'a b="c d"' -m m -- --no-daemon -c 'p=q'; code=$?; set -e
+set +e; start six ok "" codex --no-daemon --dangerously-bypass-hook-trust -c 'a b="c d"' -m m -- --no-daemon --dangerously-bypass-hook-trust -c 'p=q'; code=$?; set -e
 [ "$code" = 7 ] || fail "case six: the screen did not run (exit $code): $(cat "$t/six/out")"
 sock=$(socket_of six)
 printf '%s\0' app-server -c 'a b="c d"' --listen "unix://$sock" | cmp -s - "$t/six/server.args" || fail "the server did not get exactly the -c pairs"
-printf '%s\0' --remote "unix://$sock" -c 'a b="c d"' -m m -- --no-daemon -c 'p=q' | cmp -s - "$t/six/tui.args" || fail "the screen got other arguments"
+printf '%s\0' --remote "unix://$sock" --dangerously-bypass-hook-trust -c 'a b="c d"' -m m -- --no-daemon --dangerously-bypass-hook-trust -c 'p=q' | cmp -s - "$t/six/tui.args" || fail "the screen got other arguments"
 
 # 7. A server left with parent pid 1 on an fcx folder is ended and its folder removed; other lines are left alone.
 ( /bin/sleep 60 & echo $! > "$t/orphan.pid" )  # its parent ends at once: parent pid 1, as a left-over server

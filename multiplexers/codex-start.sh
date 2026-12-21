@@ -7,6 +7,9 @@
 # argument, byte for byte, except "--no-daemon" before "--": Codex refuses --no-daemon with --remote (seen live
 # 2026-12-21), and a server of its own already keeps this Codex off the shared one. The server is a child of this
 # shell, so after the exec it is a child of the Codex screen, in its process group.
+# The screen also gets --dangerously-bypass-hook-trust, once (the human's decision of 2026-12-21; the engine does the
+# same): else each change of the forge plugin opens "Hooks need review" and the first prompt waits there. It means
+# that hooks checked into the repository (.codex/) run too without Codex asking.
 # Run it as a pane's start command. Never type its lines into an interactive shell: job control would move the server
 # to a process group of its own.
 case ${1##*/} in codex) ;; *) echo "codex-start.sh: the first argument must be the codex program" >&2; exit 2 ;; esac
@@ -56,9 +59,9 @@ shift
 n=$#
 prev=
 after=
-for a do  # every argument again, without --no-daemon before "--"
+for a do  # every argument again, without --no-daemon and the hook-trust flag before "--"
   if [ -z "$after" ] && [ "$prev" != -c ]; then
-    [ "$a" = --no-daemon ] && continue
+    case $a in --no-daemon|--dangerously-bypass-hook-trust) continue ;; esac
     [ "$a" = -- ] && after=1
   fi
   prev=$a
@@ -66,4 +69,4 @@ for a do  # every argument again, without --no-daemon before "--"
 done
 shift "$n"
 trap - INT TERM HUP
-exec "$program" --remote "unix://$sock" "$@"
+exec "$program" --remote "unix://$sock" --dangerously-bypass-hook-trust "$@"
