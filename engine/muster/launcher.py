@@ -405,8 +405,6 @@ def first_prompt_session(directory, launch, *, missing=None):
     return session
 
 
-
-
 def thread_of(directory, launch):
     """The thread a message to an engine-started Codex goes to, read at send time: the newest live session among the
     run's prompt receipts since the launch's first prompt (a person's /new and a typed prompt make a new thread in the same
@@ -423,16 +421,20 @@ def thread_of(directory, launch):
     except (FileNotFoundError, ValueError):
         run = {}
     pipeline = run.get("pipeline_state") or {}
-    others = {(other.get("prompt") or {}).get("session")
-              for other in [run.get("launch") or {}, *pipeline.get("sessions", []), pipeline.get("orchestrator") or {}]
-              if other.get("settings") != launch.get("settings")}
+    siblings = [other for other in [run.get("launch") or {}, *pipeline.get("sessions", []), pipeline.get("orchestrator") or {}]
+                if other.get("settings") != launch.get("settings")]
+    others = {(other.get("prompt") or {}).get("session") for other in siblings}
+    briefs = {other.get("sha256") for other in siblings} - {None, launch.get("sha256")}
     live = []
     for record in session_events(directory, prompt["at"]):
         session = record.get("session")
+        if briefs & {record.get("sha256"), record.get("inner")}:
+            others.add(session)  # a sibling still starting: its receipt is here before its record names the session
         if not valid_session(session) or session in others:
             continue
         live = [s for s in live if s != session] + ([] if record.get("ended") else [session])
     return live[-1] if live else first
+
 
 def owner_of(path):
     git_dir = Path(core.run(["git", "-C", path, "rev-parse", "--absolute-git-dir"]).strip())

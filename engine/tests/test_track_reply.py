@@ -1,4 +1,5 @@
 """track.reply_to and `muster reply`: the engine's state decides when the human's text may be typed into the agent."""
+import hashlib
 import json
 import os
 import subprocess
@@ -746,6 +747,9 @@ def test_a_launch_thread_is_the_newest_live_session_since_its_first_prompt(tmp_p
     core.save_json(tmp_path / "run.json", {"pipeline_state": {"sessions": [
         {"settings": "/s-2", "prompt": {"session": "s3"}}]}})
     launcher.prompt_seen(tmp_path, {"prompt": "a sibling's brief", "session_id": "s3"}, at=14)
+    assert launcher.thread_of(tmp_path, launch) == "s1"
+    core.save_json(tmp_path / "run.json", {"pipeline_state": {"sessions": [  # its record does not name its session yet
+        {"settings": "/s-2", "prompt": {"state": "sending"}, "sha256": hashlib.sha256(b"a sibling's brief").hexdigest()}]}})
     assert launcher.thread_of(tmp_path, launch) == "s1"
     launcher.prompt_seen(tmp_path, {"prompt": "before", "session_id": "s4"}, at=9)  # before this launch's first prompt
     assert launcher.thread_of(tmp_path, launch) == "s1"

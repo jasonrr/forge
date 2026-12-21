@@ -898,7 +898,7 @@ def interrupt(args):
                 if detail.get("state") != "busy":
                     return say("Not stopped: the agent is not working")
                 outcome, detail = agent_inbox.deliver(target["agent"], target, "interrupt", turn=detail.get("turn"),
-                                                   session=target.get("session"))
+                                                      session=target.get("session"))
             if outcome == "refused":
                 return say(f"Not stopped: {detail}")
             if outcome != "ok":
