@@ -270,3 +270,32 @@ def test_peer_pid_names_the_listener():
             assert relay.peer_pid(conn) == os.getpid()
     finally:
         fake.close()
+
+
+@pytest.mark.parametrize("answer", [
+    {"thread": "x"}, {"thread": {"status": "idle"}}, {"thread": {"status": {"type": "active", "activeFlags": 5}}}])
+def test_a_misshapen_state_is_refused_before_anything_is_sent(answer, monkeypatch):
+    monkeypatch.setattr(codex_server.track, "start_time", lambda pid: "STARTED")
+    monkeypatch.setattr(Fake, "result", lambda self, method, params: answer if method == "thread/read" else {})
+    real = relay.sockets() / "real.sock"
+    fake = Fake(real, {"status": "idle"}, THREAD)
+    try:
+        address = {"socket": str(real), "pid": os.getpid(), "started": "STARTED", "thread": THREAD}
+        assert codex_server.start(address, "hello", "human") == ("refused", "no live agent at this inbox")
+    finally:
+        fake.close()
+    assert [m.get("method") for m in fake.seen] == ["initialize", "initialized", "thread/read"]
+
+
+def test_an_answer_with_no_result_to_the_request_that_acts_is_uncertain(monkeypatch):
+    monkeypatch.setattr(codex_server.track, "start_time", lambda pid: "STARTED")
+    result = Fake.result
+    monkeypatch.setattr(Fake, "result", lambda self, method, params: None if method == "turn/start"
+                        else result(self, method, params))
+    real = relay.sockets() / "real.sock"
+    fake = Fake(real, {"status": "idle"}, THREAD)
+    try:
+        address = {"socket": str(real), "pid": os.getpid(), "started": "STARTED", "thread": THREAD}
+        assert codex_server.start(address, "hello", "human") == ("uncertain", "no answer")
+    finally:
+        fake.close()

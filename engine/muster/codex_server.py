@@ -166,17 +166,24 @@ class _Server:
         if "error" in message:
             error = message["error"] if isinstance(message["error"], dict) else {}
             raise _Refused(core.display(" ".join(str(error.get("message", "refused")).split()))[:200])
-        return message["result"] if isinstance(message.get("result"), dict) else {}
+        if not isinstance(message.get("result"), dict):  # it was sent, and this answer says nothing of what it did
+            raise _Uncertain("no answer")
+        return message["result"]
 
 
 def _status(server):
     """("idle" | "busy", None | "approval" | "input") of the thread; refused when this server does not hold it."""
-    status = (server.read("thread/read", threadId=server.thread).get("thread") or {}).get("status") or {}
+    thread = server.read("thread/read", threadId=server.thread).get("thread")
+    status = thread.get("status") if isinstance(thread, dict) else None
+    if not isinstance(status, dict):
+        raise _Refused(NO_AGENT)
     if status.get("type") == "idle":
         return "idle", None
     if status.get("type") != "active":  # notLoaded: not this server's thread; systemError
         raise _Refused(NO_AGENT)
     flags = status.get("activeFlags") or []
+    if not isinstance(flags, list):
+        raise _Refused(NO_AGENT)
     return "busy", "approval" if "waitingOnApproval" in flags else "input" if "waitingOnUserInput" in flags else None
 
 
