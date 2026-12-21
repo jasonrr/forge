@@ -187,8 +187,10 @@ class World:
             return json.dumps({"result": {"panes": panes}})
         if argv[:3] == ["herdr", "pane", "process-info"]:
             pid = argv[4]
-            return json.dumps({"result": {"process_info": {"foreground_processes": self.processes.get(pid, []),
-                                                            "shell_pid": self._shell(pid)}}})
+            shell = self._shell(pid)  # like herdr: a pane that runs nothing has its shell in the foreground
+            idle = [{"name": "zsh", "pid": shell, "argv": ["-zsh"], "cmdline": "-zsh"}]
+            return json.dumps({"result": {"process_info": {"foreground_processes": self.processes.get(pid, idle),
+                                                            "shell_pid": shell}}})
         if argv == ["lsof", "-a", "-d", "cwd", "-Fpn"]:
             return ""
         if argv == ["ps", "-ww", "-A", "-o", "pid=,ppid=,command="]:
