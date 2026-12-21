@@ -118,6 +118,20 @@ def starting(argv):
     return AFTER in " ".join(argv)
 
 
+def settled(judge, sleep):
+    """judge() for a terminal of the launch that is to be waited on or made again; a refusal (core.CommandError) stands
+    only after 10 s of refusals. A login shell that has just started (its agent exited, or herdr came back after a
+    restart) runs its rc files for a second or two, and in that time looks like other work (live 2026-12-20: stty,
+    path_helper, a second zsh, or an agent record not yet dropped)."""
+    for left in reversed(range(20)):
+        try:
+            return judge()
+        except core.CommandError:
+            if not left:
+                raise
+        sleep(0.5)
+
+
 def get(name):
     if name not in NAMES:
         raise ConfigError(f"muster: multiplexer {name!r} is not one of {', '.join(NAMES)}")

@@ -25,6 +25,7 @@ from . import (
     processes,
     program,
     runs,
+    settled,
     start_line,
     starting,
     under,
@@ -135,8 +136,15 @@ def agent(target):
         raise
 
 
+def process_info(pane_id):
+    """herdr's process-info of a pane. herdr leaves out the key foreground_processes while the pane has no foreground
+    (for a moment while an agent exits, live 2026-12-20): here it is then an empty list."""
+    info = result("pane", "process-info", "--pane", pane_id)["process_info"]
+    return {**info, "foreground_processes": info.get("foreground_processes") or []}
+
+
 def foreground_processes(pane_id):
-    return result("pane", "process-info", "--pane", pane_id)["process_info"]["foreground_processes"]
+    return process_info(pane_id)["foreground_processes"]
 
 
 def words(process):
@@ -174,7 +182,7 @@ def wrapper_runs(pane_id):
     """The ownership rule, (3): the pane's own process (shell_pid) is still the start wrapper, so the agent in it is the
     one this launch started. When the agent exits, the wrapper execs a login shell, and an agent a person starts there
     later is never adopted. ps joins the argv with spaces, so the wrapper's script is matched as text in its line."""
-    shell = result("pane", "process-info", "--pane", pane_id)["process_info"].get("shell_pid")
+    shell = process_info(pane_id).get("shell_pid")
     return AFTER in processes().get(shell, (None, ""))[1]
 
 
@@ -202,7 +210,7 @@ def own_shell(pane_id):
     """The pane's one foreground process is its own shell (shell_pid), not the start wrapper still starting: no program
     runs in it. herdr_core.own_shell's rule (80743b62), which reads the foreground only; a process under that shell is
     keep's to judge, as in herdr_core.start_agent."""
-    info = result("pane", "process-info", "--pane", pane_id)["process_info"]
+    info = process_info(pane_id)
     group = info["foreground_processes"]
     argv = words(group[0]) if len(group) == 1 else []
     return (bool(argv) and program(argv[0]) in SHELLS and group[0].get("pid") == info.get("shell_pid")
@@ -211,23 +219,16 @@ def own_shell(pane_id):
 
 def keep(pane_id, kind):
     """What a start does with a live pane of its launch (ours holds): "wait" when it runs kind under the start wrapper,
-    shows no foreground yet, or runs the wrapper still starting; "remake" when it is at its own shell with no process
+    shows no foreground yet under it, or runs the wrapper still starting; "remake" when it is at its own shell with no process
     under it (the agent exited, or a tab from before stage 4b), as herdr_core.start_agent judges it. Raises for an
     agent the wrapper no longer runs (a person's own, started in the login shell left after the run's agent exited), a
     shell with work in it, or anything else. A message names the program only: an argv may hold env pairs."""
     current = agent(pane_id)
-    for _ in range(20):  # a login shell that still reads its rc files (a herdr restart makes one) shares the foreground
-        info = result("pane", "process-info", "--pane", pane_id)["process_info"]
-        group = info["foreground_processes"]
-        if len(group) < 2 or info.get("shell_pid") not in [p.get("pid") for p in group]:
-            break
-        if any(starting(words(p)) for p in group):
-            break
-        sleep(0.5)
-    if not group or any(starting(words(p)) for p in group):
+    group = foreground_processes(pane_id)
+    if any(starting(words(p)) for p in group) or not group and wrapper_runs(pane_id):
         return "wait"
     if own_shell(pane_id):  # before herdr's agent record, which may still name an agent that has just exited
-        work = under(result("pane", "process-info", "--pane", pane_id)["process_info"]["shell_pid"], processes())
+        work = under(process_info(pane_id)["shell_pid"], processes())
         if work:
             raise core.CommandError(f"herdr: {pane_id} has a shell with work in it ({program(work[0][2])}); "
                                     "nothing started")
@@ -236,6 +237,8 @@ def keep(pane_id, kind):
         if wrapper_runs(pane_id):
             return "wait"
         raise core.CommandError(f"herdr: {pane_id} already runs {kind}, not one this launch started; nothing started")
+    if not group:
+        raise core.CommandError(f"herdr: {pane_id} shows no program and no shell; nothing started")
     raise core.CommandError(f"herdr: {pane_id} already runs {program(' '.join(words(group[0]))) or '?'}; "
                             "nothing started")
 
@@ -268,7 +271,7 @@ def wrapped_role(rec):
 
 def wrapped_pid(pane_id, argv, kind, checkout, shell=None):
     """The exact role command replaced the pane shell and owns one foreground agent child."""
-    info = result("pane", "process-info", "--pane", pane_id)["process_info"]
+    info = process_info(pane_id)
     group = info["foreground_processes"]
     if len(group) != 2 or any(not p.get("cwd") or Path(p["cwd"]).resolve() != Path(checkout).resolve() for p in group):
         return None
@@ -298,7 +301,7 @@ def start_wrapped(name, kind, pane_id, argv, path, shell, save_shell, made):
     name the agent. Returns the agent child's identity."""
     now = None
     for _ in range(20):  # herdr may need a moment to show a new pane's process
-        info = result("pane", "process-info", "--pane", pane_id)["process_info"]
+        info = process_info(pane_id)
         now = process_identity(NAME, pane_id, info.get("shell_pid"))
         if now:
             break
@@ -371,7 +374,7 @@ def start_agent(name, kind, pane_id, argv, env, clean=False, *, workspace, path,
     if pane_id and not ours(pane_id, name, path):
         pane_id = None  # another launch's pane (another path, another label): left alone, a new one is made
     pane_id = pane_id or labelled(workspace, name, path)
-    if pane_id and keep(pane_id, kind) == "remake":
+    if pane_id and settled(lambda: keep(pane_id, kind), sleep) == "remake":
         close_tab(pane_id)
         pane_id = None
     made = not pane_id
@@ -430,10 +433,10 @@ def quiet(workspace, path=None):
     seen, known = [], set()
     for entry in sorted(listed, key=lambda p: p["pane_id"]):
         pid = entry["pane_id"]
-        info = result("pane", "process-info", "--pane", pid)["process_info"]
+        info = process_info(pid)
         procs = info["foreground_processes"]
-        if any(starting(words(p)) for p in procs):
-            raise NotReady(f"pane {pid}: its agent is starting")
+        if not procs or any(starting(words(p)) for p in procs):
+            raise NotReady(f"pane {pid}: its agent is starting or ending")
         # A job started with & or an agent's background command: anything under the shell that is
         # neither the pane's foreground program nor a helper. A job detached with nohup or setsid
         # leaves this tree, and closing the pane does not stop it either.
@@ -511,6 +514,6 @@ def track_owner(pane, kind, reporter=None):
     """Look up the agent behind a native Herdr pane and its foreground processes."""
     from . import track_owner as identify
 
-    info = result("pane", "process-info", "--pane", pane)["process_info"]
+    info = process_info(pane)
     foreground = [p.get("pid") for p in info["foreground_processes"]]
     return identify(NAME, pane, info["shell_pid"], processes(), kind, reporter, foreground)

@@ -76,25 +76,39 @@ def test_keep_remakes_a_shell_whose_exited_agent_herdr_still_names(world, monkey
     assert herdr.keep(pane, "claude") == "remake"
 
 
-def test_keep_waits_for_a_shell_that_still_reads_its_rc_files(world, monkeypatch):
-    """After a herdr restart the pane comes back at a new login shell (live 2026-12-20): for a moment its foreground
-    group holds the shell and what its rc files run."""
-    pane = made(world)
+def test_a_refusal_stands_only_after_the_shell_had_time_to_settle(world):
+    """A login shell that has just started runs its rc files and looks like other work (live 2026-12-20)."""
+    left, naps = [3], []
+
+    def judge():
+        if left[0]:
+            left[0] -= 1
+            raise core.CommandError("already runs path_helper")
+        return "remake"
+
+    assert multiplexers.settled(judge, naps.append) == "remake" and naps == [0.5] * 3
+    left[0] = 10_000  # real work: refused after 10 s
+    with pytest.raises(core.CommandError, match="already runs"):
+        multiplexers.settled(judge, naps.append)
+    assert len(naps) == 3 + 19
+
+
+def test_a_start_makes_a_pane_again_once_its_new_shell_has_read_its_rc_files(world, monkeypatch):
+    pane, saved = made(world), []
     world.exit_agent(pane)
-    real, booting, left = herdr.result, {"pid": 999, "argv": ["/usr/libexec/path_helper", "-s"]}, [3]
+    real, left = herdr.result, [2]
 
     def result(*args):
         got = real(*args)
-        if args[:2] == ("pane", "process-info") and left[0]:
-            got["process_info"]["foreground_processes"].append(booting)
+        if args == ("pane", "process-info", "--pane", pane) and left[0]:
+            got["process_info"]["foreground_processes"] = [{"pid": 999, "argv": ["stty", "-icanon"]}]
         return got
 
     monkeypatch.setattr(herdr, "result", result)
-    monkeypatch.setattr(herdr, "sleep", lambda seconds: left.__setitem__(0, left[0] - 1))
-    assert herdr.keep(pane, "claude") == "remake" and left == [0]
-    left[0] = 10_000  # it never settles: refused, nothing closed
-    with pytest.raises(core.CommandError, match="already runs"):
-        herdr.keep(pane, "claude")
+    monkeypatch.setattr(herdr, "sleep", lambda seconds: left.__setitem__(0, max(0, left[0] - 1)))
+    herdr.start_agent("run-x", "claude", pane, START[4:], [], workspace=world.workspace, path=world.path, tab="run",
+                      save_pane=saved.append)
+    assert saved and saved[-1] != pane and herdr.pane(pane) is None
 
 
 def test_an_own_shell_with_work_under_it_raises_and_is_not_remade(world, monkeypatch):
@@ -202,6 +216,28 @@ def test_a_starting_wrapper_that_herdr_gives_only_as_a_command_line_is_waited_on
     monkeypatch.setattr(herdr, "result", lambda *_: {"process_info": {"shell_pid": shell, "foreground_processes": group}})
     monkeypatch.setattr(herdr, "agent", lambda target: None)
     assert not herdr.own_shell(pane) and herdr.keep(pane, "claude") == "wait"
+
+
+def test_a_pane_with_no_foreground_is_unknown_and_never_an_error_of_ours(world, monkeypatch):
+    """herdr leaves the key foreground_processes out while an agent exits (live 2026-12-20)."""
+    pane = made(world)
+    real = herdr.result
+
+    def result(*args):
+        got = real(*args)
+        if args[:2] == ("pane", "process-info"):
+            del got["process_info"]["foreground_processes"]
+        return got
+
+    monkeypatch.setattr(herdr, "result", result)
+    rec = {"pane": pane, "kind": "claude", "name": "run-x", "path": world.path}
+    assert herdr.session(rec) == (None, None) and not herdr.own_shell(pane)
+    with pytest.raises(NotReady, match="starting or ending"):
+        herdr.quiet(world.workspace)
+    assert herdr.keep(pane, "claude") == "wait"  # the wrapper still runs
+    world.exit_agent(pane)
+    with pytest.raises(core.CommandError, match="no program and no shell"):
+        herdr.keep(pane, "claude")
 
 
 def test_no_pane_yet_asks_herdr_nothing(world):

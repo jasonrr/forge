@@ -73,7 +73,7 @@ def start_claude(name, argv, env, role, workspace, checkout, panes, pane_id=None
 
 
 def info(pane):
-    return herdr.result("pane", "process-info", "--pane", pane)["process_info"]
+    return herdr.process_info(pane)
 
 
 @pytest.mark.parametrize("mode", ["plain", "role"])
@@ -167,8 +167,8 @@ def test_what_herdr_keeps_on_disk_and_after_a_restart(session, tmp_path):
         print("LIVE after restart, workspace", space.get("label"), "pane labels:",
               [p.get("label") for p in listed.get("result", {}).get("panes", [])])
     pane = herdr.labelled(workspace, "live-disk", str(checkout))
-    assert pane and until(lambda: herdr.own_shell(pane), 15)
-    assert herdr.keep(pane, "claude") == "remake"  # so a recovery after a herdr restart makes the agent again
+    assert pane  # a recovery after a herdr restart finds the pane, at a login shell, and makes the agent again
+    assert multiplexers.settled(lambda: herdr.keep(pane, "claude"), time.sleep) == "remake"
     agents = json.loads(run("agent", "list", check=False).stdout or "{}").get("result", {}).get("agents", [])
     print("LIVE after restart, claude agents:", sum("claude" in json.dumps(a) for a in agents))
     print("LIVE after restart, a process holds the canary:",

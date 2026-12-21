@@ -30,6 +30,7 @@ from . import (
     processes,
     program,
     runs,
+    settled,
     start_line,
     starting,
     under,
@@ -344,18 +345,26 @@ def start_agent(name, kind_, pane_id, argv, env, clean=False, *, workspace, path
         old = known(pane_id)
         if old and labels(old).get(LABEL) == workspace:  # finished, and ours: --keep must not recover it
             core.run(["sh", "-c", end_step(old["address"])])
-    running = ((t or {}).get("foreground") or {}).get("argv") or []
-    if starting(running):
-        running = []  # the wrapper still reads its rc files: wait on it
-    elif own_shell(t):
-        work = under(t["pid"], processes())
-        if work:
-            raise core.CommandError(f"herdr-core: {pane_id} has a shell with work in it ({work[0][2][:80]}); "
-                                    "nothing started")
-        core.run(["sh", "-c", end_step(t["address"])])  # nothing runs in it: make it again with the agent
-        running = []
-    if running and not runs(running, kind_):
-        raise core.CommandError(f"herdr-core: {pane_id} already runs {' '.join(running)[:80]}; nothing started")
+
+    def empty():
+        """The terminal when it is at its own shell with nothing under it, None when it is to be waited on; else raises."""
+        now = get(pane_id)
+        running = ((now or {}).get("foreground") or {}).get("argv") or []
+        if starting(running):
+            return None  # the wrapper still reads its rc files: wait on it
+        if own_shell(now):
+            work = under(now["pid"], processes())
+            if work:
+                raise core.CommandError(f"herdr-core: {pane_id} has a shell with work in it ({work[0][2][:80]}); "
+                                        "nothing started")
+            return now
+        if running and not runs(running, kind_):
+            raise core.CommandError(f"herdr-core: {pane_id} already runs {' '.join(running)[:80]}; nothing started")
+        return None
+
+    left = settled(empty, sleep)
+    if left:
+        core.run(["sh", "-c", end_step(left["address"])])  # nothing runs in it: make it again with the agent
     create(workspace, path, pane_id, start_line(argv, env, clean))
     deadline = clock() + START_WAIT
     now, shells = None, 0
