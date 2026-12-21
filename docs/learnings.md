@@ -1771,3 +1771,16 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A system prompt section that a hooks module adds after the session's first prompt did not reach the model (it quoted the section only when the reader opened before the first prompt) → decide a section before the first prompt, or expect it only after `/clear` or a compaction.
 - Claude draws a message that waits behind an open permission dialog above that dialog, and the running tool's clock counts → a whole-pane equality check during a Claude dialog fails by the inbox too; compare from the dialog's top rule down, or choose another rule.
 - An inbox reader that answers only after a turn starts keeps its taken set in memory → a plugin reload in that window delivers the prompt again; mark a command taken in OUT before delivering it.
+
+
+## direct-start-herdr-app (PR #828, 2026-12-20)
+
+- `hc run` shows no foreground for about 1 s after the terminal is made → a start check waits through a missing foreground and never reads it as "no agent".
+- While the wrapper zsh reads its rc files the foreground is the wrapper itself, with the script in its argv → treat that as still starting, never as an agent that exited; `session` answers unknown and `quiet` raises NotReady.
+- `hc(*args)` puts `--json` last, and after a `--` it reached the program → build an `hc run` that has an argv by hand, with `--json` before the `--`.
+- A pane name was saved before its terminal existed, so recovery took the early return and skipped the step that labels the terminal → when a start moves to a later step, walk each recovery path that the earlier step did as a side effect.
+- The second lookup by name in `take_agent` found the pane's own booting agent and refused the launch → on a multiplexer whose terminal already exists, skip the lookup that guards a new one.
+- A test that compared whole environments printed the person's secret values on its first failure → compare, then report key names only; keep a dump at mode 0600 and remove it before anything that can fail.
+- SIGKILL of the terminal's process does not finish an `hc` terminal made with `--keep`: it comes back live as a shell → `hc kill` finishes a terminal in a test.
+- A simulated shell line ran the system `PATH` first after a login shell's `path_helper`, and `SHLVL` differed because `zsh -lic` execs its last command → a simulation puts the stand-ins first on `PATH` in the home's `.zprofile` and leaves `SHLVL` out of the comparison.
+- Accepting Claude's trust dialog in a live test writes to the person's config → leave the agent at the dialog when the assertion holds there.
