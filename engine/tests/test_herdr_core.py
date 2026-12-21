@@ -151,7 +151,7 @@ def test_open_tab_reuses_a_live_terminal_and_labels_it_into_a_space_later(w, mon
     jump(monkeypatch, 0, 31)
     herdr_core.create(path, path, "run-x")
     w.window = True
-    herdr_core.create(path, path, "run-x")
+    herdr_core.open_tab(path, path, "run", [], "run-x")
     assert len(calls(w, "hc", "run")) == 1
     (sid,) = w.spaces
     assert len([c for c in calls(w, "hc", "label") if c[3] == f"herdr.space={sid}"]) == 1
@@ -161,7 +161,7 @@ def test_open_tab_refuses_a_name_live_in_another_workspace(w):
     path = checkout(w)
     w.term("run-x", "/other", {"muster.path": "/other"})
     with pytest.raises(core.CommandError, match="belongs to /other"):
-        herdr_core.create(path, path, "run-x")
+        herdr_core.open_tab(path, path, "run", [], "run-x")
     assert not calls(w, "hc", "run")  # refused before anything was started or labelled
 
 
@@ -307,6 +307,46 @@ def test_start_agent_starts_nothing_over_a_shell_with_work_in_it(w):
     with pytest.raises(core.CommandError, match=r"has a shell with work in it \(npm run dev\); nothing started"):
         started(w, path)
     assert calls(w, "hc", "kill") == [] and w.hc_runs == [] and w.hc[old]["state"] == "live"
+
+
+def failing_label(w, monkeypatch):
+    fallback = core.run
+
+    def run(argv, **kw):
+        if argv[:2] == ["hc", "label"] and "herdr.space=" in argv[3]:
+            raise core.CommandError("hc label: exit 1")
+        return fallback(argv, **kw)
+    monkeypatch.setattr(core, "run", run)
+
+
+def test_a_failed_space_label_never_fails_a_start_on_a_new_terminal(w, monkeypatch):
+    path = checkout(w)
+    failing_label(w, monkeypatch)
+    started(w, path)
+    assert herdr_core.agent("run-x")["agent_status"] == "idle"
+    assert "hc label" in core.log_path("multiplexers").read_text()
+
+
+def test_a_failed_space_label_never_fails_a_reused_terminal(w, monkeypatch):
+    path = checkout(w)
+    w.window = w.opens = False
+    jump(monkeypatch, 0, 31)
+    herdr_core.create(path, path, "run-x")
+    w.window = True
+    failing_label(w, monkeypatch)
+    assert herdr_core.open_tab(path, path, "run", [], "run-x") == "run-x"
+
+
+def test_the_screen_in_an_exited_at_start_error_is_redacted(w, monkeypatch):
+    path = checkout(w)
+    w.hc_start = "none"
+    token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0" * 2
+    monkeypatch.setattr(herdr_core, "screen", lambda pane: f"boom\nGH_TOKEN={token}\n")
+    left = []
+    monkeypatch.setattr(herdr_core, "sleep", lambda s: left or left.append(w.hc_exit(w.find("run-x")["address"])))
+    with pytest.raises(core.CommandError, match="exited at start") as e:
+        started(w, path)
+    assert token not in str(e.value)
 
 
 def test_start_agent_removes_a_finished_terminal_of_its_name_first(w):

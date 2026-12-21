@@ -15,7 +15,7 @@ import secrets
 import shlex
 import time
 
-from .. import config, core
+from .. import config, core, redact
 from . import (
     QUIET,
     READY,
@@ -228,6 +228,14 @@ def mine(found, workspace, title):
                                 f"{labels(found).get(LABEL) or 'something muster did not start'}")
 
 
+def into_space(title, where):
+    """Label a terminal into its space. Like space(): visibility never fails a launch, so a failure is logged."""
+    try:
+        hc("label", title, f"herdr.space={where}")
+    except (core.CommandError, OSError) as error:
+        core.log("multiplexers", f"herdr-core: hc label herdr.space={where} failed for {title}: {error}")
+
+
 def create(workspace, path, title, argv=()):
     """The terminal named title in the checkout, in the checkout's space: argv as its program (start_line), else a login
     shell. A live terminal of that name in this workspace (a crash after create) is kept, and labelled into a space if
@@ -237,7 +245,7 @@ def create(workspace, path, title, argv=()):
     where = labels(found or {}).get("herdr.space") or space(path)
     if found:
         if where and labels(found).get("herdr.space") != where:
-            hc("label", title, f"herdr.space={where}")
+            into_space(title, where)
         return title
     try:
         core.run(["hc", "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name", title, "--cwd", path,
@@ -246,7 +254,7 @@ def create(workspace, path, title, argv=()):
         first = (str(error).splitlines() or [""])[0]
         raise core.CommandError(f"herdr-core: hc run failed for {title}: {first} ({kind(error) or 'no error kind'})") from None
     if where:
-        hc("label", title, f"herdr.space={where}")  # the shape checked live, the same call as the reuse path
+        into_space(title, where)  # the shape checked live, the same call as the reuse path
     return title
 
 
@@ -373,7 +381,7 @@ def start_agent(name, kind_, pane_id, argv, env, clean=False, *, workspace, path
         # Two readings in a row step over the moment with no foreground and the wrapper's exec.
         shells = shells + 1 if own_shell(t) and not starting(fg.get("argv") or []) else 0
         if shells == 2:  # the agent exited at start; the terminal stays for the person to read
-            lines = [line.strip() for line in screen(pane_id).splitlines() if line.strip()]
+            lines = [redact.secrets(line.strip()) for line in screen(pane_id).splitlines() if line.strip()]
             raise core.CommandError(f"herdr-core: {kind_} exited at start in {pane_id}: {' / '.join(lines[-3:])[:200]}")
         sleep(1)
     if now and now.get("agent_status") == "blocked":
