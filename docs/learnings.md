@@ -1856,4 +1856,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - In the Herdr app the Codex screen is the terminal's own program, so its server ends with it. In a herdr pane the shell stays, and so does the server, with parent pid 1: a report to it was refused with "the Codex of this address has ended", and the next start of the helper ended it and removed its folder.
 - A server that ends with its pane leaves its empty `/tmp/fcx.*` folder with the log until the system cleans `/tmp`.
 - Orca refused `path:<this worktree>` with `selector_not_found`, because Orca did not make the worktree → a live Orca proof needs a worktree that Orca knows; plan it with one.
+- A report whose send command had run but printed bytes that are no text was called "refused" (`UnicodeDecodeError` is a `ValueError`), found by the branch review → after a send has started, each error is "uncertain"; map errors where the send is, not in a wide `except` around it.
+- `test_stop_group_kills_remaining_owned_descendant` failed once in a full parallel run with live agents beside it, and passed 8 of 8 times alone → a kill-and-look test can meet a killed process that is not reaped yet when the machine is busy.
 - A small model copied a command with nested quoting wrong → give a test agent a command that is quoted only once.
