@@ -354,19 +354,19 @@ export const retryable = (r, requests = []) => covered(r) && !r.stop && r.runSta
 export const retryArgv = (r) => ["recover", r.card, "--background"];
 // The words of Try again.
 export const RETRY = { label: "Try again", tip: "Start this run's launch again", done: "The launch is being tried again. Home will show its outcome.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" };
-// The arguments of a Reply (engine/muster/track.py reply): the human's text, typed into the terminal of a Full access run's agent.
+// The arguments of a Reply (engine/muster/track.py reply): the human's text, sent to a Full access run's agent by its inbox or its own app-server.
 // `=` keeps a text that starts with "-". Returns { argv } or { error }: the words the row shows.
 export const replyArgv = (run, text, session = null, expectAsk = null, images = []) => (String(text ?? "").trim() || images.length ? { argv: ["reply", run.card, `--text=${String(text ?? "").trim()}`, ...(session ? [`--session=${session}`] : []), ...(expectAsk !== null ? [`--expect-ask=${expectAsk}`] : []), ...images.map((p) => `--image=${p}`)] } : { error: "Type a message first." });
-// The arguments of a Stop (engine/muster/track.py interrupt): one Esc in the terminal of a chat's agent. session: the chat's id, so a newer session gets nothing.
+// The arguments of a Stop (engine/muster/track.py interrupt): a Stop of the chat's agent's turn, by its inbox or its own app-server. session: the chat's id, so a newer session gets nothing.
 export const interruptArgv = (run, session = null) => ({ argv: ["interrupt", run.card, ...(session ? [`--session=${session}`] : [])] });
 // The Send and Stop of a terminal chat (docs/decisions/2026-12-17-terminal-chat.md): always drawn; null means it can run, a string is why not.
 export const TERM_OFF = { dialog: "A dialog is open in the terminal. Answer it first.", gone: "The agent's session has ended.", noStop: "Stop is not available for this agent's terminal.", idle: "The agent is not working.", stopDialog: "Stop is off while a dialog is open." };
 export const termControls = (state, caps) => ({
   send: state === "gone" ? TERM_OFF.gone : state === "blocked" ? TERM_OFF.dialog : null,
   stop: state === "gone" ? TERM_OFF.gone : state === "blocked" ? TERM_OFF.stopDialog : !caps.interrupt ? TERM_OFF.noStop : state !== "working" ? TERM_OFF.idle : null,
-  hint: state === "working" ? "It is typed into the terminal when this turn ends." : "",
+  hint: state === "working" ? "It reaches the agent when this turn ends." : "",
 });
-// The arguments of an approval (engine/muster/track.py approve): one key in the terminal of a Full access run's Codex agent. The engine's approve key says when; Home never decides that.
+// The arguments of an approval (engine/muster/track.py approve): an answer to a Full access run's Codex agent through its own app-server. The engine's approve key says when; Home never decides that.
 // --expect: the id of the approval as the engine has it now; actions.js approve first checks it is the one the surface drew.
 export const approveArgv = (run, input) => { const base = ["approve", run.card, `--expect=${run.approve.id}`]; return input?.allow ? { argv: [...base, "--allow"] }
   : input?.deny ? { argv: [...base, "--deny", ...(String(input.message ?? "").trim() ? [`--message=${String(input.message).trim()}`] : [])] } : { error: "Allow or deny." }; };

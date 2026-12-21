@@ -321,11 +321,11 @@ test("a terminal chat draws Send and Stop in every state, off with its reason, a
 
 test("a terminal chat's placeholder carries the hint while working, and a reply that cannot be sent turns Send off", () => {
   const tab = (state, over = {}) => chatTab({ place, relay: { id: "s1", state, kind: "claude", cwd: "/w", term: true, interrupt: true, reply: true, ...over } });
-  assert.ok(tab("working").includes('placeholder="Message claude… It is typed into the terminal when this turn ends."'));
+  assert.ok(tab("working").includes('placeholder="Message claude… It reaches the agent when this turn ends."'));
   assert.ok(tab("idle").includes('placeholder="Message claude…"'));
   assert.ok(tab("idle", { reply: false }).includes('placeholder="A message cannot be sent to this agent now." disabled'));
   assert.ok(tab("idle", { reply: false, noReply: "No <inbox>." }).includes('placeholder="No &lt;inbox&gt;." disabled'));
-  assert.ok(tab("working", { reply: false }).includes('data-ph="Message claude… It is typed into the terminal when this turn ends."')); // the placeholder Send gets back when it turns on
+  assert.ok(tab("working", { reply: false }).includes('data-ph="Message claude… It reaches the agent when this turn ends."')); // the placeholder Send gets back when it turns on
   assert.ok(tab("blocked", { reply: false }).includes(esc(TERM_OFF.dialog)));
   assert.ok(tab("idle", { kind: "<i>x" }).includes("&lt;i&gt;x · terminal") && !tab("idle", { kind: "<i>x" }).includes("<i>x"));
 });

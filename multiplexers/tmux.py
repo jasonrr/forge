@@ -179,15 +179,16 @@ def codex_address():
             raise ValueError('invalid thread')
         stage = 'ancestry inspection unavailable'
         table = {}
-        for line in command('ps', '-A', '-o', 'pid=,ppid=').splitlines():
-            pid, parent = map(int, line.split())
-            table[pid] = parent
+        for line in command('ps', '-A', '-o', 'pid=,ppid=,uid=').splitlines():
+            pid, parent, uid = map(int, line.split())
+            table[pid] = (parent, uid)
         current, seen, matches = os.getpid(), set(), []
         refusal = 'explicit app-server ancestor unavailable'
         while current in table and current > 1 and current not in seen and len(seen) < 64:
             seen.add(current)
             stage = 'ancestor arguments unavailable'
-            endpoint = codex_endpoint(current)
+            # macOS refuses the arguments of another user's process (a root-owned login above Codex): it cannot be our server.
+            endpoint = codex_endpoint(current) if table[current][1] == os.getuid() else None
             if endpoint:
                 stage = refusal = 'listener ownership unavailable'
                 started = start_time(current)
@@ -197,7 +198,7 @@ def codex_address():
                     if codex_endpoint(current) == endpoint and start_time(current) == started:
                         matches.append({'endpoint': endpoint, 'thread': thread, 'server_pid': current,
                                         'server_started': started, **identity})
-            current = table[current]
+            current = table[current][0]
         if len(matches) != 1:
             stage = 'ambiguous app-server ancestry' if matches else refusal
             raise ValueError('server unavailable')
