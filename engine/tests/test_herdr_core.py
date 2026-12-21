@@ -660,6 +660,24 @@ def test_quiet_passes_an_idle_agent_inside_srt_but_not_what_it_runs(w, kind, lin
             herdr_core.quiet(path)
 
 
+def test_quiet_passes_a_codex_server_and_its_idle_children_but_not_its_tool_command(w):
+    w.kind = "codex"
+    path, a = w.hc_live(w.clone, "muster/7", "run-x", state="done")
+    screen = w.hc[a]["foreground"]["pid"]
+    sock = "/tmp/muster-501-ab12cd34/codex-0123456789abcdef.sock"
+    w.procs[980] = (screen, f'codex app-server -c check_for_update_on_startup=false -c model="m" --listen unix://{sock}')
+    w.procs[981] = (980, "/opt/homebrew/Caskroom/codex/0.179.0/bin/codex-code-mode-host --listen grpc+stdio://")
+    w.procs[982] = (980, "/opt/homebrew/bin/codex --codex-run-as-fs-helper")
+    herdr_core.quiet(path)  # idle again after a tool call, in a role: the probe's tree of 2026-12-20
+    w.procs[983] = (980, "sleep 20")  # a turn's tool command runs under the server: work
+    with pytest.raises(NotReady, match="background"):
+        herdr_core.quiet(path)
+    del w.procs[983]
+    w.procs[980] = (w.hc[a]["pid"], w.procs[980][1])  # a server that is no child of the Codex screen
+    with pytest.raises(NotReady, match="background"):
+        herdr_core.quiet(path)
+
+
 def test_quiet_refuses_a_second_agent_under_one_not_inside_srt(w):
     w.kind = "pi"
     path, a = w.hc_live(w.clone, "muster/7", "run-x", state="done")

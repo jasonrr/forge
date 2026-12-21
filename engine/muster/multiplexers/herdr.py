@@ -19,7 +19,9 @@ from . import (
     SHELLS,
     Blocked,
     NotReady,
+    codex_file_helper,
     codex_idle_child,
+    codex_server_child,
     helper,
     process_identity,
     processes,
@@ -347,7 +349,10 @@ def session(rec, *, recheck=False):
         current = agent(address)
         owned = bool(pid and current and launcher.is_ours(current, rec))
         return (True if owned else None), process_identity(NAME, address, pid) if owned or recheck else None
-    foreground = foreground_processes(address)
+    table = processes()
+    foreground = [p for p in foreground_processes(address)  # Codex's server and file helper share its process group
+                  if not (p.get("pid") in table
+                          and (codex_server_child(p["pid"], table) or codex_file_helper(p["pid"], table)))]
     if len(foreground) != 1:
         return None, None
     process = foreground[0]
