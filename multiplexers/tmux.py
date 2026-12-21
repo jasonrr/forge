@@ -612,6 +612,9 @@ def main():
     except CodexAddressRefused as error:
         print(f"tmux: Codex address refused; {error}", file=sys.stderr)
         return 1
+    except CodexEnded as error:
+        print(f"tmux: operation refused; {error}", file=sys.stderr)
+        return 1
     except LaunchUncertain as error:
         print(f"tmux: launch outcome uncertain; inspect session {error}", file=sys.stderr)
         return 1

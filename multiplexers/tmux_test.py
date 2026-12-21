@@ -687,6 +687,13 @@ class PairTest(unittest.TestCase):
             self.assertEqual(result[0], 1)
             launch.assert_not_called()
 
+    def test_a_codex_that_ended_is_named_in_the_refusal(self):
+        for argv in (['launch-worker', json.dumps(self.pane), 'codex', '{}', '/tmp/work', 'pi', 'm', 'brief'], ['codex-report', '{}', 'line']):
+            with self.subTest(argv[0]), patch.object(tmux, 'validate_codex_address', side_effect=tmux.CodexEnded('the Codex of this address has ended')):
+                result, launch, *_ = self.run_worker(pairs=frozenset({('pi', 'codex')}), argv=argv)
+                self.assertEqual(result, (1, '', 'tmux: operation refused; the Codex of this address has ended\n'))
+                launch.assert_not_called()
+
     def test_descends_walks_to_pane_pid(self):
         table = '10 1\n11 10\n12 11\n20 1'
         with patch.object(tmux, 'command', return_value=table):
@@ -727,6 +734,7 @@ class PairTest(unittest.TestCase):
                         holds = holds and bool(got)
                 with self.subTest(worker=worker, dispatcher=dispatcher):
                     self.assertEqual((worker, dispatcher) in tmux.PAIRS, holds)
+
 
 if __name__ == '__main__':
     unittest.main()
