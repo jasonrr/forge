@@ -49,7 +49,7 @@ muster starts the ordinary terminal program of Claude Code, Codex, pi or omp in 
 
 ## Messages go to an inbox
 
-A message to a running agent is a file in its inbox folder (Claude Code, pi, omp) or a request to its app-server (Codex). The agent's program confirms that it accepted the message, and the message says whether a person, a worker or a coordinator sent it.
+A message to a running agent is a file in its inbox folder (Claude Code, pi, omp) or a request to its app-server (Codex). The agent's program confirms that it accepted the message, and the message says whether a person, a worker or a coordinator sent it. In Full access that sender is a label and no proof: any program that runs as you can write to an inbox.
 **Cost:** an agent that was started without an inbox cannot get a message. If no confirmation arrives, muster reports the result as uncertain and does not send again, because a second copy could repeat the work.
 
 ## The operating system limits a role

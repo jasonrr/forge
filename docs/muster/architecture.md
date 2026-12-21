@@ -49,7 +49,7 @@ This is a Sandboxed run. All its steps after the launch happen in `muster flush`
 7. **Completion.** A pipeline run first marks its draft pull request ready (`publish.ready`). A run that writes code is finished when `adhoc.verified` finds exactly one open or merged pull request from its branch, which is not a draft, targets the base branch and has the worktree's newest commit, and no tracked file has uncommitted changes.
 8. **Requests.** `decisions.py` stores each question for a person as a file. `muster decisions answer` (`inbox.answer`) saves the answer. For a finished pull request, `decisions.execute` then merges it or sends the feedback to the agent. For a stuck step, the next flush reads the answer.
 9. **After the merge.** `decisions.handoff` records which activation steps are left. `release.tick` applies the repository's merge, release and roll back rules.
-10. **Cleanup.** `muster cleanup` (`cleanup.cleanup`) closes the workspace once the work is merged and its panes have been quiet for 30 minutes. It backs up unsaved work first.
+10. **Cleanup.** `muster cleanup` (`cleanup.cleanup`) closes the workspace once the work is merged and its panes have been quiet for 30 minutes. It first saves unsaved work in a git bundle, without the files that git ignores. A run that ended with no merge is cleaned up in the same way after it is archived.
 
 A Full access run has a shorter path. The hook in a person's own session runs `muster track` and `muster hook`; `track.py` makes the record and saves what each session reports. The person's agent does the work, and the flush reads the state of its pull request (`track.sweep`).
 

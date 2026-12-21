@@ -93,6 +93,8 @@ If you cannot confirm all of them, stop. Otherwise run, in the shell that has `f
 | `restart --agents` | Both, and each idle relay agent. |
 | `restart relay --agents` | `muster serve` and each idle relay agent. |
 
+`restart home --agents` is refused, because `--agents` is about relay agents.
+
 A restarted relay agent keeps its chat. Work it still has in the background (a subagent, a command) is stopped. An agent that is not idle is skipped and named in the output, so that you can run the command again later. Run `--agents` in your own shell: it is refused inside an agent that muster started.
 
 ## Web Home
@@ -107,7 +109,7 @@ It installs web Home as a launchd agent that starts at login, at `http://127.0.0
 |---|---|
 | `--port <n>` | Uses another port. |
 | `--multiplexer herdr-app\|relay` | Sets where web Home starts agents. |
-| `--allow <login>[,<login>]` | Lets these Tailscale logins open web Home from other devices. The script prints the `tailscale serve` commands to run. |
+| `--allow <login>[,<login>]` | Lets these Tailscale logins use web Home from other devices. Each login can do what you can: start agents, send messages to your agents and answer requests, merges included. Only Release now and Roll back also need the release code. The script prints the `tailscale serve` commands to run. |
 | `--name <tailnet name>` | Gives this machine's tailnet name, when the script cannot read it. |
 | `--link <name>=<address>` | Adds a link to another web Home. |
 | `--remove` | Removes the launchd agent. |

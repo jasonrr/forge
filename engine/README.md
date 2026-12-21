@@ -57,7 +57,7 @@ Modules are in `muster/`.
 | Agent inbox | `agent_inbox.py`, `codex_server.py` | Send a message to a running agent: a file in its inbox folder (Claude Code, pi, omp) or a request to its app-server (Codex). |
 | Relay and `muster serve` | `relay.py`, `serve.py` | Hold a Full access agent over ACP with no terminal. `muster serve` starts the relays and passes requests to them. |
 | Hook receiver | `track.py`, `events.py` | `muster track` makes the record of a Full access run; `muster hook` records what an agent's hooks report. |
-| Cleanup | `cleanup.py` | Removes a run's worktree after its pull request is merged and its panes have been quiet for 30 minutes. It backs up unsaved work first and keeps the branch. |
+| Cleanup | `cleanup.py` | Removes the worktree of a finished run when its panes have been quiet for 30 minutes, and keeps the branch. It first saves commits, changed files and new files in a git bundle. It does not save files that git ignores, such as `.env`. |
 
 muster needs git, `gh` (logged in), a multiplexer and a signed-in agent. Sandboxed roles also need macOS and Anthropic's sandbox runtime, `srt`. [Setup](../docs/muster/setup.md) has the versions, and the extra settings for [Codex, pi and omp](../docs/muster/setup.md#codex-pi-and-omp).
 

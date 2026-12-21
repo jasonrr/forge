@@ -39,6 +39,8 @@ The tool is `mcp__forge__show` in Claude Code (`hooks/show.js`) and a tool of th
 | `choice` | A question with two or more options, each with an optional preview. The answer goes to the agent. |
 | `confirm` | A summary with Confirm and Cancel. The answer goes to the agent. |
 
+A view with a block that has a command asks the person before the command runs.
+
 `blocks.mjs` checks every view before anything opens and names the field that is wrong.
 
 ## Mods
