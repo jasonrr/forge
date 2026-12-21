@@ -1868,3 +1868,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A plan's list of line-number citations written from a search misses the ends of ranges (`479-480, 503-504` was listed as `479`) → check a renumbering with a script that compares the text of each old line with the text of its new line, ranges included.
 - A plan's Verify `! grep -rn "<old name>" engine/tests` also reads `__pycache__` and fails on an old `.pyc` after a correct rename → use `git grep` for "the old name is gone".
+
+## readme-rewrite (PR #841, 2026-12-21)
+
+- A rewrite brief that lists the strings a test holds → the writer changed only a few words around them (`docs/surfaces.md`) and stale facts stayed. Say in the brief that everything outside those strings must be restated and checked, and name the paragraphs.
+- A present document used as the source for a rewrite → its false statements come along (which multiplexers take a pi or omp role, who draws the Track page, how long a permission request waits). A review of prose must compare each statement with the code, not with the old text.
