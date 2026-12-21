@@ -417,7 +417,8 @@ class LaunchUncertain(Exception):
 # (worker, dispatcher) pairs with a full pass in engine/tests/contract/messaging/gate.json (a codex dispatcher's rows must have receiver mode own-server). Cut test: without this gate a dispatcher makes a checkout for a worker that cannot report back.
 PAIRS = frozenset({('claude', 'claude'), ('codex', 'claude'), ('pi', 'claude'), ('omp', 'claude'),
                    ('claude', 'pi'), ('codex', 'pi'), ('pi', 'pi'), ('omp', 'pi'),
-                   ('claude', 'omp'), ('codex', 'omp'), ('pi', 'omp'), ('omp', 'omp')})
+                   ('claude', 'omp'), ('codex', 'omp'), ('pi', 'omp'), ('omp', 'omp'),
+                   ('claude', 'codex'), ('codex', 'codex'), ('pi', 'codex'), ('omp', 'codex')})
 
 
 class PairUnproved(Exception):

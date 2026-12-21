@@ -247,3 +247,21 @@ pi 1.10.0 and omp 19.8.6 (pi on Claude Haiku 5.5, omp on GPT-6 Luna), tmux 3.8a,
 - Every dispatcher kind now keeps the strict busy rule: a busy report starts its own later turn with an ACK. While a dialog is open the whole pane stays equal, except for Claude, where the dialog part does (above).
 - What stays after a run: cleanup removes the private server, its processes, sockets and folders. The session files that Codex writes, and those of a case that did not pass, stay in the operator's home folder under the run's own unique name.
 - Codex worker, lost-sender-result: with a pi dispatcher, the first attempt sent nothing, because the worker mistyped the command and it exited 1. In the second the report arrived once and was answered, but the runner did not read the bare exit code `17` that Codex printed, so it did not finish the count. A case gets two attempts, so the pair stayed off until the rerun. The runner reads that form now. In an earlier run on 2026-12-19, before the label line, this pair passed all nine cases.
+
+### Codex dispatcher with its own server
+
+2026-12-21 (one case, pi done, on 2026-12-20): codex-cli 0.179.0 (dispatcher and peer on GPT-6.1 Terra, Codex worker on GPT-6 Luna), Claude Code 2.1.353, pi 1.10.0, omp 19.8.6, tmux 3.8a, macOS 26.6.2. The dispatcher and the peer started through `multiplexers/codex-start.sh`, so each has an app-server of its own (receiver mode `own-server`), and the worker started with `launch-worker`. The report went by `harness.py report` and `codex queue`. The rows of mode `explicit-shared-server` stay as history of the older path.
+
+- claude worker: 9 of 9.
+- codex worker: 9 of 9.
+- pi worker: 9 of 9.
+- omp worker: 9 of 9.
+
+31 cases passed at the first attempt. Five failed twice, and their fail rows are in the file. Each had one cause, which was fixed, and each then passed at the first attempt after the fix:
+
+- replacement, all four workers: the report to a Codex that was gone was not sent, but `harness.py` called it uncertain. It is a refusal with its reason now ("the Codex of this address has ended").
+- lost-sender-result, codex worker: the model copied the nested quoting of the command wrong and the shell refused it, so nothing was sent. `pairs_live.py` quotes the command only once now.
+
+Dialogs seen: before the start helper gave the screen `--dangerously-bypass-hook-trust` (the human's decision of 2026-12-21), 28 cases stopped at "Hooks need review" and are no rows here. Then one case stopped at a folder trust question of the Codex worker: with `--remote`, `--cd` makes Codex ask it in a linked worktree of a trusted repository. `tmux.py` gives a Codex with its own server no `--cd` now, and no dialog came again. No dialog was answered.
+
+Result: pass, 36 of 36.
