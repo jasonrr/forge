@@ -451,7 +451,7 @@ def verify_dispatcher(pane, kind, address):
         raise ValueError('return address unavailable')
 
 
-def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, cd=False):
+def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None):
     if kind not in ('claude', 'codex', 'pi', 'omp') or not os.path.isabs(socket) or not os.path.isabs(cwd):
         raise ValueError('invalid launch')
     name = 'forge-' + secrets.token_hex(12)
@@ -461,15 +461,15 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, cd=Fa
             raise ValueError('invalid remote launch')
         # The shared app-server otherwise inherits its original working directory.
         args.extend(['--remote', remote, '--cd', cwd])
-    if cd and kind == 'codex' and remote is None:
-        args.extend(['--cd', cwd])
     if kind == 'codex':
         args.append('--dangerously-bypass-approvals-and-sandbox')
     if model:
         args.extend(['--model', model])
     args.extend(['--', brief])
     if kind == 'codex' and remote is None:
-        args = ['sh', str(START), *args]  # an app-server of its own; a selected shared server keeps --remote
+        # An app-server of its own; a selected shared server keeps --remote. No --cd: the pane starts in the checkout,
+        # and --cd with --remote makes Codex ask for trust of a linked worktree of a trusted repository (2026-12-21).
+        args = ['sh', str(START), *args]
     stage = 'native create'
     try:
         create = ['new-session', '-d', '-s', name, '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args]
@@ -585,7 +585,7 @@ def main():
             verify_dispatcher(pane, dispatcher, address)
             verify_dispatcher(pane, dispatcher, address)
             selected = {key: pane[key] for key in ('socket', 'server_pid', 'server_started')}
-            print(json.dumps(launch(pane['socket'], checkout, worker, model, brief, selected, cd=True), separators=(',', ':')))
+            print(json.dumps(launch(pane['socket'], checkout, worker, model, brief, selected), separators=(',', ':')))
         elif len(sys.argv) == 7 and sys.argv[1] == 'launch':
             print(json.dumps(launch(*sys.argv[2:]), separators=(',', ':')))
         elif len(sys.argv) == 2 and sys.argv[1] == 'codex-address':

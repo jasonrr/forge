@@ -648,7 +648,7 @@ class PairTest(unittest.TestCase):
         self.assertEqual(result[0], 0)
         self.assertEqual(json.loads(result[1]), child)
         selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
-        launch.assert_called_once_with('/tmp/b', '/tmp/work', 'pi', 'm', 'brief', selected, cd=True)
+        launch.assert_called_once_with('/tmp/b', '/tmp/work', 'pi', 'm', 'brief', selected)
         self.assertEqual((obs.call_count, own.call_count, val.call_count), (2, 2, 2))
         self.assertEqual(own.call_args_list[0].args, (self.pane, 'pi'))
 
@@ -702,16 +702,18 @@ class PairTest(unittest.TestCase):
             self.assertFalse(tmux.descends(20, 10))
             self.assertFalse(tmux.descends(99, 10))
 
-    def test_codex_worker_argv_uses_cd_and_no_remote(self):
+    def test_codex_worker_starts_in_its_checkout_with_no_cd_and_no_remote(self):
+        # With --remote, --cd makes Codex ask for trust of a linked worktree of a trusted repository (seen live
+        # 2026-12-21): the pane's own folder is the checkout, for the server and the screen.
         selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
         row = {'server_pid': 42, 'server_started': 'start', 'pid': 11}
-        for cd, expected in ((True, ['codex', '--cd', '/tmp', '--dangerously-bypass-approvals-and-sandbox', '--model', 'm', '--', 'brief']),
-                             (False, ['codex', '--dangerously-bypass-approvals-and-sandbox', '--model', 'm', '--', 'brief'])):
-            with self.subTest(cd=cd), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t42/%1/11']) as run, patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
-                tmux.launch('/tmp/b', '/tmp', 'codex', 'm', 'brief', selected, cd=cd)
-                native = shlex.split(run.call_args_list[0].args[-2])
-                self.assertEqual(native[native.index('codex'):native.index('codex') + len(expected)], expected)
-                self.assertNotIn('--remote', native)
+        pane = {**selected, 'pane_id': '%0', 'pid': 10, 'started': 'start'}
+        argv = ['tmux.py', 'launch-worker', json.dumps(pane), 'claude', 'A', '/tmp', 'codex', 'm', 'brief']
+        with patch.object(tmux.sys, 'argv', argv), patch.object(tmux, 'verify_dispatcher'), contextlib.redirect_stdout(io.StringIO()), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t42/%1/11']) as run, patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
+            self.assertEqual(tmux.main(), 0)
+            native = shlex.split(run.call_args_list[0].args[-2])
+            expected = ['-c', '/tmp', 'sh', str(tmux.START), 'codex', '--dangerously-bypass-approvals-and-sandbox', '--model', 'm', '--', 'brief']
+            self.assertEqual(native[native.index('-c'):native.index(';')], expected)
 
     def test_pairs_match_gate(self):
         gate = json.loads((Path(__file__).resolve().parents[1] / 'engine/tests/contract/messaging/gate.json').read_text())
