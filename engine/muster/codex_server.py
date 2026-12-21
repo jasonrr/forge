@@ -130,6 +130,9 @@ class _Server:
         message = json.loads(self.ws.recv(timeout=max(0.0, end - time.monotonic())))
         if not isinstance(message, dict):
             raise ValueError("not a message")
+        if message.get("method") == "serverRequest/resolved":  # the person may answer in the terminal meanwhile
+            params = message.get("params") if isinstance(message.get("params"), dict) else {}
+            self.held = [request for request in self.held if request["id"] != params.get("requestId")]
         return message
 
     def answer(self, ident):
@@ -354,7 +357,7 @@ def approve(address, approval_id, command, answer, origin):
     person was shown. Only the person approves."""
     _check(address)
     if (not isinstance(approval_id, str) or not approval_id or not isinstance(command, str) or not command
-            or answer not in ANSWERS or origin not in agent_inbox.ORIGINS):
+            or answer not in tuple(ANSWERS) or origin not in agent_inbox.ORIGINS):
         raise ValueError("approve needs an approval id, the command, allow or deny, and an origin")
     if origin != "human":  # docs/decisions/2026-12-14-agent-cannot-answer-a-permission-request.md
         return "refused", "approve: only the person"

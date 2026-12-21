@@ -310,3 +310,25 @@ def test_the_client_has_six_operations_with_explicit_arguments():
     public = {name for name, value in vars(codex_server).items() if not name.startswith("_") and callable(value)
               and getattr(value, "__module__", None) == codex_server.__name__}
     assert public == set(codex_server.OPS)
+
+
+def test_an_approval_that_somebody_else_resolved_is_no_longer_held():
+    """The person may answer in the terminal while the server still replays its requests to approve."""
+    messages = [{"id": 0, "method": "item/commandExecution/requestApproval", "params": {"threadId": THREAD}},
+                {"method": "serverRequest/resolved", "params": {"threadId": THREAD, "requestId": 0}}]
+
+    class Socket:
+        def recv(self, timeout):
+            if not messages:
+                raise TimeoutError
+            return json.dumps(messages.pop(0))
+
+    server = object.__new__(codex_server._Server)
+    server.ws, server.thread, server.held = Socket(), THREAD, []
+    assert server.asked(1) == []
+
+
+def test_an_approval_answer_that_is_no_word_raises_a_value_error():
+    address = {"socket": "/tmp/x.sock", "pid": 5, "started": "s", "thread": THREAD}
+    with pytest.raises(ValueError):
+        codex_server.approve(address, "exec-1", "true", ["allow"], "human")
