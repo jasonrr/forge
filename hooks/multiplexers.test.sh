@@ -125,7 +125,7 @@ done
 # types"). ALLOWED_TYPED holds exactly the one line that may: Orca's Codex start line. "One check" lines are read-only and match nothing here. Orca's own
 # `orca agent launch --prompt` is Orca's start, not ours, and is not in TYPED. A person may still type in their own pane;
 # this checks only what an agent is told to run.
-TYPED='herdr agent (prompt|send-keys|start)|herdr pane (run|send-text|send-keys)|hc (send|keys|interrupt)( |`|$)|orca (terminal send|orchestration send)|orca terminal create [^`]*--command|tmux send-keys|herdr-app do [^`]*--task|herdr-app do terminal\.(send_key|paste|paste_image)'
+TYPED='herdr agent (prompt|send-keys|start)|herdr pane (run|send-text|send-keys)|hc (send|keys|interrupt)( |`|$)|orca (terminal send|orchestration send)|orca terminal (create|split) [^`]*--command|tmux (send-keys|paste-buffer)|herdr-app do [^`]*--task|herdr-app do terminal\.(send|paste)'
 ALLOWED_TYPED=(
 '    orca terminal create --worktree "path:<checkout>" --command '"'"'sh "<plugin>/multiplexers/codex-start.sh" codex --dangerously-bypass-approvals-and-sandbox -- "Read .forge-brief.md in this folder, delete it, then follow it."'"'"' --json'
 )
