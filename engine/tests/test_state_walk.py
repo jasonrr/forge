@@ -570,7 +570,7 @@ def github(br, monkeypatch):
     monkeypatch.setattr(core, "run", run_)
     monkeypatch.setattr(decisions, "human_gh_env", lambda: {})
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0)
-    # decisions.give_prompt runs: herdr's agent prompt reaches the fake pane, whose UserPromptSubmit hook leaves the
+    # decisions.give_prompt runs: its send reaches the fake agent's inbox, whose UserPromptSubmit hook leaves the
     # evidence give_prompt waits for (launcher.prompt_seen), as the real hook does.
     monkeypatch.setattr(decisions, "SEEN_WAIT", 1)
     br["world"].on_submit = lambda text: launcher.prompt_seen(runs.run_dir(br["card"]), {"prompt": text,

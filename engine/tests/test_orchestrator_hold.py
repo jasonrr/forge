@@ -37,7 +37,7 @@ def launched(machine, clone, srt, tmp_path, monkeypatch, mode):
     plan = clone["path"] / "plan.md"
     plan.write_text(PLAN)
     p["card"] = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan), mode=mode)["card"]
-    p["typed"] = []  # later questions are typed into the live session (decisions.give_prompt): recorded here
+    p["typed"] = []  # later questions are sent to the live session (decisions.give_prompt): recorded here
     monkeypatch.setattr(decisions, "give_prompt", lambda rid, rec, text, **_: p["typed"].append((rec["pane"], text)))
     return p
 
