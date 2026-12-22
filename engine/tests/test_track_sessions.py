@@ -266,40 +266,80 @@ HELPER_ASK = json.loads((Path(__file__).parent / "contract/hooks/permission-back
 del HELPER_ASK["cwd"]  # the fixture's own folder: hook() gives the run's
 
 
-def test_a_helper_s_permission_request_is_the_run_s_question(monkeypatch, card):
-    """#851: the turn ended while a helper ran, and the helper then needs a permission. Its PermissionRequest, and no
-    other event of a helper, reaches the run: the row asks, it does not say Wrapping up."""
+def state(card, at):
     from muster import runs
 
+    return track.answer(runs.load(card["card"]), at)["state"]
+
+
+def helper(monkeypatch, card, name, at, agent_id="a74232978d2ea4e3f"):
+    """An event of a helper that is no PermissionRequest: hooks/track.sh reports each as a prompt."""
+    hook(monkeypatch, card, "prompt", hook_event_name=name, agent_id=agent_id, at=at)
+
+
+def test_a_helper_s_permission_request_is_the_run_s_question_until_its_next_event(monkeypatch, card):
+    """#851: the turn ended while a helper ran, and the helper then needs a permission: the row asks, it does not say
+    Wrapping up. #864: the helper's next event says that its dialog closed, and the row stops asking then."""
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=100)
     hook(monkeypatch, card, "stop", hook_event_name="Stop", at=101, background_tasks=STOPS["subagent"]["background_tasks"])
-    assert track.answer(runs.load(card["card"]), 102)["state"] == "wrapping"
+    assert state(card, 102) == "wrapping"
     hook(monkeypatch, card, "ask", at=127, **HELPER_ASK)
-    assert saved(card)["state"] == "asking" and saved(card)["ask"]["text"] == "Bash: touch made-by-helper-4.txt"
-    assert saved(card)["ask"]["helper"] is True and "held" not in saved(card)["ask"]
+    [seen] = track.sessions(card["card"])
+    assert seen["state"] == "asking" and seen["ask"]["text"] == "Bash: touch made-by-helper-4.txt"
+    assert seen["ask"]["helper"] is True and "held" not in seen["ask"]
+    assert saved(card)["state"] == "stopped" and saved(card)["at"] == 101  # the parent's own state and time stay
     # the person answered in the terminal, and the helper asks for its next command: the row shows that one
     hook(monkeypatch, card, "ask", at=128, **{**HELPER_ASK, "tool_input": {"command": "rm two"}})
-    assert saved(card)["ask"]["text"] == "Bash: rm two"
+    assert track.sessions(card["card"])[0]["ask"]["text"] == "Bash: rm two"
+    from muster import runs
     got = track.answer(runs.load(card["card"]), 129)
     assert (got["state"], got["actor"]) == ("asking", "human")
     assert [line["event"] for line in logged(card)] == ["prompt", "ask", "ask"]
-    # another event of the helper, where a route with no multiplexer lets it in, answers nothing and is not logged
-    hook(monkeypatch, card, "prompt", at=130, **{**HELPER_ASK, "hook_event_name": "PostToolUse", "tool_input": {"command": "sleep 25"}})
-    assert saved(card)["state"] == "asking" and [line["event"] for line in logged(card)] == ["prompt", "ask", "ask"]
-    # the helper ended and woke its parent: the question is over
-    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="<task-notification>", at=180)
-    assert saved(card)["state"] == "working" and saved(card)["ask"] is None
+    helper(monkeypatch, card, "PostToolUse", 126)  # an event from before the question, landing late: ends nothing
+    helper(monkeypatch, card, "PostToolUse", 129, agent_id="another")  # another helper's event: ends nothing
+    assert state(card, 129) == "asking"
+    helper(monkeypatch, card, "PostToolUse", 130)  # the helper went on: its dialog is closed
+    assert state(card, 131) == "wrapping" and "helper_asks" not in saved(card)
+    assert saved(card)["state"] == "stopped" and saved(card)["helpers"] == 1
+    assert [line["event"] for line in logged(card)] == ["prompt", "ask", "ask", "answer"]
 
 
-def test_a_helper_s_permission_request_beside_a_working_parent_stays_out(monkeypatch, card):
-    """While the parent works, no event says that the helper's dialog closed: the row would ask for the rest of the turn
-    (#864). So the request is the run's question only while the parent is idle beside a running helper."""
+def test_a_helper_s_permission_request_beside_a_working_parent_asks_too(monkeypatch, card):
+    """#864, case 2: a helper asks while its parent works. The parent's own events do not end the question, and the
+    helper's end (SubagentStop) does."""
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=100)
     hook(monkeypatch, card, "ask", at=110, **HELPER_ASK)
-    assert saved(card)["state"] == "working" and saved(card)["at"] == 100
+    assert state(card, 111) == "asking" and saved(card)["state"] == "working" and saved(card)["at"] == 100
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash", at=112)  # the parent's own tool
+    assert state(card, 113) == "asking" and [line["event"] for line in logged(card)] == ["prompt", "ask"]
+    helper(monkeypatch, card, "SubagentStop", 114)
+    assert state(card, 115) == "working" and [line["event"] for line in logged(card)] == ["prompt", "ask", "answer"]
     hook(monkeypatch, card, "stop", hook_event_name="Stop", at=120, background_tasks=STOPS["after"]["background_tasks"])
-    hook(monkeypatch, card, "ask", at=130, **HELPER_ASK)  # no helper runs: not this session's
-    assert saved(card)["state"] == "stopped" and [line["event"] for line in logged(card)] == ["prompt", "stop"]
+    assert state(card, 121) == "waiting"
+
+
+def test_one_helper_s_end_does_not_end_another_helper_s_question(monkeypatch, card):
+    """#864, case 4: h1 asks, h2 ends and wakes the parent, the parent stops again. h1's dialog is still open."""
+    tasks = STOPS["subagent"]["background_tasks"]
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=100)
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=101, background_tasks=tasks + tasks)
+    hook(monkeypatch, card, "ask", at=110, **HELPER_ASK)
+    helper(monkeypatch, card, "SubagentStop", 111, agent_id="h2")
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="<task-notification>", at=112)
+    assert state(card, 113) == "asking"
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=114, background_tasks=tasks)
+    assert state(card, 115) == "asking"
+    # a Stop that names no running helper: no helper's dialog can be open (a SubagentStop that never came)
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="more", at=116)
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=117, background_tasks=[])
+    assert state(card, 118) == "waiting" and "helper_asks" not in saved(card)
+
+
+def test_a_helper_s_question_ends_with_the_session(monkeypatch, card):
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=100)
+    hook(monkeypatch, card, "ask", at=110, **HELPER_ASK)
+    hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", at=111)
+    assert "helper_asks" not in saved(card)
 
 
 def test_a_helper_s_permission_request_passes_a_native_binding_and_the_relay(machine, tree, monkeypatch):  # noqa: F811
@@ -316,12 +356,12 @@ def test_a_helper_s_permission_request_passes_a_native_binding_and_the_relay(mac
     hook(monkeypatch, made, "prompt", **native, hook_event_name="UserPromptSubmit", prompt="go", at=time.time() + 2)
     hook(monkeypatch, made, "stop", **native, hook_event_name="Stop", at=time.time() + 3, background_tasks=STOPS["subagent"]["background_tasks"])
     hook(monkeypatch, made, "ask", **native, **HELPER_ASK, at=time.time() + 4)
-    assert saved(made)["state"] == "asking"
+    assert track.sessions(made["card"])[0]["state"] == "asking"
     monkeypatch.setattr(relay, "ask", lambda *a, **k: {"ok": True, "track": "/work/track"})
     proof = {"pid": 4242, "session_id": "s1"}
     monkeypatch.setattr(track, "start_time", lambda pid: "then")
     assert relay.hook_track("ab12", {**proof, "agent_id": "a1", "hook_event_name": "PermissionRequest"}) == "/work/track"
-    assert relay.hook_track("ab12", {**proof, "agent_id": "a1", "hook_event_name": "PostToolUse"}) is None
+    assert relay.hook_track("ab12", {**proof, "agent_id": "a1", "hook_event_name": "PostToolUse"}) == "/work/track"
     assert relay.hook_track("ab12", {**proof, "hook_event_name": "PostToolUse"}) == "/work/track"
 
 

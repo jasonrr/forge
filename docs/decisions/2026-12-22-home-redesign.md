@@ -1,5 +1,7 @@
 # Web Home redesign
 
+> Superseded in part (2026-12-22): point 5's rule for a helper's events. Every event of a helper is now reported, only to open and end that helper's own question, also beside a working parent (#864; `track.helper_hooked`).
+
 ## Problem
 
 Web Home is hard to use across several repositories, and it is not trusted.

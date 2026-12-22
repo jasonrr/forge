@@ -30,10 +30,20 @@ def sessions(card):
     found = []
     for path in sorted(session_dir(card).glob("*.json")):
         try:
-            found.append(json.loads(path.read_text()))
+            found.append(asked(json.loads(path.read_text())))
         except (OSError, ValueError):
             continue
     return found
+
+
+def asked(session):
+    """The session as its readers see it: while a helper of it has a permission dialog open (helper_asks, kept by
+    hooked) and the session asks nothing itself, it asks, with the oldest such question. The file keeps the parent's
+    own state, so the parent's events and the helper's question never overwrite each other (#864)."""
+    asks = session.get("helper_asks")
+    if not asks or session.get("gone") or session.get("state") == "asking":
+        return session
+    return {**session, "state": "asking", "ask": min(asks.values(), key=lambda ask: ask["at"])}
 
 
 def session_owns_track(card, session, *, unknown_raises=False):
@@ -960,13 +970,31 @@ def skill_entry(payload):
     return name if namespace == "forge" and name in SKILL_PHASES else ""
 
 
-def helper_s_own(payload):
-    """Whether the event is a helper's own (a subagent: agent_id) and stays out of the run, as every route drops it:
-    a helper's tool calls must not move its parent's state. One event passes, a helper's PermissionRequest (#851,
-    the owner's decision of 2026-12-22): its dialog waits for the person at the terminal, and no event of the parent
-    says so, so without it the row said Wrapping up for as long as the dialog was open. hooked takes it only from a
-    background helper, while its parent is idle."""
-    return bool(payload.get("agent_id")) and payload.get("hook_event_name") != "PermissionRequest"
+def helper_hooked(link, path, saved, event, payload, at):
+    """An event of a helper (a subagent: agent_id). It never moves its parent's state, time or process, and it never
+    makes a session file. It does one thing: a PermissionRequest opens that helper's question (#851: its dialog waits
+    for the person at the terminal, and no event of the parent says so), and the helper's next event of any other
+    kind, its SubagentStop too, ends it: the helper went on, so its dialog is closed (#864). Each helper has its own
+    question, so the parent's prompt or another helper's end never ends it. sessions() shows it as the run's.
+    A helper in a worktree of its own has no run, and its events are dropped in hooks/track.sh."""
+    helper = payload["agent_id"]
+    if not saved["at"] or not isinstance(helper, str):
+        return
+    asks = saved.get("helper_asks") or {}
+    if event == "ask":
+        asks[helper] = {**ask_of(payload), "helper": True, "at": at}
+    elif helper in asks and asks[helper]["at"] <= at:  # hooks can land out of order: an older event ends nothing
+        # ponytail: a parallel tool of the same helper that ends while its dialog is open ends the question early
+        del asks[helper]
+    else:
+        return
+    saved["helper_asks"] = asks
+    if not asks:
+        del saved["helper_asks"]
+    core.save_json(path, saved)
+    if event == "ask" or not asks:  # the log's wait is over when no helper asks any more
+        with contextlib.suppress(OSError):
+            launcher.append_receipt(runs.run_dir(link["card"]), {"event": "ask" if event == "ask" else "answer"}, payload, at)
 
 
 def helpers(payload):
@@ -997,14 +1025,10 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         at = float(payload.get("at") or time.time())
         if event == "session-end":
             launcher.session_ended(runs.run_dir(link["card"]), payload, at=at)
-        if at < saved["at"]:
+        if payload.get("agent_id"):
+            helper_hooked(link, path, saved, event, payload, at)
             return 0
-        if event == "ask" and payload.get("agent_id") and not (
-                saved["state"] == "stopped" and saved.get("helpers")
-                or saved["state"] == "asking" and (saved["ask"] or {}).get("helper")):  # the helper's next question
-            # A helper's question is the run's only while its parent is idle beside a running helper (#851): then the
-            # helper's end wakes the parent, and that prompt ends the question. While the parent works, no event
-            # says that the dialog closed, and the row would ask for the rest of the turn (#864).
+        if at < saved["at"]:
             return 0
         skill = skill_entry(payload) if event == "prompt" else None
         only_skill = skill is not None and payload.get("hook_event_name") == "SubagentActivity"
@@ -1062,6 +1086,8 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 saved.pop("started", None)  # never one pid's start time beside another pid
         if event == "session-end" or moved or replaced:
             saved.pop("phase", None)
+        if event == "session-end" or moved or replaced or (event == "stop" and not helpers(payload)):
+            saved.pop("helper_asks", None)  # no helper runs any more (a Stop names the ones that do): no dialog of one is open
         if skill is not None and not saved.get("ended"):
             if skill:
                 saved["phase"] = skill
@@ -1089,8 +1115,6 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 saved["ask_opened"] = max(time.time_ns(), (saved.get("ask_opened") or 0) + 1)
             if bridged:
                 opened["held"] = True
-            if payload.get("agent_id"):
-                opened["helper"] = True
             saved.update(state="asking", ask=opened)
         elif event == "stop":
             if not (saved["state"] == "asking" and ask and ask.get("nowait")):
@@ -1109,9 +1133,12 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         name = payload.get("hook_event_name")
         kind = event if event in ("ask", "stop") else progress.HOOKED.get((event, name))
         open_question = saved["state"] == "asking" and not (saved["ask"] or {}).get("nowait")
-        if (kind == "tool" and open_question) or (kind == "stop" and saved.get("helpers")):
-            kind = None  # the log says when the person is waited for: a parallel tool answers nothing, helpers still work
-        if kind and name != "SubagentActivity" and not helper_s_own(payload):  # as progress.hooked does for a Sandboxed run
+        if ((kind == "tool" and open_question) or (kind == "stop" and saved.get("helpers"))
+                or (kind in ("tool", "prompt") and saved.get("helper_asks"))):
+            # the log says when the person is waited for: a parallel tool answers nothing, helpers still work, and
+            # while a helper asks, the parent's own work does not end that wait (helper_hooked writes its end)
+            kind = None
+        if kind and name != "SubagentActivity":  # as progress.hooked does for a Sandboxed run
             with contextlib.suppress(OSError):  # status draws this history (progress.history); it never fails the hook
                 launcher.append_receipt(runs.run_dir(link["card"]), progress.receipt(kind, payload), payload, at)
     return 0
