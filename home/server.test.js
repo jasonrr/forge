@@ -16,6 +16,10 @@ const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParam
 const mk = (f, over = {}) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", ...over });
 const homeOf = async (app, q = "repo=/r/forge") => JSON.parse((await app(rq({ path: "/api/home", query: new URLSearchParams(q) }))).body);
 const rowsOf = (d) => d.lanes.flatMap((l) => l.rows);
+const JSON_HEAD = { headers: { accept: "application/json" } };
+const until = async (what) => { for (let i = 0; i < 2000 && !what(); i++) await new Promise((r) => setTimeout(r, 1)); assert.ok(what(), "it did not begin: " + what); }; // bounded: a tap that is refused must fail the test, not hang it
+const POSTJ = (path, form) => rq({ method: "POST", path, form: new URLSearchParams(form), ...JSON_HEAD });
+const toastText = (r) => { const { toast } = JSON.parse(r.body); return toast ? toast.title + " " + toast.text : null; };
 
 // #363: a sandbox may forbid a local port. Only EPERM and EACCES mean "cannot"; any other error fails loudly.
 const noPort = await new Promise((resolve, reject) => {
@@ -279,6 +283,39 @@ test("a tap refused as busy keeps its repository", async () => {
   for (const path of ["/refresh", "/next", "/answer", "/reply", "/approve", "/archive", "/activated", "/stop", "/pause"]) assert.equal((await app(rq({ method: "POST", path, form }))).headers.location, "/?repo=%2Fr%2Fforge", path);
   assert.equal((await app(rq({ method: "POST", path: "/start", form }))).headers.location, "/start?repo=%2Fr%2Fforge&issue=8");
   release(); await first;
+});
+
+// A POST with the JSON header keeps its message to itself: two on their way at once never take each other's toast.
+test("two JSON POSTs at once each get their own toast, and leave no line for the next page", async () => {
+  const f = fakeCore(); seed(f);
+  const app = mk(f);
+  const [reply, retry] = await Promise.all([app(POSTJ("/reply", "card=c1&text=hi")), app(POSTJ("/retry", "card=no"))]);
+  assert.match(toastText(reply), /The Reply form changed/);
+  assert.match(toastText(retry), /That launch cannot be tried again now/);
+  assert.deepEqual((await homeOf(app)).toasts, []);
+});
+
+test("a JSON POST that failed early keeps its message while another POST answers", async () => {
+  let go; const held = new Promise((r) => { go = r; });
+  const f = fakeCore({ folders: async () => { throw new Error("boom"); } }); seed(f);
+  let waits = false;
+  f.core.trackDetail = async () => { waits = true; await held; };
+  const app = mk(f);
+  const slow = app(POSTJ("/refresh", "repo=/r/forge&track=/w/feat-x&tab=design")); // its read fails at once, then it waits for the open tab's own read
+  await until(() => waits);
+  assert.match(toastText(await app(POSTJ("/retry", "card=no"))), /That launch cannot be tried again now/);
+  go();
+  const r = await slow;
+  assert.equal(JSON.parse(r.body).ok, false);
+  assert.match(toastText(r), /Refresh failed: boom/);
+});
+
+test("a POST without the JSON header leaves its line for the next page, also while a JSON POST answers", async () => {
+  const f = fakeCore(); seed(f);
+  const app = mk(f);
+  assert.equal((await app(rq({ method: "POST", path: "/retry", form: new URLSearchParams("card=no&repo=/r/forge") }))).status, 303);
+  assert.match(toastText(await app(POSTJ("/reply", "card=c1&text=hi"))), /The Reply form changed/);
+  assert.match((await homeOf(app)).toasts.map((t) => t.text).join(), /That launch cannot be tried again now/);
 });
 
 test("a page that loaded itself again does not use up the one-time line", async () => {

@@ -1,4 +1,5 @@
 // Web Home: Home in a browser. A node:http server on 127.0.0.1 that draws the loader core's lanes as HTML. Design: docs/decisions/2026-12-06-web-home.md.
+import { AsyncLocalStorage } from "node:async_hooks";
 import http from "node:http";
 import { codeChanged } from "./code-check.js";
 import { readFileSync } from "node:fs";
@@ -116,6 +117,10 @@ const SHELL = { "/": "Home", "/backlog": "Backlog", "/start": "Start work", "/tr
 const APP_FILES = ["icons.js", "logic.js", "chat.js", "views.js", "main.js"];
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
+  // The message of a tap belongs to that tap. A POST that asked for JSON runs with a store of its own, so two at once never take each other's message; any other request uses `said`, the one-time line that the next page shows.
+  const tap = new AsyncLocalStorage(); // { said }
+  const told = () => (tap.getStore() ?? { said }).said;
+  const tell = (v) => { const own = tap.getStore(); if (own) own.said = v; else said = v; };
   const retrying = new Set(); // cards whose Try again runs now
   // What each button started: a second tap must not start it again. For one minute a tap stops every button of its key, because the data still shows the old state.
   // After that it stops only its own button (what: Pause, or the step's label), and only while the agent it opened is at work.
@@ -132,7 +137,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const refresh = (here) => {
     if (core.refreshing) return pending;
     last = Date.now();
-    pending = core.refreshHome(call, () => here).catch((e) => { said = { text: `Refresh failed: ${e?.message ?? e}`, bad: true }; });
+    pending = core.refreshHome(call, () => here).catch((e) => tell({ text: `Refresh failed: ${e?.message ?? e}`, bad: true }));
     return pending;
   };
   const fresh = async (here) => { if (core.refreshing) await pending; await refresh(here); };
@@ -201,8 +206,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // The Track page as data (GET /api/track), in the order it is drawn. Markup is only in pane.html, a question's html (in the rail's ask) and chat.html (chatTab's, the same on every tab). picks: the agent menu of a button with pick.
   const trackData = async (here, found, tab, { quiet, edit = null, releaseBase = "" }) => {
     const v = await trackLoad(here, found, tab, edit), { title, sub, tabs, error, pane, state, deliveries } = trackParts(v), { relay, place } = v;
-    const toasts = [toastOf(quiet ? null : said)].filter(Boolean);
-    if (!quiet) said = null;
+    const toasts = [toastOf(quiet ? null : told())].filter(Boolean);
+    if (!quiet) tell(null);
     return { title, sub, place, tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
       chat: relay && { id: relay.id, html: chatTab({ place: { ...place, chat: relay.id }, relay }) }, picks: pickRows(offered(v.text)),
       rail: { state, deliveries, log: v.detail.log ?? [], ask: askFor(v.lane, v.row, place, releaseBase), acts: v.acts } };
@@ -226,8 +231,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
-    const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said: (quiet ? null : said) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
-    if (!quiet) said = null;
+    const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
+    if (!quiet) tell(null);
     const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub",
       dense: !!row.dense, ref: row.ref ?? "", meta: row.meta ?? "", icon: row.icon ?? "circle", tone: row.tone ?? null, root: rootOf(row, here),
       card: lane.key === "backlog" || lane.key === "done" ? null : cardParts(rowCard(lane, row)), deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
@@ -371,16 +376,15 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
   // A POST that asked for JSON gets JSON: what the page flow would redirect, ask or draw. Its toast travels in the answer, so the next page does not show it again.
-  // was: the message that waited before this tap. A tap that said nothing of its own worked, and that older message stays for the next page.
-  const asJson = (req, r, was) => {
-    if (req.release || req.method !== "POST" || !wantsJson(req) || r.headers?.["content-type"] === JSON_HEAD["content-type"]) return r;
+  // It runs inside the tap's own store: a tap that said nothing of its own worked, and an older message that waits in `said` stays for the next page.
+  const asJson = (r) => {
+    if (r.headers?.["content-type"] === JSON_HEAD["content-type"]) return r;
     const json = (body) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(body) });
     if (r.confirm) return json({ ok: false, confirm: r.confirm });
-    const own = said !== was, toast = own ? toastOf(said) : null, ok = !own || !said?.bad;
-    if (own) said = null;
+    const toast = toastOf(told()), ok = !told()?.bad;
     return json(r.status === 303 ? { ok, toast, location: r.headers.location } : { ok: false, toast: toast ?? { tone: "stop", title: "Nothing ran.", text: "", sticky: false } });
   };
-  return async (req) => { const was = said; return asJson(req, await route(req), was); };
+  return (req) => (req.method === "POST" && !req.release && wantsJson(req) ? tap.run({ said: null }, async () => asJson(await route(req))) : route(req));
   async function route(req) {
     const { method, path, query, form } = req, release = req.release === true, other = req.other ?? "";
     if (release) return releaseApp(req);
@@ -389,7 +393,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     // A form on the Track page also sends its worktree (track) and tab: the way back is that page.
     const place = Object.fromEntries(["track", "tab"].filter((k) => form.get(k)).map((k) => [k, form.get(k)]));
     const home = place.track ? go("/track", { repo: form.get("repo"), path: place.track, tab: place.tab }) : go("/", { repo: form.get("repo") ?? query.get("repo") });
-    const gone = (text) => { said = { text, bad: true }; return home; };
+    const gone = (text) => { tell({ text, bad: true }); return home; };
     // Asks first: the confirm page, and the same as data for asJson. Nothing has run.
     const asks = ({ text, action, fields, label, code = false }) => ({ status: 200, body: confirmPage({ text, action, fields, label, back: home.headers.location, code }), confirm: { text, action, fields, label } });
     if (method === "GET" && path === "/api/home") {
@@ -565,7 +569,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "POST" && CHAT[path]) {
       const json = wantsJson(req);
       const answer = (text, status = 200) => (json ? { status, headers: JSON_HEAD, body: JSON.stringify(text ? { ok: false, said: text, toast: toastOf({ refused: text }) } : { ok: true }) }
-        : text ? (said = { text, bad: true }, status === 200 ? back : { status, headers: { "content-type": "text/plain; charset=utf-8" }, body: text }) : back);
+        : text ? (tell({ text, bad: true }), status === 200 ? back : { status, headers: { "content-type": "text/plain; charset=utf-8" }, body: text }) : back);
       const back = go("/track", { repo: form.get("repo"), path: place.track, tab: "chat" });
       await A.look();
       const here = hereOf(form), found = trackOf(here, form.get("track"));
@@ -615,8 +619,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       let row = null; // the loader core reads the engine first, then asks for the track: a run can own the worktree since the last read
       const r = await core.pause(() => { row = A.up() ? rowNow() : null; return row?.item ?? null; }, { branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, script, on: null, call });
       if (r.refused) return gone(r.refused);
-      if (r.done.bad) said = { text: r.done.text, bad: true };
-      else { tapped(tapKey(row), "pause", r.done.opened); said = startedText(r.done.folder); } // the key of the row's next step: for a minute, Pause and the step stop each other
+      if (r.done.bad) tell({ text: r.done.text, bad: true });
+      else { tapped(tapKey(row), "pause", r.done.opened); tell(startedText(r.done.folder)); } // the key of the row's next step: for a minute, Pause and the step stop each other
       return home;
     }, gone);
     const json = wantsJson(req), answer = (value) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(value) });
@@ -632,7 +636,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (problem) return no(problem);
       core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
       if (json) return answer({ ok: true, location: home.headers.location, said: r.done.text }); // its message travels in the answer: `said` stays as it was
-      said = { text: r.done.text, bad: r.done.bad };
+      tell({ text: r.done.text, bad: r.done.bad });
       return home;
     }, (text) => (json ? answer({ ok: false, said: text }) : gone(text)));
     if (method === "POST" && path === "/refresh") return act(async () => {
@@ -658,7 +662,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const fields = { id: form.get("id"), repo: form.get("repo") ?? "", ...place, ...Object.fromEntries(named.filter(([, v]) => v != null)), confirmed: r.confirm.token };
         return asks({ text: r.confirm.again ? `This request changed. Nothing ran yet. ${r.confirm.text}` : r.confirm.text, action: "/answer", fields, label: r.confirm.label, code: r.confirm.code === true });
       }
-      said = r.done;
+      tell(r.done);
       return home;
     }, gone);
     if (method === "POST" && path === "/reply") return act(async () => {
@@ -667,7 +671,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const choices = [...form].filter(([name]) => /^q[0-9]+$/.test(name));
       const r = await core.reply(form.get("card"), form.get("text") ?? "", { on: null, call, expectAsk, choices });
       if (r.refused) return gone(r.refused);
-      said = r.done;
+      tell(r.done);
       return home;
     }, gone);
     if (method === "POST" && path === "/approve") return act(async () => {
@@ -675,7 +679,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const expect = form.get("expect") ?? "";
       const r = await core.approve(form.get("card"), how === "allow" ? { expect, allow: true } : how === "deny" ? { expect, deny: true, message: form.get("message") ?? "" } : { expect }, { on: null, call });
       if (r.refused) return gone(r.refused);
-      said = r.done;
+      tell(r.done);
       return home;
     }, gone);
     if (method === "POST" && path === "/archive") return act(async () => {
@@ -684,7 +688,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const r = await core.archive(row.run.card, { on: null, call, confirmed: form.get("confirmed") });
       if (r.refused) return gone(r.refused);
       if (r.confirm) return asks({ text: r.confirm.text, action: "/archive", fields: { card: row.run.card, repo: form.get("repo") ?? "", ...place, confirmed: r.confirm.token }, label: "Archive" });
-      if (r.done.bad) said = r.done;
+      if (r.done.bad) tell(r.done);
       return home;
     }, gone);
     if (method === "POST" && path === "/stop") return act(async () => {
@@ -693,7 +697,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const r = await core.stop(row.run.card, { on: null, call, confirmed: form.get("confirmed"), label: form.get("label") });
       if (r.refused) return gone(r.refused);
       if (r.confirm) return asks({ text: r.confirm.text, action: "/stop", fields: { card: row.run.card, repo: form.get("repo") ?? "", ...place, label: r.confirm.label, confirmed: r.confirm.token }, label: r.confirm.label });
-      said = r.done;
+      tell(r.done);
       return home;
     }, gone);
     // Done on a Make it live row: asks first, no release code (it moves no branch). The row is found again in the server's own rows.
@@ -703,7 +707,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const r = await core.activated(row.item.problem.card, { on: null, call, confirmed: form.get("confirmed") });
       if (r.refused) return gone(r.refused);
       if (r.confirm) return asks({ text: r.confirm.text, action: "/activated", fields: { card: row.item.problem.card, repo: form.get("repo") ?? "", ...place, confirmed: r.confirm.token }, label: r.confirm.label });
-      if (r.done.bad) said = r.done;
+      if (r.done.bad) tell(r.done);
       return home;
     }, gone);
     // Try again on a run whose launch failed: no confirm (a retry removes nothing) and no release code (it moves no deploy branch). The card is found again in the server's own rows.
@@ -714,7 +718,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!row) return gone(RETRY.refused);
       if (retrying.has(row.run.card)) return gone(RETRY.running);
       retrying.add(row.run.card);
-      try { const r = await core.retry(row.run.card, { on: null, call }); if (r.refused) return gone(r.refused); said = r.done; return home; }
+      try { const r = await core.retry(row.run.card, { on: null, call }); if (r.refused) return gone(r.refused); tell(r.done); return home; }
       finally { retrying.delete(row.run.card); }
     }
     if (method === "POST" && path === "/focus") return act(async () => {
@@ -739,15 +743,15 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       };
       const r = await core.step(find, { label, branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });
       if (r.refused) return gone(r.refused);
-      if (r.done.bad) { said = { text: r.done.text, bad: true }; return home; }
+      if (r.done.bad) { tell({ text: r.done.text, bad: true }); return home; }
       tapped(tapKey(at.row), label, r.done.opened);
       await fresh(here);
-      said = startedText(r.done.folder); // after the read: a read that failed says so in `said`, and the agent did start
+      tell(startedText(r.done.folder)); // after the read: a read that failed says so in the same place, and the agent did start
       return home;
     }, gone);
     // A refused start. The app keeps its form. A form posted with no JSON header (an old page that was left open) goes back to Start with its values in the address, and the app draws them.
     const back = (text) => {
-      said = { text, bad: true };
+      tell({ text, bad: true });
       if (json) return { status: 200, body: "" }; // the app keeps its form as it is: asJson sends the reason alone
       const { brief = "", ...sent } = Object.fromEntries(form);
       return go("/start", encodeURIComponent(brief).length > 8000 ? sent : { ...sent, brief }); // Node refuses an address near 16 KB (431): then the reason shows and the brief is gone
@@ -774,7 +778,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const done = async (text, opened) => {
           if (key) tapped(key, "", key.startsWith("scratch:") ? null : opened); // the same title later can be other work
           await fresh({ root: repo.root, on: null });
-          said = { text, bad: false }; // after the read: a read that failed says so in `said`, and the agent did start
+          tell({ text, bad: false }); // after the read: a read that failed says so in the same place, and the agent did start
           return go("/", { repo: repo.root });
         };
         if (slug) {
