@@ -447,6 +447,7 @@ export const PLACES = {
   sandboxed: { label: "Sandboxed", text: "Works on a copy of the code with no internet and no logins. Each step is checked. Keeps going when you leave.", off: "muster does not answer on this machine." },
 };
 export const NO_KIND = "No agent that can start there is installed on this machine.";
+export const noPlace = (name) => `An agent starts it, and no place that is open now can start ${name}.`;
 export const NO_OPENER = "An agent starts it, and none can open now: not in a terminal and not in Forge.";
 export const MODE_Q = "How much may it decide without you?";
 export const MODES = [["ask", "Ask", "It asks you each question."],
