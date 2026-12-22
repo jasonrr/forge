@@ -13,7 +13,7 @@ import { relayMux } from "./relay.js";
 import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, cardParts, trackParts, trackHref, TABS } from "./page.js";
-import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, repoIcon, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, PLACES, NO_KIND, NO_OPENER, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, WHERE, MODE_Q, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -227,12 +227,24 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const pause = !canPause(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
     return { lane, row, place, relay, text, detail, edit, steps, acts: [...steps, ...pause], step: rowAction(lane, row, here).step };
   };
+  // The dev-loop text of a repository with no row, which only its icon needs: the text that is kept, or null. No draw waits for it: the read runs beside the draw, one at a time, and a later draw has what it gave.
+  const reading = new Set(); // the roots that are read now
+  const keptText = (root) => {
+    const c = loops.get(root);
+    if (!(c && Date.now() - c.at < 60000) && !reading.has(root)) { reading.add(root); loopText(root).finally(() => reading.delete(root)); }
+    return c?.text ?? null;
+  };
+  // The repositories as the rows and the list name them. texts: loopTexts', of the repositories that have a row.
+  const reposOf = (texts) => core.repos.map((r) => ({ root: r.root, label: repoLabel(r, core.repos), icon: repoIcon(r.root, texts.has(r.root) ? texts.get(r.root) : keptText(r.root)) }));
+  // A row's facts (its `t`). A row whose repository has no folder here names it with root null.
+  const factsOf = (lane, row, repos) => trackFacts(lane.key, row, { relay: row.item?.path ? relayOf(row) : null,
+    repo: repos.find((r) => r.root === row.item?.root) ?? (row.item?.repo ? { root: null, label: row.item.repo, icon: repoIcon(row.item.repo) } : null) });
   // The Track page as data (GET /api/track), in the order it is drawn. Markup is only in pane.html, a question's html (in the rail's ask) and chat.html (chatTab's, the same on every tab). picks: the agent menu of a button with pick.
   const trackData = async (here, found, tab, { quiet, edit = null, releaseBase = "" }) => {
     const v = await trackLoad(here, found, tab, edit), { title, sub, tabs, error, pane, state, deliveries } = trackParts(v), { relay, place } = v;
     const toasts = [toastOf(quiet ? null : told())].filter(Boolean);
     if (!quiet) tell(null);
-    return { title, sub, place, tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
+    return { title, sub, place, t: factsOf(v.lane, v.row, reposOf(await loopTexts(here))), tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
       chat: relay && { id: relay.id, html: chatTab({ place: { ...place, chat: relay.id }, relay }) }, picks: pickRows(offered(v.text)),
       rail: { state, deliveries, log: v.detail.log ?? [], ask: askFor(v.lane, v.row, place, releaseBase), acts: v.acts } };
   };
@@ -251,32 +263,37 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // Home as data (GET /api/home): every text, link, button and field, in the order the app draws them. Only a question's html and a problem card's parts[].html hold markup.
   // The caller has opened the page already (open): this starts no refresh. issues: false for a stream's draw, which must start no gh command at all.
   const homeData = async (here, query, { quiet, issues = true, releaseBase = "" }) => {
-    const texts = await loopTexts(here);
+    const texts = await loopTexts(here), repos = reposOf(texts);
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
     const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
     if (!quiet) tell(null);
-    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub",
+    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub",
       dense: !!row.dense, ref: row.ref ?? "", meta: row.meta ?? "", icon: row.icon ?? "circle", tone: row.tone ?? null, root: rootOf(row, here),
       card: lane.key === "backlog" || lane.key === "done" ? null : cardParts(rowCard(lane, row)), deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
+    const lanes = withEmpty(view).map((lane) => ({ key: lane.key, title: lane.title, count: lane.count, loading: !!lane.loading, ...laneSays(view, lane), rows: lane.rows.map(rowData(lane)) }));
+    const rows = lanes.flatMap((l) => l.rows).filter((r) => r.t), count = (root, ...groups) => rows.filter((r) => r.t.repo?.root === root && groups.includes(r.t.status.group)).length;
     return {
-      title: homeTitle(view), countKnown: countKnown(view), here: here && { root: here.root, name: here.root.split("/").pop() }, repos: view.repos.map((r) => ({ root: r.root, label: repoLabel(r, view.repos) })),
+      title: homeTitle(view), countKnown: countKnown(view), here: here && { root: here.root, name: here.root.split("/").pop() }, repos: repos.map((r) => ({ ...r, counts: { working: count(r.root, "work", "wrap"), needs: count(r.root, "needs", "stuck") } })),
       loaded: !!view.loaded, refreshing: !!view.refreshing, up: !!view.up, codeChanged: !!view.codeChanged, warns: [...view.errs, ...view.musterErrs], links: view.links,
       toasts: [toastOf(view.said)].filter(Boolean), picks: Object.fromEntries([...texts].map(([root, text]) => [root, pickRows(offered(text))])),
-      lanes: withEmpty(view).map((lane) => ({ key: lane.key, title: lane.title, count: lane.count, loading: !!lane.loading, ...laneSays(view, lane), rows: lane.rows.map(rowData(lane)) })),
+      lanes,
     };
   };
   // The pages' own streams (GET /events): each tells its page when it would now draw differently. One follower, three timers, all only while a stream is open.
   const pageStreams = new Set();
   let follower = null, timers = [], checking = false, again = false;
   const tabOf = (query) => (TABS.includes(query.get("tab")) ? query.get("tab") : "design");
+  // What the clock alone moves in a row's facts stays out of the digest. A run's activity is 24 buckets that end now, so at each read the same work can stand in an older bucket: its sums stand for it, without the seconds of waiting.
+  // last goes out too: the row's "Last change 5m ago" says it, once a minute.
+  const steady = (k, v) => (k === "last" ? undefined : k === "activity" && v ? [v.tools, v.failed, v.commits].map((list) => list.reduce((a, b) => a + b, 0)) : v);
   const draw = async (s) => {
     const here = hereOf(s.query);
-    if (s.at === "home") return JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }));
+    if (s.at === "home") return JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }), steady);
     const found = trackOf(here, s.query.get("path"));
     // what a read changes with no change of the track leaves out: toasts, the refreshing flag, and the texts that count time ("Last change 5m ago", a commit's age)
-    return found ? JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), (k, v) => (["toasts", "refreshing", "since", "when"].includes(k) ? undefined : v)) : "gone";
+    return found ? JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), (k, v) => (["toasts", "refreshing", "since", "when"].includes(k) ? undefined : steady(k, v))) : "gone";
   };
   const check = async () => {
     if (checking) { again = true; return; }
