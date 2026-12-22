@@ -562,8 +562,11 @@ export function checksOf(rollup) {
 // A track's tone. An item with no group (a design-needed issue, a kept workspace, a run with a problem) takes its lane's.
 const LANE_TONE = { needs: "you", flight: "work", done: "done" };
 const GROUP_TONE = { needs: "you", flight: "work", done: "done", hold: "idle" };
+// The engine's two rows of a Full access run whose agent has stopped and whose helpers or checks still run: not the person's move yet, and no agent's turn.
+const wraps = (r) => covered(r) && r.kind === "full-access" && r.actor === "nobody" && (r.runState === "wrapping" || r.runState === "ready");
 export function toneOf(t, lane = null) {
   if (t.run?.stop?.phase === "failed" || !t.run?.stop && t.run?.blocked) return "stop";
+  if (t.group === "flight" && wraps(t.run)) return "wrap";
   return t.group ? GROUP_TONE[t.group] ?? "idle" : LANE_TONE[lane] ?? "idle";
 }
 function headline(t, tone) {
@@ -579,6 +582,7 @@ function headline(t, tone) {
     if (t.pr?.state === "OPEN" && !t.pr.isDraft) return "Review PR #" + t.pr.number;
     return "Your move";
   }
+  if (tone === "wrap") return "Wrapping up";
   if (tone === "work") { const p = t.progress; return p?.total && p.done < p.total ? `Building task ${p.done + 1} of ${p.total}` : "An agent is working"; }
   if (tone === "done") return t.pr ? "Merged as PR #" + t.pr.number : "Done";
   const step = t.path ? nextStep(t) : null;
@@ -949,7 +953,8 @@ export function homeRow(lane, it, now = Date.now()) {
     const rel = it.requests?.find((q) => q.release && ["waiting", "release"].includes(q.release.ask) && (q.release.changes?.length ?? 0) > 1)?.release;
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
     const held = it.run.release?.state === "held" ? releaseWord("held") : null; // a held change still reads undecided in the run's words
-    return { key: `run:${it.on ?? ""}:${it.run.card}${it.root ? ":" + it.root : ""}`, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
+    const wrap = !ask && wraps(it.run);
+    return { key: `run:${it.on ?? ""}:${it.run.card}${it.root ? ":" + it.root : ""}`, lane, dense: false, tone: ask ? "blocked" : wrap ? "idle" : busy ? "working" : "idle", icon: ask ? "circle-help" : wrap ? "circle-dashed" : busy ? "loader" : "circle",
       ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries, unavailable(it.run) ? WORKTREE_UNAVAILABLE : null) : meta(...runLine(it), held), url: deploy ?? url ?? it.run.pr,
       requests: unavailable(it.run) ? (it.requests ?? []).filter(releaseAsk) : it.requests ?? [],
       ...(it.run.ask && !unavailable(it.run) ? { ask: it.run.ask } : {}),
