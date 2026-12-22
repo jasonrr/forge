@@ -39,3 +39,7 @@ One rule: **a retired run has no temp folders.** The human chose its three parts
 ## Open questions
 
 None. Answered while planning: `muster cleanup` is started by cron or launchd each five minutes and takes a non-blocking lock (`cleanup.cleanup`), so a pass that starts while the long first pass runs returns at once and nothing is cut off. No cap.
+
+## Deviations
+
+- T1 commit 85fbadd4, f297b8f5 — deviation: "gone from disk" is the existing `gone()` (the parent folder must be there), not `os.path.lexists`, so an unmounted disk or an unreadable parent keeps the folders; a `scratch` that is a file is removed, not an error in every pass; a tree deeper than the open-file limit is kept and said in each pass (a comment in `_clear` names the limit) — not fixed: none
