@@ -1945,6 +1945,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A new branch of `track.hooked` was put before the check that drops a late event (`at < saved["at"]`) → a helper's question from before a Stop or a session end, landing late, opened again. A branch that returns early still needs its own rule for an event that lands late; here the time at which every helper's question last ended (`helper_end`).
 - A line "answer" was written to the event log when the last helper's question ended, with no look at the parent's own open dialog → the log's wait ended while the row still asked. A writer of a shared log line checks every state that the line speaks for.
 - `for task in tasks if isinstance(tasks, list)` in a generator filters each item and still iterates `None` → every Stop raised, and the hook's catch hid it; only the tests of the log showed it. Make the list first, then iterate.
+
 ## home-engine-no-answer (PR #868, 2026-12-22)
 
 - A loader that reads, waits and then writes its copy of the stored entry (`{ ...hit }` taken before the `await`) wrote old runs over a newer read's answer when its own read failed late → the review's p1. A write after an `await` reads the stored entry again and writes nothing when it changed.
