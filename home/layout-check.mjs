@@ -7,6 +7,7 @@ import zlib from "node:zlib";
 import { delimiter, join } from "node:path";
 import { createApp, serve } from "./server.js";
 import { fakeCore, fakeStream, seed } from "./fake.js";
+import { emptyData } from "./load.js";
 
 const argv = process.argv.slice(2), require = argv.includes("--require"), shots = argv.includes("--shots") ? argv[argv.indexOf("--shots") + 1] : null;
 const SIZES = [{ w: 390, h: 844 }, { w: 1280, h: 844 }, { w: 844, h: 390 }, { w: 1280, h: 500 }]; // a phone, a desktop, a phone held sideways, a low desktop window
@@ -18,7 +19,8 @@ const findChrome = () => {
 };
 
 // The seed: Home with a Needs-you request, the Full access track /w/feat-x (pull request, tasks, agent, relay chat), and twelve backlog issues.
-// Not drawn: a Sandboxed run, a second repository (no repository menu), a draft row with a plan, a confirm page, the plan editor. The design editor needs a run that no longer owns the tree: its page sets the run to "reviewed" and back.
+// A second repository has one issue and no track; one merged change is Done this week.
+// Not drawn: a draft row with a plan, a confirm page, the plan editor. The design editor needs a run that no longer owns the tree: its page sets the run to "reviewed" and back.
 const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
 const upd = (n, update) => JSON.stringify({ n, at: 1, kind: "update", update });
 const tool = (n, id, title, sessionUpdate = "tool_call", status = "completed") => upd(n, { sessionUpdate, toolCallId: id, title, kind: "read", status });
@@ -40,15 +42,26 @@ function build(png, dir) {
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
   d.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: "docs/plans/x.md", designText: "" };
   d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [ ] T1\n- [ ] T2\n- [ ] T3\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
+  files.runs.push({ card: "c5", backend: "files", state: "waiting", title: "Released", repo: "o/forge", clone: "/r/forge", branch: "feat/live", base: "main" });
+  files.requests.find((r) => r.id === "rel1").run_card = "c5"; // a run of its own: its row links to the release page, and c1's row has Merge
+  f.core.homeIssues = () => {}; // gh is a fake that fails: with its read Home could not tell what needs the person, and would say so
+  files.runs.find((r) => r.card === "c2").deliveries = [{ phase: "failed", reason: "Its session ended before the answer arrived" }];
+  files.runs.push({ card: "c6", backend: "files", kind: "full-access", state: "working", runState: "asking", actor: "human", reply: true, title: "Two questions", why: "Asks two things", repo: "o/forge", clone: "/r/forge", branch: "feat/two", base: "main", ask: { id: "a1", questions: [{ text: "Which one?", options: ["The first", "The second"] }, { text: "Why?", options: [] }] } });
+  files.runs.push({ card: "c7", backend: "files", kind: "sandboxed", lockedIn: true, state: "working", runState: "working", actor: "engine", step: "coder", title: "A Sandboxed run with no button", why: "Writing the guard", repo: "o/forge", clone: "/r/forge", branch: "feat/guard", base: "main", tasks: { done: 1, total: 4 } });
   const run = { card: "c9", backend: "files", kind: "full-access", state: "working", phase: "plan", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main", pr: "https://github.com/o/forge/pull/12", tasks: { done: 0, total: 3 } };
   files.runs.push(run);
   const steps = "Merge triggers: nothing. Verified: .github/workflows/bot-service-deploy.yml runs on pull requests (tests) and on a `canary` tag push or manual dispatch (canary / promote-canary), not on a merge to main. Steps: 1) Deploy bot-service as usual: push the `canary` tag (or run bot-service-deploy.yml with canary), then promote-canary. No new setting, secret, migration or dependency in the diff (verified). Who: Jason (or whoever runs bot-service deploys). Verify live: `gcloud run revisions list --service bot-service-api --region us-west1` shows a new revision serving traffic after the merge; Sentry project bot_service shows no new events from load_access_token. Rollback: promote the previous revision in Cloud Run, or revert the PR and redeploy. ";
   files.problems = [...(files.problems ?? []), { backend: "files", card: "t_live:activation", kind: "needs_input", text: "Merged. Not confirmed live. Follow the steps below.\nhttps://github.com/Radical-Candor-LLC/radicalcandorai/pull/736\n" + steps.repeat(2).slice(0, 1400), title: "Make it live · DBAPIError... (PR #736)", at: 0, run: "t_live" },
     // a fenced command with one long line, in the unlabelled lead: it must not widen a narrow card
     { backend: "files", card: "t_fence:activation", kind: "needs_input", text: "Merged. Run this:\n```sh\ngcloud run services update-traffic bot-service-api --region=us-west1 --to-revisions=bot-service-api-00042-abcdefghijklmnopqrstuvwxyz=100,--project=example-production\n```\nSteps: restart", title: "Make it live · fenced command (PR #737)", at: 0, run: "t_fence" }];
+  run.activity = { step: 300, end: Math.floor(Date.now() / 1000), tools: Array.from({ length: 24 }, (_, i) => (i > 3 ? i % 7 : 0)), failed: Array.from({ length: 24 }, (_, i) => +(i === 9)), waiting: Array.from({ length: 24 }, (_, i) => (i > 20 ? 300 : 0)), commits: Array.from({ length: 24 }, (_, i) => +(i === 9 || i === 15)) };
+  f.core.repos.push({ root: "/r/second-repository", on: null, error: null, data: { ...emptyData(), nwo: "o/second", repoUrl: "https://github.com/o/second", worktrees: [{ path: "/r/second-repository", branch: "main", main: true }] } });
+  f.store.set(f.core.issuesKey(null, "/r/second-repository"), { at: Date.now(), data: [issue(3, "An issue of the second repository", [])] });
+  d.worktrees.push({ path: "/w/done", branch: "feat/done", main: false }); d.docs["/w/done"] = { design: null, plan: null, designText: null };
+  d.prs.push({ id: "P13", number: 13, title: "A change that is merged", body: "", url: "https://github.com/o/forge/pull/13", isDraft: false, state: "MERGED", mergedAt: new Date().toISOString(), headRefName: "feat/done" });
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
-  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) }), run, slow, hooks, files }; // GET /events opens, and nothing changes while a page is drawn
+  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) }), run, slow, hooks, files }; // GET /events opens, and nothing changes while a page is drawn
 }
 
 // A flat-colour PNG of 2400 x 1600 px: wide enough to overflow a phone if the picture's box does not hold it.
@@ -83,16 +96,13 @@ function inPage(width, label) {
     const l = r.getBoundingClientRect().left;
     if (Math.abs(l - 16) > 0.5) out.push("c: chat text starts " + Math.round(l * 10) / 10 + " px from the left, not 16: " + name(n));
   }
-  for (const body of document.querySelectorAll(".wcard .wbody")) {
-    const top = body.closest(".wtop");
-    if (!top || getComputedStyle(top).flexDirection !== "column" || !visible(body)) continue;
-    const kids = [...body.children].filter(visible);
-    const gap = kids.length ? box(body).bottom - Math.max(...kids.map((k) => box(k).bottom)) : box(body).height;
-    if (gap > 2) out.push("d: empty gap of " + Math.round(gap) + " px in the card: " + name(body));
+  for (const part of document.querySelectorAll(".hopen")) { // the open part of a row reaches the foot of its row, and nothing in it is empty space
+    const kids = [...part.children].filter(visible), gap = box(part.closest("li")).bottom - Math.max(box(part).top, ...kids.map((k) => box(k).bottom));
+    if (!kids.length || gap > 30) out.push("d: empty gap of " + Math.round(gap) + " px in the open row: " + name(part));
   }
-  if (label.endsWith("home")) for (const dl of document.querySelectorAll(".wcard dl.hand")) { // a handoff label is above its value in a narrow card, beside it in a wide one
+  for (const dl of document.querySelectorAll(".hopen dl.hand")) { // a handoff label is above its value in a narrow list, beside it in a wide one
     const dt = dl.querySelector("dt"), dd = dt.nextElementSibling;
-    if (box(dl.closest(".wcard")).width <= 520) { if (box(dd).top < box(dt).bottom - 1) out.push("d: a handoff label not above its value: " + name(dl)); }
+    if (box(dl.closest(".hlist")).width <= 560) { if (box(dd).top < box(dt).bottom - 1) out.push("d: a handoff label not above its value: " + name(dl)); }
     else if (box(dd).left < box(dt).right || box(dd).left - box(dl).left >= 200) out.push("d: a handoff label not beside its value: " + name(dl));
   }
   if (width < 600) for (const d of document.querySelectorAll(".dlg")) {
@@ -100,9 +110,27 @@ function inPage(width, label) {
     if (visible(d) && (b.left !== 0 || b.right !== cw || b.top !== 0)) out.push("e: dialog is not the whole screen (" + [b.left, b.top, b.right].map(Math.round) + "): " + name(d));
   }
   for (const e of document.body.querySelectorAll("*")) if (getComputedStyle(e).position === "fixed" && visible(e) && (box(e).left < 0 || box(e).right > cw || (width < 600 && !(box(e).left === 0 && box(e).right === cw) && (box(e).left < 15.5 || box(e).right > cw - 15.5)))) out.push("f: fixed element outside the screen or nearer than 16 px to its edge (" + Math.round(box(e).left) + " to " + Math.round(box(e).right) + " of " + cw + "): " + name(e));
-  if (label.endsWith("backlog")) { // at every size: the rows reach the foot of the dialog, so no part of it stays empty while more rows wait
-    const d = document.querySelector(".dlg"), list = document.querySelector("#bl"), foot = d && box(d).bottom - parseFloat(getComputedStyle(d).paddingBottom) - parseFloat(getComputedStyle(d).borderBottomWidth);
-    if (!list || Math.abs(box(list).bottom - foot) > 1) out.push("i: the Backlog list ends at " + (list ? Math.round(box(list).bottom) : "none") + ", not at the foot of its dialog (" + Math.round(foot) + "): #bl");
+  const list = document.querySelector(".hlist"), dialog = document.querySelector(".dlg");
+  if (list && !dialog) { // a list view: it scrolls inside the window, and at its end the floating bars of a phone cover nothing of it
+    if (de.scrollHeight > innerHeight + 0.5) out.push("i: the page scrolls, not the list (" + de.scrollHeight + " > " + innerHeight + "): html");
+    list.scrollTop = 1e6;
+    const last = Math.max(...[...list.children].filter(visible).map((e) => box(e).bottom)), bar = document.querySelector("#hbar"), top = visible(bar) ? box(bar).top : innerHeight;
+    if (last > top + 0.5) out.push("i: the list's end (" + Math.round(last) + ") is under the bars (" + Math.round(top) + "): .hlist");
+    if (visible(bar) !== width < 640) out.push("i: the phone's bars are " + (visible(bar) ? "" : "not ") + "drawn: #hbar");
+    const rows = [...document.querySelectorAll(".hrow:not(.hon):not(:has(.hdl))")].map((r) => Math.round(box(r).height)); // an answer that did not arrive has a line of its own
+    if (width < 640 && new Set(rows).size > 1) out.push("o: the rows of a phone are not of one height (" + rows.join(", ") + "): .hrow");
+    const more = [...document.querySelectorAll(".halso a")].some(visible);
+    if (!more) out.push("i: the links to the other machines are not drawn: .halso");
+    for (const t of document.querySelectorAll(".toasts")) t.remove(); // measured above
+    if (width < 600) for (const e of document.querySelectorAll(".hm :is(a[href],button,input)")) if (e.type !== "hidden" && visible(e)) { // m: 44 px high to a finger, with what its ::after adds
+      e.scrollIntoView({ block: "center", inline: "center" });
+      if (e.closest("dd, p")) continue; // a link inside a sentence
+      const b = box(e), x = (Math.max(b.left, 0) + Math.min(b.right, cw)) / 2, y = (b.top + b.bottom) / 2, mine = (dy) => { const hit = document.elementFromPoint(x, y + dy); return !!hit && (hit === e || e.contains(hit)); };
+      let up = 0, down = 0; while (up < 44 && mine(-up - 1)) up++; while (down < 44 && mine(down + 1)) down++;
+      if (!mine(0)) out.push("m: something is drawn over " + name(e) + " '" + e.textContent.trim().slice(0, 20) + "'");
+      else if (up + down + 1 < 43) out.push("m: a target of " + (up + down + 1) + " px, under 44: " + name(e) + " '" + e.textContent.trim().slice(0, 20) + "'");
+    }
+    list.scrollTop = 0; document.querySelector(".hscroll")?.scrollTo(0, 0);
   }
   if (label.includes("track")) { // at every size the Track page fits the window; on a desktop its pane scrolls, never the page
     const main = document.querySelector("main.track"), pane = document.querySelector(".tpane"), foot = main && box(main).bottom;
@@ -138,12 +166,32 @@ function inPage(width, label) {
   return out;
 }
 
+// Runs in the page, at each width of the sweep: no two texts or controls of one line lie over each other, each pull request has a link, and no sideways scroll. What an ancestor clips is cut off first.
+function overlaps() {
+  const out = [], de = document.documentElement;
+  if (de.scrollWidth > de.clientWidth) out.push("a: page scrolls sideways (" + de.scrollWidth + " > " + de.clientWidth + "): html");
+  for (const r of document.querySelectorAll(".hrow")) if (r.querySelector(".k-pr[href]") && ![...r.querySelectorAll(".k-pr[href], .hpl")].some((a) => a.checkVisibility())) out.push("p: no link to the pull request is drawn: " + r.dataset.row);
+  for (const line of document.querySelectorAll(".hrow, .hrow2, .hgh, .hcols, .htop, .hstrip, .hnav, .hfilter > a, .hscroll > a")) {
+    if (!line.checkVisibility()) continue;
+    const boxes = [], walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    const cut = (r, from) => { let { left, right, top, bottom } = r; for (let a = from; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a); if (s.overflowX !== "visible" || s.overflowY !== "visible") { const c = a.getBoundingClientRect(); left = Math.max(left, c.left); right = Math.min(right, c.right); top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); } if (a === line) break; } return { left, right, top, bottom }; };
+    while (walk.nextNode()) { const n = walk.currentNode, e = n.parentElement; if (!n.textContent.trim() || !e.checkVisibility({ visibilityProperty: true }) || e.closest("button, .hb")) continue;
+      const r = document.createRange(); r.selectNodeContents(n); for (const q of r.getClientRects()) { const h = Math.max(0, (q.bottom - q.top - parseFloat(getComputedStyle(e).fontSize)) / 2); boxes.push({ ...cut({ left: q.left, right: q.right, top: q.top + h, bottom: q.bottom - h }, e), text: n.textContent.trim().slice(0, 30), n }); } }
+    for (const e of line.querySelectorAll(".hb, .hmore, .hph, .htr, .hgl, .i, .hsw, .hplus")) if (e.checkVisibility() && !line.matches(".hnav") && /* the narrow rail: a count sits on its icon's corner */ !e.parentElement.closest(".hb, .hmore, .hplus")) { const q = e.matches(".hmore") ? e.querySelector("svg").getBoundingClientRect() : e.getBoundingClientRect(); if (q.width) boxes.push({ ...cut(q, e), text: "." + [...e.classList].join("."), n: e }); }
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) { const a = boxes[i], b = boxes[j], w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (a.n !== b.n && w > 1 && h > 1 && a.right - a.left > 1 && b.right - b.left > 1) out.push("n: '" + a.text + "' lies over '" + b.text + "' (" + Math.round(w) + " x " + Math.round(h) + " px) in " + line.className.split(" ")[0]); }
+  }
+  return out;
+}
+
 // The message shown at once, on its way and refused: what app/chat.js draws.
 const BUBBLES = '<div class="user pend"><div>One side margin, also here.</div><span class="mono">Sending…</span></div><div class="user failed"><div>And the same in the editor.</div><span class="mono">Not sent: the worktree is on another branch than the page showed, /w/feat-x/a/long/path/that/has/no/space/to/wrap/at</span></div>';
 const THUMBS = '<div class="thumb ok" role="listitem"><img alt="a.png"><button type="button" class="gh" aria-label="Remove picture a.png">×</button></div>'.repeat(4); // what app/chat.js draws for four pictures; no src (a data: address is blocked by the CSP)
 const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The design was saved to docs/decisions.</p></output></div>';
 // Each page's selectors must be present once it has loaded: a 404, a load that timed out or a chat that never filled is "not drawn", not a pass.
-const PAGES = [["home", "/", [".wcard", ".wcard dl.hand", ".rq form[action='/answer']", "[data-row]"]], ["backlog", "/backlog?repo=/r/forge", [".dlg.wide", "#bl .row", ".wcard"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".wcard"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
+// The lists: Home both ways, a repository where nobody works, the Backlog of one repository and of all, and Done. "open" is Home with the row of a problem open.
+const LISTS = [["home", "/", [".hrow[data-row]", ".hrow form[action='/answer']", ".hidle"]], ["status", "/?group=status", [".hrow.hst", ".hgh .i"]], ["empty", "/?repo=/r/second-repository", ["[data-empty=idle]"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .hrow2", ".hsearch"]], ["backlogs", "/backlog", ["#bl .hgh"]], ["done", "/done", [".hdn"]]];
+const PAGES = [...LISTS, ["open", "/", [".hopen dl.hand"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".hrow"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
   ...[["design", ".doc"], ["plan", ".tpane .row .ref"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
   // The fifth field "release": drawn from the release server's own port.
   ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger", '[name="code"]'], "working", "release"]];
@@ -180,10 +228,11 @@ async function main() {
         events.length = 0;
         await send("Page.navigate", { url: (origin === "release" ? releaseBase : base) + path });
         for (let i = 0; i < 200 && !events.some((e) => e.method === "Page.loadEventFired"); i++) await new Promise((r) => setTimeout(r, 50));
+        if (label === "open") { const more = "document.querySelector(" + JSON.stringify("[data-row*='t_live'] [data-open]") + ")"; await until("!!" + more); await run(more + "?.click()"); }
         const present = (sel) => "!!document.querySelector(" + JSON.stringify(sel) + ")";
         await until(must.map(present).join(" && "));
         for (const sel of must) if (!(await run(present(sel)))) lines.push(width + " " + label + ": not drawn: " + sel);
-        if (label.endsWith("home")) await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
+        if (label === "home") await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
         if (label === "track chat") {
           await run("document.querySelector('#chat').insertAdjacentHTML('beforeend'," + JSON.stringify(BUBBLES) + ")");
           await run("(() => { const t = document.querySelector('#thumbs'); t.insertAdjacentHTML('beforeend'," + JSON.stringify(THUMBS) + "); t.hidden = false; for (const i of document.querySelectorAll('.pic img')) { i.loading = 'eager'; i.scrollIntoView(); } })()");
@@ -209,6 +258,15 @@ async function main() {
         if (shots) writeFileSync(join(shots, label.replaceAll(" ", "-") + "-" + width + "x" + height + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       }
     }
+    // Every width between a small phone and a wide desktop: no text of a row over another.
+    for (const [label, path, [must]] of LISTS.filter(([l]) => l !== "empty")) {
+      await send("Page.navigate", { url: base + path });
+      await until("!!document.querySelector(" + JSON.stringify(must) + ")");
+      for (let width = 360; width <= 1800; width += 40) {
+        await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        for (const l of await run("(" + overlaps + ")()")) lines.push(width + " " + label + ": " + l);
+      }
+    }
     // No page load: from Home into a track, over its tabs and back, one document the whole way.
     seeded.run.state = "working";
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -221,20 +279,79 @@ async function main() {
       await until(ready);
       if (!(await run(ready))) lines.push("walk: " + what + " did not draw " + ready);
     };
-    await until("!!document.querySelector('.wcard')");
+    await until("!!document.querySelector('.hrow')");
     await run("window.__same = 1");
-    await step("the row", ["a.t[href^='/track']"], "!!document.querySelector('main.track')");
+    // Where the person is: the filter stays over the views, the grouping is in the address, and a track goes back to the list it was opened from.
+    const at = (search, more = "true") => "location.pathname + location.search === " + JSON.stringify(search) + " && " + more;
+    await step("the repository", [".hrail a.hnav", "forge"], at("/?repo=%2Fr%2Fforge", "document.title.endsWith('Home · forge')"));
+    await step("Backlog", [".hrail a.hnav", "Backlog"], at("/backlog?repo=%2Fr%2Fforge", "document.querySelectorAll('#bl li').length === 12"));
+    await step("Home from the rail", [".hrail a.hnav", "Home"], at("/?repo=%2Fr%2Fforge", "!!document.querySelector('.hrow')"));
+    await step("Status", [".hflip a.hfw", "Status"], at("/?repo=%2Fr%2Fforge&group=status", "!!document.querySelector('.hrow.hst')"));
+    await run("document.querySelector('.hrail button.hsw').click()");
+    const theme = await run("[document.documentElement.dataset.theme, localStorage.getItem('forge.theme'), getComputedStyle(document.body).colorScheme || getComputedStyle(document.documentElement).colorScheme].join()");
+    if (!/^(dark|light),\1/.test(theme)) lines.push("walk: the theme switch gave " + theme);
+    await run("localStorage.removeItem('forge.theme')");
+    await step("the row", ["a.htt[href^='/track']"], "!!document.querySelector('main.track')");
     await step("Plan", ["nav.tabs a", "Plan"], "!!document.querySelector('.tpane .row .ref')");
     await step("Chat", ["nav.tabs a", "Chat"], "!!document.querySelector('.chat .user')");
     await run("window.__chat = document.querySelector('#chat')");
     await step("Plan again", ["nav.tabs a", "Plan"], "!!document.querySelector('.tpane .row .ref')");
     await step("Chat again", ["nav.tabs a", "Chat"], "!!document.querySelector('.chat .user')");
     if (!(await run("document.querySelector('#chat') === window.__chat"))) lines.push("walk: the chat was drawn again after a tab");
-    await step("← Home", ["header a.btn", "Home"], "!!document.querySelector('.wcard')");
+    await step("← Home", ["header a.btn", "Home"], at("/?repo=%2Fr%2Fforge&group=status", "!!document.querySelector('.hrow.hst')"));
+    // What a person types and picks in an open row outlives everything that draws the row anew, and Enter acts only on the row they opened.
+    await step("the logo of the rail", ["a.hlogo"], at("/"));
+    await run("(() => { const f = window.fetch; window.__posts = []; window.fetch = (u, o) => { if (o?.method === 'POST') __posts.push(u); return f(u, o); }; })()");
+    const press = async (key, text) => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: key === "Enter" ? 13 : key.toUpperCase().charCodeAt(0), ...(type === "keyDown" ? { ...(text ? { text } : {}) } : {}) }); };
+    const cur = "document.querySelector('.cur')?.dataset.row ?? ''", opener = "[data-row*='c6'] button[data-open]", opened = "!!document.querySelector(\"[data-row*='c6'] .hopen\")", idle = "document.activeElement === document.querySelector('.hopen')";
+    await press("Home");
+    for (let i = 0; i < 20 && !(await run("(" + cur + ").includes('c1')")); i++) { await press("j", "j"); await new Promise((r) => setTimeout(r, 30)); }
+    if (!(await run("(" + cur + ").includes('c1')"))) lines.push("walk: j does not reach the row of Merge: " + (await run(cur)));
+    await step("a row, while another is selected", [opener], opened + " && " + idle);
+    if (!(await run("(" + cur + ").includes('c6')"))) lines.push("walk: the row that a person opened is not the selected one");
+    await press("Enter", "\r"); await new Promise((r) => setTimeout(r, 300));
+    if (await run("__posts.length || !!document.querySelector('.dlg')")) lines.push("walk: Enter after a row was opened acted: " + (await run("__posts.join()")));
+    await press("j", "j");
+    if (!(await run("document.activeElement === document.body && !(" + cur + ").includes('c6')"))) lines.push("walk: j does not leave the open row");
+    await run("(() => { const p = document.querySelector('.hopen'); p.querySelector('input[type=radio][value=\"1\"]').click(); p.querySelector('[name=q1]').focus(); })()");
+    await send("Input.insertText", { text: "not on live data" });
+    await run("document.activeElement.blur()");
+    const kept = opened + " && document.querySelector('.hopen [name=q1]').value === 'not on live data' && document.querySelector('.hopen input[type=radio]:checked')?.value === '1'";
+    if (!(await run(kept))) lines.push("walk: a row does not take what is typed");
+    for (const [what, ...taps] of [
+      ["closed", [[opener], "!document.querySelector('.hopen')"], [[opener]]],
+      ["grouped by status and back", [[".hflip a.hfw", "Status"], at("/?group=status")], [[".hflip a.hfw", "Repo"]]],
+      ["filtered away by another repository", [[".hrail a.hnav", "second-repository"], at("/?repo=%2Fr%2Fsecond-repository")], [[".hrail a.hnav", "All repos"]]],
+      ["under Needs you", [[".hstrip a"], at("/?needs=1")], [[".hstrip a.hlink"]]],
+      ["closed by another row", [["[data-row*='c1'] .hmore"], "!!document.querySelector(\"[data-row*='c1'] .hopen\")"], [[opener]]],
+      ["left for the Backlog", [[".hrail a.hnav", "Backlog"], at("/backlog")], [[".hrail a.hnav", "Home"]]],
+    ]) for (const [sel, ready = kept] of taps) await step("typed text, " + what, sel, ready);
+    if (await run("__posts.length")) lines.push("walk: a look at the rows posted " + (await run("__posts.join()")));
+    await run("(() => { const f = document.querySelector('.hopen [name=q1]'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); })()");
+    await step("the row, closed again", [opener], "!document.querySelector('.hopen')");
+    // Between a phone and a desktop the rail has no room for the links to the other machines.
+    await send("Emulation.setDeviceMetricsOverride", { width: 820, height: 800, deviceScaleFactor: 1, mobile: false });
+    if (!(await run("[...document.querySelectorAll('.halso a')].some((a) => a.checkVisibility())"))) lines.push("walk: at 820 px no link to another machine is drawn");
+    // The phone's filter row with a mouse: the wheel and a drag scroll the repositories, a drag presses none, and Needs you stays where it is.
+    await send("Emulation.setDeviceMetricsOverride", { width: 400, height: 800, deviceScaleFactor: 1, mobile: false });
+    await step("the logo", ["a.hlogo2"], at("/"));
+    await run("document.querySelector('.hscroll').scrollLeft = 0");
+    const spot = await run("(() => { const b = document.querySelector('.hscroll').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + 20, needs: document.querySelector('.hfilter > a').getBoundingClientRect().left }; })()"), mouse = (type, more) => send("Input.dispatchMouseEvent", { type, x: spot.x, y: spot.y, ...more }), left = () => run("document.querySelector('.hscroll').scrollLeft");
+    await mouse("mouseWheel", { deltaX: 0, deltaY: 60 });
+    await until("document.querySelector('.hscroll').scrollLeft > 20");
+    const wheeled = await left();
+    if (!(wheeled > 20)) lines.push("walk: the wheel does not scroll the repositories");
+    await mouse("mousePressed", { button: "left", buttons: 1, clickCount: 1 });
+    for (const dx of [10, 30, 60]) await mouse("mouseMoved", { x: spot.x + dx, button: "left", buttons: 1 });
+    await mouse("mouseReleased", { x: spot.x + 60, button: "left", clickCount: 1 });
+    if (!((await left()) < wheeled)) lines.push("walk: a drag does not scroll the repositories");
+    if (!(await run(at("/")))) lines.push("walk: a drag pressed a repository");
+    if ((await run("document.querySelector('.hfilter > a').getBoundingClientRect().left")) !== spot.needs) lines.push("walk: Needs you moved with the repositories");
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     if ((await run("window.__same")) !== 1) lines.push("walk: the page loaded again");
     // A tap on its way: Merge, its confirm, and Merge again. The button says so at once, follows the step, and keeps the look when the row under it is drawn again.
     const said = (text) => "(() => { const b = document.querySelector('.dlg.small button.danger'); return b?.textContent === " + JSON.stringify(text) + " && b.disabled && b.classList.contains('going') && b.getAttribute('aria-busy') === 'true'; })()";
-    await step("Merge", [".rq form[action='/answer'] button", "Merge"], "!!document.querySelector('.dlg.small button.danger')");
+    await step("Merge", [".hrow form[action='/answer'] button", "Merge"], "!!document.querySelector('.dlg.small button.danger')");
     const now = await run("(() => { document.querySelector('.dlg.small button.danger').click(); return " + said("Merging…") + "; })()");
     if (!now) lines.push("walk: a pressed Merge does not say Merging… at once");
     await until(said("Merging on GitHub…"));
@@ -247,10 +364,11 @@ async function main() {
     await until("!document.querySelector('.dlg.small') && !document.querySelector('.going')");
     if (await run("!!document.querySelector('.dlg.small, .going, [aria-busy]')")) lines.push("walk: an answered tap still looks as if it runs");
     // The same on a button in a row, with no confirm.
-    await step("Send back", [".rq form[action='/answer'] button", "Send back"], "[...document.querySelectorAll('[data-row] .going')].some((b) => b.textContent === 'Send back…')");
+    await step("the row of Merge", ["[data-row*='c1'] .hmore"], "!!document.querySelector('.hopen .rq')");
+    await step("Send back", [".hopen .rq form[action='/answer'] button", "Send back"], "[...document.querySelectorAll('[data-row] .going')].some((b) => b.textContent === 'Send back…')");
     seeded.slow.open?.();
     await until("!document.querySelector('.going')");
-    if (await run("[...document.querySelectorAll('.rq button')].some((b) => b.textContent.endsWith('…'))")) lines.push("walk: an answered Send back kept its doing word");
+    if (await run("[...document.querySelectorAll('.rq button')].some((b) => b.textContent === 'Send back…')")) lines.push("walk: an answered Send back kept its doing word");
     // Start work: the button and the line beside it both follow the step (syncStart writes that button's label on each draw). Last: the refresh after it empties the seed.
     const starts = "(() => { const b = document.querySelector('form.start button.primary'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
     await send("Page.navigate", { url: base + "/start?repo=/r/forge&draft=web-home" });

@@ -5,10 +5,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, startLabel, doing, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, startLabel, doing, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, placeOf, rowsOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
-import { tapsOf } from "./app/taps.js";
-import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track, Doc } from "./app/views.js";
+import { tapsOf, typedOf } from "./app/taps.js";
+import { Lists, Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track, Doc } from "./app/views.js";
 import { Chat } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
 import { MAX_PICTURE as KEPT } from "./pictures.js";
@@ -97,6 +97,10 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
   assert.deepEqual(k("Enter", "c"), {});
   assert.deepEqual(k("o", "a"), { act: "open" });
   assert.deepEqual(k("r", "a"), { act: "refresh" });
+  // Inside the open part of a row Enter is its own controls': the list does nothing, whichever row is selected. The other keys work there.
+  assert.deepEqual([k("Enter", "a", { inside: true }), k("Enter", "a")], [null, { act: "run" }]);
+  assert.ok(k("j", "a", { inside: true }).cur);
+  assert.deepEqual([k("n", "a"), homeKey("n", [], null), k("n", "a", { held: true })], [{ act: "start" }, { act: "start" }, {}]);
   assert.deepEqual(k("Escape", "a", { toast: true }), { act: "toast" });
   assert.equal(k("Escape", "a", { toast: false }), null);
   assert.deepEqual(k("j", "a", { held: true }), { cur: "b" });
@@ -229,9 +233,10 @@ test("busy: typed text, the focus or an open menu holds new data back", () => {
 });
 
 test("afterPost: what the app does with a POST's answer", () => {
-  const at = { page: "home", params: { repo: "/q" } }, toast = { tone: "done", title: "Done." }, home = { page: "home", params: { repo: "/r" } };
-  assert.deepEqual(afterPost({ ok: true, toast, location: "/?repo=/r" }, at), { toast, go: home, reload: true });
-  assert.deepEqual(afterPost({ ok: true, toast: null, location: "/" }, at), { go: at, reload: true });
+  const at = { page: "home", params: { repo: "/q" } }, toast = { tone: "done", title: "Done." }, home = { page: "done", params: { repo: "/z" } };
+  assert.deepEqual(afterPost({ ok: true, toast, location: "/?repo=/r" }, at), { toast, reload: true }); // a list stays as it is: the form's repository is no filter
+  assert.deepEqual(afterPost({ ok: true, toast: null, location: "/" }, { page: "backlog", params: {} }), { reload: true });
+  assert.deepEqual(afterPost({ ok: true, toast: null, location: "/?repo=/r" }, { page: "track", params: { repo: "/r", path: "/w" } }, false, false, home), { go: home, reload: true }); // any other page goes back to the last list
   assert.deepEqual(afterPost({ ok: true, toast: null, location: "/track?repo=%2Fr&path=%2Fw" }, at), { go: { page: "track", params: { repo: "/r", path: "/w" } }, reload: true });
   const confirm = { text: "Sure?", action: "/answer", fields: {}, label: "Merge" };
   assert.deepEqual(afterPost({ ok: false, confirm }, at), { confirm, reload: false });
@@ -249,16 +254,16 @@ test("confirmWaits: a confirm that comes while another tap's confirm is open doe
 });
 
 test("answered: what main.js does with a POST's answer, and what it leaves alone", () => {
-  const home = { page: "home", repo: "/r", path: undefined }, track = { page: "track", repo: "/r", path: "/w" }, route = { page: "home", params: { repo: "/r" } };
+  const home = { page: "home", repo: undefined, path: undefined }, track = { page: "track", repo: "/r", path: "/w" }, route = { page: "home", params: { repo: "/z" } }, onTrack = { page: "track", params: { repo: "/r", path: "/w" } }, under = { page: "home", params: { group: "status" } };
   const toast = { tone: "done", title: "Merged PR #7" }, ran = { ok: true, toast, location: "/" }, no = { ok: false, toast }, asks = { ok: false, confirm: { text: "Sure?" } }, own = { text: "Merge A?" }, other = { text: "Stop B?" };
-  const does = (result, more = {}) => answered(result, { at: home, now: home, openConfirm: null, own: null, route, ...more });
+  const does = (result, more = {}) => answered(result, { at: home, now: home, openConfirm: null, own: null, route, under, ...more });
   const none = { away: false, closes: false, unsent: false, stays: false, load: false };
   assert.deepEqual(does(ran), { ...none, toast, load: true }); // the place on screen: new data and no new address
   assert.deepEqual(does(no), { ...none, toast });
   assert.deepEqual(does({ ...ran, location: "/track?repo=/r&path=/w" }), { ...none, toast, go: { page: "track", params: { repo: "/r", path: "/w" } }, load: true });
-  // Another page, repository or track alone is a new address.
-  for (const [now, location, go] of [[track, "/?repo=/r", { page: "home", params: { repo: "/r" } }], [home, "/?repo=/q", { page: "home", params: { repo: "/q" } }], [track, "/track?repo=/r&path=/v", { page: "track", params: { repo: "/r", path: "/v" } }]])
-    assert.deepEqual(does({ ...ran, location }, { at: now, now }).go, go, location);
+  // Another page or track alone is a new address. The repository of a form is no filter for a list.
+  for (const [now, on, location, go] of [[track, onTrack, "/?repo=/r", under], [home, route, "/?repo=/q", undefined], [track, onTrack, "/track?repo=/r&path=/v", { page: "track", params: { repo: "/r", path: "/v" } }]])
+    assert.deepEqual(does({ ...ran, location }, { at: now, now, route: on }).go, go, location);
   // The confirm: an answer opens one, its own answer closes it, and no other tap's answer touches it.
   assert.deepEqual(does(asks), { ...none, confirm: asks.confirm });
   assert.deepEqual(does(asks, { openConfirm: own, own }), { ...none, confirm: asks.confirm }); // its request changed: the new question takes the old one's place
@@ -273,7 +278,8 @@ test("answered: what main.js does with a POST's answer, and what it leaves alone
   assert.equal(waits.toast.title, "Another question is open.");
   // The person left: a toast, no way back and no confirm. Home's data is read again only for the same repository.
   assert.deepEqual(does(ran, { now: track }), { ...none, away: true, toast, load: true });
-  assert.deepEqual(does(ran, { now: { ...home, repo: "/q" } }), { ...none, away: true, toast });
+  assert.deepEqual(does(ran, { at: track, now: home }), { ...none, away: true, toast, load: true });
+  assert.deepEqual(does(ran, { at: track, now: { ...track, repo: "/q" } }), { ...none, away: true, toast });
   assert.deepEqual(does(no, { now: track }), { ...none, away: true, toast });
   assert.equal(does(asks, { now: track, openConfirm: other }).toast.title, "Not done: it asks first.");
   assert.equal(does(ran, { now: track, openConfirm: own, own }).closes, true);
@@ -286,12 +292,45 @@ test("answered: what main.js does with a POST's answer, and what it leaves alone
 });
 
 test("main.js does what answered says, and decides nothing itself", () => {
-  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), call = "  const next = answered(result, { at, now: placeNow(), openConfirm: state.confirm, own: confirm, route: state.route, start, offScreen: start && !form.isConnected });\n", from = src.indexOf(call);
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), call = "  const next = answered(result, { at, now: placeNow(), openConfirm: state.confirm, own: confirm, route: state.route, under: listRoute(state.under), start, offScreen: start && !form.isConnected });\n", from = src.indexOf(call);
   assert.ok(from > src.indexOf("taps.end(tap);"));
   const rest = src.slice(from + call.length, src.indexOf("\n};\n", from));
   assert.deepEqual([...rest.matchAll(/\bif \((.*?)\) /g)].map((m) => m[1]), ["next.unsent", "next.confirm", "next.closes", "next.stays", "document.activeElement === document.body", "!result.lost", "next.toast", "next.go", "!moves", "next.load"]);
   assert.match(rest, /if \(next\.confirm\) update\(\{ confirm: \{ \.\.\.next\.confirm, request \} \}\);\n  else if \(next\.closes\) update\(\{ confirm: null \}\);\n/);
   assert.equal(rest.split("confirm: null").length, 2);
+});
+
+test("typedOf: what a person typed or picked in an open row is there again when the row is drawn anew, until its form's POST ran", () => {
+  const field = (name, type = "text", value = "") => ({ name, type, value, checked: false }), hidden = (fields) => Object.entries(fields).map(([name, value]) => ({ name, value }));
+  const form = (row, fields, inputs) => { const f = { closest: (s) => (s === "[data-row]" ? { dataset: { row } } : f), getAttribute: () => "/reply", querySelectorAll: (s) => (s === "input[type=hidden]" ? hidden(fields) : inputs) }; for (const i of inputs) i.closest = () => f; return f; };
+  const make = (row = "r1", repo = "/r", ask = "a1") => { const i = { a: field("q0", "radio", "0"), b: field("q0", "radio", "1"), text: field("text") }; return { ...i, form: form(row, { card: "c", repo, expectAsk: ask }, [i.a, i.b, i.text]) }; };
+  const root = { forms: [], querySelectorAll: () => root.forms }, typed = typedOf(root), one = make();
+  root.forms = [one.form];
+  one.text.value = "not on live data"; typed.note(one.text); one.b.checked = true; typed.note(one.b);
+  const again = make("r1", "/another"), other = make("r2"), next = make("r1", "/r", "a2"); // the repository a tap comes back to is not the form's name
+  root.forms = [again.form, other.form, next.form];
+  typed.draw();
+  assert.deepEqual([again, other, next].map((x) => [x.text.value, x.a.checked, x.b.checked]), [["not on live data", false, true], ["", false, false], ["", false, false]]); // another row and another question never inherit it
+  again.text.value = ""; typed.note(again.text); // emptied by the person: it stays empty
+  const third = make(); root.forms = [third.form]; typed.draw();
+  assert.deepEqual([third.text.value, third.b.checked], ["", true]);
+  typed.forget(third.form);
+  const last = make(); root.forms = [last.form]; typed.draw();
+  assert.deepEqual([last.text.value, last.b.checked], ["", false]);
+  typed.note({ closest: () => null }); // a field of no open row
+});
+
+test("main.js: a click that opens a row selects it, and the opened part takes the focus, never its text box", () => {
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
+  for (const line of ["mark(b.dataset.open, true);", 'inside: !!e.target.closest?.(".hopen")', 'root.querySelector(".hopen")?.focus({ preventScroll: true })', "useEffect(() => typed.draw());", "typed.forget(form);"]) assert.ok(src.includes(line), line);
+});
+
+test("main.js: Enter and o press what the row marks, n opens Start work, and the wheel is taken only when it scrolls the repositories", () => {
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
+  for (const line of ['if (r.act === "run") cur?.querySelector("[data-do]")?.click();', 'if (r.act === "open") cur?.querySelector("[data-out]")?.click();', 'if (r.act === "start") root.querySelector("a[data-start]")?.click();']) assert.ok(src.includes(line), line);
+  assert.match(src, /addEventListener\("wheel", onWheel, \{ passive: false \}\)/);
+  assert.ok(src.indexOf("room >= 1") < src.indexOf("e.preventDefault(); s.scrollLeft += by;"));
+  assert.match(src, /under: underOf\(here\(\), hrefOf\(listRoute\(read\(LIST\)\)\)\)/); // the way back from a track, also after a reload
 });
 
 test("leftPlace: another page or another repository is a move; the same place is not", () => {
@@ -307,11 +346,11 @@ test("leftPlace: another track is a move; another tab of the same track is not",
   assert.equal(leftPlace(at, place("?repo=/r&path=/w/b&tab=design")), true);
 });
 
-test("elsewhere: an address that names no repository is the one the server shows first; a tab and a dialog are the same place", () => {
+test("elsewhere: an address that names no repository is the one the server shows first; a tab, a dialog and every list are the same place", () => {
   const r = (url) => routeOf(url.replace("/track", TRACK_PATH)), is = (a, b, first) => elsewhere(r(a), r(b), first);
-  for (const [a, b] of [["/track?path=/w/a&tab=design", "/track?repo=/r&path=/w/a&tab=plan"], ["/", "/?repo=/r"], ["/?repo=/r", "/backlog?repo=/r"]]) { assert.equal(is(a, b, "/r"), false, a); assert.equal(is(b, a, "/r"), false, b); }
-  for (const [a, b] of [["/track?path=/w/a", "/track?repo=/q&path=/w/a"], ["/track?repo=/r&path=/w/a", "/track?repo=/r&path=/w/b"], ["/?repo=/r", "/track?repo=/r&path=/w/a"], ["/track?repo=/r", "/?repo=/r"], ["/", "/?repo=/q"]]) assert.equal(is(a, b, "/r"), true, a + " " + b);
-  assert.equal(is("/", "/?repo=/r", undefined), true); // not known yet
+  for (const [a, b] of [["/track?path=/w/a&tab=design", "/track?repo=/r&path=/w/a&tab=plan"], ["/", "/?repo=/r"], ["/?repo=/r", "/backlog?repo=/r"], ["/", "/?repo=/q"], ["/done?repo=/r", "/start?repo=/q"]]) { assert.equal(is(a, b, "/r"), false, a); assert.equal(is(b, a, "/r"), false, b); }
+  for (const [a, b] of [["/track?path=/w/a", "/track?repo=/q&path=/w/a"], ["/track?repo=/r&path=/w/a", "/track?repo=/r&path=/w/b"], ["/?repo=/r", "/track?repo=/r&path=/w/a"], ["/track?repo=/r", "/?repo=/r"]]) assert.equal(is(a, b, "/r"), true, a + " " + b);
+  assert.equal(is("/track?path=/w/a", "/track?repo=/r&path=/w/a", undefined), true); // not known yet
 });
 
 test("afterPost: a person who moved to another repository stays there, and a confirm for the old one says nothing ran", () => {
@@ -357,14 +396,15 @@ const CASES = [...ASKS.map((full) => ({ full })), { requests: REQUESTS }, { link
 test("no view writes a field's state, every row is named, and only Icon and Markdown set HTML", async () => {
   let fields = 0;
   for (const c of CASES) {
-    const home = await homeData(c), list = all(html`<${Home} home=${home} /><${Toasts} list=${[]} /><${Confirm} confirm=${{ text: "", action: "/a", fields: {}, label: "" }} back="/" />`);
+    const home = await homeData(c), draw = (open = null) => all(html`<${Lists} at=${placeOf(routeOf("/"))} home=${home} open=${open} />`), shown = rowsOf(home, "home"), list = [...draw(), ...shown.flatMap((r) => draw(r.key)), ...all(html`<${Lists} at=${placeOf(routeOf("/done"))} home=${home} /><${Lists} at=${placeOf(routeOf("/backlog?repo=/r/forge"))} home=${home} />`), ...all(html`<${Toasts} list=${[]} /><${Confirm} confirm=${{ text: "", action: "/a", fields: {}, label: "" }} back="/" />`)];
     for (const n of list) {
       if (n.tag === "textarea" || (n.tag === "input" && ["checkbox", "text", "search", "password"].includes(n.props.type))) { fields++; assert.ok(!("value" in n.props) || n.props.type === "checkbox", n.props.name); }
       if (n.tag === "input" || n.tag === "textarea") assert.ok(!("checked" in n.props), n.props.name);
       if ("dangerouslySetInnerHTML" in n.props) assert.ok(n.html, n.tag);
     }
-    const rows = home.lanes.flatMap((l) => l.rows.map((r) => [r.key, l.key]));
-    assert.deepEqual(list.filter((n) => "data-row" in n.props).map((n) => [n.props["data-row"], n.props["data-lane"]]), rows);
+    const rows = (l) => l.map((r) => [r.key, r.lane].join(" ")).sort();
+    assert.deepEqual(draw().filter((n) => "data-row" in n.props).map((n) => [n.props["data-row"], n.props["data-lane"]].join(" ")).sort(), rows(shown));
+    assert.deepEqual(shown.length, home.lanes.filter((l) => ["needs", "flight"].includes(l.key)).flatMap((l) => l.rows).length); // no row of the server is lost
   }
   assert.ok(fields > 10);
 });
@@ -686,7 +726,7 @@ const trackData = async (q = {}, { run = null, requests = [], relays = [], chang
   assert.equal(r.status, 200);
   return JSON.parse(r.body);
 };
-const trackTree = (data, props = {}) => all(html`<${Track} data=${data} repo="/r/forge" retry="/again" ...${props} />`);
+const trackTree = (data, props = {}) => all(html`<${Track} data=${data} back="/done?group=status" retry="/again" ...${props} />`);
 const byClass = (list, c) => list.filter((n) => n.props.class === c);
 const one = (list, tag, c) => { const found = list.filter((n) => n.tag === tag && n.props.class === c); assert.equal(found.length, 1, tag + "." + c); return found[0]; };
 const under = (n) => walk(n.kids);
@@ -694,7 +734,7 @@ const at = (tab) => `${TRACK_PATH}?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=${ta
 
 test("Track: the bar, the tabs as links, and the design in the pane", async () => {
   const list = trackTree(await trackData()), bar = one(list, "header", "bar"), main = one(list, "main", "track");
-  assert.deepEqual(under(bar).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["← Home", "/?repo=%2Fr%2Fforge"]]);
+  assert.deepEqual(under(bar).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["← Home", "/done?group=status"]]);
   assert.deepEqual([under(bar).find((n) => n.tag === "h1"), one(under(bar), "span", "sub")].map(txt), ["Feature x", "forge · feat/x"]);
   assert.deepEqual(hidden(under(bar).find((n) => n.props.action === "/refresh")), { ...PLACE, tab: "design" });
   assert.deepEqual(main.kids[0].kids.map((n) => n.props.class), ["twork", "rail"]);
@@ -835,7 +875,7 @@ test("settle: the message shown at once, from Send to the stream's copy of it", 
 
 test("Track: while it loads and when it failed there is still a way Home and a main.track", () => {
   const loading = trackTree(null), failed = trackTree(null, { failed: true });
-  for (const l of [loading, failed]) { one(l, "main", "track"); assert.ok(l.some((n) => n.tag === "a" && n.props.href === "/?repo=%2Fr%2Fforge")); }
+  for (const l of [loading, failed]) { one(l, "main", "track"); assert.ok(l.some((n) => n.tag === "a" && n.props.href === "/done?group=status")); }
   assert.ok(loading.some((n) => n.kids.includes("Loading…")));
   assert.deepEqual(failed.filter((n) => n.tag === "a" && txt(n) === "Try again").map((n) => n.props.href), ["/again"]);
 });

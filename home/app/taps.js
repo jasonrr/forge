@@ -1,9 +1,23 @@
+// What the page must not lose when it draws a form anew: the look of a pressed button (tapsOf) and what a person typed or picked (typedOf).
 // The taps on their way: what a pressed button shows from the tap until its answer. main.js begins, steps and ends them, and draws them again after each draw. No fetch and no state of the page: a test gives it plain objects.
 import { doing } from "./logic.js";
 
-// A form's own name, to find it again when its row was drawn anew (another lane): the row, the action and the hidden fields. Text a person typed is not in it.
-const nameOf = (form) => JSON.stringify([form.closest("[data-row]")?.dataset.row ?? null, form.getAttribute("action"), ...[...form.querySelectorAll("input[type=hidden]")].map((f) => [f.name, f.value])]);
+// A form's own name, to find it again when its row was drawn anew (another lane, another grouping): the row, the action and the hidden fields. Text a person typed is not in it, nor `repo`: that is where the tap comes back to, and the filter changes it.
+const nameOf = (form) => JSON.stringify([form.closest("[data-row]")?.dataset.row ?? null, form.getAttribute("action"), ...[...form.querySelectorAll("input[type=hidden]")].filter((f) => f.name !== "repo").map((f) => [f.name, f.value])]);
 const wordsOf = (button) => (button.firstChild?.nodeType === 3 ? button.firstChild : null); // the text node is Preact's own: it stays. An icon has none
+
+export const fieldsOf = (el) => [...el.querySelectorAll("input:not([type=hidden]), textarea")];
+
+// What a person typed or picked in the open part of a row. The part goes when the row closes, moves to another group or is filtered away, so each value is kept here by its form's name and its own, and put back after each draw.
+// It lasts until its form's POST ran, or the page is loaded again.
+export function typedOf(root) {
+  const kept = new Map(), box = (f) => f.type === "radio" || f.type === "checkbox", keyOf = (form, f) => JSON.stringify([nameOf(form), f.name, box(f) ? f.value : null]);
+  return {
+    note(field) { const form = field.closest(".hopen form"); if (form) for (const f of fieldsOf(form)) kept.set(keyOf(form, f), box(f) ? f.checked : f.value); }, // all of them: a radio that is picked takes the pick from another
+    draw() { if (kept.size) for (const form of root.querySelectorAll(".hopen form")) for (const f of fieldsOf(form)) { const v = kept.get(keyOf(form, f)), at = box(f) ? "checked" : "value"; if (v !== undefined && f[at] !== v) f[at] = v; } },
+    forget(form) { for (const f of fieldsOf(form)) kept.delete(keyOf(form, f)); },
+  };
+}
 
 export function tapsOf(root) {
   const taps = new Map(); // tap id -> { form, by, buttons, name, label, shown, text }: label is what the button says without the tap, shown what the tap wrote last, text what it says now

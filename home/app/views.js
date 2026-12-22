@@ -236,11 +236,11 @@ export const Rail = ({ data: { rail, place, picks, refreshing, codeChanged } }) 
 <${Section} title="Latest commit" empty=${commit.empty}><p>${commit.subject}</p><p class="meta">${commit.when}, <code>${commit.hash}</code></p>${commit.more ? html`<details><summary>All ${commit.more + 1} commits</summary>${log.slice(1).map((c) => html`<${Line} key=${c.hash} line=${{ ref: c.hash, title: c.subject, meta: c.when }} />`)}</details>` : null}</${Section}></aside>`;
 };
 
-// data: null while it loads. repo: the address's, for the way Home until then. retry: the address of this view, for a failed load.
+// data: null while it loads. back: the address of the list the person came from. retry: the address of this view, for a failed load.
 // The chat is a pane of its own beside the tab's, so it stays as it is while another tab shows. It mounts when its tab is first shown (opened: main.js remembers that for this track and chat), not before:
 // each mounted chat holds a stream open, and a browser gives one address 6. onToast, onChanged: mountChat's.
-export const Track = ({ data: d, repo, failed = false, retry, opened = false, onToast, onChanged }) => {
-  const bar = html`<header class="bar"><a href=${hrefOf({ page: "home", params: { repo: d?.place.repo ?? repo } })} class="btn secondary">← Home</a><h1>${d?.title ?? "Track"}</h1>${d ? html`<span class="sub">${d.sub}</span>` : null}<span class="grow"></span>${d ? html`<${Refresh} fields=${d.place} />` : null}</header>`;
+export const Track = ({ data: d, back = "/", failed = false, retry, opened = false, onToast, onChanged }) => {
+  const bar = html`<header class="bar"><a href=${back} class="btn secondary">← Home</a><h1>${d?.title ?? "Track"}</h1>${d ? html`<span class="sub">${d.sub}</span>` : null}<span class="grow"></span>${d ? html`<${Refresh} fields=${d.place} />` : null}</header>`;
   if (!d) return html`${bar}<main class="track">${failed ? html`<p class="note">Could not load the track. <a href=${retry} class="btn">Try again</a></p>` : html`<${Note} text="Loading…" />`}</main>`;
   const steps = d.rail.acts.filter((a, i) => a.post !== "/pause" && !(a.done && i)); // Pause is the last one, and a "Started" after another button is Pause's
   return html`${bar}<main class="track"><div class="split"><div class="twork"><${Tabs} tabs=${d.tabs} place=${d.place} />${d.pane.kind === "chat" ? null : html`<div class="tpane">${d.error ? html`<${Note} text=${d.error} />` : null}<${Pane} pane=${d.pane} place=${d.place} steps=${steps} picks=${d.picks} /></div>`}${d.chat && (opened || d.pane.kind === "chat") ? html`<${Chat} key=${d.chat.id} chat=${d.chat} hidden=${d.pane.kind !== "chat"} onToast=${onToast} onChanged=${onChanged} />` : null}</div><${Rail} data=${d} /></div></main>`;

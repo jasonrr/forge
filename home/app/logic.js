@@ -39,11 +39,13 @@ const DOING = new Map([["Merge", "Merging…"], ["Allow", "Allowing…"], ["Deny
 export const doing = (label) => DOING.get(label) ?? (/^Start( work| on #\d+| it with Full access)?$/.test(label) ? "Starting…" : label + "…");
 
 // Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
-// Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "toast"), {} for a key that is taken and does nothing, null for a key that is not Home's.
-export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {
+// Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "start", "toast"), {} for a key that is taken and does nothing, null for a key that is not Home's.
+// inside: the key was pressed in the open part of a row, whose own controls take Enter: the selected row may be another one.
+export function homeKey(key, rows, cur, { held = false, toast = false, inside = false } = {}) {
   if (key === "Escape") return toast ? { act: "toast" } : null;
   if (key === "r") return held ? {} : { act: "refresh" };
-  if (!rows.length) return null;
+  if (key === "n") return held ? {} : { act: "start" };
+  if (!rows.length || (inside && key === "Enter")) return null;
   const i = Math.max(0, rows.findIndex((r) => r.key === cur)), to = (n) => ({ cur: rows[Math.max(0, Math.min(rows.length - 1, n))].key });
   const step = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[key];
   if (step) return to(i + step);
@@ -63,9 +65,9 @@ export const busy = ({ fields = [], openMenus = 0 }) => openMenus > 0 || fields.
 // The person left the page, the repository or the track a form was sent from: its answer then only says what happened. at, now: { page, repo, path }; path is a track's. Another tab of it is the same place.
 export const leftPlace = (at, now) => at.page !== now.page || at.repo !== now.repo || at.path !== now.path;
 
-// Two routes with other data under them: another repository, another track, or one of them is a Track page. A dialog over Home, or another tab of a track, is the same.
+// Two routes with other data under them: another track, or one of them is a Track page. The lists share one read of Home, whatever their filter, and Start is a dialog over them; another tab of a track is the same too.
 // first: the repository the server shows for an address that names none.
-export const elsewhere = (a, b, first) => { const place = ({ page, params }) => ({ page: page === "track", repo: params.repo ?? first, path: params.path }); return leftPlace(place(a), place(b)); };
+export const elsewhere = (a, b, first) => { const place = ({ page, params }) => (page === "track" ? { page: true, repo: params.repo ?? first, path: params.path } : { page: false }); return leftPlace(place(a), place(b)); };
 
 // What a POST that got no JSON answer says. The server refuses a text that is too long (413) before it runs anything. Else the network cannot tell a POST that never left from one
 // whose answer was lost (lost). status: undefined when nothing answered.
@@ -146,15 +148,16 @@ export function sendable(text, thumbs) {
 export const confirmWaits = (result, open, own) => !!result.confirm && !!open && open !== own;
 
 // What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, reload }. route: where the app is now, whose repository stays when the answer names none.
-// moved: the person went to another repository while the POST ran, so the answer only says what happened.
-export function afterPost({ ok, toast, confirm, location }, route, moved = false, waits = false) {
+// under: the last list. An answer that leads Home names the repository of the form, which is no filter: a person on a list stays there, any other page goes back to that list.
+// moved: the person went elsewhere while the POST ran, so the answer only says what happened.
+export function afterPost({ ok, toast, confirm, location }, route, moved = false, waits = false, under = listRoute()) {
   const out = { reload: false, ...(toast ? { toast } : {}) };
   if (moved) return confirm ? { ...out, toast: { tone: "stop", title: waits ? "Another question is open." : "Not done: it asks first.", text: waits ? "Answer or close it, then tap again." : "Go back to where you tapped and tap again.", sticky: true } } : out;
   if (confirm) return { ...out, confirm };
   if (!ok) return out;
   out.reload = true;
   const to = location ? routeOf(location) : null, repo = route?.params.repo;
-  if (to) out.go = { ...to, params: { ...(repo ? { repo } : {}), ...to.params } };
+  if (to && isList(to.page)) { if (!isList(route.page)) out.go = under; } else if (to) out.go = { ...to, params: { ...(repo ? { repo } : {}), ...to.params } };
   return out;
 }
 
@@ -163,12 +166,12 @@ export function afterPost({ ok, toast, confirm, location }, route, moved = false
 // start: it is the Start form; offScreen: that form is not on the screen any more.
 // Gives { toast?, confirm?, go?, load, away, closes, unsent, stays }: go, a route to another place; load, read the data again; away, the answer only says what happened; closes, the open confirm goes;
 // unsent, the text of a Start is kept for the next time it opens; stays, the Start form stays and says why.
-export function answered(result, { at, now, openConfirm, own, route, start = false, offScreen = false }) {
-  const gone = offScreen || leftPlace(at, now), waits = !gone && confirmWaits(result, openConfirm, own), away = gone || waits, { go, reload, ...next } = afterPost(result, route, away, waits);
+export function answered(result, { at, now, openConfirm, own, route, under, start = false, offScreen = false }) {
+  const gone = offScreen || leftPlace(at, now), waits = !gone && confirmWaits(result, openConfirm, own), away = gone || waits, { go, reload, ...next } = afterPost(result, route, away, waits, under);
   return { ...next, away, closes: !next.confirm && !!own && openConfirm === own, unsent: start && away && !result.ok, stays: start && !away && !result.ok,
     // The repository or the track on screen needs no new address, only new data.
     ...(go && leftPlace(now, { page: go.page, repo: go.params.repo ?? now.repo, path: go.params.path }) ? { go } : {}),
-    load: reload || (away && !!result.ok && now.repo === at.repo) }; // elsewhere on the same repository: Home's data is still new
+    load: reload || (away && !!result.ok && (!at.repo || !now.repo || now.repo === at.repo)) }; // elsewhere on the same repository, or on a list, which has every repository's rows: its data is new
 }
 
 // --- Where the person is: a view, a repository filter, a grouping and "only what needs me". The address holds all four; main.js, the components and the walk of states.test.js (table 3) use these functions and no others. ---
