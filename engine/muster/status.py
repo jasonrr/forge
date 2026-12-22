@@ -286,11 +286,15 @@ def worktree_own(card, path):
 
 def commit_times(run):
     """Commit times (epoch seconds) of the run's branch in the 2 hours its `activity` covers, without the commits of its
-    base that origin has (with no such ref on origin, all of the branch's). A failed git gives none; at most OWN_WAIT s."""
+    base that origin has (with no such ref on origin, all of the branch's). A failed git gives none; at most OWN_WAIT s.
+    It reads the clone, which holds the branch too: a Sandboxed run's own .git file is not trusted (publish.git_of), and
+    no signature is checked, as that starts the program the git config names."""
+    if not run["clone"]:
+        return []
     since = run["activity"]["end"] - progress.STEP * progress.BUCKETS
     try:
         with core.limited(OWN_WAIT):
-            out = core.run(["git", "-C", run["worktree"], "log", "--ignore-missing", f"--since=@{since}", "--format=%ct",
+            out = core.run(["git", "-C", run["clone"], "log", "--no-show-signature", "--ignore-missing", f"--since=@{since}", "--format=%ct",
                             f"refs/heads/{run['branch']}", f"^refs/remotes/origin/{run['base']}"])
     except (core.CommandError, OSError, ValueError):
         return []

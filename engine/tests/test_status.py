@@ -578,18 +578,19 @@ def test_activity_counts_the_branch_s_own_commits(home, tmp_path):
 
 
 def test_a_commit_read_that_fails_gives_zeros_and_has_a_short_limit(home, tmp_path, monkeypatch):
-    recorded_worktree(tmp_path, FULL)
+    main, _, _ = recorded_worktree(tmp_path, FULL)
     original, limits = core.run, []
 
     def hung(argv, *args, **kwargs):
         if "log" in argv:
-            limits.append(core.LIMIT.get())
+            limits.append((argv[2], "--no-show-signature" in argv, core.LIMIT.get()))
             raise core.CommandError("git -C x: no answer in 5 s")
         return original(argv, *args, **kwargs)
 
     monkeypatch.setattr(core, "run", hung)
     run = one(FULL)
-    assert run["activity"]["commits"] == [0] * 24 and run["worktree_own"] is True and limits == [status.OWN_WAIT]
+    assert run["activity"]["commits"] == [0] * 24 and run["worktree_own"] is True
+    assert limits == [(str(main), True, status.OWN_WAIT)]  # the clone, never what the worktree's .git file names; no gpg
 
 
 def test_worktree_own_gives_its_git_call_a_short_limit(home, tmp_path, monkeypatch):
