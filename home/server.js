@@ -880,7 +880,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const title = issue ? issue.title : (form.get("title") ?? "").trim();
         if (!title) return back("Pick an issue or type a title.", "what");
         const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
-          brief: issue ? "" : (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call });
+          brief: (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call });
         if (!p.ok) return back(p.message, p.field);
         if (!sandboxed) say("Opening the agent…"); // a Sandboxed start said it in prepareStart
         const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop, how });

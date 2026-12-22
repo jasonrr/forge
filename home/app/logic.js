@@ -269,6 +269,80 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false }) {
 export const NOWHERE = "No agent can open on this machine now: no Herdr window is open and muster does not answer.";
 export const startOff = (home) => (!home ? "Home has not loaded yet" : !home.repos.length ? "No repo to start work in" : home.up ? null : NOWHERE);
 
+// --- Start work: what the person has chosen in the dialog (a pick), and what follows from it. main.js keeps the pick, the dialog draws startSays, and the walk of states.test.js (table 4) calls these and no others. ---
+// pick: { repo, first, text, also, issue, q, filled, place, mode, kind, model }. first: the text box's first state, which only an opened dialog gives: Preact must never write over typing. q: the words that search the issues.
+// filled: the repository whose own choices place, mode, kind and model are. model: a model's name, or "" for the agent's own default. data: GET /api/start's.
+const modelName = (m) => m.value.split(":")[0];
+// Whose typed text a dialog has. at: the repository that is picked in it. Work on an issue or a draft has its own; every other text is its repository's ("": none is picked yet).
+export const startKey = ({ repo = null, draft, issue }, at = repo) => (draft || (issue && at === repo) ? JSON.stringify([repo, draft, issue]) : at ?? "");
+// The typed texts, kept while the page is open: closing the dialog loses nothing, and only a start that ran with that same text ends it. title and brief in an address are a start that was refused with no app.
+export function startDrafts() {
+  const kept = new Map();
+  let last = null; // the repository whose text was kept last: the dialog that names none opens with it
+  return {
+    open(params) { // the issue of the address was tapped now, so it is the picked one, whatever was picked there before
+      const repo = params.repo ?? last, was = kept.get(startKey(params, repo)), text = was ? was.text : [params.title, params.brief].filter(Boolean).join("\n");
+      return { repo, first: text, text, also: was ? was.also : !!params.also, issue: Number(params.issue) || was?.issue || null, q: "", filled: null, place: null, mode: null, kind: null, model: "" };
+    },
+    // was: the pick before this choice. For another repository the text goes along, unless that one has a text of its own: then that one comes, and this one stays where it was typed.
+    keep(params, pick, was = pick) {
+      const key = startKey(params, pick.repo), from = startKey(params, was.repo), own = key === from ? null : kept.get(key);
+      if (own?.text) { kept.set(from, was); pick = { ...pick, first: own.text, text: own.text, also: own.also, issue: own.issue }; } else if (key !== from) kept.delete(from);
+      kept.set(key, pick);
+      if (key === (pick.repo ?? "")) last = pick.repo;
+      return pick;
+    },
+    // The picked repository is not there any more: none is picked, and what was typed stays on the screen.
+    gone(params, pick) { return this.keep(params, { ...pick, repo: null, issue: null, q: "" }, pick); },
+    ran(params, pick) {
+      const key = startKey(params, pick.repo);
+      if (kept.get(key)?.text !== pick.text) return; // typed since
+      kept.delete(key);
+      if (last === pick.repo) last = null;
+    },
+  };
+}
+// What the person chose last in each repository: saved is localStorage's text (null: nothing, or storage is refused).
+const LAST = ["place", "mode", "kind", "model"];
+const lasts = (saved) => { try { return JSON.parse(saved) ?? {}; } catch { return {}; } };
+// The server's answer came. The first one for a repository fills the choices: the last ones where they can still be made, else the server's own. A later one never moves a choice, also when it is off now.
+// The place is never swapped: when the wanted one (the last, else the server's) is off, none is picked, because another place can have more reach (tools and logins) than the person asked for. The agent is then the wanted place's.
+export function startFill(data, pick, saved = null) {
+  const root = data.repo?.root ?? null;
+  if (!root || pick.filled === root) return pick;
+  const last = lasts(saved)[root] ?? {}, find = (list, key) => list.find((x) => x.key === key), wanted = find(data.places, last.place) ?? find(data.places, data.place), place = wanted.off ? null : wanted.key, { kinds } = wanted;
+  const kind = [find(kinds, last.kind), kinds.find((k) => k.on), kinds[0]].find((k) => k && (!place || !k.off))?.key ?? null;
+  const model = kind === last.kind && kinds.find((k) => k.key === kind)?.models.some((m) => modelName(m) === last.model) ? last.model : "";
+  return { ...pick, repo: root, filled: root, place, kind, model, mode: data.modes.some(([k]) => k === last.mode) ? last.mode : data.mode };
+}
+// One choice, typed text and the search words among them: the next pick, what stands beside the button or a field (a refusal goes, it was about the old choice; a lost answer stays), and what is remembered.
+export function startChoose({ pick, said = null, saved = null }, name, value) {
+  const next = { ...pick, [name]: name === "issue" && pick.issue === value ? null : value, ...(name === "repo" && value !== pick.repo ? { issue: null, q: "" } : {}), ...(name === "kind" && value !== pick.kind ? { model: "" } : {}) };
+  return { pick: next, said: said?.lost ? said : null, saved: LAST.includes(name) ? JSON.stringify({ ...lasts(saved), [next.repo]: { ...lasts(saved)[next.repo], ...Object.fromEntries(LAST.filter((k) => next[k] !== null).map((k) => [k, next[k]])) } }) : saved }; // a place that is not picked now is still the last one
+}
+// What the dialog says: the choice of each question as the server's own entry, the issues to draw (none: no one matches the words), and the button. need: what is missing before it can start, or null. A choice that is off now counts as missing, and is not made for the person.
+// issue: the picked one, always among the issues to draw, also while the list is not read, so what is sent is what is shown. closed: a list that was read does not have it. Only the person's tap lets it go.
+const NEED = { load: "Start", repo: "Pick a repo first", what: "Say what to do first", place: "Pick where it works", kind: "Pick another agent", model: "Pick another model" }, SHOWN = 50;
+export function startSays(data, pick) {
+  const own = !!data?.repo && data.repo.root === pick.repo && pick.filled === pick.repo, find = (list, key) => list.find((x) => x.key === key) ?? null;
+  const at = data?.places ? find(data.places, pick.place) : null, place = at?.off ? null : at, kinds = (at ?? data?.places?.[0])?.kinds ?? [], kind = find(kinds, pick.kind);
+  const plain = !!data?.draft && place?.key === "sandboxed", model = plain ? null : kind?.models.find((m) => modelName(m) === pick.model) ?? null; // plain: that run takes no model
+  const all = own ? data.issues ?? [] : [], issue = pick.issue === null || data?.draft ? null : all.find((i) => i.number === pick.issue) ?? { number: pick.issue, title: "", meta: "", closed: own && !!data.issues };
+  const hits = all.filter((i) => matches((i.number + " " + i.title).toLowerCase(), pick.q)), shown = hits.slice(0, SHOWN);
+  const need = !data || (pick.repo && !own) ? "load" : !own ? "repo" : issue?.closed ? "issue" : !data.draft && !issue && !pick.text.trim() ? "what" : !place ? "place" : !kind || kind.off ? "kind" : pick.model && !model && !plain ? "model" : null;
+  return { need, label: need === "issue" ? `Pick an open issue, or remove #${issue.number}` : NEED[need] ?? "Start", place, kinds, kind, model, plain, issue, issues: issue && !shown.includes(issue) ? [issue, ...shown] : shown, none: all.length > 0 && !hits.length };
+}
+// The fields of POST /start, or null while something is missing. The first line of the text is the title (it names the branch), the rest the brief; with an issue the whole text goes along with it.
+export function startBody(data, pick) {
+  const { need, place, kind, model, issue } = startSays(data, pick);
+  if (need) return null;
+  const text = pick.text.trim(), [title, ...rest] = text.split("\n");
+  return { repo: pick.repo, ...(data.draft ? { draft: data.draft.slug } : issue ? { from: "issue", issue: issue.number, ...(text ? { brief: text } : {}) } : { from: "scratch", title: title.trim(), brief: rest.join("\n").trim(), ...(pick.also ? { also: "on" } : {}) }),
+    ...(place.key === "sandboxed" ? { way: "sandboxed" } : { way: "full-access", how: place.key }), mode: pick.mode, agent: kind.key, ...(model ? { custom: "1", ["model." + kind.key]: model.value } : {}) };
+}
+// What a refused or lost start says. field: the question it is about, whose row says it; null: beside the button.
+export const startSaid = ({ lost = false, field = null, toast: { title, text } }) => ({ text: lost ? title + " " + text : text || title, bad: true, lost, field });
+
 // The heading of the page and the title of its tab. n: how many tracks need the person, when known.
 export const headOf = (at, home) => { const repo = filterOf(at, home); return { view: VIEWS.find(([v]) => v === at.view)[1], repo: repo && nameOf(repo, home) }; };
 export const titleOf = (at, home, n = 0) => { const { view, repo } = headOf(at, home); return (n ? `(${n}) ` : "") + view + (repo ? " · " + repo : ""); };

@@ -5,11 +5,11 @@ import { readFileSync } from "node:fs";
 import { runs, tracks, homeRow, statusOf, toneOf, toastOf, trackState } from "./model.js";
 import { TONES } from "./design.js";
 import { tapsOf } from "./app/taps.js";
-import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay } from "./app/logic.js";
+import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid } from "./app/logic.js";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { emptyData } from "./load.js";
-import { STATUSES, ROW_STATUS, MODIFIERS, DIFFERS, TAP_STATES, TAP_STEPS, WHERE, WHERE_STEPS, WHERE_DATA } from "./states.js";
+import { STATUSES, ROW_STATUS, MODIFIERS, DIFFERS, TAP_STATES, TAP_STEPS, WHERE, WHERE_STEPS, WHERE_DATA, START_STATES, START_STEPS } from "./states.js";
 
 // A known difference: want is what should hold and does not. The second test fails the day it holds: then take the known difference out.
 const known = (name, why, want) => {
@@ -401,4 +401,125 @@ test("where: the count beside a view is the number of rows that its list shows f
   assert.deepEqual([headOf({ view: "backlog", repo: "/r/gone" }, home), headOf({ view: "backlog", repo: "/x/new" }, null)], [{ view: "Backlog", repo: null }, { view: "Backlog", repo: "new" }]); // a repository Home does not know filters nothing; before the data the address is believed
   const all = screenOf({ view: "home", repo: null, group: "repo", needs: true }, DATA3.rows);
   assert.ok(all.groups.flatMap((g) => g.rows).every(needsMe));
+});
+
+// --- Table 4: the Start work dialog ---
+// GET /api/start's own answers, from the real server: two repositories, with the Herdr window open and closed (Forge is open in both, and has no Codex). /r/a has two issues, #7 and #9; its list is also there with #7 closed, with none, and not read (GitHub did not answer).
+const SHAPES = { listed: [ISSUE, { ...ISSUE, number: 9, title: "Nine" }], closed: [{ ...ISSUE, number: 9, title: "Nine" }], empty: [], unread: null };
+const offers = {};
+for (const [machine, up] of [["open", () => true], ["closed", (how) => how === "forge"]]) for (const [issues, list] of Object.entries(SHAPES)) {
+  const f = fakeCore({ up }); seed(f);
+  f.core.repos = ["/r/a", "/r/b"].map((root) => ({ ...f.core.repos[0], root }));
+  for (const [root, data] of [["/r/a", list], ["/r/b", []]]) f.store.set(f.core.issuesKey(null, root), { at: Date.now(), data });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x" });
+  for (const repo of ["/r/a", "/r/b", ""]) offers[machine + issues + repo] = JSON.parse((await app({ method: "GET", path: "/api/start", query: new URLSearchParams(repo ? { repo } : {}), form: new URLSearchParams(""), headers: {} })).body);
+}
+const DOORS = [{}, { repo: "/r/a" }, { repo: "/r/b" }, { repo: "/r/a", issue: "7" }], TEXT = "Fix it";
+const SAYS = { place: "off", kind: "off", what: "That was started already." };
+// The world as main.js keeps it: the address (params, null: closed), the pick, the last read of what is offered, the kept texts, localStorage's text, what the last start said, and the one start on its way.
+// issues: which of SHAPES the list is now. slow: an answer of the server is a step of its own ("the choices come"), else it is there at once. refused: what a refusal does to the kept texts, nothing.
+const world4 = (logic = {}) => ({ fill: startFill, choose: startChoose, refused: () => {}, slow: false, issues: "listed", ...logic, machine: "open", params: null, pick: null, data: null, drafts: startDrafts(), saved: null, said: null, tap: null });
+const read4 = (w) => { w.data = offers[w.machine + w.issues + (w.pick.repo ?? "")]; w.pick = w.fill(w.data, w.pick, w.saved); };
+const choose4 = (name) => (w, value) => {
+  const list = { place: w.data?.places, kind: startSays(w.data, w.pick).kinds }[name];
+  if (list?.find((x) => x.key === value).off) return; // the browser's own rule: a choice that is off takes no tap
+  const was = w.pick; Object.assign(w, w.choose(w, name, value)); w.pick = w.drafts.keep(w.params, w.pick, was);
+  if (name === "repo") read4(w);
+};
+const RESULT4 = {
+  ran: () => ({ ok: true, toast: toastOf({ done: { text: "Agent started in /w" } }), location: "/" }),
+  refused: (field) => ({ ok: false, field, toast: toastOf({ done: { text: SAYS[field], bad: true } }) }),
+  lost: () => unanswered(undefined),
+};
+const HOME4 = { page: "home", repo: undefined, path: undefined }, DIALOG = { page: "start", repo: undefined, path: undefined };
+const answer4 = (how) => (w, field) => {
+  const { tap } = w, there = w.params !== null && tap.there, now = there ? DIALOG : HOME4, result = RESULT4[how](field); w.tap = null;
+  if (result.ok) w.drafts.ran(tap.params, tap.pick); else w.refused(w.drafts, tap);
+  const next = answered(result, { at: DIALOG, now, openConfirm: null, own: null, route: { page: there ? "start" : "home", params: w.params ?? {} }, under: { page: "home", params: {} }, start: true, offScreen: !there });
+  if (next.stays) { w.said = startSaid(result); if (!result.lost) read4(w); }
+  if (next.go) close4(w);
+};
+const view4 = (w) => {
+  const s = w.pick && startSays(w.data, w.pick), at = s && w.data?.places?.find((p) => p.key === w.pick.place), list = w.data?.issues;
+  const state = !w.params ? "closed" : w.tap ? "starting" : w.said ? (w.said.lost ? "lost" : "refused") : { load: "loading", issue: "issue-closed", what: "open-empty", place: "place-off", kind: "kind-off" }[s.need] ?? (s.need ? "need: " + s.need : "open-ready");
+  return { state, machine: w.machine, issues: w.issues, loading: !!w.pick && !w.data, door: w.params && startKey(w.params), asks: !!w.pick && w.pick.repo === null, pick: w.pick && { repo: w.pick.repo, text: w.pick.text, issue: w.pick.issue, place: w.pick.place, kind: w.pick.kind },
+    // what the data itself says, worked out here and not by startSays
+    given: !!w.pick && (w.pick.issue === null ? !!w.pick.text : !list || list.some((i) => i.number === w.pick.issue)), placeOff: at?.off ?? (at ? null : "none"), kindOff: at?.kinds.find((k) => k.key === w.pick.kind)?.off ?? null,
+    plates: s?.issues.map((i) => i.number) ?? [], plate: (s?.issues.includes(s.issue) && s.issue?.number) || null, // the issues that are drawn, and the one that is drawn as picked
+    on: !!s && !s.need, label: s?.label ?? null, body: s && startBody(w.data, w.pick), sent: w.tap?.body ?? null, said: w.said?.field ?? null,
+    texts: DOORS.map((d) => w.drafts.open(d).text), saved: w.saved };
+};
+const on4 = (v) => v.state !== "closed" && v.state !== "starting", read = (v) => on4(v) && !v.asks && !v.loading, place4 = (body) => (body.way === "sandboxed" ? "sandboxed" : body.how), blank = (v) => ({ ...v, said: null, saved: null });
+const offIn = (machine, body) => { const p = offers[machine + "listed" + body.repo].places.find((x) => x.key === place4(body)); return p.off ? "place" : p.kinds.find((k) => k.key === body.agent).off ? "kind" : null; };
+const same4 = (keys) => (a, b) => keys.filter((k) => !same(a.pick[k], b.pick[k])).map((k) => k + " changed").join() || null;
+// The place a dialog has to open with: the person's last one in that repository, else the server's (the terminal); when it is off, none.
+const place4of = (v) => { const want = JSON.parse(v.saved ?? "{}")[v.pick.repo]?.place ?? "terminal"; return offers[v.machine + v.issues + v.pick.repo].places.find((p) => p.key === want).off ? null : want; };
+const open4 = (w, p) => { w.params = p; w.pick = w.drafts.open(p); if (!w.slow) read4(w); }, close4 = (w) => Object.assign(w, { params: null, pick: null, data: null, said: null });
+const opened4 = (b) => (b.asks || b.loading ? null : b.pick.place !== place4of(b) ? "a place was chosen for the person" : b.pick.place && b.kindOff ? "it opened with a choice that is off" : null);
+const STEPS4 = [
+  { name: "open", params: DOORS, can: (v) => v.state === "closed" && !v.sent, apply: open4,
+    post: (a, b, p) => (b.pick.text !== a.texts[DOORS.indexOf(p)] ? "the typed text is not there again" : !b.asks && ((p.repo && b.pick.repo !== p.repo) || (p.issue && b.pick.issue !== 7)) ? "it is not what was tapped" : opened4(b)) },
+  { name: "the choices come", params: [0], can: (v) => v.loading, apply: read4, post: (a, b) => (b.loading ? "it still loads" : same4(["repo", "text", "issue"])(a, b) ?? opened4(b)) },
+  { name: "type", params: [TEXT, ""], can: on4, apply: choose4("text"), post: (a, b, p) => (b.pick.text !== p ? "not typed" : same4(["repo", "issue", "place", "kind"])(a, b)) },
+  { name: "pick an issue", params: [7], can: (v, p) => on4(v) && v.plates.includes(p), apply: choose4("issue"), post: (a, b, p) => (b.pick.issue !== (a.pick.issue === p ? null : p) ? "not picked" : same4(["repo", "text", "place", "kind"])(a, b)) },
+  { name: "pick a repo", params: ["/r/a", "/r/b"], can: on4, apply: choose4("repo"), post: (a, b, p) => {
+    if (b.pick.repo !== p) return "not picked";
+    if (a.pick.repo === p) return a.pick.text !== b.pick.text ? "the text changed" : null;
+    const own = a.texts[DOORS.findIndex((d) => d.repo === p)], was = DOORS.findIndex((d) => d.repo === a.pick.repo); // the text goes along, or that repository's own comes and this one stays with its repository
+    return b.pick.text !== (own || a.pick.text) ? "a text is gone" : own && was >= 0 && b.texts[was] !== a.pick.text ? "the other repo's text is gone" : b.pick.issue ? "the issue stayed" : opened4(b);
+  } },
+  { name: "pick a place", params: ["terminal", "forge", "sandboxed"], can: read, apply: choose4("place"), post: (a, b, p) => (b.pick.place !== p && b.pick.place !== a.pick.place ? "another one is picked" : same4(["repo", "text", "issue", "kind"])(a, b)) },
+  { name: "pick an agent", params: ["claude", "codex"], can: read, apply: choose4("kind"), post: same4(["repo", "text", "issue", "place"]) },
+  { name: "a place opens or closes", params: [0], apply: (w) => { w.machine = w.machine === "open" ? "closed" : "open"; }, post: (a, b) => (same({ ...a, machine: 0 }, { ...b, machine: 0 }) ? null : "it changed the dialog") },
+  { name: "the picked issue closes", params: [0], can: (v) => ["listed", "unread"].includes(v.issues) && (v.pick?.issue === 7 || v.sent?.issue === 7), apply: (w) => { w.issues = "closed"; }, post: (a, b) => (same({ ...a, issues: 0 }, { ...b, issues: 0 }) ? null : "it changed the dialog") },
+  { name: "press Start", params: [0], can: on4, pre: (v) => v.on, apply: (w) => { const body = startBody(w.data, w.pick); if (body) { w.said = null; w.tap = { body, params: w.params, pick: w.pick, there: true }; } },
+    post: (a, b) => (b.state !== "starting" ? "it did not start" : !same(b.sent, a.body) || (b.sent.issue ?? null) !== a.plate ? "it sent something else than it showed" : null) },
+  { name: "the answer: ran", params: [0], can: (v) => v.sent && !offIn(v.machine, v.sent), apply: answer4("ran"), post: (a, b) => (b.state !== "closed" ? "it is still open" : b.texts.includes(TEXT) && (a.sent.title === TEXT || a.sent.brief === TEXT) && b.texts.filter(Boolean).length >= a.texts.filter(Boolean).length ? "its text is still kept" : null) },
+  { name: "the answer: refused", params: ["place", "kind", "what"], can: (v, p) => v.sent && (offIn(v.machine, v.sent) ?? "what") === p, apply: answer4("refused"), // the server refuses what is off on the machine now (start.test.js asks the real one)
+    post: (a, b, p) => (!same(a.texts, b.texts) ? "a text is gone" : a.state === "closed" ? null : !same(a.pick, b.pick) ? "a value changed" : b.said !== p ? "it does not say what it is about" : null) },
+  { name: "close, then open again", params: [0], can: (v) => v.state === "refused", apply: (w) => { const p = w.params.repo && w.params.repo !== w.pick.repo ? { repo: w.pick.repo } : w.params; close4(w); open4(w, p); }, post: (a, b) => (b.pick.text !== a.pick.text || !same(a.texts, b.texts) ? "the typed text is gone" : b.said ? "the old reason is still there" : opened4(b)) },
+  { name: "the answer: lost", params: [0], can: (v) => !!v.sent, apply: answer4("lost"), post: (a, b) => (!same(a.texts, b.texts) || (a.state !== "closed" && !same(a.pick, b.pick)) ? "a value changed" : null) },
+  { name: "close", params: [0], can: (v) => v.state !== "closed", pre: (v) => v.state !== "starting", apply: (w) => { if (!w.tap) close4(w); }, post: (a, b) => (same(a.texts, b.texts) ? null : "a text is gone") },
+  { name: "go back", params: [0], can: (v) => v.state === "starting", apply: (w) => { w.tap.there = false; close4(w); }, post: (a, b) => (same(a.texts, b.texts) ? null : "a text is gone") },
+];
+const INVARIANTS4 = [
+  { name: "the button is on only when there is something to do, and the place and the agent that are picked are on", holds: (v) => v.state === "closed" || v.asks || v.on === (!v.loading && v.given && !v.placeOff && !v.kindOff) },
+  { name: "with the button off nothing can be sent", holds: (v) => v.state === "closed" || v.on === (v.body !== null) },
+  { name: "the button says Start or what is missing", holds: (v) => v.state === "closed" || (v.label === "Start") === (v.on || v.loading) },
+  { name: "the picked issue is always drawn as picked", holds: (v) => v.state === "closed" || v.pick.issue === v.plate },
+  { name: "the issue sent equals the issue plate shown, or none", holds: (v) => !v.body || (v.body.issue ?? null) === v.plate },
+  { name: "what goes out is the place and the agent that are drawn as picked", holds: (v) => !v.body || (place4(v.body) === v.pick.place && v.body.agent === v.pick.kind && v.body.repo === v.pick.repo) },
+  { name: "a place or an agent that the dialog knows is off is never sent", holds: (v) => !v.body || (!v.placeOff && !v.kindOff) },
+  { name: "the dialog without a repo asks for one", holds: (v) => !v.asks || v.label === "Pick a repo first" },
+];
+const LIVE4 = [
+  { name: "a start on its way always ends", by: STEPS4.map((s) => s.name).filter((n) => n.startsWith("the answer")), from: (v) => !!v.sent, to: (v) => !v.sent },
+  { name: "every open dialog can come to a start", by: ["the choices come", "type", "pick an issue", "pick a repo", "pick a place", "pick an agent", "press Start"], from: on4, to: (v) => v.state === "starting" },
+  { name: "the dialog can always be closed", by: ["close", ...STEPS4.map((s) => s.name).filter((n) => n.startsWith("the answer"))], from: () => true, to: (v) => v.state === "closed" },
+];
+// More than one walk, so that none has too many states: one repository with every place, agent and machine; two repositories with their own last choices; and the picked issue with each shape of the list, while each answer takes its time.
+const ONE = { open: [DOORS[1], DOORS[3]], "pick a repo": [], "the picked issue closes": [] }, TWO = { open: [DOORS[0], DOORS[2]], "pick a place": ["terminal", "sandboxed"], "the picked issue closes": [], "a place opens or closes": [] };
+const LIST = { open: [DOORS[1], DOORS[3]], "pick a repo": [], "pick an issue": [7, 9], "pick a place": [], "pick an agent": [], "a place opens or closes": [] };
+const walk4 = (part, logic, live = LIVE4) => walk({ init: () => world4(logic), view: view4, actions: STEPS4.map((s) => ({ ...s, params: part[s.name] ?? s.params })), invariants: INVARIANTS4, liveness: live });
+const seen4 = [walk4(ONE), walk4(TWO), ...Object.keys(SHAPES).map((issues) => walk4(LIST, { issues, slow: true }))], nodes4 = seen4.flatMap((s) => [...s.nodes.values()]), edges4 = seen4.flatMap((s) => s.edges);
+
+test("start work: no step breaks its rule, and every start that is on its way ends", () => assert.deepEqual(seen4.flatMap((s) => s.fails).slice(0, 5), []));
+
+test("start work: the walk makes each step of the table and no other, from and to each state it lists", (t) => {
+  t.diagnostic(`${nodes4.length} states, ${edges4.length} steps`);
+  assert.deepEqual([...new Set(nodes4.map((n) => (n.view.asks && n.view.state.startsWith("need") ? "closed" : n.view.state)))].sort(), Object.keys(START_STATES).sort());
+  const edges = edges4.filter((e) => !e.from.asks && !e.to.asks && !same(e.from, e.to)); // a step that is refused changes nothing: it is no step
+  assert.deepEqual([...new Set(edges.map((e) => e.action))].sort(), START_STEPS.map(([n]) => n).sort());
+  for (const [name, from, to] of START_STEPS) for (const [side, list] of [["from", from], ["to", to]])
+    assert.deepEqual([...new Set(edges.filter((e) => e.action === name).map((e) => e[side].state))].sort(), [...list].sort(), name + ", " + side);
+});
+
+test("start work: the walk sees a defect: a dialog that opens with a last choice that is off, a choice that takes the text, a refusal that forgets it, and an issue that closed and is dropped", () => {
+  const swaps = (data, pick, saved) => { const next = startFill(data, pick, saved); return next === pick || next.place ? next : { ...next, place: data.places.find((p) => !p.off).key }; };
+  assert.ok(walk4(ONE, { fill: swaps }, []).fails.some((f) => f.name === "postcondition: open" && f.why === "a place was chosen for the person"));
+  const forgets = (at, name, value) => { const next = startChoose(at, name, value); return name === "place" ? { ...next, pick: { ...next.pick, text: "" } } : next; };
+  assert.ok(walk4(ONE, { choose: forgets }, []).fails.some((f) => f.name === "postcondition: pick a place" && f.why === "text changed"));
+  assert.ok(walk4(ONE, { refused: (drafts, tap) => drafts.ran(tap.params, tap.pick) }, []).fails.some((f) => f.name === "postcondition: close, then open again" && f.why === "the typed text is gone"));
+  const drops = (data, pick, saved) => { const next = startFill(data, pick, saved); return data.issues && !data.issues.some((i) => i.number === next.issue) ? { ...next, issue: null } : next; };
+  assert.ok(walk4(LIST, { fill: drops }, []).fails.some((f) => f.name === "postcondition: the answer: refused" && f.why === "a value changed"));
 });

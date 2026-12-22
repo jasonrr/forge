@@ -4,6 +4,7 @@ import { createApp, actOf } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { repoIcon, REFUSED, PLACES, NO_KIND, NO_OPENER, noPlace, notHere } from "./model.js";
 import { CSS } from "./page.js";
+import { startDrafts, startFill, startChoose, startSays, startBody, startSaid, unanswered } from "./app/logic.js";
 
 const here = { root: "/r/forge", on: null };
 const setup = (over = {}, run) => {
@@ -309,6 +310,9 @@ test("an issue: POST /start reads it from GitHub", async () => {
   const form = { repo: "/r/forge", from: "issue", issue: "7", way: "sandboxed", mode: "ask", agent: "claude" };
   await app(POST("/start", form));
   assert.equal(f.opened[0].task, "/forge:start #7 --mode ask --sandboxed --agent claude");
+  const h = setup({}, (cmd) => (cmd === "gh" ? { code: 0, stdout: JSON.stringify(issues) } : {})); // what the person typed beside the issue goes along
+  await h.app(POST("/start", { ...form, brief: " Keep the old route. " }));
+  assert.equal(h.f.opened[0].task, "/forge:start #7\n\nKeep the old route.\n\n--mode ask --sandboxed --agent claude");
   const g = setup();
   await g.app(POST("/start", form));
   assert.equal(g.f.opened.length, 0);
@@ -561,4 +565,115 @@ test("the Start data lists the agent kinds and, for each, its models, in one ord
   assert.ok(j.kinds.every((k) => k.models.length === 0 ? typeof k.none === "string" : k.none === null));
   assert.ok(CSS.includes(".seg:has(label:nth-child(2) input:checked) ~ .seg-hint:nth-child(2 of .seg-hint){display:block}"));
   assert.ok(CSS.includes("form.start:has(.seg.agents label:nth-child(2) input:checked) .mcol>.mnone:nth-child(2 of :is(.mk,.mnone)){display:block}"));
+});
+
+// The dialog's own rules (app/logic.js) on the server's real answer. states.test.js walks them; here are the values.
+const offer = async (q = {}, over, run = withLoop(LOOP)) => json(setup(over, run).app, "/api/start", { repo: "/r/forge", ...q });
+const opened = (data, params = { repo: "/r/forge" }, saved = null) => startFill(data, startDrafts().open(params), saved);
+const chosen = (pick, ...steps) => steps.reduce((at, [name, value]) => startChoose(at, name, value), { pick });
+
+test("the dialog opens with the server's choices, or the person's last ones in that repository where they can still be made", async () => {
+  const data = await offer(), made = (p) => [p.place, p.mode, p.kind, p.model];
+  assert.deepEqual(made(opened(data)), ["terminal", "ask", "claude", ""]);
+  const { saved } = chosen(opened(data), ["place", "sandboxed"], ["mode", "yolo"], ["kind", "codex"], ["model", "haiku"]);
+  assert.deepEqual(JSON.parse(saved), { "/r/forge": { place: "sandboxed", mode: "yolo", kind: "codex", model: "haiku" } });
+  assert.deepEqual(made(opened(data, undefined, saved)), ["sandboxed", "yolo", "codex", "haiku"]);
+  assert.deepEqual(made(opened(await offer({}, {}, withLoop("build-model: opus\ncodex-models: opus=gpt-6.2-sol\n")), undefined, saved)), ["sandboxed", "yolo", "codex", ""]); // that model is gone
+  assert.deepEqual(made(opened(await offer({}, { up: (how) => how === "forge" }), undefined, saved)), ["sandboxed", "yolo", "claude", ""]); // no open place can start Codex
+  const other = JSON.stringify({ "/r/forge": { place: "terminal", mode: "moon", kind: "codex", model: "" }, "/r/other": { place: "sandboxed" } });
+  assert.deepEqual(made(opened(await offer({}, { up: (how) => how === "forge" }), undefined, other)), [null, "ask", "codex", ""]); // the terminal is closed: no other place is chosen for the person
+  for (const bad of [null, "", "{", "null", "[]", '{"/r/forge":null}']) assert.deepEqual(made(opened(data, undefined, bad)), ["terminal", "ask", "claude", ""], String(bad));
+  assert.equal(opened(await offer({}, { up: () => false })).place, null); // no place is on: none is picked
+});
+
+test("when the wanted place is off the dialog picks none, whichever place it is, and says so; the last choice is kept", async () => {
+  const last = (place) => JSON.stringify({ "/r/forge": { place, mode: "ask", kind: "claude", model: "" } }), s = setup({}, withLoop(LOOP)); s.f.store.delete("forge.muster.");
+  const noMuster = await json(s.app, "/api/start", { repo: "/r/forge" });
+  for (const [name, data, wanted, saved] of [["Sandboxed", noMuster, "sandboxed", last("sandboxed")], ["Terminal", await offer({}, { up: (how) => how === "forge" }), "terminal", last("terminal")],
+    ["In Forge", await offer({}, { up: (how) => how === "terminal" }), "forge", last("forge")], ["the server's own", await offer({}, { up: (how) => how === "forge" }), "terminal", null]]) {
+    const pick = chosen(opened(data, undefined, saved), ["text", "Fix it"]).pick, says = startSays(data, pick);
+    assert.ok(data.places.some((p) => !p.off), name); // another place could be picked
+    assert.deepEqual([pick.place, says.need, says.label, startBody(data, pick), pick.kind], [null, "place", "Pick where it works", null, "claude"], name);
+    const mode = startChoose({ pick, saved }, "mode", "yolo"); // another choice does not forget the wanted place
+    assert.equal(JSON.parse(mode.saved)["/r/forge"].place ?? "terminal", wanted, name);
+  }
+});
+
+test("a later answer of the server moves no choice, also when it is off now; the button says what is missing", async () => {
+  const pick = chosen(opened(await offer()), ["text", "Fix it"], ["kind", "codex"]).pick, shut = await offer({}, { up: (how) => how === "forge" });
+  assert.equal(startFill(shut, pick), pick);
+  const says = (data, p) => { const s = startSays(data, p); return [s.label, s.need, startBody(data, p) === null]; };
+  assert.deepEqual(says(await offer(), pick), ["Start", null, false]);
+  assert.deepEqual(says(shut, pick), ["Pick where it works", "place", true]);
+  assert.deepEqual(says(shut, chosen(pick, ["place", "forge"]).pick), ["Pick another agent", "kind", true]);
+  assert.deepEqual(says(await offer(), chosen(pick, ["text", "  "]).pick), ["Say what to do first", "what", true]);
+  assert.deepEqual(says(null, startDrafts().open({})), ["Start", "load", true]);
+  assert.deepEqual(says({ repo: null, repos: [] }, startDrafts().open({})), ["Pick a repo first", "repo", true]);
+  assert.deepEqual(says(await offer(), chosen(pick, ["repo", "/r/other"]).pick), ["Start", "load", true]); // the other repository is still read
+  assert.deepEqual(says(await offer({}, {}, withLoop("codex-models: opus=gpt-6.2-sol\n")), chosen(pick, ["model", "haiku"]).pick), ["Pick another model", "model", true]);
+});
+
+test("the issues of the dialog: every word counts, at most 50 are drawn, and the picked one stays in sight", async () => {
+  const data = await offer(), issues = Array.from({ length: 60 }, (_, i) => ({ number: i + 1, title: i % 2 ? "Fix the build" : "Seven", meta: "" })), many = { ...data, issues }, at = (p, q, d = many) => startSays(d, { ...p, q });
+  const pick = opened(data), picked = chosen(pick, ["issue", 60]).pick;
+  assert.deepEqual([at(pick, "").issues.length, at(pick, "BUILD fix").issues.length, at(pick, "#12").issues.map((i) => i.number)], [50, 30, [12]]);
+  assert.deepEqual([at(picked, "").issues[0].number, at(picked, "").issues.length, at(picked, "zzz").issues.map((i) => i.number), at(picked, "zzz").none, at(pick, "zzz").none], [60, 51, [60], true, true]);
+  const shown = (d) => { const s = startSays(d, { ...picked, text: "Fix it" }), b = d && startBody(d, { ...picked, text: "Fix it" }); return [s.issue.number, s.issues.includes(s.issue), !!s.issue.closed, s.label, b?.issue ?? null, !!b]; };
+  for (const [name, d, want] of [["listed", many, [false, "Start", 60, true]], ["not read", { ...data, issues: null }, [false, "Start", 60, true]], ["none open", { ...data, issues: [] }, [true, "Pick an open issue, or remove #60", null, false]],
+    ["closed", { ...data, issues: issues.slice(0, 9) }, [true, "Pick an open issue, or remove #60", null, false]], ["loading", null, [false, "Start", null, false]]]) assert.deepEqual(shown(d), [60, true, ...want], name); // what is sent is what is drawn, or nothing
+  const closed = { ...data, issues: [] }, off = chosen(picked, ["text", "Fix it"], ["issue", 60]).pick;
+  assert.deepEqual([startSays(closed, off).label, startBody(closed, off).title], ["Start", "Fix it"]); // the person removed it: now it is new work
+  assert.equal(chosen(picked, ["issue", 60]).pick.issue, null); // the picked one again lets it go
+});
+
+test("what the dialog sends: the text's first line is the title and the rest the brief, an issue takes the text along, and Sandboxed names no place", async () => {
+  const data = await offer(), body = (...steps) => startBody(data, chosen(opened(data), ...steps).pick), base = { repo: "/r/forge", way: "full-access", how: "terminal", mode: "ask", agent: "claude" };
+  assert.deepEqual(body(["text", " Fix it "]), { ...base, from: "scratch", title: "Fix it", brief: "" });
+  assert.deepEqual(body(["text", "Fix it\n\nOnly on a phone.\n"], ["also", true], ["place", "forge"]), { ...base, how: "forge", from: "scratch", title: "Fix it", brief: "Only on a phone.", also: "on" });
+  assert.deepEqual(body(["issue", 7]), { ...base, from: "issue", issue: 7 });
+  const { how: _, ...boxed } = { ...base, way: "sandboxed", mode: "auto", agent: "codex", custom: "1", "model.codex": "haiku:gpt-6-luna" };
+  assert.deepEqual(body(["text", "Keep the old route"], ["issue", 7], ["place", "sandboxed"], ["mode", "auto"], ["kind", "codex"], ["model", "haiku"]), { ...boxed, from: "issue", issue: 7, brief: "Keep the old route" });
+  const draft = await offer({ draft: "web-home" }), planned = chosen(opened(draft), ["model", "opus"], ["place", "sandboxed"]).pick;
+  assert.deepEqual(startBody(draft, planned), { repo: "/r/forge", draft: "web-home", way: "sandboxed", mode: "ask", agent: "claude" }); // that run uses the engine's model
+});
+
+test("the text of a repo is there again when its dialog opens again and never in another repo's, each issue has its own, and a start that ran ends it", () => {
+  const drafts = startDrafts(), top = { repo: "/r/a" }, row = { repo: "/r/a", issue: "7" }, typed = { ...drafts.open(top), text: "Fix it", issue: 9 };
+  drafts.keep(top, typed);
+  assert.deepEqual([drafts.open(top).text, drafts.open(top).first, drafts.open(top).issue, drafts.open({}).repo, drafts.open({}).text], ["Fix it", "Fix it", 9, "/r/a", "Fix it"]);
+  assert.deepEqual([drafts.open({ repo: "/r/b" }).text, drafts.open({ repo: "/r/b" }).issue], ["", null]);
+  drafts.keep({ repo: "/r/b" }, { ...drafts.open({ repo: "/r/b" }), text: "For b" });
+  assert.deepEqual([drafts.open(top).text, drafts.open({ repo: "/r/b" }).text], ["Fix it", "For b"]);
+  drafts.ran({ repo: "/r/b" }, drafts.open({ repo: "/r/b" })); // only its own
+  assert.deepEqual([drafts.open(top).text, drafts.open({ repo: "/r/b" }).text, drafts.open({}).repo], ["Fix it", "", null]);
+  assert.deepEqual([drafts.open(row).text, drafts.open(row).issue], ["", 7]);
+  drafts.keep(row, { ...drafts.open(row), issue: null, text: "And that" });
+  assert.deepEqual([drafts.open(row).text, drafts.open(row).issue, drafts.open(top).text], ["And that", 7, "Fix it"]); // the row that was tapped names the issue
+  drafts.ran(top, { ...typed, text: "Older text" }); assert.equal(drafts.open(top).text, "Fix it"); // typed since
+  drafts.ran(top, typed); assert.equal(drafts.open(top).text, "");
+  assert.deepEqual([drafts.open({ repo: "/r/a", title: "T", brief: "B\nC", also: "on" }).text, drafts.open({ also: "on" }).also], ["T\nB\nC", true]); // an address of a form that was posted with no app
+});
+
+test("another repo in the dialog: the text goes along, unless that repo has its own; no text is lost", () => {
+  const drafts = startDrafts(), a = { repo: "/r/a" }, b = { repo: "/r/b" }, type = (params, text) => drafts.keep(params, { ...drafts.open(params), text }), to = (params, pick, repo) => drafts.keep(params, startChoose({ pick }, "repo", repo).pick, pick);
+  const moved = to(a, type(a, "Fix it"), "/r/b");
+  assert.deepEqual([moved.text, moved.repo, drafts.open(b).text, drafts.open(a).text], ["Fix it", "/r/b", "Fix it", ""]); // typed first, then the repo
+  type(a, "For a");
+  const back = to(b, drafts.open(b), "/r/a");
+  assert.deepEqual([back.text, back.first, drafts.open(a).text, drafts.open(b).text], ["For a", "For a", "For a", "Fix it"]);
+});
+
+test("a repo that is not there any more is forgotten: none is picked, the text stays, and the next dialog does not ask for it", () => {
+  const drafts = startDrafts(), a = { repo: "/r/a" }, pick = drafts.keep(a, { ...drafts.open(a), text: "Fix it", issue: 9 }), left = drafts.gone(a, pick);
+  assert.deepEqual([left.repo, left.issue, left.text], [null, null, "Fix it"]);
+  assert.deepEqual([drafts.open({}).repo, drafts.open({}).text, drafts.open(a).text], [null, "Fix it", ""]);
+});
+
+test("startSaid: a refusal is its reason and its question; a lost answer says that it may have run", () => {
+  const toast = { title: "That failed", text: "That draft is gone." };
+  assert.deepEqual(startSaid({ ok: false, field: "place", toast }), { text: "That draft is gone.", bad: true, lost: false, field: "place" });
+  const lost = startSaid(unanswered(undefined));
+  assert.deepEqual([lost.lost, lost.field, lost.text], [true, null, "Could not reach web Home. It may have run: look at Home before you try again."]);
+  const pick = startDrafts().open({});
+  assert.deepEqual([startChoose({ pick, said: lost }, "text", "x").said, startChoose({ pick, said: { ...lost, lost: false } }, "text", "x").said], [lost, null]);
 });
