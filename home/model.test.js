@@ -1641,6 +1641,15 @@ test("runs keeps each answer delivery phase that needs a line, and drops a deliv
   assert.deepEqual(got.runs[0].deliveries, deliveries);
 });
 
+test("runs keeps a run's last 2 hours, and leaves the key out when an engine prints none or another shape", () => {
+  const status = fx("status/files.json"), activity = status.runs[0].activity;
+  const read = (value) => runs({ api: 3, runs: [{ card: "t1", branch: "fix/x", activity: value }] }, "files").runs[0];
+  assert.deepEqual(runs(status, "files").runs.map((r) => r.activity), status.runs.map((r) => r.activity));
+  assert.deepEqual(read({ ...activity, later: 1 }).activity, activity); // only the keys Home knows
+  for (const bad of [undefined, null, [], { ...activity, end: "now" }, { ...activity, tools: [1] }, { ...activity, failed: activity.failed.map(() => "1") }, { ...activity, commits: null }])
+    assert.equal("activity" in read(bad), false);
+});
+
 test("a Full access run with a missing worktree keeps its card, even alongside another run on the branch", () => {
   const raw = { ...fx("status/files.json").runs.at(-1), repo: "o/r", clone: "/r", worktree: "/w/held", branch: "feat/x" };
   const rows = (runs, worktrees = [], requests = []) => {

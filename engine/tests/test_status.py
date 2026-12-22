@@ -545,6 +545,54 @@ def test_worktree_own_is_true_only_when_the_worktree_s_card_mark_names_the_run(h
     assert status.worktree_own("t_a", None) is False
 
 
+def commit(tree, ago=0):
+    when = f"@{int(time.time()) - ago} +0000"
+    subprocess.run(["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "c"],
+                   check=True, env={**os.environ, "GIT_COMMITTER_DATE": when, "GIT_AUTHOR_DATE": when})
+
+
+def test_every_run_carries_its_last_two_hours(home):
+    working_run()
+    full_access_run(FULL)
+    now = time.time()
+    for cid, own in (("t_w1", False), (FULL, True)):
+        launcher.append_receipt(runs.run_dir(cid), {"event": "tool", "failed": True}, {"session_id": "s1"}, now - 30)
+        launcher.append_receipt(runs.run_dir(cid), {"event": "stop"}, {"session_id": "s1"}, now - 20)
+        run = next(r for r in status.snapshot(now)["runs"] if r["card"] == cid)
+        assert run["activity"] == progress.history(cid, now, full_access=own)
+        # only a Full access run waits for the person after its agent's stop
+        assert [run["activity"][key][-1] for key in ("tools", "failed", "waiting", "commits")] == [1, 1, int(own), 0]
+
+
+def test_activity_counts_the_branch_s_own_commits(home, tmp_path):
+    main, tree, _ = recorded_worktree(tmp_path, FULL)
+    subprocess.run(["git", "-C", str(main), "update-ref", "refs/remotes/origin/main", "main"], check=True)
+    assert sum(one(FULL)["activity"]["commits"]) == 0  # the commit of main under the branch is not the run's
+    commit(tree, ago=3 * 3600)
+    commit(tree, ago=1000)
+    commit(tree)
+    got = one(FULL)["activity"]["commits"]
+    assert got[-1] == 1 and got[-4] == 1 and sum(got) == 2
+    subprocess.run(["git", "-C", str(main), "worktree", "remove", "--force", str(tree)], check=True)
+    assert sum(one(FULL)["activity"]["commits"]) == 0
+
+
+def test_a_commit_read_that_fails_gives_zeros_and_has_a_short_limit(home, tmp_path, monkeypatch):
+    main, _, _ = recorded_worktree(tmp_path, FULL)
+    original, limits = core.run, []
+
+    def hung(argv, *args, **kwargs):
+        if "log" in argv:
+            limits.append((argv[2], "--no-show-signature" in argv, core.LIMIT.get()))
+            raise core.CommandError("git -C x: no answer in 5 s")
+        return original(argv, *args, **kwargs)
+
+    monkeypatch.setattr(core, "run", hung)
+    run = one(FULL)
+    assert run["activity"]["commits"] == [0] * 24 and run["worktree_own"] is True
+    assert limits == [(str(main), True, status.OWN_WAIT)]  # the clone, never what the worktree's .git file names; no gpg
+
+
 def test_worktree_own_gives_its_git_call_a_short_limit(home, tmp_path, monkeypatch):
     """Home polls status: a worktree whose git hangs (a dead mount, a lock) costs at most OWN_WAIT s, then reads false."""
     _, wt, _ = real_worktree(tmp_path)

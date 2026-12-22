@@ -336,6 +336,8 @@ class World:
             if args[2].split(":", 1)[1] in self.on_base:
                 return ""
             raise core.CommandError("git -C x: exit 128\nfatal: path does not exist")
+        if args[:1] == ["log"]:  # status.commit_times: no commits in the last 2 hours
+            return ""
         return None
 
     def start_agent(self, argv):

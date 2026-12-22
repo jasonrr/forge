@@ -118,6 +118,99 @@ def test_hooked_maps_hook_events_and_never_raises(monkeypatch):
     progress.hooked(L, "stop", {})
 
 
+def lines(run_card=L):
+    return [json.loads(line) for line in (progress.activity(run_card).parent / "prompt-seen.jsonl").read_text().splitlines()]
+
+
+def test_a_failed_tool_is_marked_in_the_run_s_event_log():
+    launched()
+    for name in ("PostToolUse", "PostToolUseFailure"):
+        progress.hooked(L, "prompt", {"hook_event_name": name, "session_id": "s", "at": NOW})
+    assert lines() == [{"event": "tool", "at": NOW, "session": "s"},
+                       {"event": "tool", "failed": True, "at": NOW, "session": "s"}]
+
+
+def test_a_sandboxed_run_logs_the_question_to_the_person():
+    launched()
+    progress.hooked(L, "notification", {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "session_id": "s", "at": NOW})
+    progress.hooked(L, "notification", {"hook_event_name": "Notification", "session_id": "s", "at": NOW})
+    progress.hooked(L, "permission", {"hook_event_name": "PermissionRequest", "session_id": "s", "agent_id": "a1", "at": NOW})
+    progress.hooked(L, "permission", {"hook_event_name": "PermissionRequest", "session_id": "s", "at": NOW})
+    assert lines() == [{"event": "ask", "at": NOW, "session": "s"}]
+    assert [p.name for p in progress.activity(L).iterdir()] == ["launched"]  # no activity file: only the log has it
+
+
+def log(*events, session="s"):
+    """Lines as append_receipt writes them: (seconds before NOW, event), (seconds, "tool", True) for a failed tool, or
+    (seconds, "ended") for the end of the session."""
+    return [json.dumps({**({"ended": True} if kind == "ended" else {"event": kind}), **({"failed": True} if failed else {}),
+                        "at": NOW - ago, "session": session}) for ago, kind, *failed in events]
+
+
+def filled(**at):
+    """24 zeros with the named buckets set: filled(b23=2) is a 2 in the newest bucket."""
+    return [at.get(f"b{n}", 0) for n in range(24)]
+
+
+def test_recent_counts_events_in_24_five_minute_buckets_ending_now():
+    got = progress.recent(log((7300, "tool"), (7200, "tool"), (650, "prompt"), (320, "tool", True), (10, "tool"), (0, "tool"), (5, "beat")), NOW)
+    assert got == {"step": 300, "end": int(NOW), "tools": filled(b0=1, b21=1, b22=1, b23=2), "failed": filled(b22=1),
+                   "waiting": filled(), "commits": filled()}
+    assert progress.recent([], NOW + 0.2)["end"] == int(NOW) + 1  # a whole second, never before now
+
+
+def waits(lines, full_access=True):
+    return progress.recent(lines, NOW, full_access=full_access)["waiting"]
+
+
+def test_recent_marks_each_bucket_a_wait_touches():
+    assert waits(log((1000, "tool"), (950, "stop"), (400, "prompt"))) == filled(b20=1, b21=1, b22=1)
+    # a second ask does not start the wait again, a heartbeat does not end it, and an open wait goes on to now
+    assert waits(log((700, "ask"), (650, "ask"), (600, "beat"))) == filled(b21=1, b22=1, b23=1)
+    assert waits(log((9000, "stop"))) == [1] * 24  # it began before the window
+    assert waits(log((400, "prompt"), (950, "stop"))) == filled(b20=1, b21=1, b22=1)  # lines out of order
+
+
+def test_an_ended_session_waits_for_nobody():
+    assert waits(log((1000, "stop"), (950, "ended"))) == filled(b20=1)
+    assert waits(log((90000, "stop"), (89990, "ended"))) == filled()  # a day later
+
+
+def test_each_session_of_a_run_has_its_own_wait():
+    # the prompt, the tool calls and the end of session t do not end the wait of s
+    other = log((950, "prompt"), (400, "tool"), (350, "stop"), (340, "ended"), session="t")
+    assert waits(log((1000, "stop")) + other) == filled(b20=1, b21=1, b22=1, b23=1)
+    # and a bucket is marked when either waits
+    assert waits(log((1000, "stop"), (950, "prompt")) + log((500, "stop"), (400, "prompt"), session="t")) == filled(b20=1, b22=1)
+
+
+def test_a_sandboxed_run_waits_only_on_a_question():
+    assert waits(log((1000, "stop")), full_access=False) == filled()  # the engine reviews now
+    assert waits(log((1000, "ask"), (950, "tool"), (940, "stop")), full_access=False) == filled(b20=1)
+    assert waits(log((1000, "ask"), (950, "stop")), full_access=False) == filled(b20=1)  # no dialog is open after a Stop
+    assert waits(log((500, "ask")), full_access=False) == filled(b22=1, b23=1)
+
+
+def test_recent_skips_what_it_cannot_read():
+    bad = ["", '{"event": "tool", "at"', "[1]", "7", "null", '{"event": "tool"}', '{"event": "tool", "at": "x"}',
+           '{"event": "tool", "at": true}', '{"event": "tool", "at": NaN}', '{"event": ["tool"], "at": 5}',
+           json.dumps({"sha256": "abc", "at": NOW}), json.dumps({"ended": True, "at": NOW}), *log((-60, "tool"))]
+    assert progress.recent(bad, NOW) == progress.recent([], NOW)
+
+
+def test_history_reads_the_tail_of_the_run_s_file_and_never_raises(monkeypatch):
+    launched()
+    path = progress.activity(L).parent / "prompt-seen.jsonl"
+    assert progress.history(L, NOW) == progress.recent([], NOW)  # no file yet
+    path.write_text("\n".join(log((900, "tool"), (20, "tool"), (10, "tool"))) + "\n")
+    assert sum(progress.history(L, NOW)["tools"]) == 3
+    monkeypatch.setattr(progress, "TAIL", 150)  # two whole lines and a piece of the first
+    assert progress.history(L, NOW)["tools"] == filled(b23=2)
+    path.unlink()
+    path.mkdir()
+    assert progress.history(L, NOW) == progress.recent([], NOW)
+
+
 def test_without_a_launched_run_nothing_is_written():
     progress.hooked("t_old", "prompt", {"hook_event_name": "PostToolUse"})
     progress.touch("t_old", "review", "url")

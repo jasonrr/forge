@@ -270,6 +270,12 @@ export function runs(status, backend) {
     return state === "finished" && !str(r.run_state) ? "merged" : state;
   };
   const replyWhy = (v) => (typeof v === "string" && v ? v.slice(0, 200) : null); // the engine's reason a message cannot be sent; bounded, drawn escaped
+  // The run's last 2 hours in 24 buckets. It moves with the clock, the lists too: what draws it keeps all of it out of the page streams' digest (server.js, draw), or the open pages redraw at most reads.
+  const activityOf = (a) => {
+    const lists = ["tools", "failed", "waiting", "commits"];
+    return Number.isInteger(a?.step) && Number.isInteger(a.end) && lists.every((k) => Array.isArray(a[k]) && a[k].length === 24 && a[k].every(Number.isInteger))
+      ? { activity: { step: a.step, end: a.end, ...Object.fromEntries(lists.map((k) => [k, a[k]])) } } : null;
+  };
   const why = new Map(list(status.blocked).filter((b) => b && str(b.card)).map((b) => [b.card, str(b.reason) ?? "blocked"])); // card -> why its launch or setup failed
   const rs = list(status.runs).filter((r) => r && str(r.card) && (str(r.branch) || r.kind === "full-access" && r.worktree_presence === "unavailable")).map((r) => ({
     backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: str(r.branch), worktree: str(r.worktree), agent: str(r.agent),
@@ -286,7 +292,7 @@ export function runs(status, backend) {
     worktreeOwn: typeof r.worktree_own === "boolean" ? r.worktree_own : null, state: statusState(r), text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
     ...(["available", "unavailable", "removed"].includes(r.worktree_presence) ? { worktreePresence: r.worktree_presence } : {}),
     tasks: r.tasks?.total > 0 ? { done: Number(r.tasks.done) || 0, total: Number(r.tasks.total) } : null,
-    pr: str(r.pr), title: str(r.title), at: Number(r.updated_at) || 0, blocked: why.get(r.card) ?? null,
+    pr: str(r.pr), title: str(r.title), at: Number(r.updated_at) || 0, ...activityOf(r.activity), blocked: why.get(r.card) ?? null,
     base: str(r.base), release: r.release && typeof r.release === "object" ? { branch: str(r.release.branch), state: str(r.release.state), deploy: str(r.release.deploy) } : null,
   })).filter((r) => r.state !== "archived"); // its card is gone: a branch that reuses the name is a new track
   const qs = list(status.requests).filter((q) => q && str(q.id) && (str(q.run_card) || q.kind === "cleanup")).map((q) => ({ // a cleanup request may name no run

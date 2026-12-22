@@ -167,6 +167,7 @@ def ours(card, rec, file, now, presence=None):
             "text": a["text"], "step": None, "tasks": {"done": pr.get("done"), "total": pr["total"]} if (pr.get("total") or 0) > 0 else None,
             "pr": (change or {}).get("pr") or pr.get("url"), "title": rec.get("title") or "",
             "updated_at": int(max(track.seen(last), file.stat().st_mtime, moved_at(rec), (rel or {}).get("live_at") or 0)),
+            "activity": progress.history(card, now, full_access=True),
             "release": rel, "run_state": a["state"],
             "worktree_presence": presence, "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
             "chat": chat_of(rec, now, presence, terminal, no_inbox), **({"phase": phase} if phase else {}),
@@ -240,7 +241,7 @@ def entry(card, rec, file, now, waits, requests, presence=None):
             "locked_in": bool(rec.get("pipeline") or rec.get("role")),  # false only for the old builder
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",
-            "updated_at": updated, "release": release.public(card), **stop_fields, "run_state": run_state, "problem": problem,
+            "updated_at": updated, "activity": progress.history(card, now), "release": release.public(card), **stop_fields, "run_state": run_state, "problem": problem,
             "actor": actor, "why": why, "kind": "sandboxed", "chat": None, "approve": None, "reply": False,
             **({"deliveries": deliveries} if deliveries else {})}
 
@@ -281,6 +282,29 @@ def worktree_own(card, path):
     except (OSError, ValueError):
         return False
     return isinstance(link, dict) and link.get("card") == card
+
+
+def commit_times(run):
+    """Commit times (epoch seconds) of the run's branch in the 2 hours its `activity` covers, without the commits of its
+    base that origin has (with no such ref on origin, all of the branch's). A failed git gives none; at most OWN_WAIT s.
+    It reads the clone, which holds the branch too: a Sandboxed run's own .git file is not trusted (publish.git_of), and
+    no signature is checked, as that starts the program the git config names."""
+    if not run["clone"]:
+        return []
+    since = run["activity"]["end"] - progress.STEP * progress.BUCKETS
+    try:
+        with core.limited(OWN_WAIT):
+            out = core.run(["git", "-C", run["clone"], "log", "--no-show-signature", "--ignore-missing", f"--since=@{since}", "--format=%ct",
+                            f"refs/heads/{run['branch']}", f"^refs/remotes/origin/{run['base']}"])
+    except (core.CommandError, OSError, ValueError):
+        return []
+    return [int(line) for line in out.split() if line.isdigit()]
+
+
+def on_disk(run):
+    """(worktree_own, commit times) of one row: all the git a row needs, for the pool in snapshot."""
+    own = run["worktree_presence"] == "available" if track.is_ours(run) else worktree_own(run["card"], run["worktree"])
+    return own, commit_times(run) if own else []
 
 
 def sandboxed(rec):
@@ -387,8 +411,8 @@ def snapshot(now=None):
             omitted.append(core.display(f"{card}: {error}"))
     if found:  # a dead mount holding many worktrees should not block each read in turn
         with ThreadPoolExecutor(max_workers=min(len(found), OWN_WORKERS)) as pool:
-            for run, own in zip(found, pool.map(lambda r: r["worktree_presence"] == "available" if track.is_ours(r)
-                                               else worktree_own(r["card"], r["worktree"]), found)):
+            for run, (own, commits) in zip(found, pool.map(on_disk, found)):
+                run["activity"]["commits"] = progress.buckets(commits, run["activity"]["end"])
                 run["worktree_own"] = own  # the last key, after problems
     return {"api": core.API, "backend": "files", "runs": found, "complete": not omitted, "omitted": omitted,
             "releases": release.archived({card for card, _, _ in active}),

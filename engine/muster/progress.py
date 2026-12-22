@@ -21,6 +21,7 @@ herdr's screen state is never read.
 import collections
 import contextlib
 import json
+import math
 import os
 import re
 import time
@@ -30,6 +31,10 @@ from . import config, core
 QUIET = 15 * 60  # s without a tool before the message says no new activity was observed
 SHORT = 48  # characters of a title in a run's name
 WORKING = "Working · "  # the working state's line opens with this
+STEP, BUCKETS = 300, 24  # recent(): 24 buckets of 5 minutes, the last 2 hours
+# ponytail: history() reads at most this much of the end of prompt-seen.jsonl. A run that logs more than 256 KiB in 2 hours
+# (about 2,500 events) shows only the newest part; read further back when a real run does.
+TAIL = 256 * 1024
 
 
 def activity(run_card):
@@ -75,7 +80,13 @@ def launched(run_card, directory, sha, again=False):
 
 
 HOOKED = {("prompt", "UserPromptSubmit"): "prompt", ("prompt", "PostToolUse"): "tool",
-          ("prompt", "PostToolUseFailure"): "tool", ("prompt", "SubagentActivity"): "tool", ("prompt", "Heartbeat"): "beat"}
+          ("prompt", "PostToolUseFailure"): "tool", ("prompt", "SubagentActivity"): "tool", ("prompt", "Heartbeat"): "beat",
+          ("permission", "PermissionRequest"): "ask"}  # the person's request is open (bridge.wait)
+
+
+def receipt(kind, payload):
+    """The line of prompt-seen.jsonl for one observed event. Only Claude Code sends PostToolUseFailure."""
+    return {"event": kind, **({"failed": True} if payload.get("hook_event_name") == "PostToolUseFailure" else {})}
 
 
 def hooked(run_card, event, payload):
@@ -84,14 +95,69 @@ def hooked(run_card, event, payload):
         name = payload.get("hook_event_name") if isinstance(payload, dict) else None
         kind = {"stop": "stop", "session-end": "end"}.get(event) or HOOKED.get((event, name))
         if kind and isinstance(run_card, str) and run_card:
-            touch(run_card, kind)
-            if kind in ("prompt", "tool", "beat", "stop") and not payload.get("agent_id"):
+            if kind != "ask":  # a question is only a line of the log: no activity file, no word of the status reads one
+                touch(run_card, kind)
+            if kind in ("prompt", "tool", "beat", "stop", "ask") and not payload.get("agent_id"):
                 from . import launcher, runs
                 if launcher.valid_session(payload.get("session_id")):
-                    launcher.append_receipt(runs.run_dir(run_card), {"event": kind}, payload, payload.get("at"))
+                    launcher.append_receipt(runs.run_dir(run_card), receipt(kind, payload), payload, payload.get("at"))
     except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
         with contextlib.suppress(Exception):
             core.log("progress", f"{run_card}: {event}: {caught}")
+
+
+def buckets(times, end):
+    """How many of the times (epoch seconds) fall in each bucket of the 2 hours that end at `end`."""
+    out, start = [0] * BUCKETS, end - STEP * BUCKETS
+    for at in times:
+        if start <= at <= end:
+            out[min(int((at - start) // STEP), BUCKETS - 1)] += 1
+    return out
+
+
+def recent(lines, now, full_access=False):
+    """The last 2 hours of a run from the lines of its prompt-seen.jsonl. tools: prompts and tool calls, the failed ones
+    too; failed: the failed ones; waiting: 1 where the run waited for the person; commits: zeros, for status.snapshot to
+    fill. A line it cannot read counts nothing.
+
+    A session's wait opens at an ask, and in a Full access run at a stop too (after a Sandboxed run's stop the engine
+    reviews). It closes at the session's next event of another kind, at its end, or now."""
+    events = []
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if (isinstance(record, dict) and (record.get("event") in ("prompt", "tool", "ask", "stop") or record.get("ended") is True)
+                and type(record.get("at")) in (int, float) and record["at"] <= now):
+            events.append(record)
+    events.sort(key=lambda record: record["at"])  # hooks can land out of order
+    end = math.ceil(now)
+    opens = ("ask", "stop") if full_access else ("ask",)
+    since, waits = {}, []  # session -> when its open wait began; (from, to) of each wait
+    for record in events:
+        session = str(record.get("session"))
+        if record.get("event") in opens:
+            since.setdefault(session, record["at"])
+        elif session in since:
+            waits.append((since.pop(session), record["at"]))
+    waits += [(began, now) for began in since.values()]
+    lows = [end - STEP * (BUCKETS - n) for n in range(BUCKETS)]
+    waiting = [int(any(began < low + STEP and to > low for began, to in waits)) for low in lows]
+    acts = [record for record in events if record.get("event") in ("prompt", "tool")]
+    return {"step": STEP, "end": end, "tools": buckets([r["at"] for r in acts], end),
+            "failed": buckets([r["at"] for r in acts if r.get("failed") is True], end), "waiting": waiting, "commits": [0] * BUCKETS}
+
+
+def history(run_card, now, full_access=False):
+    """recent() of the run's own file, which hooked and track.hooked append to. Never raises: no file gives zeros."""
+    try:
+        with open(activity(run_card).parent / "prompt-seen.jsonl", "rb") as file:
+            file.seek(max(0, file.seek(0, os.SEEK_END) - TAIL))
+            data = file.read(TAIL)
+    except OSError:
+        data = b""
+    return recent(data.decode(errors="replace").splitlines(), now, full_access)
 
 
 def mtimes(run_card):

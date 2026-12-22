@@ -1908,3 +1908,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A plan's zero-context diff that only inserts lines is placed by its line number alone (`git apply --unidiff-zero`) → a small fix between two tasks moved the file, and the block landed inside another test with no error. Give an insert-only block a context line, or apply it by the text it follows.
 - A look that is put back on a form after a draw knew the form by its action and hidden fields → one row can have two such forms ("Send answers" and "Send"), and the look went to the wrong one and left the pressed one open. Include what makes the pressed button itself differ.
 - One field name means two things in Home's forms: `pick` is a model in the agent menu and the choice in an answer → a rule on the name alone turned "Merging…" into "Starting…". Check the form's action too.
+
+## home-activity (PR #854, 2026-12-22)
+
+- A plan gives a new git read of a Sandboxed run as `git -C <worktree>` → the worktree's .git file chooses the git config of a command outside the wall; read the clone (it holds the same branches) or use `publish.git_of`, and give `git log` `--no-show-signature`, because `log.showSignature` starts the gpg program even with `--format=%ct`.
+- A plan excuses a gap of a new field with "the row already says so" → check it with two sessions in one run: the row follows the newest session, and the field can still show the dead one.
+- Data in buckets that end at now changes at each read, not only its end time → keep the whole field out of a change digest, or round the end.
