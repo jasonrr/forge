@@ -194,8 +194,9 @@ Do not repeat to the human what a pending request already tells them in Home. An
      change a running service loads (a restart) needs a step; each step says who runs it; Verify live and Rollback are
      there. A missing or wrong account is never a send-back: write the steps in your own handoff and say so in the
      review.
-   - Write the activation handoff to a file (at most 1500 characters): Merge triggers, Steps, Who, Verify live and
-     Rollback, as checked, marking what you verified yourself apart from what the agent claims; or `none: <why>`
+   - Write the activation handoff to a file (at most 1500 characters), one label per line, in this order:
+     `Merge triggers:`, `Steps:`, `Who:`, `Verify live:`, `Rollback:` (Home draws each label as a line of its own),
+     as checked, marking what you verified yourself apart from what the agent claims; or `none: <why>`
      only when there is nothing to run or check. Muster keeps it in the run's record when the change merges, and shows it as a `blocked` row.
    - Write the full review to a file:
      - your recommendation and the reasons;
@@ -259,7 +260,7 @@ Findings in a pull request use the severities and verdicts of the review standar
 - For non-trivial code, obtain independent review when available, then verify findings yourself. A reviewer suggestion or keyword match is not proof of a defect.
 - Keep independently executed evidence separate from author claims, baseline failures, interrupted runs and unperformed live checks. No reported CI is neither failing CI nor passing CI.
 - Keep merge, installation and live activation separate. GitHub proves merge state, not what is installed or executing locally. Use installed revision/runtime evidence for deployment claims. Missing production notes mean uncertainty, not proof of no deployment.
-- Check the agent's account of activation against the diff and the repository's install or deploy docs. A change that needs a step outside the pull request (a setting, a script copy, a restart, a migration) with no step in the handoff is incomplete. A merge-triggered deploy is still "activation not verified" until someone checks it live.
+- Check the agent's account of activation against the diff and the repository's install or deploy docs. A change that needs a step outside the pull request (a setting, a script copy, a restart, a migration) with no step in the handoff is incomplete. A merge-triggered deploy is still "not confirmed live" until someone checks it live.
 
 ### Human decision summary
 
