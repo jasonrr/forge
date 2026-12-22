@@ -246,6 +246,9 @@ test("answered: what main.js does with a POST's answer, and what it leaves alone
   assert.deepEqual(does(ran), { ...none, toast, load: true }); // the place on screen: new data and no new address
   assert.deepEqual(does(no), { ...none, toast });
   assert.deepEqual(does({ ...ran, location: "/track?repo=/r&path=/w" }), { ...none, toast, go: { page: "track", params: { repo: "/r", path: "/w" } }, load: true });
+  // Another page, repository or track alone is a new address.
+  for (const [now, location, go] of [[track, "/?repo=/r", { page: "home", params: { repo: "/r" } }], [home, "/?repo=/q", { page: "home", params: { repo: "/q" } }], [track, "/track?repo=/r&path=/v", { page: "track", params: { repo: "/r", path: "/v" } }]])
+    assert.deepEqual(does({ ...ran, location }, { at: now, now }).go, go, location);
   // The confirm: an answer opens one, its own answer closes it, and no other tap's answer touches it.
   assert.deepEqual(does(asks), { ...none, confirm: asks.confirm });
   assert.deepEqual(does(asks, { openConfirm: own, own }), { ...none, confirm: asks.confirm }); // its request changed: the new question takes the old one's place
@@ -265,6 +268,7 @@ test("answered: what main.js does with a POST's answer, and what it leaves alone
   assert.equal(does(asks, { now: track, openConfirm: other }).toast.title, "Not done: it asks first.");
   assert.equal(does(ran, { now: track, openConfirm: own, own }).closes, true);
   // Start: a refusal stays in the form, or its text is kept when the form is gone.
+  assert.deepEqual(does({ ...ran, location: "/track?repo=/r&path=/w" }, { start: true }), { ...none, toast, go: { page: "track", params: { repo: "/r", path: "/w" } }, load: true }); // it ran: the form does not stay
   assert.deepEqual(does(no, { start: true }), { ...none, toast, stays: true });
   assert.deepEqual(does(no, { start: true, offScreen: true }), { ...none, away: true, toast, unsent: true });
   assert.deepEqual(does(no, { start: true, now: track }), { ...none, away: true, toast, unsent: true });

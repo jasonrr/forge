@@ -158,7 +158,7 @@ export function afterPost({ ok, toast, confirm, location }, route, moved = false
   return out;
 }
 
-// What main.js does with a POST's answer: every decision between `await send(…)` and the end of its submit handler. The walk of states.test.js calls it too, so main.js decides nothing of its own there.
+// What main.js does with a POST's answer: the toast, the confirm, the way on, the new data, and what becomes of a Start form. The walk of states.test.js calls it too. main.js itself still ends the tap and resets a form that ran.
 // at, now: the place (leftPlace) the form was sent from, and the one the person is at. openConfirm: the confirm that is open now. own: the confirm this POST was sent from, or null.
 // start: it is the Start form; offScreen: that form is not on the screen any more.
 // Gives { toast?, confirm?, go?, load, away, closes, unsent, stays }: go, a route to another place; load, read the data again; away, the answer only says what happened; closes, the open confirm goes;
