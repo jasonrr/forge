@@ -1034,7 +1034,7 @@ def _clear(name, parent):
     """Remove the entry `name` of the folder open at descriptor `parent`. By descriptor, so no path is resolved a
     second time and a folder a role swapped for a link is never followed; a link, a FIFO or a file is unlinked.
     A folder a tool left unreadable or read-only (pytest, uv) is made the owner's first.
-    ponytail: one open descriptor per level, so a tree deeper than the open-file limit (256 on macOS) is kept and said in
+    ponytail: one open descriptor for each folder deep, so a tree deeper than the open-file limit (256 on macOS) is kept and said in
     each pass; no tool nests that deep. Raise the limit here if one ever does."""
     if not stat.S_ISDIR(os.lstat(name, dir_fd=parent).st_mode):
         os.unlink(name, dir_fd=parent)
