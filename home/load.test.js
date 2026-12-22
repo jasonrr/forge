@@ -98,7 +98,7 @@ test("loadRepo on a remote runs its gh calls one at a time", async () => {
 });
 
 const fx = JSON.parse(readFileSync(new URL("../engine/tests/contract/status/files.json", import.meta.url), "utf8"));
-test("loadMuster: reads, stores, skips when fresh, ignores failures", async () => {
+test("loadMuster: reads, stores, skips when fresh; a read with no answer changes no run and is recorded", async () => {
   const f = fake(() => ok("@@files 0\n" + JSON.stringify(fx) + "\n")), L = createLoader(f.A);
   await L.loadMuster("box", f.call);
   assert.deepEqual(f.calls[0].args, ["-c", model.MUSTER_SCRIPT]); assert.deepEqual(f.calls[0].opts, { on: "box", timeout: 20000 });
@@ -107,10 +107,23 @@ test("loadMuster: reads, stores, skips when fresh, ignores failures", async () =
   await L.loadMuster("box", f.call, true); assert.equal(f.calls.length, 2);
   L.force = true; await L.loadMuster("box", f.call); assert.equal(f.calls.length, 3);
   for (const run of [() => bad, boom]) {
-    const g = fake(run); await createLoader(g.A).loadMuster(null, g.call);
-    assert.equal(g.changes(), 0); assert.equal(g.store.size, 0);
-    assert.equal(await createLoader(g.A).loadMuster(null, g.call), false); // false: the status could not be read
+    const g = fake(run), G = createLoader(g.A);
+    assert.equal(await G.loadMuster(null, g.call), false); // false: the status could not be read
+    assert.equal(g.changes(), 1); assert.equal(model.musterView(g.store.get("forge.muster.")), null); // #867: no runs known, and the entry says why
+    assert.deepEqual(model.musterErrors(g.store.get("forge.muster.")), [`run start: ${model.NO_ANSWER}`]);
+    assert.equal(await G.loadMuster(null, g.call), false); assert.equal(g.calls.length, 2); assert.equal(g.changes(), 1); // asked again at once; the same failure draws nothing new
   }
+  const h = fake(() => ok("@@files 0\n" + JSON.stringify(fx) + "\n")), H = createLoader(h.A);
+  await H.loadMuster(null, h.call); const runs = model.musterView(h.store.get("forge.muster.")).runs.length;
+  h.A.exec = async () => bad; assert.equal(await H.loadMuster(null, h.call, true), false);
+  assert.equal(model.musterView(h.store.get("forge.muster.")).runs.length, runs); assert.equal(model.musterErrors(h.store.get("forge.muster.")).length, 1); // the old runs stay, marked
+  h.A.exec = async () => ok("@@files 0\n" + JSON.stringify(fx) + "\n"); assert.equal(await H.loadMuster(null, h.call), true); // not held back by the fresh-read rule
+  assert.deepEqual(model.musterErrors(h.store.get("forge.muster.")), []);
+  let late; h.A.exec = () => new Promise((done) => { late = done; }); const slow = H.loadMuster(null, h.call, true); // a read that waits...
+  const newer = { at: Date.now(), files: { ok: true, has: [], runs: [], requests: [] } }; h.store.set("forge.muster.", newer); // ...while a newer one stores its answer
+  late(bad); assert.equal(await slow, false); assert.equal(h.store.get("forge.muster."), newer); // the late failure writes nothing over it
+  const lone = fake(() => bad), LL = createLoader(lone.A); await LL.loadMuster(null, lone.call);
+  assert.deepEqual(LL.homeLanes(null).musterErrs, [`run start: ${model.NO_ANSWER}`]); // with no repository known yet, this machine's failed read is still said
   assert.equal(await L.loadMuster("box", f.call, true), true);
   assert.equal(await createLoader(fake(() => ok("")).A).loadMuster(null, f.call), true); // no engine on this machine is an answer
 });
@@ -444,7 +457,7 @@ test("draftRun", async () => {
 const engineOf = (requests, runs = [], run = (cmd) => (cmd === "muster" ? ok("done") : bad), over = {}, readOk = true) => {
   const f = fake(run, over), L = createLoader(f.A), load = L.loadMuster.bind(L);
   f.store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: [], runs, requests } });
-  if (readOk) L.loadMuster = async (...a) => { await load(...a); return true; };
+  if (readOk) L.loadMuster = async (on, ...a) => { const k = "forge.muster." + (on ?? ""), was = f.store.get(k); if (await load(on, ...a) === false) f.A.cache.set(k, was ?? null); return true; }; // the seeded entry stays unmarked (#867)
   return { f, L, o: { on: null, call: f.call }, sent: () => f.calls.filter((c) => c.cmd === "muster").map((c) => c.args), reads: () => f.calls.filter((c) => c.cmd === "sh" && c.args[1] === model.MUSTER_SCRIPT).length };
 };
 const perm = { id: "p1", kind: "permission", run_card: "c1", questions: [], choices: [] };
@@ -624,20 +637,20 @@ test("retry: a read of the engine, only a run whose launch failed, then muster r
   e = engineOf([], [failed], (cmd) => { if (cmd === "muster") throw new Error("no"); return bad; });
   assert.deepEqual(await e.L.retry("t_1", e.o), { done: { text: "Try again failed: no", bad: true } });
   e = engineOf([], [failed], undefined, {}, false); // the read of the engine failed
-  assert.deepEqual(await e.L.retry("t_1", e.o), { refused: "The runs on this machine could not be read. Nothing ran. Try again." }); assert.deepEqual(e.sent(), []);
+  assert.deepEqual(await e.L.retry("t_1", e.o), { refused: `The runs on this machine could not be read (run start: ${model.NO_ANSWER}). Nothing ran. Try again.` }); assert.deepEqual(e.sent(), []);
 });
 
 test("#571, #572: a failed read of the engine stops a confirmed answer and an archive", async () => {
   const pick = { picks: ["Merge PR #7"] };
   let e = engineOf([build()], [c1], undefined, {}, false);
   const first = await e.L.answer("b1", pick, e.o); assert.ok(first.confirm); assert.equal(e.reads(), 0); // the first ask reads nothing
-  assert.deepEqual(await e.L.answer("b1", pick, { ...e.o, confirmed: first.confirm.token }), { refused: "The runs on this machine could not be read. Nothing ran. Try again." });
+  assert.deepEqual(await e.L.answer("b1", pick, { ...e.o, confirmed: first.confirm.token }), { refused: `The runs on this machine could not be read (run start: ${model.NO_ANSWER}). Nothing ran. Try again.` });
   assert.deepEqual(e.sent(), []); assert.equal(e.reads(), 1);
   e = engineOf([qn(1)], [], undefined, {}, false);
   assert.ok((await e.L.answer("q1", { picks: ["A"] }, e.o)).done); // an answer that asks nothing first reads nothing first, as before
   const stuck = { card: "t_1", state: "ended", blocked: "the session ended" };
   e = engineOf([], [stuck], undefined, {}, false);
-  assert.deepEqual(await e.L.archive("t_1", { ...e.o, confirmed: "1" }), { refused: "The runs on this machine could not be read. Nothing ran. Try again." }); assert.deepEqual(e.sent(), []);
+  assert.deepEqual(await e.L.archive("t_1", { ...e.o, confirmed: "1" }), { refused: `The runs on this machine could not be read (run start: ${model.NO_ANSWER}). Nothing ran. Try again.` }); assert.deepEqual(e.sent(), []);
   e = engineOf([], [stuck]); // the run works again when the engine is read
   e.L.loadMuster = async () => { e.f.store.get("forge.muster.").files.runs = [{ card: "t_1", state: "working", blocked: null }]; return true; };
   assert.deepEqual(await e.L.archive("t_1", { ...e.o, confirmed: "1" }), { refused: "That run cannot be archived now." }); assert.deepEqual(e.sent(), []);
@@ -674,7 +687,7 @@ test("pause: reads the engine, checks the track and its branch, then starts the 
   e = engineOf([], []); // git fails
   assert.deepEqual(await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" }), { refused: "The branch of that worktree could not be read. Nothing ran." }); assert.deepEqual(openedBy(e), []);
   e = engineOf([], [], onBranch("feat/x"), {}, false); // the read of the engine failed
-  assert.deepEqual(await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" }), { refused: "The runs on this machine could not be read. Nothing ran. Try again." });
+  assert.deepEqual(await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" }), { refused: `The runs on this machine could not be read (run start: ${model.NO_ANSWER}). Nothing ran. Try again.` });
   assert.deepEqual(gitCalls(e), []); assert.deepEqual(openedBy(e), []); // nothing more is asked after a failed read
   e = engineOf([], [], onBranch("feat/x")); e.f.store.get("forge.muster.").files.error = "status exited 1";
   assert.deepEqual(await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" }), { refused: "The runs on this machine could not be read (run start: status exited 1). Nothing ran. Try again." });
@@ -698,7 +711,7 @@ test("step: reads the engine, checks the row, its label and its branch, then sta
   e = engineOf([], [], onBranch("feat/other"));
   assert.match((await e.L.step(rowOf(aTrack()), { ...e.o, label: "Start", branch: "feat/x" })).refused, /^That worktree is now on feat\/other, not on feat\/x\. Nothing ran\./);
   e = engineOf([], [], onBranch("feat/x"), {}, false);
-  assert.match((await e.L.step(rowOf(aTrack()), { ...e.o, label: "Start", branch: "feat/x" })).refused, /could not be read\. Nothing ran\. Try again\.$/); assert.deepEqual(gitCalls(e), []);
+  assert.match((await e.L.step(rowOf(aTrack()), { ...e.o, label: "Start", branch: "feat/x" })).refused, /could not be read \(run start: .+\)\. Nothing ran\. Try again\.$/); assert.deepEqual(gitCalls(e), []);
   // the design-needed start: in the main checkout, with no worktree to ask git about
   e = engineOf([], []);
   const needed = { needed: { kind: "design-needed", issue: 10, repo: "o/f" }, root: "/r", on: null, path: null, agents: [], issues: [10] };
