@@ -241,6 +241,14 @@ test("a Sandboxed start from an issue or a brief says that it opens the agent on
   h.close();
 });
 
+test("a Sandboxed start of a draft says that it reads the draft, then that it starts the run", async () => {
+  const s = setup({ run: (cmd, args) => (cmd === "git" ? gitOk(cmd, args) : { code: 0, stdout: '{"worktree":"/w/n"}' }) }), h = await open(s.app, HOME());
+  s.f.core.musterOf = () => ({ starts: true, has: ["mode"], runs: [], requests: [] });
+  await s.app(tapOf("/start", { repo: "/r/forge", draft: "web-home", way: "sandboxed", mode: "auto", agent: "claude" }));
+  assert.deepEqual(steps(h), [{ tap: TAP, text: "Reading the draft…" }, { tap: TAP, text: "Starting the run…" }]);
+  h.close();
+});
+
 test("a row's step, a Pause and a draft's Full access start say that the agent opens; a refused one says nothing", async () => {
   for (const [path, form] of [["/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Plan" }], ["/pause", { repo: "/r/forge", track: "/w/feat-x", tab: "design", branch: "feat/x" }],
     ["/start", { repo: "/r/forge", draft: "web-home", way: "full-access", mode: "auto", agent: "claude" }]]) {
