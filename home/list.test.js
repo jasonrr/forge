@@ -369,3 +369,9 @@ test("ListRow: a row that does not wait for you has no yellow button in its open
   assert.deepEqual(classes("needs", [LINK]), ["you"]);
   assert.deepEqual(classes("work", [{ ...LINK, cls: "rec" }]), ["rec"]);
 });
+
+test("Backlog: a search whose read failed keeps its box and its words, so the person can change it", () => {
+  const box = (backlogs, repo = "/r/a") => { const l = page({ view: "backlog", repo }, { find: { q: "margin" }, backlogs }); return [one(l, "hnil").props["data-empty"], l.find((n) => n.props.name === "q")?.props.defaultValue]; };
+  assert.deepEqual(box({ "/r/a": "failed", "/r/b": NONE }), ["unread", "margin"]);
+  assert.deepEqual(box({ "/r/a": "failed", "/r/b": "failed" }, null), ["unread", "margin"]);
+});
