@@ -114,7 +114,9 @@ def test_a_subagents_prompt_is_reported_not_held(card, monkeypatch, capsys):
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go")
     hook(monkeypatch, card, "stop", hook_event_name="Stop", background_tasks=[{"type": "subagent", "status": "running"}])
     assert hook(monkeypatch, card, "permission", agent_id="a1", **BASH) == 0
-    assert saved(card)["state"] == "asking" and decisions.open_requests() == [] and printed(capsys) == []
+    from muster import track
+    [seen] = track.sessions(card["card"])  # the helper's question lies over the parent's own state (#864)
+    assert seen["state"] == "asking" and decisions.open_requests() == [] and printed(capsys) == []
 
 
 def test_a_prompt_ends_only_its_own_sessions_requests(card, monkeypatch):

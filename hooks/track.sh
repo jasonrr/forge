@@ -20,9 +20,10 @@ payload="$(jq -c --arg ppid "$PPID" --arg hc "${HC_TERMINAL_ID:-}" --arg he "${H
     elif $orca != "" then .address = {multiplexer: "orca", pane: $orca} else . end' <<<"$payload" 2>/dev/null)" || exit 0
 [ -n "$payload" ] || exit 0
 held=0  # Codex hides its own prompt while a hook waits, so its hook only reports
-# A helper's (agent_id) PermissionRequest is the one event of a helper that is reported (#851: its dialog waits for the
-# person, and no event of its parent says so). It is never held: Claude shows that dialog only after the hook returns.
-# It never makes or repairs a run, and the engine takes it only while the helper's parent is idle (track.hooked).
+# A helper's (agent_id) events are reported for one use: its PermissionRequest opens a question (#851: its dialog waits
+# for the person, and no event of its parent says so), and its next event, its SubagentStop too, ends that question
+# (#864). The engine takes nothing else from them (track.helper_hooked). The PermissionRequest is never held: Claude
+# shows that dialog only after the hook returns. A helper's event never makes or repairs a run.
 helper="$(jq -r '.agent_id // empty' <<<"$payload")"
 [ "$event" = PermissionRequest ] && [ -z "$helper" ] && [ "$(jq -r '.agent' <<<"$payload")" != codex ] && held=1
 native_reporter="$(jq -r '.pid // empty' <<<"$payload")"
@@ -101,7 +102,6 @@ report() {
     payload="$(jq -c --arg cwd "$cwd" '.cwd = $cwd' <<<"$payload")"
   fi
   if [ "$(jq -r '.address.multiplexer // empty' <<<"$payload")" = herdr-core ]; then
-    [ -z "$helper" ] || [ "$event" = PermissionRequest ] || return 0
     info="$(perl -e 'alarm 2; exec @ARGV' hc get "$HC_TERMINAL_ID" --json 2>/dev/null)"  # a held PermissionRequest waits here
     pid="$(jq -r '.foreground.pid | select(type == "number" and . > 1 and . == floor)' <<<"$info")"
     reporter="$(jq -r '.pid // empty' <<<"$payload")"
@@ -139,7 +139,6 @@ report() {
     kind="$(jq -r '.agent // empty' <<<"$payload")"
     if [ "$mux" = orca ] || [ "$mux" = herdr ] || [ "$mux" = tmux ]; then
       native=1
-      [ -z "$helper" ] || [ "$event" = PermissionRequest ] || return 0
       to="$(muster track --resolve --multiplexer "$mux" --pane "$pane" --agent "$kind" --reporter "$native_reporter")"; rc=$?
       [ "$rc" = 0 ] || [ "$rc" = 1 ] || return 0
       [ "$rc" != 0 ] || [ -n "$to" ] || return 0
@@ -174,6 +173,7 @@ report() {
   fi
   case "$event" in
     UserPromptSubmit|SubagentActivity) to=prompt ;;
+    SubagentStop) [ -n "$helper" ] && to=prompt || return 0 ;;  # only as the end of that helper's question
     PostToolUse|PostToolUseFailure) case "$(jq -r '.tool_name // empty' <<<"$payload")" in request_user_input*) to=ask ;; *) to=prompt ;; esac ;;
     PermissionRequest) [ "$held" = 1 ] && to=permission || to=ask ;;
     Ask) to=ask ;;

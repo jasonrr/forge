@@ -1929,7 +1929,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## state-truth (PR #863, 2026-12-22)
 
-- A rule "drop every event of a helper" on three routes also dropped the one event that needs the person (its PermissionRequest) → the row said "Wrapping up" beside an open dialog. When a filter drops a whole class of events, list which of them the person must see, and keep the rule in one function (`track.helper_s_own`) that every route calls.
+- A rule "drop every event of a helper" on three routes also dropped the one event that needs the person (its PermissionRequest) → the row said "Wrapping up" beside an open dialog. When a filter drops a whole class of events, list which of them the person must see, and keep the rule in one function that every route calls (now `track.helper_hooked`).
 - muster: Codex 0.179.0 goes on in the same turn after a `decline` through its app-server, and no hook reports the decline (the next hook was the next tool, 2 s later); after Escape in its screen no hook came for 45 s → an answer that the engine itself delivered is the only proof that the dialog closed, so the delivery ends the question (`track.answered`).
 - muster: Claude Code 2.1.356 showed a background helper's permission dialog on the idle parent's terminal 20 to 40 s after its hook returned, and after a decline sent no PostToolUse for the command; with Code Mode on, the helper's PostToolUse names the outer `REPL` call, not `Bash` → the fingerprint of the asked command cannot close a helper's question there. It ends when the helper ends and wakes its parent (a prompt).
 - A mark that is saved only in the session file (`gone`) left the run's event log saying that the session still waits → every reader of the log (the activity strip) was wrong while the row was right. When a state has two records, the function that writes one writes the other.
@@ -1937,6 +1937,14 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A state that one event opens needs an event that closes it on the same route → the first fix let a helper's question in on every route, and beside a working parent nothing closed it: the row asked for the rest of the turn (review p1). Before a new event may open a state, name the event that ends it in each case, and take the event only where one exists.
 - A hook that may make a run (`muster track --cwd`, `recover_link`) got a new kind of caller (a helper, whose folder can be a worktree of its own) → the helper's event could have made a run for that folder. When an event of a new source passes a filter, read every side effect behind the filter, not only the one the fix wants.
 - A line written to the event log to mirror a mark ("stop" when a gone mark is taken back) was written without the state that the mirrored line depends on (an ended session, a Stop beside helpers) → a wait that nothing closes. A mirror line follows the same conditions as the line it stands for.
+
+## helper-question-ends (PR #870, 2026-12-22)
+
+- muster: a helper's question was kept in the parent's own slot (`state`, `ask`) → the parent's prompt ended it and the parent's work could not show beside it, so it was let in only while the parent was idle. A question that another actor opens gets a slot of its own, keyed by that actor (`helper_asks` by `agent_id`), and one reader (`track.sessions`) lays it over the state.
+- muster: no event says that a helper's permission dialog closed; its next event of any kind, and its SubagentStop, prove that it went on → after an Allow of a long command the row still asks until that command ends. A Stop of the parent that names no running helper drops every helper's question, so a SubagentStop that never comes leaves none open.
+- A new branch of `track.hooked` was put before the check that drops a late event (`at < saved["at"]`) → a helper's question from before a Stop or a session end, landing late, opened again. A branch that returns early still needs its own rule for an event that lands late; here the time at which every helper's question last ended (`helper_end`).
+- A line "answer" was written to the event log when the last helper's question ended, with no look at the parent's own open dialog → the log's wait ended while the row still asked. A writer of a shared log line checks every state that the line speaks for.
+- `for task in tasks if isinstance(tasks, list)` in a generator filters each item and still iterates `None` → every Stop raised, and the hook's catch hid it; only the tests of the log showed it. Make the list first, then iterate.
 
 ## home-engine-no-answer (PR #868, 2026-12-22)
 

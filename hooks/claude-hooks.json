@@ -1,5 +1,7 @@
 {
-  "modules": ["./forge.js"],
+  "modules": [
+    "./forge.js"
+  ],
   "hooks": {
     "PostToolUseFailure": [
       {
@@ -7,6 +9,16 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/track.sh\" PostToolUseFailure"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/track.sh\" SubagentStop"
           }
         ]
       }

@@ -197,7 +197,7 @@ def hook(args):
     payload.pop("native_owner", None)
     native = (payload.get("native_reporter") is not None or payload.get("native_track") is True) and address.get("multiplexer") in ("orca", "herdr", "tmux")
     if native:
-        if track.helper_s_own(payload) or not isinstance(address.get("pane"), str):
+        if not isinstance(address.get("pane"), str):
             return 0
         path = track.binding_path(address["multiplexer"], address["pane"])
         try:
@@ -225,7 +225,7 @@ def hook(args):
             return 0
     else:
         result = _full_access_hook(event, payload, cwd)
-    if event == "stop":  # outside the binding lock above: this read takes seconds
+    if event == "stop" and not payload.get("agent_id"):  # outside the binding lock above: this read takes seconds
         try:
             found = context(cwd)
             if found and found[1].get("kind") == track.KIND:
@@ -251,7 +251,8 @@ def _full_access_hook(event, payload, cwd):
     held = event == "permission" and not payload.get("agent_id")  # a subagent's dialog shows only after the hook returns
     ended, still = [], False
     try:
-        if event in ("prompt", "stop", "session-end") and payload.get("hook_event_name") != "SubagentActivity":
+        if (event in ("prompt", "stop", "session-end") and payload.get("hook_event_name") != "SubagentActivity"
+                and not payload.get("agent_id")):  # a helper's event ends only its own question (track.helper_hooked)
             at = payload.get("at")
             ended = bridge.settle(link["card"], payload, session=session,
                                   before=at if event == "session-end" and type(at) in (int, float) else None)

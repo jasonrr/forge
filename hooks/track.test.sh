@@ -78,10 +78,16 @@ BOUND_TRACK="$t/feat-bound" HERDR_ENV=1 HERDR_PANE_ID=p1 held PermissionRequest 
 grep -q '"native_reporter":' "$log" || bad "bound Herdr reporter missing"
 BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire Stop "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$,\"at\":123}"
 grep -q '"at":123' "$log" || bad "bound event timestamp changed"
-BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h none Stop "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$,\"agent_id\":\"child\"}" "native child"
 wt feat-helper
 none PermissionRequest "{\"cwd\":\"$t/feat-helper\",\"agent\":\"claude\",\"agent_id\":\"child\"}" "a helper in a worktree of its own makes no run"
-# #851: a helper's PermissionRequest, and no other event of it, is reported. It is never held: its dialog shows only after the hook returns.
+# #851: a helper's PermissionRequest is reported. It is never held: its dialog shows only after the hook returns.
+# #864: its other events are reported too, and its SubagentStop: the engine ends that helper's question with them.
+BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire PostToolUse "{\"cwd\":\"$main\",\"agent\":\"claude\",\"pid\":$$,\"agent_id\":\"child\"}"
+grep -q '^hook prompt$' "$log" && grep -q '"agent_id":"child"' "$log" || bad "native child's tool event not reported: $(cat "$log")"
+BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire SubagentStop "{\"cwd\":\"$main\",\"agent\":\"claude\",\"pid\":$$,\"agent_id\":\"child\"}"
+grep -q '^hook prompt$' "$log" && grep -q '"agent_id":"child"' "$log" || bad "native child's end not reported: $(cat "$log")"
+BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h none SubagentStop "{\"cwd\":\"$main\",\"agent\":\"claude\",\"pid\":$$}" "a SubagentStop that names no helper"
+none PostToolUse "{\"cwd\":\"$t/feat-helper\",\"agent\":\"claude\",\"agent_id\":\"child\"}" "a helper's tool event in a worktree of its own makes no run"
 BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire PermissionRequest "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$,\"agent_id\":\"child\"}"
 grep -q '^hook ask$' "$log" && grep -q '"agent_id":"child"' "$log" || bad "native child's permission request not reported: $(cat "$log")"
 ORCA_TERMINAL_HANDLE=h fire Stop "{\"cwd\":\"$t/feat-bound\",\"agent\":\"pi\",\"pid\":$$}"
@@ -216,7 +222,8 @@ SERVER_LINE="codex app-server --listen unix://$sock --listen unix://$sock" HCGET
 SERVER_LINE="codex app-server proxy --sock $sock" HCGET="$moved" HC_TERMINAL_ID=t9 \
   none Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"owner\"}" "another app-server command"
 kill "$server_pid" 2>/dev/null; rm "$t/bin/ps"
-HCGET="$moved" HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$w\",\"agent\":\"omp\",\"pid\":$owner_pid,\"agent_id\":\"child\"}" "child hook under a native binding"
+HCGET="$moved" HC_TERMINAL_ID=t9 fire PostToolUse "{\"cwd\":\"$w\",\"agent\":\"omp\",\"pid\":$owner_pid,\"agent_id\":\"child\"}"
+grep -q '^hook prompt$' "$log" && grep -q '"agent_id":"child"' "$log" || bad "child's tool event under a native binding not reported: $(cat "$log")"
 HCGET="$moved" HC_TERMINAL_ID=t9 fire PermissionRequest "{\"cwd\":\"$w\",\"agent\":\"omp\",\"pid\":$owner_pid,\"agent_id\":\"child\"}"
 grep -q '^hook ask$' "$log" && grep -q '"agent_id":"child"' "$log" || bad "child's permission request under a native binding not reported: $(cat "$log")"
 HCGET="$(jq -c '.foreground.pid += 1' <<<"$moved")" HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "replacement process"
@@ -284,7 +291,7 @@ out="$(printf '{}' | PATH="$t/nojq" "$t/nojq/bash" "$here/track.sh" Stop 2>&1)";
 jq -e '.hooks.PermissionRequest[0].hooks[0].timeout == 86400' "$here/hooks.json" >/dev/null || bad "hooks.json timeout"
 jq -e '.hooks | keys == ["PermissionRequest","PostToolUse","SessionEnd","SessionStart","Stop","UserPromptSubmit"]' "$here/hooks.json" >/dev/null || bad "hooks.json events"
 # a Claude-only event goes in claude-hooks.json, which only Claude's manifest names: Codex 0.175 knows no PostToolUseFailure
-jq -e '.hooks | keys == ["PostToolUseFailure"]' "$here/claude-hooks.json" >/dev/null || bad "claude-hooks.json events"
+jq -e '.hooks | keys == ["PostToolUseFailure", "SubagentStop"]' "$here/claude-hooks.json" >/dev/null || bad "claude-hooks.json events"
 jq -e '.hooks == "./hooks/claude-hooks.json"' "$here/../.claude-plugin/plugin.json" >/dev/null || bad "claude manifest hooks"
 # Codex (0.175 and 0.177) knows only these two keys in a hooks file: with any other it refuses the whole file and runs none of its hooks
 jq -e 'keys - ["description","hooks"] == []' "$here/hooks.json" >/dev/null || bad "hooks.json holds a key Codex refuses"
