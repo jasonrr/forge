@@ -719,6 +719,20 @@ test("full access: the actor decides the group whatever the terminal and pull re
   assert.equal(g("human", { runState: "ready" }), "needs");
   assert.equal(g("cleanup", { runState: "merged" }), "done"); assert.equal(g(null, { runState: "merged" }), "done");
 });
+test("full access: a run that wraps up has its own tone", () => {
+  const tr = (runState, actor, kind = {}) => covTr({ prs: [OPEN] }, { ...FA, ...kind, runState, actor });
+  for (const s of ["wrapping", "ready"]) {
+    const t = tr(s, "nobody");
+    assert.equal(t.group, "flight"); assert.equal(toneOf(t), "wrap");
+    assert.equal(trackState(t).label, "Wrapping up"); assert.equal(trackState(t).headline, "Wrapping up");
+  }
+  assert.equal(toneOf(tr("ready", "human")), "you");
+  assert.equal(toneOf(tr("working", "session")), "work"); assert.equal(toneOf(tr("quiet", "nobody")), "work");
+  assert.equal(toneOf(tr("ready", "nobody", { kind: "sandboxed" })), "work");
+  const row = (t) => { const { tone, icon } = homeRow("flight", t); return { tone, icon }; };
+  assert.deepEqual(row(tr("wrapping", "nobody")), { tone: "idle", icon: "circle-dashed" });
+  assert.deepEqual(row(tr("working", "session")), { tone: "working", icon: "loader" });
+});
 test("full access: runLive for nobody, and a merged run's worktree may be removed", () => {
   assert.equal(runLive({ runState: "idle", actor: "nobody" }), true);
   assert.equal(ownsTree({ kind: "full-access", runState: "merged", actor: "cleanup" }, true), false);

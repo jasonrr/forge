@@ -504,7 +504,7 @@ def archive(args):
     else:  # a Full access run, or a record of the old builder: nothing of it runs here
         try:
             if track.is_ours(run):
-                track.end(card, "archived by hand")
+                track.end(card, "archived by hand", wait=decisions.TAP_WAIT)  # a Stop's read holds the run for seconds
             else:
                 with launcher.launch_lock(runs.run_dir(card)):
                     cleanup.mark_retired(card, "archived by hand", archived=True)

@@ -139,7 +139,7 @@ def test_untracked_work_after_same_head_stops_never_becomes_a_revision_review(gh
     head = sh("git", "-C", str(tree["wt"]), "rev-parse", "HEAD")
     gh.pr["headRefOid"] = head
     run = runs.load(CARD)
-    payload = {"session_id": "revision", "agent": "codex", "at": time.time()}
+    payload = {"session_id": "revision", "agent": "codex", "at": time.time() - 100}
     track.hooked(run, "prompt", payload)
     runs.flush()
     assert builds() == []

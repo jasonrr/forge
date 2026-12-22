@@ -175,6 +175,86 @@ def test_a_merged_pull_request_reads_its_release(run, monkeypatch, state, owned,
     run["worktree"] = None
     assert got(run, "unavailable") == (row if owned else ("unavailable", "human", track.UNAVAILABLE))
 
+def test_wrapping_while_helpers_run(run):
+    session("s1", helpers=3, stop_at=NOW - 10)
+    assert got(run) == ("wrapping", "nobody", "3 helpers still running")
+    session("s1", helpers=1, stop_at=NOW - 10)
+    assert got(run)[2] == "1 helper still running"
+    session("s1", helpers=1, age=track.QUIET + 60, stop_at=NOW - track.QUIET - 60)  # reviewers take longer than QUIET
+    assert got(run)[0] == "wrapping"
+
+
+def test_wrapping_wins_over_a_ready_pull_request(run):
+    pr("ready")
+    session("s1", helpers=2, stop_at=NOW - 10)
+    assert got(run)[:2] == ("wrapping", "nobody")
+
+
+def test_wrapping_ends_by_itself(run):
+    # a helper that never reported: the row does not stay for ever
+    session("s1", helpers=2, age=track.WRAP + 1, stop_at=NOW - track.WRAP - 1)
+    assert got(run)[0] != "wrapping"
+
+
+def test_a_question_and_a_working_session_win_over_wrapping(run):
+    session("s1", helpers=2, stop_at=NOW - 10)
+    session("s2", state="working")
+    assert got(run)[0] == "working"
+    session("s2", state="asking", ask={"kind": "question", "text": "which?"})
+    assert got(run)[:2] == ("asking", "human")
+
+
+def test_a_gone_session_does_not_wrap(run):
+    session("s1", helpers=2, stop_at=NOW - 10, gone=True)
+    assert got(run)[0] != "wrapping"
+
+
+def test_wrapping_while_the_pull_request_reading_is_older_than_the_stop(run, monkeypatch):
+    from muster import decisions
+
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    session("s1", age=10, stop_at=NOW - 10)
+    pr("draft", at=NOW - 60)
+    assert got(run) == ("wrapping", "nobody", "reading the pull request")
+    pr("draft", at=NOW - 60, tried=NOW - 5)  # a read was tried after the Stop and failed: the old reading stands
+    assert got(run)[:2] == ("waiting", "human")
+    pr("draft", at=NOW - 5)
+    assert got(run)[:2] == ("waiting", "human")
+    session("s1", age=track.QUIET + 1, stop_at=NOW - track.QUIET - 1)  # no read came: the rule gives way after QUIET
+    pr("draft", at=NOW - track.QUIET - 60)
+    assert got(run)[0] != "wrapping"
+
+
+def test_a_session_that_stopped_without_a_stop_event_does_not_wrap(run, monkeypatch):
+    from muster import decisions
+
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    session("s1", age=10)  # a session end or a denied dialog: stopped, with no stop_at
+    pr("draft", at=NOW - 60)
+    assert got(run)[:2] == ("waiting", "human")
+    session("s1", age=10, helpers=2)
+    assert got(run)[:2] == ("waiting", "human")
+
+
+def test_no_wrapping_for_the_reading_where_github_is_not_asked(run, monkeypatch):
+    from muster import decisions
+
+    monkeypatch.setattr(decisions, "ASK_GITHUB", False)
+    session("s1", age=10, stop_at=NOW - 10)
+    pr("draft", at=NOW - 60)
+    assert got(run)[:2] == ("waiting", "human")
+
+
+def test_busy_while_helpers_run(run):
+    session("s1", helpers=1, stop_at=NOW - 10)
+    assert track.busy(CARD, NOW)
+    session("s1", stop_at=NOW - 10)
+    assert not track.busy(CARD, NOW)
+
+
+def test_a_reply_can_be_sent_while_wrapping():
+    assert "wrapping" in track.REPLY
+
 
 def test_states_are_the_rows(whole_module):
     """Last in the file: SEEN holds what answer gave in every test above."""

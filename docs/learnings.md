@@ -1898,3 +1898,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A plan gave `not os.path.lexists(path)` as the proof that a worktree is gone → it is also true for an unmounted disk and an unreadable parent, and the code would then delete. `cleanup.gone()` in the same file already asks for proof; before a new delete rule, look for the module's own test of the same fact.
 - The plan's Verify for an engine change was the engine tests and ruff only → a comment with a retired word passed them and turned the pull request's `forge` check red. Put `bash hooks/glossary.test.sh` in the Verify of any change that adds text.
+
+## home-redesign (PR #849, 2026-12-22)
+
+- A plan added a read of GitHub under the run's lock to every Stop and checked only the readers that wait for the lock → `muster archive`, which does not wait, was refused for seconds after each turn. When a lock is held more often or for longer, list every taker with `wait=0`.
+- A new state of "nobody's move" replaced a row that said "Your move" by accident → a question whose event is dropped (a background helper's permission dialog) lost its only sign on Home. For each new quiet state, ask which waits for the person the engine cannot see.

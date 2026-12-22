@@ -88,7 +88,7 @@ IDLE = 86400
 # the first seven are a merged pull request's, by its change in the release record (released); ("merged", "cleanup") is also
 # the row of one with no change there
 ROWS = (("merged", "human"), ("merged", "nobody"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
-        ("not-live", "human"), ("not-live", "engine"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "nobody"), ("ready", "human"),
+        ("not-live", "human"), ("not-live", "engine"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("wrapping", "nobody"), ("ready", "nobody"), ("ready", "human"),
         ("unavailable", "human"), ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
 ACTORS = dict(ROWS)
 
@@ -246,10 +246,33 @@ def released(run, pr):
     return {"state": state, "actor": actor, "why": states.why(state, actor) or "not live", "text": text}
 
 
+WRAP = 3600  # how long helpers that never report hold a run at wrapping: longer than a branch review takes
+
+
+def wrapping(session, now, pr=None):
+    """Why a live session whose turn ended (a stop event: hooked keeps its time in stop_at) is not the human's move
+    yet, or None. Its helpers still run (the count Claude Code gave at that Stop), for at most WRAP. Or, with pr (the
+    saved reading): GitHub was not read or tried since the Stop, so the reading may be of the pull request before
+    this turn; that gives way after QUIET. A session stopped any other way (its end, a denied dialog) has no stop_at."""
+    from . import decisions  # lazy: decisions imports runs
+
+    at = session.get("stop_at")
+    if session.get("gone") or session.get("state") != "stopped" or not at:
+        return None
+    count = session.get("helpers") or 0
+    if count and now - at < WRAP:
+        return f"{count} helper{'' if count == 1 else 's'} still running"
+    if (pr is not None and decisions.ASK_GITHUB and now - at < QUIET
+            and max(pr.get("at") or 0, pr.get("tried") or 0) < at):
+        return "reading the pull request"
+    return None
+
+
 def busy(card, now):
-    """True while an agent of the run is at work on it: a live session that asks, or one that worked within QUIET."""
+    """True while an agent of the run is at work on it: a live session that asks, one that worked within QUIET, or
+    one that stopped with helpers still running."""
     return any(s.get("state") == "asking" or (s.get("state") == "working" and now - (s.get("at") or 0) < QUIET)
-               for s in sessions(card) if not s.get("gone"))
+               or wrapping(s, now) for s in sessions(card) if not s.get("gone"))
 
 
 def answer(run, now, presence=None, only=None):
@@ -285,6 +308,8 @@ def answer(run, now, presence=None, only=None):
             state, why = "asking", "the agent asks you" + (f": {ask['text']}" if ask.get("text") else " a question")
     elif any(s.get("state") == "working" and now - (s.get("at") or 0) < QUIET for s in live):
         state, why = "working", (f"the agent reviews PR #{n}" if pr.get("state") == "ready" else "an agent is working") + tasks
+    elif held := next((why for why in (wrapping(s, now, pr) for s in live) if why), None):
+        state, why = "wrapping", held
     elif pr.get("state") == "ready":
         # The human's move only while a tap on the Merge request can work, or nothing but a person changes it (stuck).
         req = progress.build_request(card)
@@ -310,7 +335,7 @@ def answer(run, now, presence=None, only=None):
 
 # ponytail: a dialog that makes no request (a Claude subagent's prompt, a Codex approval) can still read `working` after
 # an identical parallel call ends; then the agent's inbox or server refuses the text.
-REPLY = ("waiting", "working", "idle", "ready")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
+REPLY = ("waiting", "working", "wrapping", "idle", "ready")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
 
 
 def reply_to(run, now, presence=None, states=REPLY, session=None):
@@ -915,6 +940,19 @@ def skill_entry(payload):
     return name if namespace == "forge" and name in SKILL_PHASES else ""
 
 
+def helpers(payload):
+    """How many helpers of the session still run at its Stop: the background subagents among Claude Code's
+    background_tasks whose status is running (tests/contract/hooks/stop-background.json). Any other agent kind sends
+    no such key: 0."""
+    tasks = payload.get("background_tasks")
+    if not isinstance(tasks, list):
+        return 0
+    # ponytail: only the type a real payload showed. A background shell is left out on purpose (a dev server never
+    # ends and would hold the row at Wrapping up); add another type when a captured payload shows it wakes the agent.
+    return sum(1 for task in tasks if isinstance(task, dict) and task.get("status") == "running"
+               and task.get("type") == "subagent")
+
+
 def hooked(link, event, payload, closed=False, held=False, bridged=False):
     """Record one hook event of one session of the run; always 0. closed: this event ended the session's held dialog
     (bridge.settle). held: a held dialog of the session is still open after it. bridged: this ask is held as a request
@@ -1019,8 +1057,16 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         elif event == "stop":
             if not (saved["state"] == "asking" and ask and ask.get("nowait")):
                 saved["state"] = "stopped"
+                saved["stop_at"] = at
+                saved.pop("helpers", None)
+                if count := helpers(payload):
+                    saved["helpers"] = count
         elif event == "session-end":
             saved.update(state="stopped", ask=None)
+            saved.pop("stop_at", None)
+        if saved["state"] != "stopped" or "stop_at" not in saved:  # both say how the last Stop left the session
+            saved.pop("helpers", None)
+            saved.pop("stop_at", None)
         core.save_json(path, saved)
     return 0
 
@@ -1302,6 +1348,9 @@ def read_pr(run, now, force=False, presence=None):
                    default=None)
         if done:
             got["last_merged"] = {"number": done["number"], "url": done["url"]}
+        newer = pr_of(card)
+        if (newer.get("at") or 0) > now:  # a Stop's read ended while this one (muster status, under no lock) ran
+            return newer, 1
         core.save_json(path, got)
         return got, 1
     except (OSError, ValueError, KeyError, TypeError, AttributeError, core.CommandError) as error:
@@ -1311,6 +1360,22 @@ def read_pr(run, now, force=False, presence=None):
     except OSError as error:
         core.log("track", f"{card}: pull request try not saved: {error}")
     return saved, 1
+
+
+def read_at_stop(card):
+    """A session of the run ended its turn: read its pull request now, whatever the age of the saved reading, so the
+    row says how the pull request stands after this turn and not before it (answer's "reading the pull request" holds
+    until then). Under the run's lock, as the sweep reads it, waiting out a sweep that holds it; the time of the
+    reading is taken after the wait, so it is never older than the Stop. Never raises: a hook never fails the agent."""
+    from . import decisions  # lazy: decisions imports runs
+
+    try:
+        with launcher.launch_lock(runs.run_dir(card), wait=decisions.CHECKS_WAIT + 2):
+            run = runs.load(card)
+            if is_ours(run) and not (run.get("retired") or {}).get("archived"):
+                read_pr(run, time.time(), force=True)
+    except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything
+        runs.log(f"{card} read at stop: {error}")
 
 
 def records(retired=False):
@@ -1351,13 +1416,13 @@ def fill(now, most, presences=None):
             runs.log(f"{card} status pull request: {error}")
 
 
-def end(card, reason):
+def end(card, reason, wait=0):
     """End a run that is over: run.json "retired", its local requests ended, then "retired" "archived", which ends it
     for good (records(), adhoc.branch_holder, status.over). Removes nothing outside runs/<card>/: no worktree, branch or
-    terminal. Raises launcher.LaunchFailure while another step holds the run."""
+    terminal. Raises launcher.LaunchFailure while another step holds the run, after `wait` seconds."""
     from . import cleanup, decisions, inbox, stopping  # lazy: all import runs
 
-    with launcher.launch_lock(runs.run_dir(card)):  # mark_retired writes run.json under it
+    with launcher.launch_lock(runs.run_dir(card), wait=wait):  # mark_retired writes run.json under it
         with stopping.locked(card):
             cleanup.mark_retired(card, reason)
             inbox.end_asks(card)

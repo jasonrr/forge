@@ -107,7 +107,7 @@ The commands are in the next section. The checklist at the end lists what a new 
 
 A Sandboxed run's step or role gives its phase in Home. A Full access run's `phase` stays while its session is idle or waiting. The routing hooks recognise an explicit Claude or Codex invocation and the skill expansion of a user message in pi and omp. Automatic skill reads leave `phase` out. A terminal with several live sessions and no process identity leaves it out too.
 
-The values of `state`: `working`, `quiet`, `waiting`, `reviewing`, `review`, `reviewed`, `revision`, `turn`, `ended`, `launched`, `received`, `finished` (a ready pull request), `merged` (the pull request merged, including releases with no live check), `archived`, `held` (merged, held for a later release), `deploying` (released, the deploy and the live check are followed), `live` (the live check passed), `not-live` (the deploy or the live check failed) and `rolled-back` (the revert of its release is live).
+The values of `state`: `working`, `quiet`, `waiting`, `wrapping`, `reviewing`, `review`, `reviewed`, `revision`, `turn`, `ended`, `launched`, `received`, `finished` (a ready pull request), `merged` (the pull request merged, including releases with no live check), `archived`, `held` (merged, held for a later release), `deploying` (released, the deploy and the live check are followed), `live` (the live check passed), `not-live` (the deploy or the live check failed) and `rolled-back` (the revert of its release is live).
 
 ### Requests, reviews and blocked
 

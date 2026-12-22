@@ -1,0 +1,46 @@
+{
+  "source": "Captured from Claude Code 2.1.355 on 2026-12-22 with a Stop hook that saved its input. Paths, ids and model fields are cut. \"subagent\": a turn that ended while a background subagent ran. \"shell\": the same with a background shell command. \"after\": the Stop of the turn that the finished subagent woke (a UserPromptSubmit came first).",
+  "subagent": {
+    "session_id": "s1",
+    "cwd": "/work/track",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "started",
+    "background_tasks": [
+      {
+        "id": "aaefdc24450870044",
+        "type": "subagent",
+        "status": "running",
+        "description": "Sleep 25 seconds",
+        "agent_type": "general-purpose"
+      }
+    ],
+    "session_crons": []
+  },
+  "shell": {
+    "session_id": "s1",
+    "cwd": "/work/track",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "The background job is running (`sleep 40",
+    "background_tasks": [
+      {
+        "id": "bngcwdlo6",
+        "type": "shell",
+        "status": "running",
+        "description": "Run sleep 40 in the background",
+        "command": "sleep 40"
+      }
+    ],
+    "session_crons": []
+  },
+  "after": {
+    "session_id": "s1",
+    "cwd": "/work/track",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "The background subagent has finished. It",
+    "background_tasks": [],
+    "session_crons": []
+  }
+}

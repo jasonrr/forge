@@ -1,0 +1,63 @@
+# Web Home redesign
+
+## Problem
+
+Web Home is hard to use across several repositories, and it is not trusted.
+
+- Work lanes mix all repositories; the repository is one grey word in a row. There is no grouping and no filter.
+- A row shows little. To see the plan, the issues, the pull request or what the agent did, the person opens the Track page and hunts through tabs.
+- State flickers. `track.answer` (`muster/track.py`) calls a run "waiting / human" the moment a `Stop` hook arrives, also while the agent's helpers (reviewers, subagents) still run, and while the pull request reading is up to 3.5 minutes old. Under the relay a helper's `PostToolUse` then flips the parent back to working. A ready pull request whose checks still run is "ready / nobody", which Home draws as "An agent is working".
+- A tap gives no feedback. Every POST answers only when its work ends (a start can take a minute); the button is only disabled. One server-wide `busy` flag refuses every other tap meanwhile. `load.js` already names its steps ("Creating worktree…") but `server.js` throws them away (`say() {}`).
+- Where an agent opens (terminal multiplexer or relay) is a server flag, not a choice at Start work.
+
+## Chosen approach
+
+The owner chose the layout of the mockup `mockups/home-redesign/forge/`, with an activity strip, and then the look of `mockups/home-redesign/v-kit2/` (`index.html`, `DESIGN.md` with its colour tokens for light and dark, pictures in `shots/`). `v-kit2` is the reference for both: build what it shows; where this text and the mockup differ, this text wins.
+
+```
+┌ rail ────────┐┌ Home  Group: Repo|Move      [+ Start work] ┐┌ peek (≥1100px) ────────┐
+│ All repos    ││ Needs you 6  forge 2 · RC-Data-Tools 2 …   ││ RC-Data-Tools  Weekly… │
+│ forge    3 ②││ ▌forge  2 need you · 3 working           + ││ ◆ Your move  ▰▰▰▱▱▱    │
+│ RC-Data… 1 ②││ ◆ Stop button…  ▰▰▰▰▰▱ 3/3 Relay·opus #848✓ [Merge]│ Overview Chat Plan …  │
+│ …            ││ ◌ Relay restart Wrapping up · 3 reviewers   ││ [question + choices]   │
+│ Home         ││ ◔ tmux pairs    ▰▰▰▱▱▱ 4/7 #105 Sandboxed   ││ Plan 2/4  ✓ ● ○ ○      │
+│ Floor        ││ ▌RC-Data-Tools  2 need you · 1 working    + ││ Recent work (5 lines)  │
+│ Backlog      ││ ◆ Weekly notes  ▰▰▰▱▱▱ 2/4 #279  [Answer…]  ││ Linked: issue, PR, …   │
+│ Done 103     ││ ▌hermes…  Nobody is working   [Start work]  ││ [Message the agent]    │
+└──────────────┘└────────────────────────────────────────────┘└────────────────────────┘
+```
+
+1. **Home.** A rail of repositories (needs-you and working counts) and views. The list is grouped by repository under sticky headers; inside one: Your move and Stuck, then Wrapping up, then Agent's move. One dense line per track: state, title and branch, phase track, plan n/m, issue, where it runs and model, pull request and checks, last change, an activity strip of the last 2 hours, and one primary action. `Group: Move` is the cross-repository list by next move, each row with a repository badge. On a phone: two-line rows, a bottom bar, and a tap opens the track.
+2. **Track.** The peek (wide screens) and the Track page are one component: tabs Overview (default), Chat, Plan, Design, PR, Issues. Overview holds the decision (answer, Allow or Deny, Merge, Review, Release link), plan tasks, the last 5 things the agent did, linked issue, pull request, checks and branch, where it runs with Open agent or Chat, and a one-line message box. The existing Chat, document editor, release origin and every lock rule in `home/AGENTS.md` stay as they are.
+3. **Floor.** A view for wide screens: repositories down, phases across, a token per track, metal that glows where an agent works. A token opens the same peek. A phone shows a note instead.
+4. **Start work** asks where it works: Terminal, Relay or Sandboxed, each offered when it is up, with its reason when not (replaces the choice by `--multiplexer`, which stays as the default).
+5. **Wrapping up**, fixed at the source with no timer in Home. The engine gives a new `run_state: "wrapping"` with actor `nobody` (additive, API stays 3) when a live session stopped and (a) a helper of it still runs (Claude Code's `background_tasks` at the Stop; a background shell is not counted, since a dev server never ends), or (c) GitHub was not read since the Stop (the Stop then reads the pull request at once). It ends by itself after 15 minutes. (b) A ready pull request whose checks are unread or still run keeps the engine's existing row, `ready` with actor `nobody`, because the Merge request is made from that row. Home draws both rows as its own tone, "Wrapping up", in In progress and never in Needs you. A helper's own events are already dropped on every route and stay dropped. `states.py` is not touched (Full access is outside the stored-state kernel).
+6. **Feedback.** A tap draws within 100 ms from what the form knows (a "Starting…" row, "Sending…", "Merging…"). The server passes the loader's step names to the app as `progress` events on `/events`, keyed by a tap id; other actions get step names the same way. "Merged" and "Released" are drawn only from the engine's proof. The `busy` flag becomes one flag per row, so a slow start does not refuse an answer on another row.
+7. **Look and motion.** The look is `v-kit2`: a plain panel in a light and a dark theme (CSS custom properties; the system's setting first, a switch in the rail's foot to override), no frames where space and alignment separate, no colour for a repository (its symbol, its name and a section break tell it apart), and colour only for meaning: yellow is your move, green is an agent at work now, red is stuck or failed. Primary actions are keycaps that travel down when pressed; other actions are flat. The phase is six marks with the current one lit, and its name as a word. Rows move between groups with same-document view transitions; working states animate, finished states are still; `prefers-reduced-motion` turns all of it off. Plain words stay; the one forge word is "Floor".
+
+Followed: `docs/decisions/2026-12-06-web-home.md`, `2026-12-12-web-home-track-page.md`, `2026-12-16-pi-subagent-status.md`, `2026-12-10-one-stored-run-state.md`. The plan should stage it: engine state, feedback, Home list, Track and peek, activity strip, Floor; each stage ships alone.
+
+Not settled, and it blocks only the Home list stage: the icons (state, repository symbols, views) and the exact layout of the rail. The owner refines them on `v-kit2` while the first two stages, which draw nothing new, are built; the Home list stage starts when he says they are right.
+
+## Cut and why
+
+- Benches (a column per repository) and Trace as the home screen: shown and not chosen. Queue's cross-repository list survives only as `Group: Move`.
+- A command palette, pinning, snooze, push notifications: nothing breaks without them.
+- Forge verbs for actions (stoke, quench): plain words are the glossary's.
+- A debounce or minimum display time in the app: the state is made right in the engine instead.
+- The forge look of the first rounds (hot metal, ember colour) and the looks `v-refined`, `v-ledger` and the first `v-kit`: shown and not chosen.
+- Every mockup folder but `v-kit2/`: delete them in the first commit.
+
+## Open questions
+
+- Answered, verified here on Claude Code 2.1.355 with a background shell task: the `Stop` input carries `background_tasks` (each with `id`, `type`, `status: "running"`), so rule (a) reads it and needs no new hook. When the task ends, the session wakes with a `UserPromptSubmit` (its prompt is a `<task-notification>`), and the next `Stop` has an empty list. Documented and not yet verified here: the same list names background subagents. The plan's first task holds one such payload as a fixture, with a subagent in it. Codex and omp have no such signal: for them only rules (b) and (c) apply.
+- Answered here: the activity strip and "Recent work" have no ready source. The session files under `runs/<card>/sessions/` are overwritten, `muster status --json` has only `updated_at`, and `muster chat watch` throws the agent's own timestamps away (`muster/chat.py` stamps the time it emits). The source with no second copy of state is the agent's own session file through the chat reader, once `events()` keeps each row's own time. Waits come from the request files (`created_at` and the timed `audit`), commits from `git log` with epoch times. Not available anywhere: a count of failed tests (only "a tool call failed"), and a wait that never became a request. The strip draws only what these give.
+- Does a Sandboxed row flicker too (`asking` to `working` when "the quiet session moved on")? Not traced; check before closing the state stage.
+
+## Deviations
+
+- T1 commit d2eeaa59 — deviation: `hooked` clears `helpers` and `stop_at` in one place, for every state but `stopped`, so a dialog after a Stop clears them too (review p3). Ruled, not changed: in a terminal with no multiplexer a helper's own events still reach `hooked`, as before this change; forge needs a multiplexer — not fixed: none
+- T2 commit aba06638 — deviation: `busy` uses `wrapping(s, now)` itself, not the end of its text (without a reading it can only mean helpers); `reference.md` also names the 15 minute end of the reading rule (review p3s) — not fixed: none
+- T3 commit e60ca2bf — deviation: none. Ruled, not changed (review p3): a sweep that meets a Stop's read skips that run once and does its work at the next one, as it does beside any other holder of the run's lock — not fixed: none
+- T4 commits c0d1e145, 923b7eff — deviation: the glossary entry also names the pull request reading (review p3). Ruled, not changed (review p3): `homeRow` keeps its `circle-dashed` icon as the plan asks, though the card that Home draws does not read it — not fixed: none
+- review commit 4417ab19 — deviation: `muster archive` waits up to 10 s for the run's lock, since each Stop now holds it while GitHub answers; `read_pr` never saves over a newer reading; the glossary's Tone entry and the reference's `muster reply` row name every state — not fixed: https://github.com/jasonrr/forge/issues/851, https://github.com/jasonrr/forge/issues/852

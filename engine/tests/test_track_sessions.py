@@ -152,6 +152,63 @@ def test_stop_and_session_end_stop(card, monkeypatch):
     assert saved(card)["state"] == "stopped" and saved(card)["ask"] is None
 
 
+def test_a_stop_event_reads_the_pull_request(monkeypatch, card):
+    read = []
+    monkeypatch.setattr(track, "read_at_stop", read.append)
+    hook(monkeypatch, card, "prompt", prompt="go")
+    assert read == []
+    hook(monkeypatch, card, "stop")
+    assert read == [card["card"]]
+
+
+STOPS = json.loads((Path(__file__).parent / "contract/hooks/stop-background.json").read_text())
+
+
+def test_stop_counts_the_helpers_that_still_run(monkeypatch, card):
+    hook(monkeypatch, card, "prompt", prompt="go")
+    hook(monkeypatch, card, "stop", background_tasks=STOPS["subagent"]["background_tasks"])
+    assert saved(card)["state"] == "stopped" and saved(card)["helpers"] == 1
+    assert saved(card)["stop_at"] == saved(card)["at"]
+
+
+def test_a_background_shell_is_no_helper(monkeypatch, card):
+    hook(monkeypatch, card, "prompt", prompt="go")
+    hook(monkeypatch, card, "stop", background_tasks=STOPS["shell"]["background_tasks"])
+    assert "helpers" not in saved(card) and "stop_at" in saved(card)
+
+
+def test_the_next_prompt_and_the_next_stop_clear_the_helpers(monkeypatch, card):
+    hook(monkeypatch, card, "prompt", prompt="go")
+    hook(monkeypatch, card, "stop", background_tasks=STOPS["subagent"]["background_tasks"])
+    hook(monkeypatch, card, "prompt", prompt="<agent-message>done</agent-message>")
+    assert saved(card)["state"] == "working" and "helpers" not in saved(card) and "stop_at" not in saved(card)
+    hook(monkeypatch, card, "stop", background_tasks=STOPS["after"]["background_tasks"])
+    assert saved(card)["state"] == "stopped" and "helpers" not in saved(card)
+
+
+def test_a_stop_with_a_bad_task_list_counts_none(monkeypatch, card):
+    hook(monkeypatch, card, "prompt", prompt="go")
+    hook(monkeypatch, card, "stop", background_tasks={"type": "subagent", "status": "running"})
+    assert "helpers" not in saved(card)
+    hook(monkeypatch, card, "prompt", prompt="go")
+    hook(monkeypatch, card, "stop", background_tasks=["x", {"type": "subagent", "status": "completed"}, None])
+    assert "helpers" not in saved(card)
+
+
+def test_a_dialog_after_a_stop_clears_the_helpers(monkeypatch, card):
+    hook(monkeypatch, card, "prompt", prompt="go")
+    hook(monkeypatch, card, "stop", background_tasks=STOPS["subagent"]["background_tasks"])
+    hook(monkeypatch, card, "ask", tool_name="Bash", tool_input={"command": "ls"})
+    assert saved(card)["state"] == "asking" and "helpers" not in saved(card) and "stop_at" not in saved(card)
+
+
+def test_session_end_clears_the_helpers(monkeypatch, card):
+    hook(monkeypatch, card, "prompt", prompt="go")
+    hook(monkeypatch, card, "stop", background_tasks=STOPS["subagent"]["background_tasks"])
+    hook(monkeypatch, card, "session-end")
+    assert "helpers" not in saved(card) and "stop_at" not in saved(card)
+
+
 def test_an_older_event_changes_nothing_and_a_missing_at_is_now(card, monkeypatch):
     hook(monkeypatch, card, "prompt", at=100.0)
     hook(monkeypatch, card, "stop", at=50.0)
