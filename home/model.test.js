@@ -732,6 +732,11 @@ test("full access: a run that wraps up has its own tone", () => {
   const row = (t) => { const { tone, icon } = homeRow("flight", t); return { tone, icon }; };
   assert.deepEqual(row(tr("wrapping", "nobody")), { tone: "idle", icon: "circle-dashed" });
   assert.deepEqual(row(tr("working", "session")), { tone: "working", icon: "loader" });
+  for (const runState of ["recommended", "merged"]) { // a request and a failed delivery keep it in Needs you: no wrap glyph there
+    const t = T5({ group: "needs", requests: [{ id: "a", kind: "build", actions: ["send-back"] }], run: { kind: "sandboxed", card: "t_w", runState, actor: "nobody", deliveries: [{ id: "q", phase: "failed" }] } });
+    const { tone, icon } = homeRow("needs", t);
+    assert.deepEqual({ tone, icon }, { tone: "blocked", icon: "circle-help" });
+  }
 });
 test("full access: runLive for nobody, and a merged run's worktree may be removed", () => {
   assert.equal(runLive({ runState: "idle", actor: "nobody" }), true);
@@ -1459,6 +1464,9 @@ test("statusOf: what a row in Needs you waits for, and which one wins when two h
   assert.equal(sub({ requests: [stuck], pr, run: { kind: "sandboxed", runState: "recommended", actor: "human" } }), "review"); // Send back is on the request
   assert.equal(sub({ requests: [merge], pr, run: cov }), "merge");
   assert.equal(sub({ requests: [soon], pr }), "merge");
+  assert.equal(sub({ requests: [soon], pr, run: cov }), "answer"); // it waits for a message, and its Merge cannot be tapped yet
+  const two = [{ status: "blocked", mux: "relay" }, { status: "blocked" }], boxed = { kind: "sandboxed", runState: "working", actor: "session" };
+  for (const agents of [two, [...two].reverse()]) assert.equal(sub({ run: boxed, agents }), "answer"); // any blocked agent, in either order
   assert.equal(sub({ requests: [merge], pr, run: { ...cov, runState: "asking" } }), "answer");
   assert.equal(sub({ requests: [merge], pr, run: { ...cov, approve: { id: "a", text: "make" } } }), "answer");
   assert.equal(sub({ pr, run: { ...cov, runState: "working", actor: "session", deliveries: [{ id: "q", phase: "uncertain" }] } }), "other"); // the agent works on: the pull request does not wait yet
@@ -1590,7 +1598,8 @@ test("trackFacts: a row's facts for the screen, and null where nothing is known"
   assert.deepEqual(of({ run: cov, agents: term }, { relay: { ...relay, state: "gone" } }).runs, { where: "terminal", model: null });
   assert.deepEqual(of({ agents: [{ status: "idle", mux: "relay" }] }).runs, { where: "forge", model: null });
   assert.deepEqual(of({ run: { ...cov, chat: { id: "c" } } }).runs, { where: "terminal", model: null });
-  assert.deepEqual(of({ run: { kind: "sandboxed" }, agents: term }, { relay }).runs, { where: "sandbox", model: null });
+  assert.deepEqual(of({ run: { kind: "sandboxed", lockedIn: true }, agents: term }, { relay }).runs, { where: "sandbox", model: null });
+  assert.deepEqual(of({ run: { kind: "sandboxed" }, agents: term }).runs, { where: "terminal", model: null }); // not locked in: never shown as shut in
   assert.equal(trackFacts("needs", { title: "x", where: "r", meta: "r · Merged.", item: { problem: { text: "Merged." }, agents: [], issues: [] } }).line, "Merged."); // a problem says its own text
   assert.equal(trackFacts("needs", { title: "x", meta: "r · needs a design", item: { needed: {}, agents: [], issues: [4] } }).line, "r · needs a design");
   assert.equal(trackFacts("backlog", { title: "i" }), null); assert.equal(trackFacts("planned", { title: "i", item: { issue: {} } }), null);

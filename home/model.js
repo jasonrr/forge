@@ -584,15 +584,16 @@ const STATUS_TONE = { needs: "you", stuck: "stop", wrap: "wrap", work: "work", i
 const wraps = (r) => covered(r) && r.actor === "nobody" && (r.kind === "full-access" ? ["wrapping", "ready", "merged"] : ["recommended", "merged"]).includes(r.runState);
 // A run that nobody acts on and that nothing will move soon: no agent did anything for a day, and no answer is on its way to it.
 const rests = (r) => covered(r) && r.actor === "nobody" && r.runState === "idle" && !r.deliveries?.some((d) => d.phase === "waiting" || d.phase === "sending");
-// What a row in Needs you waits for. The first that holds: release, answer, merge, review, other. A Merge that cannot work until somebody acts (unready.stuck, the engine's word) is no merge.
-// A Full access run whose agent stopped (`waiting`) takes the person's message: an answer, but after a merge that can be tapped or a review that waits.
+// What a row in Needs you waits for. The first that holds: release, answer, merge, review, other; but an unavailable worktree gives "other" before answer.
+// A Merge that cannot work until somebody acts (unready.stuck, the engine's word) is no merge.
+// A Full access run whose agent stopped (`waiting`) takes the person's message: an answer, also beside a Merge that cannot be tapped now (any unready), but after a merge that can be tapped or a review that waits.
 function needsWhat(t) {
-  const r = t.run, qs = t.requests ?? [], a = lead(t), merges = qs.filter((q) => (q.actions ?? []).some((_, j) => isMerge(q, j)));
+  const r = t.run, qs = t.requests ?? [], merges = qs.filter((q) => (q.actions ?? []).some((_, j) => isMerge(q, j)));
   const waits = covered(r) && r.kind === "full-access" && r.runState === "waiting" && r.actor === "human";
   if (qs.some(releaseAsk)) return "release";
   if (unavailable(r)) return "other";
   if (qs.some((q) => ["question", "permission", "feedback"].includes(q.kind)) || r?.approve || r?.ask || covered(r) && r.runState === "asking" && r.actor === "human"
-    || relayWaiting(t) || a?.status === "blocked" && !(a.mux === "relay" && covered(r)) || waits && merges.some((q) => q.unready?.stuck)) return "answer"; // a relay agent of a covered run: relayWaiting alone says when its question counts
+    || relayWaiting(t) || (t.agents ?? []).some((a) => a.status === "blocked" && !(a.mux === "relay" && covered(r))) || waits && merges.some((q) => q.unready)) return "answer"; // a relay agent of a covered run: relayWaiting alone says when its question counts
   if (merges.some((q) => !q.unready?.stuck)) return "merge";
   if (qs.some((q) => q.kind === "design" || q.kind === "build") || t.pr?.state === "OPEN" && !t.pr.isDraft && (!covered(r) || r.actor === "human")) return "review";
   return waits ? "answer" : "other";
@@ -679,7 +680,7 @@ export function trackFacts(lane, row, { repo = null, relay = null } = {}) {
   const it = row.item, r = it?.run;
   if (!it || it.issue) return null;
   const agents = it.agents ?? [], live = !!relay && relay.state !== "gone", p = it.progress?.total ? it.progress : r?.tasks, c = it.pr?.checks;
-  const where = r?.kind === "sandboxed" || r?.lockedIn ? "sandbox" : live || agents.some((a) => a.mux === "relay") ? "forge" : agents.length || r?.chat ? "terminal" : null;
+  const where = r?.lockedIn ? "sandbox" : live || agents.some((a) => a.mux === "relay") ? "forge" : agents.length || r?.chat ? "terminal" : null;
   return { repo, branch: it.branch ?? null, status: statusOf(it, lane), title: row.title, line: it.problem?.text ?? it.reason ?? row.meta ?? "", phase: phaseAt(it), plan: p?.total ? { done: p.done, total: p.total } : null,
     issue: it.closes?.[0] ?? it.issues?.[0] ?? null, runs: { where, model: where === "forge" && live ? relay.model ?? null : null },
     pr: it.pr?.number ? { number: it.pr.number, draft: !!it.pr.isDraft, checks: c?.failed ? "failed" : c?.running ? "running" : c?.passed ? "passed" : null } : null, last: lastOf(it), activity: r?.activity ?? null };
@@ -1018,7 +1019,7 @@ export function homeRow(lane, it, now = Date.now()) {
   const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url ?? it.run?.card}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
   if (lane === "done") return { key, lane, dense: true, tone: "done", icon: "circle-check", ref: it.pr ? `#${it.pr.number}` : null, title, meta: meta([covered(it.run) ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release) === it.run?.why ? null : releaseWord(it.release)), url }; // a covered run prints the engine's words
   if (it.run) {
-    const cov = covered(it.run), ask = cov ? it.run.actor === "human" || relayWaiting(it) : it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = cov ? ACTS.has(it.run.actor) && !rests(it.run) : RUN_FLIGHT.has(it.run.state);
+    const cov = covered(it.run), ask = statusOf(it, lane).group === "needs" || (cov ? it.run.actor === "human" || relayWaiting(it) : it.requests?.length || it.run.state === "waiting" || it.run.blocked), busy = cov ? ACTS.has(it.run.actor) && !rests(it.run) : RUN_FLIGHT.has(it.run.state);
     const deploy = ["deploying", "not-live"].includes(it.run.release?.state) ? it.run.release.deploy : null; // the release's own state: an open request makes the run read "waiting"
     const rel = it.requests?.find((q) => q.release && ["waiting", "release"].includes(q.release.ask) && (q.release.changes?.length ?? 0) > 1)?.release;
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
