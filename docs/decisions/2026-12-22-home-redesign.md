@@ -96,3 +96,4 @@ The owner decided these for the later stages. Where the rest of this file differ
 - UI state map, T3 commit 187b8d58, 004ce42a — deviation: more cases for `answered` after review, and its comment says what `main.js` still does — not fixed: none
 - UI state map, T4 commit 90286612, fb647206 — deviation: a tap remembers that its form left the screen, so the walk has 12304 states and not 8560; leaving while a confirm is open is named as left out — not fixed: https://github.com/jasonrr/forge/issues/853
 - UI state map, T5 commit 2bc0b490 — deviation: after review two sentences of `home/AGENTS.md` and one of this file say less, to match the code — not fixed: none
+- home-data (part 3a, PR #858) T1 commit aa62a9db — deviation: none. Dropped (review p3): the engine's own messages that say "relay" are on the plan's list of what it leaves out — not fixed: none
