@@ -1954,3 +1954,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## home-screen (PR #866, 2026-12-22)
 
 - A button that acts at once was given to "the recommended choice" of a request → a recommended "Send back with this feedback" sent a text that nobody had read, and a design was approved unread. A one-tap button names the action that it may do (`merge`), never "what is recommended".
+- A key handler that leaves a field out of "is the person busy" (the search box, so that new data is not held back) also let Home's keys act on what was typed there → two questions need two answers: whether new data waits, and whose key it is. A walk step must type real keys into each field.
+- A sticky heading and a scroll to a row are judged at rest in a picture of the top → a heading stood alone over its last row, and a tall row opened with its title out of view. The layout check now scrolls past each group's end and opens rows of three groups.
