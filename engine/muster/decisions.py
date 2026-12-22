@@ -1551,10 +1551,11 @@ def merged(req, kind, text, head, *, recovered=False):
     """The Merge tap's outcome: merged at `head` (GitHub's read-back), and what is known about activation (`activate`'s
     kind and text for that head). A merge proves only the merge, so it never says the change is live, nor that it is
     not; and "as reviewed" only when GitHub merged the reviewed commit."""
-    after = {"steps": "Activation not verified: its steps and check are in its activation row under blocked.",
-             "unknown": "Activation unknown: no reviewed handoff matches this merge; see its activation row under blocked.",
+    after = {"steps": "Not confirmed live: its steps and check are in its Make it live row under blocked.",
+             "unknown": "Not confirmed live, and no reviewed steps: no reviewed handoff matches this merge; see its "
+                        "Make it live row under blocked.",
              "none": f"Nothing to activate: {text}.",
-             "pending": f"Activation not verified: Muster could not record the activation yet; cleanup tries again "
+             "pending": f"Not confirmed live: Muster could not record the steps yet; cleanup tries again "
                         f"when it closes the run. Steps: the pull request's Activation section, {text}"}[kind]
     how = ("as reviewed" if head == req["head"] else "but GitHub did not say which commit merged" if not head else
            "but not the reviewed commit: GitHub reports another head was merged")
@@ -1590,18 +1591,18 @@ def activation_for(run_card, repo, number, head):
              if pr_number(r.get("pr")) == number and r.get("head") == head and r.get("activation")]
     match = next((r for r in found if r.get("recommended") == "merge"), found[0] if found else None)
     if match is None:
-        return "unknown", (f"Activation unknown: no reviewed handoff matches the merged commit. The agent's "
-                           f"unreviewed Activation section is in {url}. Ask {who()} to check it."), url
+        return "unknown", (f"Merged. Not confirmed live, and no reviewed steps: no reviewed handoff matches the merged "
+                           f"commit. The agent's unreviewed Activation section is in {url}. Ask {who()} to check it."), url
     text = match["activation"]
     if NONE.match(text):
         if none_reason(text):
             return "none", none_reason(text), url
-        return "unknown", (f"Activation unknown: the reviewed handoff said 'none:' without a reason. The agent's "
-                           f"Activation section is in {url}. Ask {who()} to check it."), url
+        return "unknown", (f"Merged. Not confirmed live, and no reviewed steps: the reviewed handoff said 'none:' "
+                           f"without a reason. The agent's Activation section is in {url}. Ask {who()} to check it."), url
     if match.get("recommended") not in (None, "merge"):
         text = (f"{who()} recommended {match.get('recommended')}, not merge, for this commit; check before "
-                f"activating.\n{text}")
-    return "steps", f"Merged; activation not verified.\n{text}", url
+                f"you follow the steps.\n{text}")
+    return "steps", f"Merged. Not confirmed live. Follow the steps below.\n{text}", url
 
 
 def activation_reason(act):
@@ -1633,7 +1634,7 @@ def handoff(run_card, repo, number, head):
     kind, text, url = activation_for(run_card, repo, number, head)
     builds = for_run_card(run_card, "build")
     run = next((r["run"] for r in builds if r.get("run")), None) or {"title": "", "repo": repo, "card": run_card}
-    title = f"Activate · {short(run)} ({progress.pr_name(url)})"
+    title = f"Make it live · {short(run)} ({progress.pr_name(url)})"
     record_activation(run_card, kind, text, url, head, title)
     progress.touch(run_card, "activation", kind)
     return kind

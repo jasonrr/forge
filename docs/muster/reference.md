@@ -360,10 +360,10 @@ triggers: …") and what is left after it ("After merge: …").
   mergeable (`mergeStateStatus` CLEAN, HAS_HOOKS or UNSTABLE). Required checks are GitHub's call, so
   without branch protection a red check does not block it. Muster then runs
   `gh pr merge --squash --match-head-commit <sha>` with **your own** `gh` login, not the bot's, and reads
-  back MERGED before saying it merged. A merge never implies a deploy: the message says "Activation not
-  verified" (or "Nothing to activate: …"), never that the change is live. The read-back also names the head
+  back MERGED before saying it merged. A merge never implies a deploy: the message says "Not confirmed
+  live" (or "Nothing to activate: …"), never that the change is live. The read-back also names the head
   GitHub merged: if a newer commit was pushed and merged elsewhere meanwhile, the message says it was not the
-  reviewed commit, and activation follows that head (usually "Activation unknown").
+  reviewed commit, and activation follows that head (usually "Not confirmed live, and no reviewed steps").
 - **Review feedback…** shows the proposed revision instructions. Send them, add your own words, or start
   your words with `replace:` to replace them. They go to the same agent in the same pane and count as
   sent only once the pane confirms they arrived; a busy or absent agent gets nothing, and you get
@@ -417,11 +417,11 @@ pull request (a setting, a timer script, a service restart). So the work carries
    a step outside the pull request with no step in the handoff is incomplete.
 3. **Every merge Muster learns of gets it:** your Merge tap, a merge found after a restart, and a merge made on
    GitHub or by hand, which cleanup finds. If a reviewed handoff matches the merged commit, the run's record
-   carries it; if none matches, the record says "Activation unknown" and points to the agent's pull request body. A matching `none` makes no row. One record per merged commit, however often Muster sees the merge.
+   carries it; if none matches, the record says "Not confirmed live, and no reviewed steps" and points to the agent's pull request body. A matching `none` makes no row. One record per merged commit, however often Muster sees the merge.
 4. **The run's record is the current record.** The handoff shows as a row under `blocked` whose `card` is
    `<run id>:activation` and whose `run_card` is the run, so `muster decisions list --json` shows everything
-   merged but not verified. The run's final status line is history: "✅ PR #9 merged · activation not verified
-   at merge; current state in its activation row".
+   merged but not verified. The run's final status line is history: "✅ PR #9 merged · not confirmed live
+   at merge; current state in its Make it live row".
 5. **You decide.** Run the steps yourself, or ask the coordinator agent to; that request authorizes only that
    handoff's steps, and it shows a config change as a diff before writing it. When you say it is done, it runs the
    live check and records the result with `muster activated <run> --evidence FILE`, or with `--unverified` when
