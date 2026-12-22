@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { doing, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, screenOf, talliesOf, rowsOf } from "./app/logic.js";
 import { ICONS } from "./app/icons.js";
 import { askFor, CSS } from "./page.js";
-import { ListRow, Icon, Markdown } from "./app/views.js";
+import { ListRow, Lists, Icon, Markdown } from "./app/views.js";
 import { html } from "./vendor/htm-preact.mjs";
 
 const T = (group, sub = null, over = {}) => ({ repo: { root: "/r/a", label: "a", icon: "hammer" }, branch: "feat/x", status: { group, sub }, title: "X", line: "it waits", phase: null, plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: null, activity: null, ...over });
@@ -211,4 +211,140 @@ test("ListRow: a problem's open part has its text and its steps, and its line on
 
 test("the pictures of the states use only classes that home.css has, and no style of their own", () => {
   for (const [name, svg] of Object.entries(ICONS)) { assert.doesNotMatch(svg, /style=/, name); for (const [, c] of svg.matchAll(/class="([^"]+)"/g)) for (const k of c.split(" ")) assert.ok(CSS.includes("." + k), name + " " + k); }
+});
+
+// --- The shell, the three views and their empty states ---
+const ISSUES = { here: { root: "/r/a", name: "a" }, up: true, stale: false, by: "agent", q: "alp", issuesUrl: "https://github.com/o/a/issues", filters: [{ key: "all", label: "All", on: false }, { key: "agent", label: "Created by agents", on: true }], labels: [{ name: "bug", count: 2, on: true }, { name: "ui", count: 1, on: false }], total: 3, invite: "No issue matches",
+  rows: [{ number: 1, ref: "#1", url: "https://github.com/o/a/issues/1", title: "Alpha", sub: "first", labels: ["bug"], from: null, by: "agent", age: "3d", start: "Start", text: "1 alpha first bug" }, { number: 3, ref: "#3", url: null, title: "Gamma", sub: "", labels: [], from: "From PR #9", by: "", age: "1h", start: "Resume", text: "3 gamma" }] };
+const NONE = { ...ISSUES, q: "", by: "all", rows: [], total: 0, invite: null, issuesUrl: "https://github.com/o/b/issues" };
+const TWO = [ROW(T("needs", "merge"), { ask: { requests: [Q()] } }), ROW(T("work"), { key: "w", title: "W" })];
+const page = (over = {}, props = {}) => all(html`<${Lists} at=${{ ...AT, ...over }} home=${HOME(TWO)} backlogs=${{ "/r/a": ISSUES, "/r/b": NONE }} now=${1e12} ...${props} />`);
+const part = (list, c) => [one(list, c), ...walk(one(list, c).kids)], hrefs = (list) => list.filter((n) => n.tag === "a").map((n) => n.props.href), current = (list) => list.filter((n) => n.props["aria-current"]).map(txt);
+
+test("the rail: the logo goes Home; the views with their counts come first, then Repos as a filter that each view keeps", () => {
+  const rail = part(page({ repo: "/r/a", group: "status" }), "hrail"), links = rail.filter((n) => has(n, "hnav"));
+  assert.equal(one(rail, "hlogo").props.href, "/");
+  assert.deepEqual(links.map((n) => [walk(n.kids).filter((x) => ["tx", "num", "gr", "ye"].some((c) => has(x, c))).map(txt).join(" ").trim(), n.props.href]), [
+    ["Home 2", "/?repo=%2Fr%2Fa&group=status"], ["Backlog 3", "/backlog?repo=%2Fr%2Fa&group=status"], ["Done this week 0", "/done?repo=%2Fr%2Fa&group=status"],
+    ["All repos 1 1", "/?group=status"], ["a 1 1", "/?repo=%2Fr%2Fa&group=status"], ["b", "/?repo=%2Fr%2Fb&group=status"]]);
+  assert.deepEqual(rail.filter((n) => n.props["aria-current"]).map((n) => [n.props["aria-current"], n.props.title]), [["page", "Home"], ["true", "a"]]);
+  assert.equal(txt(rail.find((n) => n.tag === "b")), "Repos");
+  assert.ok(rail.findIndex((n) => n.tag === "b") > rail.findIndex((n) => n.props.title === "Done this week"));
+  assert.deepEqual(hrefs(part(page({ view: "backlog" }), "hrail")).slice(4), ["/backlog", "/backlog?repo=%2Fr%2Fa", "/backlog?repo=%2Fr%2Fb"]);
+  assert.ok(!part(page({}, { home: null }), "hrail").some((n) => has(n, "num"))); // not read yet: no count, not 0
+});
+
+test("the top: the title names the repository, Group is a switch of links on Home only, and Start work starts in the filter's repository", () => {
+  const top = part(page({ repo: "/r/a" }), "htop");
+  assert.equal(txt(top.find((n) => n.tag === "h1")), "Home · a");
+  assert.deepEqual(part(top, "hflip").filter((n) => n.tag === "a").map((n) => [n.props.href, n.props["aria-current"] ?? null]), [[null, "true"], ["/?repo=%2Fr%2Fa&group=status", null], ["/?repo=%2Fr%2Fa&group=status", null]]);
+  assert.equal(top.find((n) => "data-start" in n.props).props.href, "/start?repo=%2Fr%2Fa");
+  for (const view of ["backlog", "done"]) assert.ok(!part(page({ view }), "htop").some((n) => has(n, "hflip")), view);
+  const off = page({}, { home: HOME(TWO, { up: false }), places: [{ key: "terminal", off: "No window." }] });
+  assert.ok(!off.some((n) => "data-start" in n.props) && off.some((n) => n.tag === "button" && n.props.disabled && n.props.title === "No window."));
+  assert.ok(off.some((n) => has(n, "note") && /^No multiplexer answers/.test(txt(n))) && !page().some((n) => has(n, "note") && /^No multiplexer/.test(txt(n))));
+});
+
+test("the phone's bars: Needs you stands apart from the repositories, before a hairline; the views are below, with their counts, and + beside them", () => {
+  const bar = one(page({ repo: "/r/a" }), "hbar"), filter = one(walk(bar.kids), "hfilter");
+  assert.deepEqual(filter.kids.map((n) => [n.tag, n.props.class ?? null]), [["a", null], ["i", null], ["div", "hscroll"]]);
+  assert.deepEqual([txt(filter.kids[0]), filter.kids[0].props.href], ["Needs you 1", "/?repo=%2Fr%2Fa&needs=1"]);
+  assert.deepEqual(filter.kids[2].kids.map((n) => [txt(n), n.props.href, n.props.class, n.props.draggable]), [["All repos", "/", null, "false"], ["a1", "/?repo=%2Fr%2Fa", "pick", "false"], ["b", "/?repo=%2Fr%2Fb", null, "false"]]);
+  assert.deepEqual(one(walk(bar.kids), "hviews").kids.map((n) => [n.props["aria-label"], n.props["aria-current"]]), [["Home, 2 tracks", "page"], ["Backlog, 3 open issues", null], ["Done this week", null]]);
+  assert.deepEqual([one(walk(bar.kids), "round").props.href, one(walk(bar.kids), "round").props["aria-label"]], ["/start?repo=%2Fr%2Fa", "Start work"]);
+  assert.equal(one(walk(one(page({ view: "done", repo: "/r/a" }), "hbar").kids), "hfilter").kids[0].props.href, "/?repo=%2Fr%2Fa&needs=1"); // from another view it goes Home with it on
+  assert.ok(!page({}, { home: HOME([], { repos: [], here: null }) }).some((n) => has(n, "hfilter")));
+});
+
+test("Home by repository: a heading with its counts and a + for that repository; an idle one says so; a row is drawn once, named by its key", () => {
+  const list = page(), heads = list.filter((n) => has(n, "hgrp")).map((n) => txt(one(walk(n.kids), "hgh")));
+  assert.deepEqual(heads, ["a1 needs you1 working", "bNobody is workingStart work"]);
+  assert.deepEqual(part(list, "hlist").filter((n) => n.tag === "a" && /^Start work in/.test(n.props["aria-label"] ?? "")).map((n) => n.props.href), ["/start?repo=%2Fr%2Fa", "/start?repo=%2Fr%2Fb"]);
+  assert.deepEqual(list.filter((n) => "data-row" in n.props).map((n) => n.props["data-row"]), ["run::x", "w"]);
+  const strip = one(list, "hstrip"), digits = walk(strip.kids).find((n) => n.tag === "svg" && has(n, "hlcd"));
+  assert.deepEqual([walk(strip.kids)[0].props.href, digits.props["aria-label"], walk(digits.kids).filter((n) => has(n, "l")).length], ["/?needs=1", 1, 2]);
+  assert.equal(txt(one(page({}, { home: HOME([TWO[1]]) }), "hstrip")), "Nothing needs you.");
+  const on = page({ needs: true });
+  assert.deepEqual([on.filter((n) => "data-row" in n.props).length, walk(one(on, "hstrip").kids).filter((n) => n.tag === "a").map((n) => n.props.href)], [1, ["/", "/"]]);
+  assert.equal(page({}, { open: "run::x" }).filter((n) => has(n, "hopen")).length, 1);
+});
+
+test("when Home cannot know, no heading, strip or count says that nothing is there", () => {
+  const over = { countKnown: false, warns: ["gh failed", "b"] }, quiet = page({}, { home: HOME([TWO[1]], over) }), some = page({}, { home: HOME(TWO, over) });
+  for (const l of [quiet, some, page({ group: "status" }, { home: HOME([TWO[1]], over) }), page({}, { home: HOME([], over) }), page({ view: "done" }, { home: HOME([], over) })]) assert.ok(!l.some((n) => n.kids.some((k) => typeof k === "string" && /Nothing needs|No agent is|Nobody is|Nothing was/.test(k))));
+  assert.equal(txt(one(quiet, "hwarn")), "Can't tell what needs you: gh failed · b"); // the reason once, on each width
+  assert.equal(txt(one(some, "hwarn")), "Can't tell if more needs you: gh failed · b");
+  assert.ok(!quiet.some((n) => has(n, "hstrip")));
+  assert.deepEqual([quiet, some, page()].map((l) => txt(one(l, "hfilter").kids[0])), ["Needs you ?", "Needs you 1+", "Needs you 1"]);
+  const nil = page({}, { home: HOME([], over) });
+  assert.deepEqual([txt(one(nil, "hnil")), txt(one(nil, "hwarn"))], ["Can't tell if an agent is at work.gh failedTry again", "b"]);
+});
+
+test("Home by status: the groups with their pictures; Needs you and Working say when they are empty", () => {
+  const heads = (home) => page({ group: "status" }, { home }).filter((n) => has(n, "hgrp")).map((n) => txt({ kids: n.kids.filter((k) => !has(k, "hrows")) }));
+  assert.deepEqual(heads(HOME(TWO)), ["Merge1", "Working1"]);
+  assert.deepEqual(heads(HOME([ROW(T("idle"))])), ["Needs youNothing needs you.", "WorkingNo agent is working.", "Idle1"]);
+});
+
+test("Backlog: a row, its Start link, and for one repository the chips; the search box is defaultValue and its form keeps the filters", () => {
+  const find = { q: "alp", by: "agent", label: ["bug"] }, list = page({ view: "backlog", repo: "/r/a" }, { find }), bl = part(list, "hlist");
+  assert.deepEqual(bl.filter((n) => has(n, "his")).map((n) => [n.props["data-row"], n.props["data-text"], txt(one(walk(n.kids), "hif"))]), [["issue:/r/a#1", "1 alpha first bug", "bug · agent · 3d"], ["issue:/r/a#3", "3 gamma", "From PR #9 · 1h"]]);
+  assert.deepEqual(bl.filter((n) => "data-do" in n.props).map((n) => [n.props.href, txt(n)]), [["/start?repo=%2Fr%2Fa&issue=1", "Start work"], ["/start?repo=%2Fr%2Fa&issue=3", "Resume"]]);
+  assert.deepEqual(bl.filter((n) => has(n, "chip")).map((n) => [n.props.href, n.props.class, n.props["aria-current"]]), [
+    ["/backlog?repo=%2Fr%2Fa&q=alp&label=bug", "chip", null], ["/backlog?repo=%2Fr%2Fa&q=alp&by=agent&label=bug", "chip on", "true"],
+    ["/backlog?repo=%2Fr%2Fa&q=alp&by=agent", "chip on", "true"], ["/backlog?repo=%2Fr%2Fa&q=alp&by=agent&label=bug&label=ui", "chip", null]]);
+  const box = bl.find((n) => n.tag === "input" && n.props.type === "search");
+  assert.deepEqual([box.props.name, box.props.defaultValue, "value" in box.props], ["q", "alp", false]);
+  assert.deepEqual(fields(one(bl, "hsearch")), { repo: "/r/a", by: "agent", label: "bug" });
+  assert.deepEqual([one(bl, "hquiet").props.id, one(bl, "hquiet").props.hidden], ["nomatch", true]);
+  const all2 = part(page({ view: "backlog" }), "hlist");
+  assert.ok(!all2.some((n) => has(n, "chip")) && txt(one(all2, "hgh")) === "a2 open issues"); // labels differ between repositories
+});
+
+test("Backlog: a repository whose issues could not be read keeps its heading, says so and offers Try again", () => {
+  const list = part(page({ view: "backlog" }, { backlogs: { "/r/a": ISSUES, "/r/b": "failed" } }), "hlist"), lost = one(list, "hfail");
+  assert.deepEqual(list.filter((n) => has(n, "hgh")).map(txt), ["a2 open issues", "b"]);
+  assert.equal(txt(lost), "Could not read the issues.Try again");
+  assert.deepEqual(walk(lost.kids).filter((n) => n.tag === "form").map((f) => [f.props.action, fields(f)]), [["/refresh", { repo: "/r/b" }]]);
+});
+
+test("Done this week: the tracks that are done, each with its pull request, how long ago, and its repository when all are shown", () => {
+  const done = ROW(T("done", null, { last: 1e12 - 3 * 3600e3, line: "Merged #842" }), { key: "d", lane: "done", title: "Split", ref: "#842", url: "https://github.com/o/a/pull/842", acts: [STOP] }), home = HOME([], { lanes: [{ key: "done", rows: [done] }] });
+  const list = part(page({ view: "done" }, { home }), "hlist"), row = one(list, "hdn");
+  assert.deepEqual([txt(one(list, "hsay")), one(walk(row.kids), "hti").props.href, one(walk(row.kids), "hpr").props.href, txt(one(walk(row.kids), "k-la")), txt(one(walk(row.kids), "hdr"))], ["Cooled: 1 track is done and needs nothing more.", done.href, "https://github.com/o/a/pull/842", "3h", "a"]);
+  assert.ok(!page({ view: "done", repo: "/r/a" }, { home }).some((n) => has(n, "hdr")));
+  assert.deepEqual(part(page({ view: "done" }, { home, open: "d" }), "hopen").filter((n) => n.tag === "form").map((n) => n.props.action), ["/stop"]);
+  assert.equal(txt(one(part(page({ view: "done" }, { home: HOME([], { lanes: [{ key: "done", rows: [{ ...done, deliveries: ["Answer delivery failed"] }] }] }) }), "hdn"), "hdl")), "Answer delivery failed");
+});
+
+test("an empty state is one title, one text and one action; loading is three bars with a word for a screen reader", () => {
+  const nil = (over, props) => { const l = part(page(over, props), "hnil"); return [l[0].props["data-empty"], l.filter((n) => ["a", "button"].includes(n.tag)).map((n) => [n.tag, txt(n), n.props.href ?? null])]; };
+  assert.deepEqual(nil({}, { home: HOME([], { engineDown: true }) }), ["engine", [["button", "Try again", null]]]);
+  assert.deepEqual(nil({ repo: "/r/b" }), ["idle", [["a", "Start work in b", "/start?repo=%2Fr%2Fb"]]]);
+  assert.deepEqual(nil({}, { home: HOME([]) }), ["first", [["a", "Start work", "/start"]]]);
+  assert.deepEqual(nil({ view: "backlog", repo: "/r/b" }), ["noissues", [["a", "Start work", "/start?repo=%2Fr%2Fb"], ["a", "Open issues on GitHub", "https://github.com/o/b/issues"]]]);
+  assert.deepEqual(nil({ view: "done", repo: "/r/b" }), ["nodone", [["a", "See what is running now", "/?repo=%2Fr%2Fb"]]]);
+  const wait = part(page({ view: "backlog" }, { backlogs: {} }), "hskel");
+  assert.deepEqual([wait[0].props["aria-busy"], txt(one(wait, "sr")), wait.filter((n) => has(n, "hsk")).length], ["true", "Loading issues", 3]);
+  const down = page({}, { home: HOME([], { engineDown: true }) });
+  assert.deepEqual(fields(part(down, "hnil").find((n) => n.tag === "form")), { repo: "" });
+  assert.equal(part(down, "htop").find((n) => "data-start" in n.props).props.href, "/start"); // a Full access start needs no engine
+});
+
+test("the foot and the notes: Refresh posts its repository, the theme switch, the other Homes, what failed, the mark of a running refresh, and the code warning", () => {
+  const list = page({}, { theme: "dark", home: HOME(TWO, { links: [{ name: "mini", url: "https://mini.example" }], warns: ["a", "b"], refreshing: true, codeChanged: true }) }), rail = part(list, "hrail");
+  assert.deepEqual(fields(rail.find((n) => n.tag === "form" && n.props.action === "/refresh")), { repo: "/r/a" });
+  assert.deepEqual(rail.filter((n) => has(n, "hfw")).map((n) => [txt(n), n.props["aria-pressed"], n.props["data-theme-to"]]), [["Light", "false", "light"], ["Dark", "true", null]]);
+  assert.deepEqual([txt(one(rail, "halso")), rail.find((n) => n.props.target === "_blank").props.href], ["Also: mini ↗", "https://mini.example"]);
+  assert.equal(txt(one(list, "hwarn")), "a · b");
+  assert.equal(txt(one(walk(one(part(list, "hlist"), "hfoot").kids), "halso")), "Also: mini ↗"); // the narrow rail has no room for them: the list's foot does
+  assert.match(CSS, /@media\(min-width:640px\) and \(max-width:899px\)\{\.hlist>\.hfoot:has\(\.halso\)\{display:grid/);
+  assert.deepEqual([list, page()].map((l) => [l.filter((n) => n.props.id === "loading").length, l.find((n) => "data-code-warning" in n.props).props.hidden, l.filter((n) => n.tag === "main" && "data-home" in n.props).length]), [[1, false, 1], [0, true, 1]]);
+  assert.ok(!list.some((n) => "style" in n.props || "checked" in n.props));
+});
+
+test("ListRow: the open part of a row has the agent menu of its step, and the first button of a row that waits for you is yellow", () => {
+  const picks = [{ key: "claude", name: "Claude", why: "", models: [{ value: "claude:", label: "Default" }, { value: "claude:opus", label: "opus" }] }], open = draw(ROW(T("needs", "other"), { acts: [NEXT, STOP] }), { open: true, picks });
+  assert.deepEqual(open.filter((n) => n.props.name === "pick").map((n) => n.props.value), ["claude:", "claude:opus"]);
+  assert.deepEqual(open.filter((n) => n.tag === "form").map((f) => walk(f.kids).find((n) => n.tag === "button").props.class ?? null), ["you", "nokey"]);
 });
