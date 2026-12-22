@@ -628,7 +628,7 @@ export function trackState(t, { now = Date.now(), log = null, step, tasks = null
 // (so a label named inside a sentence or a command does not), and only the first time it is found. A "- ", "* " or list number and **
 // around the label are taken off. No label: one part.
 const LABEL = String.raw`(?:(?:[-*]|\d{1,9}[.)])[ \t]+)?(?:\*\*)?(?:Merge triggers|Steps|Who|Verify live|Rollback)(?:\*\*)?:(?:\*\*)?[ \t]*`;
-const HANDOFF = new RegExp(String.raw`(?<=^|\n|[.;)\x60]\s{1,9})${LABEL}`, "g"), FENCE = new RegExp(String.raw`^[ \t]*(?:${LABEL})?(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(\x60{3,}(?=[^\x60]*$)|~{3,})`);
+const HANDOFF = new RegExp(String.raw`(?<=^|\n|[.;)\x60]\s{1,9})${LABEL}`, "g"), FENCE = new RegExp(String.raw`^(?:(?:.*[.;)\x60](?=[ \t]))?[ \t]*${LABEL}|[ \t]*)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(\x60{3,}(?=[^\x60]*$)|~{3,})`);
 // The text with its code (fenced blocks, and code spans on one line) as backticks of the same length: no label is found in it, and every position stays.
 function hideCode(src) {
   const ticks = (s) => "`".repeat(s.length);

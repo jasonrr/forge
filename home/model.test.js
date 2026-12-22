@@ -1859,10 +1859,11 @@ test("handoffParts: a label inside a fenced block does not split, and a list num
   assert.deepEqual(handoffParts("Steps: ```\nWho: me\n```\nRollback: no").map((p) => p.label), ["Steps", "Rollback"]);
   assert.deepEqual(handoffParts("Steps:\n```\nWho: me\nRollback: no").map((p) => p.label), ["Steps"]);
   assert.deepEqual(handoffParts("Steps:\n- ```sh\n  Who: x\n  ```\nWho: me\nRollback: no"), [{ label: "Steps", text: "- ```sh\n  Who: x\n  ```" }, { label: "Who", text: "me" }, { label: "Rollback", text: "no" }]);
+  assert.deepEqual(handoffParts("Merge triggers: none. Steps: ```sh\nWho: x\n```\nWho: me. Verify live: x. Rollback: no").map((p) => p.label), ["Merge triggers", "Steps", "Who", "Verify live", "Rollback"]);
   assert.deepEqual(handoffParts("Steps:\r\n```\r\nWho: x\r\n```\r\nRollback: no"), [{ label: "Steps", text: "```\nWho: x\n```" }, { label: "Rollback", text: "no" }]);
   assert.deepEqual(handoffParts("```a``` then.\nWho: me").map((p) => p.label), [null, "Who"]);
   assert.deepEqual(handoffParts("1. Who: Jason\n2. Verify live: check\n3) Rollback: revert"), [{ label: "Who", text: "Jason" }, { label: "Verify live", text: "check" }, { label: "Rollback", text: "revert" }]);
-  for (const unit of ["```\n", "~~~ x\n", "```a`\n", "`", "\n", " ", " ```", "1. ", "~"]) {
+  for (const unit of ["```\n", "~~~ x\n", "```a`\n", "`", "\n", " ", " ```", "1. ", "~", ". Who: ```"]) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)) + "`x`", start = Date.now();
     handoffParts(text);
     assert.ok(Date.now() - start < 1000, JSON.stringify(unit));
