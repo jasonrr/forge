@@ -440,6 +440,14 @@ export const canStartRun = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind
 export const WHERE = "Where does it work?";
 export const WAYS = [["full-access", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
   ["sandboxed", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask."]];
+// The same question as three places, for the Start dialog that has them: Full access is a terminal or Forge. off: why that place can open no agent when its program does not answer.
+export const PLACES = {
+  terminal: { label: "Terminal", text: "Opens in a Herdr pane on your Mac. Has your tools and logins. You can also chat with it here.", off: "No Herdr window is open on this machine." },
+  forge: { label: "In Forge", text: "No terminal window. You chat with it here, from any device. Has your tools and logins.", off: "muster does not answer on this machine." },
+  sandboxed: { label: "Sandboxed", text: "Works on a copy of the code with no internet and no logins. Each step is checked. Keeps going when you leave.", off: "muster does not answer on this machine." },
+};
+export const NO_KIND = "No agent that can start there is installed on this machine.";
+export const NO_OPENER = "An agent starts it, and none can open now: not in a terminal and not in Forge.";
 export const MODE_Q = "How much may it decide without you?";
 export const MODES = [["ask", "Ask", "It asks you each question."],
   ["auto", "Auto", "It takes the usual answer for small questions. The design and the merge stay yours."],
