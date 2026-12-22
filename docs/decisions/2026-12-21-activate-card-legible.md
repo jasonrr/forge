@@ -62,3 +62,4 @@ None.
 ## Deviations
 
 - T1 commit 39f64e8e — deviation: one assertion in `engine/tests/test_activation.py` changed too; the plan's "Do not change" list named the file, but its line 57 asserts what `handoff` now writes — not fixed: none
+- T2 commit a7b563e7, 7aafc8df — deviation: `markdownPlain` also turns off markdown-it's `escape`, `entity` and `strikethrough` rules (they took backslashes out of commands), and the label split steps over a code span on one line; two rare p3 edges stay by choice (a label inside a double-backtick span splits; a stray backtick hides a label on its line, as markdown pairs it too) — not fixed: none

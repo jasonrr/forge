@@ -1889,3 +1889,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## activate-card-legible (PR #845, 2026-12-21)
 
 - A plan's "Do not change" list named a test file that asserts the engine's fresh output beside its stored samples → the task's own Verify could not pass; grep each protected test for assertions on what the changed function returns before listing it.
+- A renderer meant to keep a command's words was checked with `*`, `_` and `#` only → markdown-it's `escape`, `entity` and `strikethrough` rules still took `\`, `&copy;` and `~~` away. List a renderer's rules and decide each one, not only the characters you thought of.
