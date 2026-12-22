@@ -29,7 +29,7 @@ flowchart LR
 | `muster` | The engine. Home reads its status every 5 seconds while a page is open. |
 | Multiplexer | The Herdr desktop app (`herdr-app.js`) or the relay (`relay.js`). `--multiplexer` (`herdr-app` or `relay`) picks where Start work opens an agent; both are listed. |
 
-Without `muster` set up on the machine (no `muster` command, or no `config.toml` in `$MUSTER_HOME`, default `~/.muster`), Home shows no runs and no requests. Worktrees, designs, plans, pull requests and issues still come from `git` and `gh`, and Start work offers only Full access.
+Without `muster` set up on the machine (no `muster` command, or no `config.toml` in `$MUSTER_HOME`, default `~/.muster`), Home shows no runs and no requests. Worktrees, designs, plans, pull requests and issues still come from `git` and `gh`, and Start work shows Sandboxed as off, with the reason.
 
 ## What a person sees
 
@@ -39,7 +39,7 @@ Without `muster` set up on the machine (no `muster` command, or no `config.toml`
 | Done this week | The person's pull requests, and runs, that were merged in the last 7 days. |
 | Backlog | The open issues of one repository or of all, with search and filters. |
 | Repos | A filter for all three lists, in the rail or, on a phone, above the view bar. |
-| Start work | A dialog that starts an agent or a run from a draft, an issue or a brief. |
+| Start work | A dialog that starts an agent or a run from a draft, an issue or a brief. It asks the repository, what to do, where it works (Terminal, In Forge or Sandboxed), how much it may decide, and the agent. |
 | Track page | One track in tabs: Design, Plan, PR, Chat and Issues. A design or plan can be edited and saved. A rail beside the tabs shows the track's state. |
 | Chat | The conversation of a Full access agent that runs under the relay or in a terminal: pieces of its log, Send, Stop, and pictures in a message. |
 

@@ -144,15 +144,15 @@ function inPage(width, label) {
     if (width === 1280 && !(pane && pane.scrollHeight >= pane.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(pane).overflowY))) out.push("j: the pane does not scroll: .tpane");
   }
   if (label.endsWith("start")) { // at every size: the issue list can be used, and nothing is drawn over a control
-    const list = document.querySelector(".p-issue .list");
-    if (!list || !visible(list) || box(list).height < 88) out.push("g: issue list is not visible or is under 88 px high (" + (list ? Math.round(box(list).height) : "none") + "): .p-issue .list");
+    const list = document.querySelector(".wis");
+    if (!list?.children.length || !visible(list) || box(list).height < Math.min(88, list.scrollHeight)) out.push("g: issue list is not visible or is under 88 px high (" + (list ? Math.round(box(list).height) : "none") + "): .wis");
     // Boxes do not tell it: a part squeezed to no height still draws its controls over the next part. So ask what a tap in the middle of each control hits.
-    for (const e of document.querySelectorAll("form.start :is(input,button,textarea)")) if (visible(e)) {
+    for (const e of document.querySelectorAll(".wk :is(input,button,textarea,select,a)")) if (visible(e) && !e.disabled) {
       e.scrollIntoView({ block: "center" });
       const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
-      if (!hit || !(hit === e || e.contains(hit) || e.closest("label")?.contains(hit))) out.push("h: a tap on " + name(e) + "[name=" + e.name + "] hits " + (hit ? name(hit) : "nothing"));
+      if (!hit || !(hit === e || e.contains(hit) || e.closest("label")?.contains(hit))) out.push("h: a tap on " + name(e) + " '" + (e.dataset.pick ?? e.textContent.trim()) + "' hits " + (hit ? name(hit) : "nothing"));
     }
-    for (const e of document.querySelectorAll(".dlg, .dlg .list")) e.scrollTop = 0; // the picture shows the top
+    for (const e of document.querySelectorAll(".wb, .wis")) e.scrollTop = 0; // the picture shows the top
   }
   if (label === "track chat") { // pictures: they load, stay inside their message, and every control to add or remove one can be tapped
     for (const i of document.querySelectorAll(".pic img")) {
@@ -515,11 +515,11 @@ async function main() {
     if (!(await run("!!document.querySelector('.cur')?.hidden"))) lines.push("walk: the search box does not hide the selected row");
     await press("Enter", "\r"); await new Promise((r) => setTimeout(r, 300));
     if (await run("location.pathname !== '/backlog' || !!document.querySelector('.dlg')")) lines.push("walk: Enter pressed the button of a hidden row");
-    // Start work: the button and the line beside it both follow the step (syncStart writes that button's label on each draw). Last: the refresh after it empties the seed.
-    const starts = "(() => { const b = document.querySelector('form.start button.primary'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
+    // Start work: the button and the line beside it both follow the step. Last: the refresh after it empties the seed.
+    const starts = "(() => { const b = document.querySelector('form.start .wfoot button'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
     await send("Page.navigate", { url: base + "/start?repo=/r/forge&draft=web-home" });
-    await until("!!document.querySelector('form.start button.primary')");
-    if (!(await run("(() => { const b = document.querySelector('form.start button.primary'); b.click(); return b.textContent === 'Starting…' && b.disabled; })()"))) lines.push("walk: a pressed Start does not say Starting… at once");
+    await until("!!document.querySelector('form.start .wfoot button')");
+    if (!(await run("(() => { const b = document.querySelector('form.start .wfoot button'); b.click(); return b.textContent === 'Starting…' && b.disabled; })()"))) lines.push("walk: a pressed Start does not say Starting… at once");
     await until(starts);
     if (!(await run(starts))) lines.push("walk: Start work does not show the step of its tap");
     seeded.slow.open?.();

@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { ICONS } from "./app/icons.js";
-import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
+import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODES, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { termControls, TERM_OFF } from "./model.js";
 import { laneSays, NO_ANSWER, samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, statusOf, phaseAt, trackFacts, REPO_ICONS, repoIcon, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
 
@@ -876,14 +876,10 @@ test("model.js and load.js keep starts from an issue or a brief on /forge:start"
   assert.equal((readFileSync(new URL("./load.js", import.meta.url), "utf8").match(/startArgs\(/g) ?? []).length, 2); // Full access and Sandboxed
 });
 
-test("Start: the two questions, the answer picked first, the line under Sandboxed, what Start sends to /forge:start", () => {
-  assert.equal(MODE_Q, "How much may it decide without you?");
-  assert.deepEqual(MODES, [["ask", "Ask", "It asks you each question."],
-    ["auto", "Auto", "It takes the usual answer for small questions. The design and the merge stay yours."],
-    ["yolo", "Yolo", "It also merges when the tests and the review pass."]]);
-  assert.equal(WHERE, "Where does it work?");
-  assert.deepEqual(WAYS, [["full-access", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
-    ["sandboxed", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask."]]);
+test("Start: the modes, the answer picked first, the line under Sandboxed, what Start sends to /forge:start", () => {
+  assert.deepEqual(MODES, [["ask", "Ask me", "It asks you each question."],
+    ["auto", "Auto: small choices", "It takes the usual answer for small questions. The design and the merge stay yours."],
+    ["yolo", "Yolo: everything", "It also merges when the tests and the review pass."]]);
   assert.equal(wayOf(null, buildWith("build-with: sandboxed\n")), "sandboxed"); assert.equal(wayOf(null, buildWith("build-with: full-access\n")), "full-access");
   assert.equal(wayOf(null, null), "full-access"); assert.equal(wayOf("full-access", "sandboxed"), "full-access");
   assert.equal(modeFor(null, null), "ask"); assert.equal(modeFor(null, "auto"), "auto"); assert.equal(modeFor("ask", "yolo"), "ask");
@@ -916,7 +912,7 @@ test("Start: the choice, and an agent that cannot run sandboxed", () => {
   assert.deepEqual(startWay({ muster: true, startKind: "gemini", kind: "gemini", line: "sandboxed" }), only);
   for (const no of [{ muster: false, kind: "claude" }, { muster: undefined, kind: "claude" }, { muster: false, kind: null }])
     assert.deepEqual(startWay({ startKind: "claude", line: "sandboxed", ...no }), only);
-  assert.match(REFUSED, /^That agent cannot start a run yet\. Pick another, or choose Full access\.$/);
+  assert.match(REFUSED, /^That agent cannot start a run yet\. Pick another agent, or another place\.$/);
 });
 
 test("a run start's launch arguments: one shape per start", () => {
@@ -1385,7 +1381,7 @@ test("engine answer: a draft of the same slug is still drawn beside a covered ru
   assert.equal(g.flatMap((x) => x.items).filter((i) => i.draft).length, 1);
 });
 
-import { modelFor, withModel, modelsOf, noModels, pickValue, pickedModel, buildModel } from "./model.js";
+import { modelFor, withModel, modelsOf, noModels, pickValue, pickedModel } from "./model.js";
 test("modelFor: Claude takes the name, codex, pi and omp their line, anything else nothing", () => {
   const text = "mode: yolo\ncodex-models: haiku=gpt-6-luna opus=gpt-6.2-sol\nomp-models: sonnet=openai/x\npi-models: haiku=\n";
   assert.equal(modelFor("claude", "haiku", null), "haiku");
@@ -1396,7 +1392,7 @@ test("modelFor: Claude takes the name, codex, pi and omp their line, anything el
   assert.equal(modelFor("codex", "haiku", null), null);
   assert.equal(modelFor("claude-alt", "haiku", text), null);
 });
-test("modelsOf, buildModel: Claude its four names, the others their line without provider, in MODEL_NAMES order", () => {
+test("modelsOf: Claude its four names, the others their line without provider, in MODEL_NAMES order", () => {
   const kind = (key, run = [key]) => ({ key, name: key, run });
   assert.deepEqual(modelsOf(kind("claude"), null), ["haiku", "sonnet", "opus", "fable"].map((name) => ({ name, label: name, model: name })));
   assert.deepEqual(modelsOf(kind("omp"), "omp-models: opus=openai-codex/gpt-6.2-sol haiku=openai-codex/gpt-6-luna\n"), [{ name: "haiku", label: "gpt-6-luna", model: "openai-codex/gpt-6-luna" }, { name: "opus", label: "gpt-6.2-sol", model: "openai-codex/gpt-6.2-sol" }]);
@@ -1418,9 +1414,6 @@ test("pickedModel: a name starts the model the page showed, or nothing (#737)", 
   assert.match(pickedModel(codex, "opus", was).refused, /from an older page/); // a value with no model is never taken on trust
   assert.match(pickedModel(codex, pickValue(m), null).refused, /could not be read/); // not "has no model"
   assert.deepEqual(pickedModel({ key: "claude", name: "Claude Code", run: ["claude"] }, "opus:opus", null), { name: "opus" }); // Claude needs no file
-  assert.equal(buildModel("build-model: opus\n"), "opus");
-  assert.equal(buildModel("build-model: gpt-9\n"), null);
-  assert.equal(buildModel(null), null);
 });
 test("withModel: one model in the command, and the run it was given is unchanged", () => {
   assert.deepEqual(withModel(["claude"], "haiku"), ["claude", "--model", "haiku"]);

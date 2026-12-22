@@ -83,18 +83,16 @@ test("POST /next says why an agent did not start", async () => {
   assert.ok((await said(app)).includes("The agent did not start: no window"));
 });
 
-test("GET /api/start asks both questions", async () => {
-  const { f, app } = setup();
+test("GET /api/start gives the modes and the issues; with no engine Sandboxed is there, off", async () => {
+  const { f, app } = setup(), sand = (j) => placeOf(j, "sandboxed").off;
   const r = await app(GET("/api/start", { repo: "/r/forge" }));
   assert.equal(r.status, 200);
   const j = JSON.parse(r.body);
-  assert.equal(j.where, "Where does it work?");
-  assert.equal(j.modeQ, "How much may it decide without you?");
-  assert.ok(j.ways.some(([k]) => k === "sandboxed"));
+  assert.deepEqual(j.modes.map(([k, label]) => [k, label]), [["ask", "Ask me"], ["auto", "Auto: small choices"], ["yolo", "Yolo: everything"]]);
   assert.deepEqual(j.issues.map((i) => i.title), ["Seven"]);
-  assert.ok(j.kinds.some((k) => k.key === "codex"));
+  assert.equal(sand(j), null);
   f.store.delete("forge.muster.");
-  assert.ok(!(await json(app, "/api/start", { repo: "/r/forge" })).ways.some(([k]) => k === "sandboxed"));
+  assert.equal(sand(await json(app, "/api/start", { repo: "/r/forge" })), "muster does not answer on this machine.");
 });
 
 test("GET /api/start asks which repository", async () => {
@@ -131,8 +129,7 @@ test("GET /api/start gives each place with its words, its agent kinds, and the r
   assert.deepEqual(j.places.map((p) => p.kinds.map((k) => k.key)), Array(3).fill(["claude", "codex"])); // every kind in every place: one it cannot start has its reason
   assert.deepEqual(j.places.map((p) => p.kinds.map((k) => k.off)), [[null, null], [null, "Forge cannot start Codex. Pick another agent or another place."], [null, null]]);
   assert.deepEqual(j.repos, [{ root: "/r/forge", label: "forge", icon: repoIcon("/r/forge") }]);
-  assert.deepEqual(placeOf(j, "terminal").kinds, j.kinds);
-  assert.deepEqual(placeOf(j, "forge").kinds[0], j.kinds.find((k) => k.key === "claude"));
+  assert.deepEqual(placeOf(j, "forge").kinds[0], placeOf(j, "terminal").kinds[0]);
   assert.equal(j.place, "terminal");
   assert.deepEqual([(await json(setup().app, "/api/start", { repo: "/r/forge", how: "forge" })).place, (await json(setup().app, "/api/start", { repo: "/r/forge", way: "sandboxed", how: "forge" })).place], ["forge", "sandboxed"]);
   const picked = await json(setup().app, "/api/start", { repo: "/r/forge", agent: "codex" });
@@ -150,6 +147,9 @@ test("GET /api/start: a place that cannot start is there with its reason", async
   assert.deepEqual(await off({ up: () => false }), ["terminal", window, silent, "An agent starts it, and none can open now: not in a terminal and not in Forge."]);
   assert.deepEqual(await off({ up: () => false }, false, { draft: "web-home" }), ["terminal", window, silent, null]); // a draft's run is started by Home itself
   assert.deepEqual(await off({ first: "forge", up: (how) => how === "terminal" }), ["forge", null, silent, null]);
+  const wants = setup({}, withLoop("build-with: sandboxed\n")); wants.f.store.delete("forge.muster."); // the repo's build-with is the wanted place, also with no engine: no other one is chosen for the person
+  const built = await json(wants.app, "/api/start", { repo: "/r/forge" });
+  assert.deepEqual([built.place, built.places[2].off], ["sandboxed", silent]);
 });
 
 test("POST /start opens the agent in the place that was picked, and in the server's own with none", async () => {
@@ -394,49 +394,31 @@ test("a failed start keeps the tab, the text and every choice", async () => {
   assert.ok((await said(app)).includes("no window"));
   const q = from(r), j = await json(app, "/api/start", Object.fromEntries(q));
   for (const k of ["from", "title", "brief", "also", "way", "mode", "agent", "custom", "model.codex"]) assert.equal(q.get(k), typed[k], k);
-  assert.equal(j.fromIssue, false);
-  assert.equal(j.way, "sandboxed");
-  assert.equal(j.mode, "yolo");
-  assert.equal(j.agent, "codex");
-  assert.equal(j.kinds.find((k) => k.key === "codex").models.find((m) => m.on).value, "haiku:gpt-6-luna");
+  assert.deepEqual([j.place, j.mode, placeOf(j, "sandboxed").kinds.find((k) => k.on).key], ["sandboxed", "yolo", "codex"]);
 });
 
 test("GET /api/start: a value that is no choice gives the default", async () => {
-  const { app } = setup();
-  const j = await json(app, "/api/start", { repo: "/r/forge", way: "x", mode: "x", agent: "x" });
-  assert.deepEqual([j.way, j.mode, j.agent], ["full-access", "ask", "claude"]);
-  const m = await json(setup({}, withLoop(LOOP)).app, "/api/start", { repo: "/r/forge", "model.codex": "x" });
-  assert.equal(m.kinds.find((k) => k.key === "codex").models.find((x) => x.on).value, "opus:gpt-6.2-sol");
+  const j = await json(setup().app, "/api/start", { repo: "/r/forge", way: "x", how: "x", mode: "x", agent: "x" });
+  assert.deepEqual([j.place, j.mode, placeOf(j, "terminal").kinds.find((k) => k.on).key], ["terminal", "ask", "claude"]);
 });
 
-test("GET /api/start has the picked issue when it is past the first 50", async () => {
+test("GET /api/start has every open issue: the app searches them as the person types", async () => {
   const { f, app } = setup();
   const one = f.store.get(f.core.issuesKey(null, "/r/forge")).data[0];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 60 }, (_, i) => ({ ...one, number: i + 1 })) });
-  const j = await json(app, "/api/start", { repo: "/r/forge", from: "issue", issue: "60" });
-  assert.equal(j.picked, 60);
-  assert.equal(j.fromIssue, true);
-  assert.ok(j.issues.some((i) => i.number === 60));
-  assert.equal(j.issues.length, 51);
+  assert.equal((await json(app, "/api/start", { repo: "/r/forge" })).issues.length, 60);
 });
 
-test("Where and How much are choices, each with one hint, and the defaults are picked", async () => {
-  const { app } = setup();
-  const b = await json(app, "/api/start", { repo: "/r/forge", from: "scratch" });
-  assert.deepEqual([b.way, b.mode], ["full-access", "ask"]);
-  assert.deepEqual(b.ways.map(([k, label]) => [k, label]), [["full-access", "Full access"], ["sandboxed", "Sandboxed"]]);
-  assert.deepEqual(b.modes.find(([k]) => k === "yolo"), ["yolo", "Yolo", "It also merges when the tests and the review pass."]);
-  const d = await json(setup({}, withLoop(LOOP)).app, "/api/start", { repo: "/r/forge", from: "scratch" });
-  assert.equal(d.agent, "claude");
-  assert.equal(d.kinds.find((k) => k.key === "claude").models.find((m) => m.on).value, "opus:opus");
-  const codex = d.kinds.find((k) => k.key === "codex");
-  assert.equal(codex.models.find((m) => m.on).value, "opus:gpt-6.2-sol");
-  assert.ok(codex.models.some((m) => m.label === "gpt-6.2-sol"));
+test("GET /api/start: each mode says what happens, and each agent kind has its models", async () => {
+  const d = await json(setup({}, withLoop(LOOP)).app, "/api/start", { repo: "/r/forge" }), [claude, codex] = placeOf(d, "terminal").kinds;
+  assert.deepEqual(d.modes.find(([k]) => k === "yolo"), ["yolo", "Yolo: everything", "It also merges when the tests and the review pass."]);
+  assert.deepEqual(claude.models.map((m) => m.value), ["haiku:haiku", "sonnet:sonnet", "opus:opus", "fable:fable"]);
+  assert.deepEqual(codex.models, [{ value: "haiku:gpt-6-luna", label: "gpt-6-luna" }, { value: "opus:gpt-6.2-sol", label: "gpt-6.2-sol" }]);
 });
 
 test("an agent kind with no models line shows the reason", async () => {
   const { app } = setup({}, withLoop("build-model: opus\n"));
-  const codex = (await json(app, "/api/start", { repo: "/r/forge", from: "scratch" })).kinds.find((k) => k.key === "codex");
+  const codex = placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "terminal").kinds.find((k) => k.key === "codex");
   assert.deepEqual(codex.models, []);
   assert.equal(codex.none, "Codex has no codex-models line in .claude/dev-loop.md.");
 });
@@ -448,7 +430,6 @@ test("a draft shows why a Sandboxed run takes no model", async () => {
   const plain = (await json(app, "/api/start", { repo: "/r/forge" })).sandNote; // #733: an issue or a brief keeps the model, and says whose it is
   assert.ok(!plain.includes("A Sandboxed run from a draft"));
   assert.equal(plain, "This model is for the agent that opens. The Sandboxed run it starts uses the engine's model.");
-  assert.ok(CSS.includes("form.start:has(input[name=way][value=sandboxed]:checked) :is(.mdraft,.msand){display:block}"));
 });
 
 test("a Sandboxed start from a draft sends no model to muster launch", async () => {
@@ -559,12 +540,9 @@ test("POST /start refuses an agent kind that is not installed now, and starts no
 });
 
 test("the Start data lists the agent kinds and, for each, its models, in one order", async () => {
-  const j = await json(setup({}, withLoop(LOOP)).app, "/api/start", { repo: "/r/forge", from: "scratch" });
-  assert.ok(j.kinds.length >= 2);
-  assert.deepEqual(j.kinds.map((k) => k.key), ["claude", "codex"]);
-  assert.ok(j.kinds.every((k) => k.models.length === 0 ? typeof k.none === "string" : k.none === null));
-  assert.ok(CSS.includes(".seg:has(label:nth-child(2) input:checked) ~ .seg-hint:nth-child(2 of .seg-hint){display:block}"));
-  assert.ok(CSS.includes("form.start:has(.seg.agents label:nth-child(2) input:checked) .mcol>.mnone:nth-child(2 of :is(.mk,.mnone)){display:block}"));
+  const { kinds } = placeOf(await json(setup({}, withLoop(LOOP)).app, "/api/start", { repo: "/r/forge" }), "terminal");
+  assert.deepEqual(kinds.map((k) => k.key), ["claude", "codex"]);
+  assert.ok(kinds.every((k) => k.models.length === 0 ? typeof k.none === "string" : k.none === null));
 });
 
 // The dialog's own rules (app/logic.js) on the server's real answer. states.test.js walks them; here are the values.

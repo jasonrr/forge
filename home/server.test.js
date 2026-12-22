@@ -680,7 +680,7 @@ test("serve: a stream that throws after the head ends the answer and runs the cl
 test("GET /api/start has one agent kind picked", async () => {
   const f = fakeCore(); seed(f);
   const d = JSON.parse((await mk(f)(rq({ path: "/api/start", query: new URLSearchParams("repo=/r/forge") }))).body);
-  assert.equal(d.kinds.filter((k) => k.on).length, 1);
+  assert.deepEqual(d.places.map((p) => p.kinds.filter((k) => k.on).length), [1, 1, 1]);
 });
 
 test("document and ordinary POSTs have separate transport limits", portless, async () => {

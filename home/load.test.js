@@ -410,7 +410,7 @@ test("prepareStart Sandboxed: no command; a paused issue is refused", async () =
   assert.equal(f.calls.length, 0); assert.equal(r.path, "/r");
   assert.equal(r.task.args, model.startArgs({ issue: issue5, title: "Add ring", brief: "", mode: "ask", agent: "claude" }));
   const paused = { number: 6, title: "Paused: x", labels: [], body: "Branch: `feat/x`" }; assert.notEqual(model.pausedBranch(paused), null);
-  assert.deepEqual(await ps(L, { way: "sandboxed", issue: paused }), { ok: false, field: "place", message: "This issue was paused with work on its branch. Choose Full access to resume it." });
+  assert.deepEqual(await ps(L, { way: "sandboxed", issue: paused }), { ok: false, field: "place", message: "This issue was paused with work on its branch. Pick Terminal or In Forge to resume it." });
 });
 test("prepareStart Full access: free branch", async () => {
   const f = fake((cmd, args) => (args.includes("show-ref") ? bad : ok(""))), L = createLoader(f.A), b = model.branchFor(issue5, "Add ring");

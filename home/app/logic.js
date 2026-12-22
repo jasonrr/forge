@@ -31,12 +31,9 @@ export const matches = (text, q) => String(q ?? "").toLowerCase().split(" ").map
 // so the server keeps its one-time message. gone is the address's own, shown once, and a later auto load leaves it out.
 export const homeAsk = ({ repo, gone, auto: addr }, auto) => ({ repo, gone: auto ? undefined : gone, auto: auto || addr === "1" ? "1" : undefined });
 
-// The Start button's words: it names the issue picked on the issue tab.
-export const startLabel = (issue) => (issue ? "Start on #" + issue : "Start");
-
 // What a pressed button says from the tap until the first step or the answer: the doing form of its own label. A label that is not Home's own (a request's choice) keeps its words. It names no outcome.
 const DOING = new Map([["Merge", "Merging…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Done", "Recording…"], ["Remove worktree", "Removing worktree…"], ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"]]);
-export const doing = (label) => DOING.get(label) ?? (/^Start( work| on #\d+| it with Full access)?$/.test(label) ? "Starting…" : label + "…");
+export const doing = (label) => DOING.get(label) ?? (/^Start( work| it with Full access)?$/.test(label) ? "Starting…" : label + "…");
 
 // Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
 // Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "start", "toast"), {} for a key that is taken and does nothing, null for a key that is not Home's.
@@ -74,16 +71,6 @@ export const elsewhere = (a, b, first) => { const place = ({ page, params }) => 
 export const UNREACHED = "Could not reach web Home.";
 export const unanswered = (status) => (status === 413 ? { ok: false, toast: { tone: "stop", title: "The text is too long. Nothing ran.", text: "", sticky: true } }
   : { ok: false, lost: true, toast: { tone: "stop", title: status ? "That failed." : UNREACHED, text: "It may have run: look at Home before you try again.", sticky: true } });
-
-// The Start form's picks that its new choices do not have any more, as a line for the person, or "". on: name -> value of the picked radios; was, now: GET /api/start's data.
-export function dropped(on, was, now) {
-  const says = (gone, to) => `${gone} is not offered now: ${to} is picked.`, wayOf = (d, key) => d.ways.find(([k]) => k === key)?.[1], kindOf = (d, key) => d.kinds.find((k) => k.key === key);
-  const out = [], kind = kindOf(now, on.agent), named = (d) => kindOf(d, on.agent)?.models.find((m) => m.value.split(":")[0] === on["model." + on.agent]?.split(":")[0]);
-  if (!wayOf(now, on.way)) out.push(says(wayOf(was, on.way), wayOf(now, now.way)));
-  if (!kind) out.push(says(kindOf(was, on.agent).name, kindOf(now, now.agent).name));
-  else if (on.custom === "1" && named(was) && !named(now)) out.push(kind.models.length ? says(named(was).label, kind.models.find((m) => m.on).label) : `${named(was).label} is not offered now: ${kind.name} starts with its own model.`);
-  return out.join(" ");
-}
 
 // The document editor's save. Each text is at most 1 MiB UTF-8 with its line ends as \n, the way the server counts.
 const MIB = 1048576, bytes = (s) => new TextEncoder().encode(String(s ?? "").replaceAll("\r\n", "\n")).length;
@@ -161,14 +148,14 @@ export function afterPost({ ok, toast, confirm, location }, route, moved = false
   return out;
 }
 
-// What main.js does with a POST's answer: the toast, the confirm, the way on, the new data, and what becomes of a Start form. The walk of states.test.js calls it too. main.js itself still ends the tap and resets a form that ran.
+// What main.js does with a POST's answer: the toast, the confirm, the way on, the new data, and whether a Start form stays. The walk of states.test.js calls it too. main.js itself still ends the tap and resets a form that ran.
 // at, now: the place (leftPlace) the form was sent from, and the one the person is at. openConfirm: the confirm that is open now. own: the confirm this POST was sent from, or null.
 // start: it is the Start form; offScreen: that form is not on the screen any more.
-// Gives { toast?, confirm?, go?, load, away, closes, unsent, stays }: go, a route to another place; load, read the data again; away, the answer only says what happened; closes, the open confirm goes;
-// unsent, the text of a Start is kept for the next time it opens; stays, the Start form stays and says why.
+// Gives { toast?, confirm?, go?, load, away, closes, stays }: go, a route to another place; load, read the data again; away, the answer only says what happened; closes, the open confirm goes;
+// stays, the Start form stays and says why.
 export function answered(result, { at, now, openConfirm, own, route, under, start = false, offScreen = false }) {
   const gone = offScreen || leftPlace(at, now), waits = !gone && confirmWaits(result, openConfirm, own), away = gone || waits, { go, reload, ...next } = afterPost(result, route, away, waits, under);
-  return { ...next, away, closes: !next.confirm && !!own && openConfirm === own, unsent: start && away && !result.ok, stays: start && !away && !result.ok,
+  return { ...next, away, closes: !next.confirm && !!own && openConfirm === own, stays: start && !away && !result.ok,
     // The repository or the track on screen needs no new address, only new data.
     ...(go && leftPlace(now, { page: go.page, repo: go.params.repo ?? now.repo, path: go.params.path }) ? { go } : {}),
     load: reload || (away && !!result.ok && (!at.repo || !now.repo || now.repo === at.repo)) }; // elsewhere on the same repository, or on a list, which has every repository's rows: its data is new

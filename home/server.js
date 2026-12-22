@@ -14,7 +14,7 @@ import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.j
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, cardParts, trackParts, trackHref, TABS } from "./page.js";
 import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, WHERE, MODE_Q, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
+  MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, REFUSED, modelsOf, noModels, pickedModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -371,23 +371,16 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const startOf = async (query) => {
     const repo = repoOf(query);
     if (!repo) return { repos: core.repos };
-    const sent = Object.fromEntries(query), one = (list, v) => (list.some(([k]) => k === v) ? v : null);
-    const kinds = kindsNow(), def = kinds.find((a) => a.key === sent.agent) ?? pickAgent(kinds) ?? CLAUDE;
-    const dl = await core.devLoop(repo.root, null, script);
-    const muster = !!core.musterOf(null)?.starts, offer = kinds.some((a) => canStartRun({ muster, kind: kindFor(a.key) }));
+    const sent = Object.fromEntries(query), one = (list, v) => (list.some(([k]) => k === v) ? v : null), dl = await core.devLoop(repo.root, null, script);
     let draft = null, issues = null;
-    const q = query.get("q") ?? "";
     if (query.get("draft")) { draft = draftOf(repo, query.get("draft")); if (!draft) return { gone: true }; }
     else {
       let all = A.cache.get(core.issuesKey(null, repo.root))?.data;
       if (all === undefined) all = await core.loadIssues(repo.root, null);
-      issues = all ? all.filter((i) => matchQ(i, q)).slice(0, 50) : null;
-      const mine = all?.find((i) => i.number === Number(sent.issue)); // an issue picked after a search can be past the first 50
-      if (mine && issues && !issues.includes(mine)) issues.unshift(mine);
+      issues = all ?? null; // all of them: the app searches as the person types
     }
-    const text = dl?.text ?? null;
-    return { repo, repos: core.repos, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent, build: buildModel(text),
-      way: offer ? wayOf(one(WAYS, sent.way), dl?.buildWith ?? null) : "full-access", mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null), text, places: await placesOf({ draft, muster }) };
+    return { repo, draft, issues, text: dl?.text ?? null, places: await placesOf({ draft, muster: !!core.musterOf(null)?.starts }),
+      agent: sent.agent ?? pickAgent(kindsNow())?.key, how: sent.how, way: wayOf(["full-access", "sandboxed"].includes(sent.way) ? sent.way : null, dl?.buildWith ?? null), mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null) };
   };
   // Every place of the Start dialog, also one that is off: { key, kinds, off }. Each has every kind that is installed for some place: one it cannot start is sent off with its reason, never left out (#861).
   const placesOf = async ({ draft, muster }) => {
@@ -395,22 +388,16 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return [...HOWS.map((how) => sand.openers.find((o) => o.how === how)).map(({ how, kinds, off }) => ({ key: how, off, kinds: sand.kinds.map((a) => kinds.find((k) => k.key === a.key) ?? { ...a, off: notHere(how, a.name) }) })),
       { key: "sandboxed", off: sand.off, kinds: sand.kinds.filter((a) => canStartRun({ muster: true, kind: kindFor(a.key) })).map((a) => ({ ...a, off: sand.why(a) })) }];
   };
-  // Those facts as data, with the defaults: which tab, and which model of each kind.
+  // Those facts as data, with the defaults: the place, the mode, and the agent kind of each place (on). The place is the wanted one, also when it is off: no other place is chosen for the person.
   const startData = (v) => {
     const repos = reposOf(new Map()), now = Date.now();
     if (!v.repo) return { repo: null, repos };
-    // One agent kind as the form draws it. on: the kind that is picked. A place that cannot start the picked kind picks its own first one.
-    const kindData = (a, on) => {
-      const list = modelsOf(a, v.text), pick = (v.typed["model." + a.key] ?? "").split(":")[0], model = list.find((m) => m.name === pick) ?? list.find((m) => m.name === v.build) ?? list[0];
-      return { key: a.key, name: a.name, on, off: a.off ?? null, none: list.length ? null : noModels(a, v.text), models: list.map((m) => ({ value: pickValue(m), label: m.label, on: m === model })) };
-    };
-    const kindsData = (list) => { const can = list.filter((a) => !a.off), on = can.find((a) => a.key === v.def.key) ?? can[0]; return list.map((a) => kindData(a, a === on)); };
+    const kindData = (a, on) => { const list = modelsOf(a, v.text); return { key: a.key, name: a.name, on, off: a.off ?? null, none: list.length ? null : noModels(a, v.text), models: list.map((m) => ({ value: pickValue(m), label: m.label })) }; };
+    const kindsData = (list) => { const can = list.filter((a) => !a.off), on = can.find((a) => a.key === v.agent) ?? can[0]; return list.map((a) => kindData(a, a === on)); }; // a place that cannot start that kind has its own first one
     return { repo: { root: v.repo.root, name: v.repo.root.split("/").pop() }, repos, draft: v.draft && { slug: v.draft.slug, title: humanize(v.draft.slug), line: sandboxedLine({ draft: v.draft }) },
-      issues: v.issues && v.issues.map((i) => ({ number: i.number, title: i.title, meta: backlogRow(i, now).meta })), q: v.q, picked: v.picked,
-      fromIssue: v.typed.from ? v.typed.from === "issue" : !!v.picked || !!v.issues?.length || !!v.q,
-      kinds: kindsData(v.kinds), places: v.places.map((p) => ({ key: p.key, label: PLACES[p.key].label, text: PLACES[p.key].text, off: p.off, kinds: kindsData(p.kinds) })),
-      place: v.way === "sandboxed" ? "sandboxed" : HOWS.includes(v.typed.how) ? v.typed.how : A.first, // the wanted one, also when it is off: no other place is chosen for the person
-      agent: v.def.key, ways: WAYS.filter(([k]) => k !== "sandboxed" || v.offer), way: v.way, modes: MODES, mode: v.mode, where: WHERE, modeQ: MODE_Q,
+      issues: v.issues && v.issues.map((i) => ({ number: i.number, title: i.title, meta: backlogRow(i, now).meta })),
+      places: v.places.map((p) => ({ key: p.key, label: PLACES[p.key].label, text: PLACES[p.key].text, off: p.off, kinds: kindsData(p.kinds) })),
+      place: v.way === "sandboxed" ? "sandboxed" : HOWS.includes(v.how) ? v.how : A.first, modes: MODES, mode: v.mode,
       sandNote: v.draft ? "A Sandboxed run from a draft uses the engine's model." : "This model is for the agent that opens. The Sandboxed run it starts uses the engine's model." };
   };
   // An API's answer for what is not there. While the first load still runs nobody knows, so it is not a 404: the app offers Try again.
