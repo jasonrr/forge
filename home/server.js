@@ -336,7 +336,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // The two places an agent opens. openerOf: the agent kinds one place can start now, and why it can start none (off), or null.
   const HOWS = ["terminal", "forge"];
   const openerOf = async (how) => {
-    const kinds = how === A.first ? kindsNow() : ((await A.kindsOf(how).catch(() => null)) ?? []).filter((a) => a.installed);
+    // The server's own place offers CLAUDE only while the list is not known: a known list with none installed is NO_KIND, as in the other place.
+    const kinds = how === A.first && !core.agentList(null)?.length ? kindsNow() : ((how === A.first ? core.agentList(null) : await A.kindsOf(how).catch(() => null)) ?? []).filter((a) => a.installed);
     return { how, kinds, off: !A.up(how) ? PLACES[how].off : kinds.length ? null : NO_KIND };
   };
   // The place of a start that names none: the server's own (--multiplexer). Sandboxed names none either, and its agent opens where one can.
@@ -828,7 +829,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const sandboxed = form.get("way") === "sandboxed", how = (!sandboxed && form.get("how")) || placeFor(sandboxed); // how: the place that was picked, "terminal" or "forge"
         if (!HOWS.includes(how)) return back("That place is not known. Nothing started.");
         // Sandboxed: the kinds of today, not one place's. A start from a draft opens no agent, so no closed place stops it.
-        const { kinds, off } = sandboxed ? { kinds: kindsNow(), off: slug || A.up(how) ? null : NO_OPENER } : await openerOf(how);
+        const { kinds, off } = sandboxed ? { kinds: kindsNow(), off: !core.musterOf(null)?.starts ? PLACES.sandboxed.off : slug || A.up(how) ? null : NO_OPENER } : await openerOf(how);
         if (off) return back(off);
         const agent = kinds.find((a) => a.key === form.get("agent")) ?? (form.get("agent") ? null : pickAgent(kinds) ?? CLAUDE);
         if (!agent) return back(sandboxed || how === A.first ? "That agent is not installed now. Pick again." : `${PLACES[how].label} cannot start that agent now. Pick another.`); // never another kind in its place: the model radio the form sent is the other kind's

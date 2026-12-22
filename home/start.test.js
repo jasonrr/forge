@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp, actOf } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
-import { REFUSED, PLACES } from "./model.js";
+import { REFUSED, PLACES, NO_KIND } from "./model.js";
 import { CSS } from "./page.js";
 
 const here = { root: "/r/forge", on: null };
@@ -207,12 +207,36 @@ test("POST /start with no title starts nothing", async () => {
   assert.ok((await said(app)).includes("Pick an issue or type a title."));
 });
 
-test("POST /start refuses Sandboxed where no run can start", async () => {
+test("POST /start refuses Sandboxed with the reason GET /api/start gives when muster does not answer", async () => {
+  for (const over of [{}, { up: () => false }]) {
+    const { f, app } = setup(over);
+    f.store.delete("forge.muster.");
+    const why = placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "sandboxed").off;
+    await app(POST("/start", { ...scratch, way: "sandboxed" }));
+    assert.equal(f.opened.length, 0);
+    const told = await said(app);
+    assert.ok(told.includes(why) && !told.includes(REFUSED), told);
+  }
+});
+
+test("POST /start refuses Sandboxed for a kind that cannot start a run while muster answers", async () => {
   const { f, app } = setup();
-  f.store.delete("forge.muster.");
-  await app(POST("/start", { ...scratch, way: "sandboxed" }));
+  f.store.set("forge.agents", { "": [{ key: "zz", name: "Zz", run: ["zz"], installed: true }] });
+  await app(POST("/start", { ...scratch, way: "sandboxed", agent: "zz" }));
   assert.equal(f.opened.length, 0);
   assert.ok((await said(app)).includes(REFUSED));
+});
+
+test("the default place with no agent kind installed is off before a start makes anything; a list not read yet still offers Claude", async () => {
+  const { f, app } = setup({}, gitOk);
+  f.store.set("forge.agents", { "": [{ key: "pi", name: "Pi", run: ["pi"], installed: false }] });
+  assert.equal(placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "terminal").off, NO_KIND);
+  const r = JSON.parse((await app({ ...POST("/start", { ...scratch, agent: "claude" }), ...JSONS })).body);
+  assert.deepEqual([r.ok, f.opened.length, f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree"))], [false, 0, false]);
+  assert.ok((r.toast.title + r.toast.text).includes(NO_KIND));
+  f.store.delete("forge.agents");
+  const unread = placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "terminal");
+  assert.deepEqual([unread.off, unread.kinds.map((k) => k.key)], [null, ["claude"]]);
 });
 
 test("POST /start Sandboxed opens the agent in the main checkout", async () => {
