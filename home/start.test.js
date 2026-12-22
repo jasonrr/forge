@@ -205,6 +205,7 @@ test("a Sandboxed start with no draft opens its agent only in a place that can s
   const none = setup({ ...only, kindsOf: async () => [] }, gitOk); // no kind can open anywhere: the whole place is off
   assert.equal((await json(none.app, "/api/start", { repo: "/r/forge" })).places[2].off, NO_OPENER);
   const shut = setup({ up: () => false }, gitOk);
+  assert.deepEqual((await json(shut.app, "/api/start", { repo: "/r/forge", way: "sandboxed" })).places[2].kinds.map((k) => [k.on, !!k.off]), [[false, true], [false, true]]); // every kind is off: none is the picked one
   await shut.app(POST("/start", { ...scratch, way: "sandboxed" }));
   assert.equal(shut.f.opened.length, 0);
   assert.ok((await said(shut.app)).includes(NO_OPENER));

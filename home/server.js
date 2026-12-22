@@ -398,7 +398,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const list = modelsOf(a, v.text), pick = (v.typed["model." + a.key] ?? "").split(":")[0], model = list.find((m) => m.name === pick) ?? list.find((m) => m.name === v.build) ?? list[0];
       return { key: a.key, name: a.name, on, off: a.off ?? null, none: list.length ? null : noModels(a, v.text), models: list.map((m) => ({ value: pickValue(m), label: m.label, on: m === model })) };
     };
-    const kindsData = (list) => { const can = list.filter((a) => !a.off), on = can.find((a) => a.key === v.def.key) ?? can[0] ?? list[0]; return list.map((a) => kindData(a, a === on)); };
+    const kindsData = (list) => { const can = list.filter((a) => !a.off), on = can.find((a) => a.key === v.def.key) ?? can[0]; return list.map((a) => kindData(a, a === on)); };
     const can = v.places.filter((p) => !p.off && p.key !== "sandboxed").map((p) => p.key);
     return { repo: { root: v.repo.root, name: v.repo.root.split("/").pop() }, repos, draft: v.draft && { slug: v.draft.slug, title: humanize(v.draft.slug), line: sandboxedLine({ draft: v.draft }) },
       issues: v.issues && v.issues.map((i) => ({ number: i.number, title: i.title, meta: backlogRow(i, now).meta })), q: v.q, picked: v.picked,
