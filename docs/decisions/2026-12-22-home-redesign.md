@@ -64,3 +64,4 @@ Not settled, and it blocks only the Home list stage: the icons (state, repositor
 - activity T1 commit 1ed61de3 — deviation: none. Ruled, not changed (review p3): in a Sandboxed run a parallel tool that ends while a permission dialog is open ends the `waiting` mark early; the open request itself stays on the row, and telling the tools apart would need the request files in every tool hook — not fixed: none
 - activity T2 commit d737982d — deviation: none. Dropped (review p3, a helper's dialog hides the tool calls of the main agent): the three callers drop every event with `agent_id` before `hooked` — not fixed: https://github.com/jasonrr/forge/issues/855
 - activity T3 commit 218febcb — deviation: none — not fixed: none
+- activity T4 commit f401eaa1 — deviation: commit 9c2a2891: the comment and `docs/surfaces.md` say that the lists move with the clock too, not only `end` (review p3), so a later stage keeps all of `activity` out of the digest — not fixed: none
