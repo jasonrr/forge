@@ -18,10 +18,10 @@ const here = () => routeOf(location.pathname + location.search);
 
 // Which Start form an address is: the same one keeps every field (a search changes only its issue list), another one is drawn new.
 const formOf = ({ params: { repo, draft, issue } }) => JSON.stringify([repo, draft, issue]);
-// home: the last data drawn. counted: the last one whose Needs-you count was known, for the title. lost: the last read of Home failed. under: the address of the last list, which a dialog lies over and a track goes back to. backlogs: root -> GET /api/backlog's data or "failed". open: the key of the row whose open part is drawn. places: GET /api/start's, read only while the default place is down. track: the open track's data (null: loading). pending: newer data of the page on screen (Home or the track), held while a person types. start: the dialog's data (null: loading); dlgFailed: its last fetch, or the track's, failed.
+// home: the last data drawn. counted: the last one whose Needs-you count was known, for the title. lost: the last read of Home failed. under: the address of the last list, which a dialog lies over and a track goes back to. backlogs: root -> GET /api/backlog's data or "failed". open: the key of the row whose open part is drawn. track: the open track's data (null: loading). pending: newer data of the page on screen (Home or the track), held while a person types. start: the dialog's data (null: loading); dlgFailed: its last fetch, or the track's, failed.
 // unsent: { form, params }: a Start the server refused after the person had left it; the same form opens with it once.
 // said: the line beside the Start button. The listeners read state; draw is App's setter.
-let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(listRoute(read(LIST)))), backlogs: {}, open: null, places: null, track: null, pending: null, start: null, dlgFailed: false, said: null, unsent: null, confirm: null, toasts: storedToasts() }, draw = () => {};
+let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(listRoute(read(LIST)))), backlogs: {}, open: null, track: null, pending: null, start: null, dlgFailed: false, said: null, unsent: null, confirm: null, toasts: storedToasts() }, draw = () => {};
 const unsentOf = (route) => (state.unsent?.form === formOf(route) ? state.unsent.params : {});
 // The tab's title is the title of the page on screen.
 const titleOf = ({ route, home, counted, track, start }) => {
@@ -82,7 +82,6 @@ const loadHome = async (auto) => {
   const was = state.home?.repos.map((r) => r.root).join("\n"), held = state.home && isBusy("details.menu.pick[open]");
   update({ lost: false, ...(home.countKnown ? { counted: home } : {}), ...(held ? { pending: home, home: { ...state.home, codeChanged: home.codeChanged } } : { home, pending: null }) }); // counted: also while a field holds the data back; an unknown count keeps the last one
   if (!auto || state.route.page === "backlog" || was !== home.repos.map((r) => r.root).join("\n")) loadBacklogs();
-  if (home.up) { placed = ++askedP; if (state.places) update({ places: null }); } else if (home.repos.length) loadPlaces(home.repos[0].root);
   if ((gone || addr) && !auto) { // its toast shows once, and the address asks no more
     const { gone: _, auto: __, ...params } = state.route.params, route = { ...state.route, params };
     history.replaceState(null, "", hrefOf(route));
@@ -108,17 +107,6 @@ const loadBacklogs = async () => {
     return [root, searchOf.get(had) === search ? had : "failed"]; // rows of another search are never kept
   }));
   if (n === askedB) update({ backlogs: Object.fromEntries(got) });
-};
-// Each ask takes the next number, and so does a read of Home with the default place up: an answer older than the one taken last is dropped, so it never puts old places back.
-let askedP = 0, placed = 0;
-const loadPlaces = async (repo) => {
-  const n = ++askedP;
-  try {
-    const r = await fetch("/api/start?" + new URLSearchParams({ repo }), { headers: JSON_HEAD });
-    if (r.status !== 200) return;
-    const { places } = await r.json();
-    if (n > placed) { placed = n; update({ places }); }
-  } catch { /* the next read of Home asks again */ }
 };
 
 // An answer for a tab the person has left is dropped too: each tap on a tab is a route of its own.
@@ -430,7 +418,7 @@ const watchBar = () => {
 
 let chatOpen = null; // "<track>|<chat id>" of the chat whose tab was shown
 function App() {
-  const [{ route, home, under, backlogs, lost, open, places, track, pending, start, dlgFailed, said, confirm, toasts }, set] = useState(state);
+  const [{ route, home, under, backlogs, lost, open, track, pending, start, dlgFailed, said, confirm, toasts }, set] = useState(state);
   const stream = streamOf({ route, home, track });
   // The chat mounts when its tab is first shown for this track and chat, and stays until the person leaves the track.
   const chatKey = route.page === "track" && track?.chat ? track.place.track + "|" + track.chat.id : null;
@@ -447,7 +435,7 @@ function App() {
     systemDark.addEventListener("change", () => update({}));
     root.addEventListener("change", (e) => { typed.note(e.target); syncStart(); });
     setInterval(() => {
-      if (failed || live?.readyState !== EventSource.OPEN || (!onTrack() && state.home?.up === false)) load(true); // default place down: another one can come up with no "changed"
+      if (failed || live?.readyState !== EventSource.OPEN || (!onTrack() && state.home?.up === false)) load(true); // no place is up: one can come up with no "changed"
       if (live?.readyState === EventSource.CLOSED) follow(streamOf(state)); // one bad answer closes it for good
       if (!onTrack()) loadBacklogs();
     }, 60000);
@@ -475,7 +463,7 @@ function App() {
     else if (dialog && !root.querySelector(".dlg").contains(document.activeElement)) root.querySelector(".dlg [data-close]").focus();
   }, [confirm, dialog, route.page, filled, dlgFailed]); // a link that was tapped in a dialog can go with its part
   // #page stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
-  return html`<div id="page">${route.page === "track" ? html`<${Track} data=${track} back=${under} failed=${dlgFailed} retry=${hrefOf(route)} opened=${chatKey !== null && chatOpen === chatKey} onToast=${say} onChanged=${() => load(true)} />` : html`<${Lists} at=${placeOf(list)} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} places=${places} />`}</div>
+  return html`<div id="page">${route.page === "track" ? html`<${Track} data=${track} back=${under} failed=${dlgFailed} retry=${hrefOf(route)} opened=${chatKey !== null && chatOpen === chatKey} onToast=${say} onChanged=${() => load(true)} />` : html`<${Lists} at=${placeOf(list)} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} />`}</div>
     <${Toasts} list=${toasts} />${pending && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ [onTrack() ? "track" : "home"]: state.pending, pending: null })}>New data</button>` : null}
     ${route.page === "start" ? html`<${Start} data=${start} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${formOf(route)} params=${{ ...route.params, ...unsentOf(route) }} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
 }

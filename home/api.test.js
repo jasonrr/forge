@@ -74,11 +74,14 @@ test("GET /api/home: a dev-loop read that never ends holds up no draw for a repo
   assert.equal(f.calls.filter((c) => c.cmd === "bash" && c.opts.cwd === "/r/show").length, 1); // the next draws start no second read
 });
 
-test("up of GET /api/home and /api/backlog is the default place's, whatever the other one can do", async () => {
-  for (const [up, want] of [[(how) => how === "forge", false], [(how) => how !== "forge", true], [() => false, false]]) {
+test("up of GET /api/home and /api/backlog is true when any place can open an agent; a button that needs the default place is there, off with its reason, while that one is down", async () => {
+  for (const [up, want, first] of [[(how) => how === "forge", true, "off"], [(how) => how !== "forge", true, "post"], [() => false, false, "off"]]) {
     const { app } = setup({ over: { up } });
-    assert.equal((await home(app)).up, want);
+    const h = await home(app), step = h.lanes.flatMap((l) => l.rows).find((r) => r.key === "t::/w/feat-x").acts[0];
+    assert.deepEqual([h.up, step.label, first in step], [want, "Start", true]);
+    if (step.off) assert.deepEqual(step, { label: "Start", off: "No Herdr window is open on this machine." }); // nothing to send
     assert.equal(JSON.parse((await app(rq({ path: "/api/backlog", query: new URLSearchParams("repo=/r/forge") }))).body).up, want);
+    for (const path of ["/next", "/pause"]) assert.equal((await send(app, path, { repo: "/r/forge", key: "t::/w/feat-x", track: "/w/feat-x", branch: "feat/x", step: "Start" })).ok, path === "/next" && !step.off, path); // the step's tap goes first, so Pause is refused also where it could run
   }
 });
 
@@ -601,7 +604,7 @@ test("GET /api/track: the buttons are the rows' own list and Pause, each with th
   for (const a of d.rail.acts) for (const [k, v] of Object.entries(place)) assert.equal(a.fields[k], v, a.label + " " + k);
   assert.equal((await send(app, "/pause", d.rail.acts[1].fields)).location, TRACK_AT("plan"));
   assert.deepEqual((await track(app)).rail.acts, [{ label: "Started", done: true }]);
-  assert.deepEqual((await track(trackSetup({ up: false }).app)).rail.acts, []);
+  assert.deepEqual((await track(trackSetup({ up: false }).app)).rail.acts, ["Resume", "Pause → issue"].map((label) => ({ label, off: "No Herdr window is open on this machine." })));
 });
 
 test("GET /api/track: a request, a reply and an approval, and each answer comes back to the Track page", async () => {

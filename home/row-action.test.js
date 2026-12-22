@@ -85,7 +85,8 @@ test("the walk, web Home: actOf maps each row to its link, its post or nothing",
   for (const c of CASES) {
     const agents = (c.row.item?.agents ?? []).map((a) => ({ ...a, key: "claude", cwd: c.row.item.path, ...(c.mux ? { mux: c.mux } : {}) }));
     assert.deepEqual(actOf(c.lane, c.row, { here, up: true, agents }), c.web, c.name);
-    assert.equal(actOf(c.lane, c.row, { here, up: false, agents }), null, c.name + ", with no multiplexer");
+    const why = "No window.", down = actOf(c.lane, c.row, { here, up: false, why, agents }); // the default place is down: a link still leads, any other button is there with the reason and nothing to send
+    assert.deepEqual(down, c.web?.post ? { label: c.web.label, off: why } : c.web, c.name + ", with the default place down");
   }
   const at = (name) => CASES.find((x) => x.name === name);
   const again = (c, key) => actOf(c.lane, c.row, { here, up: true, started: (k) => k === key });
@@ -103,14 +104,15 @@ test("the walk, web Home: actsOf gives each row's buttons as data, in the order 
     const step = !w ? [] : w.href ? [{ label: w.label, cls: "btn", href: w.href }] : w.post === "/focus" ? [{ label: w.label, focus: w.fields }] : [{ ...w, ...(c.kind === "remove" ? { nokey: true } : {}), pick: true }];
     const rest = [...(c.retry ? [{ label: "Try again", post: "/retry", fields: f }] : []), ...(c.archive ? [{ label: "Archive", post: "/archive", fields: f }] : [])];
     assert.deepEqual(actsOf(c.lane, c.row, { here, up: true, agents }), [...step, ...rest], c.name);
-    assert.deepEqual(actsOf(c.lane, c.row, { here, up: false, agents }), rest, c.name + ", with no multiplexer");
+    assert.deepEqual(actsOf(c.lane, c.row, { here, up: false, why: "No window.", agents }), [...(w?.post ? [{ label: w.label, off: "No window.", ...(c.kind === "remove" ? { nokey: true } : {}) }] : step), ...rest], c.name + ", with the default place down");
   }
   const lane = { key: "flight" }, row = (item) => ({ key: "t::/w/x", item, on: null, run: item.run ?? null }), labels = (r, o = {}) => actsOf(lane, r, { here, up: true, ...o }).map((a) => a.label);
   const next = (step) => ({ key: "t::/w/x", repo: "/r/forge", branch: "feat/x", step, track: "/w/x", tab: "plan" });
+  assert.deepEqual(actsOf(lane, row(track({ ahead: 0 })), { here, up: false, why: "No window." }), [{ label: "Start", off: "No window." }, { label: "Remove worktree", off: "No window.", nokey: true }]);
   assert.deepEqual(actsOf(lane, row(track({ ahead: 0 })), { here, up: true, extra: { track: "/w/x", tab: "plan" } }), [{ label: "Start", post: "/next", fields: next("Start"), pick: true }, { label: "Remove worktree", post: "/next", fields: next("Remove worktree"), nokey: true, pick: true }]);
   assert.deepEqual(actsOf(lane, row(track()), { here, up: true, started: () => true }), [{ label: "Started", done: true }]);
   const run = { card: "t_stop", runState: "working", kind: "sandboxed", stop: null, canStop: true };
-  assert.deepEqual(actsOf(lane, row(track({ run })), { here, up: false }), [{ label: "Stop", post: "/stop", fields: { card: "t_stop", repo: "/r/forge", label: "Stop" }, nokey: true }]);
+  assert.deepEqual(actsOf(lane, row(track({ run })), { here, up: false, why: "No window." }), [{ label: "Start", off: "No window." }, { label: "Stop", post: "/stop", fields: { card: "t_stop", repo: "/r/forge", label: "Stop" }, nokey: true }]);
   assert.deepEqual(labels(row(track({ run: { ...run, canStop: false, stop: { phase: "stopped" } } })), { up: false }), ["Archive"]);
   const problem = { key: "problem::x", item: bare({ problem: { card: "t_m:activation", kind: "needs_input", text: "x", at: 0, run: "t_m" } }), on: null, run: null };
   assert.deepEqual(actsOf({ key: "needs" }, problem, { here, up: true }), [{ label: "Done", post: "/activated", fields: { card: "t_m:activation", repo: "/r/forge" }, nokey: true }]);

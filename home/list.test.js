@@ -1,7 +1,7 @@
 // The list views: the rules of a row (logic.js) and what the components draw (views.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { doing, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, screenOf, talliesOf, rowsOf } from "./app/logic.js";
+import { doing, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, NOWHERE, screenOf, talliesOf, rowsOf } from "./app/logic.js";
 import { ICONS } from "./app/icons.js";
 import { askFor, CSS } from "./page.js";
 import { ListRow, Lists, Icon, Markdown } from "./app/views.js";
@@ -61,6 +61,7 @@ test("buttonOf: a row that nobody waits for has its next step or none, and Stop,
   assert.deepEqual(of("idle", { acts: [{ label: "Start", cls: "btn", href: "/start?issue=7" }] }), ["link", "Start", false]);
   assert.deepEqual(of("work", { acts: [STOP], ask: { reply: { card: "c", expectAsk: "", questions: [] } } }), [null, null, true]);
   assert.deepEqual(of("work", { acts: [{ label: "Started", done: true }] }), [null, null, false]);
+  assert.deepEqual(of("idle", { acts: [{ label: "Start", off: "No window." }] }), ["off", "Start", true]); // the open part says why
   assert.deepEqual(of("stuck", { acts: [{ label: "Try again", post: "/retry", fields: {} }, { label: "Archive", post: "/archive", fields: {} }] }), ["open", "Open", false]);
   assert.deepEqual(of("work", { deliveries: ["Not delivered"] }), [null, null, true]);
 });
@@ -99,14 +100,11 @@ test("the groups: by status in the page's order, by repository with what needs t
 });
 
 test("startOff: Start work is off with its reason when there is nothing to start in, or no place can open an agent; an engine that does not answer turns nothing off", () => {
-  const off = [{ key: "terminal", off: "No window." }, { key: "forge", off: "Relay is off." }];
   assert.equal(startOff(HOME([])), null);
   assert.equal(startOff(HOME([], { engineDown: true })), null); // a Full access start needs no engine
   assert.equal(startOff(HOME([], { repos: [] })), "No repo to start work in");
   assert.equal(startOff(null), "Home has not loaded yet");
-  assert.equal(startOff(HOME([], { up: false })), null); // the places are not read yet
-  assert.equal(startOff(HOME([], { up: false }), [off[0], { key: "forge", off: null }]), null);
-  assert.equal(startOff(HOME([], { up: false }), off), "No window. Relay is off.");
+  assert.equal(startOff(HOME([], { up: false })), NOWHERE); // up: any place can open an agent
 });
 
 // A vnode tree opened with plain calls: the components of the lists use no hook. Each node: { tag, key, props, kids }, or a text.
@@ -190,6 +188,15 @@ test("ListRow: one button, with the fields its form has today; the rest is in th
   assert.equal(open.find((n) => n.props["data-open"]).props["aria-expanded"], "true");
 });
 
+test("a button whose place is down is drawn disabled with its reason: in the row, and as words in the open part", () => {
+  const why = "No Herdr window is open on this machine.", row = ROW(T("idle"), { acts: [{ label: "Start", off: why }, { label: "Pause → issue", off: why }] });
+  assert.deepEqual(draw(row).filter((n) => n.tag === "button" && n.props.disabled).map((n) => [txt(n), n.props.title, "data-do" in n.props]), [["Start", why, false]]);
+  const open = draw(row, { open: true });
+  assert.deepEqual(open.filter((n) => n.tag === "button" && n.props.disabled).map((n) => [txt(n), n.props.title]), [["Start", why], ["Pause → issue", why]]);
+  assert.ok(!open.some((n) => n.tag === "form"));
+  assert.deepEqual(open.filter((n) => has(n, "hints")).map(txt), [why]); // said once
+});
+
 test("ListRow: Answer… opens the row and posts nothing; a Reply that cannot run is drawn off with its reason; a stuck row's key is not yellow", () => {
   const ask = draw(ROW(T("needs", "answer"), { ask: { requests: [Q({ kind: "question" })] } })), b = one(ask, "hb");
   assert.deepEqual([b.tag, b.props.type, b.props.class, b.props["data-open"], txt(b)], ["button", "button", "hb pri", "run::x", "Answer…"]);
@@ -240,12 +247,18 @@ test("the top: the title names the repository, Group is a switch of links on Hom
   assert.deepEqual(part(top, "hflip").filter((n) => n.tag === "a").map((n) => [n.props.href, n.props["aria-current"] ?? null]), [[null, "true"], ["/?repo=%2Fr%2Fa&group=status", null], ["/?repo=%2Fr%2Fa&group=status", null]]);
   assert.equal(top.find((n) => "data-start" in n.props).props.href, "/start?repo=%2Fr%2Fa");
   for (const view of ["backlog", "done"]) assert.ok(!part(page({ view }), "htop").some((n) => has(n, "hflip")), view);
-  const off = page({}, { home: HOME(TWO, { up: false }), places: [{ key: "terminal", off: "No window." }] });
-  assert.ok(!off.some((n) => "data-start" in n.props) && off.some((n) => n.tag === "button" && n.props.disabled && n.props.title === "No window."));
+  const off = page({}, { home: HOME(TWO, { up: false }) });
+  assert.ok(!off.some((n) => "data-start" in n.props) && off.some((n) => n.tag === "button" && n.props.disabled && n.props.title === NOWHERE));
   const notes = (list) => list.filter((n) => has(n, "note")).map(txt).filter((s) => !/running different code/.test(s)); // that one is hidden
-  assert.deepEqual(notes(off), ["Start work is off: No window."]); // said in words, and not that the buttons are hidden
-  assert.deepEqual(notes(page({}, { home: HOME(TWO, { up: false }) })), ["The place where a row starts its agent does not answer, so rows have no button for their next step or to open their agent."]); // Start work is on: another place is up
+  assert.deepEqual(notes(off), ["Start work is off: " + NOWHERE]); // said in words, on the page
   assert.deepEqual(notes(page()), []);
+  assert.ok(off.some((n) => n.props.id === "nowhere" && has(n, "note")) && !page().some((n) => n.props.id === "nowhere"));
+  // The reason of each Start button that is off is that line, not only a tooltip: a finger and a screen reader have no tooltip.
+  for (const view of ["home", "backlog"]) {
+    const buttons = page({ view }, { home: HOME(TWO, { up: false }) }).filter((n) => n.tag === "button" && n.props.title === NOWHERE);
+    assert.ok(buttons.length > 2 && buttons.every((n) => n.props["aria-describedby"] === "nowhere"), view);
+  }
+  assert.ok(off.some((n) => has(n, "hplus") && n.props.disabled && n.props["aria-describedby"] === "nowhere"));
   assert.match(CSS, /\.hm button:disabled\[title\]\{pointer-events:auto\}/); // the reason shows on a greyed button too
 });
 

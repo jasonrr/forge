@@ -56,13 +56,16 @@ export function agentOf(row, step, agents) {
   const w = row.item?.run?.worktree;
   return w ? agents.find((a) => (a.track ?? a.cwd) === w) ?? null : null;
 }
+// A button that opens or shows an agent, while the place it needs is down: its label and the reason (why), and nothing to send. The page draws it disabled, so it is never a button that went away.
+const offAct = (a, why) => (why && (a?.post || a?.focus) ? { label: a.label, off: why, ...(a.nokey ? { nokey: true } : {}) } : a);
 // The second button of an empty track (rowAction's remove), or null: drawn only while the row's own step is still a live post to /next (not "Started", not a link).
 export const removeAct = (a, o) => (o?.remove && a?.post === "/next" ? { label: o.remove.label, post: "/next", fields: { ...a.fields, step: o.remove.label } } : null);
-// A row's step on the page: null, a link, a post to /next, or "Started". What the row offers is model.js rowAction; this only maps it.
-// No multiplexer (up is false): no step. A row with open requests shows its Answer form, and no step.
-export function actOf(lane, row, { here, up, started = () => false, agents = null }) {
+// A row's step on the page: null, a link, a post to /next, "Started", or { label, off: why } while the server's default place can open no agent (up is false; why: its reason).
+// What the row offers is model.js rowAction; this only maps it. A link to Start work or to a chat needs no default place. A row with open requests shows its Answer form, and no step.
+export const actOf = (lane, row, { up, why = NO_OPENER, ...at }) => offAct(stepOf(lane, row, at), up ? null : why);
+function stepOf(lane, row, { here, started = () => false, agents = null }) {
   const a = rowAction(lane, row, here), s = a.step;
-  if (!up || a.ask === "answer" || !s) return null;
+  if (a.ask === "answer" || !s) return null;
   const once = (key, v, what) => (started(key, what) ? { label: "Started", done: true } : v);
   const how = WEB_STEPS[s.kind];
   if (how === "link") return s.kind === "issue" ? once(`issue:${s.root}#${s.issue}`, { label: s.label, href: `/start?repo=${encodeURIComponent(s.root)}&issue=${s.issue}` })
@@ -79,14 +82,14 @@ export function actOf(lane, row, { here, up, started = () => false, agents = nul
 }
 
 // Every button of a row as data, in the order Home draws them: the step, "Remove worktree", Stop, Try again, Archive, Done. The pages draw their HTML from this list and GET /api/home sends it.
-// Each is { label } with done (a text: the step was started), href (a link), post and fields (a form), or focus (the fields of a POST /focus).
+// Each is { label } with done (a text: the step was started), href (a link), post and fields (a form), focus (the fields of a POST /focus), or off (why it cannot run now: it is drawn disabled, with nothing to send).
 // nokey: Enter never presses it (app/main.js). pick: the agent menu stands beside it. extra: the Track page's place, so that a tap there comes back there.
-export function actsOf(lane, row, { here, up, started, agents, extra = {} }) {
-  const a = actOf(lane, row, { here, up, started, agents }), o = rowAction(lane, row, here), r = removeAct(a, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
-  const step = !a ? null : a.done ? a : a.href ? { label: a.label, cls: "btn", href: a.href } : a.post === "/focus" ? { label: a.label, focus: { ...a.fields, ...extra } }
+export function actsOf(lane, row, { here, up, why = NO_OPENER, started, agents, extra = {} }) {
+  const a = stepOf(lane, row, { here, started, agents }), o = rowAction(lane, row, here), r = removeAct(a, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
+  const off = up ? null : why, step = !a ? null : a.done ? a : a.href ? { label: a.label, cls: "btn", href: a.href } : a.post === "/focus" ? { label: a.label, focus: { ...a.fields, ...extra } }
     : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(o.step?.kind === "remove" ? { nokey: true } : {}), pick: true };
-  return [step,
-    r && { label: r.label, post: r.post, fields: { ...r.fields, ...extra }, nokey: true, pick: true },
+  return [offAct(step, off),
+    offAct(r && { label: r.label, post: r.post, fields: { ...r.fields, ...extra }, nokey: true, pick: true }, off),
     o.stop && { label: o.stop, post: "/stop", fields: { ...f, label: o.stop }, nokey: true },
     o.retry && { label: RETRY.label, post: "/retry", fields: f },
     o.archive && { label: "Archive", post: "/archive", fields: f },
@@ -204,7 +207,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const loop = await loopText(root), m = pickedModel(agent, rest, loop);
     return m.refused ? { refused: m.refused } : { agent, model: m.name, loop };
   };
-  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), started, agents: A.agents(null), extra });
+  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), why: PLACES[A.first].off, started, agents: A.agents(null), extra });
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
@@ -224,7 +227,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
     const steps = rowActs(lane, row, here, extra), paused = started(tapKey(row), "pause");
-    const pause = !canPause(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
+    const pause = !pausable(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : !A.up() ? { label: "Pause → issue", off: PLACES[A.first].off } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
     return { lane, row, place, relay, text, detail, edit, steps, acts: [...steps, ...pause], step: rowAction(lane, row, here).step };
   };
   // The dev-loop text of a repository with no row, which only its icon needs: the text that is kept, or null. No draw waits for it: the read runs beside the draw, one at a time, and a later draw has what it gave.
@@ -250,7 +253,6 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   const streams = new Map(); // relay id -> open event streams (at most 4: one person's tabs, not a flood)
   const sending = new Set(); // the chats with a Send on its way: a second one is refused, so a slow send never types the prompt twice (#743)
-  const canPause = (it) => A.up() && pausable(it); // the Pause button is drawn only when the multiplexer answers; the rule is model.js pausable
   // What each page that shows the rows does first: look at the multiplexer, and load when the data is old. Gives the shown repository.
   const open = async (query) => {
     await A.look();
@@ -267,7 +269,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
-    const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
+    const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: HOWS.some((how) => A.up(how)), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
     if (!quiet) tell(null);
     const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub",
       dense: !!row.dense, ref: row.ref ?? "", meta: row.meta ?? "", icon: row.icon ?? "circle", tone: row.tone ?? null, root: rootOf(row, here),
@@ -473,7 +475,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       await (core.loaded ? A.look() : open(query)); // before the first load has ended the repositories are not known yet: wait for it as Home does
       const b = core.repos.some((r) => r.root === query.get("repo")) || !query.has("repo") ? await backlogOf(query) : null;
       if (!b) return missing("No such repository.");
-      const { here, issues, shown, picked, q, by, me, stale } = b, now = Date.now(), up = A.up();
+      const { here, issues, shown, picked, q, by, me, stale } = b, now = Date.now(), up = HOWS.some((how) => A.up(how));
       const rows = shown.map((i) => {
         const c = backlogCells(i, { me, now });
         return { number: i.number, ref: c.ref, url: typeof c.url === "string" && c.url.startsWith("https://") ? c.url : null, title: c.title, sub: c.sub, labels: c.labels, from: c.from, by: c.by, age: c.age,

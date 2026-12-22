@@ -265,9 +265,9 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false }) {
   if (!shown.length) return { kind: "quiet", ...(why === null ? { title: "Nothing needs you." } : { title: "Can't tell what needs you.", text: why }), act: { label: "Show all tracks", href: placeHref(toNeeds(at)) } };
   return { kind: "rows", groups: at.group === "status" ? byStatus(shown, at.needs, why) : byRepo(shown, shownRepos(home, repo), at.needs, why) };
 }
-// Why Start work is off, or null. places: GET /api/start's, read only while the server's default place is down. An engine that does not answer turns nothing off: a Full access start needs none.
-export const startOff = (home, places = null) => (!home ? "Home has not loaded yet" : !home.repos.length ? "No repo to start work in"
-  : home.up || !places || places.some((p) => !p.off) ? null : places.map((p) => p.off).join(" "));
+// Why Start work is off, or null. home.up: some place, a terminal or Forge, can open an agent. An engine that does not answer turns nothing off: a start in a terminal needs none.
+export const NOWHERE = "No agent can open on this machine now: no Herdr window is open and muster does not answer.";
+export const startOff = (home) => (!home ? "Home has not loaded yet" : !home.repos.length ? "No repo to start work in" : home.up ? null : NOWHERE);
 
 // The heading of the page and the title of its tab. n: how many tracks need the person, when known.
 export const headOf = (at, home) => { const repo = filterOf(at, home); return { view: VIEWS.find(([v]) => v === at.view)[1], repo: repo && nameOf(repo, home) }; };
@@ -290,6 +290,7 @@ export function buttonOf(row, repo = "") {
   if (row.t.status.sub === "review" && row.href) return { button: { kind: "link", label: "Review", href: hrefOf({ page: "track", params: { ...routeOf(row.href).params, tab: "pr" } }), keep: true }, more: true };
   if (reply && mine) return open("Reply");
   const more = rest.length > 0 || said || !!reply || !!noReply || !!step?.pick;
+  if (step?.off) return { button: { kind: "off", label: step.label, why: step.off }, more: true }; // the open part says why
   if (step) return { button: step.href ? { kind: "link", label: step.label, href: step.href } : { kind: "post", label: step.label, action: step.focus ? "/focus" : step.post, fields: { repo, ...(step.focus ?? step.fields) } }, more };
   if (noReply && mine) return { button: { kind: "off", label: "Reply", why: noReply.why }, more: true };
   return mine && more ? open("Open") : { button: null, more };

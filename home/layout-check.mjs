@@ -480,8 +480,8 @@ async function main() {
     seeded.slow.open?.();
     await until("!document.querySelector('.going')");
     if (await run("[...document.querySelectorAll('.rq button')].some((b) => b.textContent === 'Send back…')")) lines.push("walk: an answered Send back kept its doing word");
-    // The default place is down: its places are read again with each read of Home (the minute timer is one), and a late answer of an older read is not put back.
-    await send("Page.addScriptToEvaluateOnNewDocument", { source: "const si=window.setInterval;window.setInterval=(f,ms)=>{if(ms===60000)window.__minute=f;return si(f,ms)};const sf=window.fetch;window.__held=[];window.fetch=async(u,o)=>{if(window.__fail&&String(u).startsWith('/api/backlog'))throw new Error('down');const r=await sf(u,o);if(window.__hold&&String(u).startsWith('/api/start'))await new Promise((x)=>__held.push(x));return r}" });
+    // No place is up: Home is read again each minute, also with no "changed", so a place that comes up turns Start work on. While the default place is down, a row's button is there, off, with its reason.
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "const si=window.setInterval;window.setInterval=(f,ms)=>{if(ms===60000)window.__minute=f;return si(f,ms)};const sf=window.fetch;window.fetch=async(u,o)=>{if(window.__fail&&String(u).startsWith('/api/backlog'))throw new Error('down');return sf(u,o)}" });
     const allUp = seeded.A.up, down = () => false, startOn = "!!document.querySelector('.htop a.hb.key')", startsOff = "!!document.querySelector('.htop button.hb.key[disabled]')";
     const minute = async () => { await run("__minute()"); await new Promise((r) => setTimeout(r, 300)); };
     seeded.A.up = down;
@@ -491,13 +491,8 @@ async function main() {
     seeded.A.up = (how) => how === "forge";
     await minute(); await until(startOn);
     if (!(await run(startOn))) lines.push("walk: a place that came up left Start work off");
-    seeded.A.up = down;
-    await run("window.__hold = true"); await minute(); await until("__held.length === 1");
-    seeded.A.up = allUp;
-    await minute(); await run("__held[0]()"); await new Promise((r) => setTimeout(r, 300));
-    seeded.A.up = down;
-    await minute();
-    if (!(await run(startOn))) lines.push("walk: an old answer about the places was put back after the default place was up again");
+    const stepOff = "!!document.querySelector('[data-row] button[disabled][title=\"No Herdr window is open on this machine.\"]')";
+    if (!(await run(stepOff))) lines.push("walk: with the default place down, no row's button is off with its reason");
     seeded.A.up = allUp;
     // The Backlog: a failed read keeps the rows of the same search, and never the rows of another one.
     await send("Page.navigate", { url: base + "/backlog" });

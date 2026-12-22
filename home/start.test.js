@@ -30,7 +30,8 @@ const gitOk = (cmd, args) => (cmd === "git" ? { code: args.includes("show-ref") 
 test("actOf gives each row its step", () => {
   const { f } = setup();
   assert.deepEqual(act(f, "backlog:#7"), { label: "Start", href: "/start?repo=%2Fr%2Fforge&issue=7" });
-  assert.equal(act(f, "backlog:#7", { up: false }), null);
+  assert.deepEqual(act(f, "backlog:#7", { up: false }), { label: "Start", href: "/start?repo=%2Fr%2Fforge&issue=7" }); // the dialog says which place is off
+  assert.deepEqual(act(f, "t::/w/feat-x", { up: false, why: "No window." }), { label: "Start", off: "No window." });
   assert.equal(act(f, "run::c1:/r/forge"), null);
   assert.equal(act(f, "run::c2:/r/forge"), null);
   assert.deepEqual(act(f, "t::/w/feat-x"), { label: "Start", post: "/next", fields: { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" } });
