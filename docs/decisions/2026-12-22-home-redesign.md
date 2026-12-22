@@ -57,3 +57,4 @@ Not settled, and it blocks only the Home list stage: the icons (state, repositor
 ## Deviations
 
 - T1 commit d2eeaa59 — deviation: `hooked` clears `helpers` and `stop_at` in one place, for every state but `stopped`, so a dialog after a Stop clears them too (review p3). Ruled, not changed: in a terminal with no multiplexer a helper's own events still reach `hooked`, as before this change; forge needs a multiplexer — not fixed: none
+- T2 commit aba06638 — deviation: `busy` uses `wrapping(s, now)` itself, not the end of its text (without a reading it can only mean helpers); `reference.md` also names the 15 minute end of the reading rule (review p3s) — not fixed: none
