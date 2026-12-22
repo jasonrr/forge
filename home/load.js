@@ -296,7 +296,7 @@ export function createLoader(A) {
       const no = call ? await this.checkWorktree({ root, on, branch }, call) : this.worktreeRefusal({ root, on, branch });
       if (no) return { ok: false, message: no };
       if (way === "sandboxed") { // Sandboxed: an agent tab in the main checkout reads the work, then starts a run for it. /forge:start makes no worktree first, so a run start leaves none behind
-        if (fromPaused) return { ok: false, message: "This issue was paused with work on its branch. Choose Full access to resume it." }; // the engine would start a fresh branch from the base
+        if (fromPaused) return { ok: false, field: "place", message: "This issue was paused with work on its branch. Choose Full access to resume it." }; // the engine would start a fresh branch from the base
         say("Opening the agent…");
         return { ok: true, path: root, task: { skill: "start", args: startArgs({ issue, title, brief, mode, agent: kindFor(agent.key) }) } };
       }

@@ -450,6 +450,7 @@ export const PLACES = {
 };
 export const NO_KIND = "No agent that can start there is installed on this machine.";
 export const noPlace = (name) => `An agent starts it, and no place that is open now can start ${name}.`;
+export const notHere = (how, name) => `${how === "forge" ? "Forge" : "A terminal"} cannot start ${name}. Pick another agent or another place.`;
 export const NO_OPENER = "An agent starts it, and none can open now: not in a terminal and not in Forge.";
 export const MODE_Q = "How much may it decide without you?";
 export const MODES = [["ask", "Ask", "It asks you each question."],

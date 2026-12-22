@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp, actOf } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
-import { REFUSED, PLACES, NO_KIND, NO_OPENER, noPlace } from "./model.js";
+import { repoIcon, REFUSED, PLACES, NO_KIND, NO_OPENER, noPlace, notHere } from "./model.js";
 import { CSS } from "./page.js";
 
 const here = { root: "/r/forge", on: null };
@@ -126,7 +126,9 @@ test("GET /api/start gives each place with its words, its agent kinds, and the r
     ["terminal", "Terminal", "Opens in a Herdr pane on your Mac. Has your tools and logins. You can also chat with it here.", null],
     ["forge", "In Forge", "No terminal window. You chat with it here, from any device. Has your tools and logins.", null],
     ["sandboxed", "Sandboxed", "Works on a copy of the code with no internet and no logins. Each step is checked. Keeps going when you leave.", null]]);
-  assert.deepEqual(j.places.map((p) => p.kinds.map((k) => k.key)), [["claude", "codex"], ["claude"], ["claude", "codex"]]);
+  assert.deepEqual(j.places.map((p) => p.kinds.map((k) => k.key)), Array(3).fill(["claude", "codex"])); // every kind in every place: one it cannot start has its reason
+  assert.deepEqual(j.places.map((p) => p.kinds.map((k) => k.off)), [[null, null], [null, "Forge cannot start Codex. Pick another agent or another place."], [null, null]]);
+  assert.deepEqual(j.repos, [{ root: "/r/forge", label: "forge", icon: repoIcon("/r/forge") }]);
   assert.deepEqual(placeOf(j, "terminal").kinds, j.kinds);
   assert.deepEqual(placeOf(j, "forge").kinds[0], j.kinds.find((k) => k.key === "claude"));
   assert.equal(j.place, "terminal");
@@ -138,14 +140,14 @@ test("GET /api/start gives each place with its words, its agent kinds, and the r
 test("GET /api/start: a place that cannot start is there with its reason", async () => {
   const off = async (over, gone = false, q = {}) => { const { f, app } = setup(over); if (gone) f.store.delete("forge.muster."); const j = await json(app, "/api/start", { repo: "/r/forge", ...q }); return [j.place, ...j.places.map((p) => p.off)]; };
   const none = "No agent that can start there is installed on this machine.", window = "No Herdr window is open on this machine.", silent = "muster does not answer on this machine.";
-  assert.deepEqual(await off({ up: (how) => how === "forge" }), ["forge", window, null, null]);
+  assert.deepEqual(await off({ up: (how) => how === "forge" }), ["terminal", window, null, null]); // the wanted place, also when it is off: no other one is chosen for the person
   assert.deepEqual(await off({ up: (how) => how !== "forge" }), ["terminal", null, silent, null]);
   assert.deepEqual(await off({ kindsOf: async () => [{ key: "pi", name: "Pi", run: ["pi"], installed: false }] }), ["terminal", null, none, null]);
   assert.deepEqual(await off({ kindsOf: async () => { throw new Error("x"); } }), ["terminal", null, none, null]);
   assert.deepEqual(await off({}, true), ["terminal", null, null, silent]);
   assert.deepEqual(await off({ up: () => false }), ["terminal", window, silent, "An agent starts it, and none can open now: not in a terminal and not in Forge."]);
   assert.deepEqual(await off({ up: () => false }, false, { draft: "web-home" }), ["terminal", window, silent, null]); // a draft's run is started by Home itself
-  assert.deepEqual(await off({ first: "forge", up: (how) => how === "terminal" }), ["terminal", null, silent, null]);
+  assert.deepEqual(await off({ first: "forge", up: (how) => how === "terminal" }), ["forge", null, silent, null]);
 });
 
 test("POST /start opens the agent in the place that was picked, and in the server's own with none", async () => {
@@ -160,7 +162,7 @@ test("POST /start opens the agent in the place that was picked, and in the serve
   assert.equal((await start({ first: "forge" }, {})).f.opened[0].how, "forge");
   assert.equal((await start({ up: (how) => how === "forge" }, { way: "sandboxed" })).f.opened[0].how, "forge"); // Sandboxed names no place: the one that can open now
   for (const [over, body, why] of [[{}, { how: "moon" }, "That place is not known. Nothing started."], [{ up: (how) => how !== "forge" }, { how: "forge" }, "muster does not answer on this machine."],
-    [{}, { how: "forge", agent: "codex" }, "In Forge cannot start that agent now. Pick another."]]) {
+    [{}, { how: "forge", agent: "codex" }, notHere("forge", "Codex")]]) {
     const { f, r } = await start(over, body);
     assert.deepEqual([f.opened.length, r.ok], [0, false]);
     assert.ok((r.toast.title + r.toast.text).includes(why), why);
@@ -211,6 +213,33 @@ test("a Sandboxed start with no draft opens its agent only in a place that can s
   assert.ok((await said(shut.app)).includes(NO_OPENER));
 });
 
+test("Sandboxed offers every agent kind that an open place can start, whichever place is the server's own (#862)", async () => {
+  const claude = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }, codex = { key: "codex", name: "Codex", run: ["codex", "--no-daemon"], installed: true };
+  const forgeFirst = (up = () => true) => { const s = setup({ first: "forge", up, kindsOf: async () => [claude, codex] }, gitOk); s.f.store.set("forge.agents", { "": [claude] }); return s; }; // Forge has no Codex, the terminal has
+  const boxed = async (s) => (await json(s.app, "/api/start", { repo: "/r/forge" })).places.map((p) => [p.key, p.kinds.map((k) => [k.key, k.off])]);
+  assert.deepEqual(await boxed(forgeFirst()), [["terminal", [["claude", null], ["codex", null]]], ["forge", [["claude", null], ["codex", notHere("forge", "Codex")]]], ["sandboxed", [["claude", null], ["codex", null]]]]);
+  const s = forgeFirst();
+  await s.app(POST("/start", { ...scratch, way: "sandboxed" }));
+  assert.deepEqual([s.f.opened.length, s.f.opened[0].how, s.f.opened[0].argv[0]], [1, "terminal", "codex"]);
+  const shut = forgeFirst((how) => how === "forge"); // the terminal is closed: Codex is shown, off
+  assert.deepEqual((await boxed(shut))[2], ["sandboxed", [["claude", null], ["codex", noPlace("Codex")]]]);
+  const draft = forgeFirst((how) => how === "forge"); // a draft's run opens no agent
+  assert.deepEqual((await json(draft.app, "/api/start", { repo: "/r/forge", draft: "web-home" })).places[2].kinds.map((k) => [k.key, k.off]), [["claude", null], ["codex", null]]);
+});
+
+// What the dialog shows and what a tap does are one rule: each kind in each place, with each set of open places.
+test("POST /start refuses exactly the kinds and places that GET /api/start gives as off, with the same reason and what it is about", async () => {
+  for (const [name, up] of [["both open", () => true], ["only Forge", (how) => how === "forge"], ["only the terminal", (how) => how === "terminal"], ["none", () => false]]) {
+    const places = (await json(setup({ up }).app, "/api/start", { repo: "/r/forge" })).places;
+    for (const p of places) for (const k of p.kinds) {
+      const { f, app } = setup({ up }, gitOk), way = p.key === "sandboxed" ? { way: "sandboxed" } : { way: "full-access", how: p.key };
+      const r = JSON.parse((await app({ ...POST("/start", { ...scratch, ...way, agent: k.key }), ...JSONS })).body), off = p.off ?? k.off;
+      assert.deepEqual([r.ok, r.field ?? null, f.opened.length], [!off, p.off ? "place" : k.off ? "kind" : null, off ? 0 : 1], [name, p.key, k.key].join());
+      if (off) assert.equal(r.toast.text, off);
+    }
+  }
+});
+
 test("the words of a place never say relay", () => assert.ok(!/relay/i.test(JSON.stringify(PLACES))));
 
 test("POST /start with no title starts nothing", async () => {
@@ -241,7 +270,7 @@ test("POST /start refuses Sandboxed for a kind that cannot start a run while mus
 });
 
 test("the default place with no agent kind installed is off before a start makes anything; a list not read yet still offers Claude", async () => {
-  const { f, app } = setup({}, gitOk);
+  const { f, app } = setup({ kindsOf: async () => [] }, gitOk);
   f.store.set("forge.agents", { "": [{ key: "pi", name: "Pi", run: ["pi"], installed: false }] });
   assert.equal(placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "terminal").off, NO_KIND);
   const r = JSON.parse((await app({ ...POST("/start", { ...scratch, agent: "claude" }), ...JSONS })).body);

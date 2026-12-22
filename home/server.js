@@ -14,7 +14,7 @@ import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.j
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, cardParts, trackParts, trackHref, TABS } from "./page.js";
 import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, PLACES, NO_KIND, NO_OPENER, noPlace, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, WHERE, MODE_Q, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
+  MODES, WAYS, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, WHERE, MODE_Q, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -341,12 +341,14 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const kinds = how === A.first ? ownKinds() : ((await A.kindsOf(how).catch(() => null)) ?? []).filter((a) => a.installed);
     return { how, kinds, off: !A.up(how) ? PLACES[how].off : kinds.length ? null : NO_KIND };
   };
-  // A Sandboxed start of the kinds in list. With no draft an agent opens to start the run: howOf(kind) is the place it opens in, the first one (the server's own
-  // first) that is up and can start that kind, and why(kind) the reason when there is none (#859). A draft's run opens no agent, so no place's kinds hold it.
-  const sandOf = async (list, { draft, muster }) => {
-    const openers = draft ? [] : await Promise.all([A.first, ...HOWS.filter((how) => how !== A.first)].map(openerOf));
-    const howOf = (a) => openers.find((o) => !o.off && o.kinds.some((k) => k.key === a.key))?.how ?? null, why = (a) => (draft || howOf(a) ? null : noPlace(a.name));
-    return { kinds: list, howOf, why, off: !muster ? PLACES.sandboxed.off : !list.length ? NO_KIND : list.every(why) ? NO_OPENER : null };
+  // A Sandboxed start. kinds: every agent kind that is installed for some place, once, as the first open place knows it (#862: the server's own place alone can miss one).
+  // With no draft an agent opens to start the run: howOf(kind) is the place it opens in, the first one (the server's own first) that is up and can start that kind,
+  // and why(kind) the reason when there is none (#859). A draft's run opens no agent, so no place's kinds hold it.
+  const sandOf = async ({ draft, muster }) => {
+    const openers = await Promise.all([A.first, ...HOWS.filter((how) => how !== A.first)].map(openerOf)), open = openers.filter((o) => !o.off);
+    const kinds = [...open, ...openers.filter((o) => o.off)].flatMap((o) => o.kinds).filter((a, i, all) => all.findIndex((b) => b.key === a.key) === i);
+    const howOf = (a) => (draft ? null : open.find((o) => o.kinds.some((k) => k.key === a.key))?.how ?? null), why = (a) => (draft || howOf(a) ? null : noPlace(a.name));
+    return { openers, kinds, howOf, why, off: !muster ? PLACES.sandboxed.off : !kinds.length ? NO_KIND : kinds.every(why) ? NO_OPENER : null };
   };
   // The repository a Start form or address names. With no name, the only one; a name that is not known is never another one.
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (!params.get("repo") && core.repos.length === 1 ? core.repos[0] : null);
@@ -383,15 +385,15 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return { repo, repos: core.repos, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent, build: buildModel(text),
       way: offer ? wayOf(one(WAYS, sent.way), dl?.buildWith ?? null) : "full-access", mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null), text, places: await placesOf({ draft, muster }) };
   };
-  // Every place of the Start dialog, also one that is off: { key, kinds, off }.
+  // Every place of the Start dialog, also one that is off: { key, kinds, off }. Each has every kind that is installed for some place: one it cannot start is sent off with its reason, never left out (#861).
   const placesOf = async ({ draft, muster }) => {
-    const openers = await Promise.all(HOWS.map(openerOf)), sand = await sandOf(ownKinds().filter((a) => canStartRun({ muster: true, kind: kindFor(a.key) })), { draft, muster });
-    return [...openers.map(({ how, kinds, off }) => ({ key: how, kinds, off })),
-      { key: "sandboxed", kinds: sand.kinds.map((a) => ({ ...a, off: sand.why(a) })), off: sand.off }]; // a kind that no open place can start is sent off with its reason, never left out
+    const sand = await sandOf({ draft, muster });
+    return [...HOWS.map((how) => sand.openers.find((o) => o.how === how)).map(({ how, kinds, off }) => ({ key: how, off, kinds: sand.kinds.map((a) => kinds.find((k) => k.key === a.key) ?? { ...a, off: notHere(how, a.name) }) })),
+      { key: "sandboxed", off: sand.off, kinds: sand.kinds.filter((a) => canStartRun({ muster: true, kind: kindFor(a.key) })).map((a) => ({ ...a, off: sand.why(a) })) }];
   };
   // Those facts as data, with the defaults: which tab, and which model of each kind.
   const startData = (v) => {
-    const repos = v.repos.map((r) => ({ root: r.root, label: repoLabel(r, v.repos) })), now = Date.now();
+    const repos = reposOf(new Map()), now = Date.now();
     if (!v.repo) return { repo: null, repos };
     // One agent kind as the form draws it. on: the kind that is picked. A place that cannot start the picked kind picks its own first one.
     const kindData = (a, on) => {
@@ -399,12 +401,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return { key: a.key, name: a.name, on, off: a.off ?? null, none: list.length ? null : noModels(a, v.text), models: list.map((m) => ({ value: pickValue(m), label: m.label, on: m === model })) };
     };
     const kindsData = (list) => { const can = list.filter((a) => !a.off), on = can.find((a) => a.key === v.def.key) ?? can[0]; return list.map((a) => kindData(a, a === on)); };
-    const can = v.places.filter((p) => !p.off && p.key !== "sandboxed").map((p) => p.key);
     return { repo: { root: v.repo.root, name: v.repo.root.split("/").pop() }, repos, draft: v.draft && { slug: v.draft.slug, title: humanize(v.draft.slug), line: sandboxedLine({ draft: v.draft }) },
       issues: v.issues && v.issues.map((i) => ({ number: i.number, title: i.title, meta: backlogRow(i, now).meta })), q: v.q, picked: v.picked,
       fromIssue: v.typed.from ? v.typed.from === "issue" : !!v.picked || !!v.issues?.length || !!v.q,
       kinds: kindsData(v.kinds), places: v.places.map((p) => ({ key: p.key, label: PLACES[p.key].label, text: PLACES[p.key].text, off: p.off, kinds: kindsData(p.kinds) })),
-      place: v.way === "sandboxed" ? "sandboxed" : HOWS.includes(v.typed.how) ? v.typed.how : can.includes(A.first) ? A.first : can[0] ?? A.first,
+      place: v.way === "sandboxed" ? "sandboxed" : HOWS.includes(v.typed.how) ? v.typed.how : A.first, // the wanted one, also when it is off: no other place is chosen for the person
       agent: v.def.key, ways: WAYS.filter(([k]) => k !== "sandboxed" || v.offer), way: v.way, modes: MODES, mode: v.mode, where: WHERE, modeQ: MODE_Q,
       sandNote: v.draft ? "A Sandboxed run from a draft uses the engine's model." : "This model is for the agent that opens. The Sandboxed run it starts uses the engine's model." };
   };
@@ -448,8 +449,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (r.headers?.["content-type"] === JSON_HEAD["content-type"]) return r;
     const json = (body) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(body) });
     if (r.confirm) return json({ ok: false, confirm: r.confirm });
-    const toast = toastOf(told()), ok = !told()?.bad;
-    return json(r.status === 303 ? { ok, toast, location: r.headers.location } : { ok: false, toast: toast ?? { tone: "stop", title: "Nothing ran.", text: "", sticky: false } });
+    const toast = toastOf(told()), ok = !told()?.bad, field = told()?.field; // field: what a refused Start is about ("repo", "what", "place", "kind" or "model"), for the app to say the reason there
+    return json(r.status === 303 ? { ok, toast, location: r.headers.location } : { ok: false, ...(field ? { field } : {}), toast: toast ?? { tone: "stop", title: "Nothing ran.", text: "", sticky: false } });
   };
   return (req) => (req.method === "POST" && !req.release && wantsJson(req) ? tap.run({ said: null, id: tapId(req.form.get("tap")) }, async () => asJson(await route(req))) : route(req));
   async function route(req) {
@@ -817,8 +818,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return home;
     }, gone);
     // A refused start. The app keeps its form. A form posted with no JSON header (an old page that was left open) goes back to Start with its values in the address, and the app draws them.
-    const back = (text) => {
-      tell({ text, bad: true });
+    const back = (text, field) => {
+      tell({ text, bad: true, field });
       if (json) return { status: 200, body: "" }; // the app keeps its form as it is: asJson sends the reason alone
       const { brief = "", ...sent } = Object.fromEntries(form);
       return go("/start", encodeURIComponent(brief).length > 8000 ? sent : { ...sent, brief }); // Node refuses an address near 16 KB (431): then the reason shows and the brief is gone
@@ -828,27 +829,28 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       try {
         await A.look();
         const repo = repoOf(form);
-        if (!repo) return json ? back("That repository is not known now. Nothing started.") : go("/start");
+        if (!repo) return json ? back("That repository is not known now. Nothing started.", "repo") : go("/start");
         const slug = form.get("draft"), from = form.get("from");
         const key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : `scratch:${repo.root}:${slugify((form.get("title") ?? "").trim()) || (form.get("title") ?? "").trim()}`;
-        if (key && started(key)) return no("That was started already.");
+        if (key && started(key)) return no("That was started already.", "what");
         const sandboxed = form.get("way") === "sandboxed", named = (!sandboxed && form.get("how")) || A.first; // the place that was picked, "terminal" or "forge"; none: the server's own
-        if (!HOWS.includes(named)) return back("That place is not known. Nothing started.");
+        if (!HOWS.includes(named)) return back("That place is not known. Nothing started.", "place");
         // Sandboxed names no place: with no draft its agent opens in a place that is up and can start the picked kind, else the start is refused with the reason GET /api/start gave.
-        const sand = sandboxed ? await sandOf(ownKinds(), { draft: slug, muster: !!core.musterOf(null)?.starts }) : null;
+        const sand = sandboxed ? await sandOf({ draft: slug, muster: !!core.musterOf(null)?.starts }) : null;
         const { kinds, off } = sand ?? await openerOf(named);
-        if (off) return back(off);
+        if (off) return back(off, "place");
         const agent = kinds.find((a) => a.key === form.get("agent")) ?? (form.get("agent") ? null : pickAgent(sand ? kinds.filter((a) => !sand.why(a)) : kinds) ?? CLAUDE);
-        if (agent && sand?.why(agent)) return back(sand.why(agent));
+        if (agent && sand?.why(agent)) return back(sand.why(agent), "kind");
         const how = (agent && sand?.howOf(agent)) || named;
-        if (!agent) return back(sandboxed || how === A.first ? "That agent is not installed now. Pick again." : `${PLACES[how].label} cannot start that agent now. Pick another.`); // never another kind in its place: the model radio the form sent is the other kind's
+        const name = agent || sandboxed ? null : (await sandOf({ muster: true })).kinds.find((a) => a.key === form.get("agent"))?.name; // the name of a kind that is installed for the other place
+        if (!agent) return back(name ? notHere(how, name) : "That agent is not installed now. Pick again.", "kind"); // never another kind in its place: the model radio the form sent is the other kind's
         const dl = await core.devLoop(repo.root, null, script);
         const mode = MODES.some(([k]) => k === form.get("mode")) ? form.get("mode") : modeFor(null, dl?.fileMode ?? null);
         const sent = form.get("custom") === "1" ? form.get("model." + agent.key) || null : null, loop = dl?.text ?? null;
         const pm = sent ? pickedModel(agent, sent, loop) : { name: null }; // the name must still start the model the page showed
-        if (pm.refused) return back(pm.refused);
+        if (pm.refused) return back(pm.refused, "model");
         const model = pm.name;
-        if (sandboxed && !canStartRun({ muster: !!core.musterOf(null)?.starts, kind: kindFor(agent.key) })) return back(REFUSED);
+        if (sandboxed && !canStartRun({ muster: !!core.musterOf(null)?.starts, kind: kindFor(agent.key) })) return back(REFUSED, "kind");
         const done = async (text, opened) => {
           if (key) tapped(key, "", key.startsWith("scratch:") ? null : opened); // the same title later can be other work
           await fresh({ root: repo.root, on: null });
@@ -868,14 +870,14 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         let issue = null;
         if (from === "issue") {
           const all = await core.loadIssues(repo.root, null);
-          if (!all) return back("gh unavailable — try again.");
+          if (!all) return back("gh unavailable — try again.", "what");
           issue = all.find((i) => i.number === Number(form.get("issue"))) ?? null;
         }
         const title = issue ? issue.title : (form.get("title") ?? "").trim();
-        if (!title) return back("Pick an issue or type a title.");
+        if (!title) return back("Pick an issue or type a title.", "what");
         const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
           brief: issue ? "" : (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call });
-        if (!p.ok) return back(p.message);
+        if (!p.ok) return back(p.message, p.field);
         if (!sandboxed) say("Opening the agent…"); // a Sandboxed start said it in prepareStart
         const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop, how });
         return done(startedText(p.path, how).text, opened);
