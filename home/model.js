@@ -625,12 +625,13 @@ export function trackState(t, { now = Date.now(), log = null, step, tasks = null
 }
 // The parts of a problem's text, for drawing only: text before the first handoff label, then one part per label of the coordinator's
 // activation handoff (engine/skills/coordinate/SKILL.md). A label starts a part at the start of a line or after the end of a sentence
-// (so a label named inside a sentence or a command does not), and only the first time it is found. A code span on one line is stepped over
-// (the first alternative, which names no label). A "- " or "* " bullet and ** around the label are taken off. No label: one part.
-const HANDOFF = /`[^`\n]*`|(?<=^|\n|[.;)`]\s{1,9})(?:[-*][ \t]+)?(?:\*\*)?(Merge triggers|Steps|Who|Verify live|Rollback)(?:\*\*)?:(?:\*\*)?[ \t]*/g;
+// (so a label named inside a sentence or a command does not), and only the first time it is found. A fenced block and a code span on one line
+// are stepped over (the first two alternatives, which name no label). A fence opens at the start of a line or right after a label, and runs to
+// its closing line or the end. A "- ", "* " or list number and ** around the label are taken off. No label: one part.
+const HANDOFF = /(?=```|~~~)(?<=(?:^|\n|(?:Merge triggers|Steps|Who|Verify live|Rollback)(?:\*\*)?:(?:\*\*)?)[ \t]*)(?<fence>(?<mark>[`~])\k<mark>{2,})(?:(?<=`)(?![^\n`]*`)|(?<=~))[^\n]*(?:\n(?![ \t]*\k<fence>\k<mark>*[ \t]*(?:\n|$))[^\n]*)*(?:\n[^\n]*)?|`[^`\n]*`|(?<=^|\n|[.;)`]\s{1,9})(?:(?:[-*]|\d{1,9}[.)])[ \t]+)?(?:\*\*)?(?<label>Merge triggers|Steps|Who|Verify live|Rollback)(?:\*\*)?:(?:\*\*)?[ \t]*/g;
 export function handoffParts(text) {
   const src = String(text ?? ""), seen = new Set(), cuts = [];
-  for (const m of src.matchAll(HANDOFF)) if (m[1] && !seen.has(m[1])) { seen.add(m[1]); cuts.push({ label: m[1], from: m.index, to: m.index + m[0].length }); }
+  for (const m of src.matchAll(HANDOFF)) if (m.groups.label && !seen.has(m.groups.label)) { seen.add(m.groups.label); cuts.push({ label: m.groups.label, from: m.index, to: m.index + m[0].length }); }
   const parts = [{ label: null, text: src.slice(0, cuts[0]?.from ?? src.length).trim() }, ...cuts.map((c, i) => ({ label: c.label, text: src.slice(c.to, cuts[i + 1]?.from ?? src.length).trim() }))];
   return parts.filter((p) => p.label || p.text);
 }

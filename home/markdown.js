@@ -7,7 +7,15 @@ const instance = (breaks, plain = false) => {
   const m = new MarkdownIt({ html: false, breaks, linkify: plain }).disable("image");
   // plain: the engine's own words, often with commands in them. Only code, lists, links and line breaks are drawn, so a *, a _, a backslash, a ~~ or a &copy; stays as written,
   // a line that starts with # is no heading and "[x]: address" is no link definition; a bare http(s) address is a link (validateLink below refuses every other kind).
-  if (plain) { m.disable(["emphasis", "heading", "lheading", "reference", "hr", "blockquote", "code", "table", "escape", "entity", "strikethrough"]); m.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false }); }
+  // A link also shows as written, not decoded (%22, an xn-- name), and a fence's opening line keeps its words: its info string is drawn when it holds a space or the block is empty.
+  if (plain) {
+    m.normalizeLinkText = (url) => url;
+    m.renderer.rules.fence = (tokens, i) => {
+      const { info, content } = tokens[i], line = info.trim();
+      return `<pre><code>${m.utils.escapeHtml(line && (/\s/.test(line) || !content) ? `${line}\n${content}` : content)}</code></pre>\n`;
+    };
+    m.disable(["emphasis", "heading", "lheading", "reference", "hr", "blockquote", "code", "table", "escape", "entity", "strikethrough"]); m.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
+  }
   m.validateLink = (url) => /^https?:\/\//i.test(url);
   m.renderer.rules.link_open = (tokens, i, options, _env, self) => {
     tokens[i].attrSet("target", "_blank"); tokens[i].attrSet("rel", "noreferrer");

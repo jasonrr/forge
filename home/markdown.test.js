@@ -105,6 +105,21 @@ test("markdownPlain keeps a command's words, links a bare http address, and lets
   assert.equal(markdownPlain("~~x~~ &copy;"), "<p>~~x~~ &amp;copy;</p>\n");
 });
 
+test("markdownPlain shows a link's address as written and keeps the words of a fence's opening line", () => {
+  for (const url of ["https://api.x.com/s?q=a%20b%22c", "https://xn--80ak6aa92e.com"]) assert.ok(markdownPlain(url).includes(`>${url}</a>`), markdownPlain(url));
+  assert.equal(markdownPlain("```gcloud run deploy api --no-traffic\n```"), "<pre><code>gcloud run deploy api --no-traffic\n</code></pre>\n");
+  assert.equal(markdownPlain("~~~kubectl apply <f>\nx\n~~~"), "<pre><code>kubectl apply &lt;f&gt;\nx\n</code></pre>\n");
+  assert.equal(markdownPlain("```make\n```"), "<pre><code>make\n</code></pre>\n");
+  assert.equal(markdownPlain("```sh\n<b>\n```"), "<pre><code>&lt;b&gt;\n</code></pre>\n");
+});
+
+test("cardParts: only the second line's GitHub pull request address becomes a short link", () => {
+  const html = (problem) => cardParts({ problem }).parts.map((p) => p.html).join("");
+  const url = "https://github.com/o/r/pull/7";
+  for (const problem of [`Merged.\nx\n${url}`, `${url}`, "Merged.\nhttps://evil.example/o/r/pull/7", `Merged.\n${url}/files`, `Steps:\n\`\`\`\ncurl \\\n${url}\n\`\`\``]) assert.ok(!html(problem).includes("Open PR"), html(problem));
+  assert.ok(html(`Merged.\n${url}\nSteps: none.`).includes(">Open PR #7</a>"));
+});
+
 test("cardParts: a problem's text is labelled parts of safe HTML, and the pull request's own line is a short link", () => {
   const card = cardParts({ tone: "you", text: null, facts: [], problem: "Merged.\nhttps://github.com/o/r/pull/7\nSteps: run `x` <script>alert(1)</script> [a](javascript:alert(1))\nWho: Jason, see https://example.com/doc." });
   assert.equal(card.problem, undefined);

@@ -1852,6 +1852,20 @@ test("handoffParts: one part per handoff label, on lines or after the end of a s
   assert.equal(handoffParts(run)[1].text, "nothing. Verified: a.yml runs on a tag.");
   assert.equal(handoffParts(run)[2].text, "1) Deploy as usual. No new setting (verified).");
 });
+test("handoffParts: a label inside a fenced block does not split, and a list number before a label is taken off", () => {
+  const block = (open, close = open) => `Steps:\n${open}\nWho: me\nrm x\n${close}\nRollback: no`;
+  for (const [open, close = open] of [["```"], ["~~~~"], ["  ```sh", "  ````"], ["````\n```", "````"]])
+    assert.deepEqual(handoffParts(block(open, close)), [{ label: "Steps", text: `${open}\nWho: me\nrm x\n${close}`.trim() }, { label: "Rollback", text: "no" }], open);
+  assert.deepEqual(handoffParts("Steps: ```\nWho: me\n```\nRollback: no").map((p) => p.label), ["Steps", "Rollback"]);
+  assert.deepEqual(handoffParts("Steps:\n```\nWho: me\nRollback: no").map((p) => p.label), ["Steps"]);
+  assert.deepEqual(handoffParts("```a``` then.\nWho: me").map((p) => p.label), [null, "Who"]);
+  assert.deepEqual(handoffParts("1. Who: Jason\n2. Verify live: check\n3) Rollback: revert"), [{ label: "Who", text: "Jason" }, { label: "Verify live", text: "check" }, { label: "Rollback", text: "revert" }]);
+  for (const unit of ["```\n", "~~~ x\n", "```a`\n", "`", "\n", " ", " ```", "1. ", "~"]) {
+    const text = unit.repeat(Math.ceil(100000 / unit.length)) + "`x`", start = Date.now();
+    handoffParts(text);
+    assert.ok(Date.now() - start < 1000, JSON.stringify(unit));
+  }
+});
 test("handoffParts: no label is one part; a label inside a sentence or inside code does not split; a label splits once; a bullet or bold label is taken off", () => {
   assert.deepEqual(handoffParts("failed: no such file"), [{ label: null, text: "failed: no such file" }]);
   assert.deepEqual(handoffParts(""), []);
