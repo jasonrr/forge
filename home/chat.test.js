@@ -402,7 +402,7 @@ test("a message of only pictures is not taken for another one of only pictures, 
   assert.equal(p.thumbs().length, 0);
   p.send({ id: "u-1-1", said: "", pics: ["a-queued.png"], html: '<div class="user" id="u-1-1"><span class="pics"></span></div>' }); // the queued A is taken now
   assert.equal(p.bubble()?.[0], "user pend");
-  done({ ok: false, said: "The relay refused." }); await sent;
+  done({ ok: false, said: "The session in Forge refused, and gave no reason." }); await sent;
   assert.deepEqual([p.bubble()?.[0], p.thumbs().length], ["user failed", 1]);
 });
 
@@ -418,8 +418,8 @@ test("the answer before the stream's copy: the message waits without its line, a
 test("a refusal keeps the message with its reason, puts the text back before what was typed since, and the next send takes it away", async () => {
   const p = page(), done = later(p), sent = p.type("first");
   p.box.value = "second";
-  done({ ok: false, said: "The relay refused." }); await sent;
-  assert.deepEqual(p.bubble(), ["user failed", "first", "The relay refused."]);
+  done({ ok: false, said: "The session in Forge refused, and gave no reason." }); await sent;
+  assert.deepEqual(p.bubble(), ["user failed", "first", "The session in Forge refused, and gave no reason."]);
   assert.deepEqual([p.box.value, p.btn.disabled], ["first\nsecond", false]);
   assert.equal(p.log.scrollTop, p.log.scrollHeight); // a reader at the end sees the reason
   p.open();

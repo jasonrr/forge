@@ -630,7 +630,7 @@ test("Row: a card's facts with their tone and progress; a line has its ref or it
 });
 
 test("Row: a problem card's parts are lines, then one row for each handoff label", () => {
-  const card = { tone: "you", label: "Your move", title: "Make it live · x (PR #1)", text: null, facts: [], parts: [{ label: null, html: "<p>Merged.</p>" }, { label: "Steps", html: "<p>restart</p>" }] };
+  const card = { tone: "you", label: "Needs you", title: "Make it live · x (PR #1)", text: null, facts: [], parts: [{ label: null, html: "<p>Merged.</p>" }, { label: "Steps", html: "<p>restart</p>" }] };
   const draw = (card) => all(html`<${Row} row=${{ ...ROW, acts: [], card }} />`), byClass = (l, c) => l.filter((n) => n.props.class === c);
   const list = draw(card), hand = byClass(list, "rkv hand");
   assert.equal(hand.length, 1);

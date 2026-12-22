@@ -64,7 +64,7 @@ Where a run is, stored in run.json and changed only by a move; its records are t
 The pipeline writes a null step when its work ends. A stopped pipeline keeps the step `stopped`.
 
 **Wrapping up**:
-What Home says of a Full access run whose agent has ended its turn while its helpers (background agents it started, such as reviewers) or its pull request's checks still run, or while muster has not read the pull request since the turn ended. It is not the person's move yet, and it ends without a tap: when the helpers report, after an hour at most for helpers that never report, or when GitHub's answer about the pull request and its checks is read. The engine's rows for it are `wrapping` and a `ready` row that nobody acts on.
+What Home says of a Full access run whose agent has ended its turn while its helpers (background agents it started, such as reviewers) or its pull request's checks still run, or while muster has not read the pull request since the turn ended. It does not need the person yet, and it ends without a tap: when the helpers report, after an hour at most for helpers that never report, or when GitHub's answer about the pull request and its checks is read. The engine's rows for it are `wrapping` and a `ready` row that nobody acts on.
 
 **Ledger**:
 The checklist in a draft pull request that records which tasks of a build are done.
@@ -125,7 +125,7 @@ The column of a track's state beside its tab on Home's track page.
 A message that comes up over the page. A refusal stays until closed.
 
 **Tone**:
-One of you, work, wrap, stop, done or idle: whose move a piece of work is.
+One of you, work, wrap, stop, done or idle: who a piece of work waits for. Their names are Needs you, Working, Wrapping up, Stuck, Done and Idle. The one-line text of an idle row is "Nobody is working".
 
 ### Agents
 
@@ -197,7 +197,7 @@ A program that holds many agents: in terminals (Herdr, Orca) or over ACP (the re
 _Avoid_: host
 
 **Relay**:
-The multiplexer that holds an agent over ACP with no terminal: one `muster relay run` process for each session, started through `muster serve` and listed from its registry files. Only Full access sessions run on it.
+The multiplexer that holds an agent over ACP with no terminal: one `muster relay run` process for each session, started through `muster serve` and listed from its registry files. Only Full access sessions run on it. Shown to a person as "In Forge".
 
 **Chat tab**:
 The tab of web Home's Track page that shows what the agent of a Full access session says and takes a message for it: a relay session over ACP, a terminal session from the agent's own session file.

@@ -1490,7 +1490,7 @@ test("rowCard: the facts in order, and the three checks facts", () => {
   const now = 1e12, pr = (checks) => ({ number: 5, isDraft: true, checks });
   const row = (over) => ({ title: "Ring", meta: "m", item: T5({ repo: "forge", group: "flight", progress: { done: 1, total: 4 }, at: now / 1000 - 30, reason: "working", ...over }) });
   const c = rowCard({ key: "flight" }, row({ pr: pr({ passed: 3, failed: 1, running: 2 }) }), { now });
-  assert.equal(c.tone, "work"); assert.equal(c.label, "Agent's move"); assert.equal(c.title, "Ring"); assert.equal(c.text, "working");
+  assert.equal(c.tone, "work"); assert.equal(c.label, "Working"); assert.equal(c.title, "Ring"); assert.equal(c.text, "working");
   assert.deepEqual(c.facts, [{ text: "forge" }, { text: "PR #5 draft" }, { text: "1 checks failed", tone: "stop" }, { text: "1 of 4 tasks", progress: { done: 1, total: 4 } }, { text: "Last change just now" }]);
   assert.deepEqual(rowCard({ key: "flight" }, row({ pr: pr({ passed: 3, failed: 0, running: 2 }) }), { now }).facts[2], { text: "2 checks running", tone: "work" });
   assert.deepEqual(rowCard({ key: "flight" }, row({ pr: pr({ passed: 3, failed: 0, running: 0 }) }), { now }).facts[2], { text: "3 checks passed", tone: "done" });
@@ -1498,13 +1498,13 @@ test("rowCard: the facts in order, and the three checks facts", () => {
   assert.equal(rowCard({ key: "flight" }, row({ reason: undefined })).text, "m");
   assert.equal(rowCard({ key: "backlog" }, { title: "i", issue: { number: 1 } }), null);
 });
-test("rowCard: a cleanup request, a needed issue and a problem in Needs you are your move, never Nobody is working", () => {
+test("rowCard: a cleanup request, a needed issue and a problem in Needs you say Needs you, never Nobody is working", () => {
   const st = runs(fx("status/files.json"), "files");
   const cleanup = { backend: "files", id: "c1", kind: "cleanup", run_card: null, questions: [{ text: "Keep it?", multi: false, hints: [] }], choices: [["Back up and remove"]], repo: "o/r" };
   const needs = homeGroups({ repos: [{ root: "/r", on: null, nwo: "o/r", tracks: [], drafts: [] }], muster: { "": { ...st, requests: [...st.requests, cleanup] } } }).find((g) => g.key === "needs");
   const rows = needs.items.filter((it) => it.cleanup || it.needed || it.problem).map((it) => ({ ...homeRow("needs", it), item: it }));
   assert.ok(rows.some((r) => r.item.cleanup) && rows.some((r) => r.item.needed) && rows.some((r) => r.item.problem));
-  for (const r of rows) { const c = rowCard(needs, r); assert.equal(c.tone, "you"); assert.equal(c.label, "Your move"); assert.deepEqual(c.facts, []); if (r.item.problem) { assert.equal(c.problem, r.item.problem.text); assert.ok(!String(c.text ?? "").includes(r.item.problem.text)); } }
+  for (const r of rows) { const c = rowCard(needs, r); assert.equal(c.tone, "you"); assert.equal(c.label, "Needs you"); assert.deepEqual(c.facts, []); if (r.item.problem) { assert.equal(c.problem, r.item.problem.text); assert.ok(!String(c.text ?? "").includes(r.item.problem.text)); } }
 });
 test("toastOf: refused, failed and done results; a confirm or nothing is no toast", () => {
   assert.deepEqual(toastOf({ refused: "no" }), { tone: "stop", title: "That did not run", text: "no", sticky: true });

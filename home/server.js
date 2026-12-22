@@ -618,7 +618,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         if (pics.includes(null)) return answer("A picture is missing. Add it again.");
       }
       if (relay.term) { // a terminal chat: the engine's reply and interrupt, for this session only; the other chat routes are the relay's
-        if (!["/chat/send", "/chat/stop"].includes(path)) return answer("This agent runs in a terminal. That action is for a relay session.", 400);
+        if (!["/chat/send", "/chat/stop"].includes(path)) return answer("This agent runs in a terminal. That action is for a session in Forge.", 400);
         const text = form.get("text") ?? "";
         if (send && !text.trim() && !pics.length) return answer("Not sent: the message is empty");
         const r = send ? await core.reply(relay.card, text, { on: null, call, session: relay.id, images: pics }) : await core.interrupt(relay.card, { on: null, call, session: relay.id });
@@ -632,7 +632,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         return json ? { status: 200, headers: JSON_HEAD, body: JSON.stringify({ ok: false, confirm }) } : { status: 200, body: confirmPage({ ...confirm, back: back.headers.location }) };
       }
       const r = await A.exec("muster", [...a.args, "--track", current.row.item.path]);
-      return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "The relay refused."));
+      return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "The session in Forge refused, and gave no reason."));
       } finally { if (send) sending.delete(relay.id); }
     }
     if (method === "POST" && path === "/pause") return act(async () => {
