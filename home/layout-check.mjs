@@ -543,6 +543,8 @@ async function main() {
         await covered(keyboard);
         await is("the end of the dialog above a keyboard", foot, height - keyboard);
         await is("the button above a keyboard", "(() => { const b = document.querySelector('.wfoot button'), r = b.getBoundingClientRect(), x = document.querySelector('.wx').getBoundingClientRect(), t = " + field + ".getBoundingClientRect(); return b.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)) && r.bottom <= " + (height - keyboard) + " && x.top >= 0 && t.top >= x.bottom && t.bottom <= r.top; })()", true);
+        await run("document.querySelector('.wb').scrollTop = 9999; window.__at = document.querySelector('.wb').scrollTop; visualViewport.dispatchEvent(new Event('scroll'))");
+        await is("a scroll with the keyboard up does not go back to the text box", "window.__at > 0 && document.querySelector('.wb').scrollTop === window.__at", true);
         await covered(0);
         await is("the end of the dialog with no keyboard", foot, height);
       }

@@ -184,10 +184,10 @@ const choose = (name, value) => {
   update({ pick, said: next.said });
   if (name === "repo") loadStart();
 };
-// A phone's keyboard hides the foot of the page: --kb is its height, so the Start dialog ends above it (START_CSS). The CSP forbids a style attribute, not this.
-const seen = window.visualViewport, keyboard = () => {
+// A phone's keyboard hides the foot of the page: --kb is its height, so the Start dialog ends above it (START_CSS). Only a resize, the keyboard that comes or goes, brings the field back into sight: a person who scrolls away from it stays there. The CSP forbids a style attribute, not this.
+const seen = window.visualViewport, keyboard = ({ type }) => {
   document.documentElement.style.setProperty("--kb", covered(innerHeight, seen) + "px");
-  if (startForm()?.contains(document.activeElement)) document.activeElement.scrollIntoView({ block: "nearest" });
+  if (type === "resize" && startForm()?.contains(document.activeElement)) document.activeElement.scrollIntoView({ block: "nearest" });
 };
 for (const name of ["resize", "scroll"]) seen?.addEventListener(name, keyboard);
 const pickBy = (el) => choose(el.dataset.pick, el.type === "checkbox" ? el.checked : el.dataset.pick === "issue" ? Number(el.value) : el.value);
