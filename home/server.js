@@ -62,7 +62,8 @@ const offAct = (a, why) => (why && (a?.post || a?.focus) ? { label: a.label, off
 export const removeAct = (a, o) => (o?.remove && a?.post === "/next" ? { label: o.remove.label, post: "/next", fields: { ...a.fields, step: o.remove.label } } : null);
 // A row's step on the page: null, a link, a post to /next, "Started", or { label, off: why } while the server's default place can open no agent (up is false; why: its reason).
 // What the row offers is model.js rowAction; this only maps it. A link to Start work or to a chat needs no default place. A row with open requests shows its Answer form, and no step.
-export const actOf = (lane, row, { up, why = NO_OPENER, ...at }) => offAct(stepOf(lane, row, at), up ? null : why);
+// tab: why no agent's tab can be shown now, or null. A tab is the terminal's also when the default place is Forge.
+export const actOf = (lane, row, { up, why = NO_OPENER, tab = up ? null : why, ...at }) => { const a = stepOf(lane, row, at); return offAct(a, a?.post === "/focus" ? tab : up ? null : why); };
 function stepOf(lane, row, { here, started = () => false, agents = null }) {
   const a = rowAction(lane, row, here), s = a.step;
   if (a.ask === "answer" || !s) return null;
@@ -84,11 +85,11 @@ function stepOf(lane, row, { here, started = () => false, agents = null }) {
 // Every button of a row as data, in the order Home draws them: the step, "Remove worktree", Stop, Try again, Archive, Done. The pages draw their HTML from this list and GET /api/home sends it.
 // Each is { label } with done (a text: the step was started), href (a link), post and fields (a form), focus (the fields of a POST /focus), or off (why it cannot run now: it is drawn disabled, with nothing to send).
 // nokey: Enter never presses it (app/main.js). pick: the agent menu stands beside it. extra: the Track page's place, so that a tap there comes back there.
-export function actsOf(lane, row, { here, up, why = NO_OPENER, started, agents, extra = {} }) {
+export function actsOf(lane, row, { here, up, why = NO_OPENER, tab = up ? null : why, started, agents, extra = {} }) {
   const a = stepOf(lane, row, { here, started, agents }), o = rowAction(lane, row, here), r = removeAct(a, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
   const off = up ? null : why, step = !a ? null : a.done ? a : a.href ? { label: a.label, cls: "btn", href: a.href } : a.post === "/focus" ? { label: a.label, focus: { ...a.fields, ...extra } }
     : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(o.step?.kind === "remove" ? { nokey: true } : {}), pick: true };
-  return [offAct(step, off),
+  return [offAct(step, step?.focus ? tab : off),
     offAct(r && { label: r.label, post: r.post, fields: { ...r.fields, ...extra }, nokey: true, pick: true }, off),
     o.stop && { label: o.stop, post: "/stop", fields: { ...f, label: o.stop }, nokey: true },
     o.retry && { label: RETRY.label, post: "/retry", fields: f },
@@ -207,7 +208,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const loop = await loopText(root), m = pickedModel(agent, rest, loop);
     return m.refused ? { refused: m.refused } : { agent, model: m.name, loop };
   };
-  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), why: PLACES[A.first].off, started, agents: A.agents(null), extra });
+  const tabOff = () => (A.up("terminal") ? null : PLACES.terminal.off);
+  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), why: PLACES[A.first].off, tab: tabOff(), started, agents: A.agents(null), extra });
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
@@ -796,7 +798,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = hereOf(form), key = form.get("key"), agents = A.agents(null);
       for (const lane of core.homeLanes(here).lanes) {
         const row = lane.rows.find((x) => x.key === key);
-        if (!row || actOf(lane, row, { here, up: A.up(), agents })?.post !== "/focus") continue;
+        if (!row || actOf(lane, row, { here, up: A.up(), tab: tabOff(), agents })?.post !== "/focus") continue;
         try { await A.focus(agentOf(row, rowAction(lane, row, here).step, agents).address); } catch (e) { return gone(`The tab did not open: ${e?.message ?? e}`); }
         return home;
       }
