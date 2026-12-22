@@ -332,6 +332,9 @@ export function startBody(data, pick) {
 // What a refused or lost start says. field: the question it is about, whose row says it; null: beside the button.
 export const startSaid = ({ lost = false, field = null, toast: { title, text } }) => ({ text: lost ? title + " " + text : text || title, bad: true, lost, field });
 
+// The height of the page's foot that a phone's keyboard hides. high: innerHeight, which the keyboard does not change. v: window.visualViewport; a page that is zoomed in shows less of it too, and has no keyboard to clear.
+export const covered = (high, v) => (v.scale > 1 ? 0 : Math.max(0, high - v.height - v.offsetTop));
+
 // The heading of the page and the title of its tab. n: how many tracks need the person, when known.
 export const headOf = (at, home) => { const repo = filterOf(at, home); return { view: VIEWS.find(([v]) => v === at.view)[1], repo: repo && nameOf(repo, home) }; };
 export const titleOf = (at, home, n = 0) => { const { view, repo } = headOf(at, home); return (n ? `(${n}) ` : "") + view + (repo ? " · " + repo : ""); };

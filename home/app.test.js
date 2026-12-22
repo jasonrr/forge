@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, placeOf, rowsOf } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, placeOf, rowsOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, typedOf, nameOf } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
@@ -618,6 +618,14 @@ test("Start: a Sandboxed start says whose model it is, and an agent with no mode
   const data = await startData("repo=/r/forge", (cmd) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 0, stdout: "build-model: opus\n" } : {})), notes = (...steps) => startTree(data, { steps }).filter((n) => n.props.class === "wnote").map(txt);
   assert.deepEqual([notes(), notes(["place", "sandboxed"])], [[], [data.sandNote]]);
   assert.deepEqual(notes(["kind", "codex"]), ["Codex has no codex-models line in .claude/dev-loop.md. It starts with its own model."]);
+});
+
+test("covered: how much of the page a keyboard hides; a page that is zoomed in is not covered", () => {
+  assert.equal(covered(844, { height: 844, offsetTop: 0, scale: 1 }), 0);
+  assert.equal(covered(844, { height: 508, offsetTop: 0, scale: 1 }), 336);
+  assert.equal(covered(844, { height: 508, offsetTop: 100, scale: 1 }), 236); // the browser moved the page up under it
+  assert.equal(covered(844, { height: 422, offsetTop: 0, scale: 2 }), 0);
+  assert.equal(covered(800, { height: 844, offsetTop: 0, scale: 1 }), 0);
 });
 
 test("main.js: the text of a Start dialog is kept at each change, Enter in its search presses nothing, and a refusal reads the choices again", () => {

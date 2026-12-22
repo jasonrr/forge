@@ -1,6 +1,6 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, startKey, startDrafts, startFill, startChoose, startBody, startSaid, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle } from "./logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle } from "./logic.js";
 import { Lists, Toasts, Confirm, Start, Track } from "./views.js";
 import { tapsOf, typedOf, fieldsOf, nameOf } from "./taps.js";
 
@@ -184,6 +184,12 @@ const choose = (name, value) => {
   update({ pick, said: next.said });
   if (name === "repo") loadStart();
 };
+// A phone's keyboard hides the foot of the page: --kb is its height, so the Start dialog ends above it (START_CSS). The CSP forbids a style attribute, not this.
+const seen = window.visualViewport, keyboard = () => {
+  document.documentElement.style.setProperty("--kb", covered(innerHeight, seen) + "px");
+  if (startForm()?.contains(document.activeElement)) document.activeElement.scrollIntoView({ block: "nearest" });
+};
+for (const name of ["resize", "scroll"]) seen?.addEventListener(name, keyboard);
 const pickBy = (el) => choose(el.dataset.pick, el.type === "checkbox" ? el.checked : el.dataset.pick === "issue" ? Number(el.value) : el.value);
 
 // Typing hides the rows that miss the words at once; after each draw the box's text applies again.

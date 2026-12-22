@@ -34,8 +34,8 @@ const LONG = "A backlog title that runs on and on so that it has to wrap on a ph
 const issue = (number, title, labels) => ({ number, title, url: "https://github.com/o/forge/issues/" + number, createdAt: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })), author: null, body: "" });
 
 function build(png, dir) {
-  const st = fakeStream(chatOf(png)), slow = { open: null }, hooks = {}; // slow.open: ends the engine command that a tap walk holds; hooks.onChange: what a watched file's change does
-  const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream: st.make, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
+  const st = fakeStream(chatOf(png)), slow = { open: null }, hooks = {}, down = new Set(); // down: the places that are off (terminal, forge); slow.open: ends the engine command that a tap walk holds; hooks.onChange: what a watched file's change does
+  const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream: st.make, up: (how) => !down.has(how), agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
   (cmd, args) => cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? (args[2] === "rq1" ? new Promise((r) => { slow.open = () => r({ code: 0, stdout: "ok" }); }) : { code: 0, stdout: "ok" }) : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f, { release: true }); // rel1: Home's Release now link, and the release page
@@ -67,7 +67,7 @@ function build(png, dir) {
   d.prs.push({ id: "P13", number: 13, title: "A change that is merged", body: "", url: "https://github.com/o/forge/pull/13", isDraft: false, state: "MERGED", mergedAt: new Date().toISOString(), headRefName: "feat/done" });
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
-  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) }), run, slow, hooks, files, A: f.A }; // GET /events opens, and nothing changes while a page is drawn
+  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) }), run, slow, hooks, files, A: f.A, down, repos: f.core.repos, issues: (data) => { const k = f.core.issuesKey(null, "/r/forge"), was = f.store.get(k); f.store.set(k, { at: Date.now(), data: typeof data === "function" ? data(was.data) : data }); return was.data; } }; // GET /events opens, and nothing changes while a page is drawn
 }
 
 // A flat-colour PNG of 2400 x 1600 px: wide enough to overflow a phone if the picture's box does not hold it.
@@ -152,6 +152,7 @@ function inPage(width, label) {
       const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
       if (!hit || !(hit === e || e.contains(hit) || e.closest("label")?.contains(hit))) out.push("h: a tap on " + name(e) + " '" + (e.dataset.pick ?? e.textContent.trim()) + "' hits " + (hit ? name(hit) : "nothing"));
     }
+    if (width < 600) for (const e of document.querySelectorAll(".wk :is(button,a,select,textarea,label,input[type=search])")) if (visible(e) && box(e).height < 43.5) out.push("m: a target of " + Math.round(box(e).height) + " px, under 44: " + name(e) + " '" + (e.dataset.pick ?? e.textContent.trim()) + "'");
     for (const e of document.querySelectorAll(".wb, .wis")) e.scrollTop = 0; // the picture shows the top
   }
   if (label === "track chat") { // pictures: they load, stay inside their message, and every control to add or remove one can be tapped
@@ -515,6 +516,105 @@ async function main() {
     if (!(await run("!!document.querySelector('.cur')?.hidden"))) lines.push("walk: the search box does not hide the selected row");
     await press("Enter", "\r"); await new Promise((r) => setTimeout(r, 300));
     if (await run("location.pathname !== '/backlog' || !!document.querySelector('.dlg')")) lines.push("walk: Enter pressed the button of a hidden row");
+    // The Start work dialog on a wide screen and on a phone with its keyboard up: what is off says why, the button says what is missing, and it is always on the screen.
+    const say = "document.querySelector('.wfoot button').textContent + (document.querySelector('.wfoot button').disabled ? ' (off)' : '')", field = "document.querySelector('.wk textarea')";
+    const is = async (what, expr, want) => { await until("(" + expr + ") === " + JSON.stringify(want), 3000); const got = await run(expr); if (got !== want) lines.push("start: " + what + ": " + JSON.stringify(got) + ", not " + JSON.stringify(want)); };
+    const place = (key) => "document.querySelector('.wk [data-pick=place][value=" + key + "]')", typeIn = (text) => run("(() => { const t = " + field + "; t.value = " + JSON.stringify(text) + "; t.dispatchEvent(new Event('input', { bubbles: true })); })()");
+    const notes = "[...document.querySelectorAll('.wk .wbad')].map((n) => n.textContent).join()", plate = "[...document.querySelectorAll('.wis [aria-pressed=true]')].map((n) => n.textContent).join()", closed = "!document.querySelector('.wk')";
+    // A place that is off looks off, in the theme that is drawn: its name has less contrast than that of a place that is on, its reason has at least 4.5:1, and the pointer changes nothing.
+    const looks = "(() => { const px = (c) => { const x = new OffscreenCanvas(1, 1).getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); }, lum = (c) => px(c).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0), css = (e) => getComputedStyle(e), back = lum(css(document.querySelector('.wk')).backgroundColor), ratio = (e) => { const l = lum(css(e).color); return (Math.max(l, back) + 0.05) / (Math.min(l, back) + 0.05); }; const off = document.querySelector('.wwh :disabled'), on = document.querySelector('.wwh button:not(:disabled):not([aria-pressed=true])'); return [ratio(off.querySelector('b')) < ratio(on.querySelector('b')) / 2, ratio(off.querySelector('small')) >= 4.5, css(off).cursor, css(off).backgroundColor].join(' '); })()";
+    for (const [width, height, keyboard] of [[1280, 800, 0], [390, 844, 336]]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 900 });
+      seeded.down.add("forge");
+      await run("localStorage.removeItem('forge.start')"); // the last choices of the walk before
+      await send("Page.navigate", { url: base + "/start?repo=/r/forge" });
+      await is("In Forge when it is off, " + width, place("forge") + "?.disabled + ' ' + " + place("forge") + "?.querySelector('small').textContent", "true muster does not answer on this machine.");
+      const spot = await run("(() => { const b = " + place("forge") + ".getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()");
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...spot });
+      for (const theme of ["light", "dark"]) { await run("document.documentElement.dataset.theme = " + JSON.stringify(theme)); await is("a place that is off looks off, its reason can be read and the pointer changes nothing, " + theme + " " + width, looks, "true true not-allowed rgba(0, 0, 0, 0)"); }
+      await run("delete document.documentElement.dataset.theme");
+      await is("the button of an empty dialog, " + width, say, "Say what to do first (off)");
+      await is("the text box has the focus, " + width, "document.activeElement === " + field, true);
+      await typeIn("Fix the margin");
+      await is("the button with text, " + width, say, "Start");
+      if (keyboard) {
+        const covered = (px) => run("Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - " + px + " }); visualViewport.dispatchEvent(new Event('resize'))"), foot = "Math.round(document.querySelector('.wk').getBoundingClientRect().bottom)";
+        await covered(keyboard);
+        await is("the end of the dialog above a keyboard", foot, height - keyboard);
+        await is("the button above a keyboard", "(() => { const b = document.querySelector('.wfoot button'), r = b.getBoundingClientRect(), x = document.querySelector('.wx').getBoundingClientRect(), t = " + field + ".getBoundingClientRect(); return b.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)) && r.bottom <= " + (height - keyboard) + " && x.top >= 0 && t.top >= x.bottom && t.bottom <= r.top; })()", true);
+        await covered(0);
+        await is("the end of the dialog with no keyboard", foot, height);
+      }
+      // The terminal closes after the dialog was read: the refusal is under its question, and nothing that was typed goes, not even when the dialog closes.
+      seeded.down.delete("forge"); seeded.down.add("terminal");
+      await run("document.querySelector('.wfoot button').click()");
+      await is("a refusal at its question, " + width, "document.querySelector('.wk [aria-label=\"Where it works\"] .wbad')?.textContent", "No Herdr window is open on this machine.");
+      await is("the button after it, " + width, say, "Pick where it works (off)");
+      await run("document.querySelector('.wx').click()"); // directly after the refusal, before any other choice
+      await until(closed);
+      await is("the focus when a dialog that no control opened closes, " + width, "document.activeElement.tagName", "H1");
+      await press("n", "n");
+      await is("the text when it opens again directly after a refusal, " + width, field + "?.value", "Fix the margin");
+      await is("no other place is picked for the person, " + width, say, "Pick where it works (off)");
+      await run(place("forge") + ".click()");
+      await is("another place, " + width, say, "Start");
+      await is("the reason of an agent that Forge has not, " + width, "[...document.querySelectorAll('.wk .wnote')].map((n) => n.textContent).join()", "Forge cannot start Codex. Pick another agent or another place.");
+      // The picked issue has its plate while the list is not read, and one that closes stays picked, marked, until the person taps it.
+      const issues = seeded.issues(null);
+      await send("Page.navigate", { url: base + "/start?repo=/r/forge&issue=5" });
+      await is("the plate of an issue while GitHub does not answer, " + width, plate, "#5 ");
+      seeded.issues(issues);
+      seeded.down.clear();
+      await send("Page.navigate", { url: base + "/start?repo=/r/forge&issue=5" });
+      await is("the plate of the picked issue, " + width, plate, "#5 Issue number 5");
+      await run(place("terminal") + ".click()");
+      await is("the button with an issue, " + width, say, "Start");
+      await typeIn("Keep the old route");
+      seeded.issues((list) => list.filter((i) => i.number !== 5)); seeded.down.add("terminal");
+      await run("document.querySelector('.wfoot button').click()");
+      await is("the plate of an issue that closed, " + width, plate, "#5 is not open now");
+      await is("the button then, " + width, say, "Pick an open issue, or remove #5 (off)");
+      await run("document.querySelector('.wis [aria-pressed=true]').click()");
+      await is("the plate after a tap, " + width, plate, "");
+      await run(place("forge") + ".click()");
+      await is("the text alone, " + width, say, "Start");
+      await is("the text after all that, " + width, field + ".value", "Keep the old route");
+      seeded.issues(issues); seeded.down.clear();
+      // Closing gives the focus back to what opened the dialog. A text stays with its own repository.
+      const opens = async (what, path, sel) => {
+        await send("Page.navigate", { url: base + path });
+        await until("!!document.querySelector(" + JSON.stringify(sel) + ")");
+        await run("(window.__from = document.querySelector(" + JSON.stringify(sel) + ")).click()");
+        await is(what + " opens the dialog", "!!" + field, true);
+        await until("!document.querySelector('.wbones')");
+        await press("Escape");
+        await until(closed);
+        await is("the focus after " + what + ", " + width, "document.activeElement === window.__from", true);
+      };
+      const second = "[aria-label='Start work in second-repository']";
+      if (keyboard) await opens("the round +", "/", ".hbar a.round");
+      else for (const [what, path, sel] of [["the top button", "/", ".htop a[data-start]"], ["a Backlog row", "/backlog", ".his a[data-do]"], ["a repo's +", "/", "a.hplus"]]) await opens(what, path, sel);
+      await opens("an idle repo's button", "/", second);
+      await run("window.__from.click()"); await until("!!" + field); await typeIn("For the second");
+      await press("Escape"); await until(closed);
+      await run("document.querySelector(\"[aria-label='Start work in forge']\").click()");
+      await is("another repo's text, " + width, field + "?.value", "");
+      await press("Escape"); await until(closed);
+      await run("window.__from.click()");
+      await is("a repo's own text, " + width, field + "?.value", "For the second");
+      // The repository goes away while its dialog is open, and its button with it: the focus goes to the heading. The next dialog forgets that repository, says so, and stays open.
+      const gone = seeded.repos.splice(1, 1);
+      await seeded.hooks.onChange();
+      await until("!document.querySelector(" + JSON.stringify(second) + ")");
+      await press("Escape"); await until(closed);
+      await is("the focus when what opened the dialog is gone, " + width, "document.activeElement.tagName", "H1");
+      await press("n", "n");
+      await is("a repo that is gone, " + width, notes, "second-repository is not here any more. Pick another repo.");
+      await until("!document.querySelector('.wbones')");
+      await is("no repo is picked, and the dialog stays, " + width, say + " + document.querySelectorAll('.wk [data-pick=repo][aria-pressed=true]').length + " + field + ".value", "Pick a repo first (off)0For the second");
+      seeded.repos.splice(1, 0, ...gone);
+    }
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     // Start work: the button and the line beside it both follow the step. Last: the refresh after it empties the seed.
     const starts = "(() => { const b = document.querySelector('form.start .wfoot button'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
     await send("Page.navigate", { url: base + "/start?repo=/r/forge&draft=web-home" });
