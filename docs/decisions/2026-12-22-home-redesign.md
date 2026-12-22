@@ -101,3 +101,4 @@ The owner decided these for the later stages. Where the rest of this file differ
 - home-data (part 3a, PR #858) T3 commit bd508c38, f2d5ec8a — deviation: `runs.where` is `sandbox` only for a run that is locked in, so a record of the old builder says no place (review p3). Dropped (review p3): a run with no run state gives no phase; the engine always prints one — not fixed: none
 - home-data (part 3a, PR #858) T4 commit 3e43c7e2 — deviation: none — not fixed: none
 - home-data (part 3a, PR #858) T5 commit 6ce57fb2 — deviation: none — not fixed: none
+- home-data (part 3a, PR #858) T6 commit 6cefac57, d4cf4a63 — deviation: after review the default place is off too when its known list has no installed agent, and a Sandboxed start with no muster answers the reason that the dialog shows. Ruled, not changed (review p3): a list of agents that could not be read says that none is installed, as the plan's test asks — not fixed: https://github.com/jasonrr/forge/issues/859
