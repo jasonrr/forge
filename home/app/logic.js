@@ -278,10 +278,10 @@ export const startKey = ({ repo = null, draft, issue }, at = repo) => (draft || 
 // The typed texts, kept while the page is open: closing the dialog loses nothing, and only a start that ran with that same text ends it. title and brief in an address are a start that was refused with no app.
 export function startDrafts() {
   const kept = new Map();
-  let last = null; // the repository whose text was kept last: the dialog that names none opens with it
+  let last = null; // the repository whose text was kept last: the dialog that names none opens with it, unless nothing is left there and a text waits that was typed with no repository picked: that one has no other way back
   return {
     open(params) { // the issue of the address was tapped now, so it is the picked one, whatever was picked there before
-      const repo = params.repo ?? last, was = kept.get(startKey(params, repo)), text = was ? was.text : [params.title, params.brief].filter(Boolean).join("\n");
+      const repo = params.repo ?? (kept.get("")?.text && !kept.get(last)?.text && !kept.get(last)?.issue ? null : last), was = kept.get(startKey(params, repo)), text = was ? was.text : [params.title, params.brief].filter(Boolean).join("\n");
       return { repo, first: text, text, also: was ? was.also : !!params.also, issue: Number(params.issue) || was?.issue || null, q: "", filled: null, place: null, mode: null, kind: null, model: "" };
     },
     // was: the pick before this choice. For another repository the text goes along, unless that one has a text of its own: then that one comes, and this one stays where it was typed.

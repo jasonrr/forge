@@ -664,6 +664,11 @@ test("another repo in the dialog: the text goes along, unless that repo has its 
 });
 
 test("a repo that is not there any more is forgotten: none is picked, the text stays, and the next dialog does not ask for it", () => {
+  const none = startDrafts(), b = { repo: "/r/b" };
+  none.keep({}, { ...none.open({}), text: "Fix it" }); none.keep(b, { ...none.open(b), text: "For b" }); // typed before a repo was picked, then another dialog
+  assert.deepEqual([none.open({}).repo, none.open({}).text], ["/r/b", "For b"]); // the last one typed comes first
+  none.keep(b, { ...none.open(b), text: "" });
+  assert.deepEqual([none.open({}).repo, none.open({}).text], [null, "Fix it"]); // and the other one is not lost
   const drafts = startDrafts(), a = { repo: "/r/a" }, pick = drafts.keep(a, { ...drafts.open(a), text: "Fix it", issue: 9 }), left = drafts.gone(a, pick);
   assert.deepEqual([left.repo, left.issue, left.text], [null, null, "Fix it"]);
   assert.deepEqual([drafts.open({}).repo, drafts.open({}).text, drafts.open(a).text], [null, "Fix it", ""]);
