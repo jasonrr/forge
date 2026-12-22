@@ -201,7 +201,7 @@ const atWork = ({ t }) => t.status.group === "work" || t.status.group === "wrap"
 export const talliesOf = (home, repo = null) => { const rows = rowsOf(home, "home", repo); return { needs: rows.filter(needsMe).length, working: rows.filter(atWork).length }; };
 const shownRepos = (home, repo) => (home?.repos ?? []).filter((r) => !repo || r.root === repo);
 // Why Home cannot know what is there (a gh that failed, a run list that is not complete), or null. Then no text says that nothing is.
-const unsure = (home) => (home?.loaded && !home.countKnown ? home.warns[0] ?? "a read failed" : null);
+const unsure = (home) => (home && !home.countKnown ? home.warns[0] ?? (home.loaded ? "a read failed" : "Home is still loading") : null);
 // How many tracks need the person, as [number, what to say beside it or null]. n: talliesOf's.
 export const needsSay = (n, home) => { const why = unsure(home); return why === null ? [String(n), null] : n ? [n + "+", "Can't tell if more needs you: " + why] : ["?", "Can't tell what needs you: " + why]; };
 // The number beside a view in the rail, or null while it is not known. backlogs: root -> GET /api/backlog's data, or "failed"; a root with no entry is still loading.
@@ -275,8 +275,8 @@ export function buttonOf(row, repo = "") {
   const { requests, approve, reply, noReply } = row.ask ?? {}, step = row.acts.find((a) => !a.done && !a.nokey && !["/archive", "/retry"].includes(a.post)), rest = row.acts.filter((a) => !a.done && a !== step);
   const said = !!row.card?.parts || row.deliveries.length > 0, mine = needsMe(row), open = (label) => ({ button: { kind: "open", label }, more: false });
   if (requests) {
-    const [q] = requests, one = requests.length === 1 && !q.permission && q.kind !== "question" && q.kind !== "cleanup" && q.questions.length === 1 && !q.questions[0].multi, c = one ? q.questions[0].choices.find((x) => x.rec && !x.disabled) : null;
-    const release = requests.length === 1 && q.questions?.[0]?.choices.find((x) => x.href);
+    // Only a merge acts at once, and only Release now is a link: every other answer (a send-back's text, a design, a Roll back) is read in the open row first.
+    const [q] = requests, choices = requests.length === 1 ? q.questions[0]?.choices ?? [] : [], c = choices.find((x) => x.rec && x.merge && !x.disabled), release = choices.find((x) => x.href && x.label === "Release now");
     if (release) return { button: { kind: "link", label: release.label, href: release.href }, more: true };
     if (c) return { button: { kind: "post", label: c.label, action: "/answer", fields: { id: q.id, repo }, name: "pick", value: c.label }, more: true };
     return open(requests.every((x) => x.permission) ? "Allow…" : "Answer…");

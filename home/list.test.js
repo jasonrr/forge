@@ -3,10 +3,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, screenOf, talliesOf, rowsOf } from "./app/logic.js";
 import { ICONS } from "./app/icons.js";
+import { askFor } from "./page.js";
 
 const T = (group, sub = null, over = {}) => ({ repo: { root: "/r/a", label: "a", icon: "hammer" }, branch: "feat/x", status: { group, sub }, title: "X", line: "it waits", phase: null, plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: null, activity: null, ...over });
 const ROW = (t, over = {}) => ({ key: "run::x", lane: "needs", root: "/r/a", title: "X", href: "/track?repo=%2Fr%2Fa&path=%2Fw%2Fx", url: null, urlLabel: "Open on GitHub", dense: false, ref: "", meta: "", icon: "circle", tone: null, card: { tone: "you", label: "Needs you", text: "", facts: [] }, deliveries: [], acts: [], ask: null, t, ...over });
-const Q = (over = {}) => ({ id: "q1", kind: "build", caption: "Review", tool: null, note: null, permission: null, typed: null, cleanup: null, questions: [{ html: "<p>Go?</p>", multi: false, choices: [{ label: "Merge", hint: "", rec: true, disabled: false }, { label: "Send back", hint: "", rec: false, disabled: false }] }], ...over });
+const Q = (over = {}) => ({ id: "q1", kind: "build", caption: "Review", tool: null, note: null, permission: null, typed: null, cleanup: null, questions: [{ html: "<p>Go?</p>", multi: false, choices: [{ label: "Merge", hint: "", rec: true, disabled: false, ...((over.kind ?? "build") === "build" ? { merge: true } : {}) }, { label: "Send back", hint: "", rec: false, disabled: false }] }], ...over });
 const NEXT = { label: "Start", post: "/next", fields: { key: "k", repo: "/r/a", step: "Start" }, pick: true }, STOP = { label: "Stop", post: "/stop", fields: { card: "c" }, nokey: true };
 
 test("buttonOf: a tap that needs no reading is the button itself, and the rest stands behind it", () => {
@@ -18,6 +19,23 @@ test("buttonOf: a tap that needs no reading is the button itself, and the rest s
   assert.deepEqual(buttonOf(ROW(T("needs", "release"), { ask: { requests: [release] } })).button, { kind: "link", label: "Release now", href: "http://127.0.0.1:8803/release?id=q1" }); // the release code is asked on its own page
   assert.deepEqual(of("review", { ask: { reply: { card: "c", expectAsk: "", questions: [] } } }), ["link", "Review", true]);
   assert.equal(buttonOf(ROW(T("needs", "review"))).button.href, "/track?repo=%2Fr%2Fa&path=%2Fw%2Fx&tab=pr");
+});
+
+test("buttonOf: of the server's own requests, only a recommended merge acts at once; each other recommendation is read first", () => {
+  const LABEL = { merge: "Merge PR #7", "send-back": "Send back with this feedback", nothing: "Leave PR open", approve: "Approve the design", revise: "Send back…" };
+  const ask = (kind, actions, recommended, over = {}) => askFor("needs", { requests: [{ id: "q1", kind, questions: [{ text: "Go?" }], actions, recommended, choices: [actions.map((a) => LABEL[a])], ...over }] }, "/r/a", "http://rel");
+  const of = (a) => { const { button: b } = buttonOf(ROW(T("needs", "merge"), { ask: a }), "/r/a"); return [b.kind, b.label, b.value ?? null]; }, BUILD = ["merge", "send-back", "nothing"];
+  assert.deepEqual(ask("build", BUILD, "merge").requests[0].questions[0].choices.map((c) => c.merge ?? "no key"), [true, "no key", "no key"]);
+  assert.ok(ask("design", ["merge", "revise"], "merge").requests[0].questions[0].choices.every((c) => !("merge" in c))); // only a build request merges
+  assert.deepEqual(of(ask("build", BUILD, "merge")), ["post", "Merge PR #7", "Merge PR #7"]);
+  assert.deepEqual(of(ask("build", ["send-back", "merge", "nothing"], "send-back")), ["open", "Answer…", null]); // the person has not seen the feedback
+  assert.deepEqual(of(ask("build", BUILD, "nothing")), ["open", "Answer…", null]);
+  assert.deepEqual(of(ask("build", BUILD, null)), ["open", "Answer…", null]);
+  assert.deepEqual(of(ask("build", BUILD, "merge", { unready: { label: "Merge PR #7", why: "CI runs" } })), ["open", "Answer…", null]);
+  assert.deepEqual(of(ask("design", ["approve", "revise"], "approve")), ["open", "Answer…", null]);
+  const release = (choices) => ask("question", [], null, { choices: [choices], release: { branch: "production" } });
+  assert.deepEqual(of(release(["Release now", "Don't release"])), ["link", "Release now", null]);
+  assert.deepEqual(of(release(["Roll back", "Record it", "Dismiss it"])), ["open", "Answer…", null]); // what went wrong is read first
 });
 
 test("buttonOf: a question or a command is read before it is answered, so its button opens the row", () => {

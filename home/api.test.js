@@ -108,7 +108,7 @@ test("a request in Needs you is data: its html, its choices, its typed answer", 
   assert.deepEqual({ ...q, questions: undefined }, { id: "rq1", kind: "build", caption: "Review", tool: "t", note: "n", permission: null, questions: undefined, typed: "or type what to change: it is sent back", cleanup: null });
   assert.equal(q.questions[0].multi, false);
   assert.ok(q.questions[0].html.includes("Merge &lt;b&gt;it&lt;/b&gt;?"));
-  assert.deepEqual(q.questions[0].choices, [{ label: "Merge", hint: "all of it", rec: true, disabled: false }, { label: "Send back", hint: "", rec: false, disabled: true }]);
+  assert.deepEqual(q.questions[0].choices, [{ label: "Merge", hint: "all of it", rec: true, disabled: false, merge: true }, { label: "Send back", hint: "", rec: false, disabled: true }]);
 });
 
 test("a permission and a kept workspace are data too", async () => {

@@ -353,6 +353,18 @@ test("where: Home never says that nothing is there when it cannot know: it says 
   assert.deepEqual([needsSay(0, part), needsSay(2, part), needsSay(0, one), needsSay(2, one)], [["?", "Can't tell what needs you: gh failed"], ["2+", "Can't tell if more needs you: gh failed"], ["0", null], ["2", null]]);
 });
 
+test("where: rows that are drawn before the first load ends say no zero and no \"nothing\"", () => {
+  const { home } = DATA3.rows, at = { view: "home", repo: null, group: "status", needs: false }, early = { ...home, loaded: false, countKnown: false, warns: [], lanes: home.lanes.map((l) => (l.key === "needs" ? { ...l, rows: [] } : l)) };
+  assert.deepEqual([needsSay(0, early), needsSay(2, early), needsSay(0, null)], [["?", "Can't tell what needs you: Home is still loading"], ["2+", "Can't tell if more needs you: Home is still loading"], ["0", null]]);
+  assert.equal(needsSay(0, { ...early, warns: ["gh failed"] })[1], "Can't tell what needs you: gh failed");
+  assert.equal(needsSay(0, { ...early, loaded: true })[1], "Can't tell what needs you: a read failed");
+  assert.deepEqual(screenOf(at, { home: early }).groups.map((g) => g.none ?? null), ["Can't tell: Home is still loading", "Can't tell: Home is still loading", null]);
+  assert.deepEqual(screenOf({ ...at, group: "repo" }, { home: early }).groups.map((g) => g.idle), ["Can't tell", "Can't tell"]);
+  const quiet = screenOf({ ...at, needs: true }, { home: early });
+  assert.deepEqual([quiet.title, quiet.text], ["Can't tell what needs you.", "Home is still loading"]);
+  for (const view of ["home", "done"]) assert.equal(screenOf({ ...at, view }, { home: { ...early, lanes: [] } }).kind, "loading"); // with no rows it only loads
+});
+
 test("where: a repository whose issues could not be read is drawn with its name, never left out", () => {
   const { home, backlogs } = DATA3["one repository's issues failed"], at = { view: "backlog", repo: null, group: "repo", needs: false }, says = (b) => screenOf(at, { home, backlogs: b }).groups?.map((g) => [g.label, g.rows.length, !!g.failed]);
   assert.deepEqual(says(backlogs), [["a", 1, false], ["b", 0, true]]);
