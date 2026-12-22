@@ -97,10 +97,10 @@ export const Row = ({ row, picks, repo = "" }) => {
 // The one button of a row (buttonOf in logic.js). data-do: what Enter presses. A button that opens the row has data-open, the row's key (main.js).
 const RowButton = ({ button: b, row }) => {
   const cls = "hb " + (row.t.status.group === "needs" ? "pri" : row.t.status.group === "stuck" ? "key" : "flat");
-  return b.kind === "post" ? html`<${Post} action=${b.action} fields=${b.fields}><button class=${cls} name=${b.name} value=${b.value} data-do>${b.label}</button></${Post}>`
-    : b.kind === "link" ? html`<a class=${cls} href=${b.href} data-do>${b.label}</a>`
+  return b.kind === "post" ? html`<${Post} action=${b.action} fields=${b.fields}><button class=${cls} name=${b.name} value=${b.value} title=${b.value ?? b.label} data-do>${b.label}</button></${Post}>`
+    : b.kind === "link" ? html`<a class=${cls} href=${b.href} title=${b.label} data-do>${b.label}</a>`
     : b.kind === "off" ? html`<button type="button" class="hb flat" disabled title=${b.why}>${b.label}</button>`
-    : html`<button type="button" class=${cls} data-open=${row.key} aria-expanded="false" data-do>${b.label}</button>`;
+    : html`<button type="button" class=${cls} data-open=${row.key} aria-expanded="false" title=${b.label} data-do>${b.label}</button>`;
 };
 // The six phases as lamps: done, now (in the colour of the row's status) and to come.
 const Lamps = ({ t: { phase, status } }) => (phase ? html`<span class="hph" role="img" aria-label=${phase.word} title=${phase.word}>${Array.from({ length: 6 }, (_, i) => html`<i class=${i < phase.at ? "dn" : i === phase.at ? "now g-" + status.group : null}></i>`)}</span>` : html`<span class="hph"></span>`);
@@ -115,12 +115,12 @@ const CHECKED = { passed: "passed", failed: "failed", running: "running" };
 export const ListRow = ({ row, picks, repo = "", status = false, open = false, now }) => {
   const { t } = row, { button, more } = buttonOf(row, repo), icon = status ? null : iconOf(row), where = whereOf(t), group = t.status.group, say = open && t.line && !row.card?.parts;
   const title = row.href ? html`<a class="htt" href=${row.href}>${row.title}</a>` : html`<span class="htt">${row.title}</span>`;
-  const pr = () => (t.pr ? html`#${t.pr.number} <i class=${"c-" + t.pr.checks}>${t.pr.draft ? "draft" : CHECKED[t.pr.checks] ?? ""}</i>` : null), quiet = !row.deliveries.length;
+  const pr = () => (t.pr ? html`#${t.pr.number} <i class=${"c-" + t.pr.checks} title=${t.pr.draft && CHECKED[t.pr.checks] ? "draft, checks " + CHECKED[t.pr.checks] : null}>${t.pr.draft ? "draft" : CHECKED[t.pr.checks] ?? ""}</i>` : null), quiet = !row.deliveries.length;
   return html`<li class=${"hrow g-" + group + (status ? " hst" : "") + (open ? " hon" : "")} data-row=${row.key} data-lane=${row.lane}>${icon && icon !== "s-work" ? html`<${Icon} name=${icon} cls="hgl" />` : html`<span class="hgl"></span>`}
 <div class="htc">${title}<div class="hsb">${status && t.repo ? html`<span class="hrn">${t.repo.label}</span>` : null}${row.url ? html`<a class="hpl" href=${row.url} target="_blank" rel="noreferrer" title=${row.urlLabel}>${pr() ?? "Link ↗"}</a>` : null}<${Undelivered} texts=${row.deliveries} />${quiet && !status && t.branch ? html`<span class="hbr">${t.branch}</span>` : null}${quiet ? html`<span class="hnt">${t.line.split("\n")[0]}</span>` : null}</div></div>
 <${Lamps} t=${t} /><span class="hpw">${phaseWord(t.phase)}</span><span class="hpn">${t.plan ? t.plan.done + "/" + t.plan.total : ""}</span><span class="hac" role="img" aria-label=${activitySays(t.activity)} title=${activitySays(t.activity)}><${Trace} activity=${t.activity} bars=${1} /><${Trace} activity=${t.activity} bars=${2} /></span>
 <span class="hmeta"><span class="hc k-is">${t.issue ? "#" + t.issue : ""}</span><span class="hc k-ru">${where.place ? html`${where.place} <i>${where.model}</i>` : null}</span>${row.url ? html`<a class="hc k-pr" href=${row.url} target="_blank" rel="noreferrer" title=${row.urlLabel} data-out>${pr() ?? "Link ↗"}</a>` : html`<span class="hc k-pr">${pr()}</span>`}<span class="hc k-la">${ago(t.last, now)}</span></span>
-<span class="hact">${button && !open ? html`<${RowButton} button=${button} row=${row} />` : null}${more || open ? html`<button type="button" class="hmore" data-open=${row.key} aria-expanded=${open ? "true" : "false"} aria-label=${(open ? "Close " : "More for ") + row.title}><${Icon} name="chevron-down" /></button>` : null}</span>${open
+<span class="hact">${button && (!open || button.keep) ? html`<${RowButton} button=${button} row=${row} />` : null}${more || open ? html`<button type="button" class="hmore" data-open=${row.key} aria-expanded=${open ? "true" : "false"} aria-label=${(open ? "Close " : "More for ") + row.title}><${Icon} name="chevron-down" /></button>` : null}</span>${open
     ? html`<div class="hopen" tabindex="-1" role="group" aria-label=${"More for " + row.title}>${say ? html`<p class="why">${t.line}</p>` : null}${row.card?.parts ? html`<${Parts} parts=${row.card.parts} />` : null}${row.deliveries.map((text) => html`<${Note} text=${text} />`)}${row.ask ? html`<${Ask} ask=${row.ask} repo=${repo} unfold=${true} />` : null}<${Acts} row=${row} picks=${picks} repo=${repo} you=${needsMe(row) && !row.ask} /></div>` : null}</li>`;
 };
 

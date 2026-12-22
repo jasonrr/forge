@@ -1,7 +1,7 @@
 // The list views: the rules of a row (logic.js) and what the components draw (views.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, screenOf, talliesOf, rowsOf } from "./app/logic.js";
+import { doing, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, screenOf, talliesOf, rowsOf } from "./app/logic.js";
 import { ICONS } from "./app/icons.js";
 import { askFor, CSS } from "./page.js";
 import { ListRow, Icon, Markdown } from "./app/views.js";
@@ -29,7 +29,8 @@ test("buttonOf: of the server's own requests, only a recommended merge acts at o
   const of = (a) => { const { button: b } = buttonOf(ROW(T("needs", "merge"), { ask: a }), "/r/a"); return [b.kind, b.label, b.value ?? null]; }, BUILD = ["merge", "send-back", "nothing"];
   assert.deepEqual(ask("build", BUILD, "merge").requests[0].questions[0].choices.map((c) => c.merge ?? "no key"), [true, "no key", "no key"]);
   assert.ok(ask("design", ["merge", "revise"], "merge").requests[0].questions[0].choices.every((c) => !("merge" in c))); // only a build request merges
-  assert.deepEqual(of(ask("build", BUILD, "merge")), ["post", "Merge PR #7", "Merge PR #7"]);
+  assert.deepEqual(of(ask("build", BUILD, "merge")), ["post", "Merge", "Merge PR #7"]); // the PR column names the pull request
+  assert.equal(doing("Merge"), "Merging…");
   assert.deepEqual(of(ask("build", ["send-back", "merge", "nothing"], "send-back")), ["open", "Answer…", null]); // the person has not seen the feedback
   assert.deepEqual(of(ask("build", BUILD, "nothing")), ["open", "Answer…", null]);
   assert.deepEqual(of(ask("build", BUILD, null)), ["open", "Answer…", null]);
@@ -129,6 +130,16 @@ test("ListRow: the facts of a track in their columns", () => {
   assert.deepEqual(["hpw", "hpn", "k-is", "k-ru", "k-pr", "k-la"].map((c) => txt(one(bare, c)).trim()), ["", "", "", "", "", ""]);
   assert.equal(one(bare, "htt").tag, "span");
   assert.equal(one(bare, "hac").props["aria-label"], "No activity in the last 2 hours");
+});
+
+test("ListRow: a long label is whole in its title, the Review link stays in an open row, and draft checks are said in words", () => {
+  const review = ROW(T("needs", "review", { pr: { number: 846, draft: true, checks: "failed" } }));
+  const link = (props) => draw(review, props).filter((n) => "data-do" in n.props).map((n) => [n.tag, txt(n), n.props.title]);
+  assert.deepEqual([link(), link({ open: true })], [[["a", "Review", "Review"]], [["a", "Review", "Review"]]]);
+  assert.equal(one(draw(ROW(T("needs", "merge"), { ask: { requests: [Q({ questions: [{ html: "", multi: false, choices: [{ label: "Merge PR #7", rec: true, merge: true }] }] })] } })), "hb").props.title, "Merge PR #7");
+  const word = (pr) => { const i = walk(one(draw(ROW(T("work", null, { pr }))), "k-pr").kids).find((n) => n.tag === "i"); return [txt(i), i.props.title ?? null]; };
+  assert.deepEqual(["failed", "running", "passed", null].map((checks) => word({ number: 1, draft: true, checks })), [["draft", "draft, checks failed"], ["draft", "draft, checks running"], ["draft", "draft, checks passed"], ["draft", null]]);
+  assert.deepEqual(word({ number: 1, draft: false, checks: "failed" }), ["failed", null]);
 });
 
 test("ListRow: the pull request is also a link in the quiet line, for the widths where its column goes", () => {

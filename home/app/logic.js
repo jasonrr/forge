@@ -270,7 +270,7 @@ export const headOf = (at, home) => { const repo = filterOf(at, home); return { 
 export const titleOf = (at, home, n = 0) => { const { view, repo } = headOf(at, home); return (n ? `(${n}) ` : "") + view + (repo ? " · " + repo : ""); };
 
 // The one button of a row, and whether the rest stands behind the row's open part, which draws today's Ask and Acts.
-// kind: "post" ({ action, fields, name?, value? }), "link" ({ href }), "open" (opens the row: a question or a command must be read first) or "off" ({ why }). button null: none. more: the open part has something the button does not do.
+// kind: "post" ({ action, fields, name?, value? }), "link" ({ href, keep?: drawn in the open row too, which has no such link }), "open" (opens the row: a question or a command must be read first) or "off" ({ why }). button null: none. more: the open part has something the button does not do.
 export function buttonOf(row, repo = "") {
   const { requests, approve, reply, noReply } = row.ask ?? {}, step = row.acts.find((a) => !a.done && !a.nokey && !["/archive", "/retry"].includes(a.post)), rest = row.acts.filter((a) => !a.done && a !== step);
   const said = !!row.card?.parts || row.deliveries.length > 0, mine = needsMe(row), open = (label) => ({ button: { kind: "open", label }, more: false });
@@ -278,12 +278,12 @@ export function buttonOf(row, repo = "") {
     // Only a merge acts at once, and only Release now is a link: every other answer (a send-back's text, a design, a Roll back) is read in the open row first.
     const [q] = requests, choices = requests.length === 1 ? q.questions[0]?.choices ?? [] : [], c = choices.find((x) => x.rec && x.merge && !x.disabled), release = choices.find((x) => x.href && x.label === "Release now");
     if (release) return { button: { kind: "link", label: release.label, href: release.href }, more: true };
-    if (c) return { button: { kind: "post", label: c.label, action: "/answer", fields: { id: q.id, repo }, name: "pick", value: c.label }, more: true };
+    if (c) return { button: { kind: "post", label: "Merge", action: "/answer", fields: { id: q.id, repo }, name: "pick", value: c.label }, more: true };
     return open(requests.every((x) => x.permission) ? "Allow…" : "Answer…");
   }
   if (approve) return open("Allow…");
   if (reply?.questions.length) return open("Answer…");
-  if (row.t.status.sub === "review" && row.href) return { button: { kind: "link", label: "Review", href: hrefOf({ page: "track", params: { ...routeOf(row.href).params, tab: "pr" } }) }, more: true };
+  if (row.t.status.sub === "review" && row.href) return { button: { kind: "link", label: "Review", href: hrefOf({ page: "track", params: { ...routeOf(row.href).params, tab: "pr" } }), keep: true }, more: true };
   if (reply && mine) return open("Reply");
   const more = rest.length > 0 || said || !!reply || !!noReply || !!step?.pick;
   if (step) return { button: step.href ? { kind: "link", label: step.label, href: step.href } : { kind: "post", label: step.label, action: step.focus ? "/focus" : step.post, fields: { repo, ...(step.focus ?? step.fields) } }, more };
