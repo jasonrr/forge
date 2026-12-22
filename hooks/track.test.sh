@@ -79,6 +79,8 @@ grep -q '"native_reporter":' "$log" || bad "bound Herdr reporter missing"
 BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire Stop "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$,\"at\":123}"
 grep -q '"at":123' "$log" || bad "bound event timestamp changed"
 BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h none Stop "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$,\"agent_id\":\"child\"}" "native child"
+wt feat-helper
+none PermissionRequest "{\"cwd\":\"$t/feat-helper\",\"agent\":\"claude\",\"agent_id\":\"child\"}" "a helper in a worktree of its own makes no run"
 # #851: a helper's PermissionRequest, and no other event of it, is reported. It is never held: its dialog shows only after the hook returns.
 BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire PermissionRequest "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$,\"agent_id\":\"child\"}"
 grep -q '^hook ask$' "$log" && grep -q '"agent_id":"child"' "$log" || bad "native child's permission request not reported: $(cat "$log")"

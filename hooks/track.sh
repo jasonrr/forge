@@ -22,6 +22,7 @@ payload="$(jq -c --arg ppid "$PPID" --arg hc "${HC_TERMINAL_ID:-}" --arg he "${H
 held=0  # Codex hides its own prompt while a hook waits, so its hook only reports
 # A helper's (agent_id) PermissionRequest is the one event of a helper that is reported (#851: its dialog waits for the
 # person, and no event of its parent says so). It is never held: Claude shows that dialog only after the hook returns.
+# It never makes or repairs a run, and the engine takes it only while the helper's parent is idle (track.hooked).
 helper="$(jq -r '.agent_id // empty' <<<"$payload")"
 [ "$event" = PermissionRequest ] && [ -z "$helper" ] && [ "$(jq -r '.agent' <<<"$payload")" != codex ] && held=1
 native_reporter="$(jq -r '.pid // empty' <<<"$payload")"
@@ -156,12 +157,14 @@ report() {
   no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # outside the repository: no opt-in, no write there
   [ -z "$(find "$no" -mmin -10 2>/dev/null)" ] || return 0
   (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$no"; return 0; }
-  if [ ! -f "$gd/muster-card.json" ] && [ "$bound" != 1 ] && [ "$native" != 1 ]; then
+  if [ -n "$helper" ] && [ "$bound" != 1 ] && [ "$native" != 1 ]; then
+    [ -f "$gd/muster-card.json" ] || return 0  # a helper in a worktree of its own: its event never makes a run
+  elif [ ! -f "$gd/muster-card.json" ] && [ "$bound" != 1 ] && [ "$native" != 1 ]; then
     muster track --cwd "$cwd" >/dev/null 2>&1
     [ -f "$gd/muster-card.json" ] || { : > "$no"; return 0; }
   fi
   jq -e 'type == "object" and has("card") and .kind != "full-access"' "$gd/muster-card.json" >/dev/null 2>&1 && return 0
-  payload="$(jq -c '.recover_link = true' <<<"$payload")"
+  [ -n "$helper" ] || payload="$(jq -c '.recover_link = true' <<<"$payload")"
   if [ "$(jq -r '.agent' <<<"$payload")" = claude ] && [ -n "${CLAUDE_PLUGIN_DATA:-}" ] && [[ "${CLAUDE_PID:-}" =~ ^[0-9]+$ ]]; then
     ibx="$CLAUDE_PLUGIN_DATA/inbox/$CLAUDE_PID"  # the forge reader (hooks/inbox.js) opens when `in` exists
     mkdir -p -m 700 "$ibx/in" "$ibx/out" && chmod 700 "$CLAUDE_PLUGIN_DATA/inbox" "$ibx" 2>/dev/null

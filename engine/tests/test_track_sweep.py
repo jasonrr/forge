@@ -357,6 +357,19 @@ def test_a_mark_taken_back_opens_the_wait_again(run, monkeypatch):
     assert log_lines() == [{"ended": True, "at": NOW, "session": "s1"}, {"event": "stop", "at": NOW, "session": "s1"}]
 
 
+@pytest.mark.parametrize("more", [{"ended": True}, {"helpers": 1}])
+def test_a_mark_taken_back_opens_no_wait_that_was_not_open(run, monkeypatch, more):
+    """A session that ended by itself (its process lives on after /clear) waits for nobody, and a Stop that left helpers
+    running opened no wait."""
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+    session("a", "stopped", 5, ADDRESS, session="s1", pid=4242, started="then", **more)
+    sweep_with(monkeypatch, Mux(None))
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert track.sessions(CARD)[0]["gone"] is False
+    lines = log_lines() if (runs.run_dir(CARD) / "prompt-seen.jsonl").exists() else []
+    assert lines == ([] if "ended" in more else [{"ended": True, "at": NOW, "session": "s1"}])
+
+
 def test_a_stopped_session_marked_gone_is_taken_back_when_its_agent_answers_again(run, monkeypatch):
     """A multiplexer that did not list a live agent for one sweep (a pane that restarts) must not end the run's row for
     good: no event comes from an agent that waits at its prompt."""

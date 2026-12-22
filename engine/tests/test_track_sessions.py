@@ -276,7 +276,7 @@ def test_a_helper_s_permission_request_is_the_run_s_question(monkeypatch, card):
     assert track.answer(runs.load(card["card"]), 102)["state"] == "wrapping"
     hook(monkeypatch, card, "ask", at=127, **HELPER_ASK)
     assert saved(card)["state"] == "asking" and saved(card)["ask"]["text"] == "Bash: touch made-by-helper-4.txt"
-    assert saved(card)["ask"]["helper"] is True and "held" not in saved(card)["ask"]
+    assert "held" not in saved(card)["ask"]
     got = track.answer(runs.load(card["card"]), 128)
     assert (got["state"], got["actor"]) == ("asking", "human")
     assert [line["event"] for line in logged(card)] == ["prompt", "ask"]
@@ -288,13 +288,15 @@ def test_a_helper_s_permission_request_is_the_run_s_question(monkeypatch, card):
     assert saved(card)["state"] == "working" and saved(card)["ask"] is None
 
 
-def test_a_stop_beside_a_running_helper_keeps_the_helper_s_question(monkeypatch, card):
+def test_a_helper_s_permission_request_beside_a_working_parent_stays_out(monkeypatch, card):
+    """While the parent works, no event says that the helper's dialog closed: the row would ask for the rest of the turn
+    (#864). So the request is the run's question only while the parent is idle beside a running helper."""
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=100)
     hook(monkeypatch, card, "ask", at=110, **HELPER_ASK)
-    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=120, background_tasks=STOPS["subagent"]["background_tasks"])
-    assert saved(card)["state"] == "asking" and "helpers" not in saved(card)
-    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=130, background_tasks=STOPS["after"]["background_tasks"])
-    assert saved(card)["state"] == "stopped"
+    assert saved(card)["state"] == "working" and saved(card)["at"] == 100
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=120, background_tasks=STOPS["after"]["background_tasks"])
+    hook(monkeypatch, card, "ask", at=130, **HELPER_ASK)  # no helper runs: not this session's
+    assert saved(card)["state"] == "stopped" and [line["event"] for line in logged(card)] == ["prompt", "stop"]
 
 
 def test_a_helper_s_permission_request_passes_a_native_binding_and_the_relay(machine, tree, monkeypatch):  # noqa: F811
@@ -308,7 +310,9 @@ def test_a_helper_s_permission_request_passes_a_native_binding_and_the_relay(mac
     native = {"address": {"multiplexer": "orca", "pane": "p"}, "agent": "claude", "native_track": True, "native_reporter": 42}
     hook(monkeypatch, made, "stop", **native, hook_event_name="Stop", agent_id="a1", at=time.time() + 1)
     assert not (track.session_dir(made["card"]) / "s1.json").exists()
-    hook(monkeypatch, made, "ask", **native, **HELPER_ASK, at=time.time() + 2)
+    hook(monkeypatch, made, "prompt", **native, hook_event_name="UserPromptSubmit", prompt="go", at=time.time() + 2)
+    hook(monkeypatch, made, "stop", **native, hook_event_name="Stop", at=time.time() + 3, background_tasks=STOPS["subagent"]["background_tasks"])
+    hook(monkeypatch, made, "ask", **native, **HELPER_ASK, at=time.time() + 4)
     assert saved(made)["state"] == "asking"
     monkeypatch.setattr(relay, "ask", lambda *a, **k: {"ok": True, "track": "/work/track"})
     proof = {"pid": 4242, "session_id": "s1"}
