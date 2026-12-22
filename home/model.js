@@ -333,6 +333,8 @@ export function musterView(entry) {
   const ok = BACKENDS.filter((b) => entry?.[b]?.ok);
   return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), needed: ok.flatMap((b) => entry[b].needed ?? []), problems: ok.flatMap((b) => entry[b].problems ?? []), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
 }
+// What a stored entry's `error` says when the status command gave no answer at all: it ran past its time, or could not run (#867).
+export const NO_ANSWER = "the engine did not answer, so the runs shown may be old";
 // The last read's failure, for the health indicator. A person reads these, so they name what failed, not the product.
 export const musterErrors = (entry) => BACKENDS.flatMap((b) => entry?.[b]?.error ? [`run start: ${entry[b].error}`] : entry?.[b]?.omitted !== undefined ? [`Run list incomplete — ${entry[b].omitted} ${entry[b].omitted === 1 ? "run" : "runs"} could not be read`] : []);
 // A Herdr program key (knownAgents) as the kind `launch --agent` takes; null: the engine cannot start it (a custom key such as claude-alt).

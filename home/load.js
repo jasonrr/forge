@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, NO_ANSWER, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
 import { engineActions } from "./actions.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -107,12 +107,16 @@ export function createLoader(A) {
       return { ok: true, base, worktrees: wt, docs, ages, ahead, prs, repoUrl: id?.url ?? prev.repoUrl ?? null, nwo: id?.nameWithOwner ?? prev.nwo ?? null, drafts: dr }; // a failed lookup keeps the previous identity
     },
     // One status read per machine per GH_TTL for every forge view (the cachedGh rule). The script always exits 0, so a rejected exec,
-    // a timeout or any other code is "unknown", changes nothing and gives false. No section at all: no engine here, and a stored entry is cleared.
+    // a timeout or any other code is "unknown": it changes no run, gives false, and the entry gets the error NO_ANSWER, so the warnings, `unread` and
+    // `engineDown` say that nobody knows (#867). Its `at` is 0, so the next read asks again. No section at all: no engine here, and a stored entry is cleared.
     async loadMuster(on, call, force = false) {
       const k = MUSTER + (on ?? ""), hit = A.cache.get(k), now = Date.now();
       if (hit && !force && !this.force && now - hit.at < GH_TTL - 1000) return true;
       const r = await A.exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 20000 }).catch(() => null);
-      if (r?.code !== 0) return false;
+      if (r?.code !== 0) {
+        if (hit?.files?.error !== NO_ANSWER) { A.cache.set(k, { ...hit, files: { ...(hit?.files ?? { ok: false }), error: NO_ANSWER }, at: 0 }); call?.changed(); }
+        return false;
+      }
       const next = musterEntry(r.stdout, hit);
       if (next) A.cache.set(k, { ...next, at: now }); else if (hit) A.cache.set(k, null); else return true;
       call.changed();
