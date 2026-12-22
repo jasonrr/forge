@@ -428,6 +428,7 @@ async function main() {
     await mouse("mouseReleased", { x: spot.x + 60, button: "left", clickCount: 1 });
     if (!((await left()) < wheeled)) lines.push("walk: a drag does not scroll the repositories");
     if (!(await run(at("/")))) lines.push("walk: a drag pressed a repository");
+    if (await run("[...document.querySelectorAll('.hscroll a')].some((a) => a.draggable)")) lines.push("walk: a drag on a repository takes its link along, and the browser ends the scroll");
     if ((await run("document.querySelector('.hfilter > a').getBoundingClientRect().left")) !== spot.needs) lines.push("walk: Needs you moved with the repositories");
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     if ((await run("window.__same")) !== 1) lines.push("walk: the page loaded again");
@@ -515,6 +516,7 @@ async function main() {
     await run("document.querySelector('.hsearch [name=q]').focus()");
     await send("Input.insertText", { text: "number 7" });
     await run("document.activeElement.blur()");
+    await until("!!document.querySelector('.cur')?.hidden");
     if (!(await run("!!document.querySelector('.cur')?.hidden"))) lines.push("walk: the search box does not hide the selected row");
     await press("Enter", "\r"); await new Promise((r) => setTimeout(r, 300));
     if (await run("location.pathname !== '/backlog' || !!document.querySelector('.dlg')")) lines.push("walk: Enter pressed the button of a hidden row");

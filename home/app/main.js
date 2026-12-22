@@ -419,13 +419,12 @@ const onWheel = (e) => {
   if (room >= 1) { e.preventDefault(); s.scrollLeft += by; }
 };
 const watchBar = () => {
-  root.addEventListener("wheel", onWheel, { passive: false });
+  addEventListener("wheel", onWheel, { passive: false }); // on the window: with it on #app, Chrome on Linux sends no wheel event from the bar
   root.addEventListener("scroll", edges, true);
   addEventListener("resize", edges);
   root.addEventListener("pointerdown", (e) => { const s = e.target.closest(".hscroll"); drag = s && e.pointerType === "mouse" && !e.button ? { x: e.clientX, from: s.scrollLeft, on: false } : null; });
   addEventListener("pointermove", (e) => { const s = scroller(); if (!drag || !e.buttons || !s) return; drag.on ||= Math.abs(e.clientX - drag.x) > 5; if (drag.on) s.scrollLeft = drag.from - (e.clientX - drag.x); });
-  addEventListener("click", (e) => { if (drag?.on) { e.preventDefault(); e.stopPropagation(); } }, true); // the end of a drag is no tap
-  for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => setTimeout(() => { drag = null; })); // after its click, which a drag that ends elsewhere does not have
+  addEventListener("click", (e) => { if (drag?.on && e.detail) { e.preventDefault(); e.stopPropagation(); } }, true); // the end of a drag is no tap. The next press begins anew, and a click by a key has no press (detail 0)
   root.addEventListener("focusin", (e) => { if (e.target.matches(".hscroll a:focus-visible")) e.target.scrollIntoView({ inline: "nearest", block: "nearest" }); });
 };
 

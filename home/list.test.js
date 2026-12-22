@@ -262,7 +262,7 @@ test("the phone's bars: Needs you stands apart from the repositories, before a h
   const bar = one(page({ repo: "/r/a" }), "hbar"), filter = one(walk(bar.kids), "hfilter");
   assert.deepEqual(filter.kids.map((n) => [n.tag, n.props.class ?? null]), [["a", null], ["i", null], ["div", "hscroll"]]);
   assert.deepEqual([txt(filter.kids[0]), filter.kids[0].props.href], ["Needs you 1", "/?repo=%2Fr%2Fa&needs=1"]);
-  assert.deepEqual(filter.kids[2].kids.map((n) => [txt(n), n.props.href, n.props.class, n.props.draggable]), [["All repos", "/", null, "false"], ["a1", "/?repo=%2Fr%2Fa", "pick", "false"], ["b", "/?repo=%2Fr%2Fb", null, "false"]]);
+  assert.deepEqual(filter.kids[2].kids.map((n) => [txt(n), n.props.href, n.props.class, n.props.draggable]), [["All repos", "/", null, false], ["a1", "/?repo=%2Fr%2Fa", "pick", false], ["b", "/?repo=%2Fr%2Fb", null, false]]);
   assert.deepEqual(one(walk(bar.kids), "hviews").kids.map((n) => [n.props["aria-label"], n.props["aria-current"]]), [["Home, 2 tracks", "page"], ["Backlog, 3 open issues", null], ["Done this week", null]]);
   assert.deepEqual([one(walk(bar.kids), "round").props.href, one(walk(bar.kids), "round").props["aria-label"]], ["/start?repo=%2Fr%2Fa", "Start work"]);
   assert.equal(one(walk(one(page({ view: "done", repo: "/r/a" }), "hbar").kids), "hfilter").kids[0].props.href, "/?repo=%2Fr%2Fa&needs=1"); // from another view it goes Home with it on
