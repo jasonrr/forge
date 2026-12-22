@@ -1,11 +1,27 @@
 """track.read_pr and track.sweep: what the engine reads of a Full access run's pull request and sessions."""
+import argparse
 import json
+import threading
 import time
 from datetime import datetime, timezone
 
 import pytest
 
-from muster import adhoc, carries, cleanup, config, core, decisions, inbox, multiplexers, release, runs, status, track
+from muster import (
+    adhoc,
+    carries,
+    cleanup,
+    config,
+    core,
+    decisions,
+    inbox,
+    launcher,
+    multiplexers,
+    release,
+    runs,
+    status,
+    track,
+)
 from tests import stored
 
 NOW = 1_000_000.0
@@ -199,6 +215,37 @@ def test_a_stop_whose_read_fails_changes_no_state(run, monkeypatch):
     before = a_young_draft(CARD)
     assert track.read_at_stop(CARD) is None
     assert track.pr_of(CARD)["state"] == "draft" and track.pr_of(CARD)["tried"] >= before
+
+
+def test_an_older_read_that_ends_late_keeps_the_newer_reading(run, monkeypatch):
+    before = a_young_draft(CARD)
+    newer = {"at": before + 5, "state": "ready", "number": 7, "url": "u", "head": "h2", "done": 0, "total": 0}
+
+    def slow(*args, **kw):  # a Stop's read ends while this one waits for GitHub
+        core.save_json(runs.run_dir(CARD) / "pr.json", newer)
+        return Gh([pull(7, isDraft=True)])(*args, **kw)
+
+    monkeypatch.setattr(core, "run", slow)
+    assert track.read_pr(run, before, force=True) == (newer, 1)
+    assert track.pr_of(CARD) == newer
+
+
+def test_archive_waits_out_a_read_that_holds_the_run(run, monkeypatch):
+    monkeypatch.delenv("MUSTER_PANE", raising=False)
+    held, let_go = threading.Event(), threading.Event()
+
+    def reads():
+        with launcher.launch_lock(runs.run_dir(CARD)):
+            held.set()
+            let_go.wait(5)
+
+    reader = threading.Thread(target=reads)
+    reader.start()
+    assert held.wait(5)
+    threading.Timer(0.5, let_go.set).start()
+    assert inbox.archive(argparse.Namespace(card=CARD)) == 0
+    reader.join()
+    assert runs.load(CARD)["retired"]["archived"] is True
 
 
 def merged(number):

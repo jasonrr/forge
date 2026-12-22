@@ -1348,6 +1348,9 @@ def read_pr(run, now, force=False, presence=None):
                    default=None)
         if done:
             got["last_merged"] = {"number": done["number"], "url": done["url"]}
+        newer = pr_of(card)
+        if (newer.get("at") or 0) > now:  # a Stop's read ended while this one (muster status, under no lock) ran
+            return newer, 1
         core.save_json(path, got)
         return got, 1
     except (OSError, ValueError, KeyError, TypeError, AttributeError, core.CommandError) as error:
@@ -1413,13 +1416,13 @@ def fill(now, most, presences=None):
             runs.log(f"{card} status pull request: {error}")
 
 
-def end(card, reason):
+def end(card, reason, wait=0):
     """End a run that is over: run.json "retired", its local requests ended, then "retired" "archived", which ends it
     for good (records(), adhoc.branch_holder, status.over). Removes nothing outside runs/<card>/: no worktree, branch or
-    terminal. Raises launcher.LaunchFailure while another step holds the run."""
+    terminal. Raises launcher.LaunchFailure while another step holds the run, after `wait` seconds."""
     from . import cleanup, decisions, inbox, stopping  # lazy: all import runs
 
-    with launcher.launch_lock(runs.run_dir(card)):  # mark_retired writes run.json under it
+    with launcher.launch_lock(runs.run_dir(card), wait=wait):  # mark_retired writes run.json under it
         with stopping.locked(card):
             cleanup.mark_retired(card, reason)
             inbox.end_asks(card)

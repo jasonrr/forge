@@ -125,7 +125,7 @@ The column of a track's state beside its tab on Home's track page.
 A message that comes up over the page. A refusal stays until closed.
 
 **Tone**:
-One of you, work, stop, done or idle: whose move a piece of work is.
+One of you, work, wrap, stop, done or idle: whose move a piece of work is.
 
 ### Agents
 
