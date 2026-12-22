@@ -623,13 +623,26 @@ export function trackState(t, { now = Date.now(), log = null, step, tasks = null
     commit: !log ? { empty: "Could not read the commits." } : log.length ? { subject: log[0].subject, when: log[0].when, hash: log[0].hash, more: log.length - 1 } : { empty: EMPTY.commit },
   };
 }
-// A Home row as a card. An item with no group (a kept workspace, a needed issue, a problem) shows its tone, title and text only. null: a row with no item (backlog).
+// The parts of a problem's text, for drawing only: text before the first handoff label, then one part per label of the coordinator's
+// activation handoff (engine/skills/coordinate/SKILL.md). A label starts a part at the start of a line or after the end of a sentence
+// (so a label named inside a sentence or a command does not), and only the first time it is found. A "- " or "* " bullet and ** around
+// the label are taken off. No label: one part.
+const HANDOFF = /(^|\n|[.;)`]\s+)(?:[-*][ \t]+)?(?:\*\*)?(Merge triggers|Steps|Who|Verify live|Rollback):(?:\*\*)?[ \t]*/g;
+export function handoffParts(text) {
+  const src = String(text ?? ""), seen = new Set(), cuts = [];
+  for (const m of src.matchAll(HANDOFF)) if (!seen.has(m[2])) { seen.add(m[2]); cuts.push({ label: m[2], from: m.index + m[1].length, to: m.index + m[0].length }); }
+  const parts = [{ label: null, text: src.slice(0, cuts[0]?.from ?? src.length).trim() }, ...cuts.map((c, i) => ({ label: c.label, text: src.slice(c.to, cuts[i + 1]?.from ?? src.length).trim() }))];
+  return parts.filter((p) => p.label || p.text);
+}
+// A Home row as a card. An item with no group (a kept workspace, a needed issue, a problem) shows its tone, title and text only; a problem
+// carries its text in `problem`, for cardParts in page.js, and its `text` is the repository label. null: a row with no item (backlog).
 export function rowCard(lane, row, { now = Date.now() } = {}) {
   const it = row.item;
   if (!it) return null;
   const tone = toneOf(it, lane.key), card = { tone, label: TONE_LABEL[tone], title: row.title, text: it.reason ?? row.meta, facts: [] };
   const phase = phaseOf(it.run);
   if (phase) card.phase = phase;
+  if (it.problem) { card.text = row.where || null; card.problem = it.problem.text; }
   if (!it.group) return card;
   const c = it.pr?.checks, p = it.progress, since = sinceOf(it, now);
   if (it.repo) card.facts.push({ text: it.repo });
@@ -908,7 +921,7 @@ export function homeRow(lane, it, now = Date.now()) {
   const meta = (...parts) => [it.on ? `${it.repo} @ ${it.on}` : it.repo, ...parts].filter(Boolean).join(" · ");
   if (it.needed) return { key: `needed:${it.on ?? ""}:${it.needed.repo}#${it.needed.issue}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: `#${it.needed.issue}`, title: it.needed.title || `Issue #${it.needed.issue}`, meta: meta(it.needed.kind === "start-needed" ? (it.needed.reason || "no Sandboxed run can start") : "needs a design before it can be built"), url: `https://github.com/${it.needed.repo}/issues/${it.needed.issue}` };
   if (it.cleanup) return { key: `cleanup:${it.on ?? ""}:${it.cleanup.id}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: null, title: `Workspace kept${it.repo ? ` in ${it.repo}` : ""}${it.on ? ` @ ${it.on}` : ""}`, meta: it.cleanup.questions[0]?.text ?? "", url: null, requests: [it.cleanup] }; // its buttons are the request's choices (the Answer block)
-  if (it.problem) return { key: `problem:${it.on ?? ""}:${it.problem.card}:${it.problem.kind}:${it.problem.at}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: null, title: it.title || it.problem.card, meta: meta(it.problem.text), url: null };
+  if (it.problem) return { key: `problem:${it.on ?? ""}:${it.problem.card}:${it.problem.kind}:${it.problem.at}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: null, title: it.title || it.problem.card, meta: meta(it.problem.text), where: meta(), url: null };
   if (lane === "planned") {
     const i = it.issue;
     return { key: `planned:${i.repository?.nameWithOwner ?? it.repo}#${i.number}`, lane, dense: true, tone: "idle", icon: "circle-dashed", ref: `#${i.number}`, title: i.title, meta: meta(it.paused ? "paused" : null, age(it.at, now)), url: i.url ?? null };

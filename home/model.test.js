@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { ICONS } from "./app/icons.js";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { termControls, TERM_OFF } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -1490,7 +1490,7 @@ test("rowCard: a cleanup request, a needed issue and a problem in Needs you are 
   const needs = homeGroups({ repos: [{ root: "/r", on: null, nwo: "o/r", tracks: [], drafts: [] }], muster: { "": { ...st, requests: [...st.requests, cleanup] } } }).find((g) => g.key === "needs");
   const rows = needs.items.filter((it) => it.cleanup || it.needed || it.problem).map((it) => ({ ...homeRow("needs", it), item: it }));
   assert.ok(rows.some((r) => r.item.cleanup) && rows.some((r) => r.item.needed) && rows.some((r) => r.item.problem));
-  for (const r of rows) { const c = rowCard(needs, r); assert.equal(c.tone, "you"); assert.equal(c.label, "Your move"); assert.deepEqual(c.facts, []); }
+  for (const r of rows) { const c = rowCard(needs, r); assert.equal(c.tone, "you"); assert.equal(c.label, "Your move"); assert.deepEqual(c.facts, []); if (r.item.problem) { assert.equal(c.problem, r.item.problem.text); assert.ok(!String(c.text ?? "").includes(r.item.problem.text)); } }
 });
 test("toastOf: refused, failed and done results; a confirm or nothing is no toast", () => {
   assert.deepEqual(toastOf({ refused: "no" }), { tone: "stop", title: "That did not run", text: "no", sticky: true });
@@ -1839,4 +1839,24 @@ test("every icon the model names is in app/icons.js", () => {
   const names = new Set(places.flatMap((p) => [...p.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]).slice(p.startsWith("row") ? 1 : 0)));
   assert.ok(names.has("git-pull-request") && names.size > 4, "the scan found the names");
   for (const n of names) assert.ok(n in ICONS, n);
+});
+test("handoffParts: one part per handoff label, on lines or after the end of a sentence", () => {
+  const lines = "Merged. Not confirmed live. Follow the steps below.\nhttps://github.com/o/r/pull/7\nMerge triggers: nothing.\nSteps:\n1. restart\n2. check\nWho: Jason\nVerify live: `curl x`\nRollback: revert.";
+  assert.deepEqual(handoffParts(lines), [
+    { label: null, text: "Merged. Not confirmed live. Follow the steps below.\nhttps://github.com/o/r/pull/7" },
+    { label: "Merge triggers", text: "nothing." }, { label: "Steps", text: "1. restart\n2. check" }, { label: "Who", text: "Jason" },
+    { label: "Verify live", text: "`curl x`" }, { label: "Rollback", text: "revert." }]);
+  const run = "Merged; activation not verified.\nhttps://github.com/o/r/pull/7\nMerge triggers: nothing. Verified: a.yml runs on a tag. Steps: 1) Deploy as usual. No new setting (verified). Who: Jason (or whoever deploys). Verify live: `gcloud run revisions list` shows a new revision; no new events. Rollback: promote the previous revision.";
+  assert.deepEqual(handoffParts(run).map((p) => p.label), [null, "Merge triggers", "Steps", "Who", "Verify live", "Rollback"]);
+  assert.equal(handoffParts(run)[0].text, "Merged; activation not verified.\nhttps://github.com/o/r/pull/7");
+  assert.equal(handoffParts(run)[1].text, "nothing. Verified: a.yml runs on a tag.");
+  assert.equal(handoffParts(run)[2].text, "1) Deploy as usual. No new setting (verified).");
+});
+test("handoffParts: no label is one part; a label inside a sentence or inside code does not split; a label splits once; a bullet or bold label is taken off", () => {
+  assert.deepEqual(handoffParts("failed: no such file"), [{ label: null, text: "failed: no such file" }]);
+  assert.deepEqual(handoffParts(""), []);
+  assert.deepEqual(handoffParts("Steps: see the Who: line and ask.\nWho: Jason. Who: not twice"), [{ label: "Steps", text: "see the Who: line and ask." }, { label: "Who", text: "Jason. Who: not twice" }]);
+  assert.deepEqual(handoffParts("Verify live: `grep -c Rollback: deploy.log` prints 0\nRollback: revert"), [{ label: "Verify live", text: "`grep -c Rollback: deploy.log` prints 0" }, { label: "Rollback", text: "revert" }]);
+  assert.deepEqual(handoffParts("Steps: run the Verify live: check.\nVerify live: curl x"), [{ label: "Steps", text: "run the Verify live: check." }, { label: "Verify live", text: "curl x" }]);
+  assert.deepEqual(handoffParts("- Who: Jason\n- Rollback: revert\n* **Steps:** restart"), [{ label: "Who", text: "Jason" }, { label: "Rollback", text: "revert" }, { label: "Steps", text: "restart" }]);
 });

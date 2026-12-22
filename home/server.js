@@ -11,7 +11,7 @@ import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
-import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, trackParts, trackHref, TABS } from "./page.js";
+import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, cardParts, trackParts, trackHref, TABS } from "./page.js";
 import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, WHERE, MODE_Q, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
@@ -198,7 +198,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const pause = !canPause(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
     return { lane, row, place, relay, text, detail, edit, steps, acts: [...steps, ...pause], step: rowAction(lane, row, here).step };
   };
-  // The Track page as data (GET /api/track), in the order it is drawn. Markup is only in pane.html, a question's html and chat.html (chatTab's, the same on every tab). picks: the agent menu of a button with pick.
+  // The Track page as data (GET /api/track), in the order it is drawn. Markup is only in pane.html, a question's html (in the rail's ask) and chat.html (chatTab's, the same on every tab). picks: the agent menu of a button with pick.
   const trackData = async (here, found, tab, { quiet, edit = null, releaseBase = "" }) => {
     const v = await trackLoad(here, found, tab, edit), { title, sub, tabs, error, pane, state, deliveries } = trackParts(v), { relay, place } = v;
     const toasts = [toastOf(quiet ? null : said)].filter(Boolean);
@@ -219,7 +219,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]);
     return hereOf(query);
   };
-  // Home as data (GET /api/home): every text, link, button and field, in the order the app draws them. Only a question's html holds markup.
+  // Home as data (GET /api/home): every text, link, button and field, in the order the app draws them. Only a question's html and a problem card's parts[].html hold markup.
   // The caller has opened the page already (open): this starts no refresh. issues: false for a stream's draw, which must start no gh command at all.
   const homeData = async (here, query, { quiet, issues = true, releaseBase = "" }) => {
     const texts = await loopTexts(here);
@@ -230,7 +230,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (!quiet) said = null;
     const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub",
       dense: !!row.dense, ref: row.ref ?? "", meta: row.meta ?? "", icon: row.icon ?? "circle", tone: row.tone ?? null, root: rootOf(row, here),
-      card: lane.key === "backlog" || lane.key === "done" ? null : rowCard(lane, row), deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
+      card: lane.key === "backlog" || lane.key === "done" ? null : cardParts(rowCard(lane, row)), deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
     return {
       title: homeTitle(view), countKnown: countKnown(view), here: here && { root: here.root, name: here.root.split("/").pop() }, repos: view.repos.map((r) => ({ root: r.root, label: repoLabel(r, view.repos) })),
       loaded: !!view.loaded, refreshing: !!view.refreshing, up: !!view.up, codeChanged: !!view.codeChanged, warns: [...view.errs, ...view.musterErrs], links: view.links,
