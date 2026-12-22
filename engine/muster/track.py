@@ -272,7 +272,7 @@ def busy(card, now):
     """True while an agent of the run is at work on it: a live session that asks, one that worked within QUIET, or
     one that stopped with helpers still running."""
     return any(s.get("state") == "asking" or (s.get("state") == "working" and now - (s.get("at") or 0) < QUIET)
-               or (wrapping(s, now) or "").endswith("still running") for s in sessions(card) if not s.get("gone"))
+               or wrapping(s, now) for s in sessions(card) if not s.get("gone"))
 
 
 def answer(run, now, presence=None, only=None):
