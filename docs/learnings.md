@@ -1938,7 +1938,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A hook that may make a run (`muster track --cwd`, `recover_link`) got a new kind of caller (a helper, whose folder can be a worktree of its own) → the helper's event could have made a run for that folder. When an event of a new source passes a filter, read every side effect behind the filter, not only the one the fix wants.
 - A line written to the event log to mirror a mark ("stop" when a gone mark is taken back) was written without the state that the mirrored line depends on (an ended session, a Stop beside helpers) → a wait that nothing closes. A mirror line follows the same conditions as the line it stands for.
 
-## helper-question-ends (#864, 2026-12-22)
+## helper-question-ends (PR #870, 2026-12-22)
 
 - muster: a helper's question was kept in the parent's own slot (`state`, `ask`) → the parent's prompt ended it and the parent's work could not show beside it, so it was let in only while the parent was idle. A question that another actor opens gets a slot of its own, keyed by that actor (`helper_asks` by `agent_id`), and one reader (`track.sessions`) lays it over the state.
 - muster: no event says that a helper's permission dialog closed; its next event of any kind, and its SubagentStop, prove that it went on → after an Allow of a long command the row still asks until that command ends. A Stop of the parent that names no running helper drops every helper's question, so a SubagentStop that never comes leaves none open.
+- A new branch of `track.hooked` was put before the check that drops a late event (`at < saved["at"]`) → a helper's question from before a Stop or a session end, landing late, opened again. A branch that returns early still needs its own rule for an event that lands late; here the time at which every helper's question last ended (`helper_end`).
+- A line "answer" was written to the event log when the last helper's question ended, with no look at the parent's own open dialog → the log's wait ended while the row still asked. A writer of a shared log line checks every state that the line speaks for.
+- `for task in tasks if isinstance(tasks, list)` in a generator filters each item and still iterates `None` → every Stop raised, and the hook's catch hid it; only the tests of the log showed it. Make the list first, then iterate.

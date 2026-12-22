@@ -335,6 +335,33 @@ def test_one_helper_s_end_does_not_end_another_helper_s_question(monkeypatch, ca
     assert state(card, 118) == "waiting" and "helper_asks" not in saved(card)
 
 
+def test_a_helper_s_question_and_the_parent_s_own(monkeypatch, card):
+    """Found in the review of PR #870."""
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=100)
+    hook(monkeypatch, card, "ask", at=110, **HELPER_ASK, agent="codex")
+    assert "command" not in saved(card)["helper_asks"][HELPER_ASK["agent_id"]]  # Home's Approve is not offered for it
+    hook(monkeypatch, card, "ask", at=111, **QUESTION)  # the parent's own dialog
+    helper(monkeypatch, card, "PostToolUse", 112)
+    assert state(card, 113) == "asking" and [line["event"] for line in logged(card)] == ["prompt", "ask", "ask"]  # no answer line yet
+    # the person typed a prompt: no dialog is open any more, whatever event of a helper never came
+    hook(monkeypatch, card, "ask", at=114, **HELPER_ASK)
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go on", at=120)
+    assert state(card, 121) == "working" and "helper_asks" not in saved(card)
+    hook(monkeypatch, card, "ask", at=119, **HELPER_ASK)  # a question from before that prompt, landing late
+    assert state(card, 121) == "working"
+    # a Stop from before a question, landing after it, leaves the question; a task that is no shell keeps it too
+    hook(monkeypatch, card, "ask", at=130, **HELPER_ASK)
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=125, background_tasks=[])
+    assert state(card, 131) == "asking"
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=132, background_tasks=[{"type": "local_workflow", "status": "running"}])
+    assert state(card, 133) == "asking"
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=134, background_tasks=[{"type": "shell", "status": "running"}])
+    assert state(card, 135) == "waiting"
+    hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", at=140)
+    hook(monkeypatch, card, "ask", at=141, **HELPER_ASK)  # after the session ended
+    assert "helper_asks" not in saved(card)
+
+
 def test_a_helper_s_question_ends_with_the_session(monkeypatch, card):
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=100)
     hook(monkeypatch, card, "ask", at=110, **HELPER_ASK)

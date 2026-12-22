@@ -982,7 +982,10 @@ def helper_hooked(link, path, saved, event, payload, at):
         return
     asks = saved.get("helper_asks") or {}
     if event == "ask":
+        if saved.get("ended") or at <= saved.get("helper_end", 0):
+            return  # a question from before the point where every helper's question ended, landing late
         asks[helper] = {**ask_of(payload), "helper": True, "at": at}
+        asks[helper].pop("command", None)  # Home's Approve answers only the session's own Codex dialog (approve_of)
     elif helper in asks and asks[helper]["at"] <= at:  # hooks can land out of order: an older event ends nothing
         # ponytail: a parallel tool of the same helper that ends while its dialog is open ends the question early
         del asks[helper]
@@ -992,7 +995,8 @@ def helper_hooked(link, path, saved, event, payload, at):
     if not asks:
         del saved["helper_asks"]
     core.save_json(path, saved)
-    if event == "ask" or not asks:  # the log's wait is over when no helper asks any more
+    own = saved["state"] == "asking" and not (saved["ask"] or {}).get("nowait")  # the parent's own dialog is open
+    if event == "ask" or not (asks or own):  # the log's wait is over when nobody asks any more
         with contextlib.suppress(OSError):
             launcher.append_receipt(runs.run_dir(link["card"]), {"event": "ask" if event == "ask" else "answer"}, payload, at)
 
@@ -1086,8 +1090,21 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 saved.pop("started", None)  # never one pid's start time beside another pid
         if event == "session-end" or moved or replaced:
             saved.pop("phase", None)
-        if event == "session-end" or moved or replaced or (event == "stop" and not helpers(payload)):
-            saved.pop("helper_asks", None)  # no helper runs any more (a Stop names the ones that do): no dialog of one is open
+        tasks = payload.get("background_tasks") if isinstance(payload.get("background_tasks"), list) else []
+        # ponytail: a message that an agent's inbox submits while a helper's dialog is open counts as the person's prompt
+        typed = (event == "prompt" and payload.get("hook_event_name") == "UserPromptSubmit"
+                 and not str(payload.get("prompt") or "").startswith("<task-notification>"))
+        if (event == "session-end" or moved or replaced or typed or event == "stop" and not any(
+                isinstance(task, dict) and task.get("status") == "running" and task.get("type") != "shell"
+                for task in tasks)):
+            # No dialog of a helper is open now: the session or its process is gone, the person typed a prompt (no
+            # prompt is typed past an open dialog; a helper's end wakes the parent with a task notification), or the
+            # turn ended with nothing but a shell in the background. A question newer than this event stays.
+            asks = {name: ask for name, ask in (saved.get("helper_asks") or {}).items() if ask["at"] > at}
+            saved.pop("helper_asks", None)
+            if asks:
+                saved["helper_asks"] = asks
+            saved["helper_end"] = at
         if skill is not None and not saved.get("ended"):
             if skill:
                 saved["phase"] = skill
