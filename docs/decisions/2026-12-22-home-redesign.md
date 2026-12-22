@@ -63,3 +63,4 @@ Not settled, and it blocks only the Home list stage: the icons (state, repositor
 - review commit 4417ab19 — deviation: `muster archive` waits up to 10 s for the run's lock, since each Stop now holds it while GitHub answers; `read_pr` never saves over a newer reading; the glossary's Tone entry and the reference's `muster reply` row name every state — not fixed: https://github.com/jasonrr/forge/issues/851, https://github.com/jasonrr/forge/issues/852
 - T1 commit 41945dc6 — deviation: none — not fixed: none
 - T2 commit a74658be — deviation: none (two engine reads at once: the last one to end wins for up to 5 s, as the plan accepts; the engine refuses an answer to a request that has its answer) — not fixed: none
+- T3 commit 88fb66e4 — deviation: one test more, for the steps of a Sandboxed draft start, and AGENTS.md names all five steps (review p3s). A Merge typed as a note shows no step: the engine takes the typed label as the choice, as before — not fixed: none
