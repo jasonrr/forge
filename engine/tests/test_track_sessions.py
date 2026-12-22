@@ -152,6 +152,15 @@ def test_stop_and_session_end_stop(card, monkeypatch):
     assert saved(card)["state"] == "stopped" and saved(card)["ask"] is None
 
 
+def test_a_stop_event_reads_the_pull_request(monkeypatch, card):
+    read = []
+    monkeypatch.setattr(track, "read_at_stop", read.append)
+    hook(monkeypatch, card, "prompt", prompt="go")
+    assert read == []
+    hook(monkeypatch, card, "stop")
+    assert read == [card["card"]]
+
+
 STOPS = json.loads((Path(__file__).parent / "contract/hooks/stop-background.json").read_text())
 
 

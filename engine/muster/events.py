@@ -225,6 +225,13 @@ def hook(args):
             return 0
     else:
         result = _full_access_hook(event, payload, cwd)
+    if event == "stop":  # outside the binding lock above: this read takes seconds
+        try:
+            found = context(cwd)
+            if found and found[1].get("kind") == track.KIND:
+                track.read_at_stop(found[1]["card"])
+        except (OSError, ValueError) as caught:  # an unreadable links file or no git: a hook never fails the agent
+            log(f"read at stop: {' '.join(str(caught).split())}")
     return bridge.wait(result[0], result[1], payload, session=result[2]) if result else 0
 
 

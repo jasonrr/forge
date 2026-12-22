@@ -1359,6 +1359,22 @@ def read_pr(run, now, force=False, presence=None):
     return saved, 1
 
 
+def read_at_stop(card):
+    """A session of the run ended its turn: read its pull request now, whatever the age of the saved reading, so the
+    row says how the pull request stands after this turn and not before it (answer's "reading the pull request" holds
+    until then). Under the run's lock, as the sweep reads it, waiting out a sweep that holds it; the time of the
+    reading is taken after the wait, so it is never older than the Stop. Never raises: a hook never fails the agent."""
+    from . import decisions  # lazy: decisions imports runs
+
+    try:
+        with launcher.launch_lock(runs.run_dir(card), wait=decisions.CHECKS_WAIT + 2):
+            run = runs.load(card)
+            if is_ours(run) and not (run.get("retired") or {}).get("archived"):
+                read_pr(run, time.time(), force=True)
+    except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything
+        runs.log(f"{card} read at stop: {error}")
+
+
 def records(retired=False):
     """(card, run) of every Full access run record whose retirement, if any, is not finished (a failed end is retried);
     with `retired`, of every one."""

@@ -1,5 +1,6 @@
 """track.read_pr and track.sweep: what the engine reads of a Full access run's pull request and sessions."""
 import json
+import time
 from datetime import datetime, timezone
 
 import pytest
@@ -176,6 +177,28 @@ def test_a_failed_read_keeps_the_old_reading(run, monkeypatch):
     got, asked = track.read_pr(run, NOW + 500)
     assert asked == 1 and got["state"] == "ready" and saved_pr()["tried"] == NOW + 500
     assert track.read_pr(run, NOW + 600)[1] == 0 and gh.calls == 1
+
+
+def a_young_draft(card):
+    """A saved reading the sweep still calls fresh; the time it was saved at is returned."""
+    before = time.time()
+    core.save_json(runs.run_dir(card) / "pr.json", {"at": before - 60, "state": "draft", "number": 7, "url": "u",
+                                                    "head": "h", "done": 0, "total": 0})
+    return before
+
+
+def test_a_stop_reads_the_pull_request_at_once(run, monkeypatch):
+    monkeypatch.setattr(core, "run", Gh([pull(7)]))
+    before = a_young_draft(CARD)
+    track.read_at_stop(CARD)
+    assert track.pr_of(CARD)["state"] == "ready" and track.pr_of(CARD)["at"] >= before
+
+
+def test_a_stop_whose_read_fails_changes_no_state(run, monkeypatch):
+    monkeypatch.setattr(core, "run", Gh(fail=True))
+    before = a_young_draft(CARD)
+    assert track.read_at_stop(CARD) is None
+    assert track.pr_of(CARD)["state"] == "draft" and track.pr_of(CARD)["tried"] >= before
 
 
 def merged(number):
