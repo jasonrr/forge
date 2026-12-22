@@ -65,6 +65,15 @@ test("open throws with the output of a command that fails", async () => {
   await assert.rejects(relayMux(h.exec).open({ folder: "/w", argv: ["claude"], task: "x" }), /refused/); // the end's own failure is ignored
 });
 
+test("the words a person can see say Forge, never relay", async () => {
+  const refused = relayMux(async () => ({ code: 1, stdout: "", stderr: "" }));
+  await assert.rejects(refused.open({ folder: "/w", argv: ["claude"], task: "x" }), { message: "The session in Forge did not start, and gave no reason." });
+  await assert.rejects(refused.focus("r1"), { message: "A session in Forge has no tab. Use its chat." });
+  const server = readFileSync(new URL("./server.js", import.meta.url), "utf8");
+  for (const text of ["This agent runs in a terminal. That action is for a session in Forge.", "The session in Forge refused, and gave no reason."]) assert.ok(server.includes(JSON.stringify(text)), text);
+  assert.ok(!/"[^"\n]*[Rr]elay (session|refused)[^"\n]*"/.test(server));
+});
+
 test("events: the relay has no stream of changes, so nothing runs (#643)", async () => {
   const calls = [];
   assert.equal(await relayMux(async (...a) => { calls.push(a); return { code: 0, stdout: "" }; }).events(() => { throw new Error("no stream"); }), null);

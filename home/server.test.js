@@ -111,7 +111,7 @@ test("a row in Needs you and In progress is a card with its tone, title, reason 
   const d = await homeOf(mk(f)), all = rowsOf(d), by = (key) => all.find((r) => r.key === key);
   assert.equal(all.filter((r) => r.card).length, 4); // two run rows, the draft and the track
   assert.deepEqual(all.filter((r) => r.card).map((r) => r.title), ["Backlog shows every label", "Stuck run", "Web home", "X"]);
-  assert.equal(by("run::c1:/r/forge").card.label, "Your move");
+  assert.equal(by("run::c1:/r/forge").card.label, "Needs you");
   assert.equal(by("t::/w/feat-x").href, "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x");
   assert.deepEqual([by("backlog:#7").title, by("backlog:#7").dense, by("backlog:#7").card], ["Seven", true, null]);
 });

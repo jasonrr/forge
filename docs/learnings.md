@@ -1919,3 +1919,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A model that merges states by what the person sees also merges the states of the code's hidden memory → an order such as press, leave, come back, answer is never run, and a defect that needs it stays green. Put what the code under test can remember (a form that left the screen) into the state key, even when nothing on the screen shows it.
 - A hand-kept list of cases had "Stop ended" and "blocked" apart, but the engine gives both for one stopped run → removing the rule that joins them failed no test. List the combination the engine really gives, not only each key alone.
+
+## home-data (PR #858, 2026-12-22)
+
+- A plan's rule table said "not stuck" and its text said "can be tapped" for the same case → the code followed the table, and a row said "merge" over a button that was off. When a table and its text both give a rule, read them against each other with the third value (here: not ready, but not stuck).
+- A plan gave a new place its reason for being off, and kept the old fallback ("no agent installed: offer Claude") for the default place → the same state was refused in one place and failed after the worktree was made in the other. When a check is new for one of two equal places, run the other one through it too.
+- A plan let a Sandboxed start open "where a place is up" and pinned it with a test → a place that is up can still not start the picked agent (#859). Ask of each place both questions: is it up, and can it start this one.
+- A fix of a false "Claude is offered" went into one of the two callers of the same fallback → the review found the other (Sandboxed) with the same fault. Fix the function that gives the fallback, not the caller that was reported.

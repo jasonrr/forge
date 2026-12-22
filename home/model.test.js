@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { ICONS } from "./app/icons.js";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { termControls, TERM_OFF } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, statusOf, phaseAt, trackFacts, REPO_ICONS, repoIcon, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -732,6 +732,11 @@ test("full access: a run that wraps up has its own tone", () => {
   const row = (t) => { const { tone, icon } = homeRow("flight", t); return { tone, icon }; };
   assert.deepEqual(row(tr("wrapping", "nobody")), { tone: "idle", icon: "circle-dashed" });
   assert.deepEqual(row(tr("working", "session")), { tone: "working", icon: "loader" });
+  for (const runState of ["recommended", "merged"]) { // a request and a failed delivery keep it in Needs you: no wrap glyph there
+    const t = T5({ group: "needs", requests: [{ id: "a", kind: "build", actions: ["send-back"] }], run: { kind: "sandboxed", card: "t_w", runState, actor: "nobody", deliveries: [{ id: "q", phase: "failed" }] } });
+    const { tone, icon } = homeRow("needs", t);
+    assert.deepEqual({ tone, icon }, { tone: "blocked", icon: "circle-help" });
+  }
 });
 test("full access: runLive for nobody, and a merged run's worktree may be removed", () => {
   assert.equal(runLive({ runState: "idle", actor: "nobody" }), true);
@@ -1436,6 +1441,47 @@ test("toneOf: one tone for each group, a blocked run first, and the lane's tone 
   assert.equal(toneOf(T5({ group: "needs", run: { blocked: "setup failed" } })), "stop");
   assert.deepEqual(["needs", "flight", "done", "planned", null].map((k) => toneOf({ cleanup: {} }, k)), ["you", "work", "done", "idle", "idle"]);
 });
+test("statusOf: what a row in Needs you waits for, and which one wins when two hold", () => {
+  const sub = (over) => { const s = statusOf(T5({ group: "needs", ...over })); assert.equal(s.group, "needs"); return s.sub; };
+  const release = { kind: "question", release: { ask: "waiting" } }, merge = { kind: "build", actions: ["merge", "send-back"] }, build = { kind: "build", actions: ["send-back"] }, design = { kind: "design" }, question = { kind: "question" };
+  const pr = { number: 9, state: "OPEN", isDraft: false }, cov = { kind: "full-access", runState: "waiting", actor: "human" }, asks = { agents: [{ status: "blocked" }] };
+  for (const q of [release, { kind: "question", release: { ask: "release" } }, { kind: "question", release: { ask: "not-live" } }]) assert.equal(sub({ requests: [q] }), "release");
+  assert.equal(sub({ requests: [merge] }), "merge");
+  assert.equal(sub({ requests: [{ ...merge, release: { ask: "merge" } }] }), "merge");
+  for (const kind of ["question", "permission", "feedback"]) assert.equal(sub({ requests: [{ kind }] }), "answer");
+  assert.equal(sub(asks), "answer");
+  assert.equal(sub({ run: { ...cov, approve: { id: "a", text: "make" } } }), "answer");
+  assert.equal(sub({ run: { ...cov, ask: { id: "a", questions: [] } } }), "answer");
+  assert.equal(sub({ run: { ...cov, runState: "asking" } }), "answer");
+  assert.equal(sub({ run: { ...cov, runState: "working", actor: "session" }, agents: [{ status: "blocked", mux: "relay" }] }), "answer");
+  for (const q of [design, build]) assert.equal(sub({ requests: [q] }), "review");
+  assert.equal(sub({ pr }), "review");
+  assert.equal(sub({ pr, run: cov }), "review");
+  for (const it of [{ run: cov }, { pr: { ...pr, isDraft: true }, run: cov }]) assert.equal(sub(it), "answer"); // its agent stopped and waits for a message, and no pull request waits for a review
+  assert.equal(sub({ pr: { ...pr, isDraft: true }, run: { ...cov, runState: "ended-session" } }), "other");
+  const stuck = { ...merge, unready: { label: "Merge", why: "it conflicts with main", stuck: true } }, soon = { ...merge, unready: { label: "Merge", why: "its checks still run", stuck: false } };
+  assert.equal(sub({ requests: [stuck], pr, run: cov }), "answer"); // it cannot merge: a Reply sends the agent back
+  assert.equal(sub({ requests: [stuck], pr, run: { kind: "sandboxed", runState: "recommended", actor: "human" } }), "review"); // Send back is on the request
+  assert.equal(sub({ requests: [merge], pr, run: cov }), "merge");
+  assert.equal(sub({ requests: [soon], pr }), "merge");
+  assert.equal(sub({ requests: [soon], pr, run: cov }), "answer"); // it waits for a message, and its Merge cannot be tapped yet
+  const two = [{ status: "blocked", mux: "relay" }, { status: "blocked" }], boxed = { kind: "sandboxed", runState: "working", actor: "session" };
+  for (const agents of [two, [...two].reverse()]) assert.equal(sub({ run: boxed, agents }), "answer"); // any blocked agent, in either order
+  assert.equal(sub({ requests: [merge], pr, run: { ...cov, runState: "asking" } }), "answer");
+  assert.equal(sub({ requests: [merge], pr, run: { ...cov, approve: { id: "a", text: "make" } } }), "answer");
+  assert.equal(sub({ pr, run: { ...cov, runState: "working", actor: "session", deliveries: [{ id: "q", phase: "uncertain" }] } }), "other"); // the agent works on: the pull request does not wait yet
+  assert.equal(sub({ requests: [question], run: { ...cov, worktreePresence: "unavailable" } }), "other");
+  assert.equal(sub({ requests: [release], run: { ...cov, worktreePresence: "unavailable" } }), "release");
+  assert.equal(sub({ requests: [question, merge, release], pr, ...asks }), "release");
+  assert.equal(sub({ requests: [question, merge], pr }), "answer");
+  assert.equal(sub({ requests: [merge], pr, ...asks }), "answer");
+  assert.equal(sub({ requests: [merge, design], pr }), "merge");
+  assert.equal(sub({ requests: [question, design], pr }), "answer");
+  assert.equal(sub({ pr, ...asks }), "answer");
+  for (const it of [{ cleanup: {} }, { needed: {} }, { problem: {} }]) assert.deepEqual(statusOf(it, "needs"), { group: "needs", sub: "other" });
+  assert.deepEqual(statusOf({ draft: true }, "flight"), { group: "idle", sub: null }); // a design on main that nobody plans yet
+  assert.deepEqual(statusOf(T5({ group: "flight", run: { ...cov, runState: "idle", actor: "nobody", deliveries: [{ id: "q", phase: "sending" }] } })), { group: "work", sub: null }); // an answer is on its way to it
+});
 test("trackState: the headline of each tone", () => {
   const h = (over) => trackState(T5(over), { now: 1e12 }).headline;
   assert.equal(h({ group: "needs", run: { blocked: "x" } }), "The run is blocked");
@@ -1445,7 +1491,7 @@ test("trackState: the headline of each tone", () => {
   assert.equal(h({ group: "needs", requests: [{ id: "a" }, { id: "b" }] }), "Answer 2 requests");
   assert.equal(h({ group: "needs", agents: [{ status: "blocked", address: "p1" }] }), "The agent asked you something");
   assert.equal(h({ group: "needs", pr: { number: 9, state: "OPEN", isDraft: false } }), "Review PR #9");
-  assert.equal(h({ group: "needs" }), "Your move");
+  assert.equal(h({ group: "needs" }), "Needs you");
   assert.equal(h({ group: "flight", progress: { done: 2, total: 5 } }), "Building task 3 of 5");
   assert.equal(h({ group: "flight", progress: { done: 5, total: 5 } }), "An agent is working");
   assert.equal(h({ group: "flight" }), "An agent is working");
@@ -1490,7 +1536,7 @@ test("rowCard: the facts in order, and the three checks facts", () => {
   const now = 1e12, pr = (checks) => ({ number: 5, isDraft: true, checks });
   const row = (over) => ({ title: "Ring", meta: "m", item: T5({ repo: "forge", group: "flight", progress: { done: 1, total: 4 }, at: now / 1000 - 30, reason: "working", ...over }) });
   const c = rowCard({ key: "flight" }, row({ pr: pr({ passed: 3, failed: 1, running: 2 }) }), { now });
-  assert.equal(c.tone, "work"); assert.equal(c.label, "Agent's move"); assert.equal(c.title, "Ring"); assert.equal(c.text, "working");
+  assert.equal(c.tone, "work"); assert.equal(c.label, "Working"); assert.equal(c.title, "Ring"); assert.equal(c.text, "working");
   assert.deepEqual(c.facts, [{ text: "forge" }, { text: "PR #5 draft" }, { text: "1 checks failed", tone: "stop" }, { text: "1 of 4 tasks", progress: { done: 1, total: 4 } }, { text: "Last change just now" }]);
   assert.deepEqual(rowCard({ key: "flight" }, row({ pr: pr({ passed: 3, failed: 0, running: 2 }) }), { now }).facts[2], { text: "2 checks running", tone: "work" });
   assert.deepEqual(rowCard({ key: "flight" }, row({ pr: pr({ passed: 3, failed: 0, running: 0 }) }), { now }).facts[2], { text: "3 checks passed", tone: "done" });
@@ -1498,13 +1544,65 @@ test("rowCard: the facts in order, and the three checks facts", () => {
   assert.equal(rowCard({ key: "flight" }, row({ reason: undefined })).text, "m");
   assert.equal(rowCard({ key: "backlog" }, { title: "i", issue: { number: 1 } }), null);
 });
-test("rowCard: a cleanup request, a needed issue and a problem in Needs you are your move, never Nobody is working", () => {
+test("rowCard: a cleanup request, a needed issue and a problem in Needs you say Needs you, never Nobody is working", () => {
   const st = runs(fx("status/files.json"), "files");
   const cleanup = { backend: "files", id: "c1", kind: "cleanup", run_card: null, questions: [{ text: "Keep it?", multi: false, hints: [] }], choices: [["Back up and remove"]], repo: "o/r" };
   const needs = homeGroups({ repos: [{ root: "/r", on: null, nwo: "o/r", tracks: [], drafts: [] }], muster: { "": { ...st, requests: [...st.requests, cleanup] } } }).find((g) => g.key === "needs");
   const rows = needs.items.filter((it) => it.cleanup || it.needed || it.problem).map((it) => ({ ...homeRow("needs", it), item: it }));
   assert.ok(rows.some((r) => r.item.cleanup) && rows.some((r) => r.item.needed) && rows.some((r) => r.item.problem));
-  for (const r of rows) { const c = rowCard(needs, r); assert.equal(c.tone, "you"); assert.equal(c.label, "Your move"); assert.deepEqual(c.facts, []); if (r.item.problem) { assert.equal(c.problem, r.item.problem.text); assert.ok(!String(c.text ?? "").includes(r.item.problem.text)); } }
+  for (const r of rows) { const c = rowCard(needs, r); assert.equal(c.tone, "you"); assert.equal(c.label, "Needs you"); assert.deepEqual(c.facts, []); if (r.item.problem) { assert.equal(c.problem, r.item.problem.text); assert.ok(!String(c.text ?? "").includes(r.item.problem.text)); } }
+});
+test("phaseAt: every line of its table, and which one wins", () => {
+  const at = (over) => { const p = phaseAt(T5({ group: "flight", ...over })); return p && [p.at, p.word]; };
+  const full = (more) => ({ kind: "full-access", ...more }), box = (step) => ({ kind: "sandboxed", step }), pr = { number: 9, state: "OPEN", isDraft: false }, draft = { ...pr, isDraft: true };
+  const merge = { kind: "build", actions: ["merge"] }, release = { kind: "question", release: { ask: "waiting" } };
+  // 1. it merged and a release is known
+  for (const release of ["live", "released"]) assert.deepEqual(at({ merged: true, release }), [5, "Live"]);
+  for (const release of ["merged", "deploying", "held", "not-live", "rolled-back", "unreleased"]) assert.deepEqual(at({ merged: true, release }), [5, "Release"]);
+  assert.deepEqual(at({ run: full({ runState: "live", actor: "cleanup" }) }), [5, "Live"]);
+  for (const runState of ["not-released", "releasing", "not-live"]) assert.deepEqual(at({ run: full({ runState, actor: "engine" }) }), [5, "Release"]);
+  assert.deepEqual(at({ merged: true, run: { ...box(null), release: { state: "merged" } } }), [5, "Release"]);
+  assert.deepEqual(at({ pr: { ...pr, state: "MERGED" }, requests: [release] }), [5, "Release"]);
+  // 2. it merged and no release is known
+  assert.deepEqual(at({ merged: true, pr: { ...pr, state: "MERGED" } }), [4, "Merged"]);
+  assert.deepEqual(at({ run: full({ runState: "merged", actor: "cleanup", phase: "build" }) }), [4, "Merged"]);
+  // 3. the merge is what comes next: before the step, which still says review
+  assert.deepEqual(at({ requests: [merge], run: box("branch-review") }), [4, "Merging"]);
+  for (const runState of ["recommended", "deciding-merge", "merging"]) assert.deepEqual(at({ run: { ...box(null), runState, actor: "nobody" } }), [4, "Merging"]);
+  // 4. the step or phase that the engine names: before the files
+  for (const [step, want] of [["brainstorm", [0, "Designing"]], ["planner", [1, "Planning"]], ["coder", [2, "Building"]], ["debugger", [2, "Debugging"]], ["branch-review", [3, "Reviewing"]]]) assert.deepEqual(at({ run: box(step), plan: "p.md", pr: draft }), want, step);
+  assert.deepEqual(at({ run: full({ phase: "review-branch" }) }), [3, "Reviewing"]);
+  // 5. the pull request
+  assert.deepEqual(at({ pr, plan: "p.md" }), [3, "Reviewing"]);
+  assert.deepEqual(at({ pr: draft, progress: { done: 3, total: 3 } }), [3, "Reviewing"]);
+  for (const progress of [{ done: 1, total: 3 }, { done: 0, total: 0 }]) assert.deepEqual(at({ pr: draft, progress, plan: "p.md" }), [2, "Building"]);
+  // 6. the files
+  assert.deepEqual(at({ plan: "p.md", design: "d.md" }), [1, "Planning"]);
+  assert.deepEqual(at({ design: "d.md" }), [0, "Designing"]);
+  // 7. nothing says it
+  assert.equal(at({}), null); assert.equal(at({ run: full({ phase: "start" }) }), null); assert.equal(at({ pr: { ...pr, state: "CLOSED" } }), null);
+  for (const it of [{ cleanup: {} }, { needed: {} }, { problem: {} }]) assert.equal(phaseAt(it), null);
+});
+test("trackFacts: a row's facts for the screen, and null where nothing is known", () => {
+  const repo = { root: "/r", label: "r", icon: "hammer" }, activity = { step: 300, end: 9, tools: [1], failed: [0], waiting: [0], commits: [0] };
+  const row = (over, more = {}) => ({ title: "Ring", meta: "r · m", item: T5({ group: "flight", reason: "working · editing", ...over }), ...more });
+  assert.deepEqual(trackFacts("flight", row({ at: 5, closes: [7], issues: [3, 7], plan: "p.md", progress: { done: 1, total: 4 }, pr: { number: 9, state: "OPEN", isDraft: true, checks: { passed: 3, failed: 0, running: 0 } }, agents: [{ status: "working", status_ms: 8000 }], run: { kind: "full-access", phase: "build", at: 6, activity } }), { repo }),
+    { repo, branch: "feat/a", status: { group: "work", sub: null }, title: "Ring", line: "working · editing", phase: { at: 2, word: "Building" }, plan: { done: 1, total: 4 }, issue: 7, runs: { where: "terminal", model: null }, pr: { number: 9, draft: true, checks: "passed" }, last: 8000, activity });
+  assert.deepEqual(trackFacts("hold", row({ group: "hold" })), { repo: null, branch: "feat/a", status: { group: "idle", sub: null }, title: "Ring", line: "working · editing", phase: null, plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: null, activity: null });
+  const of = (over, more) => trackFacts("flight", row(over), more);
+  for (const [checks, want] of [[{ passed: 1, failed: 1, running: 1 }, "failed"], [{ passed: 1, failed: 0, running: 1 }, "running"], [{ passed: 1, failed: 0, running: 0 }, "passed"], [null, null]]) assert.equal(of({ pr: { number: 1, checks } }).pr.checks, want);
+  assert.deepEqual(of({ issues: [3], run: { kind: "sandboxed", tasks: { done: 2, total: 5 } } }).plan, { done: 2, total: 5 });
+  assert.equal(of({ issues: [3] }).issue, 3);
+  const relay = { id: "a1", state: "idle", model: "opus" }, term = [{ status: "idle" }], cov = { kind: "full-access" };
+  assert.deepEqual(of({ run: cov, agents: term }, { relay }).runs, { where: "forge", model: "opus" }); // a live session in Forge wins over a terminal, as its chat does
+  assert.deepEqual(of({ run: cov, agents: term }, { relay: { ...relay, state: "gone" } }).runs, { where: "terminal", model: null });
+  assert.deepEqual(of({ agents: [{ status: "idle", mux: "relay" }] }).runs, { where: "forge", model: null });
+  assert.deepEqual(of({ run: { ...cov, chat: { id: "c" } } }).runs, { where: "terminal", model: null });
+  assert.deepEqual(of({ run: { kind: "sandboxed", lockedIn: true }, agents: term }, { relay }).runs, { where: "sandbox", model: null });
+  assert.deepEqual(of({ run: { kind: "sandboxed" }, agents: term }).runs, { where: "terminal", model: null }); // not locked in: never shown as shut in
+  assert.equal(trackFacts("needs", { title: "x", where: "r", meta: "r · Merged.", item: { problem: { text: "Merged." }, agents: [], issues: [] } }).line, "Merged."); // a problem says its own text
+  assert.equal(trackFacts("needs", { title: "x", meta: "r · needs a design", item: { needed: {}, agents: [], issues: [4] } }).line, "r · needs a design");
+  assert.equal(trackFacts("backlog", { title: "i" }), null); assert.equal(trackFacts("planned", { title: "i", item: { issue: {} } }), null);
 });
 test("toastOf: refused, failed and done results; a confirm or nothing is no toast", () => {
   assert.deepEqual(toastOf({ refused: "no" }), { tone: "stop", title: "That did not run", text: "no", sticky: true });
@@ -1862,6 +1960,16 @@ test("every icon the model names is in app/icons.js", () => {
   const names = new Set(places.flatMap((p) => [...p.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]).slice(p.startsWith("row") ? 1 : 0)));
   assert.ok(names.has("git-pull-request") && names.size > 4, "the scan found the names");
   for (const n of names) assert.ok(n in ICONS, n);
+});
+test("repoIcon: a repository's name picks its icon, always the same one, and the icon line sets another", () => {
+  assert.equal(REPO_ICONS.length, 12); assert.equal(new Set(REPO_ICONS).size, 12);
+  for (const n of REPO_ICONS) assert.ok(n in ICONS, n);
+  // The names of one real machine: six repositories, six icons.
+  assert.deepEqual(["forge", "RC-Data-Tools", "radicalcandorai", "radicalcandorwebsite", "hermes-rc-engineering-intake", "show"].map((n) => repoIcon(n)), ["hammer", "chart-column", "blend", "app-window", "funnel", "leaf"]);
+  for (const path of ["/r/forge", "/q/forge", "r/forge"]) assert.equal(repoIcon(path), "hammer", path); // the folder's base name, never the longer label
+  assert.equal(repoIcon("/r/forge", "routing: on\nicon: anchor\n"), "anchor");
+  for (const text of [null, "", "icon: rocket\n", "icon:anchor\n", "# icon: anchor\n"]) assert.equal(repoIcon("forge", text), "hammer", String(text)); // not in the set, or not the line: the name's own
+  assert.ok(REPO_ICONS.includes(repoIcon("")));
 });
 test("handoffParts: one part per handoff label, on lines or after the end of a sentence", () => {
   const lines = "Merged. Not confirmed live. Follow the steps below.\nhttps://github.com/o/r/pull/7\nMerge triggers: nothing.\nSteps:\n1. restart\n2. check\nWho: Jason\nVerify live: `curl x`\nRollback: revert.";

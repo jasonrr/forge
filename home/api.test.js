@@ -34,12 +34,60 @@ const musters = (f) => f.calls.filter((c) => c.cmd === "muster").map((c) => c.ar
 const launchFailed = (files) => { files.runs = files.runs.map((r) => (r.card === "c2" ? { ...r, runState: "launch-failed", actor: "human", why: "the launch failed" } : r)); };
 const ACTIVATE = { backend: "files", card: "t_m:activation", kind: "needs_input", text: "Merged; activation not verified.", title: "Activate · x (PR #1)", at: 0, run: "t_m" };
 
+test("GET /api/home: t holds a row's facts, null for an issue, and the Track page has the same", async () => {
+  const activity = { step: 300, end: 1000, tools: [2], failed: [0], waiting: [0], commits: [1] };
+  const { f, app } = setup({ full: { worktree: "/w/feat-x", branch: "feat/x", runState: "working", actor: "session", phase: "build", activity }, over: { relays: () => [{ id: "a1", state: "working", track: "/w/feat-x", model: "opus" }, { id: "a2", state: "idle", track: null, model: "fable" }] } });
+  const d = await home(app), t = rowOf(d, "run::f1:/r/forge").t, repo = { root: "/r/forge", label: "forge", icon: "hammer" };
+  assert.deepEqual(t, { repo, branch: "feat/x", status: { group: "work", sub: null }, title: "Full access run", line: "full access · it waits", phase: { at: 2, word: "Building" }, plan: null, issue: null, runs: { where: "forge", model: "opus" }, pr: null, last: t.last, activity });
+  assert.ok(Number.isInteger(t.last));
+  assert.deepEqual(rowOf(d, "run::c1:/r/forge").t.status, { group: "needs", sub: "merge" });
+  assert.deepEqual(rowOf(d, "run::c1:/r/forge").t.runs, { where: null, model: null }); // it has no worktree: a relay with no track is not its own
+  assert.deepEqual(rowOf(d, "run::c2:/r/forge").t.status, { group: "stuck", sub: null });
+  assert.deepEqual([rowOf(d, "draft::/r/forge:web-home").t.status.group, rowOf(d, "draft::/r/forge:web-home").t.phase], ["idle", { at: 0, word: "Designing" }]);
+  assert.equal(rowOf(d, "backlog:#7").t, null);
+  assert.deepEqual(d.repos[0].counts, { working: 1, needs: 2 });
+  const track = JSON.parse((await app(rq({ path: "/api/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x") }))).body);
+  assert.deepEqual(track.t, t);
+  f.store.get("forge.muster.").files.requests.push({ backend: "files", id: "k1", kind: "cleanup", run_card: null, questions: [{ text: "Keep it?" }], choices: [["Back up and remove"]], repo: "o/gone" });
+  const kept = (await home(app)), row = rowOf(kept, "cleanup::k1");
+  assert.deepEqual([row.t.repo.root, row.t.repo.label, row.t.status], [null, "gone", { group: "needs", sub: "other" }]);
+  assert.deepEqual(kept.repos[0].counts, { working: 1, needs: 2 }); // a row with no root counts for no repository
+});
+
+test("GET /api/home: a repository's icon line is read for each repository, also one with no row, once a minute", async () => {
+  const landed = () => new Promise((r) => setTimeout(r, 20));
+  const run = (cmd, args, opts) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 0, stdout: opts.cwd === "/r/show" ? "icon: anchor\n" : "icon: rocket\n" } : {});
+  const { f, app } = setup({ run });
+  f.core.repos.push({ ...f.core.repos[0], root: "/r/show", data: { ...emptyData() } });
+  assert.deepEqual((await home(app)).repos.map((r) => r.icon), ["hammer", "leaf"]); // it has no row: its read runs beside the draw, and its name picks the icon until then
+  await landed();
+  assert.deepEqual((await home(app)).repos.map((r) => r.icon), ["hammer", "anchor"]);
+  await landed();
+  assert.deepEqual(f.calls.filter((c) => c.cmd === "bash").map((c) => c.opts.cwd).sort(), ["/r/forge", "/r/show"]);
+});
+
+test("GET /api/home: a dev-loop read that never ends holds up no draw for a repository with no row", async () => {
+  const run = (cmd, args, opts) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? opts.cwd === "/r/show" ? new Promise(() => {}) : { code: 0, stdout: "" } : {});
+  const { f, app } = setup({ run });
+  f.core.repos.push({ ...f.core.repos[0], root: "/r/show", data: { ...emptyData() } });
+  for (let i = 0; i < 3; i++) assert.deepEqual((await home(app)).repos.map((r) => r.icon), ["hammer", "leaf"]);
+  assert.equal(f.calls.filter((c) => c.cmd === "bash" && c.opts.cwd === "/r/show").length, 1); // the next draws start no second read
+});
+
+test("up of GET /api/home and /api/backlog is the default place's, whatever the other one can do", async () => {
+  for (const [up, want] of [[(how) => how === "forge", false], [(how) => how !== "forge", true], [() => false, false]]) {
+    const { app } = setup({ over: { up } });
+    assert.equal((await home(app)).up, want);
+    assert.equal(JSON.parse((await app(rq({ path: "/api/backlog", query: new URLSearchParams("repo=/r/forge") }))).body).up, want);
+  }
+});
+
 test("GET /api/home gives the page's own facts", async () => {
   const { app } = setup();
   const d = await home(app);
   assert.equal(d.title, "(2) Home · forge");
   assert.deepEqual(d.here, { root: "/r/forge", name: "forge" });
-  assert.deepEqual(d.repos, [{ root: "/r/forge", label: "forge" }]);
+  assert.deepEqual(d.repos, [{ root: "/r/forge", label: "forge", icon: "hammer", counts: { working: 0, needs: 2 } }]);
   assert.deepEqual([d.countKnown, d.loaded, d.refreshing, d.up, d.codeChanged], [true, true, false, true, false]);
   assert.deepEqual([d.warns, d.toasts, d.links], [[], [], [{ name: "mini", url: "https://mini.example" }]]);
   assert.deepEqual(d.lanes.map((l) => l.key), ["needs", "flight", "backlog", "done"]);
@@ -49,7 +97,7 @@ test("GET /api/home gives the page's own facts", async () => {
 test("two folders with one name get a longer label", async () => {
   const { f, app } = setup();
   f.core.repos.push({ ...f.core.repos[0], root: "/q/forge", data: { ...f.core.repos[0].data, worktrees: [], drafts: [] } });
-  assert.deepEqual((await home(app)).repos, [{ root: "/r/forge", label: "r/forge" }, { root: "/q/forge", label: "q/forge" }]);
+  assert.deepEqual((await home(app)).repos.map((r) => [r.root, r.label, r.icon, r.counts]), [["/r/forge", "r/forge", "hammer", { working: 0, needs: 2 }], ["/q/forge", "q/forge", "hammer", { working: 0, needs: 0 }]]); // a repository with no row has zeros
 });
 
 test("a request in Needs you is data: its html, its choices, its typed answer", async () => {

@@ -13,8 +13,8 @@ import { relayMux } from "./relay.js";
 import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, cardParts, trackParts, trackHref, TABS } from "./page.js";
-import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, WHERE, MODE_Q, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
+import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+  MODES, WAYS, PLACES, NO_KIND, NO_OPENER, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, WHERE, MODE_Q, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -227,12 +227,24 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const pause = !canPause(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
     return { lane, row, place, relay, text, detail, edit, steps, acts: [...steps, ...pause], step: rowAction(lane, row, here).step };
   };
+  // The dev-loop text of a repository with no row, which only its icon needs: the text that is kept, or null. No draw waits for it: the read runs beside the draw, one at a time, and a later draw has what it gave.
+  const reading = new Set(); // the roots that are read now
+  const keptText = (root) => {
+    const c = loops.get(root);
+    if (!(c && Date.now() - c.at < 60000) && !reading.has(root)) { reading.add(root); loopText(root).finally(() => reading.delete(root)); }
+    return c?.text ?? null;
+  };
+  // The repositories as the rows and the list name them. texts: loopTexts', of the repositories that have a row.
+  const reposOf = (texts) => core.repos.map((r) => ({ root: r.root, label: repoLabel(r, core.repos), icon: repoIcon(r.root, texts.has(r.root) ? texts.get(r.root) : keptText(r.root)) }));
+  // A row's facts (its `t`). A row whose repository has no folder here names it with root null.
+  const factsOf = (lane, row, repos) => trackFacts(lane.key, row, { relay: row.item?.path ? relayOf(row) : null,
+    repo: repos.find((r) => r.root === row.item?.root) ?? (row.item?.repo ? { root: null, label: row.item.repo, icon: repoIcon(row.item.repo) } : null) });
   // The Track page as data (GET /api/track), in the order it is drawn. Markup is only in pane.html, a question's html (in the rail's ask) and chat.html (chatTab's, the same on every tab). picks: the agent menu of a button with pick.
   const trackData = async (here, found, tab, { quiet, edit = null, releaseBase = "" }) => {
     const v = await trackLoad(here, found, tab, edit), { title, sub, tabs, error, pane, state, deliveries } = trackParts(v), { relay, place } = v;
     const toasts = [toastOf(quiet ? null : told())].filter(Boolean);
     if (!quiet) tell(null);
-    return { title, sub, place, tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
+    return { title, sub, place, t: factsOf(v.lane, v.row, reposOf(await loopTexts(here))), tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
       chat: relay && { id: relay.id, html: chatTab({ place: { ...place, chat: relay.id }, relay }) }, picks: pickRows(offered(v.text)),
       rail: { state, deliveries, log: v.detail.log ?? [], ask: askFor(v.lane, v.row, place, releaseBase), acts: v.acts } };
   };
@@ -251,32 +263,37 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // Home as data (GET /api/home): every text, link, button and field, in the order the app draws them. Only a question's html and a problem card's parts[].html hold markup.
   // The caller has opened the page already (open): this starts no refresh. issues: false for a stream's draw, which must start no gh command at all.
   const homeData = async (here, query, { quiet, issues = true, releaseBase = "" }) => {
-    const texts = await loopTexts(here);
+    const texts = await loopTexts(here), repos = reposOf(texts);
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
     const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
     if (!quiet) tell(null);
-    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub",
+    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub",
       dense: !!row.dense, ref: row.ref ?? "", meta: row.meta ?? "", icon: row.icon ?? "circle", tone: row.tone ?? null, root: rootOf(row, here),
       card: lane.key === "backlog" || lane.key === "done" ? null : cardParts(rowCard(lane, row)), deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
+    const lanes = withEmpty(view).map((lane) => ({ key: lane.key, title: lane.title, count: lane.count, loading: !!lane.loading, ...laneSays(view, lane), rows: lane.rows.map(rowData(lane)) }));
+    const facts = lanes.flatMap((l) => l.rows.map((r) => r.t));
     return {
-      title: homeTitle(view), countKnown: countKnown(view), here: here && { root: here.root, name: here.root.split("/").pop() }, repos: view.repos.map((r) => ({ root: r.root, label: repoLabel(r, view.repos) })),
+      title: homeTitle(view), countKnown: countKnown(view), here: here && { root: here.root, name: here.root.split("/").pop() }, repos: repos.map((r) => ({ ...r, counts: repoCounts(r.root, facts) })),
       loaded: !!view.loaded, refreshing: !!view.refreshing, up: !!view.up, codeChanged: !!view.codeChanged, warns: [...view.errs, ...view.musterErrs], links: view.links,
       toasts: [toastOf(view.said)].filter(Boolean), picks: Object.fromEntries([...texts].map(([root, text]) => [root, pickRows(offered(text))])),
-      lanes: withEmpty(view).map((lane) => ({ key: lane.key, title: lane.title, count: lane.count, loading: !!lane.loading, ...laneSays(view, lane), rows: lane.rows.map(rowData(lane)) })),
+      lanes,
     };
   };
   // The pages' own streams (GET /events): each tells its page when it would now draw differently. One follower, three timers, all only while a stream is open.
   const pageStreams = new Set();
   let follower = null, timers = [], checking = false, again = false;
   const tabOf = (query) => (TABS.includes(query.get("tab")) ? query.get("tab") : "design");
+  // What the clock alone moves in a row's facts stays out of the digest. A run's activity is 24 buckets that end now, so at each read the same work can stand in an older bucket: its sums stand for it, without the seconds of waiting.
+  // last goes out too: the row's "Last change 5m ago" says it, once a minute.
+  const steady = (k, v) => (k === "last" ? undefined : k === "activity" && v ? [v.tools, v.failed, v.commits].map((list) => list.reduce((a, b) => a + b, 0)) : v);
   const draw = async (s) => {
     const here = hereOf(s.query);
-    if (s.at === "home") return JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }));
+    if (s.at === "home") return JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }), steady);
     const found = trackOf(here, s.query.get("path"));
     // what a read changes with no change of the track leaves out: toasts, the refreshing flag, and the texts that count time ("Last change 5m ago", a commit's age)
-    return found ? JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), (k, v) => (["toasts", "refreshing", "since", "when"].includes(k) ? undefined : v)) : "gone";
+    return found ? JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), (k, v) => (["toasts", "refreshing", "since", "when"].includes(k) ? undefined : steady(k, v))) : "gone";
   };
   const check = async () => {
     if (checking) { again = true; return; }
@@ -314,8 +331,18 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   const onChange = async () => { await A.look().catch(() => {}); await check(); follower?.sync(); };
 
-  const startedText = (folder) => ({ text: `Agent started in ${folder}. It runs in the multiplexer on this machine. Talk to it there.`, bad: false });
-  const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
+  const startedText = (folder, how = A.first) => ({ text: `Agent started in ${folder}. ${how === "forge" ? "It runs in Forge, with no terminal window. Chat with it here." : "It runs in a Herdr pane on this machine. You can also chat with it here."}`, bad: false });
+  // The agent kinds installed for the server's own place. Only a list that is not known yet gives CLAUDE; a known list with none installed is empty.
+  const ownKinds = () => { const k = core.agentList(null); return k?.length ? k.filter((a) => a.installed) : [CLAUDE]; };
+  const kindsNow = () => { const k = ownKinds(); return k.length ? k : [CLAUDE]; };
+  // The two places an agent opens. openerOf: the agent kinds one place can start now, and why it can start none (off), or null.
+  const HOWS = ["terminal", "forge"];
+  const openerOf = async (how) => {
+    const kinds = how === A.first ? ownKinds() : ((await A.kindsOf(how).catch(() => null)) ?? []).filter((a) => a.installed);
+    return { how, kinds, off: !A.up(how) ? PLACES[how].off : kinds.length ? null : NO_KIND };
+  };
+  // The place of a start that names none: the server's own (--multiplexer). Sandboxed names none either, and its agent opens where one can.
+  const placeFor = (sandboxed) => (sandboxed && !A.up(A.first) ? HOWS.find((how) => A.up(how)) : null) ?? A.first;
   // The repository a Start form or address names. With no name, the only one; a name that is not known is never another one.
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (!params.get("repo") && core.repos.length === 1 ? core.repos[0] : null);
   // What GET /api/backlog draws from: null when no repository is known.
@@ -347,21 +374,32 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const mine = all?.find((i) => i.number === Number(sent.issue)); // an issue picked after a search can be past the first 50
       if (mine && issues && !issues.includes(mine)) issues.unshift(mine);
     }
-    const text = dl?.text ?? null, models = Object.fromEntries(kinds.map((a) => [a.key, modelsOf(a, text)])), none = Object.fromEntries(kinds.map((a) => [a.key, noModels(a, text)]));
-    return { repo, repos: core.repos, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent, models, none, build: buildModel(text),
-      way: offer ? wayOf(one(WAYS, sent.way), dl?.buildWith ?? null) : "full-access", mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null) };
+    const text = dl?.text ?? null;
+    return { repo, repos: core.repos, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent, build: buildModel(text),
+      way: offer ? wayOf(one(WAYS, sent.way), dl?.buildWith ?? null) : "full-access", mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null), text, places: await placesOf({ draft, muster }) };
+  };
+  // Every place of the Start dialog, also one that is off: { key, kinds, off }.
+  const placesOf = async ({ draft, muster }) => {
+    const openers = await Promise.all(HOWS.map(openerOf)), kinds = ownKinds().filter((a) => canStartRun({ muster: true, kind: kindFor(a.key) }));
+    return [...openers.map(({ how, kinds, off }) => ({ key: how, kinds, off })),
+      { key: "sandboxed", kinds, off: !muster ? PLACES.sandboxed.off : !kinds.length ? NO_KIND : draft || A.up(placeFor(true)) ? null : NO_OPENER }]; // a draft's run needs no agent to start it
   };
   // Those facts as data, with the defaults: which tab, and which model of each kind.
   const startData = (v) => {
     const repos = v.repos.map((r) => ({ root: r.root, label: repoLabel(r, v.repos) })), now = Date.now();
     if (!v.repo) return { repo: null, repos };
+    // One agent kind as the form draws it. on: the kind that is picked. A place that cannot start the picked kind picks its own first one.
+    const kindData = (a, on) => {
+      const list = modelsOf(a, v.text), pick = (v.typed["model." + a.key] ?? "").split(":")[0], model = list.find((m) => m.name === pick) ?? list.find((m) => m.name === v.build) ?? list[0];
+      return { key: a.key, name: a.name, on, none: list.length ? null : noModels(a, v.text), models: list.map((m) => ({ value: pickValue(m), label: m.label, on: m === model })) };
+    };
+    const kindsData = (list) => { const on = list.find((a) => a.key === v.def.key) ?? list[0]; return list.map((a) => kindData(a, a === on)); };
+    const can = v.places.filter((p) => !p.off && p.key !== "sandboxed").map((p) => p.key);
     return { repo: { root: v.repo.root, name: v.repo.root.split("/").pop() }, repos, draft: v.draft && { slug: v.draft.slug, title: humanize(v.draft.slug), line: sandboxedLine({ draft: v.draft }) },
       issues: v.issues && v.issues.map((i) => ({ number: i.number, title: i.title, meta: backlogRow(i, now).meta })), q: v.q, picked: v.picked,
       fromIssue: v.typed.from ? v.typed.from === "issue" : !!v.picked || !!v.issues?.length || !!v.q,
-      kinds: v.kinds.map((a) => {
-        const list = v.models[a.key], pick = (v.typed["model." + a.key] ?? "").split(":")[0], on = list.find((m) => m.name === pick) ?? list.find((m) => m.name === v.build) ?? list[0];
-        return { key: a.key, name: a.name, on: a.key === v.def.key, none: list.length ? null : v.none[a.key] ?? "", models: list.map((m) => ({ value: pickValue(m), label: m.label, on: m === on })) };
-      }),
+      kinds: kindsData(v.kinds), places: v.places.map((p) => ({ key: p.key, label: PLACES[p.key].label, text: PLACES[p.key].text, off: p.off, kinds: kindsData(p.kinds) })),
+      place: v.way === "sandboxed" ? "sandboxed" : HOWS.includes(v.typed.how) ? v.typed.how : can.includes(A.first) ? A.first : can[0] ?? A.first,
       agent: v.def.key, ways: WAYS.filter(([k]) => k !== "sandboxed" || v.offer), way: v.way, modes: MODES, mode: v.mode, where: WHERE, modeQ: MODE_Q,
       sandNote: v.draft ? "A Sandboxed run from a draft uses the engine's model." : "This model is for the agent that opens. The Sandboxed run it starts uses the engine's model." };
   };
@@ -618,7 +656,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         if (pics.includes(null)) return answer("A picture is missing. Add it again.");
       }
       if (relay.term) { // a terminal chat: the engine's reply and interrupt, for this session only; the other chat routes are the relay's
-        if (!["/chat/send", "/chat/stop"].includes(path)) return answer("This agent runs in a terminal. That action is for a relay session.", 400);
+        if (!["/chat/send", "/chat/stop"].includes(path)) return answer("This agent runs in a terminal. That action is for a session in Forge.", 400);
         const text = form.get("text") ?? "";
         if (send && !text.trim() && !pics.length) return answer("Not sent: the message is empty");
         const r = send ? await core.reply(relay.card, text, { on: null, call, session: relay.id, images: pics }) : await core.interrupt(relay.card, { on: null, call, session: relay.id });
@@ -632,7 +670,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         return json ? { status: 200, headers: JSON_HEAD, body: JSON.stringify({ ok: false, confirm }) } : { status: 200, body: confirmPage({ ...confirm, back: back.headers.location }) };
       }
       const r = await A.exec("muster", [...a.args, "--track", current.row.item.path]);
-      return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "The relay refused."));
+      return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "The session in Forge refused, and gave no reason."));
       } finally { if (send) sending.delete(relay.id); }
     }
     if (method === "POST" && path === "/pause") return act(async () => {
@@ -789,11 +827,15 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const slug = form.get("draft"), from = form.get("from");
         const key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : `scratch:${repo.root}:${slugify((form.get("title") ?? "").trim()) || (form.get("title") ?? "").trim()}`;
         if (key && started(key)) return no("That was started already.");
-        const kinds = kindsNow(), agent = kinds.find((a) => a.key === form.get("agent")) ?? (form.get("agent") ? null : pickAgent(kinds) ?? CLAUDE);
-        if (!agent) return back("That agent is not installed now. Pick again."); // never another kind in its place: the model radio the form sent is the other kind's
+        const sandboxed = form.get("way") === "sandboxed", how = (!sandboxed && form.get("how")) || placeFor(sandboxed); // how: the place that was picked, "terminal" or "forge"
+        if (!HOWS.includes(how)) return back("That place is not known. Nothing started.");
+        // Sandboxed: the kinds of today, not one place's. A start from a draft opens no agent, so no closed place stops it.
+        const { kinds, off } = sandboxed ? { kinds: ownKinds(), off: !core.musterOf(null)?.starts ? PLACES.sandboxed.off : !ownKinds().length ? NO_KIND : slug || A.up(how) ? null : NO_OPENER } : await openerOf(how);
+        if (off) return back(off);
+        const agent = kinds.find((a) => a.key === form.get("agent")) ?? (form.get("agent") ? null : pickAgent(kinds) ?? CLAUDE);
+        if (!agent) return back(sandboxed || how === A.first ? "That agent is not installed now. Pick again." : `${PLACES[how].label} cannot start that agent now. Pick another.`); // never another kind in its place: the model radio the form sent is the other kind's
         const dl = await core.devLoop(repo.root, null, script);
         const mode = MODES.some(([k]) => k === form.get("mode")) ? form.get("mode") : modeFor(null, dl?.fileMode ?? null);
-        const sandboxed = form.get("way") === "sandboxed";
         const sent = form.get("custom") === "1" ? form.get("model." + agent.key) || null : null, loop = dl?.text ?? null;
         const pm = sent ? pickedModel(agent, sent, loop) : { name: null }; // the name must still start the model the page showed
         if (pm.refused) return back(pm.refused);
@@ -810,7 +852,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           if (!draft) return no("That draft is gone.");
           const bad = await core.checkDraft({ root: repo.root, on: null, draft, call });
           if (bad) return back(bad);
-          if (!sandboxed) { say("Opening the agent…"); const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script, loop }); return done(startedText(repo.root).text, opened); }
+          if (!sandboxed) { say("Opening the agent…"); const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script, loop, how }); return done(startedText(repo.root, how).text, opened); }
           const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say, call });
           if (r.ok === false) return back(r.message);
           return done(r.message ?? `The run started on the branch ${r.branch}. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.`);
@@ -827,8 +869,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           brief: issue ? "" : (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call });
         if (!p.ok) return back(p.message);
         if (!sandboxed) say("Opening the agent…"); // a Sandboxed start said it in prepareStart
-        const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop });
-        return done(startedText(p.path).text, opened);
+        const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop, how });
+        return done(startedText(p.path, how).text, opened);
       } catch (e) { return back(String(e?.message ?? e)); }
     }, back);
     return { status: 404, body: link("/", "Home") };
@@ -881,7 +923,7 @@ function handler(app, opts) {
 
 const listen = (server, port) => new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", () => resolve(server.address().port)); });
 
-// Which multiplexer Start work opens agents in: the other one still lists its agents.
+// The default place an agent opens in: what a start that names no place, the row's next step, Pause and a conflict agent use. The other one lists its agents too, and Start work can name it (how).
 export function muxes(multiplexer, exec, env) {
   if (multiplexer !== undefined && multiplexer !== "herdr-app" && multiplexer !== "relay") throw new Error("--multiplexer is herdr-app or relay");
   const app = herdrApp(exec, env), relay = relayMux(exec);

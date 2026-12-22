@@ -46,11 +46,14 @@ export const digest = (text) => createHash("sha1").update(text).digest("hex");
 
 export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux = herdrApp(exec, env), also = null } = {}) {
   const store = new Map();
-  let last = { up: false, agents: [], folders: [], spaces: [] }, first = []; // first: the last good agents of the first multiplexer
+  // The two places an agent opens: "terminal" (the Herdr app, the one with tabs) and "forge" (the relay). mux is the default of the server (--multiplexer), also the other one.
+  const place = mux.tabs ? "terminal" : "forge", second = mux.tabs ? "forge" : "terminal", muxOf = (how) => (!how || how === place ? mux : how === second ? also : null);
+  let last = { up: false, agents: [], folders: [], spaces: [] }, ups = {}, first = []; // first: the last good agents of the first multiplexer
   const look = async () => {
     const [now, more] = await Promise.all([mux.look(), also ? also.look().catch(() => null) : null]); // a second multiplexer that cannot be read adds nothing
     first = now.agents ?? first;
-    last = { ...now, agents: [...first, ...(more?.agents ?? [])], relays: now.relays ?? more?.relays ?? last.relays }; // a list that could not be read keeps the last one
+    ups = { [place]: !!now.up, [second]: !!more?.up };
+    last = { ...now, folders: [...(now.folders ?? []), ...(more?.folders ?? [])], agents: [...first, ...(more?.agents ?? [])], relays: now.relays ?? more?.relays ?? last.relays }; // a list that could not be read keeps the last one
   };
   return {
     exec,
@@ -104,12 +107,14 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     },
     agents: (on) => (on ? [] : last.agents),
     agentKinds: (on) => (on ? Promise.resolve(null) : mux.kinds()),
-    openAgent: ({ folder, on, argv, task }) => on ? Promise.reject(new Error("web Home starts agents on its own machine only")) : mux.open({ folder, argv, task }),
+    first: place, // the place of a start that names none
+    kindsOf: async (how) => (await muxOf(how)?.kinds()) ?? null, // the agent kinds that place can start; null: not known
+    openAgent: ({ folder, on, argv, task, how }) => on ? Promise.reject(new Error("web Home starts agents on its own machine only")) : muxOf(how)?.open({ folder, argv, task }) ?? Promise.reject(new Error("No program opens an agent there.")),
     focus: (address) => (mux.tabs ? mux : also ?? mux).focus(address), // a tab is the Herdr app's, also when the relay opens agents
     stream: (cmd, args) => stream(cmd, args, env),
     // The agents' event stream (watch.js): the first multiplexer's, else the other's, else null.
     events: async () => (await mux.events((c, a) => stream(c, a, env))) ?? (also ? await also.events((c, a) => stream(c, a, env)) : null),
-    up: () => last.up,
+    up: (how) => (how ? !!ups[how] : last.up), // how: one place; none: the default one
     relays: () => last.relays ?? [],
   };
 }

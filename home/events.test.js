@@ -65,6 +65,22 @@ test("a track stream says changed at its first digest, as Home's does", async ()
   app.close();
 });
 
+test("a run's activity moves the digest when something happened, and not when only its clock moved", async () => {
+  const b = (at, n) => Array.from({ length: 24 }, (_, i) => (i === at ? n : 0)), activity = { step: 300, end: 9000, tools: b(5, 2), failed: b(5, 0), waiting: b(20, 40), commits: b(3, 1) };
+  for (const req of [HOME(), Q()]) {
+    const s = setup(), files = s.f.store.get("forge.muster.").files;
+    const run = { card: "f1", backend: "files", kind: "full-access", runState: "working", actor: "session", why: "working", state: "running", repo: "o/forge", clone: "/r/forge", worktree: "/w/feat-x", branch: "feat/x", base: "main", at: 0, activity };
+    files.runs.push(run);
+    const c = await open(s.app, req), after = async (more) => { const n = changes(c); run.activity = { ...run.activity, ...more }; await s.follows[0].onChange(); return changes(c) - n; };
+    assert.equal(await after({}), 0);
+    assert.equal(await after({ end: 9005 }), 0);
+    assert.equal(await after({ end: 9300, tools: b(4, 2), commits: b(2, 1), waiting: b(19, 45) }), 0); // the same work, one bucket older
+    assert.equal(await after({ tools: b(4, 3) }), 1);
+    assert.equal(await after({ commits: b(2, 2) }), 1);
+    c.close();
+  }
+});
+
 test("two reads of a track with nothing changed give one digest: the clock, toasts and the refreshing flag do not move it", async () => {
   const s = setup(), c = await open(s.app), real = Date.now;
   s.f.core.refreshing = true;

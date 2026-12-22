@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp, actOf } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
-import { REFUSED } from "./model.js";
+import { REFUSED, PLACES, NO_KIND } from "./model.js";
 import { CSS } from "./page.js";
 
 const here = { root: "/r/forge", on: null };
@@ -118,6 +118,88 @@ test("POST /start from scratch makes a worktree and opens the agent", async () =
   assert.ok((await said(app)).includes("Agent started in /home/u/.herdr/worktrees/forge/feat-fix-the-thing"));
 });
 
+const JSONS = { headers: { accept: "application/json" } };
+const placeOf = (j, key) => j.places.find((p) => p.key === key);
+test("GET /api/start gives each place with its words, its agent kinds, and the reason when it is off", async () => {
+  const j = await json(setup().app, "/api/start", { repo: "/r/forge" });
+  assert.deepEqual(j.places.map(({ key, label, text, off }) => [key, label, text, off]), [
+    ["terminal", "Terminal", "Opens in a Herdr pane on your Mac. Has your tools and logins. You can also chat with it here.", null],
+    ["forge", "In Forge", "No terminal window. You chat with it here, from any device. Has your tools and logins.", null],
+    ["sandboxed", "Sandboxed", "Works on a copy of the code with no internet and no logins. Each step is checked. Keeps going when you leave.", null]]);
+  assert.deepEqual(j.places.map((p) => p.kinds.map((k) => k.key)), [["claude", "codex"], ["claude"], ["claude", "codex"]]);
+  assert.deepEqual(placeOf(j, "terminal").kinds, j.kinds);
+  assert.deepEqual(placeOf(j, "forge").kinds[0], j.kinds.find((k) => k.key === "claude"));
+  assert.equal(j.place, "terminal");
+  assert.deepEqual([(await json(setup().app, "/api/start", { repo: "/r/forge", how: "forge" })).place, (await json(setup().app, "/api/start", { repo: "/r/forge", way: "sandboxed", how: "forge" })).place], ["forge", "sandboxed"]);
+  const picked = await json(setup().app, "/api/start", { repo: "/r/forge", agent: "codex" });
+  assert.deepEqual(picked.places.map((p) => p.kinds.find((k) => k.on).key), ["codex", "claude", "codex"]); // In Forge has no Codex: its own first one
+});
+
+test("GET /api/start: a place that cannot start is there with its reason", async () => {
+  const off = async (over, gone = false, q = {}) => { const { f, app } = setup(over); if (gone) f.store.delete("forge.muster."); const j = await json(app, "/api/start", { repo: "/r/forge", ...q }); return [j.place, ...j.places.map((p) => p.off)]; };
+  const none = "No agent that can start there is installed on this machine.", window = "No Herdr window is open on this machine.", silent = "muster does not answer on this machine.";
+  assert.deepEqual(await off({ up: (how) => how === "forge" }), ["forge", window, null, null]);
+  assert.deepEqual(await off({ up: (how) => how !== "forge" }), ["terminal", null, silent, null]);
+  assert.deepEqual(await off({ kindsOf: async () => [{ key: "pi", name: "Pi", run: ["pi"], installed: false }] }), ["terminal", null, none, null]);
+  assert.deepEqual(await off({ kindsOf: async () => { throw new Error("x"); } }), ["terminal", null, none, null]);
+  assert.deepEqual(await off({}, true), ["terminal", null, null, silent]);
+  assert.deepEqual(await off({ up: () => false }), ["terminal", window, silent, "An agent starts it, and none can open now: not in a terminal and not in Forge."]);
+  assert.deepEqual(await off({ up: () => false }, false, { draft: "web-home" }), ["terminal", window, silent, null]); // a draft's run is started by Home itself
+  assert.deepEqual(await off({ first: "forge", up: (how) => how === "terminal" }), ["terminal", null, silent, null]);
+});
+
+test("POST /start opens the agent in the place that was picked, and in the server's own with none", async () => {
+  const start = async (over, body) => { const { f, app } = setup(over, gitOk), r = JSON.parse((await app({ ...POST("/start", { ...scratch, agent: "claude", ...body }), ...JSONS })).body); return { f, r }; };
+  const forge = await start({}, { how: "forge" });
+  assert.deepEqual([forge.f.opened.length, forge.f.opened[0].how, forge.r.ok], [1, "forge", true]);
+  assert.match(forge.r.toast.title + forge.r.toast.text, /Agent started in \/home\/u\/\S+feat-fix-the-thing\. It runs in Forge, with no terminal window\. Chat with it here\./);
+  const terminal = await start({ first: "forge" }, { how: "terminal" });
+  assert.equal(terminal.f.opened[0].how, "terminal");
+  assert.match(terminal.r.toast.title + terminal.r.toast.text, /It runs in a Herdr pane on this machine\. You can also chat with it here\./);
+  assert.equal((await start({}, {})).f.opened[0].how, "terminal");
+  assert.equal((await start({ first: "forge" }, {})).f.opened[0].how, "forge");
+  assert.equal((await start({ up: (how) => how === "forge" }, { way: "sandboxed" })).f.opened[0].how, "forge"); // Sandboxed names no place: the one that can open now
+  for (const [over, body, why] of [[{}, { how: "moon" }, "That place is not known. Nothing started."], [{ up: (how) => how !== "forge" }, { how: "forge" }, "muster does not answer on this machine."],
+    [{}, { how: "forge", agent: "codex" }, "In Forge cannot start that agent now. Pick another."]]) {
+    const { f, r } = await start(over, body);
+    assert.deepEqual([f.opened.length, r.ok], [0, false]);
+    assert.ok((r.toast.title + r.toast.text).includes(why), why);
+  }
+});
+
+test("POST /start in a terminal with no Herdr window is refused with the reason, and every form value comes back", async () => {
+  const { f, app } = setup({ up: (how) => how === "forge" }), sent = { ...typed, way: "full-access", how: "terminal" };
+  const r = await app(POST("/start", sent));
+  assert.equal(r.status, 303);
+  assert.equal(f.opened.length, 0);
+  for (const [k, v] of Object.entries(sent)) assert.equal(from(r).get(k), v, k);
+  assert.ok((await said(app)).includes("No Herdr window is open on this machine."));
+  const old = await app(POST("/start", { ...sent, how: "" })); // the old form names no place: the server's own is refused the same way
+  assert.equal(old.status, 303); assert.equal(f.opened.length, 0);
+});
+
+test("a Sandboxed start is not held to the kinds of a place: Herdr is closed, Forge has no Codex", async () => {
+  const only = { up: (how) => how === "forge" }, run = (cmd, args) => (cmd === "muster" ? { code: 0, stdout: JSON.stringify({ worktree: "/w/web-home" }) } : gitOk(cmd, args));
+  const boxed = (await json(setup(only).app, "/api/start", { repo: "/r/forge", draft: "web-home", way: "sandboxed", agent: "codex" })).places[2];
+  assert.deepEqual([boxed.key, boxed.off, boxed.kinds.map((k) => [k.key, k.on])], ["sandboxed", null, [["claude", false], ["codex", true]]]);
+  for (const up of [only.up, () => false]) { // a draft's run opens no agent: also with both places closed
+    const { f, app } = setup({ up }, run);
+    const r = JSON.parse((await app({ ...POST("/start", { repo: "/r/forge", draft: "web-home", way: "sandboxed", mode: "ask", agent: "codex" }), ...JSONS })).body);
+    assert.equal(r.ok, true, JSON.stringify(r.toast));
+    assert.ok(f.calls.find((c) => c.args?.includes("launch")).args.includes("codex"));
+    assert.equal(f.opened.length, 0);
+  }
+  const { f, app } = setup(only, gitOk);
+  await app(POST("/start", { ...scratch, way: "sandboxed" })); // with no draft an agent opens, in the place that is open
+  assert.deepEqual([f.opened.length, f.opened[0]?.how, f.opened[0]?.argv[0]], [1, "forge", "codex"]);
+  const shut = setup({ up: () => false }, gitOk);
+  await shut.app(POST("/start", { ...scratch, way: "sandboxed" }));
+  assert.equal(shut.f.opened.length, 0);
+  assert.ok((await said(shut.app)).includes("none can open now: not in a terminal and not in Forge."));
+});
+
+test("the words of a place never say relay", () => assert.ok(!/relay/i.test(JSON.stringify(PLACES))));
+
 test("POST /start with no title starts nothing", async () => {
   const { f, app } = setup();
   await app(POST("/start", { ...scratch, title: "" }));
@@ -125,12 +207,39 @@ test("POST /start with no title starts nothing", async () => {
   assert.ok((await said(app)).includes("Pick an issue or type a title."));
 });
 
-test("POST /start refuses Sandboxed where no run can start", async () => {
+test("POST /start refuses Sandboxed with the reason GET /api/start gives when muster does not answer", async () => {
+  for (const over of [{}, { up: () => false }]) {
+    const { f, app } = setup(over);
+    f.store.delete("forge.muster.");
+    const why = placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "sandboxed").off;
+    await app(POST("/start", { ...scratch, way: "sandboxed" }));
+    assert.equal(f.opened.length, 0);
+    const told = await said(app);
+    assert.ok(told.includes(why) && !told.includes(REFUSED), told);
+  }
+});
+
+test("POST /start refuses Sandboxed for a kind that cannot start a run while muster answers", async () => {
   const { f, app } = setup();
-  f.store.delete("forge.muster.");
-  await app(POST("/start", { ...scratch, way: "sandboxed" }));
+  f.store.set("forge.agents", { "": [{ key: "zz", name: "Zz", run: ["zz"], installed: true }] });
+  await app(POST("/start", { ...scratch, way: "sandboxed", agent: "zz" }));
   assert.equal(f.opened.length, 0);
   assert.ok((await said(app)).includes(REFUSED));
+});
+
+test("the default place with no agent kind installed is off before a start makes anything; a list not read yet still offers Claude", async () => {
+  const { f, app } = setup({}, gitOk);
+  f.store.set("forge.agents", { "": [{ key: "pi", name: "Pi", run: ["pi"], installed: false }] });
+  assert.equal(placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "terminal").off, NO_KIND);
+  const r = JSON.parse((await app({ ...POST("/start", { ...scratch, agent: "claude" }), ...JSONS })).body);
+  assert.deepEqual([r.ok, f.opened.length, f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree"))], [false, 0, false]);
+  assert.ok((r.toast.title + r.toast.text).includes(NO_KIND));
+  assert.equal(placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "sandboxed").off, NO_KIND);
+  const boxed = JSON.parse((await app({ ...POST("/start", { ...scratch, way: "sandboxed", agent: "claude" }), ...JSONS })).body);
+  assert.deepEqual([boxed.ok, f.opened.length, (boxed.toast.title + boxed.toast.text).includes(NO_KIND)], [false, 0, true]);
+  f.store.delete("forge.agents");
+  const unread = placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "terminal");
+  assert.deepEqual([unread.off, unread.kinds.map((k) => k.key)], [null, ["claude"]]);
 });
 
 test("POST /start Sandboxed opens the agent in the main checkout", async () => {

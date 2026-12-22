@@ -9,7 +9,7 @@ const KINDS = [
   { key: "omp", name: "omp", adapter: null },
 ];
 
-const text = (r) => (r.stderr || r.stdout || "the relay refused").trim();
+const text = (r) => (r.stderr || r.stdout || "The session in Forge did not start, and gave no reason.").trim();
 
 export function relayMux(exec) {
   return {
@@ -50,6 +50,6 @@ export function relayMux(exec) {
     },
     // ponytail: no stream says that any relay changed (muster relay watch follows one relay). Relay rows change at the next look. Upgrade when muster relay has such a stream.
     async events() { return null; },
-    async focus() { throw new Error("a relay agent has no tab"); },
+    async focus() { throw new Error("A session in Forge has no tab. Use its chat."); },
   };
 }

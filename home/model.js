@@ -440,6 +440,14 @@ export const canStartRun = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind
 export const WHERE = "Where does it work?";
 export const WAYS = [["full-access", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
   ["sandboxed", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask."]];
+// The same question as three places, for the Start dialog that has them: Full access is a terminal or Forge. off: why that place can open no agent when its program does not answer.
+export const PLACES = {
+  terminal: { label: "Terminal", text: "Opens in a Herdr pane on your Mac. Has your tools and logins. You can also chat with it here.", off: "No Herdr window is open on this machine." },
+  forge: { label: "In Forge", text: "No terminal window. You chat with it here, from any device. Has your tools and logins.", off: "muster does not answer on this machine." },
+  sandboxed: { label: "Sandboxed", text: "Works on a copy of the code with no internet and no logins. Each step is checked. Keeps going when you leave.", off: "muster does not answer on this machine." },
+};
+export const NO_KIND = "No agent that can start there is installed on this machine.";
+export const NO_OPENER = "An agent starts it, and none can open now: not in a terminal and not in Forge.";
 export const MODE_Q = "How much may it decide without you?";
 export const MODES = [["ask", "Ask", "It asks you each question."],
   ["auto", "Auto", "It takes the usual answer for small questions. The design and the merge stay yours."],
@@ -452,6 +460,10 @@ export const buildWith = (text) => setting(text, "build-with", ["full-access", "
 export const modeOf = (text) => setting(text, "mode", ["ask", "auto", "yolo"]);
 // The dev-loop file's build-model, when it is a model name; else null.
 export const buildModel = (text) => setting(text, "build-model", MODEL_NAMES);
+// A repository's icon, a name in app/icons.js: the exact line `icon: <name>` of its dev-loop file when the name is in this list, else the one the base name of its folder picks (path; not its label, which gets longer when two folders share a name).
+// ponytail: twelve icons, so two repositories can share one; the line is the way out. The order is part of the pick: a new icon at the end moves the icons of the repositories with no line.
+export const REPO_ICONS = ["box", "book-open", "layers", "hammer", "chart-column", "leaf", "app-window", "key-round", "flask-conical", "blend", "anchor", "funnel"];
+export const repoIcon = (path, text = null) => setting(text, "icon", REPO_ICONS) ?? REPO_ICONS[[...path.split("/").pop()].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 0) % REPO_ICONS.length];
 // The answers Start runs with: the person's pick, else the repo's line (build-with: sandboxed picks Sandboxed, anything else Full access; mode:), else Full access and Ask.
 export const wayOf = (pick, line) => pick ?? (line === "sandboxed" ? "sandboxed" : "full-access");
 export const REFUSED = "That agent cannot start a run yet. Pick another, or choose Full access.";
@@ -566,15 +578,36 @@ export function checksOf(rollup) {
   return n;
 }
 // A track's tone. An item with no group (a design-needed issue, a kept workspace, a run with a problem) takes its lane's.
-const LANE_TONE = { needs: "you", flight: "work", done: "done" };
-const GROUP_TONE = { needs: "you", flight: "work", done: "done", hold: "idle" };
-// The engine's two rows of a Full access run whose agent has stopped and whose helpers or checks still run: not the person's move yet, and no agent's turn.
-const wraps = (r) => covered(r) && r.kind === "full-access" && r.actor === "nobody" && (r.runState === "wrapping" || r.runState === "ready");
-export function toneOf(t, lane = null) {
-  if (t.run?.stop?.phase === "failed" || !t.run?.stop && t.run?.blocked) return "stop";
-  if (t.group === "flight" && wraps(t.run)) return "wrap";
-  return t.group ? GROUP_TONE[t.group] ?? "idle" : LANE_TONE[lane] ?? "idle";
+const STATUS_TONE = { needs: "you", stuck: "stop", wrap: "wrap", work: "work", idle: "idle", done: "done" };
+// The engine's rows of a run whose agent has stopped and whose helpers or checks still run: nothing for the person to tap yet, no agent's turn, and it ends without a tap.
+// `recommended` is a Sandboxed run's: its Merge cannot be tapped before the checks end. `merged`: its Release now waits for CI (who_acts in engine/muster/progress.py, for both).
+const wraps = (r) => covered(r) && r.actor === "nobody" && (r.kind === "full-access" ? ["wrapping", "ready", "merged"] : ["recommended", "merged"]).includes(r.runState);
+// A run that nobody acts on and that nothing will move soon: no agent did anything for a day, and no answer is on its way to it.
+const rests = (r) => covered(r) && r.actor === "nobody" && r.runState === "idle" && !r.deliveries?.some((d) => d.phase === "waiting" || d.phase === "sending");
+// What a row in Needs you waits for. The first that holds: release, answer, merge, review, other; but an unavailable worktree gives "other" before answer.
+// A Merge that cannot work until somebody acts (unready.stuck, the engine's word) is no merge.
+// A Full access run whose agent stopped (`waiting`) takes the person's message: an answer, also beside a Merge that cannot be tapped now (any unready), but after a merge that can be tapped or a review that waits.
+function needsWhat(t) {
+  const r = t.run, qs = t.requests ?? [], merges = qs.filter((q) => (q.actions ?? []).some((_, j) => isMerge(q, j)));
+  const waits = covered(r) && r.kind === "full-access" && r.runState === "waiting" && r.actor === "human";
+  if (qs.some(releaseAsk)) return "release";
+  if (unavailable(r)) return "other";
+  if (qs.some((q) => ["question", "permission", "feedback"].includes(q.kind)) || r?.approve || r?.ask || covered(r) && r.runState === "asking" && r.actor === "human"
+    || relayWaiting(t) || (t.agents ?? []).some((a) => a.status === "blocked" && !(a.mux === "relay" && covered(r))) || waits && merges.some((q) => q.unready)) return "answer"; // a relay agent of a covered run: relayWaiting alone says when its question counts
+  if (merges.some((q) => !q.unready?.stuck)) return "merge";
+  if (qs.some((q) => q.kind === "design" || q.kind === "build") || t.pr?.state === "OPEN" && !t.pr.isDraft && (!covered(r) || r.actor === "human")) return "review";
+  return waits ? "answer" : "other";
 }
+// A row's status, { group, sub }: the one rule for its tone, its words and the counts. group: needs, stuck, wrap, work, idle or done. sub, for needs only: what it waits for.
+// It is not the lane: t.group (group() above) says where Home draws the row. A stuck row keeps its lane, and so does an idle one (In progress).
+export function statusOf(t, lane = null) {
+  const r = t.run, at = t.group ?? lane;
+  if (r?.stop?.phase === "failed" || !r?.stop && r?.blocked && r.runState !== "stopped") return { group: "stuck", sub: null }; // a run that a person stopped has a reason in `blocked` too, and is over
+  if (at === "needs") return { group: "needs", sub: t.group ? needsWhat(t) : "other" };
+  if (at === "flight") return { group: t.draft || rests(r) ? "idle" : wraps(r) ? "wrap" : "work", sub: null };
+  return { group: at === "done" ? "done" : "idle", sub: null };
+}
+export const toneOf = (t, lane = null) => STATUS_TONE[statusOf(t, lane).group];
 function headline(t, tone) {
   if (t.run?.stop) return ({ requested: "Stop requested", stopping: "Stop requested", failed: "Stopping failed", stopped: "Stopped", merged: "Merged" })[t.run.stop.phase];
   if (tone === "stop") return "The run is blocked";
@@ -586,20 +619,27 @@ function headline(t, tone) {
     if (t.run?.deliveries?.some((d) => d.phase === "uncertain")) return "Answer delivery unconfirmed";
     if (lead(t)?.status === "blocked") return "The agent asked you something";
     if (t.pr?.state === "OPEN" && !t.pr.isDraft) return "Review PR #" + t.pr.number;
-    return "Your move";
+    return "Needs you";
   }
   if (tone === "wrap") return "Wrapping up";
   if (tone === "work") { const p = t.progress; return p?.total && p.done < p.total ? `Building task ${p.done + 1} of ${p.total}` : "An agent is working"; }
-  if (tone === "done") return t.pr ? "Merged as PR #" + t.pr.number : "Done";
-  const step = t.path ? nextStep(t) : null;
+  if (tone === "done") {
+    if (t.pr && (t.merged || t.pr.state === "MERGED" || MERGED_RUN.has(t.run?.runState))) return "Merged as PR #" + t.pr.number;
+    return t.pr?.state === "OPEN" ? `Ended. PR #${t.pr.number} is still open` : "Done";
+  }
+  const step = t.path && !rests(t.run) ? nextStep(t) : null; // the engine's run owns the worktree of an idle row: no step is offered there
   return step ? "Next: " + step.label : "Nobody is working";
 }
-const sinceOf = (t, now) => {
+// When anything last happened on a track, in ms: its run, its last commit or a working agent. null: not known.
+const lastOf = (t) => {
   const working = (t.agents ?? []).filter((a) => a.status === "working");
-  const activity = working.map((a) => a.status_ms).filter((n) => typeof n === "number" && Number.isFinite(n) && n > 0).map((n) => n / 1000);
+  const activity = working.map((a) => a.status_ms).filter((n) => typeof n === "number" && Number.isFinite(n) && n > 0);
   if (!t.run && working.length && !activity.length) return null;
-  const times = [t.run?.at, t.at, ...activity].filter((n) => typeof n === "number" && Number.isFinite(n) && n > 0);
-  const d = age(Math.max(0, ...times), now);
+  const times = [t.run?.at * 1000, t.at * 1000, ...activity].filter((n) => Number.isFinite(n) && n > 0);
+  return times.length ? Math.round(Math.max(...times)) : null;
+};
+const sinceOf = (t, now) => {
+  const d = age(lastOf(t) / 1000, now);
   return d == null ? null : d === "now" ? "Last change just now" : `Last change ${d} ago`;
 };
 const AGENT_TONE = { blocked: "you", working: "work", done: "done" };
@@ -620,6 +660,36 @@ const LOOP_PHASE = new Map([
   ["debug", "Debugging"], ["debugger", "Debugging"],
 ]);
 const phaseOf = (run) => LOOP_PHASE.get(run?.kind === "full-access" ? run.phase : run?.step ?? run?.role);
+// Where a row is on the way Design, Plan, Build, Review, Merge, Live: { at: 0 to 5, word }, or null when nothing says it. The first line that holds:
+// it merged and a release is known: 5; it merged: 4; its merge is what comes next: 4; the engine's step or the session's phase (LOOP_PHASE); its open pull request (ready, or a draft with every task done: 3, else 2); its plan file: 1; its design file: 0.
+const PHASE_AT = { Designing: 0, Planning: 1, Building: 2, Debugging: 2, Reviewing: 3 };
+export function phaseAt(t) {
+  const r = t.run, qs = t.requests ?? [], release = t.release ?? r?.release?.state, known = phaseOf(r), p = t.progress;
+  if (t.merged || t.pr?.state === "MERGED" || covered(r) && MERGED_RUN.has(r.runState)) {
+    if (r?.runState === "live" || release === "live" || release === "released") return { at: 5, word: "Live" };
+    return release || covered(r) && r.runState !== "merged" && MERGED_RUN.has(r.runState) || qs.some(releaseAsk) ? { at: 5, word: "Release" } : { at: 4, word: "Merged" };
+  }
+  if (qs.some((q) => (q.actions ?? []).some((_, j) => isMerge(q, j))) || ["recommended", "deciding-merge", "merging"].includes(r?.runState)) return { at: 4, word: "Merging" };
+  if (known) return { at: PHASE_AT[known], word: known };
+  if (t.pr?.state === "OPEN") return !t.pr.isDraft || p?.total && p.done >= p.total ? { at: 3, word: "Reviewing" } : { at: 2, word: "Building" };
+  return t.plan ? { at: 1, word: "Planning" } : t.design ? { at: 0, word: "Designing" } : null;
+}
+// A row as facts, the `t` of a row on the wire (GET /api/home and /api/track). null: a row that is only an issue. repo: { root, label, icon }, the server's. relay: the relay of the row's worktree, or null.
+// The model is known only for a session in Forge that was started with one (`model` in `muster relay list --json`): the engine's status names no model.
+export function trackFacts(lane, row, { repo = null, relay = null } = {}) {
+  const it = row.item, r = it?.run;
+  if (!it || it.issue) return null;
+  const agents = it.agents ?? [], live = !!relay && relay.state !== "gone", p = it.progress?.total ? it.progress : r?.tasks, c = it.pr?.checks;
+  const where = r?.lockedIn ? "sandbox" : live || agents.some((a) => a.mux === "relay") ? "forge" : agents.length || r?.chat ? "terminal" : null;
+  return { repo, branch: it.branch ?? null, status: statusOf(it, lane), title: row.title, line: it.problem?.text ?? it.reason ?? row.meta ?? "", phase: phaseAt(it), plan: p?.total ? { done: p.done, total: p.total } : null,
+    issue: it.closes?.[0] ?? it.issues?.[0] ?? null, runs: { where, model: where === "forge" && live ? relay.model ?? null : null },
+    pr: it.pr?.number ? { number: it.pr.number, draft: !!it.pr.isDraft, checks: c?.failed ? "failed" : c?.running ? "running" : c?.passed ? "passed" : null } : null, last: lastOf(it), activity: r?.activity ?? null };
+}
+// A repository's counts over the facts of all rows (null for a row that is only an issue). A row with no root counts for none.
+export const repoCounts = (root, facts) => {
+  const n = (...groups) => facts.filter((t) => t?.repo?.root === root && groups.includes(t.status.group)).length;
+  return { working: n("work", "wrap"), needs: n("needs", "stuck") };
+};
 
 export function trackState(t, { now = Date.now(), log = null, step, tasks = null } = {}) {
   const tone = toneOf(t), p = t.progress ?? { done: 0, total: 0 }, phase = phaseOf(t.run);
@@ -954,7 +1024,7 @@ export function homeRow(lane, it, now = Date.now()) {
   const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url ?? it.run?.card}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
   if (lane === "done") return { key, lane, dense: true, tone: "done", icon: "circle-check", ref: it.pr ? `#${it.pr.number}` : null, title, meta: meta([covered(it.run) ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release) === it.run?.why ? null : releaseWord(it.release)), url }; // a covered run prints the engine's words
   if (it.run) {
-    const cov = covered(it.run), ask = cov ? it.run.actor === "human" || relayWaiting(it) : it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = cov ? ACTS.has(it.run.actor) : RUN_FLIGHT.has(it.run.state);
+    const cov = covered(it.run), ask = statusOf(it, lane).group === "needs" || (cov ? it.run.actor === "human" || relayWaiting(it) : it.requests?.length || it.run.state === "waiting" || it.run.blocked), busy = cov ? ACTS.has(it.run.actor) && !rests(it.run) : RUN_FLIGHT.has(it.run.state);
     const deploy = ["deploying", "not-live"].includes(it.run.release?.state) ? it.run.release.deploy : null; // the release's own state: an open request makes the run read "waiting"
     const rel = it.requests?.find((q) => q.release && ["waiting", "release"].includes(q.release.ask) && (q.release.changes?.length ?? 0) > 1)?.release;
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;

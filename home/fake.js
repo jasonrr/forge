@@ -18,6 +18,8 @@ export function fakeCore(over = {}, run = () => ({})) {
     folders: async () => ({ groups: [], machines: [], ready: true }),
     agents: () => [],
     agentKinds: async () => null,
+    first: "terminal",
+    kindsOf: async () => [{ key: "claude", name: "Claude Code", run: ["claude"], installed: true }],
     openAgent: async (o) => { opened.push(o); return { folder: o.folder }; },
     focus: async (address) => { focused.push(address); },
     up: () => true,
