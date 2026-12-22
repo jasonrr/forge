@@ -234,6 +234,9 @@ test("the default place with no agent kind installed is off before a start makes
   const r = JSON.parse((await app({ ...POST("/start", { ...scratch, agent: "claude" }), ...JSONS })).body);
   assert.deepEqual([r.ok, f.opened.length, f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree"))], [false, 0, false]);
   assert.ok((r.toast.title + r.toast.text).includes(NO_KIND));
+  assert.equal(placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "sandboxed").off, NO_KIND);
+  const boxed = JSON.parse((await app({ ...POST("/start", { ...scratch, way: "sandboxed", agent: "claude" }), ...JSONS })).body);
+  assert.deepEqual([boxed.ok, f.opened.length, (boxed.toast.title + boxed.toast.text).includes(NO_KIND)], [false, 0, true]);
   f.store.delete("forge.agents");
   const unread = placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "terminal");
   assert.deepEqual([unread.off, unread.kinds.map((k) => k.key)], [null, ["claude"]]);

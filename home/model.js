@@ -685,6 +685,11 @@ export function trackFacts(lane, row, { repo = null, relay = null } = {}) {
     issue: it.closes?.[0] ?? it.issues?.[0] ?? null, runs: { where, model: where === "forge" && live ? relay.model ?? null : null },
     pr: it.pr?.number ? { number: it.pr.number, draft: !!it.pr.isDraft, checks: c?.failed ? "failed" : c?.running ? "running" : c?.passed ? "passed" : null } : null, last: lastOf(it), activity: r?.activity ?? null };
 }
+// A repository's counts over the facts of all rows (null for a row that is only an issue). A row with no root counts for none.
+export const repoCounts = (root, facts) => {
+  const n = (...groups) => facts.filter((t) => t?.repo?.root === root && groups.includes(t.status.group)).length;
+  return { working: n("work", "wrap"), needs: n("needs", "stuck") };
+};
 
 export function trackState(t, { now = Date.now(), log = null, step, tasks = null } = {}) {
   const tone = toneOf(t), p = t.progress ?? { done: 0, total: 0 }, phase = phaseOf(t.run);
