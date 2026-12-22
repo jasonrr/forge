@@ -115,7 +115,7 @@ const HERE = { page: "home", repo: "/r", path: undefined }, AWAY = { page: "trac
 const names = Object.keys(FORMS), IDLE = { state: "idle", taps: [], toast: null, anew: false };
 
 // The world as main.js keeps it: the taps on their way, the place, the open confirm and the toasts. Each action below calls what onSubmit and follow call, in their order.
-// answered() decides for main.js and for this. main.js needs a browser, so it is not run here: tests in app.test.js hold that order and that call. Left out: the Start form, a chat's form, and the moment between Preact's draw and taps.draw().
+// answered() decides for main.js and for this. main.js needs a browser, so it is not run here: tests in app.test.js hold that order and that call. Left out: the Start form, a chat's form, the moment between Preact's draw and taps.draw(), an answer that takes the person to another place, and leaving while a confirm is open (main.js closes it).
 const page = (tapsFrom = tapsOf) => { // tapsFrom: a test gives a broken one
   const w = { place: HERE, confirm: null, n: 0, on: {}, labels: { A: "Merge", B: "Merge", confirm: "Merge" }, form: Object.fromEntries(names.map((f) => [f, { ...IDLE, taps: [] }])) };
   w.taps = tapsFrom({ querySelectorAll: () => Object.values(w.on) });
@@ -129,7 +129,7 @@ const press = (w, [f, i]) => {
   const form = w.on[f], by = form.buttons[i], me = w.form[f];
   if (by.disabled) return; // the browser's own rule: a button that is off submits nothing, by a click or by Enter
   const id = "tap" + ++w.n;
-  me.taps.push({ id, at: w.place, own: f === "confirm" ? w.confirm : null, by: i, word: WORDS[by.firstChild.data], step: null });
+  me.taps.push({ id, at: w.place, own: f === "confirm" ? w.confirm : null, by: i, word: WORDS[by.firstChild.data], step: null, left: false });
   w.taps.begin(id, form, by);
   Object.assign(me, { state: "pressed", toast: null, anew: false, last: id });
 };
@@ -146,15 +146,14 @@ const answer = (kind) => (w, f) => {
   Object.assign(me, { state: next.confirm ? "asks" : kind === "asks" ? "refused" : kind, toast: next.toast?.title ?? null, anew: false });
   if (next.confirm) { w.confirm = { ...next.confirm, of: f }; Object.assign(w.form.confirm, IDLE, { taps: [] }); draw(w, "confirm"); }
   else if (next.closes) shut(w);
-  if (next.go) come(w);
 };
-const leave = (w) => { w.place = AWAY; gone(w, "A"); gone(w, "B"); w.taps.draw(); }, come = (w) => { w.place = HERE; draw(w, "A"); draw(w, "B"); };
+const leave = (w) => { for (const f of names) for (const t of w.form[f].taps) t.left = true; w.place = AWAY; gone(w, "A"); gone(w, "B"); w.taps.draw(); }, come = (w) => { w.place = HERE; draw(w, "A"); draw(w, "B"); };
 const shut = (w) => { w.form[w.confirm.of].state = "idle"; w.confirm = null; gone(w, "confirm"); w.taps.draw(); };
 
 // What the person can see, and what the model knows of each tap.
 const view = (w) => ({ here: w.place === HERE, confirm: w.confirm?.of ?? null, forms: Object.fromEntries(names.map((f) => {
   const { state, taps, toast, anew } = w.form[f];
-  return [f, { state, toast, anew, label: w.labels[f], taps: taps.map(({ by, word, step }) => ({ by, word, step })),
+  return [f, { state, toast, anew, label: w.labels[f], taps: taps.map(({ by, word, step, left }) => ({ by, word, step, left })), // left: its form was off the screen, which taps.js can remember and the person cannot see
     buttons: w.on[f]?.buttons.map((b) => ({ text: b.firstChild.data, off: b.disabled, going: b.classes.has("going"), busy: b.attrs["aria-busy"] ?? null })) ?? null }];
 })) });
 const pending = (v, f) => v.forms[f].taps.length > 0, shown = (v, f) => v.forms[f].buttons !== null;
