@@ -617,12 +617,16 @@ function headline(t, tone) {
   const step = t.path && !rests(t.run) ? nextStep(t) : null; // the engine's run owns the worktree of an idle row: no step is offered there
   return step ? "Next: " + step.label : "Nobody is working";
 }
-const sinceOf = (t, now) => {
+// When anything last happened on a track, in ms: its run, its last commit or a working agent. null: not known.
+const lastOf = (t) => {
   const working = (t.agents ?? []).filter((a) => a.status === "working");
-  const activity = working.map((a) => a.status_ms).filter((n) => typeof n === "number" && Number.isFinite(n) && n > 0).map((n) => n / 1000);
+  const activity = working.map((a) => a.status_ms).filter((n) => typeof n === "number" && Number.isFinite(n) && n > 0);
   if (!t.run && working.length && !activity.length) return null;
-  const times = [t.run?.at, t.at, ...activity].filter((n) => typeof n === "number" && Number.isFinite(n) && n > 0);
-  const d = age(Math.max(0, ...times), now);
+  const times = [t.run?.at * 1000, t.at * 1000, ...activity].filter((n) => Number.isFinite(n) && n > 0);
+  return times.length ? Math.round(Math.max(...times)) : null;
+};
+const sinceOf = (t, now) => {
+  const d = age(lastOf(t) / 1000, now);
   return d == null ? null : d === "now" ? "Last change just now" : `Last change ${d} ago`;
 };
 const AGENT_TONE = { blocked: "you", working: "work", done: "done" };
@@ -643,6 +647,31 @@ const LOOP_PHASE = new Map([
   ["debug", "Debugging"], ["debugger", "Debugging"],
 ]);
 const phaseOf = (run) => LOOP_PHASE.get(run?.kind === "full-access" ? run.phase : run?.step ?? run?.role);
+// Where a row is on the way Design, Plan, Build, Review, Merge, Live: { at: 0 to 5, word }, or null when nothing says it. The first line that holds:
+// it merged and a release is known: 5; it merged: 4; its merge is what comes next: 4; the engine's step or the session's phase (LOOP_PHASE); its open pull request (ready, or a draft with every task done: 3, else 2); its plan file: 1; its design file: 0.
+const PHASE_AT = { Designing: 0, Planning: 1, Building: 2, Debugging: 2, Reviewing: 3 };
+export function phaseAt(t) {
+  const r = t.run, qs = t.requests ?? [], release = t.release ?? r?.release?.state, known = phaseOf(r), p = t.progress;
+  if (t.merged || t.pr?.state === "MERGED" || covered(r) && MERGED_RUN.has(r.runState)) {
+    if (r?.runState === "live" || release === "live" || release === "released") return { at: 5, word: "Live" };
+    return release || covered(r) && r.runState !== "merged" && MERGED_RUN.has(r.runState) || qs.some(releaseAsk) ? { at: 5, word: "Release" } : { at: 4, word: "Merged" };
+  }
+  if (qs.some((q) => (q.actions ?? []).some((_, j) => isMerge(q, j))) || ["recommended", "deciding-merge", "merging"].includes(r?.runState)) return { at: 4, word: "Merging" };
+  if (known) return { at: PHASE_AT[known], word: known };
+  if (t.pr?.state === "OPEN") return !t.pr.isDraft || p?.total && p.done >= p.total ? { at: 3, word: "Reviewing" } : { at: 2, word: "Building" };
+  return t.plan ? { at: 1, word: "Planning" } : t.design ? { at: 0, word: "Designing" } : null;
+}
+// A row as facts, the `t` of a row on the wire (GET /api/home and /api/track). null: a row that is only an issue. repo: { root, label, icon }, the server's. relay: the relay of the row's worktree, or null.
+// The model is known only for a session in Forge that was started with one (`model` in `muster relay list --json`): the engine's status names no model.
+export function trackFacts(lane, row, { repo = null, relay = null } = {}) {
+  const it = row.item, r = it?.run;
+  if (!it || it.issue) return null;
+  const agents = it.agents ?? [], live = !!relay && relay.state !== "gone", p = it.progress?.total ? it.progress : r?.tasks, c = it.pr?.checks;
+  const where = r?.kind === "sandboxed" || r?.lockedIn ? "sandbox" : live || agents.some((a) => a.mux === "relay") ? "forge" : agents.length || r?.chat ? "terminal" : null;
+  return { repo, branch: it.branch ?? null, status: statusOf(it, lane), title: row.title, line: it.problem?.text ?? it.reason ?? row.meta ?? "", phase: phaseAt(it), plan: p?.total ? { done: p.done, total: p.total } : null,
+    issue: it.closes?.[0] ?? it.issues?.[0] ?? null, runs: { where, model: where === "forge" && live ? relay.model ?? null : null },
+    pr: it.pr?.number ? { number: it.pr.number, draft: !!it.pr.isDraft, checks: c?.failed ? "failed" : c?.running ? "running" : c?.passed ? "passed" : null } : null, last: lastOf(it), activity: r?.activity ?? null };
+}
 
 export function trackState(t, { now = Date.now(), log = null, step, tasks = null } = {}) {
   const tone = toneOf(t), p = t.progress ?? { done: 0, total: 0 }, phase = phaseOf(t.run);
