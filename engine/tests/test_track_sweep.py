@@ -611,6 +611,7 @@ def test_status_asks_github_at_most_once_for_everything(home, monkeypatch):
     track.fill(NOW, 0)
     assert gh.calls == 1
     monkeypatch.setattr(status, "worktree_own", lambda card, path: True)  # its git call is not the subject
+    monkeypatch.setattr(status, "commit_times", lambda run: [])  # nor is this one
     status.snapshot(NOW + 1000)
     assert gh.calls == 2
 

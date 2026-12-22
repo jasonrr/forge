@@ -73,7 +73,7 @@ test("agents: pickAgent, the kind keys in model.js and the plan skill agree with
 
 test("status: the fixtures carry the version and the keys Home reads", () => {
   const REQ_TAIL = ["unready", "tool", "checks", "release"];
-  const RUN = ["card", "repo", "clone", "branch", "base", "worktree", "pane", "multiplexer", "agent", "locked_in", "role", "state", "text", "step", "tasks", "pr", "title", "updated_at", "release", "run_state", "problem", "actor", "why", "kind", "chat", "approve", "reply", "problems", "worktree_own"];
+  const RUN = ["card", "repo", "clone", "branch", "base", "worktree", "pane", "multiplexer", "agent", "locked_in", "role", "state", "text", "step", "tasks", "pr", "title", "updated_at", "activity", "release", "run_state", "problem", "actor", "why", "kind", "chat", "approve", "reply", "problems", "worktree_own"];
   const kinds = Object.keys(JSON.parse(fixture("agents.json")).kinds);
   for (const name of ["files.json", "release.json"]) {
     const s = JSON.parse(fixture("status", name));
@@ -90,6 +90,8 @@ test("status: the fixtures carry the version and the keys Home reads", () => {
       }
       assert.ok(typeof r.locked_in === "boolean" && (r.locked_in || r.role === null) && kinds.includes(r.agent) && !r.state.includes(":"));
       assert.equal(typeof r.worktree_own, "boolean", name);
+      assert.deepEqual(Object.keys(r.activity), ["step", "end", "tools", "failed", "waiting", "commits"], name);
+      for (const key of ["tools", "failed", "waiting", "commits"]) assert.equal(r.activity[key].length, 24, name);
     }
   }
   assert.notEqual(JSON.parse(fixture("status", "unknown-api.json")).api, 3);
