@@ -452,6 +452,10 @@ export const buildWith = (text) => setting(text, "build-with", ["full-access", "
 export const modeOf = (text) => setting(text, "mode", ["ask", "auto", "yolo"]);
 // The dev-loop file's build-model, when it is a model name; else null.
 export const buildModel = (text) => setting(text, "build-model", MODEL_NAMES);
+// A repository's icon, a name in app/icons.js: the exact line `icon: <name>` of its dev-loop file when the name is in this list, else the one the base name of its folder picks (path; not its label, which gets longer when two folders share a name).
+// ponytail: twelve icons, so two repositories can share one; the line is the way out. The order is part of the pick: a new icon at the end moves the icons of the repositories with no line.
+export const REPO_ICONS = ["box", "book-open", "layers", "hammer", "chart-column", "leaf", "app-window", "key-round", "flask-conical", "blend", "anchor", "funnel"];
+export const repoIcon = (path, text = null) => setting(text, "icon", REPO_ICONS) ?? REPO_ICONS[[...path.split("/").pop()].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 0) % REPO_ICONS.length];
 // The answers Start runs with: the person's pick, else the repo's line (build-with: sandboxed picks Sandboxed, anything else Full access; mode:), else Full access and Ask.
 export const wayOf = (pick, line) => pick ?? (line === "sandboxed" ? "sandboxed" : "full-access");
 export const REFUSED = "That agent cannot start a run yet. Pick another, or choose Full access.";

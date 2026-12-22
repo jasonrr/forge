@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { ICONS } from "./app/icons.js";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { termControls, TERM_OFF } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, statusOf, phaseAt, trackFacts, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, statusOf, phaseAt, trackFacts, REPO_ICONS, repoIcon, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -1951,6 +1951,16 @@ test("every icon the model names is in app/icons.js", () => {
   const names = new Set(places.flatMap((p) => [...p.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]).slice(p.startsWith("row") ? 1 : 0)));
   assert.ok(names.has("git-pull-request") && names.size > 4, "the scan found the names");
   for (const n of names) assert.ok(n in ICONS, n);
+});
+test("repoIcon: a repository's name picks its icon, always the same one, and the icon line sets another", () => {
+  assert.equal(REPO_ICONS.length, 12); assert.equal(new Set(REPO_ICONS).size, 12);
+  for (const n of REPO_ICONS) assert.ok(n in ICONS, n);
+  // The names of one real machine: six repositories, six icons.
+  assert.deepEqual(["forge", "RC-Data-Tools", "radicalcandorai", "radicalcandorwebsite", "hermes-rc-engineering-intake", "show"].map((n) => repoIcon(n)), ["hammer", "chart-column", "blend", "app-window", "funnel", "leaf"]);
+  for (const path of ["/r/forge", "/q/forge", "r/forge"]) assert.equal(repoIcon(path), "hammer", path); // the folder's base name, never the longer label
+  assert.equal(repoIcon("/r/forge", "routing: on\nicon: anchor\n"), "anchor");
+  for (const text of [null, "", "icon: rocket\n", "icon:anchor\n", "# icon: anchor\n"]) assert.equal(repoIcon("forge", text), "hammer", String(text)); // not in the set, or not the line: the name's own
+  assert.ok(REPO_ICONS.includes(repoIcon("")));
 });
 test("handoffParts: one part per handoff label, on lines or after the end of a sentence", () => {
   const lines = "Merged. Not confirmed live. Follow the steps below.\nhttps://github.com/o/r/pull/7\nMerge triggers: nothing.\nSteps:\n1. restart\n2. check\nWho: Jason\nVerify live: `curl x`\nRollback: revert.";

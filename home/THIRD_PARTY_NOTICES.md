@@ -26,6 +26,7 @@ SOFTWARE.
 
 - Source: https://github.com/lucide-icons/lucide (the SVG files that were in `icons/`, now the inner markup in `app/icons.js`)
 - In cockpit: the icons in `app/mods/cockpit/icons/`, some with a thinner stroke.
+- Taken from Lucide itself, with the paths unchanged, as the icons of repositories: `box`, `book-open`, `layers`, `hammer`, `chart-column`, `leaf`, `app-window`, `key-round`, `flask-conical`, `blend`, `anchor`, `funnel`.
 
 ```text
 ISC License
