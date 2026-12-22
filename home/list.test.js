@@ -242,7 +242,20 @@ test("the top: the title names the repository, Group is a switch of links on Hom
   for (const view of ["backlog", "done"]) assert.ok(!part(page({ view }), "htop").some((n) => has(n, "hflip")), view);
   const off = page({}, { home: HOME(TWO, { up: false }), places: [{ key: "terminal", off: "No window." }] });
   assert.ok(!off.some((n) => "data-start" in n.props) && off.some((n) => n.tag === "button" && n.props.disabled && n.props.title === "No window."));
-  assert.ok(off.some((n) => has(n, "note") && /^No multiplexer answers/.test(txt(n))) && !page().some((n) => has(n, "note") && /^No multiplexer/.test(txt(n))));
+  const notes = (list) => list.filter((n) => has(n, "note")).map(txt).filter((s) => !/running different code/.test(s)); // that one is hidden
+  assert.deepEqual(notes(off), ["Start work is off: No window."]); // said in words, and not that the buttons are hidden
+  assert.match(notes(page({}, { home: HOME(TWO, { up: false }) }))[0], /^No multiplexer answers/); // Start work is on
+  assert.deepEqual(notes(page()), []);
+  assert.match(CSS, /\.hm button:disabled\[title\]\{pointer-events:auto\}/); // the reason shows on a greyed button too
+});
+
+test("Done: the line of a done track shows on its time", () => {
+  assert.match(CSS, /\.hc\[title\][^{}]*\{pointer-events:auto\}/);
+  assert.ok(page({ view: "done" }, { home: HOME([], { lanes: [{ key: "done", rows: [ROW(T("done", null, { line: "Merged it" }), { key: "d", lane: "done" })] }] }) }).some((n) => has(n, "hc") && n.props.title === "Merged it"));
+});
+
+test("on a phone an idle repository still says that nobody is working", () => {
+  assert.doesNotMatch(CSS, /\.hidle \.hcnt\{display:none\}/);
 });
 
 test("the phone's bars: Needs you stands apart from the repositories, before a hairline; the views are below, with their counts, and + beside them", () => {
