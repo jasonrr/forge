@@ -675,5 +675,24 @@ def test_a_release_outlives_a_worktree_that_went_with_a_second_pull_request_open
     ends(s, True)
 
 
+def test_a_turn_that_ends_with_helpers_running_wraps_up(standalone_home, tmp_path, monkeypatch, capsys):
+    config.load_file()
+    monkeypatch.setattr(core, "run", lambda argv, env=None, **kw: "[]" if argv[0] == "gh" else real_git(argv))
+    main, wt = tmp_path / "clone", tmp_path / "wt"
+    sh("git", "init", "-b", "main", str(main))
+    sh("git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "i")
+    sh("git", "-C", str(main), "worktree", "add", "-b", "feat/x", str(wt))
+    assert cli.standalone(["track", "--cwd", str(wt)]) == 0
+    card = capsys.readouterr().out.strip()
+    hook(monkeypatch, wt, "prompt", "s1")
+    seen(card, "working", "session")
+    hook(monkeypatch, wt, "stop", "s1", background_tasks=[{"id": "a1", "type": "subagent", "status": "running"}])
+    seen(card, "wrapping", "nobody")
+    hook(monkeypatch, wt, "prompt", "s1")
+    seen(card, "working", "session")
+    hook(monkeypatch, wt, "stop", "s1", background_tasks=[])
+    seen(card, "waiting", "human")
+
+
 def test_every_row_was_walked(whole_module):
     assert SEEN == set(track.ROWS)

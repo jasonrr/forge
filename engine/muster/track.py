@@ -88,7 +88,7 @@ IDLE = 86400
 # the first seven are a merged pull request's, by its change in the release record (released); ("merged", "cleanup") is also
 # the row of one with no change there
 ROWS = (("merged", "human"), ("merged", "nobody"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
-        ("not-live", "human"), ("not-live", "engine"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "nobody"), ("ready", "human"),
+        ("not-live", "human"), ("not-live", "engine"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("wrapping", "nobody"), ("ready", "nobody"), ("ready", "human"),
         ("unavailable", "human"), ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
 ACTORS = dict(ROWS)
 
@@ -246,10 +246,33 @@ def released(run, pr):
     return {"state": state, "actor": actor, "why": states.why(state, actor) or "not live", "text": text}
 
 
+WRAP = 3600  # how long helpers that never report hold a run at wrapping: longer than a branch review takes
+
+
+def wrapping(session, now, pr=None):
+    """Why a live session whose turn ended (a stop event: hooked keeps its time in stop_at) is not the human's move
+    yet, or None. Its helpers still run (the count Claude Code gave at that Stop), for at most WRAP. Or, with pr (the
+    saved reading): GitHub was not read or tried since the Stop, so the reading may be of the pull request before
+    this turn; that gives way after QUIET. A session stopped any other way (its end, a denied dialog) has no stop_at."""
+    from . import decisions  # lazy: decisions imports runs
+
+    at = session.get("stop_at")
+    if session.get("gone") or session.get("state") != "stopped" or not at:
+        return None
+    count = session.get("helpers") or 0
+    if count and now - at < WRAP:
+        return f"{count} helper{'' if count == 1 else 's'} still running"
+    if (pr is not None and decisions.ASK_GITHUB and now - at < QUIET
+            and max(pr.get("at") or 0, pr.get("tried") or 0) < at):
+        return "reading the pull request"
+    return None
+
+
 def busy(card, now):
-    """True while an agent of the run is at work on it: a live session that asks, or one that worked within QUIET."""
+    """True while an agent of the run is at work on it: a live session that asks, one that worked within QUIET, or
+    one that stopped with helpers still running."""
     return any(s.get("state") == "asking" or (s.get("state") == "working" and now - (s.get("at") or 0) < QUIET)
-               for s in sessions(card) if not s.get("gone"))
+               or (wrapping(s, now) or "").endswith("still running") for s in sessions(card) if not s.get("gone"))
 
 
 def answer(run, now, presence=None, only=None):
@@ -285,6 +308,8 @@ def answer(run, now, presence=None, only=None):
             state, why = "asking", "the agent asks you" + (f": {ask['text']}" if ask.get("text") else " a question")
     elif any(s.get("state") == "working" and now - (s.get("at") or 0) < QUIET for s in live):
         state, why = "working", (f"the agent reviews PR #{n}" if pr.get("state") == "ready" else "an agent is working") + tasks
+    elif held := next((why for why in (wrapping(s, now, pr) for s in live) if why), None):
+        state, why = "wrapping", held
     elif pr.get("state") == "ready":
         # The human's move only while a tap on the Merge request can work, or nothing but a person changes it (stuck).
         req = progress.build_request(card)
@@ -310,7 +335,7 @@ def answer(run, now, presence=None, only=None):
 
 # ponytail: a dialog that makes no request (a Claude subagent's prompt, a Codex approval) can still read `working` after
 # an identical parallel call ends; then the agent's inbox or server refuses the text.
-REPLY = ("waiting", "working", "idle", "ready")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
+REPLY = ("waiting", "working", "wrapping", "idle", "ready")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
 
 
 def reply_to(run, now, presence=None, states=REPLY, session=None):
