@@ -42,6 +42,10 @@ function build(png, dir) {
   d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [ ] T1\n- [ ] T2\n- [ ] T3\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
   const run = { card: "c9", backend: "files", kind: "full-access", state: "working", phase: "plan", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main", pr: "https://github.com/o/forge/pull/12", tasks: { done: 0, total: 3 } };
   files.runs.push(run);
+  const steps = "Merge triggers: nothing. Verified: .github/workflows/bot-service-deploy.yml runs on pull requests (tests) and on a `canary` tag push or manual dispatch (canary / promote-canary), not on a merge to main. Steps: 1) Deploy bot-service as usual: push the `canary` tag (or run bot-service-deploy.yml with canary), then promote-canary. No new setting, secret, migration or dependency in the diff (verified). Who: Jason (or whoever runs bot-service deploys). Verify live: `gcloud run revisions list --service bot-service-api --region us-west1` shows a new revision serving traffic after the merge; Sentry project bot_service shows no new events from load_access_token. Rollback: promote the previous revision in Cloud Run, or revert the PR and redeploy. ";
+  files.problems = [...(files.problems ?? []), { backend: "files", card: "t_live:activation", kind: "needs_input", text: "Merged. Not confirmed live. Follow the steps below.\nhttps://github.com/Radical-Candor-LLC/radicalcandorai/pull/736\n" + steps.repeat(2).slice(0, 1400), title: "Make it live · DBAPIError... (PR #736)", at: 0, run: "t_live" },
+    // a fenced command with one long line, in the unlabelled lead: it must not widen a narrow card
+    { backend: "files", card: "t_fence:activation", kind: "needs_input", text: "Merged. Run this:\n```sh\ngcloud run services update-traffic bot-service-api --region=us-west1 --to-revisions=bot-service-api-00042-abcdefghijklmnopqrstuvwxyz=100,--project=example-production\n```\nSteps: restart", title: "Make it live · fenced command (PR #737)", at: 0, run: "t_fence" }];
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
   return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", watch: () => ({ sync() {}, stop() {} }), every: () => 0, never() {}, pictures: async () => ({ dir }) }), run }; // GET /events opens, and nothing changes while a page is drawn
@@ -85,6 +89,11 @@ function inPage(width, label) {
     const kids = [...body.children].filter(visible);
     const gap = kids.length ? box(body).bottom - Math.max(...kids.map((k) => box(k).bottom)) : box(body).height;
     if (gap > 2) out.push("d: empty gap of " + Math.round(gap) + " px in the card: " + name(body));
+  }
+  if (label.endsWith("home")) for (const dl of document.querySelectorAll(".wcard dl.hand")) { // a handoff label is above its value in a narrow card, beside it in a wide one
+    const dt = dl.querySelector("dt"), dd = dt.nextElementSibling;
+    if (box(dl.closest(".wcard")).width <= 520) { if (box(dd).top < box(dt).bottom - 1) out.push("d: a handoff label not above its value: " + name(dl)); }
+    else if (box(dd).left < box(dt).right || box(dd).left - box(dl).left >= 200) out.push("d: a handoff label not beside its value: " + name(dl));
   }
   if (width < 600) for (const d of document.querySelectorAll(".dlg")) {
     const b = box(d);
@@ -134,7 +143,7 @@ const BUBBLES = '<div class="user pend"><div>One side margin, also here.</div><s
 const THUMBS = '<div class="thumb ok" role="listitem"><img alt="a.png"><button type="button" class="gh" aria-label="Remove picture a.png">×</button></div>'.repeat(4); // what app/chat.js draws for four pictures; no src (a data: address is blocked by the CSP)
 const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The design was saved to docs/decisions.</p></output></div>';
 // Each page's selectors must be present once it has loaded: a 404, a load that timed out or a chat that never filled is "not drawn", not a pass.
-const PAGES = [["home", "/", [".wcard", ".rq form[action='/answer']", "[data-row]"]], ["backlog", "/backlog?repo=/r/forge", [".dlg.wide", "#bl .row", ".wcard"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".wcard"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
+const PAGES = [["home", "/", [".wcard", ".wcard dl.hand", ".rq form[action='/answer']", "[data-row]"]], ["backlog", "/backlog?repo=/r/forge", [".dlg.wide", "#bl .row", ".wcard"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".wcard"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
   ...[["design", ".doc"], ["plan", ".tpane .row .ref"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
   // The fifth field "release": drawn from the release server's own port.
   ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger", '[name="code"]'], "working", "release"]];

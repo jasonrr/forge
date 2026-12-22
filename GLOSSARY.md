@@ -231,7 +231,7 @@ The severity of a finding: p1 blocks the merge, p2 is an edge case, p3 is tidine
 ### Release
 
 **Activation**:
-The steps needed after a merge to make a change usable, with evidence that those steps passed. The engine keeps an activation row when these steps are not verified; a release moves the deploy branch and follows its deploy separately.
+The steps needed after a merge to make a change usable, with evidence that those steps passed. The engine keeps an activation row when these steps are not verified; a release moves the deploy branch and follows its deploy separately. Home names that row "Make it live", and the engine's words for it are "not confirmed live".
 
 **Release**:
 The act that sends merged changes to the installs.

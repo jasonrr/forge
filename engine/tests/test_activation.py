@@ -54,7 +54,8 @@ def test_the_handoff_records_the_activation_and_makes_no_card(home):  # noqa: F8
     stored.make("t_1", {})
     progress.activity("t_1").mkdir(parents=True, exist_ok=True)
     decisions.create("build", "t_1", pr=URL, head="h0", activation="restart the service")
-    assert decisions.handoff("t_1", "o/r", 7, "h0") == "steps" and kept()["text"] == TEXT
+    assert decisions.handoff("t_1", "o/r", 7, "h0") == "steps" and kept()["text"] == \
+        "Merged. Not confirmed live. Follow the steps below.\nrestart the service"
     assert (progress.activity("t_1") / "activation").read_text() == "steps"
     assert decisions.handoff("t_1", "o/r", 7, "h1") == "unknown"
     assert (kept()["kind"], kept()["head"], kept()["url"]) == ("unknown", "h1", URL)

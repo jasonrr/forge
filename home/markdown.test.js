@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chatMarkdown, markdown, markdownLines } from "./markdown.js";
+import { chatMarkdown, markdown, markdownLines, markdownPlain } from "./markdown.js";
+import { cardParts } from "./page.js";
 import { CSS } from "./page.js";
 
 test("headings, lists and tables become HTML", () => {
@@ -86,4 +87,46 @@ test("a long line with no path costs chatMarkdown little more than markdown()", 
     chatMarkdown(text, urlOf);
     assert.ok(Date.now() - plain < 1000 + 3 * (plain - start), unit);
   }
+});
+
+test("markdownPlain keeps a command's words, links a bare http address, and lets no HTML or other link through", () => {
+  assert.equal(markdownPlain("rm build/*.o and dist/*.whl then python -m pkg.__main__"), "<p>rm build/*.o and dist/*.whl then python -m pkg.__main__</p>\n");
+  assert.equal(markdownPlain("# of errors is 0"), "<p># of errors is 0</p>\n");
+  assert.ok(markdownPlain("[error]: https://example.com/x").includes("[error]: <a href=\"https://example.com/x\""));
+  const links = markdownPlain("see https://github.com/o/r/pull/7. Ask www.x.com a@b.co ftp://x.y/z mailto:a@b.co");
+  assert.equal(links.match(/<a /g).length, 1);
+  assert.ok(links.includes('<a href="https://github.com/o/r/pull/7" target="_blank" rel="noreferrer">https://github.com/o/r/pull/7</a>.'), links);
+  const hostile = markdownPlain("run `curl https://a.b` <script>x</script> <img src=x onerror=y> [a](javascript:alert(1)) ![p](https://a.b/p.png)\none\ntwo");
+  assert.ok(hostile.includes("<code>curl https://a.b</code>") && hostile.includes("&lt;script&gt;") && hostile.includes("<br>"), hostile);
+  assert.ok(!/<script|<img|href="javascript:/.test(hostile), hostile);
+  assert.ok(markdownPlain("1. one\n2. two").includes("<ol>"));
+  assert.ok(markdownPlain("docker run \\\n  img").includes("run \\<br>"), markdownPlain("docker run \\\n  img"));
+  assert.equal(markdownPlain("find . -name \\*.pyc -exec rm {} \\; a\\|b"), "<p>find . -name \\*.pyc -exec rm {} \\; a\\|b</p>\n");
+  assert.equal(markdownPlain("~~x~~ &copy;"), "<p>~~x~~ &amp;copy;</p>\n");
+});
+
+test("markdownPlain shows a link's address as written and keeps the words of a fence's opening line", () => {
+  for (const url of ["https://api.x.com/s?q=a%20b%22c", "https://xn--80ak6aa92e.com"]) assert.ok(markdownPlain(url).includes(`>${url}</a>`), markdownPlain(url));
+  assert.equal(markdownPlain("```gcloud run deploy api --no-traffic\n```"), "<pre><code>gcloud run deploy api --no-traffic\n</code></pre>\n");
+  assert.equal(markdownPlain("~~~kubectl apply <f>\nx\n~~~"), "<pre><code>kubectl apply &lt;f&gt;\nx\n</code></pre>\n");
+  assert.equal(markdownPlain("```make\n```"), "<pre><code>make\n</code></pre>\n");
+  assert.equal(markdownPlain("```sh\n<b>\n```"), "<pre><code>&lt;b&gt;\n</code></pre>\n");
+});
+
+test("cardParts: only the second line's GitHub pull request address becomes a short link", () => {
+  const html = (problem) => cardParts({ problem }).parts.map((p) => p.html).join("");
+  const url = "https://github.com/o/r/pull/7";
+  for (const problem of [`Merged.\nx\n${url}`, `${url}`, "Merged.\nhttps://evil.example/o/r/pull/7", `Merged.\n${url}/files`, `Steps:\n\`\`\`\ncurl \\\n${url}\n\`\`\``]) assert.ok(!html(problem).includes("Open PR"), html(problem));
+  assert.ok(html(`Merged.\n${url}\nSteps: none.`).includes(">Open PR #7</a>"));
+});
+
+test("cardParts: a problem's text is labelled parts of safe HTML, and the pull request's own line is a short link", () => {
+  const card = cardParts({ tone: "you", text: null, facts: [], problem: "Merged.\nhttps://github.com/o/r/pull/7\nSteps: run `x` <script>alert(1)</script> [a](javascript:alert(1))\nWho: Jason, see https://example.com/doc." });
+  assert.equal(card.problem, undefined);
+  assert.deepEqual(card.parts.map((p) => p.label), [null, "Steps", "Who"]);
+  assert.ok(card.parts[0].html.includes('<a href="https://github.com/o/r/pull/7" target="_blank" rel="noreferrer">Open PR #7</a>'), card.parts[0].html);
+  assert.ok(card.parts[1].html.includes("<code>x</code>") && card.parts[1].html.includes("&lt;script&gt;") && !card.parts[1].html.includes("<script") && !card.parts[1].html.includes('href="javascript:'), card.parts[1].html);
+  assert.ok(card.parts[2].html.includes('<a href="https://example.com/doc"'), card.parts[2].html);
+  assert.equal(cardParts({ tone: "work", text: "t", facts: [] }).parts, undefined);
+  assert.equal(cardParts(null), null);
 });

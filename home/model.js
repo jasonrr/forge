@@ -344,7 +344,7 @@ export const archiveArgv = (r) => ["archive", r.card];
 export const stoppable = (r) => r?.kind === "sandboxed" && (r.stop ? r.stop.phase === "failed" : r.canStop === true);
 export const stopLabel = (r) => stoppable(r) ? (r.stop ? "Retry stop" : "Stop") : null;
 export const stopArgv = (r) => ["stop", r.card];
-// Done on an Activate row: the person says the merged change is active, and Home checked nothing. So it is always --unverified, and the
+// Done on a Make it live row: the person says the merged change is active, and Home checked nothing. So it is always --unverified, and the
 // evidence (read from stdin) says so. A checked activation is the coordinator's: muster activated with the live check's output.
 export const activatedArgv = (p) => ["activated", p.run, "--evidence", "/dev/stdin", "--unverified"];
 export const ACTIVATED = { label: "Done", evidence: "The human marked this done in Home. It was not checked.", confirm: "Mark this change as done? Home records that you reported it active and that nobody checked it. The row leaves Home.", refused: "That row is gone, or it is not an activation. Nothing ran.", changed: "That row changed. Nothing ran. Read it again, then tap Done.", failed: "Done failed" };
@@ -537,7 +537,7 @@ const rowStep = (lane, it) => {
 // What a row of Home offers, as data: every surface maps it to its own tap and draws nothing for what it cannot do. lane: its lane (only its key is read).
 // row: a row of homeLanes. here: the repository Home shows, or null. Gives { ask, step, remove, archive, retry }:
 // ask: "answer" (the row has open requests), "approve" (none, and its run's Codex agent shows an approval dialog a key can answer), "reply" (none, and its run takes a Reply) or null. step: see rowStep and STEP_KINDS; a backlog row has an issue
-// and no item. remove: a second step, "Remove worktree", for an empty track whose step is an agent step (isEmpty), else null. archive: whether Archive is offered (archivable). retry: whether Try again is offered (retryable). activated: whether Done is offered (an Activate row). ask and step are two fields because web Home shows a track's step beside a Reply.
+// and no item. remove: a second step, "Remove worktree", for an empty track whose step is an agent step (isEmpty), else null. archive: whether Archive is offered (archivable). retry: whether Try again is offered (retryable). activated: whether Done is offered (a Make it live row). ask and step are two fields because web Home shows a track's step beside a Reply.
 export function rowAction(lane, row, here = null) {
   const it = row.item ?? null;
   if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, remove: null, archive: false, retry: false, activated: false };
@@ -623,13 +623,40 @@ export function trackState(t, { now = Date.now(), log = null, step, tasks = null
     commit: !log ? { empty: "Could not read the commits." } : log.length ? { subject: log[0].subject, when: log[0].when, hash: log[0].hash, more: log.length - 1 } : { empty: EMPTY.commit },
   };
 }
-// A Home row as a card. An item with no group (a kept workspace, a needed issue, a problem) shows its tone, title and text only. null: a row with no item (backlog).
+// The parts of a problem's text, for drawing only: text before the first handoff label, then one part per label of the coordinator's
+// activation handoff (engine/skills/coordinate/SKILL.md). A label starts a part at the start of a line or after the end of a sentence
+// (so a label named inside a sentence or a command does not), and only the first time it is found. A "- ", "* " or list number and **
+// around the label are taken off. No label: one part.
+const LABEL = String.raw`(?:(?:[-*]|\d{1,9}[.)])[ \t]+)?(?:\*\*)?(?:Merge triggers|Steps|Who|Verify live|Rollback)(?:\*\*)?:(?:\*\*)?[ \t]*`;
+const HANDOFF = new RegExp(String.raw`(?<=^|\n|[.;)\x60]\s{1,9})${LABEL}`, "g"), FENCE = new RegExp(String.raw`^(?:(?:.*[.;)\x60](?=[ \t]))?[ \t]*${LABEL}|[ \t]*)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(\x60{3,}(?=[^\x60]*$)|~{3,})`);
+// The text with its code (fenced blocks, and code spans on one line) as backticks of the same length: no label is found in it, and every position stays.
+function hideCode(src) {
+  const ticks = (s) => "`".repeat(s.length);
+  let fence = null; // the open block's mark
+  return src.split("\n").map((line) => {
+    if (fence) { const end = line.trim(); if (end.length >= fence.length && end === fence[0].repeat(end.length)) fence = null; return ticks(line); }
+    const open = line.match(FENCE);
+    if (!open) return line.replace(/`[^`]*`/g, ticks);
+    fence = open[1];
+    const at = open[0].length - fence.length;
+    return line.slice(0, at) + ticks(line.slice(at));
+  }).join("\n");
+}
+export function handoffParts(text) {
+  const src = String(text ?? "").replace(/\r\n/g, "\n"), seen = new Set(), cuts = [];
+  for (const m of hideCode(src).matchAll(HANDOFF)) { const label = m[0].match(/[A-Z][a-z ]+/)[0]; if (!seen.has(label)) { seen.add(label); cuts.push({ label, from: m.index, to: m.index + m[0].length }); } }
+  const parts = [{ label: null, text: src.slice(0, cuts[0]?.from ?? src.length).trim() }, ...cuts.map((c, i) => ({ label: c.label, text: src.slice(c.to, cuts[i + 1]?.from ?? src.length).trim() }))];
+  return parts.filter((p) => p.label || p.text);
+}
+// A Home row as a card. An item with no group (a kept workspace, a needed issue, a problem) shows its tone, title and text only; a problem
+// carries its text in `problem`, for cardParts in page.js, and its `text` is the repository label. null: a row with no item (backlog).
 export function rowCard(lane, row, { now = Date.now() } = {}) {
   const it = row.item;
   if (!it) return null;
   const tone = toneOf(it, lane.key), card = { tone, label: TONE_LABEL[tone], title: row.title, text: it.reason ?? row.meta, facts: [] };
   const phase = phaseOf(it.run);
   if (phase) card.phase = phase;
+  if (it.problem) { card.text = row.where || null; card.problem = it.problem.text; }
   if (!it.group) return card;
   const c = it.pr?.checks, p = it.progress, since = sinceOf(it, now);
   if (it.repo) card.facts.push({ text: it.repo });
@@ -908,7 +935,7 @@ export function homeRow(lane, it, now = Date.now()) {
   const meta = (...parts) => [it.on ? `${it.repo} @ ${it.on}` : it.repo, ...parts].filter(Boolean).join(" · ");
   if (it.needed) return { key: `needed:${it.on ?? ""}:${it.needed.repo}#${it.needed.issue}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: `#${it.needed.issue}`, title: it.needed.title || `Issue #${it.needed.issue}`, meta: meta(it.needed.kind === "start-needed" ? (it.needed.reason || "no Sandboxed run can start") : "needs a design before it can be built"), url: `https://github.com/${it.needed.repo}/issues/${it.needed.issue}` };
   if (it.cleanup) return { key: `cleanup:${it.on ?? ""}:${it.cleanup.id}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: null, title: `Workspace kept${it.repo ? ` in ${it.repo}` : ""}${it.on ? ` @ ${it.on}` : ""}`, meta: it.cleanup.questions[0]?.text ?? "", url: null, requests: [it.cleanup] }; // its buttons are the request's choices (the Answer block)
-  if (it.problem) return { key: `problem:${it.on ?? ""}:${it.problem.card}:${it.problem.kind}:${it.problem.at}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: null, title: it.title || it.problem.card, meta: meta(it.problem.text), url: null };
+  if (it.problem) return { key: `problem:${it.on ?? ""}:${it.problem.card}:${it.problem.kind}:${it.problem.at}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: null, title: it.title || it.problem.card, meta: meta(it.problem.text), where: meta(), url: null };
   if (lane === "planned") {
     const i = it.issue;
     return { key: `planned:${i.repository?.nameWithOwner ?? it.repo}#${i.number}`, lane, dense: true, tone: "idle", icon: "circle-dashed", ref: `#${i.number}`, title: i.title, meta: meta(it.paused ? "paused" : null, age(it.at, now)), url: i.url ?? null };

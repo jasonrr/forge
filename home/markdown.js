@@ -1,10 +1,21 @@
-// Markdown as HTML for the Track page. The one text in home/ that does not pass through esc (page.js): an agent or a pull request wrote it, and a link or a
+// Markdown as HTML for the Track page, and a problem row's text on Home. The one text in home/ that does not pass through esc (page.js): an agent or a pull request wrote it, and a link or a
 // button that works in Home's own page could tap Release now. So: no HTML from the text (html: false), no pictures, and only http(s) links, in a new tab.
 import { createRequire } from "node:module";
 const MarkdownIt = createRequire(import.meta.url)("./vendor/markdown-it.cjs"); // markdown-it 14.3.3, dist/markdown-it.min.js, unchanged (MIT: vendor/markdown-it.LICENSE)
 
-const instance = (breaks) => {
-  const m = new MarkdownIt({ html: false, breaks }).disable("image");
+const instance = (breaks, plain = false) => {
+  const m = new MarkdownIt({ html: false, breaks, linkify: plain }).disable("image");
+  // plain: the engine's own words, often with commands in them. Only code, lists, links and line breaks are drawn, so a *, a _, a backslash, a ~~ or a &copy; stays as written,
+  // a line that starts with # is no heading and "[x]: address" is no link definition; a bare http(s) address is a link (validateLink below refuses every other kind).
+  // A link also shows as written, not decoded (%22, an xn-- name), and a fence's opening line keeps its words: its info string is drawn when it holds a space or the block is empty.
+  if (plain) {
+    m.normalizeLinkText = (url) => url;
+    m.renderer.rules.fence = (tokens, i) => {
+      const { info, content } = tokens[i], line = info.trim();
+      return `<pre><code>${m.utils.escapeHtml(line && (/\s/.test(line) || !content) ? `${line}\n${content}` : content)}</code></pre>\n`;
+    };
+    m.disable(["emphasis", "heading", "lheading", "reference", "hr", "blockquote", "code", "table", "escape", "entity", "strikethrough"]); m.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
+  }
   m.validateLink = (url) => /^https?:\/\//i.test(url);
   m.renderer.rules.link_open = (tokens, i, options, _env, self) => {
     tokens[i].attrSet("target", "_blank"); tokens[i].attrSet("rel", "noreferrer");
@@ -23,6 +34,7 @@ const instance = (breaks) => {
 const md = instance(false);
 // A request's question is an agent's or the engine's text, plain lines included (the engine's blocked note is labelled lines): one newline stays one line break.
 const mdLines = instance(true);
+const mdPlain = instance(true, true);
 
 const { escapeHtml } = md.utils; // not esc: page.js imports this file
 
@@ -101,3 +113,4 @@ mdChat.core.ruler.after("text_join", "pictures", drawPictures);
 export const chatMarkdown = (text, urlOf) => mdChat.render(String(text ?? ""), { urlOf });
 export const markdown = (text) => md.render(String(text ?? ""));
 export const markdownLines = (text) => mdLines.render(String(text ?? ""));
+export const markdownPlain = (text) => mdPlain.render(String(text ?? ""));

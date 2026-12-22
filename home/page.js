@@ -1,6 +1,6 @@
 // Web Home's HTML: the app's shell, the confirm page for a form's own POST, the release page, and the CSS that the app uses too. Home, Backlog, Start and the Track page are the app (home/app/), drawn from server.js's JSON.
-import { RELEASE_PICKS, pickValue, trackState, tabStep, EMPTY, planTasks, ownsTree, deliveryLines, unavailable } from "./model.js";
-import { markdown, markdownLines } from "./markdown.js";
+import { RELEASE_PICKS, pickValue, trackState, tabStep, EMPTY, planTasks, ownsTree, deliveryLines, unavailable, handoffParts } from "./model.js";
+import { markdown, markdownLines, markdownPlain } from "./markdown.js";
 import { cssVars } from "./design.js";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
@@ -93,13 +93,13 @@ main.track{display:grid;min-height:0;padding:0;container:track/inline-size}
 .rstate h2{margin:8px 0 6px;font-size:20px;line-height:1.2;font-weight:680}.rstate>p{color:var(--muted)}.rstate .acts{padding:0;margin-top:14px}
 .rtone{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--c,var(--muted))}.rtone::before{content:"";width:8px;height:8px;border-radius:99px;background:var(--c,var(--muted))}
 .wcard{container:wcard/inline-size;position:relative;z-index:0;margin-bottom:8px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}.wcard.t-you{border-color:color-mix(in oklab,var(--you) 45%,var(--border))}
-.wtop{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;padding:13px 16px}.wbody{flex:1 1 280px;min-width:0}.wbody h3{margin:4px 0 0;font-size:15px;font-weight:620}.wcard .t{flex:none;overflow:visible;white-space:normal}.wcard .why{margin:3px 0 0;color:var(--muted)}
+.wtop{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;padding:13px 16px}.wbody{flex:1 1 280px;min-width:0}.wbody h3{margin:4px 0 0;font-size:15px;font-weight:620}.wcard .t{flex:none;overflow:visible;white-space:normal}.wcard .why{margin:3px 0 0;color:var(--muted)}.wcard .hand{margin-top:8px;color:var(--muted)}.wcard .hand dt{color:var(--dim);white-space:nowrap}.wcard .hand dd{margin:0;min-width:0}.wcard:has(.hand) .wtop{align-items:flex-start}
 .facts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:8px;font-size:12px;color:var(--dim)}.fact{color:var(--c,var(--dim))}.mini{display:inline-flex;gap:2px;margin-right:6px;vertical-align:middle}.mini i{width:12px;height:5px;border-radius:2px;background:color-mix(in srgb,var(--fg) 22%,transparent)}.mini .d{background:var(--done)}.mini .n{background:var(--link)}
 .wcard .acts,.wcard .reply,.wask{position:relative;z-index:1}.wcard .acts{padding:0}.wask{padding:12px 16px;border-top:1px solid var(--border)}.wask .ask{padding:0}
 .reply:not([open]){flex:none}.reply[open]{order:9;flex:1 0 100%}.reply summary{list-style:none;color:var(--muted)}.reply summary::-webkit-details-marker{display:none}.reply form{display:flex;margin-top:8px}.reply input[type=text]{flex:1}
 button.you,.btn.you,.wcard.t-you .rec{background:var(--you);color:#161618}button.you:hover,.btn.you:hover{background:var(--you);opacity:.9}
 .wempty{display:grid;gap:4px;justify-items:start;margin:0 0 8px;padding:20px;border:1px dashed var(--border);border-radius:10px}.wempty h3{margin:0;font-size:15px;font-weight:650}.wempty p{margin:0 0 8px;color:var(--muted)}
-@container wcard (max-width:520px){.wtop{flex-direction:column;align-items:stretch}.wbody{flex:none}.wcard .acts{flex-wrap:wrap}}
+@container wcard (max-width:520px){.wtop{flex-direction:column;flex-wrap:nowrap;align-items:stretch}.wcard:has(.hand) .wtop{align-items:stretch}.wbody{flex:none}.wcard .acts{flex-wrap:wrap}.wcard .hand{grid-template-columns:1fr;gap:2px}.wcard .hand dd{margin-bottom:6px}.wcard .hand dd:last-child{margin-bottom:0}}
 .t-you{--c:var(--you)}.t-work{--c:var(--link)}.t-stop{--c:var(--blocked)}.t-done{--c:var(--done)}.t-idle{--c:var(--muted)}
 .rsegs{display:flex;gap:3px;margin-bottom:8px}.rsegs i{flex:1;height:6px;border-radius:3px;background:color-mix(in srgb,var(--fg) 22%,transparent)}.rsegs .d{background:var(--done)}.rsegs .n{background:var(--link)}
 .rkv{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;margin:0}.rkv dt{color:var(--dim)}.rnone{color:var(--muted)}
@@ -127,7 +127,16 @@ export const layout = (title, body, head = "") =>
 export const httpsOnly = (url) => (typeof url === "string" && url.startsWith("https://") ? url : null); // a link that leaves Home
 const CAPTION = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back", cleanup: "Cleanup" };
 export const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}${tab ? `&tab=${tab}` : ""}`;
-// A request as data: every text, choice and condition that `Ask` in app/views.js draws. GET /api/home and /api/track send it as it is. html is markdownLines' output, the one value that holds markup.
+// A problem card for the page: its text (rowCard's `problem`) as parts whose html is markdownPlain's output (markdown.js: no HTML, only http(s) links).
+// The engine puts a pull request's address on the second line of the text (activation_reason in engine/muster/decisions.py): a GitHub one there,
+// alone on its line, is drawn as a short link. Every other address stays as written.
+const prLine = (text) => text.replace(/^([^\n]*\n)(https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+))(?=\n|$)/, "$1[Open PR #$3]($2)");
+export function cardParts(card) {
+  if (!card || card.problem == null) return card;
+  const { problem, ...rest } = card;
+  return { ...rest, parts: handoffParts(prLine(problem)).map((p) => ({ label: p.label, html: markdownPlain(p.text) })) };
+}
+// A request as data: every text, choice and condition that `Ask` in app/views.js draws. GET /api/home and /api/track send it as it is. html is markdownLines' output. It and a problem card's parts[].html (cardParts) are the values that hold markup.
 // repo: the repository Home shows now, or on the Track page its place (its { repo, track, tab }). releaseBase: the release origin's address:
 // a release choice is a link (href) to the release page there, never a button: this origin refuses it (RELEASE_ELSEWHERE).
 export function reqOf(q, repo = "", releaseBase = "") {

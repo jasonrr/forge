@@ -681,7 +681,7 @@ def test_a_merged_run_with_no_release_still_points_at_its_activation_row_after_c
     progress.mark_resolved(PIPE, time.time())
     run = one(PIPE)
     assert (run["run_state"], run["state"]) == ("merged", "merged")
-    assert run["text"] == "✅ PR #70 merged · activation not verified at merge; current state in its activation row"
+    assert run["text"] == "✅ PR #70 merged · not confirmed live at merge; current state in its Make it live row"
 
 
 @pytest.mark.parametrize("full", [True, False], ids=["full-access", "old-builder"])

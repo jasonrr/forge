@@ -193,8 +193,8 @@ def state(run_card, now, waits, archived, got=None):
         # Final, so never read again: it states the merge and what was known then; run.json activation is current.
         pr, kind = pr_name(read("review")), read("activation").split(" ")[0]
         if kind in ("steps", "unknown"):
-            known = "activation not verified at merge" if kind == "steps" else "activation unknown"
-            return "merged", f"✅ {pr} merged · {known}; current state in its activation row", True
+            known = "not confirmed live at merge" if kind == "steps" else "not confirmed live, no reviewed steps"
+            return "merged", f"✅ {pr} merged · {known}; current state in its Make it live row", True
         return "merged", f"✅ Finished · {pr} merged" + (" · nothing to activate" if kind == "none" else ""), True
     if covered:
         key, text, final = told(got, run_card, now, waits, m, read, rel, who)

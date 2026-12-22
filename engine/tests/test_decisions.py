@@ -492,8 +492,8 @@ def test_merge_revalidates_then_squash_merges_pinned_to_the_head_with_the_humans
     monkeypatch.setenv("KEEP_ME", "1")
     rid = build(world, {"action": "merge"})
     decisions.execute(rid, "boot1")
-    assert state(rid) == ("done", ("✅ Merged\nMerged into main, as reviewed. Activation unknown: no reviewed handoff "
-                                   "matches this merge; see its activation row under blocked."))  # this request predates --activation
+    assert state(rid) == ("done", ("✅ Merged\nMerged into main, as reviewed. Not confirmed live, and no reviewed steps: "
+                                   "no reviewed handoff matches this merge; see its Make it live row under blocked."))  # this request predates --activation
     kinds = [a[2] for a, _ in world.calls]
     assert kinds == ["view", "merge", "view"]
     assert world.merge_calls() == [["gh", "pr", "merge", URL, "--squash", "--match-head-commit", HEAD]]
@@ -1007,11 +1007,11 @@ def test_a_merge_with_steps_records_the_activation(world):
     launched_run()
     rid = build(world, {"action": "merge"}, activation=STEPS)
     decisions.execute(rid, "boot1")
-    assert state(rid) == ("done", ("✅ Merged\nMerged into main, as reviewed. Activation not verified: its steps and "
-                                   "check are in its activation row under blocked."))
+    assert state(rid) == ("done", ("✅ Merged\nMerged into main, as reviewed. Not confirmed live: its steps and check are "
+                                   "in its Make it live row under blocked."))
     act = activation()
-    assert (act["kind"], act["head"], act["url"], act["title"]) == ("steps", HEAD, URL, "Activate · T (PR #9)")
-    assert activation_reason() == f"Merged; activation not verified.\n{URL}\n" + STEPS  # the row shows the link too
+    assert (act["kind"], act["head"], act["url"], act["title"]) == ("steps", HEAD, URL, "Make it live · T (PR #9)")
+    assert activation_reason() == f"Merged. Not confirmed live. Follow the steps below.\n{URL}\n" + STEPS  # the row shows the link too
     assert (progress.activity("t_1") / "activation").read_text() == "steps"
 
 
@@ -1031,14 +1031,14 @@ def test_only_none_with_a_colon_is_nothing_and_a_deploy_on_merge_is_not_verified
     rid = build(world, {"action": "merge"}, activation=text)
     decisions.execute(rid)
     for shown in (state(rid)[1], activation_reason()):
-        assert "activation not verified" in shown.lower() and "not active" not in shown.lower()
+        assert "not confirmed live" in shown.lower() and "not active" not in shown.lower() and "not live" not in shown.lower()
 
 
 def test_another_recommendation_for_the_merged_head_is_flagged(world):
     run_record()
     rid = build(world, {"action": "merge"}, activation=STEPS, recommended="send-back")
     decisions.execute(rid)
-    assert activation_reason().startswith(f"Merged; activation not verified.\n{URL}\nCoordinator recommended "
+    assert activation_reason().startswith(f"Merged. Not confirmed live. Follow the steps below.\n{URL}\nCoordinator recommended "
                                           "send-back, not merge")
 
 
@@ -1071,8 +1071,8 @@ def test_a_legacy_none_without_a_reason_is_activation_unknown_not_nothing(world)
     run_record()
     rid = build(world, {"action": "merge"}, activation="none:")
     decisions.execute(rid)
-    assert "Activation unknown" in state(rid)[1] and "Nothing to activate" not in state(rid)[1]
-    assert activation_reason().startswith("Activation unknown") and activation_reason().count(URL) == 1
+    assert "no reviewed steps" in state(rid)[1] and "Nothing to activate" not in state(rid)[1]
+    assert activation_reason().startswith("Merged. Not confirmed live, and no reviewed steps:") and activation_reason().count(URL) == 1
 
 
 def merges_another_head_then_raises(world, monkeypatch):
@@ -1095,8 +1095,8 @@ def test_a_merge_of_another_head_never_uses_the_reviewed_heads_handoff_or_says_a
     decisions.execute(rid)
     status, outcome = state(rid)
     assert status == "done" and "as reviewed" not in outcome and "not the reviewed commit" in outcome
-    assert "Activation unknown" in outcome and "Nothing to activate" not in outcome
-    assert activation()["head"] == "b" * 40 and activation_reason().startswith("Activation unknown")
+    assert "no reviewed steps" in outcome and "Nothing to activate" not in outcome
+    assert activation()["head"] == "b" * 40 and activation_reason().startswith("Merged. Not confirmed live, and no reviewed steps:")
     assert activation_reason().count(URL) == 1  # "unknown" names the link already; not added twice
 
 
@@ -1117,7 +1117,7 @@ def test_a_recovered_merge_of_another_head_is_merged_not_failed(world):
     decisions.update(req["id"], activation="none: documentation only.")
     decisions.recover(decisions.load(req["id"]))
     status, outcome = state(req["id"])
-    assert status == "done" and "not the reviewed commit" in outcome and "Activation unknown" in outcome
+    assert status == "done" and "not the reviewed commit" in outcome and "no reviewed steps" in outcome
 
 
 def handoff_fails(monkeypatch):
@@ -1133,7 +1133,7 @@ def test_a_recovered_merge_whose_request_lacks_a_run_and_an_unwritable_log_still
     handoff_fails(monkeypatch)
     monkeypatch.setattr(core, "log", lambda *a: (_ for _ in ()).throw(OSError("read-only")))
     decisions.recover(decisions.load(req["id"]))
-    assert state(req["id"])[0] == "done" and "Activation not verified" in state(req["id"])[1]
+    assert state(req["id"])[0] == "done" and "Not confirmed live" in state(req["id"])[1]
 
 
 def test_a_failed_handoff_never_fails_the_merge_that_landed(world, monkeypatch):
@@ -1141,7 +1141,7 @@ def test_a_failed_handoff_never_fails_the_merge_that_landed(world, monkeypatch):
     rid = build(world, {"action": "merge"}, activation=STEPS)
     decisions.execute(rid)
     status, outcome = state(rid)
-    assert status == "done" and outcome.startswith("✅ Merged\nMerged into main, as reviewed. Activation not verified")
+    assert status == "done" and outcome.startswith("✅ Merged\nMerged into main, as reviewed. Not confirmed live")
     assert decisions.result_of(decisions.load(rid)) == "merged"
     assert "cleanup tries again" in outcome and URL in outcome
 

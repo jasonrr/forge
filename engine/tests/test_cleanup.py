@@ -1978,7 +1978,7 @@ def test_a_merge_outside_the_button_gets_the_reviewed_handoff_read_before_its_re
                            recommended="merge", activation="Merge triggers: nothing.\nSteps: restart.")["id"]
     assert main([]) == 0
     assert (activation()["kind"], activation()["head"]) == ("steps", world.head_sha)
-    assert decisions.activation_reason(activation()) == (f"Merged; activation not verified.\nhttps://github.com/{REPO}/pull/16\n"
+    assert decisions.activation_reason(activation()) == (f"Merged. Not confirmed live. Follow the steps below.\nhttps://github.com/{REPO}/pull/16\n"
                              "Merge triggers: nothing.\nSteps: restart.")
     assert decisions.load(rid)["status"] == "stale" and progress.resolved_at("t_1") == BASE
 
@@ -1990,7 +1990,7 @@ def test_an_unreviewed_merge_says_activation_unknown_never_nothing_to_activate(w
         decisions.create("build", "t_1", pr=f"https://github.com/{REPO}/pull/16", head=head, activation="none: docs.")
     assert main([]) == 0
     reason = decisions.activation_reason(activation())
-    assert reason.startswith("Activation unknown") and "nothing to activate" not in reason.lower()
+    assert reason.startswith("Merged. Not confirmed live, and no reviewed steps:") and "nothing to activate" not in reason.lower()
 
 
 def test_repeated_passes_and_a_merge_tap_first_record_the_activation_once(world):

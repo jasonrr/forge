@@ -93,7 +93,7 @@ test("an empty note runs nothing", async () => {
   assert.ok((await said(app)).includes("Type a note first."));
 });
 
-test("Done on an Activate row: confirmed first, then muster activated --unverified with the run's id", async () => {
+test("Done on a Make it live row: confirmed first, then muster activated --unverified with the run's id", async () => {
   const { f, app } = setup();
   const e = f.store.get("forge.muster.");
   e.files.problems = [{ backend: "files", card: "t_m:activation", kind: "needs_input", text: "Merged; activation not verified.", title: "Activate · x (PR #1)", at: 0, run: "t_m" },

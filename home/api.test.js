@@ -107,7 +107,9 @@ test("rows carry their place, their card and their buttons", async () => {
   assert.deepEqual([issue.card, issue.dense, issue.ref, issue.url, issue.urlLabel, issue.ask], [null, true, "#7", "https://github.com/o/forge/issues/7", "Open on GitHub", null]);
   assert.deepEqual(issue.acts, [{ label: "Start", cls: "btn", href: "/start?repo=%2Fr%2Fforge&issue=7" }]);
   assert.deepEqual(rowOf(d, "run::c2:/r/forge").acts, [{ label: "Try again", post: "/retry", fields: { card: "c2", repo } }, { label: "Archive", post: "/archive", fields: { card: "c2", repo } }]);
-  assert.deepEqual(d.lanes.flatMap((l) => l.rows).find((r) => r.key.includes("t_m:activation")).acts, [{ label: "Done", post: "/activated", fields: { card: "t_m:activation", repo }, nokey: true }]);
+  const activate = d.lanes.flatMap((l) => l.rows).find((r) => r.key.includes("t_m:activation"));
+  assert.deepEqual(activate.acts, [{ label: "Done", post: "/activated", fields: { card: "t_m:activation", repo }, nokey: true }]);
+  assert.deepEqual(activate.card.parts.map((p) => p.label), [null]); assert.ok(activate.card.parts[0].html.includes("Merged; activation not verified."));
 });
 
 test("a link that is not https is not in the data", async () => {
@@ -164,7 +166,7 @@ test("no form and no button in the data, and markup only under html", async () =
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
   };
   walk(await home(app), "");
-  assert.equal(html, 2);
+  assert.equal(html, 3);
 });
 
 test("a POST that asks first gives its confirm as data, and its fields sent back run it", async () => {

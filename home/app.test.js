@@ -459,6 +459,16 @@ test("Row: a card's facts with their tone and progress; a line has its ref or it
   assert.deepEqual(plain.map((l) => [l[0].props.class, txt(l[0]), svg(l)]), ["i spin tone-working", "i tone-blocked", "i tone-done", "i tone-idle"].map((c) => ["row", "X3d", [c]]));
 });
 
+test("Row: a problem card's parts are lines, then one row for each handoff label", () => {
+  const card = { tone: "you", label: "Your move", title: "Make it live · x (PR #1)", text: null, facts: [], parts: [{ label: null, html: "<p>Merged.</p>" }, { label: "Steps", html: "<p>restart</p>" }] };
+  const draw = (card) => all(html`<${Row} row=${{ ...ROW, acts: [], card }} />`), byClass = (l, c) => l.filter((n) => n.props.class === c);
+  const list = draw(card), hand = byClass(list, "rkv hand");
+  assert.equal(hand.length, 1);
+  assert.deepEqual(walk(hand[0].kids).filter((n) => n.tag === "dt").map(txt), ["Steps"]);
+  assert.equal(byClass(list, "why q").length, 1);
+  assert.equal(byClass(draw({ ...card, parts: undefined }), "rkv hand").length, 0);
+});
+
 test("Ask: the caption line, the hints of a choice, and the answers of one Reply question", () => {
   const choices = [{ label: "A", hint: "why <a>", rec: true, disabled: false }, { label: "B", hint: "", rec: false, disabled: false }];
   const rq = (over) => all(html`<${Ask} ask=${{ requests: [REQ({ tool: "Bash", note: "once", ...over })] }} repo="/r" />`), one = rq({ questions: [{ html: "x", multi: false, choices }] });
