@@ -12,7 +12,7 @@ export function tapsOf(root) {
     if (!t.by) return;
     if (!t.by.isConnected) {
       if (t.form.getAttribute("action") === "/start") return; // a Start form drawn anew is a new one, maybe for other work: it takes no tap's look
-      const { name, value } = t.by, same = (b) => b.name === name && b.value === value;
+      const { name, value } = t.by, same = (b) => b.name === name && b.value === value && (name || (wordsOf(b)?.data ?? null) === t.label); // a button with no name is known by its label: one row can have two forms with the same fields
       const form = [...root.querySelectorAll("form")].find((f) => nameOf(f) === t.name && [...f.querySelectorAll("button")].some(same));
       if (!form) return; // the row is gone, or the button is not offered now
       t.form = form; t.by = [...form.querySelectorAll("button")].find(same); t.shown = null;

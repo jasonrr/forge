@@ -100,7 +100,7 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
 
 test("doing: a pressed button's own label in its doing form, and never an outcome", () => {
   for (const [label, text] of [["Merge", "Merging…"], ["Start", "Starting…"], ["Start on #7", "Starting…"], ["Start work", "Starting…"], ["Start it with Full access", "Starting…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"],
-    ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"], ["Send back", "Send back…"], ["Start over", "Start over…"], ["constructor", "constructor…"]]) assert.equal(doing(label), text, label);
+    ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Remove worktree", "Removing worktree…"], ["Send back", "Send back…"], ["Start over", "Start over…"], ["constructor", "constructor…"]]) assert.equal(doing(label), text, label);
 });
 
 // A page of plain objects: what taps.js reads of a form and its buttons.
@@ -163,6 +163,17 @@ test("taps: two at once keep to themselves; an icon keeps its picture, and a for
   assert.deepEqual([look(a), b.classes.has("going"), look(c)], [["Allowing…", true, true, "true"], true, ["Go", true, false, null]]);
   taps.end("t2"); taps.end("t3");
   assert.deepEqual([look(a), b.classes.has("going"), look(c)], [["Allowing…", true, true, "true"], false, ["Go", false, false, null]]);
+});
+
+test("taps: of two forms of one row with the same fields, the look goes back to the form that was pressed", () => {
+  const two = () => [button("Send answers"), button("Send")], forms = (bs) => bs.map((b) => formOf("r1", "/reply", { card: "a" }, [b])), old = two(), anew = two(), root = page(...forms(old)), taps = tapsOf(root);
+  taps.begin("t1", root.forms[1], old[1]);
+  for (const b of old) b.isConnected = false;
+  root.forms = forms(anew);
+  taps.draw();
+  assert.deepEqual(anew.map(look), [["Send answers", false, false, null], ["Sending…", true, true, "true"]]);
+  taps.end("t1");
+  assert.deepEqual(anew.map(look), [["Send answers", false, false, null], ["Send", false, false, null]]);
 });
 
 test("taps: a pending Start is not painted onto another Start form with the same fields", () => {

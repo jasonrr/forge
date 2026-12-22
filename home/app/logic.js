@@ -35,7 +35,7 @@ export const homeAsk = ({ repo, gone, auto: addr }, auto) => ({ repo, gone: auto
 export const startLabel = (issue) => (issue ? "Start on #" + issue : "Start");
 
 // What a pressed button says from the tap until the first step or the answer: the doing form of its own label. A label that is not Home's own (a request's choice) keeps its words. It names no outcome.
-const DOING = new Map([["Merge", "Merging…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"], ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"]]);
+const DOING = new Map([["Merge", "Merging…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Remove worktree", "Removing worktree…"], ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"]]);
 export const doing = (label) => DOING.get(label) ?? (/^Start( work| on #\d+| it with Full access)?$/.test(label) ? "Starting…" : label + "…");
 
 // Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
