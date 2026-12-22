@@ -270,7 +270,7 @@ export function runs(status, backend) {
     return state === "finished" && !str(r.run_state) ? "merged" : state;
   };
   const replyWhy = (v) => (typeof v === "string" && v ? v.slice(0, 200) : null); // the engine's reason a message cannot be sent; bounded, drawn escaped
-  // The run's last 2 hours in 24 buckets. `end` moves with each read: what draws it keeps `end` out of the page streams' digest (server.js, draw), or each read redraws every page.
+  // The run's last 2 hours in 24 buckets. It moves with the clock, the lists too: what draws it keeps all of it out of the page streams' digest (server.js, draw), or the open pages redraw at most reads.
   const activityOf = (a) => {
     const lists = ["tools", "failed", "waiting", "commits"];
     return Number.isInteger(a?.step) && Number.isInteger(a.end) && lists.every((k) => Array.isArray(a[k]) && a[k].length === 24 && a[k].every(Number.isInteger))

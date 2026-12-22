@@ -99,7 +99,7 @@ The commands are in the next section. The checklist at the end lists what a new 
 | `text` | That key's text, unchanged, emoji included. |
 | `step`, `tasks` | The pipeline step, and the tasks done and in total. |
 | `pr`, `title`, `updated_at` | The pull request's address, the run's title, and the time of the last change. |
-| `activity` | The last 2 hours in 24 buckets of `step` seconds, the last one ending at `end`: `tools` (prompts and tool calls), `failed`, `waiting` (1 in the buckets in which the run waited for the person: a question or permission that was open, or, for a Full access run, a turn that ended with no helper running, until the next prompt or the session's end) and `commits` (by committer date: after a rebase every commit of the branch can fall in one bucket). `end` moves with each read, so a surface that compares two reads leaves it out. |
+| `activity` | The last 2 hours in 24 buckets of `step` seconds, the last one ending at `end`: `tools` (prompts and tool calls), `failed`, `waiting` (1 in the buckets in which the run waited for the person: a question or permission that was open, or, for a Full access run, a turn that ended with no helper running, until the next prompt or the session's end) and `commits` (by committer date: after a rebase every commit of the branch can fall in one bucket). All of it moves with the clock, so a surface that compares two reads leaves `activity` out. |
 | `release` | `null`, or `branch`, `sha`, `state`, `deploy` (the deploy run's address) and `live_at`. |
 | `phase` | Full access run only, optional. The Forge skill its session entered by name: `brainstorm`, `plan`, `build`, `review-branch` or `debug`. |
 | `chat` | Full access run only. See "Chat". |
