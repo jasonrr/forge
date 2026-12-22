@@ -38,7 +38,7 @@ test("GET /api/home: t holds a row's facts, null for an issue, and the Track pag
   const activity = { step: 300, end: 1000, tools: [2], failed: [0], waiting: [0], commits: [1] };
   const { f, app } = setup({ full: { worktree: "/w/feat-x", branch: "feat/x", runState: "working", actor: "session", phase: "build", activity }, over: { relays: () => [{ id: "a1", state: "working", track: "/w/feat-x", model: "opus" }, { id: "a2", state: "idle", track: null, model: "fable" }] } });
   const d = await home(app), t = rowOf(d, "run::f1:/r/forge").t, repo = { root: "/r/forge", label: "forge", icon: "hammer" };
-  assert.deepEqual(t, { repo, branch: "feat/x", status: { group: "work", sub: null }, title: "Full access run", line: "full access · it waits", phase: { at: 2, word: "Building" }, plan: null, issue: null, runs: { where: "forge", model: "opus" }, pr: null, last: t.last, activity });
+  assert.deepEqual(t, { repo, branch: "feat/x", status: { group: "work", sub: null }, title: "Full access run", line: "it waits", phase: { at: 2, word: "Building" }, plan: null, issue: null, runs: { where: "forge", model: "opus" }, pr: null, last: t.last, activity });
   assert.ok(Number.isInteger(t.last));
   assert.deepEqual(rowOf(d, "run::c1:/r/forge").t.status, { group: "needs", sub: "merge" });
   assert.deepEqual(rowOf(d, "run::c1:/r/forge").t.runs, { where: null, model: null }); // it has no worktree: a relay with no track is not its own
@@ -108,7 +108,7 @@ test("a request in Needs you is data: its html, its choices, its typed answer", 
   assert.deepEqual({ ...q, questions: undefined }, { id: "rq1", kind: "build", caption: "Review", tool: "t", note: "n", permission: null, questions: undefined, typed: "or type what to change: it is sent back", cleanup: null });
   assert.equal(q.questions[0].multi, false);
   assert.ok(q.questions[0].html.includes("Merge &lt;b&gt;it&lt;/b&gt;?"));
-  assert.deepEqual(q.questions[0].choices, [{ label: "Merge", hint: "all of it", rec: true, disabled: false }, { label: "Send back", hint: "", rec: false, disabled: true }]);
+  assert.deepEqual(q.questions[0].choices, [{ label: "Merge", hint: "all of it", rec: true, disabled: false, merge: true }, { label: "Send back", hint: "", rec: false, disabled: true }]);
 });
 
 test("a permission and a kept workspace are data too", async () => {
@@ -483,11 +483,11 @@ test("POST /start as JSON: every refusal is its reason alone, and nothing starts
   }
 });
 
-test("GET /, /backlog and /start answer the app's shell with the page's title; /app is gone", async () => {
+test("GET /, /backlog, /done and /start answer the app's shell with the page's title; /app is gone", async () => {
   const { app } = setup();
   const get = (path, q = "repo=/r/forge") => app(rq({ path, query: new URLSearchParams(q) }));
   const shells = [];
-  for (const [path, title] of [["/", "Home"], ["/backlog", "Backlog"], ["/start", "Start work"]]) {
+  for (const [path, title] of [["/", "Home"], ["/backlog", "Backlog"], ["/done", "Done this week"], ["/start", "Start work"]]) {
     const r = await get(path);
     assert.equal(r.status, 200, path);
     assert.ok(r.body.includes(`<title>${title}</title>`), path);
@@ -649,4 +649,25 @@ test("GET /api/track: no form and no button outside the html", async () => {
     walk(d, "");
     for (const h of [d.pane.html ?? "", d.rail.ask.requests[0].questions[0].html]) assert.ok(!h.includes("<form") && !h.includes("<button"), tab);
   }
+});
+
+test("GET /api/home says when the engine's last read failed, and only then: a list that is cut short is a warning", async () => {
+  const { f, app } = setup(), down = async () => { const d = JSON.parse((await app(rq({ path: "/api/home", query: new URLSearchParams("repo=/r/forge") }))).body); return [d.engineDown, d.warns.filter((w) => /^run/i.test(w)).length]; };
+  assert.deepEqual(await down(), [false, 0]);
+  const was = f.store.get("forge.muster.");
+  f.store.set("forge.muster.", { ...was, files: { ...was.files, omitted: 2 } });
+  assert.deepEqual(await down(), [false, 1]);
+  f.store.set("forge.muster.", { ...was, files: { ...was.files, ok: false, error: "status exited 1" } });
+  assert.deepEqual(await down(), [true, 1]);
+  f.store.delete("forge.muster.");
+  assert.deepEqual(await down(), [false, 0]); // no engine on this machine: Home works with git and gh
+});
+
+test("GET /api/backlog names the page of the repository's issues on GitHub, or null", async () => {
+  const { f, app } = blApp();
+  assert.equal((await backlog(app)).issuesUrl, null);
+  f.core.repos[0].data.repoUrl = "https://github.com/o/forge";
+  assert.equal((await backlog(app)).issuesUrl, "https://github.com/o/forge/issues");
+  f.core.repos[0].data.repoUrl = "http://git.example/o/forge";
+  assert.equal((await backlog(app)).issuesUrl, null);
 });

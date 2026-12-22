@@ -79,10 +79,10 @@ test("labels and search narrow the list", async () => {
   assert.equal(z.invite, 'No issue matches "zzz" with bug');
 });
 
-test("no multiplexer: no Start link", async () => {
+test("no multiplexer: a row still says Start or Resume, and Home's own rule turns the button off", async () => {
   const j = await api(setup({ over: { up: () => false } }), "repo=/r/forge");
   assert.equal(j.up, false);
-  assert.ok(j.rows.length && j.rows.every((r) => r.start === null));
+  assert.deepEqual(j.rows.map((r) => [r.number, r.start]), [[1, "Start"], [2, "Start"], [3, "Resume"]]);
 });
 
 test("an issue title is plain text in the data", async () => {
@@ -135,7 +135,7 @@ test("a row shows its sub, From and By", async () => {
   const j = await api(setup({ issues: [AGENT, MINE] }), "repo=/r/forge");
   assert.deepEqual(j.rows[0], { number: 11, ref: "#11", url: "https://github.com/o/forge/issues/11", title: "[p2] Agent made", sub: "Found in review.", labels: ["bug"], from: "From PR #9", by: "agent", age: j.rows[0].age, start: "Start", text: "11 [p2] agent made found in review. bug" });
   assert.equal(j.rows[1].by, "jason");
-  assert.ok(CSS.includes("container:bl/inline-size") && CSS.includes("@container bl (max-width:900px)") && CSS.includes("@container bl (max-width:640px)"));
+  assert.match(CSS, /@media\(max-width:639px\)\{[^@]*\.hif,\.hsb2,\.hdr\{display:none\}/); // on a phone the number, the title and the button stay
 });
 
 test("an issue's link out is https only", async () => {

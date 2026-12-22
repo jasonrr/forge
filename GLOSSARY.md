@@ -187,7 +187,7 @@ Home in a browser, served by one machine.
 The page of web Home that shows one track.
 
 **Lane**:
-One group of work on Home: Needs you, In progress, Up next or Done this week.
+One group of rows in the data behind Home: Needs you, In progress, Up next or Done this week. Home's lists draw them by repository or by status.
 
 **Channel**:
 A surface that is a chat with buttons.

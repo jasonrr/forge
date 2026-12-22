@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cssVars, TONES, TONE_LABEL } from "./design.js";
+import { cssVars, themed, COLORS, TONES, TONE_LABEL } from "./design.js";
+import { CSS } from "./page.js";
+import { CHAT_CSS } from "./chat-page.js";
 
 test("cssVars writes the sizes web Home reads", () => {
   const v = cssVars();
@@ -14,4 +16,29 @@ test("every tone has a label", () => {
 
 test("design.js imports nothing", () => {
   assert.doesNotMatch(readFileSync(new URL("./design.js", import.meta.url), "utf8"), /\bimport\b/);
+});
+
+test("each colour of the lists is written once, for light and for dark, and follows color-scheme", () => {
+  const v = cssVars();
+  for (const [name, pair] of Object.entries(COLORS)) { assert.equal(pair.length, 2, name); assert.ok(v.includes(`--f-${name}:light-dark(${pair[0]},${pair[1]})`), name); }
+  for (const css of [CSS, CHAT_CSS]) assert.doesNotMatch(css, /prefers-color-scheme/); // a rule of its own would not follow the switch
+  assert.ok(CSS.includes(":root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}"));
+});
+
+test("a browser that does not know light-dark() gets the light page: each colour is plain first, and light-dark() stands only inside its @supports block", () => {
+  assert.equal(themed(":root{color-scheme:light dark;--a:light-dark(#fff,#000);--b:light-dark(var(--a),#1e1e21)}"), ":root{color-scheme:light;--a:#fff;--b:var(--a)}\n@supports(color:light-dark(#000,#fff)){:root{color-scheme:light dark;--a:light-dark(#fff,#000);--b:light-dark(var(--a),#1e1e21)}}");
+  for (const css of [CSS, CHAT_CSS]) {
+    const from = css.indexOf("@supports(color:light-dark(#000,#fff)){"), to = css.indexOf("}}", from), names = (s) => [...s.matchAll(/(--[\w-]+):/g)].map((m) => m[1]);
+    assert.ok(from > 0);
+    assert.doesNotMatch(css.slice(0, from) + css.slice(to), /light-dark\(/);
+    assert.deepEqual(names(css.slice(0, from)), names(css.slice(from, to)));
+  }
+  assert.ok(CSS.startsWith(":root{") && CSS.slice(0, CSS.indexOf("@supports")).includes("--f-ink:#191b1a;"));
+});
+
+test("the text colours can be read on each surface, in light and in dark (4.5 to 1)", () => {
+  const lum = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  for (const [text, on] of [["ink", ["rail", "plate", "hi", "tone"]], ["mid", ["rail", "plate", "hi", "tone"]], ["mute", ["rail", "plate", "hi"]], ["yout", ["rail", "plate"]], ["runt", ["rail", "plate"]], ["red", ["plate"]], ["pt", ["pcap"]], ["capt", ["cap"]]])
+    for (const s of on) for (const i of [0, 1]) assert.ok(ratio(COLORS[text][i], COLORS[s][i]) >= 4.5, `${text} on ${s} ${i ? "dark" : "light"}: ${ratio(COLORS[text][i], COLORS[s][i]).toFixed(2)}`);
 });

@@ -5,8 +5,11 @@ import { readFileSync } from "node:fs";
 import { runs, tracks, homeRow, statusOf, toneOf, toastOf, trackState } from "./model.js";
 import { TONES } from "./design.js";
 import { tapsOf } from "./app/taps.js";
-import { answered, unanswered } from "./app/logic.js";
-import { STATUSES, ROW_STATUS, MODIFIERS, DIFFERS, TAP_STATES, TAP_STEPS } from "./states.js";
+import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay } from "./app/logic.js";
+import { createApp } from "./server.js";
+import { fakeCore, seed } from "./fake.js";
+import { emptyData } from "./load.js";
+import { STATUSES, ROW_STATUS, MODIFIERS, DIFFERS, TAP_STATES, TAP_STEPS, WHERE, WHERE_STEPS, WHERE_DATA } from "./states.js";
 
 // A known difference: want is what should hold and does not. The second test fails the day it holds: then take the known difference out.
 const known = (name, why, want) => {
@@ -247,3 +250,155 @@ test("a tap: the walk sees a defect: an end() that leaves a button off", () => {
   answer("refused")(w, "A");
   known("a tap: a button that Home turned off while the tap ran stays off after the answer", "issue #853", () => assert.equal(w.on.A.buttons[1].disabled, true));
 }
+
+// --- Table 3: where the person is ---
+// The world is what main.js keeps: the address, the last list (sessionStorage), the saved theme (localStorage) and the window. Each step calls the functions that main.js and the components call; a reload makes the world again from what a browser keeps.
+const place3 = () => ({ href: "/", under: "/", saved: null, width: "full" });
+const visit = (w, href) => { w.href = href; w.under = underOf(routeOf(href), w.under); };
+const at3 = (w) => placeOf(listRoute(w.under));
+const view3 = (w) => ({ page: { start: "start", track: "track" }[routeOf(w.href).page] ?? "list", ...at3(w), width: w.width, theme: themeOf(w.saved, false) });
+const onList = (v) => v.page === "list", moves = (f) => (w, p) => visit(w, placeHref(f(at3(w), p)));
+const only = (name) => (a, b) => { const can = WHERE_STEPS.find(([n]) => n === name)[1], bad = Object.keys(a).filter((k) => a[k] !== b[k] && !can.includes(k)); return bad.length ? "it changed " + bad : null; };
+const STEPS3 = [
+  { name: "pick a view", params: WHERE.view, can: onList, apply: moves(toView), wants: (a, b, p) => b.view === p && !b.needs },
+  { name: "pick a repository", params: WHERE.repo, can: onList, apply: moves(toRepo), wants: (a, b, p) => b.repo === p },
+  { name: "switch the grouping", params: [0], can: onList, apply: moves(toGroup), wants: (a, b) => b.group !== a.group },
+  { name: "switch what needs me", params: [0], can: onList, apply: moves(toNeeds), wants: (a, b) => b.view === "home" && b.needs !== a.needs },
+  { name: "resize", params: WHERE.width, apply: (w, p) => { w.width = p; }, wants: (a, b, p) => b.width === p },
+  { name: "flip the theme", params: [0], apply: (w) => { w.saved = themeOf(w.saved, false) === "dark" ? "light" : "dark"; }, wants: (a, b) => b.theme !== a.theme },
+  { name: "open Start work", params: [0], can: onList, apply: (w) => visit(w, hrefOf({ page: "start", params: { repo: "/r/b" } })), wants: (a, b) => b.page === "start" },
+  { name: "open a track", params: [0], can: onList, apply: (w) => visit(w, hrefOf({ page: "track", params: { repo: "/r/b", path: "/w/b" } })), wants: (a, b) => b.page === "track" },
+  { name: "come back", params: [0], can: (v) => !onList(v), apply: (w) => visit(w, hrefOf(listRoute(w.under))), wants: (a, b) => b.page === "list" },
+  { name: "reload", params: [0], apply: (w) => { const { href, under, saved, width } = JSON.parse(JSON.stringify(w)); Object.assign(w, { href, saved, width, under: underOf(routeOf(href), under) }); }, wants: () => true },
+].map((s) => ({ ...s, post: (a, b, p) => only(s.name)(a, b) ?? (s.wants(a, b, p) ? null : "it did not do it") }));
+const INVARIANTS3 = [
+  { name: "a value is one of the table's", holds: (v) => Object.entries(WHERE).every(([k, list]) => list.includes(v[k])) },
+  { name: "only Home shows only what needs me", holds: (v) => !v.needs || v.view === "home" },
+  { name: "the address of a list gives the same place", holds: ({ view, repo, group, needs }) => same(placeOf(routeOf(placeHref({ view, repo, group, needs }))), { view, repo, group, needs }) },
+];
+const LIVE3 = WHERE.view.map((v) => ({ name: `${v} can be reached with every repository`, by: STEPS3.map((s) => s.name), from: () => true, to: (x) => x.page === "list" && x.view === v && x.repo === null }));
+const seen3 = walk({ init: place3, view: view3, actions: STEPS3, invariants: INVARIANTS3, liveness: LIVE3 });
+
+test("where: no step breaks its rule, and the filter and the grouping survive each other step", () => assert.deepEqual(seen3.fails, []));
+
+test("where: the walk makes each step of the table and no other, and reaches each value", (t) => {
+  t.diagnostic(`${seen3.nodes.size} states, ${seen3.edges.length} steps`);
+  assert.deepEqual([...new Set(seen3.edges.map((e) => e.action))].sort(), WHERE_STEPS.map(([n]) => n).sort());
+  for (const [k, list] of Object.entries(WHERE)) assert.deepEqual(list.filter((x) => ![...seen3.nodes.values()].some((n) => n.view[k] === x)), [], k);
+  assert.equal(seen3.nodes.size, 3 * (2 + 1 + 1) * 3 * 2 * 3 * 2); // page, view with needs, repo, group, width, theme: every combination
+});
+
+test("where: the walk sees a defect: a view that forgets the filter", () => {
+  const broken = STEPS3.map((s) => (s.name === "pick a view" ? { ...s, apply: moves((at, v) => ({ ...toView(at, v), repo: null })) } : s));
+  assert.ok(walk({ init: place3, view: view3, actions: broken, invariants: INVARIANTS3, liveness: [] }).fails.some((f) => f.name === "postcondition: pick a view" && f.why === "it changed repo"));
+});
+
+// The data of each line of WHERE_DATA, as the server sends it: two repositories, /r/a and /r/b.
+const served = async (change = () => {}, repos = ["/r/a", "/r/b"]) => {
+  const f = fakeCore(); seed(f);
+  const files = f.store.get("forge.muster.").files, now = Math.floor(Date.now() / 1000), wt = (root) => "/w/" + root.at(-1);
+  Object.assign(files, { runs: [], requests: [] });
+  f.core.repos = repos.map((root) => ({ root, on: null, error: null, data: { ...emptyData(), nwo: "o/" + root.at(-1), repoUrl: "https://github.com/o/" + root.at(-1), worktrees: [{ path: root, branch: "main", main: true }] } }));
+  for (const root of repos) f.store.set(f.core.issuesKey(null, root), { at: Date.now(), data: [] });
+  const track = (root, merged = false) => { const d = f.core.repos.find((r) => r.root === root).data, path = wt(root) + (merged ? "m" : ""); d.worktrees.push({ path, branch: "feat/" + path.at(-1), main: false }); d.docs[path] = { design: null, plan: null, designText: null }; d.ages[path] = now; d.ahead[path] = 1;
+    if (merged) d.prs = [{ id: "P", number: 4, title: "Merged", body: "", url: "https://github.com/o/a/pull/4", isDraft: false, state: "MERGED", mergedAt: new Date().toISOString(), headRefName: "feat/" + path.at(-1) }]; };
+  await change({ f, files, track });
+  f.core.homeIssues = () => {}; // no read behind the answer: what is known here is what the case says
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x" }), get = async (path, q) => JSON.parse((await app({ method: "GET", path, query: new URLSearchParams(q), form: new URLSearchParams(""), headers: {} })).body);
+  const home = await get("/api/home", {});
+  return { home, backlogs: Object.fromEntries(await Promise.all(home.repos.map(async (r) => [r.root, await get("/api/backlog", { repo: r.root })]))) };
+};
+const ISSUE = { number: 7, title: "Seven", url: "https://github.com/o/a/issues/7", createdAt: "2026-12-01T00:00:00Z", labels: [], author: null, body: "" };
+const nothing = await served(), DATA3 = {
+  "nothing read yet": {},
+  "the first read failed": { failed: true },
+  "no repositories": await served(() => {}, []),
+  "the engine is down": await served(({ files }) => Object.assign(files, { ok: false, error: "status exited 1" })),
+  "the issues are loading": { home: nothing.home, backlogs: {} },
+  "GitHub did not answer": { home: nothing.home, backlogs: { "/r/a": "failed", "/r/b": { ...nothing.backlogs["/r/b"], stale: true } } },
+  "one repository's issues failed": { home: nothing.home, backlogs: { "/r/a": { ...nothing.backlogs["/r/a"], total: 1, rows: [{ number: 7, title: "Seven" }] }, "/r/b": "failed" } },
+  "not known": await served(({ f }) => { f.core.homeErr = "gh failed"; }),
+  "nothing to show": nothing,
+  // /r/a has one of each; /r/b has nothing, so its filter is an idle repository.
+  rows: await served(({ f, files, track }) => { track("/r/a"); track("/r/a", true); f.store.set(f.core.issuesKey(null, "/r/a"), { at: Date.now(), data: [ISSUE] });
+    files.runs.push({ card: "c1", backend: "files", state: "reviewed", title: "Ring", repo: "o/a", clone: "/r/a", branch: "feat/ring", base: "main" });
+    files.requests.push({ id: "q1", kind: "question", backend: "files", run_card: "c1", questions: [{ text: "Retry?" }], choices: [["Retry", "Skip"]] }); }),
+};
+const lists = [...new Map([...seen3.nodes.values()].filter((n) => n.view.page === "list").map(({ view: { view, repo, group, needs } }) => [JSON.stringify([view, repo, group, needs]), { view, repo, group, needs }])).values()];
+
+test("where: every list with every data shows rows or exactly one empty state, never a blank page", () => {
+  assert.deepEqual(Object.keys(DATA3), Object.keys(WHERE_DATA));
+  assert.equal(lists.length, 24);
+  for (const [name, data] of Object.entries(DATA3)) for (const at of lists) {
+    const s = screenOf(at, data), what = `${name}, ${placeHref(at)}`;
+    if (s.kind === "rows") assert.ok(s.groups.some((g) => g.rows.length || g.failed), what);
+    else { assert.ok(s.title && !s.groups, what); if (s.kind !== "loading") assert.ok(s.act?.label && ["href", "again", "start"].filter((k) => k in s.act).length === 1, what); }
+    if (!at.repo && !at.needs) assert.equal(s.kind, WHERE_DATA[name][at.view] ?? "rows", what);
+  }
+});
+
+test("where: Home never says that nothing is there when it cannot know: it says Can't tell, with the server's reason", () => {
+  const { home, backlogs } = DATA3["not known"], at = { view: "home", repo: null, group: "repo", needs: false }, one = DATA3.rows.home;
+  assert.deepEqual([home.countKnown, home.warns], [false, ["gh failed"]]);
+  const says = (over, data = { home, backlogs }) => { const s = screenOf({ ...at, ...over }, data); return [s.title, s.text, s.act.label]; };
+  assert.deepEqual(says({}), ["Can't tell if an agent is at work.", "gh failed", "Try again"]);
+  assert.deepEqual(says({ repo: "/r/b" }), ["Can't tell if an agent is at work in b.", "gh failed", "Try again"]);
+  assert.deepEqual(says({ view: "done" }), ["Can't tell what was merged this week.", "gh failed", "Try again"]);
+  // Rows are there, and none of them waits: the rest may.
+  const part = { ...one, countKnown: false, warns: ["gh failed"], lanes: one.lanes.map((l) => (l.key === "needs" ? { ...l, rows: [] } : l)) };
+  assert.deepEqual(says({ needs: true }, { home: part }), ["Can't tell what needs you.", "gh failed", "Show all tracks"]);
+  assert.deepEqual(screenOf({ ...at, group: "status" }, { home: part }).groups.map((g) => g.none ?? null), ["Can't tell: gh failed", "Can't tell: gh failed", null]);
+  assert.deepEqual(screenOf(at, { home: part }).groups.map((g) => g.idle), ["Can't tell", "Can't tell"]);
+  assert.deepEqual([countOf("home", "/r/b", part), countOf("done", "/r/b", part), countOf("home", null, part)], [null, null, 1]); // no number is better than a wrong 0
+  assert.deepEqual([needsSay(0, part), needsSay(2, part), needsSay(0, one), needsSay(2, one)], [["?", "Can't tell what needs you: gh failed"], ["2+", "Can't tell if more needs you: gh failed"], ["0", null], ["2", null]]);
+});
+
+test("where: rows that are drawn before the first load ends say no zero and no \"nothing\"", () => {
+  const { home } = DATA3.rows, at = { view: "home", repo: null, group: "status", needs: false }, early = { ...home, loaded: false, countKnown: false, warns: [], lanes: home.lanes.map((l) => (l.key === "needs" ? { ...l, rows: [] } : l)) };
+  assert.deepEqual([needsSay(0, early), needsSay(2, early), needsSay(0, null)], [["?", "Can't tell what needs you: Home is still loading"], ["2+", "Can't tell if more needs you: Home is still loading"], ["0", null]]);
+  assert.equal(needsSay(0, { ...early, warns: ["gh failed"] })[1], "Can't tell what needs you: gh failed");
+  assert.equal(needsSay(0, { ...early, loaded: true })[1], "Can't tell what needs you: a read failed");
+  assert.deepEqual(screenOf(at, { home: early }).groups.map((g) => g.none ?? null), ["Can't tell: Home is still loading", "Can't tell: Home is still loading", null]);
+  assert.deepEqual(screenOf({ ...at, group: "repo" }, { home: early }).groups.map((g) => g.idle), ["Can't tell", "Can't tell"]);
+  const quiet = screenOf({ ...at, needs: true }, { home: early });
+  assert.deepEqual([quiet.title, quiet.text], ["Can't tell what needs you.", "Home is still loading"]);
+  for (const view of ["home", "done"]) assert.equal(screenOf({ ...at, view }, { home: { ...early, lanes: [] } }).kind, "loading"); // with no rows it only loads
+});
+
+test("where: a repository whose issues could not be read is drawn with its name, never left out", () => {
+  const { home, backlogs } = DATA3["one repository's issues failed"], at = { view: "backlog", repo: null, group: "repo", needs: false }, says = (b) => screenOf(at, { home, backlogs: b }).groups?.map((g) => [g.label, g.rows.length, !!g.failed]);
+  assert.deepEqual(says(backlogs), [["a", 1, false], ["b", 0, true]]);
+  assert.deepEqual(says({ "/r/a": nothing.backlogs["/r/a"], "/r/b": { ...nothing.backlogs["/r/b"], stale: true } }), [["b", 0, true]]); // also when the others have none
+  assert.equal(screenOf({ ...at, repo: "/r/b" }, { home, backlogs }).title, "Home cannot read the issues of b.");
+});
+
+test("where: the empty states with a filter, and their words", () => {
+  const says = (name, over) => { const s = screenOf({ view: "home", repo: null, group: "repo", needs: false, ...over }, DATA3[name]); return [s.kind, s.title, s.text ?? null, s.act?.label ?? null, s.link?.label ?? null]; };
+  assert.deepEqual(says("rows", { repo: "/r/b" }), ["idle", "Nobody is working in b.", "A track shows here from its first prompt until it is live.", "Start work in b", null]);
+  assert.deepEqual(says("nothing to show", {}), ["first", "No agent is at work.", "Home shows each agent’s work in your repos, and what needs you.", "Start work", null]);
+  assert.deepEqual(says("rows", { view: "done", repo: "/r/b" }), ["nodone", "Nothing was merged in b this week.", "A track shows here after its change is merged and live.", "See what is running now", null]);
+  assert.deepEqual(says("nothing to show", { view: "done" }).slice(0, 2), ["nodone", "Nothing was merged this week."]);
+  assert.deepEqual(says("rows", { view: "backlog", repo: "/r/b" }), ["noissues", "No open issues in b.", "You can describe the work instead.", "Start work", "Open issues on GitHub"]);
+  assert.deepEqual(says("nothing to show", { view: "backlog" }), ["noissues", "No open issues in any repo.", "You can describe the work instead.", "Start work", null]);
+  assert.deepEqual(says("the engine is down", {}), ["engine", "Home cannot reach the engine.", "It is not running on your Mac, so Home cannot show what your agents are doing.", "Try again", null]);
+  assert.deepEqual(says("the first read failed", {}), ["unreached", "Web Home does not answer.", "Home cannot read its data, so it cannot show what your agents are doing.", "Try again", null]);
+  assert.deepEqual(says("no repositories", {}), ["norepos", "No repos found.", "Home shows the repos in your forge-repos file, and that file lists none.", "Try again", null]);
+  assert.deepEqual(says("the issues are loading", { view: "backlog" }).slice(0, 2), ["loading", "Loading issues"]);
+  const { home, backlogs } = DATA3.rows, calm = { backlogs, home: { ...home, lanes: home.lanes.map((l) => (l.key === "needs" ? { ...l, rows: [] } : l)) } }, at = { view: "home", repo: null, group: "status", needs: false };
+  assert.deepEqual([screenOf({ ...at, needs: true }, calm).title, screenOf({ ...at, needs: true }, calm).act.href], ["Nothing needs you.", "/?group=status"]);
+  assert.deepEqual(screenOf(at, calm).groups.map((g) => [g.label, g.none ?? null]), [["Needs you", "Nothing needs you."], ["Working", "No agent is working."], ["Idle", null]]);
+  const none = screenOf({ ...at, view: "backlog" }, { home, backlogs: { "/r/a": { ...backlogs["/r/a"], rows: [], invite: "No issue matches \"x\"" }, "/r/b": backlogs["/r/b"] } });
+  assert.deepEqual([none.kind, none.title, none.act.label], ["nomatch", "No issue matches \"x\".", "Clear the search"]);
+});
+
+test("where: the count beside a view is the number of rows that its list shows for that filter, and the title names the filter", () => {
+  for (const [name, data] of Object.entries(DATA3)) for (const at of lists.filter((x) => !x.needs)) {
+    const s = screenOf(at, data), n = countOf(at.view, at.repo, data.home, data.backlogs), drawn = s.groups?.reduce((k, g) => k + g.rows.length, 0) ?? 0;
+    if (n !== null) assert.equal(n, drawn, `${name}, ${placeHref(at)}`); else assert.ok(!drawn || s.groups.some((g) => g.failed));
+  }
+  const { home } = DATA3.rows, label = { null: "", "/r/a": " · a", "/r/b": " · b" };
+  for (const at of lists) assert.equal(titleOf(at, home, 2), "(2) " + { home: "Home", backlog: "Backlog", done: "Done this week" }[at.view] + label[at.repo]);
+  assert.deepEqual([headOf({ view: "backlog", repo: "/r/gone" }, home), headOf({ view: "backlog", repo: "/x/new" }, null)], [{ view: "Backlog", repo: null }, { view: "Backlog", repo: "new" }]); // a repository Home does not know filters nothing; before the data the address is believed
+  const all = screenOf({ view: "home", repo: null, group: "repo", needs: true }, DATA3.rows);
+  assert.ok(all.groups.flatMap((g) => g.rows).every(needsMe));
+});

@@ -5,7 +5,7 @@ import { codeChanged } from "./code-check.js";
 import { readFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createLoader, GH_TTL, CLAUDE } from "./load.js";
+import { createLoader, GH_TTL, CLAUDE, MUSTER } from "./load.js";
 import { nodeAdapter, run } from "./adapter.js";
 import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
@@ -128,8 +128,8 @@ const CHAT = {
 };
 
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
-const SHELL = { "/": "Home", "/backlog": "Backlog", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
-const APP_FILES = ["icons.js", "logic.js", "taps.js", "chat.js", "views.js", "main.js"];
+const SHELL = { "/": "Home", "/backlog": "Backlog", "/done": "Done this week", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
+const APP_FILES = ["theme.js", "icons.js", "logic.js", "taps.js", "chat.js", "views.js", "main.js"];
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   // The message of a tap belongs to that tap. A POST that asked for JSON runs with a store of its own, so two at once never take each other's message; any other request uses `said`, the one-time line that the next page shows.
@@ -276,7 +276,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const facts = lanes.flatMap((l) => l.rows.map((r) => r.t));
     return {
       title: homeTitle(view), countKnown: countKnown(view), here: here && { root: here.root, name: here.root.split("/").pop() }, repos: repos.map((r) => ({ ...r, counts: repoCounts(r.root, facts) })),
-      loaded: !!view.loaded, refreshing: !!view.refreshing, up: !!view.up, codeChanged: !!view.codeChanged, warns: [...view.errs, ...view.musterErrs], links: view.links,
+      loaded: !!view.loaded, refreshing: !!view.refreshing, up: !!view.up, codeChanged: !!view.codeChanged, warns: [...view.errs, ...view.musterErrs], engineDown: !!A.cache.get(MUSTER)?.files?.error, links: view.links,
       toasts: [toastOf(view.said)].filter(Boolean), picks: Object.fromEntries([...texts].map(([root, text]) => [root, pickRows(offered(text))])),
       lanes,
     };
@@ -476,10 +476,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const rows = shown.map((i) => {
         const c = backlogCells(i, { me, now });
         return { number: i.number, ref: c.ref, url: typeof c.url === "string" && c.url.startsWith("https://") ? c.url : null, title: c.title, sub: c.sub, labels: c.labels, from: c.from, by: c.by, age: c.age,
-          start: up ? (pausedBranch(i) !== null ? "Resume" : "Start") : null, text: `${i.number} ${c.title} ${c.sub} ${c.labels.join(" ")}`.toLowerCase() };
+          start: pausedBranch(i) !== null ? "Resume" : "Start", text: `${i.number} ${c.title} ${c.sub} ${c.labels.join(" ")}`.toLowerCase() };
       });
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify({
-        here: { root: here.root, name: here.root.split("/").pop() }, repos: core.repos.map((r) => ({ root: r.root, label: repoLabel(r, core.repos) })), up, stale, by, q,
+        here: { root: here.root, name: here.root.split("/").pop() }, issuesUrl: httpsOnly(core.repos.find((r) => r.root === here.root)?.data.repoUrl + "/issues"), repos: core.repos.map((r) => ({ root: r.root, label: repoLabel(r, core.repos) })), up, stale, by, q,
         filters: BACKLOG_FILTERS.filter(([k]) => k !== "yours" || me).map(([key, label]) => ({ key, label, on: key === by })),
         labels: labelCounts(issues).map(([name, count]) => ({ name, count, on: picked.includes(name) })), total: issues.length,
         invite: issues.length ? EMPTY.backlog(q, picked.join(" + ")) : null, rows }) };
@@ -492,7 +492,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!v.repo && (query.get("repo") || !core.loaded)) return missing("No such repository.");
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify(startData(v)) };
     }
-    if (method === "GET" && SHELL[path]) return { status: 200, body: layout(SHELL[path], '<div id="app"></div>', '<link rel="stylesheet" href="/chat.css"><script type="module" src="/app/main.js"></script>') }; // the app's shell: main.js draws the rest from GET /api/home, /api/backlog, /api/start and /api/track
+    if (method === "GET" && SHELL[path]) return { status: 200, body: layout(SHELL[path], '<div id="app"></div>', '<script src="/app/theme.js"></script><link rel="stylesheet" href="/chat.css"><script type="module" src="/app/main.js"></script>') }; // the app's shell: main.js draws the rest from GET /api/home, /api/backlog, /api/start and /api/track
     if (method === "GET" && path === "/events") {
       const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
       const site = req.headers["sec-fetch-site"];
