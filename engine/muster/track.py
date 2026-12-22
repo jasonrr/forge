@@ -11,7 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agent_inbox, carries, core, launcher, pictures, pulls, redact, runs
+from . import agent_inbox, carries, core, launcher, pictures, progress, pulls, redact, runs
 
 KIND = "full-access"
 UNAVAILABLE = "Worktree unavailable — run retained. Restore the folder or mount, or explicitly archive this run."
@@ -1068,6 +1068,14 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
             saved.pop("helpers", None)
             saved.pop("stop_at", None)
         core.save_json(path, saved)
+        name = payload.get("hook_event_name")
+        kind = event if event in ("ask", "stop") else progress.HOOKED.get((event, name))
+        open_question = saved["state"] == "asking" and not (saved["ask"] or {}).get("nowait")
+        if (kind == "tool" and open_question) or (kind == "stop" and saved.get("helpers")):
+            kind = None  # the log says when the person is waited for: a parallel tool answers nothing, helpers still work
+        if kind and name != "SubagentActivity" and not payload.get("agent_id"):  # as progress.hooked does for a Sandboxed run
+            with contextlib.suppress(OSError):  # status draws this history (progress.history); it never fails the hook
+                launcher.append_receipt(runs.run_dir(link["card"]), progress.receipt(kind, payload), payload, at)
     return 0
 
 

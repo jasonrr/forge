@@ -64,6 +64,73 @@ def test_prompt_works_and_ask_asks(card, monkeypatch):
     assert [s["state"] for s in track.sessions(card["card"])] == ["asking"]
 
 
+def logged(card):
+    """The event lines of the run's prompt-seen.jsonl, without the prompt digests and session ends that share the file."""
+    path = track.session_dir(card["card"]).parent / "prompt-seen.jsonl"
+    return [line for line in map(json.loads, path.read_text().splitlines()) if "event" in line]
+
+
+def test_each_event_is_logged_beside_the_session_file(card, monkeypatch):
+    bash = {"tool_name": "Bash", "tool_input": {"command": "pwd"}}
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=100)
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", at=101, **bash)
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUseFailure", at=102, **bash)
+    hook(monkeypatch, card, "ask", at=103, **QUESTION)
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=104)
+    hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", at=105)
+    assert logged(card) == [{"event": "prompt", "at": 100, "session": "s1"}, {"event": "tool", "at": 101, "session": "s1"},
+                            {"event": "tool", "failed": True, "at": 102, "session": "s1"},
+                            {"event": "ask", "at": 103, "session": "s1"}, {"event": "stop", "at": 104, "session": "s1"}]
+    # the end of the session has its own line in this file already (launcher.session_ended)
+    path = track.session_dir(card["card"]).parent / "prompt-seen.jsonl"
+    assert json.loads(path.read_text().splitlines()[-1]) == {"ended": True, "at": 105, "session": "s1"}
+
+
+def test_a_late_event_and_a_helper_s_events_are_not_logged(card, monkeypatch):
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=100)
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash", at=99)  # older than the last: dropped
+    hook(monkeypatch, card, "prompt", hook_event_name="SubagentActivity", at=101)
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash", agent_id="a1", at=102)
+    assert [line["event"] for line in logged(card)] == ["stop"]
+
+
+def test_a_stop_that_leaves_helpers_running_is_not_logged(card, monkeypatch):
+    now = time.time()
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=now - 1000)
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=now - 950, background_tasks=STOPS["subagent"]["background_tasks"])
+    assert saved(card)["helpers"] == 1 and [line["event"] for line in logged(card)] == ["prompt"]
+    assert progress.history(card["card"], now, full_access=True)["waiting"] == [0] * 24
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="<agent-message>done</agent-message>", at=now - 100)
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=now - 50, background_tasks=STOPS["after"]["background_tasks"])
+    assert [line["event"] for line in logged(card)] == ["prompt", "prompt", "stop"]
+    assert progress.history(card["card"], now, full_access=True)["waiting"] == [0] * 23 + [1]
+
+
+def test_a_parallel_tool_does_not_end_the_wait_on_an_open_question(card, monkeypatch):
+    hook(monkeypatch, card, "ask", at=100, **QUESTION)
+    for at, name in ((101, "PostToolUse"), (102, "PostToolUseFailure")):
+        hook(monkeypatch, card, "prompt", hook_event_name=name, tool_name="Bash", tool_input={"command": "pwd"}, at=at)
+    assert saved(card)["state"] == "asking" and [line["event"] for line in logged(card)] == ["ask"]
+    hook(monkeypatch, card, "prompt", at=103, **{**QUESTION, "hook_event_name": "PostToolUse"})  # its own tool: answered
+    assert saved(card)["state"] == "working" and [line["event"] for line in logged(card)] == ["ask", "tool"]
+    hook(monkeypatch, card, "ask", at=104, **QUESTION)
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="never mind", at=105)
+    assert [line["event"] for line in logged(card)] == ["ask", "tool", "ask", "prompt"]
+
+
+def test_the_agent_works_on_beside_a_nowait_question(card, monkeypatch):
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input={}, at=100)
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": "pwd"}, at=101)
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=102)
+    assert saved(card)["state"] == "asking" and [line["event"] for line in logged(card)] == ["ask", "tool", "stop"]
+
+
+def test_an_event_log_that_cannot_be_written_never_fails_the_hook(card, monkeypatch):
+    (track.session_dir(card["card"]).parent / "prompt-seen.jsonl").mkdir(parents=True)
+    assert track.hooked(card, "stop", {"session_id": "s1", "hook_event_name": "Stop"}) == 0
+    assert saved(card)["state"] == "stopped"
+
+
 def test_an_approval_names_the_tool_and_command(card, monkeypatch):
     hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", tool_input={"command": "touch x"})
     assert saved(card)["ask"]["kind"] == "approval"
