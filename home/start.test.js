@@ -577,6 +577,15 @@ test("when the wanted place is off the dialog picks none, whichever place it is,
   }
 });
 
+test("while another repo's choices load, no choice of the one before is taken or saved as the new one's", async () => {
+  const saved = JSON.stringify({ "/r/other": { place: "sandboxed", mode: "ask", kind: "claude", model: "" } }), moved = startChoose({ pick: opened(await offer(), undefined, saved), saved }, "repo", "/r/other");
+  for (const [name, value] of [["place", "terminal"], ["mode", "yolo"], ["kind", "codex"], ["model", "opus"]]) assert.deepEqual(startChoose(moved, name, value), moved, name);
+  assert.equal(startChoose(moved, "text", "Fix it").pick.text, "Fix it"); // typing goes on
+  assert.equal(moved.saved, saved);
+});
+
+test("a text field of Start work is 16 px on each touch screen, so an iPhone does not zoom, also when it is held sideways", () => assert.match(CSS, /@media\(pointer:coarse\)\{\.wk :is\(textarea,select,\.wq\)\{font-size:16px\}\}/));
+
 test("a later answer of the server moves no choice, also when it is off now; the button says what is missing", async () => {
   const pick = chosen(opened(await offer()), ["text", "Fix it"], ["kind", "codex"]).pick, shut = await offer({}, { up: (how) => how === "forge" });
   assert.equal(startFill(shut, pick), pick);

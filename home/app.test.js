@@ -514,6 +514,14 @@ test("Start: the repositories to pick from, loading, a failed load, a failed rea
   for (const field of ["repo", "what", "place", "kind", "model"]) assert.deepEqual(says({ text: "No.", bad: true, field }), [[["said bad", ""]], ["No."]], field); // beside its question, once
 });
 
+test("Start: while another repo's choices load, or did not load, those of the one before are not there to tap", async () => {
+  const data = await startData("repo=/r/forge"), two = { ...data, repos: [...data.repos, { root: "/r/b", label: "b", icon: "leaf" }] };
+  for (const failed of [false, true]) {
+    const list = startTree(two, { failed, steps: [["repo", "/r/b"]] });
+    assert.deepEqual([pressed(list, "repo"), picks(list, "place").length, picks(list, "mode").length, list.filter((n) => n.tag === "select").length, startButton(list)], [["/r/b"], 0, 0, 0, ["Start", true]]);
+  }
+});
+
 test("Start: the picked issue has its plate in every state of the list, and what is sent is what is drawn, or nothing", async () => {
   const data = await startData("repo=/r/forge"), other = data.issues.map((i) => ({ ...i, number: 9 })), params = { repo: "/r/forge", issue: "7" }, off = "Pick an open issue, or remove #7";
   for (const [name, d, plate, button] of [["listed", data, "#7 Seven", ["Start", false]], ["not read", { ...data, issues: null }, "#7 ", ["Start", false]], ["loading", null, "#7 ", ["Start", true]],

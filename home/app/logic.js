@@ -303,7 +303,9 @@ export function startFill(data, pick, saved = null) {
   return { ...pick, repo: root, filled: root, place, kind, model, mode: data.modes.some(([k]) => k === last.mode) ? last.mode : data.mode };
 }
 // One choice, typed text and the search words among them: the next pick, what stands beside the button or a field (a refusal goes, it was about the old choice; a lost answer stays), and what is remembered.
+// The place, the agent and the like are a repository's own: before its data is here there is none to choose from, and a tap must not save another repository's choices as its last ones.
 export function startChoose({ pick, said = null, saved = null }, name, value) {
+  if (LAST.includes(name) && (!pick.repo || pick.filled !== pick.repo)) return { pick, said, saved };
   const next = { ...pick, [name]: name === "issue" && pick.issue === value ? null : value, ...(name === "repo" && value !== pick.repo ? { issue: null, q: "" } : {}), ...(name === "kind" && value !== pick.kind ? { model: "" } : {}) };
   return { pick: next, said: said?.lost ? said : null, saved: LAST.includes(name) ? JSON.stringify({ ...lasts(saved), [next.repo]: { ...lasts(saved)[next.repo], ...Object.fromEntries(LAST.filter((k) => next[k] !== null).map((k) => [k, next[k]])) } }) : saved }; // a place that is not picked now is still the last one
 }
