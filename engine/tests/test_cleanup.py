@@ -1766,6 +1766,154 @@ def test_a_done_run_whose_worktree_is_gone_is_retired_once(world, adhoc):
     assert tick(world, 5) == 0 and runs.load(run_card)["retired"] == retired
 
 
+def temp_folders(run_card):
+    """A run folder as a role leaves it: caches and test folders, the review's findings, scratch files."""
+    directory = runs.run_dir(run_card)
+    (directory / "cache" / "tmp" / "pytest-of-root" / "pytest-0").mkdir(parents=True)
+    (directory / "cache" / "tmp" / "pytest-of-root" / "pytest-0" / "a.txt").write_text("x")
+    (directory / "cache" / "outbox-1").mkdir()
+    (directory / "scratch" / "eng" / "deep").mkdir(parents=True)
+    for name in ("findings-correctness.json", "findings-correctness.probe.md", "apply.py"):
+        (directory / "scratch" / name).write_text(name)
+    (directory / "scratch" / "eng" / "deep" / "b.txt").write_text("x")
+    (directory / "findings.jsonl").write_text("{}\n")
+    return directory
+
+
+@pytest.mark.parametrize("adhoc", [False, True])
+def test_a_retired_run_whose_worktree_is_gone_keeps_no_temp_folders(world, adhoc, capsys):
+    run_card = vanished(world, adhoc)
+    directory = temp_folders(run_card)
+    assert main([]) == 0
+    assert cleanup.retirement_complete(run_card)
+    assert not (directory / "cache").exists()
+    assert sorted(p.name for p in (directory / "scratch").iterdir()) == ["findings-correctness.json", "findings-correctness.probe.md"]
+    assert (directory / "run.json").is_file() and (directory / "findings.jsonl").read_text() == "{}\n"
+    assert f"{run_card}: removed the temp folders of the retired run" in capsys.readouterr().out
+    assert tick(world, 5) == 0  # nothing left: the next pass says nothing about it
+    assert "temp folders" not in capsys.readouterr().out
+
+
+def test_a_run_that_is_not_retired_keeps_its_temp_folders(world):
+    directory = temp_folders("t_1")  # the world's run: not finished
+    assert cleanup.sweep(False) is False
+    assert (directory / "cache" / "tmp" / "pytest-of-root" / "pytest-0" / "a.txt").is_file()
+    with cleanup.run_card_lock("t_1"):
+        cleanup.mark_retired("t_1", "worktree gone")  # retired, the archive not finished: still kept
+    assert cleanup.sweep(False) is False
+    assert (directory / "cache").is_dir() and (directory / "scratch" / "apply.py").is_file()
+
+
+def test_an_archived_run_whose_worktree_still_exists_keeps_its_temp_folders(world, tmp_path):
+    """Archive and Stop the run mark a run gone, and settle() retires it, while its worktree and maybe its agent live."""
+    directory = temp_folders("t_1")
+    tree = Path(runs.load("t_1")["worktree"])
+    tree.mkdir(parents=True, exist_ok=True)  # on disk, whatever the fake multiplexer lists
+    standing(world, "gone")
+    main([])
+    assert cleanup.retirement_complete("t_1")
+    assert (directory / "cache" / "tmp" / "pytest-of-root" / "pytest-0" / "a.txt").is_file()
+    assert (directory / "scratch" / "apply.py").is_file()
+    shutil.rmtree(tree)  # the worktree goes: the next sweep takes the folders
+    assert cleanup.sweep(False) is False and not (directory / "cache").exists()
+
+
+def test_a_run_whose_record_names_no_worktree_is_never_swept(world):
+    run_card = vanished(world)
+    assert main([]) == 0
+    directory = temp_folders(run_card)
+    core.save_json(directory / "run.json", {**runs.load(run_card), "worktree": None})
+    assert cleanup.sweep(False) is False and (directory / "cache").is_dir()
+
+
+def test_a_debugger_run_keeps_its_whole_scratch(world):
+    run_card = vanished(world)
+    assert main([]) == 0
+    directory = temp_folders(run_card)
+    (directory / "scratch" / "root-cause.md").write_text("cause")
+    core.save_json(directory / "run.json", {**runs.load(run_card), "role": "debugger"})
+    assert cleanup.sweep(False) is False
+    assert not (directory / "cache").exists()
+    assert {"root-cause.md", "apply.py", "eng"} <= {p.name for p in (directory / "scratch").iterdir()}
+
+
+def test_the_sweep_follows_no_link_and_removes_what_a_tool_locked(world, tmp_path):
+    run_card = vanished(world)
+    assert main([]) == 0
+    directory = temp_folders(run_card)
+    outside = tmp_path / "outside"
+    (outside / "kept").mkdir(parents=True)
+    (outside / "kept" / "file").write_text("mine")
+    (directory / "cache" / "link").symlink_to(outside / "kept", target_is_directory=True)
+    (directory / "cache" / "tmp" / "flink").symlink_to(outside / "kept" / "file")
+    os.mkfifo(directory / "cache" / "fifo")
+    (directory / "scratch" / "slink").symlink_to(outside / "kept", target_is_directory=True)
+    (directory / "scratch" / "eng" / "deep").chmod(0o000)  # no read, no write
+    (directory / "cache" / "tmp" / "pytest-of-root").chmod(0o500)
+    (directory / "scratch").chmod(0o500)
+    assert cleanup.sweep(False) is False
+    assert not os.path.lexists(directory / "cache")
+    assert sorted(p.name for p in (directory / "scratch").iterdir()) == ["findings-correctness.json", "findings-correctness.probe.md"]
+    assert (outside / "kept" / "file").read_text() == "mine"
+
+
+def test_a_cache_or_scratch_that_is_itself_a_link_is_unlinked(world, tmp_path):
+    run_card = vanished(world)
+    assert main([]) == 0
+    directory = runs.run_dir(run_card)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "file").write_text("mine")
+    (directory / "cache").symlink_to(outside, target_is_directory=True)
+    (directory / "scratch").symlink_to(outside, target_is_directory=True)
+    assert cleanup.sweep(False) is False
+    assert not os.path.lexists(directory / "cache") and not os.path.lexists(directory / "scratch")
+    assert (outside / "file").read_text() == "mine"
+
+
+def test_a_scratch_that_is_a_file_is_removed(world):
+    run_card = vanished(world)
+    assert main([]) == 0
+    scratch = runs.run_dir(run_card) / "scratch"
+    scratch.write_text("not a folder")
+    assert cleanup.sweep(False) is False and not scratch.exists()
+
+
+def test_a_worktree_on_a_disk_that_is_not_there_is_not_gone(world):
+    """An unmounted disk takes the worktree and its parent away: no proof that the worktree was removed."""
+    run_card = vanished(world)
+    assert main([]) == 0
+    directory = temp_folders(run_card)
+    core.save_json(directory / "run.json", {**runs.load(run_card), "worktree": "/no-such-disk/trees/wt"})
+    assert cleanup.sweep(False) is False and (directory / "cache").is_dir()
+
+
+def test_a_dry_pass_sweeps_nothing_and_says_what_it_would(world, capsys):
+    run_card = vanished(world)
+    assert main([]) == 0  # retired, nothing to sweep yet
+    directory = temp_folders(run_card)
+    capsys.readouterr()
+    assert main(["--dry-run"]) == 0
+    assert f"{run_card}: would remove the temp folders of the retired run" in capsys.readouterr().out
+    assert (directory / "cache").is_dir() and (directory / "scratch" / "apply.py").is_file()
+
+
+def test_a_sweep_that_fails_on_one_run_says_so_and_tries_again(world, monkeypatch, capsys):
+    run_card = vanished(world)
+    assert main([]) == 0
+    directory = temp_folders(run_card)
+    real = cleanup._temps
+
+    def busy(*_args):
+        raise OSError("busy")
+
+    monkeypatch.setattr(cleanup, "_temps", busy)
+    assert cleanup.sweep(False) is True
+    assert f"{run_card}: temp folders kept, busy" in capsys.readouterr().out and (directory / "cache").is_dir()
+    monkeypatch.setattr(cleanup, "_temps", real)
+    assert cleanup.sweep(False) is False and not (directory / "cache").exists()
+
+
 def test_a_never_launched_run_is_kept_silently(world, capsys):
     run_card = vanished(world)
     world.card["workspace"] = None

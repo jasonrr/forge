@@ -1893,3 +1893,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A card that starts to draw fenced code gets a `pre` as wide as its longest line → a flex column with `flex-wrap:wrap` takes that width and the page scrolls sideways on a phone. Seed the layout check with a long fenced line whenever a place starts to draw markdown.
 - One regex that steps over code and finds labels grew a new edge with each review round (fence, list fence, CRLF, a label in mid-line) → hide the code first in a small line scan with positions kept, then match labels in what is left. Time each pattern on 100,000 spaces: `[ \t]*` before `.*` took 5 s.
 - A rewrite of "this line is the pull request's address" by its shape alone → an address of another site in the agent's text reads "Open PR #7" too. Rewrite only at the place where the engine itself writes it.
+
+## muster: run-cache-cleanup (PR #847, 2026-12-21)
+
+- A plan gave `not os.path.lexists(path)` as the proof that a worktree is gone → it is also true for an unmounted disk and an unreadable parent, and the code would then delete. `cleanup.gone()` in the same file already asks for proof; before a new delete rule, look for the module's own test of the same fact.
+- The plan's Verify for an engine change was the engine tests and ruff only → a comment with a retired word passed them and turned the pull request's `forge` check red. Put `bash hooks/glossary.test.sh` in the Verify of any change that adds text.

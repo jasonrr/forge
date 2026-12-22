@@ -50,6 +50,10 @@ A finished run whose worktree is already gone, whoever removed it (issue #33), i
 (runs.ended), its run.json names the path, herdr no longer lists that path and it is not on disk, no pull request from its branch is open, and nothing still
 owns the run. This includes a run cleanup just removed, on the next pass.
 
+A retired run whose worktree is gone keeps no temp folders (issue #846): sweep() removes the run folder's cache and, of
+its scratch, everything but the findings files (a debugger run keeps its whole scratch). Retirement alone is not enough:
+an archived or stopped run is retired while its worktree, and maybe its agent, still live.
+
 A finished worktree (its pull requests merged as the merged gate says, whatever its HEAD; or its stored state gone) that is
 not clean, not pushed or not at the merged head is preserved, then removed with --force. preserve() writes a
 self-contained git bundle of HEAD and of a commit shaped like `git stash push -u` makes (the index, the tracked files
@@ -1026,6 +1030,106 @@ def settle(dry):
     return failed
 
 
+def _clear(name, parent):
+    """Remove the entry `name` of the folder open at descriptor `parent`. By descriptor, so no path is resolved a
+    second time and a folder a role swapped for a link is never followed; a link, a FIFO or a file is unlinked.
+    A folder a tool left unreadable or read-only (pytest, uv) is made the owner's first.
+    ponytail: one open descriptor for each folder deep, so a tree deeper than the open-file limit (256 on macOS) is kept and said in
+    each pass; no tool nests that deep. Raise the limit here if one ever does."""
+    if not stat.S_ISDIR(os.lstat(name, dir_fd=parent).st_mode):
+        os.unlink(name, dir_fd=parent)
+        return
+    os.chmod(name, 0o700, dir_fd=parent, follow_symlinks=False)
+    for _root, dirs, _files, fd in os.fwalk(name, dir_fd=parent):  # top down: a folder is opened after this loop made it readable
+        for inner in dirs:
+            if stat.S_ISDIR(os.lstat(inner, dir_fd=fd).st_mode):
+                os.chmod(inner, 0o700, dir_fd=fd, follow_symlinks=False)
+    shutil.rmtree(name, dir_fd=parent)
+
+
+def _temps(directory, keep_scratch):
+    """Remove a run folder's cache, and of its scratch everything whose name does not start with "findings" (all of it
+    stays when keep_scratch). True when something was removed. The run folder is muster's own, so it is the one path
+    opened by name."""
+    removed = False
+    run = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        names = set(os.listdir(run))
+        if "cache" in names:
+            _clear("cache", run)
+            removed = True
+        if "scratch" in names and not keep_scratch:
+            if not stat.S_ISDIR(os.lstat("scratch", dir_fd=run).st_mode):
+                os.unlink("scratch", dir_fd=run)  # a link or a file where the folder was
+                return True
+            os.chmod("scratch", 0o700, dir_fd=run, follow_symlinks=False)
+            scratch = os.open("scratch", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=run)
+            try:
+                for name in sorted(os.listdir(scratch)):
+                    if not name.startswith("findings"):
+                        _clear(name, scratch)
+                        removed = True
+            finally:
+                os.close(scratch)
+    finally:
+        os.close(run)
+    return removed
+
+
+def _swept(run_card):
+    """The run's record when its temp folders may go, else None: its retirement is complete, and the worktree its
+    record names is gone from disk, with proof (gone()). settle() retires an archived or stopped run whatever its
+    worktree, and such a run's agent can still be alive, so retirement alone is not enough; a record that names no
+    worktree is never swept."""
+    if not retirement_complete(run_card):
+        return None
+    rec = runs.load(run_card)
+    tree = rec.get("worktree")
+    return rec if isinstance(tree, str) and tree and gone(tree) else None
+
+
+def _has_temps(directory, keep_scratch):
+    """A look only, by path, so a pass with nothing to do takes no lock and says nothing."""
+    scratch = directory / "scratch"
+    if os.path.lexists(directory / "cache") or (scratch.is_symlink() and not keep_scratch):
+        return True
+    try:
+        return not keep_scratch and any(not p.name.startswith("findings") for p in scratch.iterdir())
+    except FileNotFoundError:
+        return False
+    except (PermissionError, NotADirectoryError):
+        return True  # a scratch a tool locked, or a file where the folder was: _temps handles both
+
+
+def sweep(dry):
+    """A retired run whose worktree is gone keeps no temp folders (issue #846): its cache (every role's TMPDIR and tool
+    caches) goes whole, and of its scratch only the review's findings files stay; a debugger run keeps its whole
+    scratch, where its root-cause.md, its repro.sh and what that script needs are. The rule is by state, so runs retired
+    before this code are swept by the first pass. Checked again under the run's launch lock, as settle() does. A run
+    with nothing to remove says nothing. True on a failure; one run's failure never stops the next."""
+    failed = False
+    for record in sorted(runs.runs_dir().glob("*/run.json")):
+        run_card, directory = record.parent.name, record.parent
+        try:
+            rec = _swept(run_card)
+            if rec is None or not _has_temps(directory, rec.get("role") == "debugger"):
+                continue
+            if dry:
+                say(f"{run_card}: would remove the temp folders of the retired run")
+                continue
+            with run_card_lock(run_card):
+                rec = _swept(run_card)
+                if rec is not None and _temps(directory, rec.get("role") == "debugger"):
+                    say(f"{run_card}: removed the temp folders of the retired run")
+        except launcher.LaunchFailure:
+            say(f"{run_card}: temp folders kept, a launch or recover holds the run")
+        except (*FAILURES, RecursionError) as error:  # RecursionError: a very deep tree on Python 3.11
+            say(f"{run_card}: temp folders kept, {error}")
+            trace(error)
+            failed = True
+    return failed
+
+
 def resolve(dry):
     """Resolve every run whose work is done: states.standing reads ended and the newest pull request from its branch
     merged, none open. Nothing about its worktree holds this. The merge's activation handoff comes first (also for a
@@ -1248,6 +1352,7 @@ def run_once(dry):
         clear_gone()
         failed = forget_gone(warned, found) or failed
     failed = settle(dry) or failed
+    failed = sweep(dry) or failed  # after settle: a run retired in this pass is swept in it
     if not dry:
         try:
             state_path().parent.mkdir(parents=True, exist_ok=True)

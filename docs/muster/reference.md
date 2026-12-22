@@ -134,7 +134,7 @@ hidden). The page names `<data dir>/runs/<card>/verify.log`, which holds the com
 `scratch` and cache folders. It is finished when
 `root-cause.md` and `repro.sh` exist in the run's `scratch` folder (`<data dir>/runs/<card>/scratch`); the run
 then finishes, and its row does not name the files. No pull request is made. Its worktree and branch stay until you remove them.
-The agent wrote `repro.sh`: read it before you run it.
+The agent wrote `repro.sh`: read it before you run it. When a run is retired and its worktree is gone, cleanup removes the run's cache folder, and from its `scratch` folder everything but the files whose name starts with `findings`; a debugger run keeps its whole `scratch`.
 
 A role pane's Claude starts with nothing inherited from your terminal: no variable your shell or its rc files export
 reaches it or its commands. Its environment is `PATH`, `HOME`, `TERM` and `LANG` from the pane's shell, muster's
