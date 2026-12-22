@@ -67,7 +67,7 @@ function build(png, dir) {
   d.prs.push({ id: "P13", number: 13, title: "A change that is merged", body: "", url: "https://github.com/o/forge/pull/13", isDraft: false, state: "MERGED", mergedAt: new Date().toISOString(), headRefName: "feat/done" });
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
-  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) }), run, slow, hooks, files }; // GET /events opens, and nothing changes while a page is drawn
+  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) }), run, slow, hooks, files, A: f.A }; // GET /events opens, and nothing changes while a page is drawn
 }
 
 // A flat-colour PNG of 2400 x 1600 px: wide enough to overflow a phone if the picture's box does not hold it.
@@ -479,6 +479,45 @@ async function main() {
     seeded.slow.open?.();
     await until("!document.querySelector('.going')");
     if (await run("[...document.querySelectorAll('.rq button')].some((b) => b.textContent === 'Send back…')")) lines.push("walk: an answered Send back kept its doing word");
+    // The default place is down: its places are read again with each read of Home (the minute timer is one), and a late answer of an older read is not put back.
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "const si=window.setInterval;window.setInterval=(f,ms)=>{if(ms===60000)window.__minute=f;return si(f,ms)};const sf=window.fetch;window.__held=[];window.fetch=async(u,o)=>{if(window.__fail&&String(u).startsWith('/api/backlog'))throw new Error('down');const r=await sf(u,o);if(window.__hold&&String(u).startsWith('/api/start'))await new Promise((x)=>__held.push(x));return r}" });
+    const allUp = seeded.A.up, down = () => false, startOn = "!!document.querySelector('.htop a.hb.key')", startsOff = "!!document.querySelector('.htop button.hb.key[disabled]')";
+    const minute = async () => { await run("__minute()"); await new Promise((r) => setTimeout(r, 300)); };
+    seeded.A.up = down;
+    await send("Page.navigate", { url: base + "/" });
+    await until(startsOff);
+    if (!(await run(startsOff))) lines.push("walk: with no place up, Start work is not off");
+    seeded.A.up = (how) => how === "forge";
+    await minute(); await until(startOn);
+    if (!(await run(startOn))) lines.push("walk: a place that came up left Start work off");
+    seeded.A.up = down;
+    await run("window.__hold = true"); await minute(); await until("__held.length === 1");
+    seeded.A.up = allUp;
+    await minute(); await run("__held[0]()"); await new Promise((r) => setTimeout(r, 300));
+    seeded.A.up = down;
+    await minute();
+    if (!(await run(startOn))) lines.push("walk: an old answer about the places was put back after the default place was up again");
+    seeded.A.up = allUp;
+    // The Backlog: a failed read keeps the rows of the same search, and never the rows of another one.
+    await send("Page.navigate", { url: base + "/backlog" });
+    const issues = "document.querySelectorAll('#bl li').length", unread = "!!document.querySelector('.hnil[data-empty=unread]')";
+    await until(issues + " > 12");
+    await run("window.__fail = true"); await minute();
+    if (!(await run(issues + " > 12"))) lines.push("walk: a failed read of the same search dropped the rows");
+    await run("document.querySelector('.hsearch [name=q]').focus()");
+    await send("Input.insertText", { text: "number" }); await press("Enter", "\r");
+    await until(unread);
+    if (!(await run(unread))) lines.push("walk: a search whose read failed keeps the rows of the earlier one");
+    // Enter never presses the button of a selected row that the search box hides.
+    await send("Page.navigate", { url: base + "/backlog" });
+    await until(issues + " > 12");
+    await press("j", "j");
+    await run("document.querySelector('.hsearch [name=q]').focus()");
+    await send("Input.insertText", { text: "number 7" });
+    await run("document.activeElement.blur()");
+    if (!(await run("!!document.querySelector('.cur')?.hidden"))) lines.push("walk: the search box does not hide the selected row");
+    await press("Enter", "\r"); await new Promise((r) => setTimeout(r, 300));
+    if (await run("location.pathname !== '/backlog' || !!document.querySelector('.dlg')")) lines.push("walk: Enter pressed the button of a hidden row");
     // Start work: the button and the line beside it both follow the step (syncStart writes that button's label on each draw). Last: the refresh after it empties the seed.
     const starts = "(() => { const b = document.querySelector('form.start button.primary'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
     await send("Page.navigate", { url: base + "/start?repo=/r/forge&draft=web-home" });

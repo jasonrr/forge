@@ -82,7 +82,7 @@ const loadHome = async (auto) => {
   const was = state.home?.repos.map((r) => r.root).join("\n"), held = state.home && isBusy("details.menu.pick[open]");
   update({ lost: false, ...(home.countKnown ? { counted: home } : {}), ...(held ? { pending: home, home: { ...state.home, codeChanged: home.codeChanged } } : { home, pending: null }) }); // counted: also while a field holds the data back; an unknown count keeps the last one
   if (!auto || state.route.page === "backlog" || was !== home.repos.map((r) => r.root).join("\n")) loadBacklogs();
-  if (home.up) { if (state.places) update({ places: null }); } else if (!state.places && home.repos.length) loadPlaces(home.repos[0].root);
+  if (home.up) { placed = ++askedP; if (state.places) update({ places: null }); } else if (home.repos.length) loadPlaces(home.repos[0].root);
   if ((gone || addr) && !auto) { // its toast shows once, and the address asks no more
     const { gone: _, auto: __, ...params } = state.route.params, route = { ...state.route, params };
     history.replaceState(null, "", hrefOf(route));
@@ -92,18 +92,34 @@ const loadHome = async (auto) => {
 
 // The issues of each repository Home knows, for the Backlog and its count. One that did not answer keeps what it had.
 let askedB = 0;
+const searchOf = new WeakMap(); // a repository's backlog data -> the search it answers
 const findOf = ({ page, params: { q, by, label } }) => (page === "backlog" ? Object.fromEntries(Object.entries({ q, by, label }).filter(([, v]) => v !== undefined)) : {});
 const loadBacklogs = async () => {
-  const n = ++askedB, find = findOf(listRoute(state.under)), got = await Promise.all((state.home?.repos ?? []).map(async ({ root }) => {
+  const n = ++askedB, find = findOf(listRoute(state.under)), search = JSON.stringify(find), got = await Promise.all((state.home?.repos ?? []).map(async ({ root }) => {
     try {
       const r = await fetch("/api/backlog?" + new URLSearchParams(Object.entries({ repo: root, ...find }).flatMap(([k, v]) => [v].flat().map((x) => [k, x]))), { headers: JSON_HEAD });
-      if (r.status === 200) return [root, await r.json()];
+      if (r.status === 200) {
+        const data = await r.json();
+        searchOf.set(data, search);
+        return [root, data];
+      }
     } catch { /* said on the page */ }
-    return [root, state.backlogs[root] ?? "failed"];
+    const had = state.backlogs[root];
+    return [root, searchOf.get(had) === search ? had : "failed"]; // rows of another search are never kept
   }));
   if (n === askedB) update({ backlogs: Object.fromEntries(got) });
 };
-const loadPlaces = async (repo) => { try { const r = await fetch("/api/start?" + new URLSearchParams({ repo }), { headers: JSON_HEAD }); if (r.status === 200) update({ places: (await r.json()).places }); } catch { /* the next read of Home asks again */ } };
+// Each ask takes the next number, and so does a read of Home with the default place up: an answer older than the one taken last is dropped, so it never puts old places back.
+let askedP = 0, placed = 0;
+const loadPlaces = async (repo) => {
+  const n = ++askedP;
+  try {
+    const r = await fetch("/api/start?" + new URLSearchParams({ repo }), { headers: JSON_HEAD });
+    if (r.status !== 200) return;
+    const { places } = await r.json();
+    if (n > placed) { placed = n; update({ places }); }
+  } catch { /* the next read of Home asks again */ }
+};
 
 // An answer for a tab the person has left is dropped too: each tap on a tab is a route of its own.
 // The open editor holds text that is not its base: the track going away must not take it.
@@ -432,7 +448,7 @@ function App() {
     systemDark.addEventListener("change", () => update({}));
     root.addEventListener("change", (e) => { typed.note(e.target); syncStart(); });
     setInterval(() => {
-      if (failed || live?.readyState !== EventSource.OPEN) load(true);
+      if (failed || live?.readyState !== EventSource.OPEN || (!onTrack() && state.home?.up === false)) load(true); // default place down: another one can come up with no "changed"
       if (live?.readyState === EventSource.CLOSED) follow(streamOf(state)); // one bad answer closes it for good
       if (!onTrack()) loadBacklogs();
     }, 60000);

@@ -79,10 +79,10 @@ test("labels and search narrow the list", async () => {
   assert.equal(z.invite, 'No issue matches "zzz" with bug');
 });
 
-test("no multiplexer: no Start link", async () => {
+test("no multiplexer: a row still says Start or Resume, and Home's own rule turns the button off", async () => {
   const j = await api(setup({ over: { up: () => false } }), "repo=/r/forge");
   assert.equal(j.up, false);
-  assert.ok(j.rows.length && j.rows.every((r) => r.start === null));
+  assert.deepEqual(j.rows.map((r) => [r.number, r.start]), [[1, "Start"], [2, "Start"], [3, "Resume"]]);
 });
 
 test("an issue title is plain text in the data", async () => {

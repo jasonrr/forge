@@ -237,8 +237,9 @@ const byRepo = (rows, repos, needs, why) => { // idle: what a heading with no co
 // What the list of a view shows: { kind: "rows", groups } or one empty state, { kind, title, text?, act? }. The one place that decides it, so a page is never blank.
 // failed: the last read of Home's own data failed. act: { label, start } (Start work; start is a repository or null), { label, href } or { label, again }.
 const GONE = { kind: "engine", title: "Home cannot reach the engine.", text: "It is not running on your Mac, so Home cannot show what your agents are doing.", act: { label: "Try again", again: true } };
+const UNREAD = { kind: "unreached", title: "Web Home does not answer.", text: "Home cannot read its data, so it cannot show what your agents are doing.", act: GONE.act };
 export function screenOf(at, { home = null, backlogs = {}, failed = false }) {
-  if (!home) return failed ? GONE : { kind: "loading", title: "Loading" };
+  if (!home) return failed ? UNREAD : { kind: "loading", title: "Loading" };
   const repo = filterOf(at, home), known = repo && nameOf(repo, home);
   if (!home.repos.length) return !home.loaded ? { kind: "loading", title: "Loading" } : home.engineDown ? GONE : { kind: "norepos", title: "No repos found.", text: "Home shows the repos in your forge-repos file, and that file lists none.", act: { label: "Try again", again: true } };
   if (at.view === "backlog") {

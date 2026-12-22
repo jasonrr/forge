@@ -165,7 +165,7 @@ export const WHERE_STEPS = [
 // What Home's data can be, and the empty state that each view then shows (null: rows). With a filter, and with "only what needs me", the words differ: states.test.js holds them.
 export const WHERE_DATA = {
   "nothing read yet": { home: "loading", backlog: "loading", done: "loading" },
-  "the first read failed": { home: "engine", backlog: "engine", done: "engine" },
+  "the first read failed": { home: "unreached", backlog: "unreached", done: "unreached" },
   "no repositories": { home: "norepos", backlog: "norepos", done: "norepos" },
   "the engine is down": { home: "engine", backlog: "noissues", done: "engine" },
   "the issues are loading": { home: "first", backlog: "loading", done: "nodone" },

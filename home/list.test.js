@@ -244,7 +244,7 @@ test("the top: the title names the repository, Group is a switch of links on Hom
   assert.ok(!off.some((n) => "data-start" in n.props) && off.some((n) => n.tag === "button" && n.props.disabled && n.props.title === "No window."));
   const notes = (list) => list.filter((n) => has(n, "note")).map(txt).filter((s) => !/running different code/.test(s)); // that one is hidden
   assert.deepEqual(notes(off), ["Start work is off: No window."]); // said in words, and not that the buttons are hidden
-  assert.match(notes(page({}, { home: HOME(TWO, { up: false }) }))[0], /^No multiplexer answers/); // Start work is on
+  assert.deepEqual(notes(page({}, { home: HOME(TWO, { up: false }) })), ["The place where a row starts its agent does not answer, so rows have no button for their next step or to open their agent."]); // Start work is on: another place is up
   assert.deepEqual(notes(page()), []);
   assert.match(CSS, /\.hm button:disabled\[title\]\{pointer-events:auto\}/); // the reason shows on a greyed button too
 });

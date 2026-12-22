@@ -381,6 +381,7 @@ test("where: the empty states with a filter, and their words", () => {
   assert.deepEqual(says("rows", { view: "backlog", repo: "/r/b" }), ["noissues", "No open issues in b.", "You can describe the work instead.", "Start work", "Open issues on GitHub"]);
   assert.deepEqual(says("nothing to show", { view: "backlog" }), ["noissues", "No open issues in any repo.", "You can describe the work instead.", "Start work", null]);
   assert.deepEqual(says("the engine is down", {}), ["engine", "Home cannot reach the engine.", "It is not running on your Mac, so Home cannot show what your agents are doing.", "Try again", null]);
+  assert.deepEqual(says("the first read failed", {}), ["unreached", "Web Home does not answer.", "Home cannot read its data, so it cannot show what your agents are doing.", "Try again", null]);
   assert.deepEqual(says("no repositories", {}), ["norepos", "No repos found.", "Home shows the repos in your forge-repos file, and that file lists none.", "Try again", null]);
   assert.deepEqual(says("the issues are loading", { view: "backlog" }).slice(0, 2), ["loading", "Loading issues"]);
   const { home, backlogs } = DATA3.rows, calm = { backlogs, home: { ...home, lanes: home.lanes.map((l) => (l.key === "needs" ? { ...l, rows: [] } : l)) } }, at = { view: "home", repo: null, group: "status", needs: false };

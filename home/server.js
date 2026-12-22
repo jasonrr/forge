@@ -476,7 +476,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const rows = shown.map((i) => {
         const c = backlogCells(i, { me, now });
         return { number: i.number, ref: c.ref, url: typeof c.url === "string" && c.url.startsWith("https://") ? c.url : null, title: c.title, sub: c.sub, labels: c.labels, from: c.from, by: c.by, age: c.age,
-          start: up ? (pausedBranch(i) !== null ? "Resume" : "Start") : null, text: `${i.number} ${c.title} ${c.sub} ${c.labels.join(" ")}`.toLowerCase() };
+          start: pausedBranch(i) !== null ? "Resume" : "Start", text: `${i.number} ${c.title} ${c.sub} ${c.labels.join(" ")}`.toLowerCase() };
       });
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify({
         here: { root: here.root, name: here.root.split("/").pop() }, issuesUrl: httpsOnly(core.repos.find((r) => r.root === here.root)?.data.repoUrl + "/issues"), repos: core.repos.map((r) => ({ root: r.root, label: repoLabel(r, core.repos) })), up, stale, by, q,
