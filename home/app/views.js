@@ -2,7 +2,7 @@
 // A field a person can change gets its first state by defaultChecked or defaultValue, never checked or value: Preact would write those over what the person picked or typed.
 import { html } from "../vendor/htm-preact.mjs";
 import { ICONS, SVG_ATTRS } from "./icons.js";
-import { hrefOf, CODE_CHANGED } from "./logic.js";
+import { hrefOf, CODE_CHANGED, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, needsMe } from "./logic.js";
 import { Chat } from "./chat.js";
 
 const NO_MULTIPLEXER = "No multiplexer answers on this machine. Buttons that start an agent are hidden.";
@@ -56,14 +56,15 @@ const ReplyText = () => html`<input type="text" name="text" placeholder="message
 
 // What a row asks: its open requests, else the command its agent wants approved, else the Reply box. An approval and a Reply are keyed by their run and the id they answer.
 // place: the fields that say where a tap comes back to: Home's repository, or a track's { repo, track, tab }.
-export const Ask = ({ ask, repo = "", place = { repo } }) => {
+// unfold: the Reply box is open from the start, as in an open row.
+export const Ask = ({ ask, repo = "", place = { repo }, unfold = false }) => {
   const { requests, approve, reply, noReply } = ask ?? {};
   if (requests) return html`<div class="ask">${requests.map((q) => html`<${Request} key=${q.id} q=${q} place=${place} />`)}</div>`;
   if (approve) return html`<div class="ask" key=${approve.card + ":" + approve.id}><div class="rq"><div class="cap"><b>Permission</b></div><div><code>${approve.text}</code></div><${Post} action="/approve" fields=${{ card: approve.card, expect: approve.id, ...place }}><${AllowDeny} /></${Post}></div></div>`;
   if (noReply) return html`<div class="ask" key=${noReply.card + ":off"}><button class="btn" disabled title=${noReply.why}>Reply</button><p class="hints">${noReply.why}</p></div>`;
   if (!reply) return null;
   const { questions } = reply, fields = { card: reply.card, ...place, expectAsk: reply.expectAsk };
-  if (!questions.length) return html`<details class="reply" key=${reply.card + ":" + reply.expectAsk}><summary class="btn">Reply</summary><${Post} action="/reply" fields=${fields}><${ReplyText} /></${Post}></details>`;
+  if (!questions.length) return html`<details class="reply" key=${reply.card + ":" + reply.expectAsk} open=${unfold || null}><summary class="btn">Reply</summary><${Post} action="/reply" fields=${fields}><${ReplyText} /></${Post}></details>`;
   const [one] = questions;
   return html`<div class="ask" key=${reply.card + ":" + reply.expectAsk}><div class="rq">${questions.length === 1
     ? html`<${Question} text=${one.text}>${one.options.length ? html`<${Post} action="/reply" fields=${fields}>${one.options.map((o) => html`<button name="text" value=${one.text + " " + o}>${o}</button>`)}</${Post}>` : null}</${Question}>`
@@ -90,6 +91,37 @@ export const Row = ({ row, picks, repo = "" }) => {
   return html`${row.dense
     ? html`<div class="row dense" data-row=${row.key} data-lane=${row.lane}><span class="ref">${row.ref}</span>${title}<span class="meta">${row.meta}</span>${acts}</div>`
     : html`<div class="row" data-row=${row.key} data-lane=${row.lane}>${glyph}<span class="two">${title}<span class="meta">${row.meta}</span></span>${acts}</div>`}${deliveries}${asks}`;
+};
+
+// --- The list views. Class names start with h; their CSS is the last part of page.js. ---
+// The one button of a row (buttonOf in logic.js). data-do: what Enter presses. A button that opens the row has data-open, the row's key (main.js).
+const RowButton = ({ button: b, row }) => {
+  const cls = "hb " + (row.t.status.group === "needs" ? "pri" : row.t.status.group === "stuck" ? "key" : "flat");
+  return b.kind === "post" ? html`<${Post} action=${b.action} fields=${b.fields}><button class=${cls} name=${b.name} value=${b.value} data-do>${b.label}</button></${Post}>`
+    : b.kind === "link" ? html`<a class=${cls} href=${b.href} data-do>${b.label}</a>`
+    : b.kind === "off" ? html`<button type="button" class="hb flat" disabled title=${b.why}>${b.label}</button>`
+    : html`<button type="button" class=${cls} data-open=${row.key} aria-expanded="false" data-do>${b.label}</button>`;
+};
+// The six phases as lamps: done, now (in the colour of the row's status) and to come.
+const Lamps = ({ t: { phase, status } }) => (phase ? html`<span class="hph" role="img" aria-label=${phase.word} title=${phase.word}>${Array.from({ length: 6 }, (_, i) => html`<i class=${i < phase.at ? "dn" : i === phase.at ? "now g-" + status.group : null}></i>`)}</span>` : html`<span class="hph"></span>`);
+const Trace = ({ activity, bars }) => { const { width, paths } = traceOf(activity, bars); return html`<svg class=${"htr b" + bars} viewBox=${"0 0 " + width + " 20"} width=${width} height="20" aria-hidden="true">${paths.map(([k, d]) => html`<path key=${k} class=${"x-" + k} d=${d} />`)}</svg>`; };
+const sum = (list) => list.reduce((a, b) => a + b, 0), many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const activitySays = (a) => (a ? `Last 2 hours: ${many(sum(a.tools), "tool")}, ${sum(a.failed)} failed, ${many(sum(a.commits), "commit")}` : "No activity in the last 2 hours");
+// An answer that did not arrive (deliveries): said on the closed row, with its words.
+const Undelivered = ({ texts }) => (texts.length ? html`<span class="hdl" title=${texts.join(" · ")}><${Icon} name="triangle-alert" /><span>${texts.join(" · ")}</span></span>` : null);
+const CHECKED = { passed: "passed", failed: "failed", running: "running" };
+
+// A track as one row. picks: home.picks of its repository. repo: the one its taps come back to. status: grouped by status, so the row names its repository. open: its open part is drawn, today's Ask and Acts.
+export const ListRow = ({ row, picks, repo = "", status = false, open = false, now }) => {
+  const { t } = row, { button, more } = buttonOf(row, repo), icon = status ? null : iconOf(row), where = whereOf(t), group = t.status.group, say = open && t.line && !row.card?.parts;
+  const title = row.href ? html`<a class="htt" href=${row.href}>${row.title}</a>` : html`<span class="htt">${row.title}</span>`;
+  const pr = () => (t.pr ? html`#${t.pr.number} <i class=${"c-" + t.pr.checks}>${t.pr.draft ? "draft" : CHECKED[t.pr.checks] ?? ""}</i>` : null), quiet = !row.deliveries.length;
+  return html`<li class=${"hrow g-" + group + (status ? " hst" : "") + (open ? " hon" : "")} data-row=${row.key} data-lane=${row.lane}>${icon && icon !== "s-work" ? html`<${Icon} name=${icon} cls="hgl" />` : html`<span class="hgl"></span>`}
+<div class="htc">${title}<div class="hsb">${status && t.repo ? html`<span class="hrn">${t.repo.label}</span>` : null}${row.url ? html`<a class="hpl" href=${row.url} target="_blank" rel="noreferrer" title=${row.urlLabel}>${pr() ?? "Link ↗"}</a>` : null}<${Undelivered} texts=${row.deliveries} />${quiet && !status && t.branch ? html`<span class="hbr">${t.branch}</span>` : null}${quiet ? html`<span class="hnt">${t.line.split("\n")[0]}</span>` : null}</div></div>
+<${Lamps} t=${t} /><span class="hpw">${phaseWord(t.phase)}</span><span class="hpn">${t.plan ? t.plan.done + "/" + t.plan.total : ""}</span><span class="hac" role="img" aria-label=${activitySays(t.activity)} title=${activitySays(t.activity)}><${Trace} activity=${t.activity} bars=${1} /><${Trace} activity=${t.activity} bars=${2} /></span>
+<span class="hmeta"><span class="hc k-is">${t.issue ? "#" + t.issue : ""}</span><span class="hc k-ru">${where.place ? html`${where.place} <i>${where.model}</i>` : null}</span>${row.url ? html`<a class="hc k-pr" href=${row.url} target="_blank" rel="noreferrer" title=${row.urlLabel} data-out>${pr() ?? "Link ↗"}</a>` : html`<span class="hc k-pr">${pr()}</span>`}<span class="hc k-la">${ago(t.last, now)}</span></span>
+<span class="hact">${button && !open ? html`<${RowButton} button=${button} row=${row} />` : null}${more || open ? html`<button type="button" class="hmore" data-open=${row.key} aria-expanded=${open ? "true" : "false"} aria-label=${(open ? "Close " : "More for ") + row.title}><${Icon} name="chevron-down" /></button>` : null}</span>${open
+    ? html`<div class="hopen" tabindex="-1" role="group" aria-label=${"More for " + row.title}>${say ? html`<p class="why">${t.line}</p>` : null}${row.card?.parts ? html`<${Parts} parts=${row.card.parts} />` : null}${row.deliveries.map((text) => html`<${Note} text=${text} />`)}${row.ask ? html`<${Ask} ask=${row.ask} repo=${repo} unfold=${true} />` : null}<${Acts} row=${row} picks=${picks} repo=${repo} you=${needsMe(row) && !row.ask} /></div>` : null}</li>`;
 };
 
 // hrefFor(root): the link of one repository. Nothing with one repository or none.

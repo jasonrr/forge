@@ -3,7 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, screenOf, talliesOf, rowsOf } from "./app/logic.js";
 import { ICONS } from "./app/icons.js";
-import { askFor } from "./page.js";
+import { askFor, CSS } from "./page.js";
+import { ListRow, Icon, Markdown } from "./app/views.js";
+import { html } from "./vendor/htm-preact.mjs";
 
 const T = (group, sub = null, over = {}) => ({ repo: { root: "/r/a", label: "a", icon: "hammer" }, branch: "feat/x", status: { group, sub }, title: "X", line: "it waits", phase: null, plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: null, activity: null, ...over });
 const ROW = (t, over = {}) => ({ key: "run::x", lane: "needs", root: "/r/a", title: "X", href: "/track?repo=%2Fr%2Fa&path=%2Fw%2Fx", url: null, urlLabel: "Open on GitHub", dense: false, ref: "", meta: "", icon: "circle", tone: null, card: { tone: "you", label: "Needs you", text: "", facts: [] }, deliveries: [], acts: [], ask: null, t, ...over });
@@ -104,4 +106,98 @@ test("startOff: Start work is off with its reason when there is nothing to start
   assert.equal(startOff(HOME([], { up: false })), null); // the places are not read yet
   assert.equal(startOff(HOME([], { up: false }), [off[0], { key: "forge", off: null }]), null);
   assert.equal(startOff(HOME([], { up: false }), off), "No window. Relay is off.");
+});
+
+// A vnode tree opened with plain calls: the components of the lists use no hook. Each node: { tag, key, props, kids }, or a text.
+const nodes = (v) => (v == null || typeof v === "boolean" ? [] : Array.isArray(v) ? v.flatMap(nodes) : typeof v !== "object" ? [String(v)]
+  : typeof v.type === "function" ? nodes(v.type(v.props)).map((n) => (v.type === Icon || v.type === Markdown ? { ...n, html: true } : n)) : [{ tag: v.type, key: v.key, props: v.props, kids: nodes(v.props.children) }]);
+const walk = (list) => list.flatMap((n) => (typeof n === "string" ? [] : [n, ...walk(n.kids)])), all = (v) => walk(nodes(v)), txt = (n) => (typeof n === "string" ? n : n.kids.map(txt).join(""));
+const has = (n, c) => String(n.props.class ?? "").split(" ").includes(c), one = (list, c) => { const found = list.filter((n) => has(n, c)); assert.equal(found.length, 1, c); return found[0]; };
+const fields = (form) => Object.fromEntries(walk(form.kids).filter((n) => n.tag === "input" && n.props.type === "hidden").map((n) => [n.props.name, n.props.value]));
+const draw = (row, props = {}) => all(html`<${ListRow} row=${row} repo="/r/a" now=${1e12} ...${props} />`);
+
+test("ListRow: the facts of a track in their columns", () => {
+  const t = T("work", null, { phase: { at: 2, word: "Building" }, plan: { done: 4, total: 7 }, issue: 105, runs: { where: "terminal", model: null }, pr: { number: 846, draft: true, checks: "failed" }, last: 1e12 - 22 * 60000, line: "Writing the guard\nmore" });
+  const list = draw(ROW(t, { url: "https://github.com/o/a/pull/846", ask: { reply: { card: "c", expectAsk: "", questions: [] } } }));
+  assert.deepEqual([list[0].tag, list[0].props["data-row"], list[0].props["data-lane"]], ["li", "run::x", "needs"]);
+  assert.deepEqual(["htt", "hbr", "hnt", "hpw", "hpn", "k-is", "k-ru", "k-pr", "k-la"].map((c) => txt(one(list, c)).trim()), ["X", "feat/x", "Writing the guard", "Build", "4/7", "#105", "Terminal", "#846 draft", "22m"]);
+  assert.deepEqual([one(list, "htt").props.href, one(list, "k-pr").props.href, one(list, "k-pr").props.target, one(list, "k-pr").props.rel], ["/track?repo=%2Fr%2Fa&path=%2Fw%2Fx", "https://github.com/o/a/pull/846", "_blank", "noreferrer"]);
+  assert.deepEqual(one(list, "hph").kids.map((i) => i.props.class), ["dn", "dn", "now g-work", null, null, null]);
+  assert.equal(one(list, "hph").props["aria-label"], "Building");
+  assert.ok(!list.some((n) => "style" in n.props)); // the CSP
+  const bare = draw(ROW(T("idle", null, { line: "" }), { href: null })); // nothing known: empty cells in the same columns
+  assert.deepEqual(["hpw", "hpn", "k-is", "k-ru", "k-pr", "k-la"].map((c) => txt(one(bare, c)).trim()), ["", "", "", "", "", ""]);
+  assert.equal(one(bare, "htt").tag, "span");
+  assert.equal(one(bare, "hac").props["aria-label"], "No activity in the last 2 hours");
+});
+
+test("ListRow: the pull request is also a link in the quiet line, for the widths where its column goes", () => {
+  const list = draw(ROW(T("work", null, { pr: { number: 846, draft: true, checks: null } }), { url: "https://github.com/o/a/pull/846" })), quiet = one(walk(one(list, "hsb").kids), "hpl");
+  assert.deepEqual([quiet.tag, quiet.props.href, quiet.props.target, quiet.props.rel, txt(quiet)], ["a", "https://github.com/o/a/pull/846", "_blank", "noreferrer", "#846 draft"]);
+  assert.ok(!draw(ROW(T("work"))).some((n) => has(n, "hpl")));
+  // Each rule that hides the column shows the link, and the phone has the column's own link in its last line.
+  for (const [rule] of CSS.matchAll(/@container hlist[^{]*\{(?:[^{}]*\{[^}]*\})*\}/g)) assert.equal(/\.k-pr\{display:none\}/.test(rule), rule.includes(".hpl{display:inline}"), rule.slice(0, 60));
+  assert.match(CSS, /\.hrow \.k-pr\{display:block\}/);
+});
+
+test("ListRow: an answer that did not arrive is said on the closed row, in its quiet line", () => {
+  for (const status of [false, true]) {
+    const said = one(walk(one(draw(ROW(T("needs", "answer"), { deliveries: ["Answer delivery failed · its session ended"] }), { status }), "hsb").kids), "hdl");
+    assert.deepEqual([txt(said), said.props.title, said.kids[0].tag], ["Answer delivery failed · its session ended", "Answer delivery failed · its session ended", "svg"]);
+  }
+  assert.ok(!draw(ROW(T("needs", "answer"))).some((n) => has(n, "hdl")));
+});
+
+test("ListRow: an opened row with a Reply shows its box at once and names its part, which main.js gives the focus", () => {
+  const open = draw(ROW(T("needs", "answer"), { ask: { reply: { card: "c", expectAsk: "", questions: [] } } }), { open: true }), part = one(open, "hopen");
+  assert.deepEqual([part.props.tabindex, part.props.role, part.props["aria-label"]], ["-1", "group", "More for X"]);
+  assert.equal(open.find((n) => n.tag === "details").props.open, true);
+  assert.ok(!open.some((n) => "autofocus" in n.props));
+});
+
+test("ListRow: by status it names its repository; by repository it has the picture of its status", () => {
+  const row = ROW(T("needs", "merge"));
+  assert.equal(txt(one(draw(row, { status: true }), "hrn")), "a");
+  const own = draw(row);
+  assert.ok(!own.some((n) => has(n, "hrn")) && one(own, "hgl").tag === "svg");
+  assert.equal(one(draw(row, { status: true }), "hgl").tag, "span");
+  for (const g of ["work", "idle"]) assert.equal(one(draw(ROW(T(g))), "hgl").tag, "span", g);
+});
+
+test("ListRow: one button, with the fields its form has today; the rest is in the open part, today's Ask and Acts, and then the button is not drawn twice", () => {
+  const row = ROW(T("needs", "merge"), { ask: { requests: [Q({ typed: "or type what to change" })] }, acts: [STOP], deliveries: ["Not delivered"] });
+  const shut = draw(row), form = shut.filter((n) => n.tag === "form");
+  assert.deepEqual(form.map((f) => [f.props.method, f.props.action, fields(f)]), [["post", "/answer", { id: "q1", repo: "/r/a" }]]);
+  const b = shut.filter((n) => "data-do" in n.props);
+  assert.deepEqual(b.map((n) => [n.props.class, n.props.name, n.props.value, txt(n)]), [["hb pri", "pick", "Merge", "Merge"]]);
+  assert.deepEqual(shut.filter((n) => "data-open" in n.props).map((n) => [n.props.class, n.props["data-open"], n.props["aria-expanded"], n.props["aria-label"]]), [["hmore", "run::x", "false", "More for X"]]);
+  const open = draw(row, { open: true });
+  assert.ok(!open.some((n) => "data-do" in n.props));
+  assert.deepEqual(open.filter((n) => n.tag === "form").map((f) => f.props.action), ["/answer", "/answer", "/stop"]);
+  assert.deepEqual(open.filter((n) => n.props.name === "pick").map((n) => n.props.value), ["Merge", "Send back"]);
+  assert.ok(open.some((n) => has(n, "note") && txt(n) === "Not delivered"));
+  assert.equal(open.find((n) => n.props["data-open"]).props["aria-expanded"], "true");
+});
+
+test("ListRow: Answer… opens the row and posts nothing; a Reply that cannot run is drawn off with its reason; a stuck row's key is not yellow", () => {
+  const ask = draw(ROW(T("needs", "answer"), { ask: { requests: [Q({ kind: "question" })] } })), b = one(ask, "hb");
+  assert.deepEqual([b.tag, b.props.type, b.props.class, b.props["data-open"], txt(b)], ["button", "button", "hb pri", "run::x", "Answer…"]);
+  assert.ok(!ask.some((n) => n.tag === "form" || has(n, "hmore")));
+  const off = one(draw(ROW(T("needs", "answer"), { ask: { noReply: { card: "c", why: "Its session ended." } } })), "hb");
+  assert.deepEqual([off.props.disabled, off.props.title, "data-do" in off.props], [true, "Its session ended.", false]);
+  assert.equal(one(draw(ROW(T("stuck"), { ask: { reply: { card: "c", expectAsk: "", questions: [] } } })), "hb").props.class, "hb key");
+  const deny = draw(ROW(T("needs", "answer"), { ask: { approve: { card: "c", id: "s1", text: "ls" } } }), { open: true }).filter((n) => n.props.name === "act").map((n) => n.props.value);
+  assert.deepEqual(deny, ["deny", "allow"]); // Enter in the reason box presses Deny
+});
+
+test("ListRow: a problem's open part has its text and its steps, and its line only once", () => {
+  const card = { tone: "you", label: "Needs you", text: null, facts: [], parts: [{ label: null, html: "<p>Merged.</p>" }, { label: "Steps", html: "<p>restart</p>" }] };
+  const list = draw(ROW(T("needs", "other"), { card, acts: [{ label: "Done", post: "/activated", fields: { card: "p" }, nokey: true }] }), { open: true });
+  assert.ok(list.some((n) => has(n, "hand")) && !list.some((n) => n.tag === "p" && n.props.class === "why"));
+  assert.deepEqual(list.filter((n) => n.tag === "form").map((f) => f.props.action), ["/activated"]);
+  for (const n of list) if ("dangerouslySetInnerHTML" in n.props) assert.ok(n.html, n.tag);
+});
+
+test("the pictures of the states use only classes that home.css has, and no style of their own", () => {
+  for (const [name, svg] of Object.entries(ICONS)) { assert.doesNotMatch(svg, /style=/, name); for (const [, c] of svg.matchAll(/class="([^"]+)"/g)) for (const k of c.split(" ")) assert.ok(CSS.includes("." + k), name + " " + k); }
 });
