@@ -19,7 +19,7 @@ const findChrome = () => {
 };
 
 // The seed: Home with a Needs-you request, the Full access track /w/feat-x (pull request, tasks, agent, relay chat), and twelve backlog issues.
-// A second repository has one issue and no track; one merged change is Done this week.
+// A second repository has one issue and no track; one merged change is Done this week. Two more, harbor and quarry, have six tracks each, so that a phone's list is much longer than its screen.
 // Not drawn: a draft row with a plan, a confirm page, the plan editor. The design editor needs a run that no longer owns the tree: its page sets the run to "reviewed" and back.
 const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
 const upd = (n, update) => JSON.stringify({ n, at: 1, kind: "update", update });
@@ -57,6 +57,12 @@ function build(png, dir) {
   run.activity = { step: 300, end: Math.floor(Date.now() / 1000), tools: Array.from({ length: 24 }, (_, i) => (i > 3 ? i % 7 : 0)), failed: Array.from({ length: 24 }, (_, i) => +(i === 9)), waiting: Array.from({ length: 24 }, (_, i) => (i > 20 ? 300 : 0)), commits: Array.from({ length: 24 }, (_, i) => +(i === 9 || i === 15)) };
   f.core.repos.push({ root: "/r/second-repository", on: null, error: null, data: { ...emptyData(), nwo: "o/second", repoUrl: "https://github.com/o/second", worktrees: [{ path: "/r/second-repository", branch: "main", main: true }] } });
   f.store.set(f.core.issuesKey(null, "/r/second-repository"), { at: Date.now(), data: [issue(3, "An issue of the second repository", [])] });
+  const tall = "Asks one thing" + "\nThe last answer had no effect, so the run waits.".repeat(60); // an open part of more than a phone's screen
+  for (const name of ["harbor", "quarry"]) {
+    f.core.repos.push({ root: "/r/" + name, on: null, error: null, data: { ...emptyData(), nwo: "o/" + name, repoUrl: "https://github.com/o/" + name, worktrees: [{ path: "/r/" + name, branch: "main", main: true }] } });
+    f.store.set(f.core.issuesKey(null, "/r/" + name), { at: Date.now(), data: [] });
+    for (let i = 1; i <= 6; i++) files.runs.push({ card: name + i, backend: "files", kind: "full-access", state: "working", runState: "asking", actor: "human", reply: true, title: "Track " + i + " of " + name, why: i % 3 === 0 ? tall : "Asks one thing", repo: "o/" + name, clone: "/r/" + name, branch: "feat/" + name + i, base: "main" });
+  }
   d.worktrees.push({ path: "/w/done", branch: "feat/done", main: false }); d.docs["/w/done"] = { design: null, plan: null, designText: null };
   d.prs.push({ id: "P13", number: 13, title: "A change that is merged", body: "", url: "https://github.com/o/forge/pull/13", isDraft: false, state: "MERGED", mergedAt: new Date().toISOString(), headRefName: "feat/done" });
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
@@ -184,6 +190,26 @@ function overlaps() {
   return out;
 }
 
+// Runs in the page, on Home grouped by repository. counts: how many rows each group had before. key: the row that was just opened, or null after a scroll. Every group keeps all its rows, each with its height; nothing but a stuck heading and the bars covers a row; and a heading that is stuck at the top has rows of its own group under it.
+function groupsHold(counts, key) {
+  const out = [], box = (e) => e.getBoundingClientRect(), list = document.querySelector(".hlist"), bar = document.querySelector("#hbar"), top = box(list).top, foot = box(bar).height ? box(bar).top : innerHeight;
+  const at = " (scrolled " + Math.round(list.scrollTop) + ")", groups = [...document.querySelectorAll(".hgrp")];
+  if (groups.map((g) => g.querySelectorAll(".hrow").length).join() !== counts) out.push("q: the groups have lost rows, " + counts + " before" + at);
+  for (const g of groups) {
+    const head = g.querySelector(".hgh"), name = head.querySelector("h2").textContent, rows = [...g.querySelectorAll(".hrow")], h = box(head);
+    for (const r of rows) {
+      const b = box(r), x = b.left + b.width / 2;
+      if (b.height < 40) out.push("q: a row of " + name + " is " + Math.round(b.height) + " px high" + at);
+      for (let y = Math.max(b.top + 2, top); y < Math.min(b.bottom - 2, foot); y += 12) { const hit = document.elementFromPoint(x, y); if (!r.contains(hit) && !hit?.closest("#hbar") && !(hit?.closest(".hgh") === head && h.top < top + 1)) { out.push("q: '" + r.querySelector(".htt").textContent + "' is covered by " + (hit?.className || hit?.tagName) + at); break; } }
+    }
+    if (rows.length && Math.abs(h.top - top) < 1 && box(rows.at(-1)).bottom < h.bottom + 40) out.push("r: the heading " + name + " is stuck at the top with no row of its group under it" + at);
+  }
+  const row = key && document.querySelector("[data-row='" + key + "']");
+  if (key && !row?.querySelector(".hopen")) out.push("q: the row did not open: " + key);
+  else if (key) { const t = box(row.querySelector(".htt")); if (!row.contains(document.elementFromPoint(t.left + 20, t.top + 4))) out.push("s: the title of the opened row is out of sight: " + row.querySelector(".htt").textContent + at); }
+  return out;
+}
+
 // The message shown at once, on its way and refused: what app/chat.js draws.
 const BUBBLES = '<div class="user pend"><div>One side margin, also here.</div><span class="mono">Sending…</span></div><div class="user failed"><div>And the same in the editor.</div><span class="mono">Not sent: the worktree is on another branch than the page showed, /w/feat-x/a/long/path/that/has/no/space/to/wrap/at</span></div>';
 const THUMBS = '<div class="thumb ok" role="listitem"><img alt="a.png"><button type="button" class="gh" aria-label="Remove picture a.png">×</button></div>'.repeat(4); // what app/chat.js draws for four pictures; no src (a data: address is blocked by the CSP)
@@ -217,6 +243,7 @@ async function main() {
     ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } else events.push(d); };
     const send = (method, params = {}) => new Promise((r, j) => { wait.set(++id, (d) => (d.error ? j(new Error(method + ": " + d.error.message)) : r(d.result))); ws.send(JSON.stringify({ id, method, params })); });
     const run = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
+    const settle = () => run("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))"); // Preact's effects run after the next frame
     const until = async (cond, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms && !(await run(cond))) await new Promise((r) => setTimeout(r, 50)); };
     await send("Page.enable"); await send("Log.enable"); await send("Runtime.enable");
     await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')))" });
@@ -266,6 +293,43 @@ async function main() {
         await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
         for (const l of await run("(" + overlaps + ")()")) lines.push(width + " " + label + ": " + l);
       }
+    }
+    // A phone: opening a row, by a tap and by Enter, near the top, the middle and the end of the first, a middle and the last group, never hides a row of another group.
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await send("Page.navigate", { url: base + "/" });
+    await until("document.querySelectorAll('.hrow').length > 12");
+    const counts = await run("[...document.querySelectorAll('.hgrp')].map((g) => g.querySelectorAll('.hrow').length).join()"), hold = async (what, key) => { for (const l of await run("(" + groupsHold + ")(" + JSON.stringify(counts) + "," + JSON.stringify(key) + ")")) lines.push("390 " + what + ": " + l); };
+    const rowAt = (key) => "document.querySelector(\"[data-row='" + key + "']\")";
+    const targets = await run("[...document.querySelectorAll('.hgrp:has(.hrow)')].flatMap((g) => { const l = [...g.querySelectorAll('.hrow:has([data-open])')]; return [l[0], l[l.length >> 1], l.at(-1), g.querySelector(\"[data-row*='t_live']\")].filter(Boolean).map((e) => e.dataset.row); })");
+    if (new Set(targets).size < 9) lines.push("390 open: too few rows to open: " + targets.join());
+    for (const key of new Set(targets)) for (const how of ["under the heading", "middle", "Enter"]) {
+      const what = "open " + key + " (" + how + ")";
+      if (how === "Enter") {
+        await run("document.activeElement.blur()");
+        for (const k of ["Home", ...Array(40).fill("j")]) { if ((await run("document.querySelector('.cur')?.dataset.row")) === key) break; await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, ...(k === "j" ? { text: k } : {}) }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: k }); }
+        if (!(await run("!!" + rowAt(key) + ".querySelector('button[data-open][data-do]')"))) continue; // Enter would run its step
+        await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", text: "\r", windowsVirtualKeyCode: 13 }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", windowsVirtualKeyCode: 13 });
+      } else {
+        const p = await run("(() => { const l = document.querySelector('.hlist'), r = " + rowAt(key) + "; l.scrollTop += r.getBoundingClientRect().top - l.getBoundingClientRect().top - " + (how === "middle" ? 300 : 24) + "; const b = r.querySelector('[data-open]').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()");
+        for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 });
+      }
+      await until("!!" + rowAt(key) + ".querySelector('.hopen')"); await settle();
+      await hold(what, key);
+      if (shots) writeFileSync(join(shots, ("groups " + what).replace(/[^\w]+/g, "-") + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      if (how === "middle") for (const l of await run("(() => { const list = document.querySelector('.hlist'), out = [], hold = " + groupsHold + "; for (let y = 0; y <= list.scrollHeight - list.clientHeight; y += 13) { list.scrollTop = y; out.push(...hold(" + JSON.stringify(counts) + ", null)); } return [...new Map(out.map((l) => [l.split(' (scrolled')[0], l])).values()]; })()")) lines.push("390 " + what + ", scrolled: " + l);
+      await run(rowAt(key) + ".querySelector('.hmore').click()"); await until("!document.querySelector('.hopen')");
+    }
+    // The same while the row above it is open with its tall part, which closes: also in a browser that does not hold the scroll place by itself.
+    const [above, below] = ["run::harbor6:/r/harbor", "run::quarry1:/r/quarry"], openRow = async (key) => { await run(rowAt(key) + ".querySelector('[data-open]').click()"); await until("!!" + rowAt(key) + ".querySelector('.hopen')"); await settle(); };
+    for (const anchor of ["auto", "none"]) {
+      await run("document.querySelector('.hlist').style.overflowAnchor = '" + anchor + "'");
+      await openRow(above); await openRow(below);
+      await hold("open " + below + " while " + above + " was open (overflow-anchor " + anchor + ")", below);
+      await run(rowAt(below) + ".querySelector('.hmore').click()"); await until("!document.querySelector('.hopen')");
+    }
+    if (shots) { // the place where the first group ends under its heading
+      await run("(() => { const l = document.querySelector('.hlist'), g = document.querySelector('.hgrp'); l.scrollTop += g.getBoundingClientRect().bottom - l.getBoundingClientRect().top - 50; })()"); await settle();
+      writeFileSync(join(shots, "groups-end-of-first.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     }
     // No page load: from Home into a track, over its tabs and back, one document the whole way.
     seeded.run.state = "working";
@@ -329,6 +393,24 @@ async function main() {
     if (await run("__posts.length")) lines.push("walk: a look at the rows posted " + (await run("__posts.join()")));
     await run("(() => { const f = document.querySelector('.hopen [name=q1]'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); })()");
     await step("the row, closed again", [opener], "!document.querySelector('.hopen')");
+    // A key pressed in the Backlog's search box is the box's own, and the box holds no new data back.
+    await step("the Backlog", [".hrail a.hnav", "Backlog"], at("/backlog", "document.querySelectorAll('#bl li').length > 12"));
+    await run("document.querySelector('.hsearch [name=q]').focus()");
+    for (const k of "jknor") await press(k, k);
+    for (const k of ["Home", "End", "ArrowDown", "Escape"]) await press(k);
+    await new Promise((r) => setTimeout(r, 200));
+    const typedIn = await run("[document.querySelector('.hsearch [name=q]').value, location.pathname, !!document.querySelector('.dlg'), __posts.length].join()");
+    if (typedIn !== ",/backlog,false,0") lines.push("walk: keys in the search box, then Escape, gave " + typedIn);
+    for (const k of "jknor") await press(k, k);
+    if ((await run("document.querySelector('.hsearch [name=q]').value")) !== "jknor") lines.push("walk: the search box did not take j k n o r");
+    seeded.files.runs.find((r) => r.card === "c6").title = "Two questions, renamed";
+    await seeded.hooks.onChange();
+    await new Promise((r) => setTimeout(r, 500));
+    if (await run("!!document.querySelector('#newdata')")) lines.push("walk: the search box holds new data back");
+    await press("Enter", "\r");
+    await until(at("/backlog?q=jknor"));
+    if (!(await run(at("/backlog?q=jknor", "!document.querySelector('.dlg') && __posts.length === 0")))) lines.push("walk: Enter in the search box gave " + (await run("location.pathname + location.search")));
+    await step("Home from a search", [".hrail a.hnav", "Home"], at("/", "document.querySelector('.hlist').textContent.includes('Two questions, renamed')"));
     // Between a phone and a desktop the rail has no room for the links to the other machines.
     await send("Emulation.setDeviceMetricsOverride", { width: 820, height: 800, deviceScaleFactor: 1, mobile: false });
     if (!(await run("[...document.querySelectorAll('.halso a')].some((a) => a.checkVisibility())"))) lines.push("walk: at 820 px no link to another machine is drawn");
@@ -363,6 +445,34 @@ async function main() {
     seeded.slow.open?.();
     await until("!document.querySelector('.dlg.small') && !document.querySelector('.going')");
     if (await run("!!document.querySelector('.dlg.small, .going, [aria-busy]')")) lines.push("walk: an answered tap still looks as if it runs");
+    // A note whose row is closed while its POST runs: sent text does not come back, and text typed after the send stays.
+    const more = ["[data-row*='c1'] .hmore"], note = "document.querySelector(\"[data-row*='c1'] .hopen :is(textarea, input[type=text])\")", shut = "!document.querySelector('.hopen')";
+    const type = async (text) => { await run(note + ".focus()"); await send("Input.insertText", { text }); };
+    const posted = () => until("!document.querySelector('.going') && window.__answered === true");
+    await run("(() => { const f = window.fetch; window.fetch = async (u, o) => { if (o?.method !== 'POST') return f(u, o); window.__answered = false; const r = await f(u, o); setTimeout(() => { window.__answered = true; }, 200); return r; }; })()");
+    for (const [what, meanwhile, want] of [
+      ["closed", async () => {}, ""],
+      ["closed and opened again", async () => { await step("the row, again", more, "!!" + note); }, ""],
+      ["closed, with newer text", async () => { await step("the row, again", more, "!!" + note); await settle(); await run(note + ".select()"); await type("newer"); }, "newer"],
+      ["closed, with newer text and closed again", async () => { await step("the row, again", more, "!!" + note); await settle(); await run(note + ".select()"); await type("newest"); await step("the row, closed again", more, shut); }, "newest"],
+    ]) {
+      await step("the row of a note", more, "!!" + note);
+      await settle();
+      await run(note + ".select()"); await type("please fix X");
+      seeded.slow.open = null;
+      await step("Send note", [".hopen .rq button", "Send note"], "!!document.querySelector('.going')");
+      await step("the row, closed", more, shut);
+      await meanwhile();
+      for (let i = 0; i < 60 && !seeded.slow.open; i++) await new Promise((r) => setTimeout(r, 50));
+      seeded.slow.open?.();
+      await posted();
+      await settle();
+      if (await run(shut)) await step("the row, after its answer", more, "!!" + note);
+      await settle();
+      const got = await run(note + "?.value");
+      if (got !== want) lines.push("walk: a note sent from a row that was " + what + " leaves '" + got + "' in the box, not '" + want + "'");
+      await step("the row, closed at the end", more, shut);
+    }
     // The same on a button in a row, with no confirm.
     await step("the row of Merge", ["[data-row*='c1'] .hmore"], "!!document.querySelector('.hopen .rq')");
     await step("Send back", [".hopen .rq form[action='/answer'] button", "Send back"], "[...document.querySelectorAll('[data-row] .going')].some((b) => b.textContent === 'Send back…')");

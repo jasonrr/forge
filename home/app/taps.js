@@ -3,7 +3,7 @@
 import { doing } from "./logic.js";
 
 // A form's own name, to find it again when its row was drawn anew (another lane, another grouping): the row, the action and the hidden fields. Text a person typed is not in it, nor `repo`: that is where the tap comes back to, and the filter changes it.
-const nameOf = (form) => JSON.stringify([form.closest("[data-row]")?.dataset.row ?? null, form.getAttribute("action"), ...[...form.querySelectorAll("input[type=hidden]")].filter((f) => f.name !== "repo").map((f) => [f.name, f.value])]);
+export const nameOf = (form) => JSON.stringify([form.closest("[data-row]")?.dataset.row ?? null, form.getAttribute("action"), ...[...form.querySelectorAll("input[type=hidden]")].filter((f) => f.name !== "repo").map((f) => [f.name, f.value])]);
 const wordsOf = (button) => (button.firstChild?.nodeType === 3 ? button.firstChild : null); // the text node is Preact's own: it stays. An icon has none
 
 export const fieldsOf = (el) => [...el.querySelectorAll("input:not([type=hidden]), textarea")];
@@ -11,11 +11,14 @@ export const fieldsOf = (el) => [...el.querySelectorAll("input:not([type=hidden]
 // What a person typed or picked in the open part of a row. The part goes when the row closes, moves to another group or is filtered away, so each value is kept here by its form's name and its own, and put back after each draw.
 // It lasts until its form's POST ran, or the page is loaded again.
 export function typedOf(root) {
-  const kept = new Map(), box = (f) => f.type === "radio" || f.type === "checkbox", keyOf = (form, f) => JSON.stringify([nameOf(form), f.name, box(f) ? f.value : null]);
+  const kept = new Map(), box = (f) => f.type === "radio" || f.type === "checkbox", keyIn = (name, f) => JSON.stringify([name, f.name, box(f) ? f.value : null]), keyOf = (form, f) => keyIn(nameOf(form), f);
   return {
     note(field) { const form = field.closest(".hopen form"); if (form) for (const f of fieldsOf(form)) kept.set(keyOf(form, f), box(f) ? f.checked : f.value); }, // all of them: a radio that is picked takes the pick from another
     draw() { if (kept.size) for (const form of root.querySelectorAll(".hopen form")) for (const f of fieldsOf(form)) { const v = kept.get(keyOf(form, f)), at = box(f) ? "checked" : "value"; if (v !== undefined && f[at] !== v) f[at] = v; } },
-    forget(form) { for (const f of fieldsOf(form)) kept.delete(keyOf(form, f)); },
+    // name: the form's name when it was sent; closed since, it has no row to be named by. sent: [field, value, checked] of that moment. What the person typed after it, in the row drawn anew, stays.
+    forget(name, sent) { for (const [f, value, checked] of sent) if (kept.get(keyIn(name, f)) === (box(f) ? checked : value)) kept.delete(keyIn(name, f)); },
+    // The form of that name on the screen now: the one that was sent, or the one that took its place. Null when there is none.
+    find(name, sent) { const keys = (fields) => fields.map((f) => keyIn(name, f)).join(); return [...root.querySelectorAll(".hopen form")].find((f) => nameOf(f) === name && keys(fieldsOf(f)) === keys(sent.map(([f]) => f))) ?? null; },
   };
 }
 

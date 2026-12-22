@@ -7,7 +7,7 @@ import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, startLabel, doing, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, placeOf, rowsOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
-import { tapsOf, typedOf } from "./app/taps.js";
+import { tapsOf, typedOf, nameOf } from "./app/taps.js";
 import { Lists, Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track, Doc } from "./app/views.js";
 import { Chat } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
@@ -314,15 +314,25 @@ test("typedOf: what a person typed or picked in an open row is there again when 
   again.text.value = ""; typed.note(again.text); // emptied by the person: it stays empty
   const third = make(); root.forms = [third.form]; typed.draw();
   assert.deepEqual([third.text.value, third.b.checked], ["", true]);
-  typed.forget(third.form);
+  third.text.value = "sent"; typed.note(third.text);
+  const name = nameOf(third.form), sent = [third.a, third.b, third.text].map((f) => [f, f.value, f.checked]);
+  third.form.closest = () => null; root.forms = []; // the row is closed while the POST runs: the form has no row any more
+  assert.equal(typed.find(name, sent), null);
+  const newer = make(); root.forms = [other.form, newer.form]; typed.draw(); // opened again, and typed on
+  assert.equal(typed.find(name, sent), newer.form);
+  newer.text.value = "sent, and more"; typed.note(newer.text);
+  typed.forget(name, sent);
   const last = make(); root.forms = [last.form]; typed.draw();
-  assert.deepEqual([last.text.value, last.b.checked], ["", false]);
+  assert.deepEqual([last.text.value, last.b.checked], ["sent, and more", false]);
+  typed.forget(name, [[last.text, "sent, and more", false]]);
+  const end = make(); root.forms = [end.form]; typed.draw();
+  assert.equal(end.text.value, "");
   typed.note({ closest: () => null }); // a field of no open row
 });
 
 test("main.js: a click that opens a row selects it, and the opened part takes the focus, never its text box", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
-  for (const line of ["mark(b.dataset.open, true);", 'inside: !!e.target.closest?.(".hopen")', 'root.querySelector(".hopen")?.focus({ preventScroll: true })', "useEffect(() => typed.draw());", "typed.forget(form);"]) assert.ok(src.includes(line), line);
+  for (const line of ["mark(b.dataset.open, true);", 'inside: !!e.target.closest?.(".hopen")', 'root.querySelector(".hopen")?.focus({ preventScroll: true })', "useEffect(() => typed.draw());", "typed.forget(sentAs, sent);", '"input, textarea, summary, select, [contenteditable]"']) assert.ok(src.includes(line), line);
 });
 
 test("main.js: Enter and o press what the row marks, n opens Start work, and the wheel is taken only when it scrolls the repositories", () => {

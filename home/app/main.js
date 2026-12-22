@@ -2,7 +2,7 @@
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, startLabel, dropped, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle } from "./logic.js";
 import { Lists, Toasts, Confirm, Start, Track } from "./views.js";
-import { tapsOf, typedOf, fieldsOf } from "./taps.js";
+import { tapsOf, typedOf, fieldsOf, nameOf } from "./taps.js";
 
 const root = document.getElementById("app");
 const CUR = "forge.cur", LIST = "forge.list", TOASTS = "forge.toasts"; // sessionStorage: the selected row, the address of the last list, and the sticky toasts, which survive a load until they are closed
@@ -277,7 +277,7 @@ const onSubmit = async (e) => {
   if (by?.name) body.append(by.name, by.value);
   const at = placeNow(), from = at.repo ?? state.home?.here?.root, confirm = form.closest(".dlg") ? state.confirm : null, request = confirm ? confirm.request : form.closest(".rq");
   if (!body.has("repo") || action === "/refresh") body.set("repo", from ?? ""); // Refresh is for the address's repository, also when its data did not load
-  const sent = fieldsOf(form).map((f) => [f, f.value, f.checked]), rowKey = (request ?? form).closest("[data-row]")?.dataset.row, tap = crypto.randomUUID();
+  const sent = fieldsOf(form).map((f) => [f, f.value, f.checked]), sentAs = nameOf(form), rowKey = (request ?? form).closest("[data-row]")?.dataset.row, tap = crypto.randomUUID();
   taps.begin(tap, form, by); // the look of the tap, before anything is awaited; every button of the form is off
   if (confirm) running = confirm;
   if (start) { starting = form; form.inert = true; update({ said: { text: "Starting…" } }); } // inert: what is typed now would go with the form
@@ -287,17 +287,18 @@ const onSubmit = async (e) => {
   if (start) { form.inert = false; if (starting === form) starting = null; }
   for (const d of form.querySelectorAll("details[open]")) d.open = false; // the agent menu it was picked from
   if (result.ok) {
-    const kept = sent.filter(([f, value, checked]) => f.value !== value || f.checked !== checked).map(([f]) => f); // changed while the POST ran: the person's next text
-    for (const [f] of sent) if (!kept.includes(f)) { if (["radio", "checkbox"].includes(f.type)) f.checked = f.defaultChecked; else f.value = f.defaultValue; }
-    typed.forget(form);
+    const drawn = form.isConnected ? form : typed.find(sentAs, sent) ?? form, fields = fieldsOf(drawn); // the row can be closed and opened again, or drawn anew, while the POST runs
+    const kept = fields.filter((f, i) => f.value !== sent[i][1] || f.checked !== sent[i][2]); // changed while the POST ran: the person's next text
+    for (const f of fields) if (!kept.includes(f)) { if (["radio", "checkbox"].includes(f.type)) f.checked = f.defaultChecked; else f.value = f.defaultValue; }
+    typed.forget(sentAs, sent);
     if (kept.length) typed.note(kept[0]);
     if (!kept.length) {
-      if (form.contains(document.activeElement)) document.activeElement.blur();
-      const reply = form.closest("details.reply");
+      if (drawn.contains(document.activeElement)) document.activeElement.blur();
+      const reply = drawn.closest("details.reply");
       if (reply) reply.open = false;
       if (rowKey && rowKey === state.open) update({ open: null }); // answered: the row closes, and no other one that was opened since
     }
-    if (request) for (const f of fieldsOf(request)) if (!kept.includes(f)) left.set(f, f.value);
+    if (request) for (const f of fieldsOf(form.isConnected ? request : drawn.closest(".rq") ?? request)) if (!kept.includes(f)) left.set(f, f.value);
   }
   const next = answered(result, { at, now: placeNow(), openConfirm: state.confirm, own: confirm, route: state.route, under: listRoute(state.under), start, offScreen: start && !form.isConnected });
   if (next.unsent) update({ unsent: { form: startOf, params: Object.fromEntries(body) } });
@@ -353,7 +354,7 @@ const onKey = (e) => {
   if (dialogOn(state)) { if (e.key === "Escape") { e.preventDefault(); dismiss(); } return; }
   if (!isList(state.route.page)) return;
   if (isBusy("details.menu[open]")) return;
-  if (e.key !== "Escape" && e.target.closest?.("summary, select, [contenteditable]")) return; // a control that has the focus keeps its own keys
+  if (e.key !== "Escape" && e.target.closest?.("input, textarea, summary, select, [contenteditable]")) return; // a field or a control that has the focus keeps its own keys, also the Backlog's search box, which isBusy leaves out
   if (["Enter", " "].includes(e.key) && e.target.closest?.("a, button")) return; // and a link or a button its own Enter
   const cur = root.querySelector(".cur"), toast = state.toasts.at(-1);
   const r = homeKey(e.key, rowEls().map((x) => ({ key: x.dataset.row, lane: x.dataset.lane })), cur?.dataset.row ?? null, { held: e.repeat, toast: !!toast, inside: !!e.target.closest?.(".hopen") });
