@@ -494,7 +494,9 @@ test("Start: a place or an agent that is off is there, disabled, with its reason
   assert.deepEqual([txt(codex), codex.props.disabled, note(list)], ["Codex", true, ["Forge cannot start Codex. Pick another agent or another place."]]); // before any tap (#861)
   assert.deepEqual([startButton(list), startButton(startTree(data, { steps: [forge, ["text", "Fix it"]] })), startButton(startTree(null)), startButton(startTree(data, { steps: [forge, ["issue", 7]] }))], [["Say what to do first", true], ["Start", false], ["Start", true], ["Start", false]]);
   const open = await startData("repo=/r/forge"), moved = startTree(open, { steps: [["text", "Fix it"], ["kind", "codex"], ["place", "forge"]] });
-  assert.deepEqual([startButton(moved), note(moved), options(moved, "kind").filter((o) => o.props.selected).map(txt)], [["Pick another agent", true], ["Forge cannot start Codex. Pick another agent or another place."], ["Codex"]]);
+  const beside = (l) => txt(l.find((n) => /\bsaid\b/.test(n.props.class ?? "")));
+  assert.deepEqual([beside(moved), note(moved), beside(list)], ["Forge cannot start Codex. Pick another agent or another place.", [], ""]); // the reason of the agent the button names is beside the button, once
+  assert.deepEqual([startButton(moved), options(moved, "kind").filter((o) => o.props.selected).map(txt)], [["Pick another agent", true], ["Codex"]]);
   const none = startTree(await startData("repo=/r/forge", START_RUN, { up: () => false }), { steps: [["text", "Fix it"]] });
   assert.deepEqual([pressed(none, "place"), picks(none, "place").every((n) => n.props.disabled), startButton(none)], [[], true, ["Pick where it works", true]]);
 });

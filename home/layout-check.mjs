@@ -523,6 +523,7 @@ async function main() {
     const notes = "[...document.querySelectorAll('.wk .wbad')].map((n) => n.textContent).join()", plate = "[...document.querySelectorAll('.wis [aria-pressed=true]')].map((n) => n.textContent).join()", closed = "!document.querySelector('.wk')";
     // A place that is off looks off, in the theme that is drawn: its name has less contrast than that of a place that is on, its reason has at least 4.5:1, and the pointer changes nothing.
     const looks = "(() => { const px = (c) => { const x = new OffscreenCanvas(1, 1).getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); }, lum = (c) => px(c).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0), css = (e) => getComputedStyle(e), back = lum(css(document.querySelector('.wk')).backgroundColor), ratio = (e) => { const l = lum(css(e).color); return (Math.max(l, back) + 0.05) / (Math.min(l, back) + 0.05); }; const off = document.querySelector('.wwh :disabled'), on = document.querySelector('.wwh button:not(:disabled):not([aria-pressed=true])'); return [ratio(off.querySelector('b')) < ratio(on.querySelector('b')) / 2, ratio(off.querySelector('small')) >= 4.5, css(off).cursor, css(off).backgroundColor].join(' '); })()";
+    const snap = async (what, width) => { if (shots) for (const theme of ["dark", "light"]) { await run("document.documentElement.dataset.theme = " + JSON.stringify(theme) + "; new Promise((r) => setTimeout(r, 300))"); writeFileSync(join(shots, ["start", what, width, theme].join("-") + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64")); } };
     for (const [width, height, keyboard] of [[1280, 800, 0], [390, 844, 336]]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 900 });
       seeded.down.add("forge");
@@ -580,6 +581,34 @@ async function main() {
       await is("the text alone, " + width, say, "Start");
       await is("the text after all that, " + width, field + ".value", "Keep the old route");
       seeded.issues(issues); seeded.down.clear();
+      // The reason that the button names is on the screen, not under the fold: an agent that the place cannot start, and a refusal.
+      const inSight = (sel) => "(() => { const n = document.querySelector(" + JSON.stringify(sel) + "), b = document.querySelector('.wb').getBoundingClientRect(), r = n?.getBoundingClientRect(); return !!n && r.height > 0 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1; })()", top = () => run("document.querySelector('.wb').scrollTop = 0");
+      await send("Page.navigate", { url: base + "/start?repo=/r/forge" });
+      await until("!!" + place("terminal"));
+      await typeIn("Fix the margin");
+      await run("(() => { const s = document.querySelector('.wk select[data-pick=kind]'); s.value = 'codex'; s.dispatchEvent(new Event('change', { bubbles: true })); })()");
+      await run(place("terminal") + ".click()");
+      await is("the button with Codex in the terminal, " + width, say, "Start");
+      await snap("ready", width);
+      await top();
+      await run(place("forge") + ".click()");
+      await is("the button with an agent that is off, " + width, say, "Pick another agent (off)");
+      await is("the reason of that agent stands beside the button, once, on the screen, " + width, "(() => { const p = document.querySelector('.wfoot .said'), r = p.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return p.textContent + (hit === p && r.bottom <= innerHeight ? '' : ' (hidden)') + document.querySelectorAll('.wk .wnote').length; })()", "Forge cannot start Codex. Pick another agent or another place.0");
+      await snap("agent-off", width);
+      await run(place("terminal") + ".click()");
+      await is("the button with the terminal again, " + width, say, "Start");
+      await run("document.querySelector('.wb').scrollTop = 9999");
+      seeded.down.add("terminal");
+      await run("document.querySelector('.wfoot button').click()");
+      await is("the button after a refusal, " + width, say, "Pick where it works (off)");
+      await is("a refusal is on the screen, " + width, inSight(".wk .wbad"), true);
+      await snap("refused", width);
+      await send("Page.navigate", { url: base + "/start?repo=/r/forge" });
+      await is("the button when the place is off from the start, " + width, field + "?.value + ' ' + " + say, " Say what to do first (off)");
+      await typeIn("Fix the margin");
+      await is("the button with text then, " + width, say, "Pick where it works (off)");
+      await snap("place-off", width);
+      seeded.down.clear();
       // Closing gives the focus back to what opened the dialog. A text stays with its own repository.
       const opens = async (what, path, sel) => {
         await send("Page.navigate", { url: base + path });
