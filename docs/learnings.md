@@ -1914,3 +1914,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A plan gives a new git read of a Sandboxed run as `git -C <worktree>` → the worktree's .git file chooses the git config of a command outside the wall; read the clone (it holds the same branches) or use `publish.git_of`, and give `git log` `--no-show-signature`, because `log.showSignature` starts the gpg program even with `--format=%ct`.
 - A plan excuses a gap of a new field with "the row already says so" → check it with two sessions in one run: the row follows the newest session, and the field can still show the dead one.
 - Data in buckets that end at now changes at each read, not only its end time → keep the whole field out of a change digest, or round the end.
+## home-state-map (PR #856, 2026-12-22)
+
+- A model that merges states by what the person sees also merges the states of the code's hidden memory → an order such as press, leave, come back, answer is never run, and a defect that needs it stays green. Put what the code under test can remember (a form that left the screen) into the state key, even when nothing on the screen shows it.
+- A hand-kept list of cases had "Stop ended" and "blocked" apart, but the engine gives both for one stopped run → removing the rule that joins them failed no test. List the combination the engine really gives, not only each key alone.

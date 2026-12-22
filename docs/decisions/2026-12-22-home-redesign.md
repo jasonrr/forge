@@ -46,7 +46,7 @@ Not settled, and it blocks only the Home list stage: the icons (state, repositor
 
 ## Decided after approval (2026-12-22)
 
-The owner decided these for the later stages. Where the text above differs, this list wins.
+The owner decided these for the later stages. Where the rest of this file differs, this list wins.
 
 - The words for a state are "Needs you" and "Working". The word "move" is not used for a state, and the Group switch reads "Repo | Status".
 - The rail shows the views first: Home, Backlog, Done this week. Below them, under the heading "Repos", is the repository filter. It stays when the view changes, and the page title shows it.
@@ -91,3 +91,8 @@ The owner decided these for the later stages. Where the text above differs, this
 - stage 2 T5 commit e819bf7e — deviation: none in the code; the app.test.js block was put two lines lower, after the T4 fix moved the file. The first tap of a Merge shows "Merging…" also while the server only prepares its confirm, as the plan asks — not fixed: none
 - stage 2 review commit 7eafd96a — deviation: a model of the agent menu says "Starting…" and Done says "Recording…" (review p3s). Ruled, not changed (review p2): Release now and Roll back still wait for a start that runs, because the release origin's answer stays behind `act` too, as the plan asks — not fixed: https://github.com/jasonrr/forge/issues/853
 - activity review commit 796c7939 — deviation: `commit_times` reads the run's clone, not its worktree, so a Sandboxed run's own .git file names no git config for a command outside the wall, and it asks for no signature check — not fixed: https://github.com/jasonrr/forge/issues/855, https://github.com/jasonrr/forge/issues/857
+- UI state map (PR #856), T1 commit 8cf911fa, 02643c88 — deviation: after review the engine test also covers the held questions of `progress.HELD_BY_OTHERS` — not fixed: none
+- UI state map, T2 commit 6061dff4, 02643c88 — deviation: two modifiers added after review (a stopped run that is also blocked, a pull request GitHub says is merged) — not fixed: the five known statuses in `DIFFERS` and the headline of a finished run, as planned
+- UI state map, T3 commit 90ffe989, 42c212f7 — deviation: more cases for `answered` after review, and its comment says what `main.js` still does — not fixed: none
+- UI state map, T4 commit 306fffe8, a0a78bcb — deviation: a tap remembers that its form left the screen, so the walk has 12304 states and not 8560; leaving while a confirm is open is named as left out — not fixed: https://github.com/jasonrr/forge/issues/853
+- UI state map, T5 commit 5fdd55d4 — deviation: after review two sentences of `home/AGENTS.md` and one of this file say less, to match the code — not fixed: none
