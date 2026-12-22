@@ -915,6 +915,19 @@ def skill_entry(payload):
     return name if namespace == "forge" and name in SKILL_PHASES else ""
 
 
+def helpers(payload):
+    """How many helpers of the session still run at its Stop: the background subagents among Claude Code's
+    background_tasks whose status is running (tests/contract/hooks/stop-background.json). Any other agent kind sends
+    no such key: 0."""
+    tasks = payload.get("background_tasks")
+    if not isinstance(tasks, list):
+        return 0
+    # ponytail: only the type a real payload showed. A background shell is left out on purpose (a dev server never
+    # ends and would hold the row at Wrapping up); add another type when a captured payload shows it wakes the agent.
+    return sum(1 for task in tasks if isinstance(task, dict) and task.get("status") == "running"
+               and task.get("type") == "subagent")
+
+
 def hooked(link, event, payload, closed=False, held=False, bridged=False):
     """Record one hook event of one session of the run; always 0. closed: this event ended the session's held dialog
     (bridge.settle). held: a held dialog of the session is still open after it. bridged: this ask is held as a request
@@ -1009,6 +1022,8 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 pass  # a dialog with no request (Codex, a subagent): only its own tool and input ends it
             else:  # ponytail: a parallel tool that ends between a held ask and its request's creation ends it early
                 saved.update(state="working", ask=None, gone=False)
+                saved.pop("helpers", None)
+                saved.pop("stop_at", None)
         elif event == "ask":  # a held ask whose request ended (Home's Deny: Claude goes on) is over at the next tool
             opened = ask_of(payload)
             if opened.get("nowait"):
@@ -1019,8 +1034,14 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         elif event == "stop":
             if not (saved["state"] == "asking" and ask and ask.get("nowait")):
                 saved["state"] = "stopped"
+                saved["stop_at"] = at
+                saved.pop("helpers", None)
+                if count := helpers(payload):
+                    saved["helpers"] = count
         elif event == "session-end":
             saved.update(state="stopped", ask=None)
+            saved.pop("helpers", None)
+            saved.pop("stop_at", None)
         core.save_json(path, saved)
     return 0
 
