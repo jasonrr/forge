@@ -1885,3 +1885,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## muster: uv-certs-in-the-wall (2026-12-21)
 
 - A tool inside the wall gets a new version from Homebrew, and the new version asks a macOS service that the wall does not reach (uv 0.14: trustd, for certificates) → every sandboxed launch fails at `role_prepare` with an error that names the server, not the wall (`invalid peer certificate: OSStatus -26276`). Reproduce the one command inside `srt` with the run's own `prepare.srt.json` before you look at the network. Prefer a setting of the tool (`UV_TLS_CA_STORE=bundled` in `sandbox.env`) over a new Mach service in the wall.
+
+## activate-card-legible (PR #845, 2026-12-21)
+
+- A plan's "Do not change" list named a test file that asserts the engine's fresh output beside its stored samples → the task's own Verify could not pass; grep each protected test for assertions on what the changed function returns before listing it.

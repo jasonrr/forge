@@ -58,3 +58,7 @@ On top of that, a pure function in `model.js` splits a text into parts before `m
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 39f64e8e — deviation: one assertion in `engine/tests/test_activation.py` changed too; the plan's "Do not change" list named the file, but its line 57 asserts what `handoff` now writes — not fixed: none
