@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp, actOf } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
-import { REFUSED, PLACES, NO_KIND } from "./model.js";
+import { REFUSED, PLACES, NO_KIND, NO_OPENER, noPlace } from "./model.js";
 import { CSS } from "./page.js";
 
 const here = { root: "/r/forge", on: null };
@@ -178,24 +178,36 @@ test("POST /start in a terminal with no Herdr window is refused with the reason,
   assert.equal(old.status, 303); assert.equal(f.opened.length, 0);
 });
 
-test("a Sandboxed start is not held to the kinds of a place: Herdr is closed, Forge has no Codex", async () => {
+test("a Sandboxed start with no draft opens its agent only in a place that can start the picked kind: Herdr is closed, Forge has no Codex (#859)", async () => {
   const only = { up: (how) => how === "forge" }, run = (cmd, args) => (cmd === "muster" ? { code: 0, stdout: JSON.stringify({ worktree: "/w/web-home" }) } : gitOk(cmd, args));
+  const why = noPlace("Codex"), shape = (p) => [p.key, p.off, p.kinds.map((k) => [k.key, k.on, k.off])];
   const boxed = (await json(setup(only).app, "/api/start", { repo: "/r/forge", draft: "web-home", way: "sandboxed", agent: "codex" })).places[2];
-  assert.deepEqual([boxed.key, boxed.off, boxed.kinds.map((k) => [k.key, k.on])], ["sandboxed", null, [["claude", false], ["codex", true]]]);
-  for (const up of [only.up, () => false]) { // a draft's run opens no agent: also with both places closed
+  assert.deepEqual(shape(boxed), ["sandboxed", null, [["claude", false, null], ["codex", true, null]]]); // a draft's run opens no agent: free of any place's kinds
+  for (const up of [only.up, () => false]) { // also with both places closed
     const { f, app } = setup({ up }, run);
     const r = JSON.parse((await app({ ...POST("/start", { repo: "/r/forge", draft: "web-home", way: "sandboxed", mode: "ask", agent: "codex" }), ...JSONS })).body);
     assert.equal(r.ok, true, JSON.stringify(r.toast));
     assert.ok(f.calls.find((c) => c.args?.includes("launch")).args.includes("codex"));
     assert.equal(f.opened.length, 0);
   }
+  // with no draft an agent opens: Codex is shown, off with its reason, and never picked
+  const bare = (await json(setup(only).app, "/api/start", { repo: "/r/forge", way: "sandboxed", agent: "codex" })).places[2];
+  assert.deepEqual(shape(bare), ["sandboxed", null, [["claude", true, null], ["codex", false, why]]]);
   const { f, app } = setup(only, gitOk);
-  await app(POST("/start", { ...scratch, way: "sandboxed" })); // with no draft an agent opens, in the place that is open
-  assert.deepEqual([f.opened.length, f.opened[0]?.how, f.opened[0]?.argv[0]], [1, "forge", "codex"]);
+  const no = JSON.parse((await app({ ...POST("/start", { ...scratch, way: "sandboxed" }), ...JSONS })).body);
+  assert.deepEqual([no.ok, f.opened.length, f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree"))], [false, 0, false]);
+  assert.ok((no.toast.title + no.toast.text).includes(why), JSON.stringify(no.toast));
+  const opens = async (over, agent) => { const s = setup(over, gitOk); await s.app(POST("/start", { ...scratch, way: "sandboxed", agent })); return [s.f.opened.length, s.f.opened[0]?.how, s.f.opened[0]?.argv[0]]; };
+  assert.deepEqual(await opens(only, "claude"), [1, "forge", "claude"]);
+  assert.deepEqual(await opens({}, "codex"), [1, "terminal", "codex"]);
+  assert.deepEqual(await opens({ first: "forge" }, "claude"), [1, "forge", "claude"]); // both are open: the server's own place first
+  assert.deepEqual(await opens({ first: "forge", up: (how) => how === "terminal" }, "claude"), [1, "terminal", "claude"]);
+  const none = setup({ ...only, kindsOf: async () => [] }, gitOk); // no kind can open anywhere: the whole place is off
+  assert.equal((await json(none.app, "/api/start", { repo: "/r/forge" })).places[2].off, NO_OPENER);
   const shut = setup({ up: () => false }, gitOk);
   await shut.app(POST("/start", { ...scratch, way: "sandboxed" }));
   assert.equal(shut.f.opened.length, 0);
-  assert.ok((await said(shut.app)).includes("none can open now: not in a terminal and not in Forge."));
+  assert.ok((await said(shut.app)).includes(NO_OPENER));
 });
 
 test("the words of a place never say relay", () => assert.ok(!/relay/i.test(JSON.stringify(PLACES))));
