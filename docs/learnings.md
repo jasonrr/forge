@@ -1881,3 +1881,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A part of the installer that is "old" on every check, by design → `--check` could never exit 0 on a complete machine. When a part gets a new kind of end state, walk every reader of the state (`work`, `settled`, `--check`), not only the one the plan names.
 - A folder leaves the plugin payload, and `forge update` compares payload folders by a list → the updater that is running still has the old list, so the first update after the release says that a good Codex plugin differs and exits 1. The second run passes. Say so in the pull request and at the release.
 - A script retires an old link, but the installer runs that script only when its check says missing → the check must look for the old link too, or the retirement never runs on a machine that is otherwise done.
+
+## muster: uv-certs-in-the-wall (2026-12-21)
+
+- A tool inside the wall gets a new version from Homebrew, and the new version asks a macOS service that the wall does not reach (uv 0.14: trustd, for certificates) → every sandboxed launch fails at `role_prepare` with an error that names the server, not the wall (`invalid peer certificate: OSStatus -26276`). Reproduce the one command inside `srt` with the run's own `prepare.srt.json` before you look at the network. Prefer a setting of the tool (`UV_TLS_CA_STORE=bundled` in `sandbox.env`) over a new Mach service in the wall.

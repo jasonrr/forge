@@ -40,13 +40,15 @@ def test_env_is_built_from_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv("GH_CONFIG_DIR", "/bot")
     got = sandbox.env(tmp_path, "/wt")
     assert set(got) == {"PATH", "HOME", "XDG_CACHE_HOME", "npm_config_cache", "TMPDIR", "CLAUDE_CODE_TMPDIR", "LANG",
-                        "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GH_TOKEN", "GITHUB_TOKEN"}
+                        "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GH_TOKEN", "GITHUB_TOKEN", "UV_TLS_CA_STORE"}
     assert got["HOME"] == str(tmp_path / "cache" / "home") and (tmp_path / "cache" / "home").is_dir()
     assert got["TMPDIR"] == str(tmp_path / "cache" / "tmp") and (tmp_path / "cache" / "tmp").is_dir()
     # srt replaces TMPDIR with $CLAUDE_CODE_TMPDIR, else /tmp/claude, which nothing creates: name a folder that exists
     assert got["CLAUDE_CODE_TMPDIR"] == got["TMPDIR"]
     assert got["GH_TOKEN"] == "" and got["GITHUB_TOKEN"] == ""
     assert got["GIT_CONFIG_GLOBAL"] == "/dev/null" and got["GIT_CONFIG_NOSYSTEM"] == "1"
+    # uv 0.14 checks certificates with the macOS trust service, which the wall does not reach: every download failed
+    assert got["UV_TLS_CA_STORE"] == "bundled"
     assert "secret" not in json.dumps(got)
 
 
