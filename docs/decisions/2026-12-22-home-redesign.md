@@ -102,3 +102,4 @@ The owner decided these for the later stages. Where the rest of this file differ
 - home-data (part 3a, PR #858) T4 commit 3e43c7e2 — deviation: none — not fixed: none
 - home-data (part 3a, PR #858) T5 commit 6ce57fb2 — deviation: none — not fixed: none
 - home-data (part 3a, PR #858) T6 commit 6cefac57, d4cf4a63 — deviation: after review the default place is off too when its known list has no installed agent, and a Sandboxed start with no muster answers the reason that the dialog shows. Ruled, not changed (review p3): a list of agents that could not be read says that none is installed, as the plan's test asks — not fixed: https://github.com/jasonrr/forge/issues/859
+- home-data (part 3a, PR #858) T7 commit 91e5cb8e — deviation: none. Ruled, not changed (review p3): a dev-loop file that cannot be read is tried again after 5 s, as for a repository with a row — not fixed: none
