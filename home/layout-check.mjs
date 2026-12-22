@@ -32,10 +32,10 @@ const LONG = "A backlog title that runs on and on so that it has to wrap on a ph
 const issue = (number, title, labels) => ({ number, title, url: "https://github.com/o/forge/issues/" + number, createdAt: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })), author: null, body: "" });
 
 function build(png, dir) {
-  const st = fakeStream(chatOf(png));
-  const f = fakeCore({ checkCode: async () => "ok", relays: () => [RELAY], stream: st.make, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
+  const st = fakeStream(chatOf(png)), slow = { open: null }, hooks = {}; // slow.open: ends the engine command that a tap walk holds; hooks.onChange: what a watched file's change does
+  const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream: st.make, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
-  (cmd, args) => cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? { code: 0, stdout: "ok" } : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
+  (cmd, args) => cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? (args[2] === "rq1" ? new Promise((r) => { slow.open = () => r({ code: 0, stdout: "ok" }); }) : { code: 0, stdout: "ok" }) : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f, { release: true }); // rel1: Home's Release now link, and the release page
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
   d.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: "docs/plans/x.md", designText: "" };
@@ -48,7 +48,7 @@ function build(png, dir) {
     { backend: "files", card: "t_fence:activation", kind: "needs_input", text: "Merged. Run this:\n```sh\ngcloud run services update-traffic bot-service-api --region=us-west1 --to-revisions=bot-service-api-00042-abcdefghijklmnopqrstuvwxyz=100,--project=example-production\n```\nSteps: restart", title: "Make it live · fenced command (PR #737)", at: 0, run: "t_fence" }];
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
-  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", watch: () => ({ sync() {}, stop() {} }), every: () => 0, never() {}, pictures: async () => ({ dir }) }), run }; // GET /events opens, and nothing changes while a page is drawn
+  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) }), run, slow, hooks, files }; // GET /events opens, and nothing changes while a page is drawn
 }
 
 // A flat-colour PNG of 2400 x 1600 px: wide enough to overflow a phone if the picture's box does not hold it.
@@ -232,6 +232,35 @@ async function main() {
     if (!(await run("document.querySelector('#chat') === window.__chat"))) lines.push("walk: the chat was drawn again after a tab");
     await step("← Home", ["header a.btn", "Home"], "!!document.querySelector('.wcard')");
     if ((await run("window.__same")) !== 1) lines.push("walk: the page loaded again");
+    // A tap on its way: Merge, its confirm, and Merge again. The button says so at once, follows the step, and keeps the look when the row under it is drawn again.
+    const said = (text) => "(() => { const b = document.querySelector('.dlg.small button.danger'); return b?.textContent === " + JSON.stringify(text) + " && b.disabled && b.classList.contains('going') && b.getAttribute('aria-busy') === 'true'; })()";
+    await step("Merge", [".rq form[action='/answer'] button", "Merge"], "!!document.querySelector('.dlg.small button.danger')");
+    const now = await run("(() => { document.querySelector('.dlg.small button.danger').click(); return " + said("Merging…") + "; })()");
+    if (!now) lines.push("walk: a pressed Merge does not say Merging… at once");
+    await until(said("Merging on GitHub…"));
+    if (!(await run(said("Merging on GitHub…")))) lines.push("walk: a pressed Merge does not show the step of its tap");
+    seeded.files.runs.find((r) => r.card === "c1").title = "Drawn again";
+    await seeded.hooks.onChange();
+    await until("document.querySelector('main').textContent.includes('Drawn again')");
+    if (!(await run(said("Merging on GitHub…")))) lines.push("walk: a draw of the page took the look of a tap away");
+    seeded.slow.open?.();
+    await until("!document.querySelector('.dlg.small') && !document.querySelector('.going')");
+    if (await run("!!document.querySelector('.dlg.small, .going, [aria-busy]')")) lines.push("walk: an answered tap still looks as if it runs");
+    // The same on a button in a row, with no confirm.
+    await step("Send back", [".rq form[action='/answer'] button", "Send back"], "[...document.querySelectorAll('[data-row] .going')].some((b) => b.textContent === 'Send back…')");
+    seeded.slow.open?.();
+    await until("!document.querySelector('.going')");
+    if (await run("[...document.querySelectorAll('.rq button')].some((b) => b.textContent.endsWith('…'))")) lines.push("walk: an answered Send back kept its doing word");
+    // Start work: the button and the line beside it both follow the step (syncStart writes that button's label on each draw). Last: the refresh after it empties the seed.
+    const starts = "(() => { const b = document.querySelector('form.start button.primary'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
+    await send("Page.navigate", { url: base + "/start?repo=/r/forge&draft=web-home" });
+    await until("!!document.querySelector('form.start button.primary')");
+    if (!(await run("(() => { const b = document.querySelector('form.start button.primary'); b.click(); return b.textContent === 'Starting…' && b.disabled; })()"))) lines.push("walk: a pressed Start does not say Starting… at once");
+    await until(starts);
+    if (!(await run(starts))) lines.push("walk: Start work does not show the step of its tap");
+    seeded.slow.open?.();
+    await until("!document.querySelector('form.start')");
+    if (await run("!!document.querySelector('form.start')")) lines.push("walk: a start that worked left its dialog open");
   } finally {
     try { ws?.close(); } catch {}
     proc?.kill();

@@ -5,8 +5,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, confirmWaits, matches, leftPlace, startLabel, doing, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
+import { tapsOf } from "./app/taps.js";
 import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track, Doc } from "./app/views.js";
 import { Chat } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
@@ -58,7 +59,7 @@ test("the shell: the page's head, and an empty app", async () => {
     assert.ok(r.body.endsWith('<body><div id="app"></div></body></html>'));
     assert.ok(!r.body.includes("home.js"));
   }
-  for (const p of ["/app/logic.js", "/app/chat.js", "/app/views.js", "/app/main.js"]) assert.equal((await app()(rq(p))).headers["content-type"], "text/javascript; charset=utf-8", p);
+  for (const p of ["/app/logic.js", "/app/taps.js", "/app/chat.js", "/app/views.js", "/app/main.js"]) assert.equal((await app()(rq(p))).headers["content-type"], "text/javascript; charset=utf-8", p);
 });
 
 test("routeOf and hrefOf: the app's addresses, there and back", () => {
@@ -97,6 +98,119 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
   for (const key of ["Enter", "o"]) for (const cur of [null, "missing"]) assert.equal(homeKey(key, [{ key: "a", lane: "needs" }], cur), null);
 });
 
+test("doing: a pressed button's own label in its doing form, and never an outcome", () => {
+  for (const [label, text] of [["Merge", "Merging…"], ["Start", "Starting…"], ["Start on #7", "Starting…"], ["Start work", "Starting…"], ["Start it with Full access", "Starting…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"],
+    ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Done", "Recording…"], ["Remove worktree", "Removing worktree…"], ["Send back", "Send back…"], ["Start over", "Start over…"], ["constructor", "constructor…"]]) assert.equal(doing(label), text, label);
+});
+
+// A page of plain objects: what taps.js reads of a form and its buttons.
+const button = (label, { name = "", value = "", icon = false } = {}) => ({ name, value, disabled: false, isConnected: true, firstChild: icon ? { nodeType: 1 } : { nodeType: 3, data: label }, classes: new Set(), attrs: {},
+  classList: { add(c) { this.of.classes.add(c); }, remove(c) { this.of.classes.delete(c); } }, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } });
+const formOf = (row, action, hidden, buttons) => {
+  for (const b of buttons) b.classList.of = b;
+  return { closest: () => (row === null ? null : { dataset: { row } }), getAttribute: () => action,
+    querySelectorAll: (sel) => (sel.startsWith("input") ? Object.entries(hidden).map(([name, value]) => ({ name, value })) : sel.includes(":not(:disabled)") ? buttons.filter((b) => !b.disabled) : buttons) };
+};
+const page = (...forms) => { const p = { forms, querySelectorAll: () => p.forms }; return p; };
+const look = (b) => [b.firstChild.data, b.disabled, b.classes.has("going"), b.attrs["aria-busy"] ?? null];
+
+test("taps: the pressed button says what it does at once, then the step, and has its label back at the end", () => {
+  const send = button("Send back", { name: "pick", value: "Send back" }), merge = button("Merge", { name: "pick", value: "Merge" }), off = button("Later");
+  off.disabled = true;
+  const form = formOf("r1", "/answer", { id: "q1" }, [merge, send, off]), taps = tapsOf(page(form));
+  taps.begin("t1", form, merge);
+  assert.deepEqual(look(merge), ["Merging…", true, true, "true"]);
+  assert.deepEqual(look(send), ["Send back", true, false, null]);
+  assert.equal(taps.step("t1", "Merging on GitHub…"), form);
+  assert.equal(taps.step("other", "Creating worktree…"), null); // another page's tap
+  assert.equal(merge.firstChild.data, "Merging on GitHub…");
+  taps.end("t1");
+  assert.deepEqual([look(merge), look(send), off.disabled], [["Merge", false, false, null], ["Send back", false, false, null], true]);
+  assert.equal(taps.step("t1", "late"), null);
+  assert.equal(merge.firstChild.data, "Merge");
+});
+
+test("taps: a draw that writes the label again keeps the look, and the newest label comes back", () => {
+  const start = button("Start on #7"), form = formOf(null, "/start", { repo: "/r" }, [start]), taps = tapsOf(page(form));
+  taps.begin("t1", form, start);
+  start.firstChild.data = "Start on #8"; start.classes.clear();
+  taps.draw();
+  assert.deepEqual(look(start), ["Starting…", true, true, "true"]);
+  taps.draw();
+  taps.end("t1");
+  assert.equal(start.firstChild.data, "Start on #8");
+});
+
+test("taps: a row that is drawn anew has the look on its new button, found by the row, the action, the hidden fields and the button's own value", () => {
+  const old = button("Send back", { name: "pick", value: "Send back" }), form = formOf("r1", "/answer", { id: "q1" }, [old]), root = page(form), taps = tapsOf(root);
+  taps.begin("t1", form, old);
+  taps.step("t1", "Step");
+  old.isConnected = false;
+  const note = button("Send note"), anew = button("Send back", { name: "pick", value: "Send back" }), merge = button("Merge", { name: "pick", value: "Merge" }), other = button("Send back", { name: "pick", value: "Send back" });
+  root.forms = [formOf("r2", "/answer", { id: "q2" }, [other]), formOf("r1", "/answer", { id: "q1" }, [note]), formOf("r1", "/answer", { id: "q1" }, [merge, anew])];
+  taps.draw();
+  assert.deepEqual([look(anew), look(merge), look(note), look(other)], [["Step", true, true, "true"], ["Merge", true, false, null], ["Send note", false, false, null], ["Send back", false, false, null]]);
+  taps.end("t1");
+  assert.deepEqual([look(anew), look(merge)], [["Send back", false, false, null], ["Merge", false, false, null]]);
+  taps.begin("t2", root.forms[0], other);
+  other.isConnected = false; root.forms = [];
+  taps.draw(); taps.end("t2"); // its row is gone: nothing to draw, nothing thrown
+});
+
+test("taps: two at once keep to themselves; an icon keeps its picture, and a form with no named button is only off", () => {
+  const a = button("Allow"), b = button("", { icon: true }), c = button("Go"), fa = formOf("r1", "/approve", { card: "a" }, [a]), fb = formOf(null, "/refresh", {}, [b]), fc = formOf("r3", "/next", {}, [c]), taps = tapsOf(page(fa, fb, fc));
+  taps.begin("t1", fa, a); taps.begin("t2", fb, b); taps.begin("t3", fc, null);
+  assert.deepEqual([look(a), b.classes.has("going"), look(c)], [["Allowing…", true, true, "true"], true, ["Go", true, false, null]]);
+  taps.end("t2"); taps.end("t3");
+  assert.deepEqual([look(a), b.classes.has("going"), look(c)], [["Allowing…", true, true, "true"], false, ["Go", false, false, null]]);
+});
+
+test("taps: of two forms of one row with the same fields, the look goes back to the form that was pressed", () => {
+  const two = () => [button("Send answers"), button("Send")], forms = (bs) => bs.map((b) => formOf("r1", "/reply", { card: "a" }, [b])), old = two(), anew = two(), root = page(...forms(old)), taps = tapsOf(root);
+  taps.begin("t1", root.forms[1], old[1]);
+  for (const b of old) b.isConnected = false;
+  root.forms = forms(anew);
+  taps.draw();
+  assert.deepEqual(anew.map(look), [["Send answers", false, false, null], ["Sending…", true, true, "true"]]);
+  taps.end("t1");
+  assert.deepEqual(anew.map(look), [["Send answers", false, false, null], ["Send", false, false, null]]);
+});
+
+test("taps: a model of the agent menu says that an agent starts, not the model's name", () => {
+  const b = button("opus", { name: "pick", value: "claude:opus:opus" }), form = formOf("r1", "/next", { key: "a" }, [b]), taps = tapsOf(page(form));
+  taps.begin("t1", form, b);
+  assert.deepEqual(look(b), ["Starting…", true, true, "true"]);
+  taps.end("t1");
+  assert.deepEqual(look(b), ["opus", false, false, null]);
+});
+
+test("taps: a pending Start is not painted onto another Start form with the same fields", () => {
+  const old = button("Start"), form = formOf(null, "/start", { repo: "/r" }, [old]), root = page(form), taps = tapsOf(root);
+  taps.begin("t1", form, old);
+  old.isConnected = false;
+  const anew = button("Start");
+  root.forms = [formOf(null, "/start", { repo: "/r" }, [anew])];
+  taps.draw();
+  assert.deepEqual(look(anew), ["Start", false, false, null]);
+  taps.end("t1");
+});
+
+test("main.js gives each POST a tap id, begins and ends its look, follows its steps, and draws it again after syncStart", () => {
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
+  const at = ["taps.begin(tap, form, by);", "await send(action, body, tap);", "taps.end(tap);", "if (result.ok) {"].map((s) => src.indexOf(s));
+  assert.ok(at.every((n, i) => n > 0 && (!i || n > at[i - 1])), at.join());
+  assert.doesNotMatch(src.slice(src.indexOf("e.preventDefault();\n  if (by?.name)"), at[0]), /await/); // the look comes before the first wait
+  assert.match(src, /addEventListener\("progress"/);
+  assert.ok(src.indexOf("useEffect(() => taps.draw())") > src.indexOf('if (route.page === "start") syncStart(); });'));
+});
+
+test("the look of a tap on its way: a CSS spinner that reduced motion stops, with the spinners there were", () => {
+  assert.match(CSS, /\.going:not\(\.icon\)::before\{content:"";[^}]*animation:spin /);
+  const still = /@media\(prefers-reduced-motion:reduce\)\{([^{}]*)\{animation:none\}\}/.exec(CSS);
+  assert.ok(still);
+  for (const sel of [".spin", "body:has(#loading) .rf svg", ".icon.going svg", ".going:not(.icon)::before"]) { assert.ok(still[1].split(",").includes(sel), sel); assert.ok(CSS.lastIndexOf("animation:spin") < still.index, "after every spin rule: the later one wins"); }
+});
+
 test("busy: typed text, the focus or an open menu holds new data back", () => {
   const f = (over) => ({ type: "text", value: "", hidden: false, focused: false, ...over });
   for (const s of [{ fields: [f({ value: "hi" })] }, { fields: [f({ focused: true })] }, { fields: [f({ type: "radio", focused: true })] }, { fields: [f(), f({ type: "textarea", value: "x" })] }, { fields: [f({ value: "note more", left: "note" })] }, { openMenus: 1 }]) assert.equal(busy(s), true, JSON.stringify(s));
@@ -112,6 +226,16 @@ test("afterPost: what the app does with a POST's answer", () => {
   assert.deepEqual(afterPost({ ok: false, confirm }, at), { confirm, reload: false });
   assert.deepEqual(afterPost({ ok: false, toast, location: "/?repo=/r" }, at), { toast, reload: false });
   for (const location of ["https://evil.example/track?x", "//evil.example/", "/trackers", "/release", "javascript:alert(1)"]) assert.deepEqual(afterPost({ ok: true, toast, location }, at), { toast, reload: true }, location);
+});
+
+test("confirmWaits: a confirm that comes while another tap's confirm is open does not take its place", () => {
+  const open = { text: "Merge A?" }, asks = { ok: false, confirm: { text: "Stop B?" } };
+  assert.equal(confirmWaits(asks, null, null), false);
+  assert.equal(confirmWaits(asks, open, null), true);
+  assert.equal(confirmWaits(asks, open, open), false); // the same tap asks again: its request changed
+  assert.equal(confirmWaits({ ok: true }, open, null), false);
+  assert.deepEqual(afterPost(asks, { page: "home", params: {} }, true, true).toast, { tone: "stop", title: "Another question is open.", text: "Answer or close it, then tap again.", sticky: true });
+  assert.match(readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), /confirmWaits\(result, state\.confirm, confirm\)/);
 });
 
 test("leftPlace: another page or another repository is a move; the same place is not", () => {

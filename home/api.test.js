@@ -208,16 +208,19 @@ test("a refused POST says so in its own answer", async () => {
   }
 });
 
-test("a second action while one runs is refused as JSON", async () => {
-  let release; const gate = new Promise((r) => { release = r; });
-  const { f, app } = setup({ run: async (cmd) => { if (cmd !== "muster") return {}; await gate; return { code: 0, stdout: "ok" }; } });
-  const first = send(app, "/answer", "id=rq1&pick=Send+back");
-  while (!musters(f).length) await new Promise((r) => setTimeout(r, 1));
+test("a second start while one runs, and a second answer to one request, are refused as JSON", async () => {
+  let release, opening = false; const gate = new Promise((r) => { release = r; });
+  const { f, app } = setup({ over: { openAgent: async (o) => { opening = true; await gate; return { folder: o.folder }; } }, run: async (cmd) => { if (cmd !== "muster") return {}; await gate; return { code: 0, stdout: "ok" }; } });
+  const start = send(app, "/next", "key=t::/w/feat-x&repo=/r/forge&branch=feat/x&step=Start"), first = send(app, "/answer", "id=rq1&pick=Send+back");
+  for (let i = 0; i < 2000 && (!musters(f).length || !opening); i++) await new Promise((r) => setTimeout(r, 1));
   const no = await send(app, "/answer", "id=rq1&pick=Send+back");
-  assert.equal(no.ok, false); assert.match(no.toast.text, /Another action is running/);
+  assert.equal(no.ok, false); assert.match(no.toast.text, /This answer is still running/);
+  const busy = await send(app, "/refresh", "repo=/r/forge");
+  assert.equal(busy.ok, false); assert.match(busy.toast.text, /Another action is running/);
   const doc = await send(app, "/doc", "track=/w/feat-x&tab=design");
   assert.deepEqual(doc, { ok: false, said: "Another action is running. Wait, then try again." }); // /doc keeps its own shape: { ok, said }
   release();
+  assert.equal((await start).ok, true);
   assert.deepEqual(await first, { ok: true, toast: { tone: "done", title: "Answered: Send back · ok", text: "", sticky: false }, location: "/" });
 });
 

@@ -34,6 +34,10 @@ export const homeAsk = ({ repo, gone, auto: addr }, auto) => ({ repo, gone: auto
 // The Start button's words: it names the issue picked on the issue tab.
 export const startLabel = (issue) => (issue ? "Start on #" + issue : "Start");
 
+// What a pressed button says from the tap until the first step or the answer: the doing form of its own label. A label that is not Home's own (a request's choice) keeps its words. It names no outcome.
+const DOING = new Map([["Merge", "Merging…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Done", "Recording…"], ["Remove worktree", "Removing worktree…"], ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"]]);
+export const doing = (label) => DOING.get(label) ?? (/^Start( work| on #\d+| it with Full access)?$/.test(label) ? "Starting…" : label + "…");
+
 // Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
 // Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "toast"), {} for a key that is taken and does nothing, null for a key that is not Home's.
 export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {
@@ -138,11 +142,14 @@ export function sendable(text, thumbs) {
   return { ok: !!text.trim() || thumbs.length > 0 };
 }
 
+// True when a POST's answer asks first while the confirm of another tap is open: the open one stays, or a tap meant for it would hit the new one. own: the confirm this POST was sent from, or null.
+export const confirmWaits = (result, open, own) => !!result.confirm && !!open && open !== own;
+
 // What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, reload }. route: where the app is now, whose repository stays when the answer names none.
 // moved: the person went to another repository while the POST ran, so the answer only says what happened.
-export function afterPost({ ok, toast, confirm, location }, route, moved = false) {
+export function afterPost({ ok, toast, confirm, location }, route, moved = false, waits = false) {
   const out = { reload: false, ...(toast ? { toast } : {}) };
-  if (moved) return confirm ? { ...out, toast: { tone: "stop", title: "Not done: it asks first.", text: "Go back to where you tapped and tap again.", sticky: true } } : out;
+  if (moved) return confirm ? { ...out, toast: { tone: "stop", title: waits ? "Another question is open." : "Not done: it asks first.", text: waits ? "Answer or close it, then tap again." : "Go back to where you tapped and tap again.", sticky: true } } : out;
   if (confirm) return { ...out, confirm };
   if (!ok) return out;
   out.reload = true;
