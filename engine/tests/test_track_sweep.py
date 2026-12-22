@@ -330,6 +330,46 @@ def test_a_stopped_session_whose_agent_is_gone_is_marked_at_once_and_reads_ended
     assert track.answer(rec, NOW)["state"] == "ended-session" and track.reply_to(rec, NOW) is None
 
 
+def log_lines(card=CARD):
+    return [json.loads(line) for line in (runs.run_dir(card) / "prompt-seen.jsonl").read_text().splitlines()]
+
+
+def test_a_session_marked_gone_ends_its_wait_in_the_event_log(run, monkeypatch):
+    """#857: a session that ended its turn and was then killed sends no SessionEnd. The mark writes the end line, once, so
+    the activity of the run stops reading as a wait for the person while a newer session works."""
+    from muster import progress
+
+    launcher.append_receipt(runs.run_dir(CARD), {"event": "stop"}, {"session_id": "s1"}, NOW - 1000)
+    session("a", "stopped", 1000, ADDRESS, session="s1", pid=4242, started="then")
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))  # a newer agent is in the pane: the process of this one is gone
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert track.sessions(CARD)[0]["gone"] is True
+    assert log_lines()[1:] == [{"ended": True, "at": NOW, "session": "s1"}]
+    assert progress.history(CARD, NOW + 900, full_access=True)["waiting"][-2:] == [0, 0]
+
+
+def test_a_mark_taken_back_opens_the_wait_again(run, monkeypatch):
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+    session("a", "stopped", 5, ADDRESS, session="s1", pid=4242, started="then")
+    sweep_with(monkeypatch, Mux(None))
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert log_lines() == [{"ended": True, "at": NOW, "session": "s1"}, {"event": "stop", "at": NOW, "session": "s1"}]
+
+
+@pytest.mark.parametrize("more", [{"ended": True}, {"helpers": 1}])
+def test_a_mark_taken_back_opens_no_wait_that_was_not_open(run, monkeypatch, more):
+    """A session that ended by itself (its process lives on after /clear) waits for nobody, and a Stop that left helpers
+    running opened no wait."""
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+    session("a", "stopped", 5, ADDRESS, session="s1", pid=4242, started="then", **more)
+    sweep_with(monkeypatch, Mux(None))
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert track.sessions(CARD)[0]["gone"] is False
+    lines = log_lines() if (runs.run_dir(CARD) / "prompt-seen.jsonl").exists() else []
+    assert lines == ([] if "ended" in more else [{"ended": True, "at": NOW, "session": "s1"}])
+
+
 def test_a_stopped_session_marked_gone_is_taken_back_when_its_agent_answers_again(run, monkeypatch):
     """A multiplexer that did not list a live agent for one sweep (a pane that restarts) must not end the run's row for
     good: no event comes from an agent that waits at its prompt."""

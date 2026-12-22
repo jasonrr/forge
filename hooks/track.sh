@@ -20,7 +20,11 @@ payload="$(jq -c --arg ppid "$PPID" --arg hc "${HC_TERMINAL_ID:-}" --arg he "${H
     elif $orca != "" then .address = {multiplexer: "orca", pane: $orca} else . end' <<<"$payload" 2>/dev/null)" || exit 0
 [ -n "$payload" ] || exit 0
 held=0  # Codex hides its own prompt while a hook waits, so its hook only reports
-[ "$event" = PermissionRequest ] && [ "$(jq -r '.agent' <<<"$payload")" != codex ] && held=1
+# A helper's (agent_id) PermissionRequest is the one event of a helper that is reported (#851: its dialog waits for the
+# person, and no event of its parent says so). It is never held: Claude shows that dialog only after the hook returns.
+# It never makes or repairs a run, and the engine takes it only while the helper's parent is idle (track.hooked).
+helper="$(jq -r '.agent_id // empty' <<<"$payload")"
+[ "$event" = PermissionRequest ] && [ -z "$helper" ] && [ "$(jq -r '.agent' <<<"$payload")" != codex ] && held=1
 native_reporter="$(jq -r '.pid // empty' <<<"$payload")"
 # A server-started Codex (codex-start.sh, or the engine): hook shell -> `codex app-server … --listen unix://<socket>` -> the Codex screen
 # (the pane's own process; probe 2026-12-20). Exactly one such hop is walked, and only when its parent is codex and is
@@ -97,7 +101,7 @@ report() {
     payload="$(jq -c --arg cwd "$cwd" '.cwd = $cwd' <<<"$payload")"
   fi
   if [ "$(jq -r '.address.multiplexer // empty' <<<"$payload")" = herdr-core ]; then
-    [ -z "$(jq -r '.agent_id // empty' <<<"$payload")" ] || return 0
+    [ -z "$helper" ] || [ "$event" = PermissionRequest ] || return 0
     info="$(perl -e 'alarm 2; exec @ARGV' hc get "$HC_TERMINAL_ID" --json 2>/dev/null)"  # a held PermissionRequest waits here
     pid="$(jq -r '.foreground.pid | select(type == "number" and . > 1 and . == floor)' <<<"$info")"
     reporter="$(jq -r '.pid // empty' <<<"$payload")"
@@ -135,7 +139,7 @@ report() {
     kind="$(jq -r '.agent // empty' <<<"$payload")"
     if [ "$mux" = orca ] || [ "$mux" = herdr ] || [ "$mux" = tmux ]; then
       native=1
-      [ -z "$(jq -r '.agent_id // empty' <<<"$payload")" ] || return 0
+      [ -z "$helper" ] || [ "$event" = PermissionRequest ] || return 0
       to="$(muster track --resolve --multiplexer "$mux" --pane "$pane" --agent "$kind" --reporter "$native_reporter")"; rc=$?
       [ "$rc" = 0 ] || [ "$rc" = 1 ] || return 0
       [ "$rc" != 0 ] || [ -n "$to" ] || return 0
@@ -153,12 +157,14 @@ report() {
   no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # outside the repository: no opt-in, no write there
   [ -z "$(find "$no" -mmin -10 2>/dev/null)" ] || return 0
   (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$no"; return 0; }
-  if [ ! -f "$gd/muster-card.json" ] && [ "$bound" != 1 ] && [ "$native" != 1 ]; then
+  if [ -n "$helper" ] && [ "$bound" != 1 ] && [ "$native" != 1 ]; then
+    [ -f "$gd/muster-card.json" ] || return 0  # a helper in a worktree of its own: its event never makes a run
+  elif [ ! -f "$gd/muster-card.json" ] && [ "$bound" != 1 ] && [ "$native" != 1 ]; then
     muster track --cwd "$cwd" >/dev/null 2>&1
     [ -f "$gd/muster-card.json" ] || { : > "$no"; return 0; }
   fi
   jq -e 'type == "object" and has("card") and .kind != "full-access"' "$gd/muster-card.json" >/dev/null 2>&1 && return 0
-  payload="$(jq -c '.recover_link = true' <<<"$payload")"
+  [ -n "$helper" ] || payload="$(jq -c '.recover_link = true' <<<"$payload")"
   if [ "$(jq -r '.agent' <<<"$payload")" = claude ] && [ -n "${CLAUDE_PLUGIN_DATA:-}" ] && [[ "${CLAUDE_PID:-}" =~ ^[0-9]+$ ]]; then
     ibx="$CLAUDE_PLUGIN_DATA/inbox/$CLAUDE_PID"  # the forge reader (hooks/inbox.js) opens when `in` exists
     mkdir -p -m 700 "$ibx/in" "$ibx/out" && chmod 700 "$CLAUDE_PLUGIN_DATA/inbox" "$ibx" 2>/dev/null

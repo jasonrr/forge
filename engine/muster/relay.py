@@ -122,7 +122,7 @@ def binding(entry):
 
 def hook_track(id, payload, *, retry=False):
     pid = payload.get("pid")
-    if not ID.fullmatch(id) or payload.get("agent_id") or type(pid) is not int or pid <= 1:
+    if not ID.fullmatch(id) or track.helper_s_own(payload) or type(pid) is not int or pid <= 1:
         return None
     started = track.start_time(pid)
     if not started:

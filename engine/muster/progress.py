@@ -121,14 +121,15 @@ def recent(lines, now, full_access=False):
     fill. A line it cannot read counts nothing.
 
     A session's wait opens at an ask, and in a Full access run at a stop too (after a Sandboxed run's stop the engine
-    reviews). It closes at the session's next event of another kind, at its end, or now."""
+    reviews). It closes at the session's next event of another kind (an answer that Home gave is one: track.answered), at
+    its end, or now."""
     events = []
     for line in lines:
         try:
             record = json.loads(line)
         except ValueError:
             continue
-        if (isinstance(record, dict) and (record.get("event") in ("prompt", "tool", "ask", "stop") or record.get("ended") is True)
+        if (isinstance(record, dict) and (record.get("event") in ("prompt", "tool", "ask", "answer", "stop") or record.get("ended") is True)
                 and type(record.get("at")) in (int, float) and record["at"] <= now):
             events.append(record)
     events.sort(key=lambda record: record["at"])  # hooks can land out of order

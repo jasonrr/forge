@@ -157,6 +157,33 @@ def test_deny_goes_to_the_server(card, server, monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == "Denied."
 
 
+@pytest.mark.parametrize("flag", ["--deny", "--allow"])
+def test_an_answer_that_reached_the_server_ends_the_question(card, server, monkeypatch, flag):
+    """#855: no hook comes for a declined command, and an allowed one reports only when it ends. The answer itself ends
+    the question: the session works again, and the event log gets the line that ends the wait."""
+    from muster import progress
+    from tests.test_track_sessions import logged, saved
+
+    asks(monkeypatch, card)
+    assert tap(card, flag) == 0
+    assert saved(card)["state"] == "working" and saved(card)["ask"] is None and of(card) is None
+    assert snap(card)["run_state"] == "working"
+    assert [line["event"] for line in logged(card)] == ["prompt", "ask", "answer"]
+    assert progress.history(card["card"], time.time() + 900, full_access=True)["waiting"][-2:] == [0, 0]
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash", agent="codex",
+         tool_input={"command": "ls"}, address=ADDRESS)  # the agent goes on: its next tool is logged again
+    assert [line["event"] for line in logged(card)][-1] == "tool"
+
+
+def test_an_answer_the_server_refused_leaves_the_question_open(card, server, monkeypatch):
+    from tests.test_track_sessions import logged, saved
+
+    asks(monkeypatch, card)
+    server.answer = ("refused", "no approval waits")
+    assert tap(card, "--deny") == 1
+    assert saved(card)["state"] == "asking" and [line["event"] for line in logged(card)] == ["prompt", "ask"]
+
+
 def test_a_deny_reason_is_the_persons_message(card, server, monkeypatch, capsys):
     asks(monkeypatch, card)
     assert tap(card, "--deny", "--message", "use y") == 0
