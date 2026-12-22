@@ -344,7 +344,7 @@ export const archiveArgv = (r) => ["archive", r.card];
 export const stoppable = (r) => r?.kind === "sandboxed" && (r.stop ? r.stop.phase === "failed" : r.canStop === true);
 export const stopLabel = (r) => stoppable(r) ? (r.stop ? "Retry stop" : "Stop") : null;
 export const stopArgv = (r) => ["stop", r.card];
-// Done on an Activate row: the person says the merged change is active, and Home checked nothing. So it is always --unverified, and the
+// Done on a Make it live row: the person says the merged change is active, and Home checked nothing. So it is always --unverified, and the
 // evidence (read from stdin) says so. A checked activation is the coordinator's: muster activated with the live check's output.
 export const activatedArgv = (p) => ["activated", p.run, "--evidence", "/dev/stdin", "--unverified"];
 export const ACTIVATED = { label: "Done", evidence: "The human marked this done in Home. It was not checked.", confirm: "Mark this change as done? Home records that you reported it active and that nobody checked it. The row leaves Home.", refused: "That row is gone, or it is not an activation. Nothing ran.", changed: "That row changed. Nothing ran. Read it again, then tap Done.", failed: "Done failed" };
@@ -537,7 +537,7 @@ const rowStep = (lane, it) => {
 // What a row of Home offers, as data: every surface maps it to its own tap and draws nothing for what it cannot do. lane: its lane (only its key is read).
 // row: a row of homeLanes. here: the repository Home shows, or null. Gives { ask, step, remove, archive, retry }:
 // ask: "answer" (the row has open requests), "approve" (none, and its run's Codex agent shows an approval dialog a key can answer), "reply" (none, and its run takes a Reply) or null. step: see rowStep and STEP_KINDS; a backlog row has an issue
-// and no item. remove: a second step, "Remove worktree", for an empty track whose step is an agent step (isEmpty), else null. archive: whether Archive is offered (archivable). retry: whether Try again is offered (retryable). activated: whether Done is offered (an Activate row). ask and step are two fields because web Home shows a track's step beside a Reply.
+// and no item. remove: a second step, "Remove worktree", for an empty track whose step is an agent step (isEmpty), else null. archive: whether Archive is offered (archivable). retry: whether Try again is offered (retryable). activated: whether Done is offered (a Make it live row). ask and step are two fields because web Home shows a track's step beside a Reply.
 export function rowAction(lane, row, here = null) {
   const it = row.item ?? null;
   if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, remove: null, archive: false, retry: false, activated: false };

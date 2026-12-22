@@ -696,7 +696,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       said = r.done;
       return home;
     }, gone);
-    // Done on an Activate row: asks first, no release code (it moves no branch). The row is found again in the server's own rows.
+    // Done on a Make it live row: asks first, no release code (it moves no branch). The row is found again in the server's own rows.
     if (method === "POST" && path === "/activated") return act(async () => {
       const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.item?.problem?.run && r.item.problem.card === form.get("card"));
       if (!row) return gone(ACTIVATED.refused);

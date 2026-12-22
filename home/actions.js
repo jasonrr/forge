@@ -157,7 +157,7 @@ export const engineActions = (A) => ({
       await this.loadMuster(on, call, true);
       return { done };
     },
-    // Done on an Activate row: records that the person reported the merged change active (never as checked). card: the row's id.
+    // Done on a Make it live row: records that the person reported the merged change active (never as checked). card: the row's id.
     // confirmed: the token of the confirm the person said yes to, or null: then it gives confirm first. The token covers the row's id, run and text,
     // so a yes for one merge is never a yes for a later merge of the same run. done.text is null when it worked.
     async activated(card, { on = null, call, confirmed = null } = {}) {
