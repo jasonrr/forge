@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, confirmWaits, matches, leftPlace, startLabel, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track, Doc } from "./app/views.js";
 import { Chat } from "./app/chat.js";
@@ -112,6 +112,16 @@ test("afterPost: what the app does with a POST's answer", () => {
   assert.deepEqual(afterPost({ ok: false, confirm }, at), { confirm, reload: false });
   assert.deepEqual(afterPost({ ok: false, toast, location: "/?repo=/r" }, at), { toast, reload: false });
   for (const location of ["https://evil.example/track?x", "//evil.example/", "/trackers", "/release", "javascript:alert(1)"]) assert.deepEqual(afterPost({ ok: true, toast, location }, at), { toast, reload: true }, location);
+});
+
+test("confirmWaits: a confirm that comes while another tap's confirm is open does not take its place", () => {
+  const open = { text: "Merge A?" }, asks = { ok: false, confirm: { text: "Stop B?" } };
+  assert.equal(confirmWaits(asks, null, null), false);
+  assert.equal(confirmWaits(asks, open, null), true);
+  assert.equal(confirmWaits(asks, open, open), false); // the same tap asks again: its request changed
+  assert.equal(confirmWaits({ ok: true }, open, null), false);
+  assert.deepEqual(afterPost(asks, { page: "home", params: {} }, true, true).toast, { tone: "stop", title: "Another question is open.", text: "Answer or close it, then tap again.", sticky: true });
+  assert.match(readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), /confirmWaits\(result, state\.confirm, confirm\)/);
 });
 
 test("leftPlace: another page or another repository is a move; the same place is not", () => {

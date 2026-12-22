@@ -275,22 +275,38 @@ test("a hand-made q0 Release now on the app origin is refused and runs nothing",
   assert.ok((await said(app)).includes(RELEASE_ELSEWHERE));
 });
 
-test("a release answer that comes while another action runs is refused on the release page", async () => {
-  let open;
+test("a release answer that comes while a start runs is refused on the release page", async () => {
+  let open, opening = false;
   const gate = new Promise((r) => { open = r; });
-  const f = fakeCore({ checkCode: async () => "ok" }, async (cmd, args) => { if (cmd === "muster" && args[2] === "rq1") { await gate; return { code: 0, stdout: "ok" }; } return cmd === "muster" ? { code: 0, stdout: "Released." } : {}; });
+  const f = fakeCore({ checkCode: async () => "ok", openAgent: async (o) => { opening = true; await gate; return { folder: o.folder }; } }, (cmd) => (cmd === "muster" ? { code: 0, stdout: "Released." } : {}));
   seed(f, { release: true });
   const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x" });
-  const p1 = app(POST("/answer", "id=rq1&pick=Send back"));
-  while (!musters(f).length) await new Promise((r) => setTimeout(r, 1));
+  const p1 = app(POST("/next", "key=t::/w/feat-x&repo=/r/forge&branch=feat/x&step=Start"));
+  for (let i = 0; i < 2000 && (!opening); i++) await new Promise((r) => setTimeout(r, 1));
   const b = (await app(relGet("rel1", "Release now"))).body;
   const r = await app(R(POST("/answer", plus(hidden(b, "/answer"), { code: "orchid-7" }))));
   assert.equal(r.status, 200);
   assert.ok(r.body.includes("Another action is running. Wait, then try again."));
   open();
   await p1;
-  assert.equal(musters(f).length, 1);
+  assert.equal(musters(f).length, 0);
   assert.ok(!(await said(app)).includes("Another action is running"));
+});
+test("an answer on the release origin holds its request against Home: the same id is refused, another runs", async () => {
+  let open;
+  const gate = new Promise((r) => { open = r; });
+  const f = fakeCore({ checkCode: async () => "ok" }, async (cmd, args) => { if (cmd !== "muster") return {}; if (args[2] === "rel1") await gate; return { code: 0, stdout: "ok" }; });
+  seed(f, { release: true });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x" });
+  const b = (await app(relGet("rel1", "Release now"))).body;
+  const p1 = app(R(POST("/answer", plus(hidden(b, "/answer"), { code: "orchid-7" }))));
+  for (let i = 0; i < 2000 && !musters(f).length; i++) await new Promise((r) => setTimeout(r, 1));
+  await app(POST("/answer", "id=rel1&pick=Send back"));
+  assert.ok((await said(app)).includes("This answer is still running. Wait, then look again."));
+  await app(POST("/answer", "id=rq1&pick=Send back"));
+  assert.deepEqual(musters(f).map((c) => c.args[2]), ["rel1", "rq1"]);
+  open();
+  await p1;
 });
 
 test("the release page reads the engine first when this server has not yet, and a failure is a page with a way back", async () => {

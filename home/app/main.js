@@ -1,6 +1,6 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, docTooBig, afterSave, docKeep, matches, leftPlace, startLabel, dropped, elsewhere, unanswered, UNREACHED } from "./logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, confirmWaits, docTooBig, afterSave, docKeep, matches, leftPlace, startLabel, dropped, elsewhere, unanswered, UNREACHED } from "./logic.js";
 import { Home, Toasts, Confirm, Backlog, Start, Track } from "./views.js";
 
 const root = document.getElementById("app");
@@ -294,7 +294,7 @@ const onSubmit = async (e) => {
     }
     if (request) for (const f of fieldsOf(request)) if (!kept.includes(f)) left.set(f, f.value);
   }
-  const away = (start && !form.isConnected) || leftPlace(at, placeNow()), next = afterPost(result, state.route, away);
+  const gone = (start && !form.isConnected) || leftPlace(at, placeNow()), waits = !gone && confirmWaits(result, state.confirm, confirm), away = gone || waits, next = afterPost(result, state.route, away, waits);
   if (start && away && !result.ok) update({ unsent: { form: startOf, params: Object.fromEntries(body) } });
   if (next.confirm) update({ confirm: { ...next.confirm, request } });
   else if (confirm && state.confirm === confirm) update({ confirm: null });

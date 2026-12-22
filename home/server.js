@@ -93,6 +93,17 @@ export function actsOf(lane, row, { here, up, started, agents, extra = {} }) {
     o.activated && { label: ACTIVATED.label, post: "/activated", fields: { ...f, card: row.item.problem.card }, nokey: true }].filter(Boolean);
 }
 
+// What a second tap on the same request, run or row is told while the first one still runs (guard).
+const STILL = {
+  "/answer": "This answer is still running. Wait, then look again.",
+  "/reply": "A reply to this run is still being sent. Wait, then look again.",
+  "/approve": "An answer to this command is still being sent. Wait, then look again.",
+  "/archive": "This run is still being archived. Wait, then look again.",
+  "/stop": "This run is still being stopped. Wait, then look again.",
+  "/activated": "Done is still being recorded for this change. Wait, then look again.",
+  "/focus": "The tab of this agent is still being opened. Wait, then look again.",
+};
+
 const JSON_HEAD = { "content-type": "application/json" };
 // The app in the browser asks for JSON with this header; a form's own POST never has it.
 const wantsJson = (req) => String(req.headers?.accept ?? "").includes("application/json");
@@ -141,11 +152,18 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return pending;
   };
   const fresh = async (here) => { if (core.refreshing) await pending; await refresh(here); };
-  // One action at a time: a double tap must not answer twice or start two agents.
+  // One at a time, for what makes or changes a checkout, opens an agent or reads everything again (/start, /next, /pause, /doc, /refresh), and for the release origin's answer.
   // refuse(text): the answer to a tap that comes while another action runs.
   const act = async (fn, refuse) => {
     if (busy) return refuse("Another action is running. Wait, then try again.");
     busy = true; try { return await fn(); } finally { busy = false; }
+  };
+  // What only tells the engine something about one run or one request (STILL's routes) is held by its own id: a second tap on the same one is refused, and any other tap runs at once, also beside an act.
+  const inFlight = new Set(); // "<route>:<id>"
+  const guard = async (path, id, fn, refuse) => {
+    const key = path + ":" + (id ?? "");
+    if (inFlight.has(key)) return refuse(STILL[path]);
+    inFlight.add(key); try { return await fn(); } finally { inFlight.delete(key); }
   };
   // ponytail: the dev-loop text of a repository is read again after 60 s, so a changed <kind>-models line shows in the ▾ up to a minute late. A file watch when that hurts.
   const loops = new Map(); // root -> { at, text }
@@ -368,10 +386,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       // A second tap while the first runs gets the first one's result: the browser shows only the last answer, and Home shows none.
       const key = form.toString();
       if (releasing?.key === key) return await releasing.page;
-      return await act(async () => {
+      return await act(() => guard("/answer", id, async () => {
         releasing = { key, page: ask(form.get("confirmed"), form.get("code")).then(show) };
         try { return await releasing.page; } finally { releasing = null; }
-      }, (text) => refuse(text));
+      }, refuse), (text) => refuse(text));
     } catch (e) { return page({ title: "That failed", text: `${e?.message ?? e}. It may have run: look at Home before you try again.` }); }
   };
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
@@ -563,7 +581,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const r = await save(dir, req.body).catch((e) => ({ refused: `The picture was not saved: ${e.message}` })); // a full disk
       return r.refused ? no(r.refused) : answer({ ok: true, id: r.id });
     }
-    // The chat's buttons. Not through act: its one busy flag would refuse an Allow tap while a slow Start work runs, and a second tap is safe (the relay refuses a token that has ended).
+    // The chat's buttons. Not through act (a slow Start work would refuse an Allow tap) and not through guard: a second tap is safe (the relay refuses a token that has ended).
     // The relay is the server's own find (relayOf), never the form's. The form's chat (the relay the page was drawn for) is only compared with it:
     // a newer relay in the same worktree is another chat, and a tap meant for the old one runs nothing (#603).
     if (method === "POST" && CHAT[path]) {
@@ -648,7 +666,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (it) { core.force = true; try { await core.trackDetail(it, place.tab); } finally { core.force = false; } } // the Track page's open tab has its own reads
       return home;
     }, gone);
-    if (method === "POST" && path === "/answer") return act(async () => {
+    if (method === "POST" && path === "/answer") return guard(path, form.get("id"), async () => {
       const what = form.get("act");
       let input; // the answer as the form gives it for the request of now: the loader core reads the engine first when the tap is a confirmed yes
       const shape = (q) => (input = what === "allow" ? { allow: true } : what === "deny" ? { deny: true, message: form.get("message") ?? "" }
@@ -665,7 +683,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       tell(r.done);
       return home;
     }, gone);
-    if (method === "POST" && path === "/reply") return act(async () => {
+    if (method === "POST" && path === "/reply") return guard(path, form.get("card"), async () => {
       const expectAsk = form.get("expectAsk");
       if (expectAsk === null) return gone("The Reply form changed. Load the page again.");
       const choices = [...form].filter(([name]) => /^q[0-9]+$/.test(name));
@@ -674,7 +692,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       tell(r.done);
       return home;
     }, gone);
-    if (method === "POST" && path === "/approve") return act(async () => {
+    if (method === "POST" && path === "/approve") return guard(path, form.get("card"), async () => {
       const how = form.get("act");
       const expect = form.get("expect") ?? "";
       const r = await core.approve(form.get("card"), how === "allow" ? { expect, allow: true } : how === "deny" ? { expect, deny: true, message: form.get("message") ?? "" } : { expect }, { on: null, call });
@@ -682,7 +700,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       tell(r.done);
       return home;
     }, gone);
-    if (method === "POST" && path === "/archive") return act(async () => {
+    if (method === "POST" && path === "/archive") return guard(path, form.get("card"), async () => {
       const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.run?.card === form.get("card") && archivable(r.item.run, r.item.requests ?? []));
       if (!row) return gone("That run cannot be archived now.");
       const r = await core.archive(row.run.card, { on: null, call, confirmed: form.get("confirmed") });
@@ -691,7 +709,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (r.done.bad) tell(r.done);
       return home;
     }, gone);
-    if (method === "POST" && path === "/stop") return act(async () => {
+    if (method === "POST" && path === "/stop") return guard(path, form.get("card"), async () => {
       const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.run?.card === form.get("card") && stoppable(r.run));
       if (!row) return gone("That run cannot be stopped now.");
       const r = await core.stop(row.run.card, { on: null, call, confirmed: form.get("confirmed"), label: form.get("label") });
@@ -701,7 +719,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return home;
     }, gone);
     // Done on a Make it live row: asks first, no release code (it moves no branch). The row is found again in the server's own rows.
-    if (method === "POST" && path === "/activated") return act(async () => {
+    if (method === "POST" && path === "/activated") return guard(path, form.get("card"), async () => {
       const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.item?.problem?.run && r.item.problem.card === form.get("card"));
       if (!row) return gone(ACTIVATED.refused);
       const r = await core.activated(row.item.problem.card, { on: null, call, confirmed: form.get("confirmed") });
@@ -711,7 +729,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return home;
     }, gone);
     // Try again on a run whose launch failed: no confirm (a retry removes nothing) and no release code (it moves no deploy branch). The card is found again in the server's own rows.
-    // Not through act: a launch can take minutes, and its busy flag would refuse every other tap (an answer to a permission request too) for that time.
+    // Not through act: a launch can take minutes, and its busy flag would refuse another start for that time.
     // retrying holds the cards whose launch runs now, so a second tap on the same run starts nothing; the engine's launch lock is behind it.
     if (method === "POST" && path === "/retry") {
       const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.run?.card === form.get("card") && retryable(r.item.run, r.item.requests ?? []));
@@ -721,7 +739,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       try { const r = await core.retry(row.run.card, { on: null, call }); if (r.refused) return gone(r.refused); tell(r.done); return home; }
       finally { retrying.delete(row.run.card); }
     }
-    if (method === "POST" && path === "/focus") return act(async () => {
+    if (method === "POST" && path === "/focus") return guard(path, form.get("key"), async () => {
       await A.look();
       const here = hereOf(form), key = form.get("key"), agents = A.agents(null);
       for (const lane of core.homeLanes(here).lanes) {

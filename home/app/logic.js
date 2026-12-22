@@ -138,11 +138,14 @@ export function sendable(text, thumbs) {
   return { ok: !!text.trim() || thumbs.length > 0 };
 }
 
+// True when a POST's answer asks first while the confirm of another tap is open: the open one stays, or a tap meant for it would hit the new one. own: the confirm this POST was sent from, or null.
+export const confirmWaits = (result, open, own) => !!result.confirm && !!open && open !== own;
+
 // What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, reload }. route: where the app is now, whose repository stays when the answer names none.
 // moved: the person went to another repository while the POST ran, so the answer only says what happened.
-export function afterPost({ ok, toast, confirm, location }, route, moved = false) {
+export function afterPost({ ok, toast, confirm, location }, route, moved = false, waits = false) {
   const out = { reload: false, ...(toast ? { toast } : {}) };
-  if (moved) return confirm ? { ...out, toast: { tone: "stop", title: "Not done: it asks first.", text: "Go back to where you tapped and tap again.", sticky: true } } : out;
+  if (moved) return confirm ? { ...out, toast: { tone: "stop", title: waits ? "Another question is open." : "Not done: it asks first.", text: waits ? "Answer or close it, then tap again." : "Go back to where you tapped and tap again.", sticky: true } } : out;
   if (confirm) return { ...out, confirm };
   if (!ok) return out;
   out.reload = true;

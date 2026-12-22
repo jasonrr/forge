@@ -257,35 +257,75 @@ test("serve: a target that is not a URL answers 400 and the server stays up", po
   } finally { await s.close(); }
 });
 
-// #351: /refresh runs inside act, as the other POSTs do: a tap during another action refreshes nothing and leaves core.force alone.
-test("POST /refresh waits its turn behind another action", async () => {
-  let release; const held = new Promise((r) => { release = r; });
-  const f = fakeCore({}, async (cmd) => { if (cmd === "muster") { await held; return { code: 0 }; } return {}; }); seed(f);
-  const app = mk(f);
-  const first = app(rq({ method: "POST", path: "/answer", form: new URLSearchParams("id=rq1&pick=Send back") }));
-  while (!f.calls.some((c) => c.cmd === "muster")) await new Promise((r) => setTimeout(r, 1));
+// A Start work whose agent takes its time to open: it holds the act until go().
+const slowStart = async (run = () => ({}), over = {}) => {
+  let go, opening = false; const held = new Promise((r) => { go = r; });
+  const f = fakeCore({ openAgent: async (o) => { opening = true; await held; return { folder: o.folder }; }, ...over },
+    async (cmd, args) => (cmd === "git" ? { code: args.includes("show-ref") ? 1 : args.includes("ls-remote") ? 2 : 0 } : run(cmd, args))); seed(f);
+  const app = mk(f), first = app(POSTJ("/start", "repo=/r/forge&from=scratch&title=Fix the thing&way=full-access&mode=auto&agent=claude"));
+  await until(() => opening);
+  return { f, app, first, go };
+};
+
+// #351: /refresh runs inside act, as the other POSTs that work on a checkout do: a tap during a start refreshes nothing and leaves core.force alone.
+test("POST /refresh waits its turn behind a start", async () => {
+  const { f, app, first, go } = await slowStart();
   const before = f.calls.length;
   await app(rq({ method: "POST", path: "/refresh", form: new URLSearchParams("repo=/r/forge") }));
   assert.equal(f.calls.length, before);
   assert.ok(!f.core.force);
   assert.ok((await homeOf(app, "")).toasts.some((t) => (t.title + t.text).includes("Another action is running.")));
-  release(); await first;
+  go(); await first;
 });
 
-// #368: a tap refused as busy goes back to the page it came from, repo filter and all. #423: for Start that is its form, with what it sent.
+// #368: a refused tap goes back to the page it came from, repo filter and all. #423: for Start that is its form, with what it sent.
 test("a tap refused as busy keeps its repository", async () => {
-  let release; const held = new Promise((r) => { release = r; });
-  const f = fakeCore({}, async (cmd) => { if (cmd === "muster") { await held; return { code: 0 }; } return {}; }); seed(f);
-  const app = mk(f);
-  const first = app(rq({ method: "POST", path: "/answer", form: new URLSearchParams("id=rq1&pick=Send back") }));
-  while (!f.calls.some((c) => c.cmd === "muster")) await new Promise((r) => setTimeout(r, 1));
+  const { app, first, go } = await slowStart();
   const form = new URLSearchParams("repo=/r/forge&issue=8");
-  for (const path of ["/refresh", "/next", "/answer", "/reply", "/approve", "/archive", "/activated", "/stop", "/pause"]) assert.equal((await app(rq({ method: "POST", path, form }))).headers.location, "/?repo=%2Fr%2Fforge", path);
+  for (const path of ["/refresh", "/next", "/answer", "/reply", "/approve", "/archive", "/activated", "/stop", "/focus", "/pause"]) assert.equal((await app(rq({ method: "POST", path, form }))).headers.location, "/?repo=%2Fr%2Fforge", path);
   assert.equal((await app(rq({ method: "POST", path: "/start", form }))).headers.location, "/start?repo=%2Fr%2Fforge&issue=8");
-  release(); await first;
+  go(); await first;
 });
 
+test("while a start runs, an answer runs at once with its own toast; a second answer to the same request is refused, and one to another request runs", async () => {
+  let answered; const gate = new Promise((r) => { answered = r; });
+  const { f, app, first, go } = await slowStart(async (cmd, args) => { if (cmd !== "muster") return {}; if (args[2] === "rq1") await gate; return { code: 0, stdout: "ok " + args[2] }; });
+  const files = f.store.get("forge.muster.").files;
+  files.requests.push({ ...files.requests[0], id: "rq2" });
+  const answers = () => f.calls.filter((c) => c.cmd === "muster").map((c) => c.args[2]);
+  const one = app(POSTJ("/answer", "id=rq1&pick=Send back"));
+  await until(() => answers().length);
+  assert.match(toastText(await app(POSTJ("/answer", "id=rq1&pick=Send back"))), /This answer is still running\. Wait, then look again\./);
+  assert.match(toastText(await app(POSTJ("/answer", "id=rq2&pick=Send back"))), /^Answered: Send back · ok rq2/);
+  assert.deepEqual(answers(), ["rq1", "rq2"]);
+  answered();
+  assert.match(toastText(await one), /^Answered: Send back · ok rq1/);
+  assert.match(toastText(await app(POSTJ("/answer", "id=rq1&pick=Send back"))), /^Answered/); // its place is free again
+  go();
+  assert.match(toastText(await first), /^Agent started in /);
+});
+
+test("each route that tells the engine something has its own words for a second tap, held by the id its form posts", async () => {
+  const f = fakeCore(); seed(f);
+  let go; const held = new Promise((r) => { go = r; });
+  for (const name of ["reply", "approve", "archive", "stop", "activated"]) f.core[name] = async () => { await held; return { refused: "first" }; };
+  f.A.look = () => held;
+  const files = f.store.get("forge.muster.").files;
+  Object.assign(files.runs[1], { kind: "sandboxed", canStop: true });
+  files.problems = [{ backend: "files", card: "t_m:activation", kind: "needs_input", text: "Merged.", title: "Make it live", at: 0, run: "t_m" }];
+  const app = mk(f), taps = [["/reply", "card=c1&expectAsk="], ["/approve", "card=c1"], ["/archive", "card=c2"], ["/stop", "card=c2"], ["/activated", "card=t_m:activation"], ["/focus", "key=t::/w/feat-x"]];
+  const firsts = taps.map(([path, form]) => app(POSTJ(path, form))), seen = new Set();
+  for (const [path, form] of taps) {
+    const text = toastText(await app(POSTJ(path, form)));
+    assert.match(text, /still being .* Wait, then look again\./, path);
+    seen.add(text);
+  }
+  assert.equal(seen.size, taps.length);
+  go();
+  for (const r of await Promise.all(firsts)) assert.doesNotMatch(toastText(r), /still being/);
+});
 // A POST with the JSON header keeps its message to itself: two on their way at once never take each other's toast.
+
 test("two JSON POSTs at once each get their own toast, and leave no line for the next page", async () => {
   const f = fakeCore(); seed(f);
   const app = mk(f);
