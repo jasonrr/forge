@@ -1602,6 +1602,12 @@ test("trackFacts: a row's facts for the screen, and null where nothing is known"
   assert.deepEqual(of({ run: { kind: "sandboxed" }, agents: term }).runs, { where: "terminal", model: null }); // not locked in: never shown as shut in
   assert.equal(trackFacts("needs", { title: "x", where: "r", meta: "r · Merged.", item: { problem: { text: "Merged." }, agents: [], issues: [] } }).line, "Merged."); // a problem says its own text
   assert.equal(trackFacts("needs", { title: "x", meta: "r · needs a design", item: { needed: {}, agents: [], issues: [4] } }).line, "r · needs a design");
+  // The line of a run says only what the agent does: no part that a column shows, no word of the engine's.
+  const line = (reason, run = {}) => of({ reason, run: { kind: "sandboxed", ...run } }).line;
+  assert.deepEqual([line("full access · Drawing three directions"), line("sandboxed run · blocked: tests failed 3 times · in CI · Working"), line("not locked in · blocked: true · task 2 of 6 · coder · Working"), line("sandboxed run · blocked: blocked"), line("full access")], ["Drawing three directions", "tests failed 3 times · in CI · Working", "coder · Working", "", ""]);
+  assert.equal(of({ reason: "blocked · task 2 of 6" }).line, "blocked · task 2 of 6"); // no run: the agent's own words
+  const real = { kind: "sandboxed", runState: "working", actor: "engine", lockedIn: true, blocked: null, tasks: { done: 1, total: 6 }, text: "Writing the guard" };
+  assert.equal(of({ reason: runLine({ run: real, requests: [] }).join(" · "), run: real }).line, "Writing the guard");
   assert.equal(trackFacts("backlog", { title: "i" }), null); assert.equal(trackFacts("planned", { title: "i", item: { issue: {} } }), null);
 });
 test("toastOf: refused, failed and done results; a confirm or nothing is no toast", () => {

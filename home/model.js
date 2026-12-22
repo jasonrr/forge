@@ -679,12 +679,16 @@ export function phaseAt(t) {
 }
 // A row as facts, the `t` of a row on the wire (GET /api/home and /api/track). null: a row that is only an issue. repo: { root, label, icon }, the server's. relay: the relay of the row's worktree, or null.
 // The model is known only for a session in Forge that was started with one (`model` in `muster relay list --json`): the engine's status names no model.
+// line: what the agent does. A run's reason (runLine) goes without the parts that a column of the row shows, or that are the engine's own words; a real reason of a block stays, without its prefix.
+const SHOWN = new Set(["full access", "sandboxed run", "not locked in", "blocked: true", "blocked: blocked"]);
+const doingOf = (text) => text.split(" · ").filter((p) => !SHOWN.has(p) && !/^task \d+ of \d+$/.test(p)).map((p) => p.replace(/^blocked: /, "")).join(" · ");
 export function trackFacts(lane, row, { repo = null, relay = null } = {}) {
   const it = row.item, r = it?.run;
   if (!it || it.issue) return null;
   const agents = it.agents ?? [], live = !!relay && relay.state !== "gone", p = it.progress?.total ? it.progress : r?.tasks, c = it.pr?.checks;
+  const said = it.reason ?? row.meta ?? "";
   const where = r?.lockedIn ? "sandbox" : live || agents.some((a) => a.mux === "relay") ? "forge" : agents.length || r?.chat ? "terminal" : null;
-  return { repo, branch: it.branch ?? null, status: statusOf(it, lane), title: row.title, line: it.problem?.text ?? it.reason ?? row.meta ?? "", phase: phaseAt(it), plan: p?.total ? { done: p.done, total: p.total } : null,
+  return { repo, branch: it.branch ?? null, status: statusOf(it, lane), title: row.title, line: it.problem?.text ?? (r ? doingOf(said) : said), phase: phaseAt(it), plan: p?.total ? { done: p.done, total: p.total } : null,
     issue: it.closes?.[0] ?? it.issues?.[0] ?? null, runs: { where, model: where === "forge" && live ? relay.model ?? null : null },
     pr: it.pr?.number ? { number: it.pr.number, draft: !!it.pr.isDraft, checks: c?.failed ? "failed" : c?.running ? "running" : c?.passed ? "passed" : null } : null, last: lastOf(it), activity: r?.activity ?? null };
 }
