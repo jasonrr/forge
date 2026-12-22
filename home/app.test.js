@@ -100,7 +100,7 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
 
 test("doing: a pressed button's own label in its doing form, and never an outcome", () => {
   for (const [label, text] of [["Merge", "Merging…"], ["Start", "Starting…"], ["Start on #7", "Starting…"], ["Start work", "Starting…"], ["Start it with Full access", "Starting…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"],
-    ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Remove worktree", "Removing worktree…"], ["Send back", "Send back…"], ["Start over", "Start over…"], ["constructor", "constructor…"]]) assert.equal(doing(label), text, label);
+    ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Done", "Recording…"], ["Remove worktree", "Removing worktree…"], ["Send back", "Send back…"], ["Start over", "Start over…"], ["constructor", "constructor…"]]) assert.equal(doing(label), text, label);
 });
 
 // A page of plain objects: what taps.js reads of a form and its buttons.
@@ -174,6 +174,14 @@ test("taps: of two forms of one row with the same fields, the look goes back to 
   assert.deepEqual(anew.map(look), [["Send answers", false, false, null], ["Sending…", true, true, "true"]]);
   taps.end("t1");
   assert.deepEqual(anew.map(look), [["Send answers", false, false, null], ["Send", false, false, null]]);
+});
+
+test("taps: a model of the agent menu says that an agent starts, not the model's name", () => {
+  const b = button("opus", { name: "pick", value: "claude:opus:opus" }), form = formOf("r1", "/next", { key: "a" }, [b]), taps = tapsOf(page(form));
+  taps.begin("t1", form, b);
+  assert.deepEqual(look(b), ["Starting…", true, true, "true"]);
+  taps.end("t1");
+  assert.deepEqual(look(b), ["opus", false, false, null]);
 });
 
 test("taps: a pending Start is not painted onto another Start form with the same fields", () => {

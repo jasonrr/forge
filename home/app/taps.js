@@ -21,7 +21,7 @@ export function tapsOf(root) {
     const words = wordsOf(t.by);
     if (words) {
       if (words.data !== t.shown) t.label = words.data; // new, or a draw wrote the label since
-      t.text ??= doing(t.label);
+      t.text ??= t.by.name === "pick" && t.form.getAttribute("action") !== "/answer" ? "Starting…" : doing(t.label); // a pick is a model of the agent menu, which starts an agent; in an answer it is the choice
       words.data = t.shown = t.text;
     }
     t.by.classList.add("going");
