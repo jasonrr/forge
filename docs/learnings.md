@@ -1951,3 +1951,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A loader that reads, waits and then writes its copy of the stored entry (`{ ...hit }` taken before the `await`) wrote old runs over a newer read's answer when its own read failed late → the review's p1. A write after an `await` reads the stored entry again and writes nothing when it changed.
 - A new failure mark on the stored entry reached only the readers that already looked at it: the empty lanes still said "Nothing waits on you" (they read another list of errors), and a Home with no repository yet listed no machine to ask for errors → when a state gets a new way to be "unknown", walk every text that says "nothing" and every list the warning passes through.
 - Test fakes whose status command always failed relied on "a failed read changes nothing" → 100 tests failed once a failed read was recorded. A fake that stands for a good answer gives a good answer, or says where it undoes the real effect.
+## home-screen (PR #866, 2026-12-22)
+
+- A button that acts at once was given to "the recommended choice" of a request → a recommended "Send back with this feedback" sent a text that nobody had read, and a design was approved unread. A one-tap button names the action that it may do (`merge`), never "what is recommended".

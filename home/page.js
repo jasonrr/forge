@@ -139,7 +139,8 @@ export function cardParts(card) {
 }
 // A request as data: every text, choice and condition that `Ask` in app/views.js draws. GET /api/home and /api/track send it as it is. html is markdownLines' output. It and a problem card's parts[].html (cardParts) are the values that hold markup.
 // repo: the repository Home shows now, or on the Track page its place (its { repo, track, tab }). releaseBase: the release origin's address:
-// merge: the choice merges; Home's closed row acts at once on no other one (buttonOf in app/logic.js). A release choice is a link (href) to the release page there, never a button: this origin refuses it (RELEASE_ELSEWHERE).
+// a release choice is a link (href) to the release page there, never a button: this origin refuses it (RELEASE_ELSEWHERE).
+// merge: the choice merges; Home's closed row acts at once on no other one (buttonOf in app/logic.js).
 export function reqOf(q, repo = "", releaseBase = "") {
   const permission = q.kind === "permission", one = q.questions.length === 1, buttons = one && !q.questions[0].multi; // buttons: a tap on a choice answers, so a choice can be recommended, disabled or a link
   return {
