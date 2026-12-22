@@ -110,3 +110,26 @@ export const DIFFERS = [
   { kind: "sandboxed", state: "recommended", actor: "nobody", today: "flight/work", why: "the merge waits for CI, and Home says that an agent is working" },
   { kind: "sandboxed", state: "stopped", actor: null, modifier: "the run is blocked", today: "done/stop", why: "a run that a person stopped is over, and Home says that it is stuck" },
 ];
+
+// --- Table 2: a tap's life ---
+// Where the tap of one form is. ran, refused and unknown are the three answers of a POST (answered and unanswered in app/logic.js); asks is the answer that asks first (a confirm).
+export const TAP_STATES = ["idle", "pressed", "step", "asks", "ran", "refused", "unknown"];
+// [step, from, to, the rule], one line for each thing that can happen to a tap. to null: the tap stays where it is, and nothing the person sees of it changes but what the rule says. "a step of this tap" is the server's progress text (step in app/taps.js).
+const PENDING = ["pressed", "step"], ENDED = ["ran", "refused", "unknown"], REST = ["idle", "asks", ...ENDED];
+export const TAP_STEPS = [
+  ["press", ["idle", ...ENDED], "pressed", "The pressed button says its doing-word, and every button of the form is off."],
+  ["press again", PENDING, null, "Refused: a button that is off sends nothing."],
+  ["a step of this tap", PENDING, "step", "The button says the step."],
+  ["a step of another tap", TAP_STATES, null, "Nothing changes."],
+  ["a step after the answer", REST, null, "Nothing changes."],
+  ["the label is drawn", TAP_STATES, null, "Home drew the button's label again: the look stays, and the new label comes back at the end."],
+  ["the form is drawn anew", TAP_STATES, null, "Its buttons are other nodes: the look goes to the new one."],
+  ["the person leaves", TAP_STATES.filter((s) => s !== "asks"), null, "The form is not on the screen. Its tap goes on."],
+  ["the person comes back", TAP_STATES.filter((s) => s !== "asks"), null, "The form is drawn again, with the look of a tap that still runs."],
+  ["the answer: ran", PENDING, "ran", "The buttons are as they were, and the toast is the server's."],
+  ["the answer: refused", PENDING, "refused", "The buttons are as they were, and the toast says that nothing ran."],
+  ["the answer: unknown", PENDING, "unknown", "The buttons are as they were, and the toast says that it may have run."],
+  ["the answer: asks first", PENDING, "asks", "The buttons are as they were, and the confirm is open."],
+  ["the answer: asks first, too late", PENDING, "refused", "The person left, or another confirm is open: only a toast, and nothing ran."],
+  ["close", [...ENDED, "asks"], "idle", "The toast or the confirm is closed."],
+];
