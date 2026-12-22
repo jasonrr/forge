@@ -104,6 +104,10 @@ const STILL = {
   "/focus": "The tab of this agent is still being opened. Wait, then look again.",
 };
 
+// The id the app gave a tap (the form field `tap`), or null for anything that is not a UUID. It is only a label in the progress events: nothing is looked up by it.
+// Threat: a value from a form that is written into an event stream could end the event and start one of its own.
+const tapId = (v) => (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v ?? "") ? v : null);
+
 const JSON_HEAD = { "content-type": "application/json" };
 // The app in the browser asks for JSON with this header; a form's own POST never has it.
 const wantsJson = (req) => String(req.headers?.accept ?? "").includes("application/json");
@@ -129,7 +133,7 @@ const APP_FILES = ["icons.js", "logic.js", "chat.js", "views.js", "main.js"];
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   // The message of a tap belongs to that tap. A POST that asked for JSON runs with a store of its own, so two at once never take each other's message; any other request uses `said`, the one-time line that the next page shows.
-  const tap = new AsyncLocalStorage(); // { said }
+  const tap = new AsyncLocalStorage(); // { said, id }: id is the tap id the app sent, or null
   const told = () => (tap.getStore() ?? { said }).said;
   const tell = (v) => { const own = tap.getStore(); if (own) own.said = v; else said = v; };
   const retrying = new Set(); // cards whose Try again runs now
@@ -140,7 +144,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const tapped = (key, what, agent) => taps.set(`${key}\n${what}`, { key, what, at: Date.now(), address: agent?.address ?? null });
   const atWork = (address) => address !== null && A.agents(null).some((a) => a.address === address && (a.status === "working" || a.status === "blocked"));
   const started = (key, what = "") => [...taps.values()].some((t) => t.key === key && (Date.now() - t.at < 60000 || (t.what === what && atWork(t.address))));
-  const call = { changed() {}, spawn(fn) { Promise.resolve().then(() => fn(call)).catch(() => {}); } }; // a page is drawn once: nothing to redraw
+  // The step a tap's work is at now, told to every open page: the app that sent the tap knows it by its id, and any other one ignores it. A tap with no id says nothing.
+  const say = (text) => { const id = tap.getStore()?.id; if (id) for (const s of pageStreams) s.write(`event: progress\ndata: ${JSON.stringify({ tap: id, text })}\n\n`); };
+  const call = { changed() {}, say, spawn(fn) { Promise.resolve().then(() => fn(call)).catch(() => {}); } }; // a page is drawn once: nothing to redraw
   const hereOf = (params) => { const r = core.repos.find((x) => x.root === params.get("repo")) ?? core.repos[0]; return r ? { root: r.root, on: null } : null; };
   const go = (path, params = {}) => { const q = Object.entries(params).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"); return { status: 303, headers: { location: q ? `${path}?${q}` : path } }; };
   // The way back to Home from a form's or an address's repository, track and tab (a path and query).
@@ -402,7 +408,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const toast = toastOf(told()), ok = !told()?.bad;
     return json(r.status === 303 ? { ok, toast, location: r.headers.location } : { ok: false, toast: toast ?? { tone: "stop", title: "Nothing ran.", text: "", sticky: false } });
   };
-  return (req) => (req.method === "POST" && !req.release && wantsJson(req) ? tap.run({ said: null }, async () => asJson(await route(req))) : route(req));
+  return (req) => (req.method === "POST" && !req.release && wantsJson(req) ? tap.run({ said: null, id: tapId(req.form.get("tap")) }, async () => asJson(await route(req))) : route(req));
   async function route(req) {
     const { method, path, query, form } = req, release = req.release === true, other = req.other ?? "";
     if (release) return releaseApp(req);
@@ -804,8 +810,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           if (!draft) return no("That draft is gone.");
           const bad = await core.checkDraft({ root: repo.root, on: null, draft, call });
           if (bad) return back(bad);
-          if (!sandboxed) { const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script, loop }); return done(startedText(repo.root).text, opened); }
-          const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say() {}, call });
+          if (!sandboxed) { say("Opening the agent…"); const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script, loop }); return done(startedText(repo.root).text, opened); }
+          const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say, call });
           if (r.ok === false) return back(r.message);
           return done(r.message ?? `The run started on the branch ${r.branch}. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.`);
         }
@@ -818,8 +824,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const title = issue ? issue.title : (form.get("title") ?? "").trim();
         if (!title) return back("Pick an issue or type a title.");
         const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
-          brief: issue ? "" : (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say() {}, call });
+          brief: issue ? "" : (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call });
         if (!p.ok) return back(p.message);
+        if (!sandboxed) say("Opening the agent…"); // a Sandboxed start said it in prepareStart
         const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop });
         return done(startedText(p.path).text, opened);
       } catch (e) { return back(String(e?.message ?? e)); }

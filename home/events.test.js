@@ -11,10 +11,10 @@ const Q = (extra = "at=track") => rq({ path: "/events", query: new URLSearchPara
 const HOME = () => rq({ path: "/events", query: new URLSearchParams("repo=/r/forge&at=home") });
 
 // A track with a design file that a test changes through files.design. git answers the HEAD log path; a test gives another run to change it.
-const setup = ({ changedCode = () => false, watch = true, git = { code: 0, stdout: "/r/forge/.git/worktrees/feat-x/logs/HEAD\n" } } = {}) => {
+const setup = ({ changedCode = () => false, watch = true, run = () => ({}), git = { code: 0, stdout: "/r/forge/.git/worktrees/feat-x/logs/HEAD\n" } } = {}) => {
   const files = { design: "# One" }, follows = [], timers = [];
   const f = fakeCore({ readText: async (p) => { if (p === "/w/feat-x/docs/decisions/x.md") return files.design; throw new Error("no file " + p); } },
-    (cmd, args) => (cmd === "git" && args.includes("--git-path") ? git : {}));
+    (cmd, args) => (cmd === "git" && args.includes("--git-path") ? git : run(cmd, args)));
   seed(f);
   f.core.repos[0].data.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: null, designText: "" };
   const fw = (o) => { const w = { ...o, synced: 0, stopped: false, sync() { w.synced++; }, stop() { w.stopped = true; } }; follows.push(w); return w; };
@@ -214,4 +214,74 @@ test("a Home stream draw leaves the one-time message unread", async () => {
   const toasts = JSON.parse((await s.app(rq({ path: "/api/home", query: new URLSearchParams("repo=/r/forge") }))).body).toasts;
   assert.match(toasts[0]?.text ?? "", /That request is gone/);
   c.close();
+});
+
+// --- the steps of a tap: event progress, on every open page ---
+const TAP = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const tapOf = (path, form, tap = TAP) => rq({ method: "POST", path, form: new URLSearchParams({ ...form, ...(tap === null ? {} : { tap }) }), headers: { accept: "application/json" } });
+const steps = (c) => c.out.filter((t) => t.startsWith("event: progress")).map((t) => { const m = /^event: progress\ndata: (.*)\n\n$/.exec(t); assert.ok(m, t); return JSON.parse(m[1]); });
+const SCRATCH = { repo: "/r/forge", from: "scratch", title: "Fix the thing", way: "full-access", mode: "auto", agent: "claude" };
+const gitOk = (cmd, args) => (cmd === "git" ? { code: args.includes("show-ref") ? 1 : args.includes("ls-remote") ? 2 : 0 } : {});
+
+test("a start tells its steps to every open page, with the tap's id", async () => {
+  const s = setup({ run: gitOk }), h = await open(s.app, HOME()), t = await open(s.app);
+  const r = await s.app(tapOf("/start", SCRATCH));
+  assert.equal(JSON.parse(r.body).ok, true);
+  const want = [{ tap: TAP, text: "Creating worktree…" }, { tap: TAP, text: "Opening the agent…" }];
+  assert.deepEqual(steps(h), want);
+  assert.deepEqual(steps(t), want);
+  h.close(); t.close();
+});
+
+test("a Sandboxed start from an issue or a brief says that it opens the agent once", async () => {
+  const s = setup({ run: gitOk }), h = await open(s.app, HOME());
+  const r = JSON.parse((await s.app(tapOf("/start", { ...SCRATCH, way: "sandboxed" }))).body);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(steps(h).map((x) => x.text), ["Opening the agent…"]);
+  h.close();
+});
+
+test("a row's step, a Pause and a draft's Full access start say that the agent opens; a refused one says nothing", async () => {
+  for (const [path, form] of [["/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Plan" }], ["/pause", { repo: "/r/forge", track: "/w/feat-x", tab: "design", branch: "feat/x" }],
+    ["/start", { repo: "/r/forge", draft: "web-home", way: "full-access", mode: "auto", agent: "claude" }]]) {
+    const s = setup(), h = await open(s.app, HOME());
+    const r = JSON.parse((await s.app(tapOf(path, form))).body);
+    assert.equal(r.ok, true, path + JSON.stringify(r));
+    assert.deepEqual(steps(h), [{ tap: TAP, text: "Opening the agent…" }], path);
+    h.close();
+  }
+  const s = setup(), h = await open(s.app, HOME());
+  assert.equal(JSON.parse((await s.app(tapOf("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/other", step: "Plan" }))).body).ok, false);
+  assert.deepEqual(steps(h), []);
+  h.close();
+});
+
+test("a confirmed Merge says that it merges on GitHub, before the engine runs; the question before it and Send back say nothing", async () => {
+  let before = null, h = null;
+  const s = setup({ run: (cmd) => { if (cmd !== "muster") return {}; before ??= steps(h).map((x) => x.text); return { code: 0, stdout: "Merged." }; } });
+  h = await open(s.app, HOME());
+  const { confirm } = JSON.parse((await s.app(tapOf("/answer", { id: "rq1", pick: "Merge" }))).body);
+  assert.equal(confirm.label, "Merge");
+  assert.deepEqual(steps(h), []);
+  assert.equal(JSON.parse((await s.app(tapOf("/answer", confirm.fields))).body).ok, true);
+  assert.deepEqual(before, ["Merging on GitHub…"]);
+  assert.deepEqual(steps(h), [{ tap: TAP, text: "Merging on GitHub…" }]);
+  h.close();
+  const b = setup({ run: (cmd) => (cmd === "muster" ? { code: 0, stdout: "ok" } : {}) }), c = await open(b.app, HOME());
+  await b.app(tapOf("/answer", { id: "rq1", pick: "Send back" }));
+  assert.deepEqual(steps(c), []);
+  c.close();
+});
+
+test("a tap id that is not a UUID, no tap id, and a POST without the JSON header send no step", async () => {
+  for (const tap of ["x", "", TAP + "\n\nevent: changed", TAP.replaceAll("-", ""), null]) {
+    const s = setup({ run: gitOk }), h = await open(s.app, HOME());
+    assert.equal(JSON.parse((await s.app(tapOf("/start", SCRATCH, tap))).body).ok, true, String(tap));
+    assert.deepEqual(steps(h), [], String(tap));
+    h.close();
+  }
+  const s = setup({ run: gitOk }), h = await open(s.app, HOME());
+  assert.equal((await s.app({ ...tapOf("/start", SCRATCH), headers: {} })).status, 303);
+  assert.deepEqual(steps(h), []);
+  h.close();
 });
