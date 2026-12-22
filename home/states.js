@@ -145,3 +145,33 @@ export const TAP_STEPS = [
   ["the answer: asks first, too late", PENDING, "refused", "The person left, or another confirm is open: only a toast, and nothing ran."],
   ["close", [...ENDED, "asks"], "idle", "The toast or the confirm is closed."],
 ];
+
+// --- Table 3: where the person is ---
+// page: a list, or what covers it (Start work is a dialog over it, a track is a page of its own). view, repo (null: all repositories), group and needs are the address's. width and theme are the window's: they change no list.
+export const WHERE = { page: ["list", "start", "track"], view: ["home", "backlog", "done"], repo: [null, "/r/a", "/r/b"], group: ["repo", "status"], needs: [false, true], width: ["full", "icons", "phone"], theme: ["light", "dark"] };
+// [step, what it can change, the rule]. Whatever else changes is a fault.
+export const WHERE_STEPS = [
+  ["pick a view", ["view", "needs"], "The filter and the grouping stay. Only Home has \"only what needs me\", so it goes off."],
+  ["pick a repository", ["repo"], "On each view, and it stays when the view changes."],
+  ["switch the grouping", ["group"], "Repo or Status."],
+  ["switch what needs me", ["view", "needs"], "From Backlog or Done it goes to Home with it on."],
+  ["resize", ["width"], "The same list in another layout."],
+  ["flip the theme", ["theme"], "Kept for the browser, not in the address."],
+  ["open Start work", ["page"], "A dialog over the list."],
+  ["open a track", ["page"], "A page of its own."],
+  ["come back", ["page"], "From a dialog or a track, to the list as it was."],
+  ["reload", [], "The address is the source, and the last list is kept for the tab."],
+];
+// What Home's data can be, and the empty state that each view then shows (null: rows). With a filter, and with "only what needs me", the words differ: states.test.js holds them.
+export const WHERE_DATA = {
+  "nothing read yet": { home: "loading", backlog: "loading", done: "loading" },
+  "the first read failed": { home: "engine", backlog: "engine", done: "engine" },
+  "no repositories": { home: "norepos", backlog: "norepos", done: "norepos" },
+  "the engine is down": { home: "engine", backlog: "noissues", done: "engine" },
+  "the issues are loading": { home: "first", backlog: "loading", done: "nodone" },
+  "GitHub did not answer": { home: "first", backlog: "unread", done: "nodone" },
+  "one repository's issues failed": { home: "first", backlog: null, done: "nodone" }, // that repository's heading says it
+  "not known": { home: "unknown", backlog: "noissues", done: "unknown" }, // a source failed (countKnown is false)
+  "nothing to show": { home: "first", backlog: "noissues", done: "nodone" },
+  rows: { home: null, backlog: null, done: null },
+};

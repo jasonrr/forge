@@ -4,7 +4,7 @@
 export const CODE_CHANGED = "Home is running different code than its checkout. Restart Home on the server machine: run forge restart home (for launchd; the same as launchctl kickstart -k gui/$(id -u)/com.forge.home); for a manually started server, stop and rerun its original command.";
 
 export const TRACK_PATH = "/track";
-const PAGES = { "/": "home", "/backlog": "backlog", "/start": "start", [TRACK_PATH]: "track" }, SELF = "http://home.invalid";
+const PAGES = { "/": "home", "/backlog": "backlog", "/done": "done", "/start": "start", [TRACK_PATH]: "track" }, SELF = "http://home.invalid";
 
 // An address of this server (a path and query) as the app's route, or null: the browser loads it. params: name -> value; label is a list.
 export function routeOf(url) {
@@ -169,4 +169,145 @@ export function answered(result, { at, now, openConfirm, own, route, start = fal
     // The repository or the track on screen needs no new address, only new data.
     ...(go && leftPlace(now, { page: go.page, repo: go.params.repo ?? now.repo, path: go.params.path }) ? { go } : {}),
     load: reload || (away && !!result.ok && now.repo === at.repo) }; // elsewhere on the same repository: Home's data is still new
+}
+
+// --- Where the person is: a view, a repository filter, a grouping and "only what needs me". The address holds all four; main.js, the components and the walk of states.test.js (table 3) use these functions and no others. ---
+export const VIEWS = [["home", "Home"], ["backlog", "Backlog"], ["done", "Done this week"]];
+export const isList = (page) => VIEWS.some(([v]) => v === page);
+// repo: a repository's root, or null for all. needs is Home's only.
+export const placeOf = ({ page, params = {} }) => ({ view: page, repo: params.repo ?? null, group: params.group === "status" ? "status" : "repo", needs: page === "home" && params.needs === "1" });
+// find: the Backlog's search, { q, by, label }: it stays while the view and the repository stay.
+export const placeHref = ({ view, repo, group, needs }, find = {}) => hrefOf({ page: view, params: { repo, group: group === "status" ? "status" : null, needs: needs && view === "home" ? "1" : null, ...find } });
+// The steps. The filter and the grouping survive a change of the view.
+export const toView = (at, view) => ({ ...at, view, needs: false });
+export const toRepo = (at, repo) => ({ ...at, repo });
+export const toGroup = (at) => ({ ...at, group: at.group === "repo" ? "status" : "repo" });
+export const toNeeds = (at) => ({ ...at, view: "home", needs: !at.needs }); // from another view it goes to Home with it on
+// The list under a dialog, and the one that a track goes back to: the address of the last list, which main.js keeps for the tab.
+export const listRoute = (href) => { const r = routeOf(href ?? "/"); return r && isList(r.page) ? r : { page: "home", params: {} }; };
+export const underOf = (route, under) => (isList(route.page) ? hrefOf({ page: route.page, params: { ...route.params, gone: null, auto: null } }) : under);
+export const themeOf = (saved, dark) => (saved === "light" || saved === "dark" ? saved : dark ? "dark" : "light");
+// The filter that holds: a repository that Home does not know (an old address) filters nothing.
+export const filterOf = (at, home) => (home?.loaded && !home.repos.some((r) => r.root === at.repo) ? null : at.repo);
+const nameOf = (root, home) => home?.repos.find((r) => r.root === root)?.label ?? root.split("/").pop();
+
+// The rows of a view, before the filter. A row with no `t` is only an issue: the Backlog has it.
+const LANES = { home: ["needs", "flight"], done: ["done"] };
+const lanesOf = (home, view) => (home?.lanes ?? []).filter((l) => LANES[view].includes(l.key)).flatMap((l) => l.rows).filter((r) => r.t);
+const inRepo = (rows, repo) => (repo ? rows.filter((r) => r.t.repo?.root === repo) : rows);
+export const rowsOf = (home, view, repo = null) => inRepo(lanesOf(home, view), repo);
+export const needsMe = ({ t }) => t.status.group === "needs" || t.status.group === "stuck";
+const atWork = ({ t }) => t.status.group === "work" || t.status.group === "wrap";
+export const talliesOf = (home, repo = null) => { const rows = rowsOf(home, "home", repo); return { needs: rows.filter(needsMe).length, working: rows.filter(atWork).length }; };
+const shownRepos = (home, repo) => (home?.repos ?? []).filter((r) => !repo || r.root === repo);
+// Why Home cannot know what is there (a gh that failed, a run list that is not complete), or null. Then no text says that nothing is.
+const unsure = (home) => (home?.loaded && !home.countKnown ? home.warns[0] ?? "a read failed" : null);
+// How many tracks need the person, as [number, what to say beside it or null]. n: talliesOf's.
+export const needsSay = (n, home) => { const why = unsure(home); return why === null ? [String(n), null] : n ? [n + "+", "Can't tell if more needs you: " + why] : ["?", "Can't tell what needs you: " + why]; };
+// The number beside a view in the rail, or null while it is not known. backlogs: root -> GET /api/backlog's data, or "failed"; a root with no entry is still loading.
+export function countOf(view, repo, home, backlogs = {}) {
+  if (!home) return null;
+  if (view !== "backlog") { const n = rowsOf(home, view, repo).length; return home.loaded && (n || home.countKnown) ? n : null; }
+  const all = shownRepos(home, repo).map((r) => backlogs[r.root]);
+  return all.length && all.every((b) => b?.total !== undefined && !b.stale) ? all.reduce((n, b) => n + b.total, 0) : null;
+}
+
+// The groups of Home by status, in their order: [key, heading, icon]. "Needs you" is its five sub-groups.
+const GROUPS = [["answer", "Answer", "s-answer"], ["review", "Review", "s-review"], ["merge", "Merge", "s-merge"], ["release", "Release", "s-release"], ["other", "Other", "s-you"], ["stuck", "Stuck", "s-stuck"], ["wrap", "Wrapping up", "s-wrap"], ["work", "Working", "s-work"], ["idle", "Idle", null]];
+const groupKey = ({ t: { status } }) => (status.group === "needs" ? status.sub ?? "other" : status.group === "done" ? "idle" : status.group);
+export const iconOf = (row) => GROUPS.find(([k]) => k === groupKey(row))?.[2] ?? null;
+// Inside a repository: what needs the person first (a release after the rest), then stuck, wrapping up, working, idle.
+const RANK = ["answer", "review", "merge", "other", "release", "stuck", "wrap", "work", "idle"];
+const ranked = (rows) => rows.map((r, i) => [RANK.indexOf(groupKey(r)), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , r]) => r);
+const byStatus = (rows, needs, why) => {
+  const groups = GROUPS.map(([key, label, icon]) => ({ key, label, icon, rows: rows.filter((r) => groupKey(r) === key) })), mine = rows.some(needsMe);
+  return [...(mine || needs ? [] : [{ key: "needs", label: "Needs you", icon: "s-you", rows: [], none: why === null ? "Nothing needs you." : "Can't tell: " + why }]),
+    ...groups.map((g) => (g.key === "work" && !g.rows.length && !needs ? { ...g, none: why === null ? "No agent is working." : "Can't tell: " + why } : g)).filter((g) => g.rows.length || g.none)];
+};
+const byRepo = (rows, repos, needs, why) => { // idle: what a heading with no count says
+  const known = new Set(repos.map((r) => r.root)), other = rows.filter((r) => !known.has(r.t.repo?.root)), names = [...new Set(other.map((r) => r.t.repo?.label ?? "No repo"))];
+  return [...repos.map((r) => ({ key: r.root, root: r.root, label: r.label, icon: r.icon, rows: ranked(rows.filter((x) => x.t.repo?.root === r.root)) })),
+    ...names.map((label) => ({ key: "other:" + label, root: null, label, icon: null, rows: ranked(other.filter((r) => (r.t.repo?.label ?? "No repo") === label)) }))].filter((g) => g.rows.length || !needs)
+    .map((g) => ({ ...g, needs: g.rows.filter(needsMe).length, working: g.rows.filter(atWork).length, idle: why === null ? "Nobody is working" : "Can't tell" }));
+};
+
+// What the list of a view shows: { kind: "rows", groups } or one empty state, { kind, title, text?, act? }. The one place that decides it, so a page is never blank.
+// failed: the last read of Home's own data failed. act: { label, start } (Start work; start is a repository or null), { label, href } or { label, again }.
+const GONE = { kind: "engine", title: "Home cannot reach the engine.", text: "It is not running on your Mac, so Home cannot show what your agents are doing.", act: { label: "Try again", again: true } };
+export function screenOf(at, { home = null, backlogs = {}, failed = false }) {
+  if (!home) return failed ? GONE : { kind: "loading", title: "Loading" };
+  const repo = filterOf(at, home), known = repo && nameOf(repo, home);
+  if (!home.repos.length) return !home.loaded ? { kind: "loading", title: "Loading" } : home.engineDown ? GONE : { kind: "norepos", title: "No repos found.", text: "Home shows the repos in your forge-repos file, and that file lists none.", act: { label: "Try again", again: true } };
+  if (at.view === "backlog") {
+    const all = shownRepos(home, repo).map((r) => ({ ...r, b: backlogs[r.root] })), lost = (r) => r.b === "failed" || r.b.stale;
+    if (all.some((r) => !r.b)) return { kind: "loading", title: "Loading issues" };
+    if (all.every(lost)) return { kind: "unread", title: `Home cannot read the issues${known ? " of " + known : ""}.`, text: "GitHub did not answer, so Home cannot show what is open.", act: { label: "Try again", again: true } };
+    // failed: the issues of this repository could not be read. It is drawn with its name, never left out.
+    const groups = all.filter((r) => lost(r) || r.b.rows.length).map((r) => ({ key: r.root, root: r.root, label: r.label, icon: r.icon, failed: !!lost(r), rows: lost(r) ? [] : r.b.rows }));
+    if (groups.length) return { kind: "rows", groups };
+    const invite = all.find((r) => r.b.total)?.b.invite;
+    if (invite) return { kind: "nomatch", title: invite + ".", act: { label: "Clear the search", href: placeHref(at) } };
+    return { kind: "noissues", title: `No open issues in ${known ?? "any repo"}.`, text: "You can describe the work instead.", act: { label: "Start work", start: repo }, link: all.length === 1 && all[0].b.issuesUrl ? { label: "Open issues on GitHub", href: all[0].b.issuesUrl } : null };
+  }
+  const rows = rowsOf(home, at.view, repo), why = unsure(home), where = known ? ` in ${known}` : "", again = { label: "Try again", again: true };
+  if (!rows.length && !home.loaded) return { kind: "loading", title: "Loading" };
+  if (!rows.length && home.engineDown) return GONE;
+  if (!rows.length && why !== null) return { kind: "unknown", title: at.view === "done" ? `Can't tell what was merged${where} this week.` : `Can't tell if an agent is at work${where}.`, text: why, act: again };
+  if (at.view === "done") return rows.length ? { kind: "rows", groups: [{ key: "done", rows }] }
+    : { kind: "nodone", title: `Nothing was merged${where} this week.`, text: "A track shows here after its change is merged and live.", act: { label: "See what is running now", href: placeHref(toView(at, "home")) } };
+  if (!rows.length) return known ? { kind: "idle", title: `Nobody is working in ${known}.`, text: "A track shows here from its first prompt until it is live.", act: { label: "Start work in " + known, start: repo } }
+    : { kind: "first", title: "No agent is at work.", text: "Home shows each agent’s work in your repos, and what needs you.", act: { label: "Start work", start: null } };
+  const shown = at.needs ? rows.filter(needsMe) : rows;
+  if (!shown.length) return { kind: "quiet", ...(why === null ? { title: "Nothing needs you." } : { title: "Can't tell what needs you.", text: why }), act: { label: "Show all tracks", href: placeHref(toNeeds(at)) } };
+  return { kind: "rows", groups: at.group === "status" ? byStatus(shown, at.needs, why) : byRepo(shown, shownRepos(home, repo), at.needs, why) };
+}
+// Why Start work is off, or null. places: GET /api/start's, read only while the server's default place is down. An engine that does not answer turns nothing off: a Full access start needs none.
+export const startOff = (home, places = null) => (!home ? "Home has not loaded yet" : !home.repos.length ? "No repo to start work in"
+  : home.up || !places || places.some((p) => !p.off) ? null : places.map((p) => p.off).join(" "));
+
+// The heading of the page and the title of its tab. n: how many tracks need the person, when known.
+export const headOf = (at, home) => { const repo = filterOf(at, home); return { view: VIEWS.find(([v]) => v === at.view)[1], repo: repo && nameOf(repo, home) }; };
+export const titleOf = (at, home, n = 0) => { const { view, repo } = headOf(at, home); return (n ? `(${n}) ` : "") + view + (repo ? " · " + repo : ""); };
+
+// The one button of a row, and whether the rest stands behind the row's open part, which draws today's Ask and Acts.
+// kind: "post" ({ action, fields, name?, value? }), "link" ({ href }), "open" (opens the row: a question or a command must be read first) or "off" ({ why }). button null: none. more: the open part has something the button does not do.
+export function buttonOf(row, repo = "") {
+  const { requests, approve, reply, noReply } = row.ask ?? {}, step = row.acts.find((a) => !a.done && !a.nokey && !["/archive", "/retry"].includes(a.post)), rest = row.acts.filter((a) => !a.done && a !== step);
+  const said = !!row.card?.parts || row.deliveries.length > 0, mine = needsMe(row), open = (label) => ({ button: { kind: "open", label }, more: false });
+  if (requests) {
+    const [q] = requests, one = requests.length === 1 && !q.permission && q.kind !== "question" && q.kind !== "cleanup" && q.questions.length === 1 && !q.questions[0].multi, c = one ? q.questions[0].choices.find((x) => x.rec && !x.disabled) : null;
+    const release = requests.length === 1 && q.questions?.[0]?.choices.find((x) => x.href);
+    if (release) return { button: { kind: "link", label: release.label, href: release.href }, more: true };
+    if (c) return { button: { kind: "post", label: c.label, action: "/answer", fields: { id: q.id, repo }, name: "pick", value: c.label }, more: true };
+    return open(requests.every((x) => x.permission) ? "Allow…" : "Answer…");
+  }
+  if (approve) return open("Allow…");
+  if (reply?.questions.length) return open("Answer…");
+  if (row.t.status.sub === "review" && row.href) return { button: { kind: "link", label: "Review", href: hrefOf({ page: "track", params: { ...routeOf(row.href).params, tab: "pr" } }) }, more: true };
+  if (reply && mine) return open("Reply");
+  const more = rest.length > 0 || said || !!reply || !!noReply || !!step?.pick;
+  if (step) return { button: step.href ? { kind: "link", label: step.label, href: step.href } : { kind: "post", label: step.label, action: step.focus ? "/focus" : step.post, fields: { repo, ...(step.focus ?? step.fields) } }, more };
+  if (noReply && mine) return { button: { kind: "off", label: "Reply", why: noReply.why }, more: true };
+  return mine && more ? open("Open") : { button: null, more };
+}
+
+// A row's small texts.
+const SHORT = { Designing: "Design", Planning: "Plan", Building: "Build", Debugging: "Debug", Reviewing: "Review", Merging: "Merge" };
+export const phaseWord = (phase) => (phase ? SHORT[phase.word] ?? phase.word : "");
+const WHERE = { terminal: "Terminal", forge: "Forge", sandbox: "Sandbox" };
+export const whereOf = ({ runs }) => ({ place: WHERE[runs?.where] ?? "", model: runs?.model ?? "" });
+export const ago = (ms, now = Date.now()) => { if (!ms) return ""; const m = Math.max(0, Math.floor((now - ms) / 60000)); return m < 1 ? "now" : m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d"; };
+// The activity strip as SVG path data. a: `t.activity` or null; bars: how many bars one bucket gets. A bar is 2 wide and 1 apart, the strip 20 high: marks in the top 5, bars in the lower 14. Yellow: the run waited for the person most of the bucket.
+export function traceOf(a, bars = 1) {
+  const n = 24, w = 3 * bars, p = { base: "", quiet: "", work: "", wait: "", commit: "", failed: "" }, top = a ? Math.max(4, ...a.tools) : 1;
+  const seen = a ? a.tools.findIndex((v, i) => v || a.waiting[i] || a.commits[i]) : -1; // before the first sign of life there is only the line
+  for (let i = 0; i < n; i++) {
+    const x = i * w, wait = !!a && a.waiting[i] >= a.step / 2, h = !a || seen < 0 || i < seen ? 1 : a.tools[i] ? Math.max(4, Math.round(14 * Math.sqrt(a.tools[i] / top))) : 3;
+    if (wait) { let j = i + 1; while (a.waiting[j] >= a.step / 2) j++; if (!(a.waiting[i - 1] >= a.step / 2)) p.wait += `M${x} 15h${(j - i) * w - 1}v5H${x}z`; } // one block for a wait of any length
+    else for (let b = 0; b < bars; b++) p[h === 1 ? "base" : a.tools[i] ? "work" : "quiet"] += `M${x + 3 * b} ${20 - h}h2v${h}h-2z`;
+    const c = Math.min(Math.max(x + w / 2, 3), n * w - 3);
+    if (a?.failed[i]) p.failed += `M${c - 2} .5l4 4M${c + 2} .5l-4 4`;
+    if (a?.commits[i]) p.commit += `M${a.failed[i] ? (c < n * w - 6 ? c + 3 : c - 5) : c - 1} 0h2v5h-2z`; // beside the cross of the same bucket
+  }
+  return { width: n * w, paths: Object.entries(p).filter(([, d]) => d) };
 }
