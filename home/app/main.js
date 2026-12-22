@@ -2,6 +2,7 @@
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, confirmWaits, docTooBig, afterSave, docKeep, matches, leftPlace, startLabel, dropped, elsewhere, unanswered, UNREACHED } from "./logic.js";
 import { Home, Toasts, Confirm, Backlog, Start, Track } from "./views.js";
+import { tapsOf } from "./taps.js";
 
 const root = document.getElementById("app");
 const CUR = "forge.cur", TOASTS = "forge.toasts"; // TOASTS is sessionStorage: a sticky toast survives a load until it is closed
@@ -222,10 +223,11 @@ const go = (route) => {
   show(route);
 };
 
-const send = async (action, body) => {
+// tap: the id of this tap, which the server's progress events name.
+const send = async (action, body, tap) => {
   let status;
   try {
-    const r = await fetch(action, { method: "POST", headers: JSON_HEAD, body });
+    const r = await fetch(action, { method: "POST", headers: JSON_HEAD, body: new URLSearchParams([...body, ["tap", tap]]) });
     status = r.status;
     if (status === 200 && r.headers.get("content-type")?.startsWith("application/json")) return await r.json();
   } catch { /* said below */ }
@@ -259,6 +261,7 @@ const saveDoc = async (e) => {
   }
 };
 
+const taps = tapsOf(root); // the pressed buttons whose POST is on its way
 const fieldsOf = (el) => [...el.querySelectorAll("input:not([type=hidden]), textarea")];
 const onSubmit = async (e) => {
   if (/^\/chat\/(?!end$)/.test(e.target.getAttribute("action"))) return; // chat.js posts the chat's forms; End session asks first, so it and its confirm are posted here
@@ -275,14 +278,14 @@ const onSubmit = async (e) => {
   if (by?.name) body.append(by.name, by.value);
   const at = placeNow(), from = at.repo, confirm = form.closest(".dlg") ? state.confirm : null, request = confirm ? confirm.request : form.closest(".rq");
   if (!body.has("repo") || action === "/refresh") body.set("repo", from ?? ""); // Refresh is for the address's repository, also when its data did not load
-  const sent = fieldsOf(form).map((f) => [f, f.value, f.checked]), buttons = [...form.querySelectorAll("button:not(:disabled)")];
-  for (const b of buttons) b.disabled = true;
+  const sent = fieldsOf(form).map((f) => [f, f.value, f.checked]), tap = crypto.randomUUID();
+  taps.begin(tap, form, by); // the look of the tap, before anything is awaited; every button of the form is off
   if (confirm) running = confirm;
   if (start) { starting = form; form.inert = true; update({ said: { text: "Starting…" } }); } // inert: what is typed now would go with the form
-  const result = await send(action, body);
+  const result = await send(action, body, tap);
+  taps.end(tap);
   if (confirm && running === confirm) running = null;
   if (start) { form.inert = false; if (starting === form) starting = null; }
-  for (const b of buttons) b.disabled = false;
   for (const d of form.querySelectorAll("details[open]")) d.open = false; // the agent menu it was picked from
   if (result.ok) {
     const kept = sent.filter(([f, value, checked]) => f.value !== value || f.checked !== checked).map(([f]) => f); // changed while the POST ran: the person's next text
@@ -370,6 +373,10 @@ const follow = (url) => {
   live?.close();
   live = url && new EventSource(url);
   live?.addEventListener("changed", () => load(true));
+  live?.addEventListener("progress", (e) => { // every page gets every tap's steps: taps.step knows this page's own
+    const { tap, text } = JSON.parse(e.data), form = taps.step(tap, text);
+    if (form && form === startForm()) update({ said: { text } });
+  });
 };
 
 let chatOpen = null; // "<track>|<chat id>" of the chat whose tab was shown
@@ -400,6 +407,7 @@ function App() {
   useEffect(() => { for (const e of root.querySelectorAll(".twork, .tpane")) e.scrollTop = 0; }, [track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
   useEffect(() => { if (home) mark(read(CUR)); }); // each draw can bring, drop or repaint the row
   useEffect(() => { if (route.page === "backlog") filterBacklog(); if (route.page === "start") syncStart(); });
+  useEffect(() => taps.draw()); // after syncStart, which writes the Start button's label: a draw can also repaint a pressed button, or draw its row anew
   const dialog = dialogOn({ confirm, route }), filled = !!(backlog || start);
   useEffect(() => { // behind a dialog nothing takes the focus or a tap; the dialog takes the focus when it opens
     root.querySelector("#page").inert = dialog;

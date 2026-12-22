@@ -187,6 +187,15 @@ test("taps: a pending Start is not painted onto another Start form with the same
   taps.end("t1");
 });
 
+test("main.js gives each POST a tap id, begins and ends its look, follows its steps, and draws it again after syncStart", () => {
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
+  const at = ["taps.begin(tap, form, by);", "await send(action, body, tap);", "taps.end(tap);", "if (result.ok) {"].map((s) => src.indexOf(s));
+  assert.ok(at.every((n, i) => n > 0 && (!i || n > at[i - 1])), at.join());
+  assert.doesNotMatch(src.slice(src.indexOf("e.preventDefault();\n  if (by?.name)"), at[0]), /await/); // the look comes before the first wait
+  assert.match(src, /addEventListener\("progress"/);
+  assert.ok(src.indexOf("useEffect(() => taps.draw())") > src.indexOf('if (route.page === "start") syncStart(); });'));
+});
+
 test("the look of a tap on its way: a CSS spinner that reduced motion stops, with the spinners there were", () => {
   assert.match(CSS, /\.going:not\(\.icon\)::before\{content:"";[^}]*animation:spin /);
   const still = /@media\(prefers-reduced-motion:reduce\)\{([^{}]*)\{animation:none\}\}/.exec(CSS);
