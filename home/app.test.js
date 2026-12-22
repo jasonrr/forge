@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, confirmWaits, matches, leftPlace, startLabel, doing, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, startLabel, doing, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf } from "./app/taps.js";
 import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track, Doc } from "./app/views.js";
@@ -199,6 +199,7 @@ test("main.js gives each POST a tap id, begins and ends its look, follows its st
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
   const at = ["taps.begin(tap, form, by);", "await send(action, body, tap);", "taps.end(tap);", "if (result.ok) {"].map((s) => src.indexOf(s));
   assert.ok(at.every((n, i) => n > 0 && (!i || n > at[i - 1])), at.join());
+  assert.ok(src.includes("\n  const result = await send(action, body, tap);\n  taps.end(tap);\n")); // directly after the answer, whatever it is: a refused tap ends too
   assert.doesNotMatch(src.slice(src.indexOf("e.preventDefault();\n  if (by?.name)"), at[0]), /await/); // the look comes before the first wait
   assert.match(src, /addEventListener\("progress"/);
   assert.ok(src.indexOf("useEffect(() => taps.draw())") > src.indexOf('if (route.page === "start") syncStart(); });'));
@@ -235,7 +236,48 @@ test("confirmWaits: a confirm that comes while another tap's confirm is open doe
   assert.equal(confirmWaits(asks, open, open), false); // the same tap asks again: its request changed
   assert.equal(confirmWaits({ ok: true }, open, null), false);
   assert.deepEqual(afterPost(asks, { page: "home", params: {} }, true, true).toast, { tone: "stop", title: "Another question is open.", text: "Answer or close it, then tap again.", sticky: true });
-  assert.match(readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), /confirmWaits\(result, state\.confirm, confirm\)/);
+});
+
+test("answered: what main.js does with a POST's answer, and what it leaves alone", () => {
+  const home = { page: "home", repo: "/r", path: undefined }, track = { page: "track", repo: "/r", path: "/w" }, route = { page: "home", params: { repo: "/r" } };
+  const toast = { tone: "done", title: "Merged PR #7" }, ran = { ok: true, toast, location: "/" }, no = { ok: false, toast }, asks = { ok: false, confirm: { text: "Sure?" } }, own = { text: "Merge A?" }, other = { text: "Stop B?" };
+  const does = (result, more = {}) => answered(result, { at: home, now: home, openConfirm: null, own: null, route, ...more });
+  const none = { away: false, closes: false, unsent: false, stays: false, load: false };
+  assert.deepEqual(does(ran), { ...none, toast, load: true }); // the place on screen: new data and no new address
+  assert.deepEqual(does(no), { ...none, toast });
+  assert.deepEqual(does({ ...ran, location: "/track?repo=/r&path=/w" }), { ...none, toast, go: { page: "track", params: { repo: "/r", path: "/w" } }, load: true });
+  // The confirm: an answer opens one, its own answer closes it, and no other tap's answer touches it.
+  assert.deepEqual(does(asks), { ...none, confirm: asks.confirm });
+  assert.deepEqual(does(asks, { openConfirm: own, own }), { ...none, confirm: asks.confirm }); // its request changed: the new question takes the old one's place
+  for (const result of [ran, no]) {
+    assert.equal(does(result, { openConfirm: own, own }).closes, true);
+    assert.equal(does(result, { openConfirm: other }).closes, false);
+    assert.equal(does(result, { openConfirm: other, own }).closes, false);
+    assert.equal(does(result, { own }).closes, false);
+  }
+  const waits = does(asks, { openConfirm: other });
+  assert.deepEqual(waits, { ...none, away: true, toast: waits.toast });
+  assert.equal(waits.toast.title, "Another question is open.");
+  // The person left: a toast, no way back and no confirm. Home's data is read again only for the same repository.
+  assert.deepEqual(does(ran, { now: track }), { ...none, away: true, toast, load: true });
+  assert.deepEqual(does(ran, { now: { ...home, repo: "/q" } }), { ...none, away: true, toast });
+  assert.deepEqual(does(no, { now: track }), { ...none, away: true, toast });
+  assert.equal(does(asks, { now: track, openConfirm: other }).toast.title, "Not done: it asks first.");
+  assert.equal(does(ran, { now: track, openConfirm: own, own }).closes, true);
+  // Start: a refusal stays in the form, or its text is kept when the form is gone.
+  assert.deepEqual(does(no, { start: true }), { ...none, toast, stays: true });
+  assert.deepEqual(does(no, { start: true, offScreen: true }), { ...none, away: true, toast, unsent: true });
+  assert.deepEqual(does(no, { start: true, now: track }), { ...none, away: true, toast, unsent: true });
+  assert.deepEqual(does(ran, { start: true, offScreen: true }), { ...none, away: true, toast, load: true });
+});
+
+test("main.js does what answered says, and decides nothing itself", () => {
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), call = "  const next = answered(result, { at, now: placeNow(), openConfirm: state.confirm, own: confirm, route: state.route, start, offScreen: start && !form.isConnected });\n", from = src.indexOf(call);
+  assert.ok(from > src.indexOf("taps.end(tap);"));
+  const rest = src.slice(from + call.length, src.indexOf("\n};\n", from));
+  assert.deepEqual([...rest.matchAll(/\bif \((.*?)\) /g)].map((m) => m[1]), ["next.unsent", "next.confirm", "next.closes", "next.stays", "document.activeElement === document.body", "!result.lost", "next.toast", "next.go", "!moves", "next.load"]);
+  assert.match(rest, /if \(next\.confirm\) update\(\{ confirm: \{ \.\.\.next\.confirm, request \} \}\);\n  else if \(next\.closes\) update\(\{ confirm: null \}\);\n/);
+  assert.equal(rest.split("confirm: null").length, 2);
 });
 
 test("leftPlace: another page or another repository is a move; the same place is not", () => {
