@@ -19,11 +19,11 @@ const ENGINE = JSON.parse(readFileSync(new URL("../engine/tests/contract/states/
 const PATH = "/r/.claude/worktrees/ring", NOW = Date.parse("2026-11-02T12:00:00Z");
 const PR = { number: 55, title: "Ring", body: "", url: "https://github.com/me/r/pull/55", isDraft: false, state: "OPEN", headRefName: "feat/ring", mergedAt: null };
 // The track Home makes of one run: the engine's status goes through runs(), as Home reads it, and then through tracks(), which calls group().
-const trackOf = (kind, [state, actor], { run = {}, blocked, agents = [], requests = [] } = {}) => {
+const trackOf = (kind, [state, actor], { run = {}, blocked, agents = [], requests = [], pr } = {}) => {
   const said = { card: "t_1", repo: "me/r", clone: "/r", branch: "feat/ring", worktree: PATH, kind, locked_in: kind === "sandboxed", state, run_state: state, actor, text: "", updated_at: 5, ...run };
   const read = runs({ api: 3, runs: [said], requests, blocked: blocked ? [{ card: "t_1", reason: blocked }] : [] }, "files");
   assert.equal(read.runs.length, 1, "Home reads the run");
-  const [t] = tracks({ worktrees: [{ path: PATH, branch: "feat/ring", main: false }], docs: {}, prs: [PR], agents: agents.map((a) => ({ ...a, cwd: PATH })), requests: read.requests, ages: {}, now: NOW, root: "/r", nwo: "me/r", runs: read.runs });
+  const [t] = tracks({ worktrees: [{ path: PATH, branch: "feat/ring", main: false }], docs: {}, prs: [{ ...PR, ...pr }], agents: agents.map((a) => ({ ...a, cwd: PATH })), requests: read.requests, ages: {}, now: NOW, root: "/r", nwo: "me/r", runs: read.runs });
   assert.equal(t.run?.card, "t_1", "the track has the run");
   return t;
 };

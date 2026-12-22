@@ -65,7 +65,7 @@ export const ROW_STATUS = {
 };
 
 // What else decides a status, beside the state and the actor. run: more keys of the run in `muster status --json`; blocked: the reason in its list "blocked";
-// requests: its open requests; agents: the agents of the worktree. kinds: the run kinds that can have it; states: only these states (none: each).
+// requests: its open requests; agents: the agents of the worktree. pr: keys over the run's open pull request. kinds: the run kinds that can have it; states: only these states (none: each).
 // to: the status it makes of the row's own, was; row: [state, actor].
 const over = (state, actor) => ["merged", "not-released", "releasing", "live", "not-live"].includes(state) || actor === null || actor === "cleanup";
 const BOTH = ["full-access", "sandboxed"], FULL = ["full-access"], BOXED = ["sandboxed"];
@@ -81,6 +81,7 @@ export const MODIFIERS = [
   { name: "its worktree is unavailable", kinds: FULL, run: { worktree_presence: "unavailable" }, to: () => "needs/you" },
   // home/model.js relayWaiting(): a.mux === "relay" && a.status === "blocked". The engine's row does not say it.
   { name: "its relay agent asks", kinds: FULL, agents: [{ address: "r1", mux: "relay", status: "blocked" }], to: (was, [state, actor]) => (over(state, actor) ? was : "needs/you") },
+  { name: "its relay agent asks and GitHub says the pull request is merged", kinds: FULL, agents: [{ address: "r1", mux: "relay", status: "blocked" }], pr: { state: "MERGED", mergedAt: "2026-11-01T12:00:00Z" }, to: (was) => was },
   // engine/muster/inbox.py deliveries(): if phase in ("waiting", "sending", "uncertain"), and the latest "failed". In model.js: group().
   { name: "an answer waits to be sent", kinds: BOTH, run: sent("waiting"), to: flying },
   { name: "an answer is being sent", kinds: BOTH, run: sent("sending"), to: flying },
@@ -98,6 +99,8 @@ export const MODIFIERS = [
   { name: "Stop failed", kinds: BOXED, run: { stop: { phase: "failed" }, actor: "human" }, to: () => "needs/stop" },
   { name: "Stop failed and an answer is being sent", kinds: BOXED, run: { ...sent("sending"), stop: { phase: "failed" }, actor: "human" }, to: () => "needs/stop" },
   { name: "Stop ended", kinds: BOXED, run: { stop: { phase: "stopped" }, actor: null }, to: () => "done/done" },
+  // engine/muster/states.py: the moves to stopped set run.json blocked (stopping.py), so a stopped run is in "blocked" too.
+  { name: "Stop ended and the run is blocked", kinds: BOXED, run: { stop: { phase: "stopped" }, actor: null }, blocked: "launch failed", to: () => "done/done" },
   { name: "Stop came after the merge", kinds: BOXED, run: { stop: { phase: "merged" }, actor: null }, to: () => "done/done" },
 ];
 

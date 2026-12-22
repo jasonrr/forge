@@ -8,7 +8,7 @@ import itertools
 import json
 from pathlib import Path
 
-from muster import states, track
+from muster import progress, states, track
 
 FIXTURE = Path(__file__).resolve().parent / "contract" / "states" / "rows.json"
 SAY = "update engine/tests/contract/states/rows.json, then home/states.js"
@@ -37,7 +37,9 @@ def test_the_sandboxed_rows_are_the_state_table_s():
 
 
 def test_no_actor_of_the_state_table_is_left_out():
-    """states.WHY is a table of words. So each actor the state table can give, by any mix of all the facts, must be in it too."""
+    """states.WHY is a table of words. So each actor the state table can give, by any mix of all the facts, must be in it too.
+    progress.who_acts also makes the human the actor of a state in progress.HELD_BY_OTHERS while a request is open."""
     mixes = [dict(zip(states.FACTS, mix)) for mix in itertools.product(*states.FACTS.values())]
     given = {(s["name"], states.acts(s["name"], s["actor"], facts)) for s in states.STATES for facts in mixes}
+    given |= {(state, "human") for state in progress.HELD_BY_OTHERS}
     assert given - listed("sandboxed") == set(), SAY
