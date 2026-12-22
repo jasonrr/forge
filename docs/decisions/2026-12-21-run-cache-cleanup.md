@@ -43,3 +43,4 @@ None. Answered while planning: `muster cleanup` is started by cron or launchd ea
 ## Deviations
 
 - T1 commit 85fbadd4, f297b8f5 — deviation: "gone from disk" is the existing `gone()` (the parent folder must be there), not `os.path.lexists`, so an unmounted disk or an unreadable parent keeps the folders; a `scratch` that is a file is removed, not an error in every pass; a tree deeper than the open-file limit is kept and said in each pass (a comment in `_clear` names the limit) — not fixed: none
+- review commit 4424f4a1 — deviation: none in behaviour, a retired word in a comment replaced — not fixed: none. Accepted as designed: a file with the macOS lock flag (`uchg`) keeps the run's folders, and each pass says which folder; a dry pass that would retire a run says that and not also the sweep

@@ -1897,3 +1897,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## muster: run-cache-cleanup (PR #847, 2026-12-21)
 
 - A plan gave `not os.path.lexists(path)` as the proof that a worktree is gone → it is also true for an unmounted disk and an unreadable parent, and the code would then delete. `cleanup.gone()` in the same file already asks for proof; before a new delete rule, look for the module's own test of the same fact.
+- The plan's Verify for an engine change was the engine tests and ruff only → a comment with a retired word passed them and turned the pull request's `forge` check red. Put `bash hooks/glossary.test.sh` in the Verify of any change that adds text.
