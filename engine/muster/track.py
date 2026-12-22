@@ -1022,8 +1022,6 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 pass  # a dialog with no request (Codex, a subagent): only its own tool and input ends it
             else:  # ponytail: a parallel tool that ends between a held ask and its request's creation ends it early
                 saved.update(state="working", ask=None, gone=False)
-                saved.pop("helpers", None)
-                saved.pop("stop_at", None)
         elif event == "ask":  # a held ask whose request ended (Home's Deny: Claude goes on) is over at the next tool
             opened = ask_of(payload)
             if opened.get("nowait"):
@@ -1040,6 +1038,8 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                     saved["helpers"] = count
         elif event == "session-end":
             saved.update(state="stopped", ask=None)
+            saved.pop("stop_at", None)
+        if saved["state"] != "stopped" or "stop_at" not in saved:  # both say how the last Stop left the session
             saved.pop("helpers", None)
             saved.pop("stop_at", None)
         core.save_json(path, saved)

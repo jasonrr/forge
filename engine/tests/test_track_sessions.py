@@ -186,6 +186,13 @@ def test_a_stop_with_a_bad_task_list_counts_none(monkeypatch, card):
     assert "helpers" not in saved(card)
 
 
+def test_a_dialog_after_a_stop_clears_the_helpers(monkeypatch, card):
+    hook(monkeypatch, card, "prompt", prompt="go")
+    hook(monkeypatch, card, "stop", background_tasks=STOPS["subagent"]["background_tasks"])
+    hook(monkeypatch, card, "ask", tool_name="Bash", tool_input={"command": "ls"})
+    assert saved(card)["state"] == "asking" and "helpers" not in saved(card) and "stop_at" not in saved(card)
+
+
 def test_session_end_clears_the_helpers(monkeypatch, card):
     hook(monkeypatch, card, "prompt", prompt="go")
     hook(monkeypatch, card, "stop", background_tasks=STOPS["subagent"]["background_tasks"])
