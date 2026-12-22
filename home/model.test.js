@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { ICONS } from "./app/icons.js";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { termControls, TERM_OFF } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, statusOf, phaseAt, trackFacts, REPO_ICONS, repoIcon, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
+import { laneSays, NO_ANSWER, samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, statusOf, phaseAt, trackFacts, REPO_ICONS, repoIcon, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -2010,4 +2010,13 @@ test("handoffParts: no label is one part; a label inside a sentence or inside co
   assert.deepEqual(handoffParts("Steps: run `echo ok; Rollback: no` now. Rollback: yes"), [{ label: "Steps", text: "run `echo ok; Rollback: no` now." }, { label: "Rollback", text: "yes" }]);
   assert.deepEqual(handoffParts("Verify live: `curl x` Rollback: revert"), [{ label: "Verify live", text: "`curl x`" }, { label: "Rollback", text: "revert" }]);
   assert.deepEqual(handoffParts("**Who**: Jason"), [{ label: "Who", text: "Jason" }]);
+});
+
+test("laneSays: an empty Needs you or In progress lane says Can't tell when the engine's read failed (#867)", () => {
+  const warn = `run start: ${NO_ANSWER}`, view = (over) => ({ loaded: true, errs: [], musterErrs: [], ...over }), needs = { key: "needs", rows: [] }, flight = { key: "flight", rows: [] };
+  assert.deepEqual(laneSays(view({ musterErrs: [warn] }), needs).notes, [`Can't tell: ${warn}`]);
+  assert.deepEqual(laneSays(view({ musterErrs: [warn] }), flight).empty, { title: "Can't tell", text: warn });
+  assert.deepEqual(laneSays(view({ errs: ["gh failed"], musterErrs: [warn] }), needs).notes, ["Can't tell: gh failed"]);
+  assert.equal(laneSays(view(), needs).notes.length, 1); assert.doesNotMatch(laneSays(view(), needs).notes[0], /Can't tell/); assert.notEqual(laneSays(view(), flight).empty.title, "Can't tell");
+  assert.deepEqual(laneSays(view({ loaded: false, musterErrs: [warn] }), needs).notes, ["Loading…"]);
 });

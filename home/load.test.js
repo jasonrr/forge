@@ -119,6 +119,11 @@ test("loadMuster: reads, stores, skips when fresh; a read with no answer changes
   assert.equal(model.musterView(h.store.get("forge.muster.")).runs.length, runs); assert.equal(model.musterErrors(h.store.get("forge.muster.")).length, 1); // the old runs stay, marked
   h.A.exec = async () => ok("@@files 0\n" + JSON.stringify(fx) + "\n"); assert.equal(await H.loadMuster(null, h.call), true); // not held back by the fresh-read rule
   assert.deepEqual(model.musterErrors(h.store.get("forge.muster.")), []);
+  let late; h.A.exec = () => new Promise((done) => { late = done; }); const slow = H.loadMuster(null, h.call, true); // a read that waits...
+  const newer = { at: Date.now(), files: { ok: true, has: [], runs: [], requests: [] } }; h.store.set("forge.muster.", newer); // ...while a newer one stores its answer
+  late(bad); assert.equal(await slow, false); assert.equal(h.store.get("forge.muster."), newer); // the late failure writes nothing over it
+  const lone = fake(() => bad), LL = createLoader(lone.A); await LL.loadMuster(null, lone.call);
+  assert.deepEqual(LL.homeLanes(null).musterErrs, [`run start: ${model.NO_ANSWER}`]); // with no repository known yet, this machine's failed read is still said
   assert.equal(await L.loadMuster("box", f.call, true), true);
   assert.equal(await createLoader(fake(() => ok("")).A).loadMuster(null, f.call), true); // no engine on this machine is an answer
 });
@@ -452,7 +457,7 @@ test("draftRun", async () => {
 const engineOf = (requests, runs = [], run = (cmd) => (cmd === "muster" ? ok("done") : bad), over = {}, readOk = true) => {
   const f = fake(run, over), L = createLoader(f.A), load = L.loadMuster.bind(L);
   f.store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: [], runs, requests } });
-  if (readOk) L.loadMuster = async (on, ...a) => { const k = "forge.muster." + (on ?? ""), was = f.store.get(k); await load(on, ...a); f.A.cache.set(k, was ?? null); return true; }; // the seeded entry stays unmarked (#867)
+  if (readOk) L.loadMuster = async (on, ...a) => { const k = "forge.muster." + (on ?? ""), was = f.store.get(k); if (await load(on, ...a) === false) f.A.cache.set(k, was ?? null); return true; }; // the seeded entry stays unmarked (#867)
   return { f, L, o: { on: null, call: f.call }, sent: () => f.calls.filter((c) => c.cmd === "muster").map((c) => c.args), reads: () => f.calls.filter((c) => c.cmd === "sh" && c.args[1] === model.MUSTER_SCRIPT).length };
 };
 const perm = { id: "p1", kind: "permission", run_card: "c1", questions: [], choices: [] };

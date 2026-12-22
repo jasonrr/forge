@@ -107,13 +107,14 @@ export function createLoader(A) {
       return { ok: true, base, worktrees: wt, docs, ages, ahead, prs, repoUrl: id?.url ?? prev.repoUrl ?? null, nwo: id?.nameWithOwner ?? prev.nwo ?? null, drafts: dr }; // a failed lookup keeps the previous identity
     },
     // One status read per machine per GH_TTL for every forge view (the cachedGh rule). The script always exits 0, so a rejected exec,
-    // a timeout or any other code is "unknown": it changes no run, gives false, and the entry gets the error NO_ANSWER, so the warnings, `unread` and
-    // `engineDown` say that nobody knows (#867). Its `at` is 0, so the next read asks again. No section at all: no engine here, and a stored entry is cleared.
+    // a timeout or any other code is "unknown": it changes no run, gives false, and the entry gets the error NO_ANSWER, so the warnings and `unread`
+    // say that nobody knows (#867). Its `at` is 0, so the next read asks again. No section at all: no engine here, and a stored entry is cleared.
     async loadMuster(on, call, force = false) {
       const k = MUSTER + (on ?? ""), hit = A.cache.get(k), now = Date.now();
       if (hit && !force && !this.force && now - hit.at < GH_TTL - 1000) return true;
       const r = await A.exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 20000 }).catch(() => null);
       if (r?.code !== 0) {
+        if (A.cache.get(k) !== hit) return false; // a newer read stored its answer while this one waited: that answer stays
         if (hit?.files?.error !== NO_ANSWER) { A.cache.set(k, { ...hit, files: { ...(hit?.files ?? { ok: false }), error: NO_ANSWER }, at: 0 }); call?.changed(); }
         return false;
       }
@@ -249,7 +250,7 @@ export function createLoader(A) {
         lanes.splice(p < 0 ? lanes.length : p + 1, 0, lane);
       }
       const errs = [this.homeErr, here ? this.hereErr[repoKey(here.on, here.root)] : null, ...this.repos.filter((r) => r.error).map((r) => { const n = r.root.split("/").pop(); return `${r.on ? `${n} @ ${r.on}` : n}: ${r.error}`; })].filter(Boolean); // every source that failed, for the one header indicator (hereErr only while its backlog is shown: a stale one would also freeze the badge)
-      const musterErrs = [...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => musterErrors(A.cache.get(MUSTER + m)).map((e) => (m ? `${e} @ ${m}` : e)));
+      const musterErrs = [...new Set(["", ...this.repos.map((r) => r.on ?? "")])].flatMap((m) => musterErrors(A.cache.get(MUSTER + m)).map((e) => (m ? `${e} @ ${m}` : e)));
       const shown = lanes.filter((l) => l.key === "needs" || l.key === "backlog" || l.rows.length || errs.length); // an empty lane is not drawn, unless a source failed: then empty may only mean "could not load", and the lane says so
       return { lanes: shown, errs, musterErrs };
     },

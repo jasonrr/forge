@@ -334,7 +334,7 @@ export function musterView(entry) {
   return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), needed: ok.flatMap((b) => entry[b].needed ?? []), problems: ok.flatMap((b) => entry[b].problems ?? []), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
 }
 // What a stored entry's `error` says when the status command gave no answer at all: it ran past its time, or could not run (#867).
-export const NO_ANSWER = "the engine did not answer, so the runs shown may be old";
+export const NO_ANSWER = "the engine did not answer, so its runs may be old or missing";
 // The last read's failure, for the health indicator. A person reads these, so they name what failed, not the product.
 export const musterErrors = (entry) => BACKENDS.flatMap((b) => entry?.[b]?.error ? [`run start: ${entry[b].error}`] : entry?.[b]?.omitted !== undefined ? [`Run list incomplete — ${entry[b].omitted} ${entry[b].omitted === 1 ? "run" : "runs"} could not be read`] : []);
 // A Herdr program key (knownAgents) as the kind `launch --agent` takes; null: the engine cannot start it (a custom key such as claude-alt).
@@ -1166,11 +1166,11 @@ export const repoLabel = (r, repos) => { const last = (x, n) => x.root.split("/"
 
 // What a lane says besides its rows: lines (notes), the block of an empty In progress lane (empty: { title, text } or null), and how many rows it leaves out (more: a number).
 export const laneSays = (view, lane) => {
-  const none = !lane.rows.length, notes = [];
-  if (lane.key === "needs" && none) notes.push(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : EMPTY.needs);
+  const none = !lane.rows.length, notes = [], warn = [...view.errs, ...(view.musterErrs ?? [])][0]; // requests and runs come from the engine's read: a failed one is "can't tell" too (#867)
+  if (lane.key === "needs" && none) notes.push(!view.loaded ? "Loading…" : warn ? `Can't tell: ${warn}` : EMPTY.needs);
   if (lane.key === "done" && none) notes.push(EMPTY.done);
   if (lane.key === "backlog" && (lane.loading || none)) notes.push(lane.loading ? "Loading…" : "No open issues.");
-  return { notes, empty: lane.key === "flight" && none ? { title: EMPTY.flightTitle, text: EMPTY.flightText } : null, more: lane.key === "backlog" ? Math.max(0, lane.count - lane.rows.length) : 0 };
+  return { notes, empty: lane.key === "flight" && none ? (view.loaded && warn ? { title: "Can't tell", text: warn } : { title: EMPTY.flightTitle, text: EMPTY.flightText }) : null, more: lane.key === "backlog" ? Math.max(0, lane.count - lane.rows.length) : 0 };
 };
 
 // Home's title: the Needs-you count, then the repository. No count when it is zero or not known (a failed source, or nothing loaded yet).
