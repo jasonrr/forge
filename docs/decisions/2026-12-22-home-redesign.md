@@ -64,3 +64,4 @@ Not settled, and it blocks only the Home list stage: the icons (state, repositor
 - T1 commit 41945dc6 — deviation: none — not fixed: none
 - T2 commit a74658be — deviation: none (two engine reads at once: the last one to end wins for up to 5 s, as the plan accepts; the engine refuses an answer to a request that has its answer) — not fixed: none
 - T3 commit 88fb66e4 — deviation: one test more, for the steps of a Sandboxed draft start, and AGENTS.md names all five steps (review p3s). A Merge typed as a note shows no step: the engine takes the typed label as the choice, as before — not fixed: none
+- T4 commit d0385897 — deviation: d0fa9294 on top: taps.js finds a button with no name by its label (review p2: one row can have two forms with the same fields), and four more of Home's own labels have a doing form (p3) — not fixed: none
