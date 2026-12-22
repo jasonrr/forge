@@ -625,13 +625,26 @@ export function trackState(t, { now = Date.now(), log = null, step, tasks = null
 }
 // The parts of a problem's text, for drawing only: text before the first handoff label, then one part per label of the coordinator's
 // activation handoff (engine/skills/coordinate/SKILL.md). A label starts a part at the start of a line or after the end of a sentence
-// (so a label named inside a sentence or a command does not), and only the first time it is found. A fenced block and a code span on one line
-// are stepped over (the first two alternatives, which name no label). A fence opens at the start of a line or right after a label, and runs to
-// its closing line or the end. A "- ", "* " or list number and ** around the label are taken off. No label: one part.
-const HANDOFF = /(?=```|~~~)(?<=(?:^|\n|(?:Merge triggers|Steps|Who|Verify live|Rollback)(?:\*\*)?:(?:\*\*)?)[ \t]*)(?<fence>(?<mark>[`~])\k<mark>{2,})(?:(?<=`)(?![^\n`]*`)|(?<=~))[^\n]*(?:\n(?![ \t]*\k<fence>\k<mark>*[ \t]*(?:\n|$))[^\n]*)*(?:\n[^\n]*)?|`[^`\n]*`|(?<=^|\n|[.;)`]\s{1,9})(?:(?:[-*]|\d{1,9}[.)])[ \t]+)?(?:\*\*)?(?<label>Merge triggers|Steps|Who|Verify live|Rollback)(?:\*\*)?:(?:\*\*)?[ \t]*/g;
+// (so a label named inside a sentence or a command does not), and only the first time it is found. A "- ", "* " or list number and **
+// around the label are taken off. No label: one part.
+const LABEL = String.raw`(?:(?:[-*]|\d{1,9}[.)])[ \t]+)?(?:\*\*)?(?:Merge triggers|Steps|Who|Verify live|Rollback)(?:\*\*)?:(?:\*\*)?[ \t]*`;
+const HANDOFF = new RegExp(String.raw`(?<=^|\n|[.;)\x60]\s{1,9})${LABEL}`, "g"), FENCE = new RegExp(String.raw`^[ \t]*(?:${LABEL})?(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(\x60{3,}(?=[^\x60]*$)|~{3,})`);
+// The text with its code (fenced blocks, and code spans on one line) as backticks of the same length: no label is found in it, and every position stays.
+function hideCode(src) {
+  const ticks = (s) => "`".repeat(s.length);
+  let fence = null; // the open block's mark
+  return src.split("\n").map((line) => {
+    if (fence) { const end = line.trim(); if (end.length >= fence.length && end === fence[0].repeat(end.length)) fence = null; return ticks(line); }
+    const open = line.match(FENCE);
+    if (!open) return line.replace(/`[^`]*`/g, ticks);
+    fence = open[1];
+    const at = open[0].length - fence.length;
+    return line.slice(0, at) + ticks(line.slice(at));
+  }).join("\n");
+}
 export function handoffParts(text) {
-  const src = String(text ?? ""), seen = new Set(), cuts = [];
-  for (const m of src.matchAll(HANDOFF)) if (m.groups.label && !seen.has(m.groups.label)) { seen.add(m.groups.label); cuts.push({ label: m.groups.label, from: m.index, to: m.index + m[0].length }); }
+  const src = String(text ?? "").replace(/\r\n/g, "\n"), seen = new Set(), cuts = [];
+  for (const m of hideCode(src).matchAll(HANDOFF)) { const label = m[0].match(/[A-Z][a-z ]+/)[0]; if (!seen.has(label)) { seen.add(label); cuts.push({ label, from: m.index, to: m.index + m[0].length }); } }
   const parts = [{ label: null, text: src.slice(0, cuts[0]?.from ?? src.length).trim() }, ...cuts.map((c, i) => ({ label: c.label, text: src.slice(c.to, cuts[i + 1]?.from ?? src.length).trim() }))];
   return parts.filter((p) => p.label || p.text);
 }

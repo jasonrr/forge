@@ -1858,6 +1858,8 @@ test("handoffParts: a label inside a fenced block does not split, and a list num
     assert.deepEqual(handoffParts(block(open, close)), [{ label: "Steps", text: `${open}\nWho: me\nrm x\n${close}`.trim() }, { label: "Rollback", text: "no" }], open);
   assert.deepEqual(handoffParts("Steps: ```\nWho: me\n```\nRollback: no").map((p) => p.label), ["Steps", "Rollback"]);
   assert.deepEqual(handoffParts("Steps:\n```\nWho: me\nRollback: no").map((p) => p.label), ["Steps"]);
+  assert.deepEqual(handoffParts("Steps:\n- ```sh\n  Who: x\n  ```\nWho: me\nRollback: no"), [{ label: "Steps", text: "- ```sh\n  Who: x\n  ```" }, { label: "Who", text: "me" }, { label: "Rollback", text: "no" }]);
+  assert.deepEqual(handoffParts("Steps:\r\n```\r\nWho: x\r\n```\r\nRollback: no"), [{ label: "Steps", text: "```\nWho: x\n```" }, { label: "Rollback", text: "no" }]);
   assert.deepEqual(handoffParts("```a``` then.\nWho: me").map((p) => p.label), [null, "Who"]);
   assert.deepEqual(handoffParts("1. Who: Jason\n2. Verify live: check\n3) Rollback: revert"), [{ label: "Who", text: "Jason" }, { label: "Verify live", text: "check" }, { label: "Rollback", text: "revert" }]);
   for (const unit of ["```\n", "~~~ x\n", "```a`\n", "`", "\n", " ", " ```", "1. ", "~"]) {
