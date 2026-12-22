@@ -1,0 +1,29 @@
+{
+  "source": "Captured from Claude Code 2.1.356 on 2026-12-22 with a PermissionRequest hook that saved its input and printed nothing. Paths, ids and model fields are cut. The session had started a background subagent and ended its turn (a Stop with that subagent \"running\" in background_tasks came 26 s before). The subagent then ran `touch`, which needed a permission. Seen in that run: the payload carries the parent's session_id, with agent_id and agent_type, and no tool_use_id; the dialog showed on the idle parent's terminal 20 to 40 s after the hook returned, labelled as the subagent's; after a decline no PostToolUse and no PostToolUseFailure came for the command; the subagent went on and ended (SubagentStop, with agent_id), and the parent then started a turn (UserPromptSubmit with a task notification, then Stop with no background task). With Code Mode on, the decline also gave a PostToolUse with agent_id for the outer REPL call, never for Bash.",
+  "request": {
+    "session_id": "s1",
+    "cwd": "/work/track",
+    "permission_mode": "default",
+    "agent_id": "a74232978d2ea4e3f",
+    "agent_type": "general-purpose",
+    "hook_event_name": "PermissionRequest",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "touch made-by-helper-4.txt"
+    },
+    "permission_suggestions": [
+      {
+        "type": "addDirectories",
+        "directories": [
+          "/work/track"
+        ],
+        "destination": "session"
+      },
+      {
+        "type": "setMode",
+        "mode": "acceptEdits",
+        "destination": "session"
+      }
+    ]
+  }
+}

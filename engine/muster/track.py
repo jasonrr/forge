@@ -442,6 +442,22 @@ def one_line(text):
     return " ".join(word for word in words if word)
 
 
+def answered(card, target):
+    """The agent's own server took Home's answer to this ask, so the question is over now (#855). No hook says so: none
+    comes for a declined command, and an allowed one reports only when it ends. The event log gets the line that ends
+    the wait. A session that a hook moved on meanwhile, or that asks for another command, is left as it is."""
+    path = session_dir(card) / f"{session_name({'session_id': target.get('session')})}.json"
+    with open(path.with_name(path.name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        saved = json.loads(path.read_text())
+        if saved.get("state") != "asking" or (saved.get("ask") or {}).get("sha") != target["ask"]["sha"]:
+            return
+        now = time.time()
+        saved.update(state="working", ask=None, at=max(now, saved.get("at") or 0))
+        core.save_json(path, saved)
+        launcher.append_receipt(runs.run_dir(card), {"event": "answer"}, {"session_id": saved.get("session")}, now)
+
+
 def approve(args):
     """`muster approve <card> --expect <id> --allow | --deny [--message <text>]`: answer the pending approval of the run's
     Codex agent through its own server, only when the agent still asks for the command Home drew (--expect: the id from
@@ -502,6 +518,10 @@ def approve(args):
         return say(SERVER_SAYS.get(detail) or f"Not sent: {detail}")
     if outcome != "ok":
         return say("Delivery could not be confirmed: look at the agent's terminal")
+    try:
+        answered(run["card"], target)
+    except (OSError, ValueError) as error:  # the answer was given: a record that cannot be written never unsays it
+        core.log("track", f"{args.card} approve: {' '.join(str(error).split())}")
     if args.allow:
         return say("Allowed.", 0)
     reason = one_line(args.message)
@@ -940,6 +960,14 @@ def skill_entry(payload):
     return name if namespace == "forge" and name in SKILL_PHASES else ""
 
 
+def helper_s_own(payload):
+    """Whether the event is a helper's own (a subagent: agent_id) and stays out of the run, as every route drops it:
+    a helper's tool calls must not move its parent's state. One event passes, a helper's PermissionRequest (#851,
+    the owner's decision of 2026-12-22): its dialog waits for the person at the terminal, and no event of the parent
+    says so, so without it the row said Wrapping up, or that an agent works, for as long as the dialog was open."""
+    return bool(payload.get("agent_id")) and payload.get("hook_event_name") != "PermissionRequest"
+
+
 def helpers(payload):
     """How many helpers of the session still run at its Stop: the background subagents among Claude Code's
     background_tasks whose status is running (tests/contract/hooks/stop-background.json). Any other agent kind sends
@@ -1053,9 +1081,13 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 saved["ask_opened"] = max(time.time_ns(), (saved.get("ask_opened") or 0) + 1)
             if bridged:
                 opened["held"] = True
+            if payload.get("agent_id"):
+                opened["helper"] = True
             saved.update(state="asking", ask=opened)
         elif event == "stop":
-            if not (saved["state"] == "asking" and ask and ask.get("nowait")):
+            # A helper's question outlives a Stop that leaves helpers running: no event says that its dialog closed,
+            # until the helper ends and wakes its parent (a prompt) or a Stop finds none running.
+            if not (saved["state"] == "asking" and ask and (ask.get("nowait") or ask.get("helper") and helpers(payload))):
                 saved["state"] = "stopped"
                 saved["stop_at"] = at
                 saved.pop("helpers", None)
@@ -1073,7 +1105,7 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         open_question = saved["state"] == "asking" and not (saved["ask"] or {}).get("nowait")
         if (kind == "tool" and open_question) or (kind == "stop" and saved.get("helpers")):
             kind = None  # the log says when the person is waited for: a parallel tool answers nothing, helpers still work
-        if kind and name != "SubagentActivity" and not payload.get("agent_id"):  # as progress.hooked does for a Sandboxed run
+        if kind and name != "SubagentActivity" and not helper_s_own(payload):  # as progress.hooked does for a Sandboxed run
             with contextlib.suppress(OSError):  # status draws this history (progress.history); it never fails the hook
                 launcher.append_receipt(runs.run_dir(link["card"]), progress.receipt(kind, payload), payload, at)
     return 0
@@ -1483,6 +1515,13 @@ def gone(card, path, now):
             return
         saved["gone"] = not there
         core.save_json(path, saved)
+        if saved.get("session"):
+            # The run's event log follows the mark (#857): a killed session sends no SessionEnd, so its end line is
+            # written here, or its wait reads as open for as long as the log holds its Stop. Only a stopped session's
+            # mark is taken back, and that session waits for the person again.
+            with contextlib.suppress(OSError):
+                launcher.append_receipt(runs.run_dir(card), {"event": "stop"} if there else {"ended": True},
+                                        {"session_id": saved["session"]}, now)
 
 
 def ended_at(req):

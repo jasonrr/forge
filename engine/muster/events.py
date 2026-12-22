@@ -197,7 +197,7 @@ def hook(args):
     payload.pop("native_owner", None)
     native = (payload.get("native_reporter") is not None or payload.get("native_track") is True) and address.get("multiplexer") in ("orca", "herdr", "tmux")
     if native:
-        if payload.get("agent_id") or not isinstance(address.get("pane"), str):
+        if track.helper_s_own(payload) or not isinstance(address.get("pane"), str):
             return 0
         path = track.binding_path(address["multiplexer"], address["pane"])
         try:
