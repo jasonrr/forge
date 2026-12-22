@@ -385,6 +385,8 @@ test("openAgent: Claude when no kinds, string task as is, a rejected check still
   assert.deepEqual(f.opened[0].argv, model.launchArgv(load.CLAUDE));
   assert.equal(f.opened[0].task, model.taskFor("claude", "start", "#7")); assert.equal(f.opened[0].folder, "/p");
   f = fake(); await createLoader(f.A).openAgent("/p", "do it"); assert.equal(f.opened[0].task, "do it");
+  f = fake(); await createLoader(f.A).openAgent("/p", "t", { how: "forge" }); assert.equal(f.opened.at(-1).how, "forge"); // the place the person picked goes on to the adapter
+  f = fake(); await createLoader(f.A).openAgent("/p", "t"); assert.equal("how" in f.opened.at(-1), false);
   f = fake(undefined, { agentKinds: async () => { throw new Error("x"); } }); await createLoader(f.A).openAgent("/p", "t");
   assert.deepEqual(f.opened[0].argv, model.launchArgv(load.CLAUDE));
 });

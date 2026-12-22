@@ -99,7 +99,7 @@ test("look asks both multiplexers at once", async () => {
   assert.equal(asked, true);
 });
 
-test("also: its agents are appended, and mux alone speaks for up, kinds and openAgent", async () => {
+test("also: its agents are appended, and mux answers for up, kinds and openAgent when no place is named", async () => {
   const a = { address: "t9", status: "working", key: "claude", cwd: "/w" }, b = { address: "r1", status: "idle", key: "pi", cwd: "/v", mux: "relay" };
   const relays = [{ id: "r1" }];
   let alsoLook = async () => ({ up: false, agents: [b], relays, folders: [], spaces: [] });
@@ -117,6 +117,33 @@ test("also: its agents are appended, and mux alone speaks for up, kinds and open
     assert.deepEqual(A.agents(null), [a]);
     assert.deepEqual(A.relays(), relays);
   }
+});
+
+test("two openers: each place has its own up, kinds and open, and the folders of both are repositories", async () => {
+  const opened = [], mk = (name, more) => ({ look: async () => ({ up: true, agents: [], folders: [], spaces: [] }), kinds: async () => [{ key: name }], open: async (o) => { opened.push([name, o]); return { address: name }; }, ...more });
+  let herdrUp = true;
+  const herdr = mk("herdr", { tabs: true, look: async () => ({ up: herdrUp, agents: [], folders: ["/f"], spaces: [] }) }), relay = mk("relay", { look: async () => ({ up: true, agents: [], relays: [], folders: [], spaces: [] }) });
+  const job = { folder: "/w", on: null, argv: ["claude"], task: "x" };
+  for (const [mux, also, first] of [[herdr, relay, "terminal"], [relay, herdr, "forge"]]) {
+    const A = nodeAdapter({ env: { HOME: "/h" }, mux, also, fs: { readText: async () => "", readdir: async () => [] } });
+    assert.equal(A.first, first);
+    assert.deepEqual([A.up("terminal"), A.up("forge")], [false, false]); // nobody looked yet
+    herdrUp = false; await A.look();
+    assert.deepEqual([A.up("terminal"), A.up("forge"), A.up()], [false, true, first === "forge"]);
+    herdrUp = true;
+    assert.deepEqual((await A.folders()).groups, [{ on: null, paths: ["/f"] }]);
+    assert.equal(A.up("terminal"), true);
+    assert.deepEqual([await A.kindsOf("terminal"), await A.kindsOf("forge")], [[{ key: "herdr" }], [{ key: "relay" }]]);
+    opened.length = 0;
+    for (const how of ["terminal", "forge", undefined]) await A.openAgent({ ...job, how });
+    assert.deepEqual(opened.map(([name]) => name), ["herdr", "relay", first === "terminal" ? "herdr" : "relay"]);
+    assert.deepEqual(opened[1][1], { folder: "/w", argv: ["claude"], task: "x" });
+    await assert.rejects(A.openAgent({ ...job, how: "moon" }), /No program opens an agent there/);
+  }
+  const one = nodeAdapter({ env: { HOME: "/h" }, mux: herdr, fs: { readText: async () => "", readdir: async () => [] } });
+  await one.look();
+  assert.deepEqual([one.up("forge"), await one.kindsOf("forge")], [false, null]);
+  await assert.rejects(one.openAgent({ ...job, how: "forge" }), /No program opens an agent there/);
 });
 
 test("run passes input on stdin", async () => {
