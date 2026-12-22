@@ -1,6 +1,6 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, confirmWaits, docTooBig, afterSave, docKeep, matches, leftPlace, startLabel, dropped, elsewhere, unanswered, UNREACHED } from "./logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, startLabel, dropped, elsewhere, unanswered, UNREACHED } from "./logic.js";
 import { Home, Toasts, Confirm, Backlog, Start, Track } from "./views.js";
 import { tapsOf } from "./taps.js";
 
@@ -297,11 +297,11 @@ const onSubmit = async (e) => {
     }
     if (request) for (const f of fieldsOf(request)) if (!kept.includes(f)) left.set(f, f.value);
   }
-  const gone = (start && !form.isConnected) || leftPlace(at, placeNow()), waits = !gone && confirmWaits(result, state.confirm, confirm), away = gone || waits, next = afterPost(result, state.route, away, waits);
-  if (start && away && !result.ok) update({ unsent: { form: startOf, params: Object.fromEntries(body) } });
+  const next = answered(result, { at, now: placeNow(), openConfirm: state.confirm, own: confirm, route: state.route, start, offScreen: start && !form.isConnected });
+  if (next.unsent) update({ unsent: { form: startOf, params: Object.fromEntries(body) } });
   if (next.confirm) update({ confirm: { ...next.confirm, request } });
-  else if (confirm && state.confirm === confirm) update({ confirm: null });
-  if (start && !away && !result.ok) { // the form stays as it is and says why; its choices are read again, because the refusal can be about one that changed
+  else if (next.closes) update({ confirm: null });
+  if (next.stays) { // the form stays as it is and says why; its choices are read again, because the refusal can be about one that changed
     const { title, text } = result.toast;
     update({ said: { text: result.lost ? title + " " + text : text || title, bad: true } });
     if (document.activeElement === document.body) focused.focus();
@@ -309,14 +309,13 @@ const onSubmit = async (e) => {
     return;
   }
   if (next.toast) say(next.toast);
-  // The repository or the track on screen needs no new address, only new data.
-  if (next.go && leftPlace(placeNow(), { page: next.go.page, repo: next.go.params.repo ?? repoNow(), path: next.go.params.path })) {
+  if (next.go) {
     const moves = isElsewhere(next.go); // then show loads the data
     go(next.go);
     if (!moves) load();
     return;
   }
-  if (next.reload || (away && result.ok && repoNow() === from)) load(); // elsewhere on the same repository: Home's data is still new
+  if (next.load) load();
 };
 
 const onClick = (e) => {

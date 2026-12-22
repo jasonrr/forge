@@ -157,3 +157,16 @@ export function afterPost({ ok, toast, confirm, location }, route, moved = false
   if (to) out.go = { ...to, params: { ...(repo ? { repo } : {}), ...to.params } };
   return out;
 }
+
+// What main.js does with a POST's answer: the toast, the confirm, the way on, the new data, and what becomes of a Start form. The walk of states.test.js calls it too. main.js itself still ends the tap and resets a form that ran.
+// at, now: the place (leftPlace) the form was sent from, and the one the person is at. openConfirm: the confirm that is open now. own: the confirm this POST was sent from, or null.
+// start: it is the Start form; offScreen: that form is not on the screen any more.
+// Gives { toast?, confirm?, go?, load, away, closes, unsent, stays }: go, a route to another place; load, read the data again; away, the answer only says what happened; closes, the open confirm goes;
+// unsent, the text of a Start is kept for the next time it opens; stays, the Start form stays and says why.
+export function answered(result, { at, now, openConfirm, own, route, start = false, offScreen = false }) {
+  const gone = offScreen || leftPlace(at, now), waits = !gone && confirmWaits(result, openConfirm, own), away = gone || waits, { go, reload, ...next } = afterPost(result, route, away, waits);
+  return { ...next, away, closes: !next.confirm && !!own && openConfirm === own, unsent: start && away && !result.ok, stays: start && !away && !result.ok,
+    // The repository or the track on screen needs no new address, only new data.
+    ...(go && leftPlace(now, { page: go.page, repo: go.params.repo ?? now.repo, path: go.params.path }) ? { go } : {}),
+    load: reload || (away && !!result.ok && now.repo === at.repo) }; // elsewhere on the same repository: Home's data is still new
+}

@@ -34,10 +34,29 @@ The owner chose the layout of the mockup `mockups/home-redesign/forge/`, with an
 5. **Wrapping up**, fixed at the source with no timer in Home. The engine gives a new `run_state: "wrapping"` with actor `nobody` (additive, API stays 3) when a live session stopped and (a) a helper of it still runs (Claude Code's `background_tasks` at the Stop; a background shell is not counted, since a dev server never ends), or (c) GitHub was not read since the Stop (the Stop then reads the pull request at once). It ends by itself after 15 minutes. (b) A ready pull request whose checks are unread or still run keeps the engine's existing row, `ready` with actor `nobody`, because the Merge request is made from that row. Home draws both rows as its own tone, "Wrapping up", in In progress and never in Needs you. A helper's own events are already dropped on every route and stay dropped. `states.py` is not touched (Full access is outside the stored-state kernel).
 6. **Feedback.** A tap draws within 100 ms from what the form knows (a "Starting…" row, "Sending…", "Merging…"). The server passes the loader's step names to the app as `progress` events on `/events`, keyed by a tap id; other actions get step names the same way. "Merged" and "Released" are drawn only from the engine's proof. The `busy` flag becomes one flag per row, so a slow start does not refuse an answer on another row.
 7. **Look and motion.** The look is `v-kit2`: a plain panel in a light and a dark theme (CSS custom properties; the system's setting first, a switch in the rail's foot to override), no frames where space and alignment separate, no colour for a repository (its symbol, its name and a section break tell it apart), and colour only for meaning: yellow is your move, green is an agent at work now, red is stuck or failed. Primary actions are keycaps that travel down when pressed; other actions are flat. The phase is six marks with the current one lit, and its name as a word. Rows move between groups with same-document view transitions; working states animate, finished states are still; `prefers-reduced-motion` turns all of it off. Plain words stay; the one forge word is "Floor".
+8. **UI state map.** Home has a table of its states, like the engine's, so that the page is tested together with the engine. The tables are in `home/states.js`, and `home/states.test.js` walks them with Home's own code.
+   - Table 1, a row's status: each row of the engine (state and actor) has one status in Home. The list of the engine's rows is a file that an engine test holds equal to the engine's code, so a new row fails a test on both sides. What else decides a status (a blocked run, an answer on its way, Stop) has a line of its own.
+   - Table 2, a tap's life: from the press through the server's progress to the answer (ran, refused, unknown, or asks first). A small walker visits every state that a tap can reach and checks what must always hold. It calls the same function as the page for what an answer does.
+   - The test fails when a row, a state or a step of a table is not walked. A place where Home is wrong today is in the output as a known difference, and the test fails the day it is fixed.
+   - Table 3, where the person is (view, repository filter, grouping, List or Floor, width), comes with the new Home list.
 
 Followed: `docs/decisions/2026-12-06-web-home.md`, `2026-12-12-web-home-track-page.md`, `2026-12-16-pi-subagent-status.md`, `2026-12-10-one-stored-run-state.md`. The plan should stage it: engine state, feedback, Home list, Track and peek, activity strip, Floor; each stage ships alone.
 
 Not settled, and it blocks only the Home list stage: the icons (state, repository symbols, views) and the exact layout of the rail. The owner refines them on `v-kit2` while the first two stages, which draw nothing new, are built; the Home list stage starts when he says they are right.
+
+## Decided after approval (2026-12-22)
+
+The owner decided these for the later stages. Where the rest of this file differs, this list wins.
+
+- The words for a state are "Needs you" and "Working". The word "move" is not used for a state, and the Group switch reads "Repo | Status".
+- The rail shows the views first: Home, Backlog, Done this week. Below them, under the heading "Repos", is the repository filter. It stays when the view changes, and the page title shows it.
+- Floor is a switch on Home ("View: List | Floor") and not a page. It shows only when the window is wide enough.
+- The Start work choices read Terminal, In Forge and Sandboxed. The person does not see the word "relay".
+- Forge picks a repository's icon from a small set by the repository's name. A line `icon: <name>` in that repository's dev-loop file sets another one.
+- Rows carry no repository icon when they are grouped by status. Answer, Review, Merge and Release each have their own icon.
+- Every empty state says what is empty, why, and one next action.
+- The Forge logo goes to Home.
+- Yellow in the activity strip means that the run waited for the person.
 
 ## Cut and why
 
@@ -72,3 +91,8 @@ Not settled, and it blocks only the Home list stage: the icons (state, repositor
 - stage 2 T5 commit e819bf7e — deviation: none in the code; the app.test.js block was put two lines lower, after the T4 fix moved the file. The first tap of a Merge shows "Merging…" also while the server only prepares its confirm, as the plan asks — not fixed: none
 - stage 2 review commit 7eafd96a — deviation: a model of the agent menu says "Starting…" and Done says "Recording…" (review p3s). Ruled, not changed (review p2): Release now and Roll back still wait for a start that runs, because the release origin's answer stays behind `act` too, as the plan asks — not fixed: https://github.com/jasonrr/forge/issues/853
 - activity review commit 796c7939 — deviation: `commit_times` reads the run's clone, not its worktree, so a Sandboxed run's own .git file names no git config for a command outside the wall, and it asks for no signature check — not fixed: https://github.com/jasonrr/forge/issues/855, https://github.com/jasonrr/forge/issues/857
+- UI state map (PR #856), T1 commit 7b968e81, 0b5d75d2 — deviation: after review the engine test also covers the held questions of `progress.HELD_BY_OTHERS` — not fixed: none
+- UI state map, T2 commit 15b2f42d, 0b5d75d2 — deviation: two modifiers added after review (a stopped run that is also blocked, a pull request GitHub says is merged) — not fixed: the five known statuses in `DIFFERS` and the headline of a finished run, as planned
+- UI state map, T3 commit 187b8d58, 004ce42a — deviation: more cases for `answered` after review, and its comment says what `main.js` still does — not fixed: none
+- UI state map, T4 commit 90286612, fb647206 — deviation: a tap remembers that its form left the screen, so the walk has 12304 states and not 8560; leaving while a confirm is open is named as left out — not fixed: https://github.com/jasonrr/forge/issues/853
+- UI state map, T5 commit 2bc0b490 — deviation: after review two sentences of `home/AGENTS.md` and one of this file say less, to match the code — not fixed: none
