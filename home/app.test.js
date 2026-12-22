@@ -53,7 +53,7 @@ test("every icon views.js names is in ICONS", () => {
 test("the lanes and the cards of the first Home are gone, from the code and from the stylesheet", () => {
   const src = readdirSync(new URL("./app/", import.meta.url)).filter((n) => n.endsWith(".js")).map((n) => readFileSync(new URL("./app/" + n, import.meta.url), "utf8")).join("\n");
   for (const name of ["Row", "Lane", "Bar", "Home", "RepoMenu", "Backlog", "Fact"]) assert.doesNotMatch(src, new RegExp("const " + name + " = |<\\$\\{" + name + "\\}"), name);
-  for (const c of ["wcard", "wtop", "wempty", "facts", "bsearch", "c-labels"]) assert.ok(!CSS.includes("." + c) && !src.includes('"' + c), c);
+  for (const c of ["wcard", "wtop", "wempty", "facts", "bsearch", "c-labels", "chips", "sec .menu", "lb"]) assert.ok(!CSS.includes("." + c) && !src.includes('"' + c), c);
 });
 
 test("the shell: the page's head, and an empty app", async () => {

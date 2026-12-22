@@ -361,3 +361,11 @@ test("ListRow: the open part of a row has the agent menu of its step, and the fi
   assert.deepEqual(open.filter((n) => n.props.name === "pick").map((n) => n.props.value), ["claude:", "claude:opus"]);
   assert.deepEqual(open.filter((n) => n.tag === "form").map((f) => walk(f.kids).find((n) => n.tag === "button").props.class ?? null), ["you", "nokey"]);
 });
+
+test("ListRow: a row that does not wait for you has no yellow button in its open part; a link act is yellow when it does, and keeps its own class", () => {
+  const LINK = { label: "Review", href: "/track" }, classes = (group, acts) => draw(ROW(T(group, group === "needs" ? "other" : null), { acts }), { open: true }).filter((n) => n.tag === "a" && n.kids.join("") === "Review" || n.tag === "button" && !has(n, "hmore")).map((n) => n.props.class ?? null);
+  assert.deepEqual(classes("work", [NEXT, STOP]), [null, "nokey"]);
+  assert.deepEqual(classes("work", [LINK]), [null]);
+  assert.deepEqual(classes("needs", [LINK]), ["you"]);
+  assert.deepEqual(classes("work", [{ ...LINK, cls: "rec" }]), ["rec"]);
+});
