@@ -1,7 +1,7 @@
 // Web Home's HTML: the app's shell, the confirm page for a form's own POST, the release page, and the CSS that the app uses too. Home, Backlog, Start and the Track page are the app (home/app/), drawn from server.js's JSON.
 import { RELEASE_PICKS, pickValue, trackState, tabStep, EMPTY, planTasks, ownsTree, deliveryLines, unavailable, handoffParts } from "./model.js";
 import { markdown, markdownLines, markdownPlain } from "./markdown.js";
-import { cssVars } from "./design.js";
+import { cssVars, themed } from "./design.js";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
@@ -21,8 +21,7 @@ const BY_SLOT = SLOTS.map((n) => `.seg:has(label:nth-child(${n}) input:checked) 
   + `${AG(n)}:has(input[name=custom][value="1"]:checked) .mcol>.mk${NTH(n)}{display:block}`
   + `${AG(n)} .mcol>.mnone${NTH(n)}{display:block}`
   + `${AG(n)} .mcol:has(>.mnone${NTH(n)})>.seg{opacity:.45;pointer-events:none}`).join("");
-export const CSS = `:root{${cssVars()};color-scheme:light dark;--bg:#fff;--fg:#18181b;--muted:#71717a;--dim:#a1a1aa;--border:#e4e4e7;--input:#d4d4d8;--raised:#f4f4f5;--hover:#f4f4f5;--sel:#e4e4e7;--primary:#18181b;--primary-fg:#fafafa;--you:light-dark(#a16207,#f5c542);--blocked:#dc2626;--working:#b45309;--done:#16a34a;--link:#2563eb;--surface:#fafafa}
-@media(prefers-color-scheme:dark){:root{--bg:#161618;--fg:#e4e4e7;--muted:#a1a1aa;--dim:#71717a;--border:#2a2a2e;--input:#3f3f46;--raised:#27272a;--hover:#222226;--sel:#303036;--primary:#fafafa;--primary-fg:#18181b;--blocked:#f87171;--working:#e5c07b;--done:#86d38a;--link:#7ab7ff;--surface:#1e1e21}}
+export const CSS = `${themed(`:root{${cssVars()};color-scheme:light dark;--bg:light-dark(#fff,#161618);--fg:light-dark(#18181b,#e4e4e7);--muted:light-dark(#71717a,#a1a1aa);--dim:light-dark(#a1a1aa,#71717a);--border:light-dark(#e4e4e7,#2a2a2e);--input:light-dark(#d4d4d8,#3f3f46);--raised:light-dark(#f4f4f5,#27272a);--hover:light-dark(#f4f4f5,#222226);--sel:light-dark(#e4e4e7,#303036);--primary:light-dark(#18181b,#fafafa);--primary-fg:light-dark(#fafafa,#18181b);--you:light-dark(#a16207,#f5c542);--blocked:light-dark(#dc2626,#f87171);--working:light-dark(#b45309,#e5c07b);--done:light-dark(#16a34a,#86d38a);--link:light-dark(#2563eb,#7ab7ff);--surface:light-dark(#fafafa,#1e1e21)}:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}`)}
 *{box-sizing:border-box}body{margin:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);background:var(--bg);color:var(--fg);font:13px/1.4 system-ui,-apple-system,sans-serif}
 a{color:inherit}.grow{flex:1;min-width:0}.i{width:14px;height:14px;flex:none}.spin{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 body:has(#loading) .rf svg,.icon.going svg{animation:spin .9s linear infinite}

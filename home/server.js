@@ -129,7 +129,7 @@ const CHAT = {
 
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
 const SHELL = { "/": "Home", "/backlog": "Backlog", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
-const APP_FILES = ["icons.js", "logic.js", "taps.js", "chat.js", "views.js", "main.js"];
+const APP_FILES = ["theme.js", "icons.js", "logic.js", "taps.js", "chat.js", "views.js", "main.js"];
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   // The message of a tap belongs to that tap. A POST that asked for JSON runs with a store of its own, so two at once never take each other's message; any other request uses `said`, the one-time line that the next page shows.
@@ -492,7 +492,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!v.repo && (query.get("repo") || !core.loaded)) return missing("No such repository.");
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify(startData(v)) };
     }
-    if (method === "GET" && SHELL[path]) return { status: 200, body: layout(SHELL[path], '<div id="app"></div>', '<link rel="stylesheet" href="/chat.css"><script type="module" src="/app/main.js"></script>') }; // the app's shell: main.js draws the rest from GET /api/home, /api/backlog, /api/start and /api/track
+    if (method === "GET" && SHELL[path]) return { status: 200, body: layout(SHELL[path], '<div id="app"></div>', '<script src="/app/theme.js"></script><link rel="stylesheet" href="/chat.css"><script type="module" src="/app/main.js"></script>') }; // the app's shell: main.js draws the rest from GET /api/home, /api/backlog, /api/start and /api/track
     if (method === "GET" && path === "/events") {
       const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
       const site = req.headers["sec-fetch-site"];

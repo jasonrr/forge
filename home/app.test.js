@@ -62,6 +62,16 @@ test("the shell: the page's head, and an empty app", async () => {
   for (const p of ["/app/logic.js", "/app/taps.js", "/app/chat.js", "/app/views.js", "/app/main.js"]) assert.equal((await app()(rq(p))).headers["content-type"], "text/javascript; charset=utf-8", p);
 });
 
+test("the theme is set before the first paint: a plain script of Home's own, before the styles, and nothing inline", async () => {
+  const { body } = await app()(rq("/")), at = body.indexOf('<script src="/app/theme.js"></script>');
+  assert.ok(at > 0 && at < body.indexOf("<link") && at < body.indexOf("<body>")); // no async, defer or module: the browser waits for it
+  assert.doesNotMatch(body, /<script(?![^>]* src="\/)|<style| style=/);
+  const r = await app()(rq("/app/theme.js"));
+  assert.deepEqual([r.status, r.headers["content-type"]], [200, "text/javascript; charset=utf-8"]);
+  const theme = (getItem) => { const el = { dataset: {} }; new Function("localStorage", "document", r.body)({ getItem }, { documentElement: el }); return el.dataset.theme; };
+  assert.deepEqual([theme((k) => (k === "forge.theme" ? "dark" : null)), theme(() => "light"), theme(() => null), theme(() => "x"), theme(() => { throw new Error("refused"); })], ["dark", "light", undefined, undefined, undefined]);
+});
+
 test("routeOf and hrefOf: the app's addresses, there and back", () => {
   const repo = "/r/forge";
   for (const [url, page, params] of [["/", "home", {}], ["/?repo=/r/forge", "home", { repo }], ["/?repo=/r/forge&gone=1", "home", { repo, gone: "1" }],
