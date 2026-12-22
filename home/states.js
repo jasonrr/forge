@@ -2,117 +2,126 @@
 // The page never loads this file. A change to a status rule or a step of a tap changes its table here and the walk in the same pull request.
 
 // --- Table 1: a row's status ---
-// A status is the group and the tone Home's code gives a track, as "group/tone" (group and toneOf in model.js, TONES in design.js).
-export const STATUSES = ["needs/you", "needs/stop", "flight/work", "flight/wrap", "flight/stop", "done/done", "done/stop", "hold/idle"];
-// [state, actor, status] for each row of the engine: run_state and actor of `muster status --json` (null: nobody acts).
+// A status is Home's lane and what the row says there, as "lane/what": group() in model.js gives the lane, statusOf() the rest, which is its sub when the group is needs and its group for any other.
+export const STATUSES = ["needs/answer", "needs/review", "needs/merge", "needs/release", "needs/other", "needs/stuck", "flight/work", "flight/wrap", "flight/idle", "flight/stuck", "done/done", "done/stuck", "hold/idle"];
+// The requests the engine has open, as `muster status --json` prints them.
+const ASK = { id: "q1", run_card: "t_1", kind: "question", questions: [{ text: "Retry?" }], choices: [["Retry", "Skip"]] };
+const MERGE = { id: "m1", run_card: "t_1", kind: "build", questions: [{ text: "Merge?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"] };
+const RELEASE = { id: "rel1", run_card: "t_1", kind: "question", questions: [{ text: "Release?" }], choices: [["Release now", "Don't release"]], release: { ask: "waiting", branch: "production", changes: [] } };
+// decisions.unready in engine/muster/decisions.py: a tap on Merge cannot work, and only a person or an agent can change that.
+const STUCK = { ...MERGE, unready: { label: "Merge", why: "it conflicts with main", stuck: true } };
+// What the engine always prints with a row, beside its state and actor. sub: what its request asks for.
+const ASKED = { sub: "answer", requests: [ASK] }, TO_MERGE = { sub: "merge", requests: [MERGE] }, TO_RELEASE = { sub: "release", requests: [RELEASE] };
+// [state, actor, status, with] for each row of the engine: run_state and actor of `muster status --json` (null: nobody acts).
 // engine/tests/test_home_rows.py holds the pairs of engine/tests/contract/states/rows.json equal to the engine's code, and states.test.js holds these equal to that file.
 export const ROW_STATUS = {
   "full-access": [
-    ["merged", "human", "needs/you"],
-    ["merged", "nobody", "flight/work"],
+    ["merged", "human", "needs/release", TO_RELEASE],
+    ["merged", "nobody", "flight/wrap", TO_RELEASE], // its Release now waits for CI: nothing to tap yet, and that ends without a tap
     ["merged", "cleanup", "done/done"],
     ["not-released", null, "done/done"],
     ["releasing", "engine", "flight/work"],
     ["live", "cleanup", "done/done"],
-    ["not-live", "human", "needs/you"],
+    ["not-live", "human", "needs/release", TO_RELEASE],
     ["not-live", "engine", "flight/work"],
     ["not-live", null, "done/done"],
     ["ended", null, "done/done"],
-    ["asking", "human", "needs/you"],
+    ["asking", "human", "needs/answer"],
     ["working", "session", "flight/work"],
     ["wrapping", "nobody", "flight/wrap"],
     ["ready", "nobody", "flight/wrap"],
-    ["ready", "human", "needs/you"],
-    ["unavailable", "human", "needs/you"],
-    ["ended-session", "human", "needs/you"],
-    ["idle", "nobody", "flight/work"],
+    ["ready", "human", "needs/merge", { ...TO_MERGE, pr: { isDraft: false } }],
+    ["unavailable", "human", "needs/other", { run: { worktree_presence: "unavailable" } }],
+    ["ended-session", "human", "needs/other"],
+    ["idle", "nobody", "flight/idle"],
     ["quiet", "nobody", "flight/work"],
-    ["waiting", "human", "needs/you"],
+    ["waiting", "human", "needs/answer"], // the agent stopped and waits for a message
   ],
   sandboxed: [
     ["gone", null, "done/done"],
     ["launching", "engine", "flight/work"],
-    ["launch-failed", "human", "needs/you"],
-    ["working", "human", "needs/you"],
+    ["launch-failed", "human", "needs/other"],
+    ["working", "human", "needs/answer", ASKED],
     ["working", "session", "flight/work"],
     ["asking", "agent", "flight/work"],
     ["asking", "coordinator", "flight/work"],
     ["asking", "engine", "flight/work"],
-    ["asking", "human", "needs/you"],
+    ["asking", "human", "needs/answer", ASKED],
     ["stopped", null, "done/done"],
     ["recorded", null, "done/done"],
     ["dismissed", null, "done/done"],
     ["deciding-merge", "agent", "flight/work"],
     ["finished", null, "done/done"],
     ["finished", "coordinator", "flight/work"],
-    ["finished", "human", "needs/you"],
-    ["finished-skipped", "human", "needs/you"],
-    ["recommended", "engine", "flight/work"],
-    ["recommended", "human", "needs/you"],
-    ["recommended", "nobody", "flight/work"],
-    ["revising", "human", "needs/you"],
+    ["finished", "human", "needs/answer", ASKED],
+    ["finished-skipped", "human", "needs/other"],
+    ["recommended", "engine", "flight/work", TO_MERGE],
+    ["recommended", "human", "needs/merge", TO_MERGE],
+    ["recommended", "nobody", "flight/wrap", TO_MERGE], // who_acts in engine/muster/progress.py: the Merge cannot be tapped yet, its checks still run, and that ends without a tap
+    ["revising", "human", "needs/answer", ASKED],
     ["revising", "session", "flight/work"],
     ["merging", "engine", "flight/work"],
     ["merged", "cleanup", "done/done"],
-    ["merged", "human", "needs/you"],
-    ["merged", "nobody", "flight/work"],
+    ["merged", "human", "needs/release", TO_RELEASE],
+    ["merged", "nobody", "flight/wrap", TO_RELEASE],
     ["not-released", null, "done/done"],
     ["releasing", "engine", "flight/work"],
     ["live", "cleanup", "done/done"],
     ["not-live", "engine", "flight/work"],
-    ["not-live", "human", "needs/you"],
+    ["not-live", "human", "needs/release", TO_RELEASE],
   ],
 };
 
 // What else decides a status, beside the state and the actor. run: more keys of the run in `muster status --json`; blocked: the reason in its list "blocked";
-// requests: its open requests; agents: the agents of the worktree. pr: keys over the run's open pull request. kinds: the run kinds that can have it; states: only these states (none: each).
-// to: the status it makes of the row's own, was; row: [state, actor].
+// requests: its open requests, beside the row's own; agents: the agents of the worktree. pr: keys over the run's draft pull request. kinds: the run kinds that can have it; states: only these states (none: each).
+// to: the status it makes of the row's own, was; row: [state, actor]; own: what the engine prints with the row.
 const over = (state, actor) => ["merged", "not-released", "releasing", "live", "not-live"].includes(state) || actor === null || actor === "cleanup";
 const BOTH = ["full-access", "sandboxed"], FULL = ["full-access"], BOXED = ["sandboxed"];
-const ASK = { id: "q1", run_card: "t_1", kind: "question", questions: [{ text: "Retry?" }], choices: [["Retry", "Skip"]] };
 const sent = (phase) => ({ deliveries: [{ id: "q0", phase }] });
-const flying = (was) => (was === "flight/wrap" ? was : "flight/work"), stuck = (was) => was.split("/")[0] + "/stop";
+const stuck = (was) => was.split("/")[0] + "/stuck";
+const SUBS = ["release", "answer", "merge", "review", "other"]; // the first that holds is the row's
+// It is in Needs you: for its own request, or for sub when that comes first. A run whose worktree is unavailable asks for nothing but that.
+const needs = (sub) => (was, [state], own) => (state === "unavailable" ? was : "needs/" + SUBS.find((s) => s === sub || s === (was.startsWith("needs/") ? was.slice(6) : own.sub ?? "other")));
+const flying = (was, [state], own) => (own.sub ? "needs/" + own.sub : state === "unavailable" || was === "flight/wrap" ? was : "flight/work"); // group(): a request that is open while an answer flies is the person's
 // Kept by hand: no contract file holds these. The comment above each group names the code its keys and values come from, so look there when the engine changes.
 export const MODIFIERS = [
   // engine/muster/status.py: "requests" of the status, and "blocked", its list of runs with a reason (runs.blocked). In model.js: asks() and group().
-  { name: "a request is open", kinds: BOTH, requests: [ASK], to: (was) => was }, // the engine's actor has said it already
-  { name: "the run is blocked", kinds: BOXED, blocked: "launch failed", to: stuck },
+  { name: "a request is open", kinds: BOTH, requests: [ASK], to: (was, row, own) => (was.startsWith("needs/") ? needs("answer")(was, row, own) : was) }, // the engine's actor has said whether the person acts
+  { name: "the run is blocked", kinds: BOXED, blocked: "launch failed", to: (was, [state]) => (state === "stopped" ? was : stuck(was)) }, // a run that a person stopped is in "blocked" too, and is over
+  { name: "its pull request waits for a review", kinds: FULL, states: ["waiting", "ended-session"], pr: { isDraft: false }, to: () => "needs/review" },
+  // engine/muster/track.py answer(): an agent that asks comes before a pull request that is ready, and `waiting` with "PR #n cannot merge" when unready() says stuck.
+  { name: "asking with an open Merge request", kinds: BOTH, states: ["asking"], requests: [MERGE], pr: { isDraft: false }, to: (was) => was }, // needs/answer: the question comes first
+  { name: "waiting with a stuck Merge request", kinds: FULL, states: ["waiting"], requests: [STUCK], pr: { isDraft: false }, to: () => "needs/answer" }, // a Reply sends the agent back
   // engine/muster/track.py worktree_presence(), printed by status.ours as "worktree_presence": presence.
-  { name: "its worktree is unavailable", kinds: FULL, run: { worktree_presence: "unavailable" }, to: () => "needs/you" },
+  { name: "its worktree is unavailable", kinds: FULL, run: { worktree_presence: "unavailable" }, to: (was, row, own) => (own.sub === "release" ? "needs/release" : "needs/other") },
   // home/model.js relayWaiting(): a.mux === "relay" && a.status === "blocked". The engine's row does not say it.
-  { name: "its relay agent asks", kinds: FULL, agents: [{ address: "r1", mux: "relay", status: "blocked" }], to: (was, [state, actor]) => (over(state, actor) ? was : "needs/you") },
+  { name: "its relay agent asks", kinds: FULL, agents: [{ address: "r1", mux: "relay", status: "blocked" }], to: (was, row, own) => (over(...row) ? was : needs("answer")(was, row, own)) },
   { name: "its relay agent asks and GitHub says the pull request is merged", kinds: FULL, agents: [{ address: "r1", mux: "relay", status: "blocked" }], pr: { state: "MERGED", mergedAt: "2026-11-01T12:00:00Z" }, to: (was) => was },
   // engine/muster/inbox.py deliveries(): if phase in ("waiting", "sending", "uncertain"), and the latest "failed". In model.js: group().
   { name: "an answer waits to be sent", kinds: BOTH, run: sent("waiting"), to: flying },
   { name: "an answer is being sent", kinds: BOTH, run: sent("sending"), to: flying },
-  { name: "an answer was not delivered", kinds: BOTH, run: sent("failed"), to: (was) => was },
-  { name: "an answer may not have arrived", kinds: BOTH, run: sent("uncertain"), to: () => "needs/you" },
-  { name: "an answer is being sent and a request is open", kinds: BOTH, run: sent("sending"), requests: [ASK], to: () => "needs/you" },
-  { name: "an answer is being sent and an approval is open", kinds: FULL, run: { ...sent("sending"), approve: { text: "make", id: "a1" } }, to: () => "needs/you" }, // the approval: track.approve_of, called by status.ours
-  { name: "an answer is being sent and the run is blocked", kinds: BOXED, run: sent("sending"), blocked: "launch failed", to: () => "needs/stop" },
+  { name: "an answer was not delivered", kinds: BOTH, run: sent("failed"), to: (was, row, own) => (own.sub ? "needs/" + own.sub : was) },
+  { name: "an answer may not have arrived", kinds: BOTH, run: sent("uncertain"), to: needs("other") },
+  { name: "an answer is being sent and a request is open", kinds: BOTH, run: sent("sending"), requests: [ASK], to: needs("answer") },
+  { name: "an answer is being sent and an approval is open", kinds: FULL, run: { ...sent("sending"), approve: { text: "make", id: "a1" } }, to: needs("answer") }, // the approval: track.approve_of, called by status.ours
+  { name: "an answer is being sent and the run is blocked", kinds: BOXED, run: sent("sending"), blocked: "launch failed", to: (was, [state]) => (state === "stopped" ? "needs/other" : "needs/stuck") },
   // engine/muster/status.py ours(): actor = "engine" if outcome["phase"] in ("waiting", "sending") else "nobody", in place of the actor of the asking row.
   { name: "a held question has its answer on the way", kinds: FULL, states: ["asking"], run: { ...sent("sending"), actor: "engine" }, to: () => "flight/work" },
   { name: "a held question has its answer", kinds: FULL, states: ["asking"], run: { actor: "nobody" }, to: () => "flight/work" },
   // engine/muster/status.py entry(): actor = "human" if phase == "failed" else "engine" if phase in ("requested", "stopping") else None. The phases are the ones engine/muster/stopping.py saves.
   { name: "Stop was asked", kinds: BOXED, run: { stop: { phase: "requested" }, actor: "engine" }, to: () => "flight/work" },
   { name: "Stop runs", kinds: BOXED, run: { stop: { phase: "stopping" }, actor: "engine" }, to: () => "flight/work" },
-  { name: "Stop failed", kinds: BOXED, run: { stop: { phase: "failed" }, actor: "human" }, to: () => "needs/stop" },
-  { name: "Stop failed and an answer is being sent", kinds: BOXED, run: { ...sent("sending"), stop: { phase: "failed" }, actor: "human" }, to: () => "needs/stop" },
+  { name: "Stop failed", kinds: BOXED, run: { stop: { phase: "failed" }, actor: "human" }, to: () => "needs/stuck" },
+  { name: "Stop failed and an answer is being sent", kinds: BOXED, run: { ...sent("sending"), stop: { phase: "failed" }, actor: "human" }, to: () => "needs/stuck" },
   { name: "Stop ended", kinds: BOXED, run: { stop: { phase: "stopped" }, actor: null }, to: () => "done/done" },
   // engine/muster/states.py: the moves to stopped set run.json blocked (stopping.py), so a stopped run is in "blocked" too.
   { name: "Stop ended and the run is blocked", kinds: BOXED, run: { stop: { phase: "stopped" }, actor: null }, blocked: "launch failed", to: () => "done/done" },
   { name: "Stop came after the merge", kinds: BOXED, run: { stop: { phase: "merged" }, actor: null }, to: () => "done/done" },
 ];
 
-// Rows whose status today says something false. The tables above hold what the code gives, so the day it is fixed the row's own test fails:
-// then change the row and take its line out here. today: the status it has now, written out, so a line that stays after the row changed fails. modifier: the row is wrong only with it.
-export const DIFFERS = [
-  { kind: "full-access", state: "idle", actor: "nobody", today: "flight/work", why: "no agent did anything for a day, and Home says that an agent is working" },
-  { kind: "full-access", state: "merged", actor: "nobody", today: "flight/work", why: "the release waits for CI, and Home says that an agent is working" },
-  { kind: "sandboxed", state: "merged", actor: "nobody", today: "flight/work", why: "the release waits for CI, and Home says that an agent is working" },
-  { kind: "sandboxed", state: "recommended", actor: "nobody", today: "flight/work", why: "the merge waits for CI, and Home says that an agent is working" },
-  { kind: "sandboxed", state: "stopped", actor: null, modifier: "the run is blocked", today: "done/stop", why: "a run that a person stopped is over, and Home says that it is stuck" },
-];
+// Rows whose status today says something false: none now. The tables above hold what the code gives, so the day such a row is fixed its own test fails:
+// then change the row and take its line out here. A line is { kind, state, actor, today, why, modifier? }. today: the status it has now, written out, so a line that stays after the row changed fails. modifier: the row is wrong only with it.
+export const DIFFERS = [];
 
 // --- Table 2: a tap's life ---
 // Where the tap of one form is. ran, refused and unknown are the three answers of a POST (answered and unanswered in app/logic.js); asks is the answer that asks first (a confirm).

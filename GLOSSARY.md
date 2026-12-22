@@ -64,7 +64,7 @@ Where a run is, stored in run.json and changed only by a move; its records are t
 The pipeline writes a null step when its work ends. A stopped pipeline keeps the step `stopped`.
 
 **Wrapping up**:
-What Home says of a Full access run whose agent has ended its turn while its helpers (background agents it started, such as reviewers) or its pull request's checks still run, or while muster has not read the pull request since the turn ended. It does not need the person yet, and it ends without a tap: when the helpers report, after an hour at most for helpers that never report, or when GitHub's answer about the pull request and its checks is read. The engine's rows for it are `wrapping` and a `ready` row that nobody acts on.
+What Home says of a run that waits for something that ends without a tap. For a Full access run: its agent has ended its turn while its helpers (background agents it started, such as reviewers) or its pull request's checks still run, or while muster has not read the pull request since the turn ended. It does not need the person yet, and it ends without a tap: when the helpers report, after an hour at most for helpers that never report, or when GitHub's answer about the pull request and its checks is read. For a Sandboxed run: its merge is recommended and the checks still run. For both: it merged, and its release waits for CI. The engine's rows for it are `wrapping`, and a `ready`, a `recommended` or a `merged` row that nobody acts on.
 
 **Ledger**:
 The checklist in a draft pull request that records which tasks of a build are done.

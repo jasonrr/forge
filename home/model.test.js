@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { ICONS } from "./app/icons.js";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { termControls, TERM_OFF } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, statusOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -1436,6 +1436,44 @@ test("toneOf: one tone for each group, a blocked run first, and the lane's tone 
   assert.equal(toneOf(T5({ group: "needs", run: { blocked: "setup failed" } })), "stop");
   assert.deepEqual(["needs", "flight", "done", "planned", null].map((k) => toneOf({ cleanup: {} }, k)), ["you", "work", "done", "idle", "idle"]);
 });
+test("statusOf: what a row in Needs you waits for, and which one wins when two hold", () => {
+  const sub = (over) => { const s = statusOf(T5({ group: "needs", ...over })); assert.equal(s.group, "needs"); return s.sub; };
+  const release = { kind: "question", release: { ask: "waiting" } }, merge = { kind: "build", actions: ["merge", "send-back"] }, build = { kind: "build", actions: ["send-back"] }, design = { kind: "design" }, question = { kind: "question" };
+  const pr = { number: 9, state: "OPEN", isDraft: false }, cov = { kind: "full-access", runState: "waiting", actor: "human" }, asks = { agents: [{ status: "blocked" }] };
+  for (const q of [release, { kind: "question", release: { ask: "release" } }, { kind: "question", release: { ask: "not-live" } }]) assert.equal(sub({ requests: [q] }), "release");
+  assert.equal(sub({ requests: [merge] }), "merge");
+  assert.equal(sub({ requests: [{ ...merge, release: { ask: "merge" } }] }), "merge");
+  for (const kind of ["question", "permission", "feedback"]) assert.equal(sub({ requests: [{ kind }] }), "answer");
+  assert.equal(sub(asks), "answer");
+  assert.equal(sub({ run: { ...cov, approve: { id: "a", text: "make" } } }), "answer");
+  assert.equal(sub({ run: { ...cov, ask: { id: "a", questions: [] } } }), "answer");
+  assert.equal(sub({ run: { ...cov, runState: "asking" } }), "answer");
+  assert.equal(sub({ run: { ...cov, runState: "working", actor: "session" }, agents: [{ status: "blocked", mux: "relay" }] }), "answer");
+  for (const q of [design, build]) assert.equal(sub({ requests: [q] }), "review");
+  assert.equal(sub({ pr }), "review");
+  assert.equal(sub({ pr, run: cov }), "review");
+  for (const it of [{ run: cov }, { pr: { ...pr, isDraft: true }, run: cov }]) assert.equal(sub(it), "answer"); // its agent stopped and waits for a message, and no pull request waits for a review
+  assert.equal(sub({ pr: { ...pr, isDraft: true }, run: { ...cov, runState: "ended-session" } }), "other");
+  const stuck = { ...merge, unready: { label: "Merge", why: "it conflicts with main", stuck: true } }, soon = { ...merge, unready: { label: "Merge", why: "its checks still run", stuck: false } };
+  assert.equal(sub({ requests: [stuck], pr, run: cov }), "answer"); // it cannot merge: a Reply sends the agent back
+  assert.equal(sub({ requests: [stuck], pr, run: { kind: "sandboxed", runState: "recommended", actor: "human" } }), "review"); // Send back is on the request
+  assert.equal(sub({ requests: [merge], pr, run: cov }), "merge");
+  assert.equal(sub({ requests: [soon], pr }), "merge");
+  assert.equal(sub({ requests: [merge], pr, run: { ...cov, runState: "asking" } }), "answer");
+  assert.equal(sub({ requests: [merge], pr, run: { ...cov, approve: { id: "a", text: "make" } } }), "answer");
+  assert.equal(sub({ pr, run: { ...cov, runState: "working", actor: "session", deliveries: [{ id: "q", phase: "uncertain" }] } }), "other"); // the agent works on: the pull request does not wait yet
+  assert.equal(sub({ requests: [question], run: { ...cov, worktreePresence: "unavailable" } }), "other");
+  assert.equal(sub({ requests: [release], run: { ...cov, worktreePresence: "unavailable" } }), "release");
+  assert.equal(sub({ requests: [question, merge, release], pr, ...asks }), "release");
+  assert.equal(sub({ requests: [question, merge], pr }), "answer");
+  assert.equal(sub({ requests: [merge], pr, ...asks }), "answer");
+  assert.equal(sub({ requests: [merge, design], pr }), "merge");
+  assert.equal(sub({ requests: [question, design], pr }), "answer");
+  assert.equal(sub({ pr, ...asks }), "answer");
+  for (const it of [{ cleanup: {} }, { needed: {} }, { problem: {} }]) assert.deepEqual(statusOf(it, "needs"), { group: "needs", sub: "other" });
+  assert.deepEqual(statusOf({ draft: true }, "flight"), { group: "idle", sub: null }); // a design on main that nobody plans yet
+  assert.deepEqual(statusOf(T5({ group: "flight", run: { ...cov, runState: "idle", actor: "nobody", deliveries: [{ id: "q", phase: "sending" }] } })), { group: "work", sub: null }); // an answer is on its way to it
+});
 test("trackState: the headline of each tone", () => {
   const h = (over) => trackState(T5(over), { now: 1e12 }).headline;
   assert.equal(h({ group: "needs", run: { blocked: "x" } }), "The run is blocked");
@@ -1445,7 +1483,7 @@ test("trackState: the headline of each tone", () => {
   assert.equal(h({ group: "needs", requests: [{ id: "a" }, { id: "b" }] }), "Answer 2 requests");
   assert.equal(h({ group: "needs", agents: [{ status: "blocked", address: "p1" }] }), "The agent asked you something");
   assert.equal(h({ group: "needs", pr: { number: 9, state: "OPEN", isDraft: false } }), "Review PR #9");
-  assert.equal(h({ group: "needs" }), "Your move");
+  assert.equal(h({ group: "needs" }), "Needs you");
   assert.equal(h({ group: "flight", progress: { done: 2, total: 5 } }), "Building task 3 of 5");
   assert.equal(h({ group: "flight", progress: { done: 5, total: 5 } }), "An agent is working");
   assert.equal(h({ group: "flight" }), "An agent is working");
