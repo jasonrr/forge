@@ -25,14 +25,16 @@ export const CSS = `:root{${cssVars()};color-scheme:light dark;--bg:#fff;--fg:#1
 @media(prefers-color-scheme:dark){:root{--bg:#161618;--fg:#e4e4e7;--muted:#a1a1aa;--dim:#71717a;--border:#2a2a2e;--input:#3f3f46;--raised:#27272a;--hover:#222226;--sel:#303036;--primary:#fafafa;--primary-fg:#18181b;--blocked:#f87171;--working:#e5c07b;--done:#86d38a;--link:#7ab7ff;--surface:#1e1e21}}
 *{box-sizing:border-box}body{margin:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);background:var(--bg);color:var(--fg);font:13px/1.4 system-ui,-apple-system,sans-serif}
 a{color:inherit}.grow{flex:1;min-width:0}.i{width:14px;height:14px;flex:none}.spin{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
-body:has(#loading) .rf svg{animation:spin .9s linear infinite}
+body:has(#loading) .rf svg,.icon.going svg{animation:spin .9s linear infinite}
 .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 20px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:1}
 .bar h1{font-size:15px;font-weight:600;margin:0}.sub{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}.also{font-size:12px;color:var(--muted)}.also a{color:var(--link)}
 .warn{display:flex;align-items:center;gap:6px;min-width:0;font-size:11px;color:var(--working)}
 main{display:flex;flex-direction:column;gap:2px;padding:0 12px 12px}
 form{display:inline-flex;align-items:center;gap:6px;margin:0}
 button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 10px;flex:none;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--fg);font:500 12px system-ui,-apple-system,sans-serif;white-space:nowrap;text-decoration:none;cursor:pointer}
-button:hover,.btn:hover{background:var(--hover)}button:disabled{opacity:.5;pointer-events:none}.icon{width:28px;padding:0}
+button:hover,.btn:hover{background:var(--hover)}button:disabled{opacity:.5;pointer-events:none}button.going:disabled{opacity:.85}.icon{width:28px;padding:0}
+.going:not(.icon)::before{content:"";width:10px;height:10px;flex:none;border:2px solid;border-right-color:transparent;border-radius:50%;animation:spin .9s linear infinite}
+@media(prefers-reduced-motion:reduce){.spin,body:has(#loading) .rf svg,.icon.going svg,.going:not(.icon)::before{animation:none}}
 .primary,.rec{background:var(--primary);color:var(--primary-fg)}.primary:hover,.rec:hover{background:var(--primary);opacity:.9}
 .outline{border-color:var(--input)}.secondary,.bl .btn{background:var(--raised)}.danger{background:var(--blocked);color:var(--bg)}.danger:hover{background:var(--blocked);opacity:.9}
 .menu{position:relative}.menu summary{list-style:none}.menu summary::-webkit-details-marker{display:none}.menu summary span{display:none}

@@ -1903,3 +1903,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A plan added a read of GitHub under the run's lock to every Stop and checked only the readers that wait for the lock → `muster archive`, which does not wait, was refused for seconds after each turn. When a lock is held more often or for longer, list every taker with `wait=0`.
 - A new state of "nobody's move" replaced a row that said "Your move" by accident → a question whose event is dropped (a background helper's permission dialog) lost its only sign on Home. For each new quiet state, ask which waits for the person the engine cannot see.
+## home-redesign-2 (PR #850, 2026-12-22)
+
+- A plan's zero-context diff that only inserts lines is placed by its line number alone (`git apply --unidiff-zero`) → a small fix between two tasks moved the file, and the block landed inside another test with no error. Give an insert-only block a context line, or apply it by the text it follows.
+- A look that is put back on a form after a draw knew the form by its action and hidden fields → one row can have two such forms ("Send answers" and "Send"), and the look went to the wrong one and left the pressed one open. Include what makes the pressed button itself differ.
+- One field name means two things in Home's forms: `pick` is a model in the agent menu and the choice in an answer → a rule on the name alone turned "Merging…" into "Starting…". Check the form's action too.

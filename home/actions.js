@@ -17,12 +17,13 @@ async function engine(core, A, argv, what, timeout, on, call) {
 // The step kinds of a row that start an agent (model.js rowAction): the design-needed start, the removal of a merged worktree, the track's next skill.
 const AGENT_STEPS = ["design", "remove", "agent"];
 // The end of Pause and of a row's step: the two checks that stand in front of every agent start in a track's worktree, then the start.
-// read: what the read of the engine gave. it: the track or the row's item. start(): starts the agent, or does the step in the surface's own way.
-async function startAgent(core, read, on, it, branch, folder, start) {
+// call.say(text), when the surface gives one: the step the work is at now. read: what the read of the engine gave. it: the track or the row's item. start(): starts the agent, or does the step in the surface's own way.
+async function startAgent(core, read, on, it, branch, folder, call, start) {
   const no = core.unread(on, read) ?? core.worktreeRefusal({
     root: it.root, on, nwo: it.needed?.repo, path: it.path, branch: it.needed ? branchFor({ number: it.needed.issue, title: it.needed.title }) : branch,
   }) ?? (it.path ? await core.moved(it.path, branch, on) : null);
   if (no) return { refused: no };
+  call?.say?.("Opening the agent…");
   try { return { done: { text: null, bad: false, folder, opened: await start() } }; }
   catch (e) { return { done: { text: `The agent did not start: ${e?.message ?? e}`, bad: true } }; }
 }
@@ -78,6 +79,7 @@ export const engineActions = (A) => ({
       }
       const a = answerArgv(q, input);
       if (a.error) return { refused: a.error };
+      if ([input.picks?.[0] ?? []].flat().some((v) => isMerge(q, q.choices[0].indexOf(v)))) call?.say?.("Merging on GitHub…");
       const done = await engine(this, A, a.argv, "answer", 120000, on, call); // a Merge runs gh pr merge inside this call
       return { done: done.bad ? done : { ...done, text: answeredLine(q, input, done.text) } };
     },
@@ -226,7 +228,7 @@ export const engineActions = (A) => ({
     async pause(find, { branch = "", agent = null, model = null, script = null, loop = null, on = null, call } = {}) {
       const read = await this.loadMuster(on, call, true), it = find();
       if (!pausable(it)) return { refused: "That track cannot be paused now." };
-      return startAgent(this, read, on, it, branch, it.path, () => this.openAgent(it.path, { skill: "pause" }, { agent, on, track: it, model, script, loop }));
+      return startAgent(this, read, on, it, branch, it.path, call, () => this.openAgent(it.path, { skill: "pause" }, { agent, on, track: it, model, script, loop }));
     },
     // A row's step that starts an agent (AGENT_STEPS). find(): { lane, row } as the surface's data has them now, or null; called after the read of the engine.
     // label: the step's label the surface showed (a row that now offers another step runs nothing). branch: the branch it showed, for a row with a worktree.
@@ -238,6 +240,6 @@ export const engineActions = (A) => ({
       if (!s || !AGENT_STEPS.includes(s.kind)) return { refused: "That row has no step to start now." };
       if (s.label !== label) return { refused: `This row changed. It now shows “${s.label}”. Nothing ran.` };
       const it = at.row.item, folder = s.kind === "agent" ? s.path : root ?? it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
-      return startAgent(this, read, on, it, branch, folder, async () => (instead && await instead(s, it) ? null : this.openAgent(folder, s.task, { agent, on, model: agent ? model : s.model, script, loop, ...(s.kind === "design" ? {} : { track: it }) })));
+      return startAgent(this, read, on, it, branch, folder, call, async () => (instead && await instead(s, it) ? null : this.openAgent(folder, s.task, { agent, on, model: agent ? model : s.model, script, loop, ...(s.kind === "design" ? {} : { track: it }) })));
     },
 });
