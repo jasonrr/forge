@@ -1170,7 +1170,7 @@ export const laneSays = (view, lane) => {
   if (lane.key === "needs" && none) notes.push(!view.loaded ? "Loading…" : warn ? `Can't tell: ${warn}` : EMPTY.needs);
   if (lane.key === "done" && none) notes.push(EMPTY.done);
   if (lane.key === "backlog" && (lane.loading || none)) notes.push(lane.loading ? "Loading…" : "No open issues.");
-  return { notes, empty: lane.key === "flight" && none ? (view.loaded && warn ? { title: "Can't tell", text: warn } : { title: EMPTY.flightTitle, text: EMPTY.flightText }) : null, more: lane.key === "backlog" ? Math.max(0, lane.count - lane.rows.length) : 0 };
+  return { notes, empty: lane.key === "flight" && none ? (view.loaded && view.musterErrs?.length ? { title: "Can't tell", text: view.musterErrs[0] } : { title: EMPTY.flightTitle, text: EMPTY.flightText }) : null, more: lane.key === "backlog" ? Math.max(0, lane.count - lane.rows.length) : 0 };
 };
 
 // Home's title: the Needs-you count, then the repository. No count when it is zero or not known (a failed source, or nothing loaded yet).

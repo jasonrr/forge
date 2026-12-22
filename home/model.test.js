@@ -2017,6 +2017,6 @@ test("laneSays: an empty Needs you or In progress lane says Can't tell when the 
   assert.deepEqual(laneSays(view({ musterErrs: [warn] }), needs).notes, [`Can't tell: ${warn}`]);
   assert.deepEqual(laneSays(view({ musterErrs: [warn] }), flight).empty, { title: "Can't tell", text: warn });
   assert.deepEqual(laneSays(view({ errs: ["gh failed"], musterErrs: [warn] }), needs).notes, ["Can't tell: gh failed"]);
-  assert.equal(laneSays(view(), needs).notes.length, 1); assert.doesNotMatch(laneSays(view(), needs).notes[0], /Can't tell/); assert.notEqual(laneSays(view(), flight).empty.title, "Can't tell");
+  assert.equal(laneSays(view(), needs).notes.length, 1); assert.doesNotMatch(laneSays(view(), needs).notes[0], /Can't tell/); assert.notEqual(laneSays(view(), flight).empty.title, "Can't tell"); assert.notEqual(laneSays(view({ errs: ["gh failed"] }), flight).empty.title, "Can't tell"); // another source's failure is not this lane's
   assert.deepEqual(laneSays(view({ loaded: false, musterErrs: [warn] }), needs).notes, ["Loading…"]);
 });
