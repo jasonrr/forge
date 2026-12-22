@@ -127,9 +127,6 @@ export const layout = (title, body, head = "") =>
 export const httpsOnly = (url) => (typeof url === "string" && url.startsWith("https://") ? url : null); // a link that leaves Home
 const CAPTION = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back", cleanup: "Cleanup" };
 export const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}${tab ? `&tab=${tab}` : ""}`;
-// A request as data: every text, choice and condition that `Ask` in app/views.js draws. GET /api/home and /api/track send it as it is. html is markdownLines' output. It and a problem card's parts[].html (cardParts) are the values that hold markup.
-// repo: the repository Home shows now, or on the Track page its place (its { repo, track, tab }). releaseBase: the release origin's address:
-// a release choice is a link (href) to the release page there, never a button: this origin refuses it (RELEASE_ELSEWHERE).
 // A problem card for the page: its text (rowCard's `problem`) as parts whose html is markdownPlain's output (markdown.js: no HTML, only http(s) links).
 // The engine puts a pull request's address on a line of its own (activation_reason in engine/muster/decisions.py): that line is drawn as a short link.
 const prLine = (text) => text.replace(/^(https?:\/\/[^\s<>()\[\]]+\/pull\/(\d+))$/gm, "[Open PR #$2]($1)");
@@ -138,6 +135,9 @@ export function cardParts(card) {
   const { problem, ...rest } = card;
   return { ...rest, parts: handoffParts(problem).map((p) => ({ label: p.label, html: markdownPlain(prLine(p.text)) })) };
 }
+// A request as data: every text, choice and condition that `Ask` in app/views.js draws. GET /api/home and /api/track send it as it is. html is markdownLines' output. It and a problem card's parts[].html (cardParts) are the values that hold markup.
+// repo: the repository Home shows now, or on the Track page its place (its { repo, track, tab }). releaseBase: the release origin's address:
+// a release choice is a link (href) to the release page there, never a button: this origin refuses it (RELEASE_ELSEWHERE).
 export function reqOf(q, repo = "", releaseBase = "") {
   const permission = q.kind === "permission", one = q.questions.length === 1, buttons = one && !q.questions[0].multi; // buttons: a tap on a choice answers, so a choice can be recommended, disabled or a link
   return {

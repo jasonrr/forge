@@ -1859,4 +1859,7 @@ test("handoffParts: no label is one part; a label inside a sentence or inside co
   assert.deepEqual(handoffParts("Verify live: `grep -c Rollback: deploy.log` prints 0\nRollback: revert"), [{ label: "Verify live", text: "`grep -c Rollback: deploy.log` prints 0" }, { label: "Rollback", text: "revert" }]);
   assert.deepEqual(handoffParts("Steps: run the Verify live: check.\nVerify live: curl x"), [{ label: "Steps", text: "run the Verify live: check." }, { label: "Verify live", text: "curl x" }]);
   assert.deepEqual(handoffParts("- Who: Jason\n- Rollback: revert\n* **Steps:** restart"), [{ label: "Who", text: "Jason" }, { label: "Rollback", text: "revert" }, { label: "Steps", text: "restart" }]);
+  assert.deepEqual(handoffParts("Steps: run `echo ok; Rollback: no` now. Rollback: yes"), [{ label: "Steps", text: "run `echo ok; Rollback: no` now." }, { label: "Rollback", text: "yes" }]);
+  assert.deepEqual(handoffParts("Verify live: `curl x` Rollback: revert"), [{ label: "Verify live", text: "`curl x`" }, { label: "Rollback", text: "revert" }]);
+  assert.deepEqual(handoffParts("**Who**: Jason"), [{ label: "Who", text: "Jason" }]);
 });

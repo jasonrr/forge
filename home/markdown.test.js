@@ -100,6 +100,9 @@ test("markdownPlain keeps a command's words, links a bare http address, and lets
   assert.ok(hostile.includes("<code>curl https://a.b</code>") && hostile.includes("&lt;script&gt;") && hostile.includes("<br>"), hostile);
   assert.ok(!/<script|<img|href="javascript:/.test(hostile), hostile);
   assert.ok(markdownPlain("1. one\n2. two").includes("<ol>"));
+  assert.ok(markdownPlain("docker run \\\n  img").includes("run \\<br>"), markdownPlain("docker run \\\n  img"));
+  assert.equal(markdownPlain("find . -name \\*.pyc -exec rm {} \\; a\\|b"), "<p>find . -name \\*.pyc -exec rm {} \\; a\\|b</p>\n");
+  assert.equal(markdownPlain("~~x~~ &copy;"), "<p>~~x~~ &amp;copy;</p>\n");
 });
 
 test("cardParts: a problem's text is labelled parts of safe HTML, and the pull request's own line is a short link", () => {

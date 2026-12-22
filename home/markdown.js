@@ -5,9 +5,9 @@ const MarkdownIt = createRequire(import.meta.url)("./vendor/markdown-it.cjs"); /
 
 const instance = (breaks, plain = false) => {
   const m = new MarkdownIt({ html: false, breaks, linkify: plain }).disable("image");
-  // plain: the engine's own words, often with commands in them. Only code, lists, links and line breaks are drawn, so a * or a _ stays as written,
+  // plain: the engine's own words, often with commands in them. Only code, lists, links and line breaks are drawn, so a *, a _, a backslash, a ~~ or a &copy; stays as written,
   // a line that starts with # is no heading and "[x]: address" is no link definition; a bare http(s) address is a link (validateLink below refuses every other kind).
-  if (plain) { m.disable(["emphasis", "heading", "lheading", "reference", "hr", "blockquote", "code", "table"]); m.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false }); }
+  if (plain) { m.disable(["emphasis", "heading", "lheading", "reference", "hr", "blockquote", "code", "table", "escape", "entity", "strikethrough"]); m.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false }); }
   m.validateLink = (url) => /^https?:\/\//i.test(url);
   m.renderer.rules.link_open = (tokens, i, options, _env, self) => {
     tokens[i].attrSet("target", "_blank"); tokens[i].attrSet("rel", "noreferrer");
