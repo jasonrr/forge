@@ -276,13 +276,16 @@ def test_a_helper_s_permission_request_is_the_run_s_question(monkeypatch, card):
     assert track.answer(runs.load(card["card"]), 102)["state"] == "wrapping"
     hook(monkeypatch, card, "ask", at=127, **HELPER_ASK)
     assert saved(card)["state"] == "asking" and saved(card)["ask"]["text"] == "Bash: touch made-by-helper-4.txt"
-    assert "held" not in saved(card)["ask"]
-    got = track.answer(runs.load(card["card"]), 128)
+    assert saved(card)["ask"]["helper"] is True and "held" not in saved(card)["ask"]
+    # the person answered in the terminal, and the helper asks for its next command: the row shows that one
+    hook(monkeypatch, card, "ask", at=128, **{**HELPER_ASK, "tool_input": {"command": "rm two"}})
+    assert saved(card)["ask"]["text"] == "Bash: rm two"
+    got = track.answer(runs.load(card["card"]), 129)
     assert (got["state"], got["actor"]) == ("asking", "human")
-    assert [line["event"] for line in logged(card)] == ["prompt", "ask"]
+    assert [line["event"] for line in logged(card)] == ["prompt", "ask", "ask"]
     # another event of the helper, where a route with no multiplexer lets it in, answers nothing and is not logged
     hook(monkeypatch, card, "prompt", at=130, **{**HELPER_ASK, "hook_event_name": "PostToolUse", "tool_input": {"command": "sleep 25"}})
-    assert saved(card)["state"] == "asking" and [line["event"] for line in logged(card)] == ["prompt", "ask"]
+    assert saved(card)["state"] == "asking" and [line["event"] for line in logged(card)] == ["prompt", "ask", "ask"]
     # the helper ended and woke its parent: the question is over
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="<task-notification>", at=180)
     assert saved(card)["state"] == "working" and saved(card)["ask"] is None

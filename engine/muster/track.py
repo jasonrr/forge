@@ -999,7 +999,9 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
             launcher.session_ended(runs.run_dir(link["card"]), payload, at=at)
         if at < saved["at"]:
             return 0
-        if event == "ask" and payload.get("agent_id") and not (saved["state"] == "stopped" and saved.get("helpers")):
+        if event == "ask" and payload.get("agent_id") and not (
+                saved["state"] == "stopped" and saved.get("helpers")
+                or saved["state"] == "asking" and (saved["ask"] or {}).get("helper")):  # the helper's next question
             # A helper's question is the run's only while its parent is idle beside a running helper (#851): then the
             # helper's end wakes the parent, and that prompt ends the question. While the parent works, no event
             # says that the dialog closed, and the row would ask for the rest of the turn (#864).
@@ -1087,6 +1089,8 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 saved["ask_opened"] = max(time.time_ns(), (saved.get("ask_opened") or 0) + 1)
             if bridged:
                 opened["held"] = True
+            if payload.get("agent_id"):
+                opened["helper"] = True
             saved.update(state="asking", ask=opened)
         elif event == "stop":
             if not (saved["state"] == "asking" and ask and ask.get("nowait")):
