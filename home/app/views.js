@@ -7,7 +7,7 @@ import { Chat } from "./chat.js";
 
 const NO_MULTIPLEXER = "No multiplexer answers on this machine. Buttons that start an agent are hidden.";
 
-// Icon and Markdown are the only places that set HTML: an icon is ours, and the server made a question's html safe (markdown.js).
+// Icon and Markdown are the only places that set HTML: an icon is ours, and the server made a question's html and a problem card's parts safe (markdown.js).
 const SVG = Object.fromEntries([...SVG_ATTRS.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
 export const Icon = ({ name, cls = "" }) => html`<svg class=${"i" + (cls ? " " + cls : "")} aria-hidden="true" ...${SVG} dangerouslySetInnerHTML=${{ __html: ICONS[name] }}></svg>`;
 export const Markdown = ({ tag, cls, text }) => html`<${tag} class=${cls} dangerouslySetInnerHTML=${{ __html: text }}></${tag}>`;
@@ -74,13 +74,17 @@ export const Ask = ({ ask, repo = "", place = { repo } }) => {
 
 const Fact = ({ f }) => html`<span class=${"fact" + (f.tone ? " t-" + f.tone : "")}>${f.progress ? html`<span class="mini">${Array.from({ length: f.progress.total }, (_, i) => html`<i class=${i < f.progress.done ? "d" : i === f.progress.done ? "n" : null}></i>`)}</span>` : null}${f.text}</span>`;
 
+// A problem card's text: the parts with no label as lines, then one row per handoff label. Each html is the server's (cardParts in page.js).
+const Parts = ({ parts }) => { const said = parts.filter((p) => !p.label), named = parts.filter((p) => p.label);
+  return html`${said.map((p, i) => html`<${Markdown} key=${i} tag="div" cls="why q" text=${p.html} />`)}${named.length ? html`<dl class="rkv hand">${named.map((p) => html`<dt key=${"t" + p.label}>${p.label}</dt><${Markdown} key=${"d" + p.label} tag="dd" cls="q" text=${p.html} />`)}</dl>` : null}`; };
+
 export const Row = ({ row, picks, repo = "" }) => {
   const { card } = row, you = card?.tone === "you", asks = row.ask ? html`<${Ask} ask=${row.ask} repo=${repo} />` : null;
   const acts = html`<${Acts} row=${row} picks=${picks} repo=${repo} you=${you} />`, deliveries = row.deliveries.map((text) => html`<${Note} text=${text} />`);
   const title = row.href ? html`<a href=${row.href} class="t">${row.title}</a>` : html`<span class="t">${row.title}</span>`;
   if (card) {
     const reply = !!row.ask?.reply && !row.ask.reply.questions.length; // a plain Reply box stands beside the buttons; anything else goes under the card
-    return html`<article class=${"wcard t-" + card.tone} data-row=${row.key} data-lane=${row.lane}><div class="wtop"><div class="wbody"><span class="rtone">${card.label}</span>${card.phase ? html` <span class="meta">${card.phase}</span>` : null}<h3>${title}</h3>${card.text ? html`<p class="why">${card.text}</p>` : null}${deliveries}${card.facts.length ? html`<div class="facts">${card.facts.map((f) => html`<${Fact} f=${f} />`)}</div>` : null}</div>${reply ? asks : null}${acts}</div>${asks && !reply ? html`<div class="wask">${asks}</div>` : null}</article>`;
+    return html`<article class=${"wcard t-" + card.tone} data-row=${row.key} data-lane=${row.lane}><div class="wtop"><div class="wbody"><span class="rtone">${card.label}</span>${card.phase ? html` <span class="meta">${card.phase}</span>` : null}<h3>${title}</h3>${card.text ? html`<p class="why">${card.text}</p>` : null}${card.parts ? html`<${Parts} parts=${card.parts} />` : null}${deliveries}${card.facts.length ? html`<div class="facts">${card.facts.map((f) => html`<${Fact} f=${f} />`)}</div>` : null}</div>${reply ? asks : null}${acts}</div>${asks && !reply ? html`<div class="wask">${asks}</div>` : null}</article>`;
   }
   const glyph = row.tone === "working" ? html`<${Icon} name="loader" cls="spin tone-working" />` : html`<${Icon} name=${row.icon} cls=${{ blocked: "tone-blocked", done: "tone-done" }[row.tone] ?? "tone-idle"} />`;
   return html`${row.dense
