@@ -30,7 +30,9 @@ export function fakeCore(over = {}, run = () => ({})) {
     ...over,
   };
   const core = createLoader(A), load = core.loadMuster.bind(core);
-  core.loadMuster = async (...a) => { await load(...a); }; // the default command fails, and Pause and the next step refuse after a failed read: a test of that gives its own loadMuster
+  // The default command fails, and Pause and the next step refuse after a failed read: a test of that gives its own loadMuster. A failed read here
+  // leaves the seeded entry as it was (the real one marks it, #867): the seeded entry stands for the engine's answer.
+  core.loadMuster = async (on, ...a) => { const k = "forge.muster." + (on ?? ""), was = store.get(k); if (await load(on, ...a) === false) A.cache.set(k, was ?? null); };
   return { core, A, store, calls, opened, focused, files };
 }
 
