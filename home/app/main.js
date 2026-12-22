@@ -447,7 +447,9 @@ function App() {
   useEffect(() => { // the part of an opened row takes the focus, never its text box: a phone would raise its keyboard, new data would wait while the person only reads, and a second Enter would press an answer
     if (!open) return;
     root.querySelector(".hopen")?.focus({ preventScroll: true });
-    root.querySelector(".hopen")?.closest("[data-row]").scrollIntoView({ block: "nearest" });
+    const row = root.querySelector(".hopen")?.closest("[data-row]");
+    row?.scrollIntoView({ block: "nearest" });
+    row?.querySelector(".htt, .hin").scrollIntoView({ block: "nearest" }); // the title last: when the browser puts the list back past the top of a row taller than the list, "nearest" shows that row's end
   }, [open]);
   useEffect(() => typed.draw());
   useEffect(() => taps.draw()); // after syncStart, which writes the Start button's label: a draw can also repaint a pressed button, or draw its row anew

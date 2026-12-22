@@ -332,7 +332,7 @@ test("typedOf: what a person typed or picked in an open row is there again when 
 
 test("main.js: a click that opens a row selects it, and the opened part takes the focus, never its text box", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
-  for (const line of ["mark(b.dataset.open, true);", 'inside: !!e.target.closest?.(".hopen")', 'root.querySelector(".hopen")?.focus({ preventScroll: true })', "useEffect(() => typed.draw());", "typed.forget(sentAs, sent);", '"input, textarea, summary, select, [contenteditable]"']) assert.ok(src.includes(line), line);
+  for (const line of ["mark(b.dataset.open, true);", 'inside: !!e.target.closest?.(".hopen")', 'root.querySelector(".hopen")?.focus({ preventScroll: true })', 'row?.querySelector(".htt, .hin").scrollIntoView({ block: "nearest" })', "useEffect(() => typed.draw());", "typed.forget(sentAs, sent);", '"input, textarea, summary, select, [contenteditable]"']) assert.ok(src.includes(line), line);
 });
 
 test("main.js: Enter and o press what the row marks, n opens Start work, and the wheel is taken only when it scrolls the repositories", () => {
