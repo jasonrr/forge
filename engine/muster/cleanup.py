@@ -1033,7 +1033,9 @@ def settle(dry):
 def _clear(name, parent):
     """Remove the entry `name` of the folder open at descriptor `parent`. By descriptor, so no path is resolved a
     second time and a folder a role swapped for a link is never followed; a link, a FIFO or a file is unlinked.
-    A folder a tool left unreadable or read-only (pytest, uv) is made the owner's first."""
+    A folder a tool left unreadable or read-only (pytest, uv) is made the owner's first.
+    ponytail: one open descriptor per level, so a tree deeper than the open-file limit (256 on macOS) is kept and said in
+    each pass; no tool nests that deep. Raise the limit here if one ever does."""
     if not stat.S_ISDIR(os.lstat(name, dir_fd=parent).st_mode):
         os.unlink(name, dir_fd=parent)
         return
@@ -1076,13 +1078,14 @@ def _temps(directory, keep_scratch):
 
 def _swept(run_card):
     """The run's record when its temp folders may go, else None: its retirement is complete, and the worktree its
-    record names is gone from disk. settle() retires an archived or stopped run whatever its worktree, and such a
-    run's agent can still be alive, so retirement alone is not enough; a record that names no worktree is never swept."""
+    record names is gone from disk, with proof (gone()). settle() retires an archived or stopped run whatever its
+    worktree, and such a run's agent can still be alive, so retirement alone is not enough; a record that names no
+    worktree is never swept."""
     if not retirement_complete(run_card):
         return None
     rec = runs.load(run_card)
     tree = rec.get("worktree")
-    return rec if isinstance(tree, str) and tree and not os.path.lexists(tree) else None
+    return rec if isinstance(tree, str) and tree and gone(tree) else None
 
 
 def _has_temps(directory, keep_scratch):
@@ -1094,8 +1097,8 @@ def _has_temps(directory, keep_scratch):
         return not keep_scratch and any(not p.name.startswith("findings") for p in scratch.iterdir())
     except FileNotFoundError:
         return False
-    except PermissionError:
-        return True  # a scratch a tool locked: _temps unlocks it
+    except (PermissionError, NotADirectoryError):
+        return True  # a scratch a tool locked, or a file where the folder was: _temps handles both
 
 
 def sweep(dry):

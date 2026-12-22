@@ -1871,6 +1871,23 @@ def test_a_cache_or_scratch_that_is_itself_a_link_is_unlinked(world, tmp_path):
     assert (outside / "file").read_text() == "mine"
 
 
+def test_a_scratch_that_is_a_file_is_removed(world):
+    run_card = vanished(world)
+    assert main([]) == 0
+    scratch = runs.run_dir(run_card) / "scratch"
+    scratch.write_text("not a folder")
+    assert cleanup.sweep(False) is False and not scratch.exists()
+
+
+def test_a_worktree_on_a_disk_that_is_not_there_is_not_gone(world):
+    """An unmounted disk takes the worktree and its parent away: no proof that the worktree was removed."""
+    run_card = vanished(world)
+    assert main([]) == 0
+    directory = temp_folders(run_card)
+    core.save_json(directory / "run.json", {**runs.load(run_card), "worktree": "/no-such-disk/trees/wt"})
+    assert cleanup.sweep(False) is False and (directory / "cache").is_dir()
+
+
 def test_a_dry_pass_sweeps_nothing_and_says_what_it_would(world, capsys):
     run_card = vanished(world)
     assert main([]) == 0  # retired, nothing to sweep yet
