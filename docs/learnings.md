@@ -2028,3 +2028,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## killpg-eperm (issue #884, 2026-12-23)
 
 - muster: macOS `killpg` gives EPERM (`PermissionError`), not ESRCH, while a group holds only dead processes that nobody has reaped yet (300 of 300 tries) → after a kill, catch both; in a wait loop EPERM means "look again", not "gone".
+
+## orca-permission-mode (PR #887, 2026-12-23)
+
+- `claude --permission-mode auto` wins over `defaultMode` in the settings, but with `disableAutoMode` it starts in `default` with exit 0 (measured, Claude Code 2.1.357) → a text must not say that the flag always gives auto mode.
