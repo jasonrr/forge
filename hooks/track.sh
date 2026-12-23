@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Reports a session's events to muster for a Full access run. Never fails. Prints nothing and never waits, with two
+# Reports a session's events to muster for a Full access run. Never fails. Prints nothing and never waits, with three
 # exceptions: a PermissionRequest of an agent whose dialog stays on screen while a hook waits (every agent but Codex) is
 # held in the foreground, and prints the decision that Home's tap gave when the tap came before an answer in the terminal.
-# And with FORGE_NEVER_ASK=1 a Claude PermissionRequest is denied at once and not reported (see below).
+# With FORGE_NEVER_ASK=1 a Claude PermissionRequest is denied at once and not reported (see below).
+# And the Stop of a Claude on a Full access run whose message ends with a question is blocked once and not reported.
 # A Claude event carries pid, this script's parent: Claude runs a hook's command through bash, which execs it (seen live,
 # 2.1.340), so the parent is the claude process itself. muster reply checks it still runs.
 exec 2>/dev/null  # Claude 2.1.340 ignores a held hook's decision while its stderr is an open pipe (seen live)
@@ -23,6 +24,26 @@ fi
 [ -z "${MUSTER_PANE:-}" ] || exit 0
 command -v muster >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || exit 0
 here="$(cd "$(dirname "$0")" && pwd)"
+# A Claude that ends its turn with a question in plain text shows in Home as a stopped agent with no options to pick, and
+# the routing block's line about it is not always followed (150 of 1625 turns, December 2026; Codex, pi and omp: 1 of
+# 2096). So its Stop is blocked once, and not reported: the turn goes on. stop_hook_active stops a second time.
+# Not for `claude -p`: a script reads its last message, and it has no dialog. Its entrypoint variable can be its parent's.
+# ponytail: only a message that ends with "?" (closing marks such as ** may follow), and only by the run and the opt-in of
+# the payload's own checkout; a question with text after it still ends the turn, and reading more of the text would also
+# block answers such as "What now? Nothing."
+if [ "$event" = Stop ]; then
+  back="$(jq -c --arg r "Your message ends with a question in plain text. The person sees only a stopped agent, with no options to pick. Ask it now with your question tool, AskUserQuestion (it can be a function inside REPL): each open question with its options, the one you recommend first. The person has your message, so do not repeat the rest of it. Only when you do not have that tool, or the message asks the person nothing, end with the same message again." '
+    select((.agent // (if has("turn_id") then "codex" else "claude" end)) == "claude")
+    | select(.agent_id == null and .stop_hook_active != true)
+    | select((.last_assistant_message // "") | test("\\?[\\s*_`\"\u0027)\\]]*$"))
+    | {decision: "block", reason: $r}' <<<"$payload")"
+  case " $(ps -ww -o command= -p "$PPID") " in *" -p "*|*" --print "*) back="" ;; esac
+  if [ -n "$back" ]; then
+    dir="$(jq -r '.cwd // empty' <<<"$payload")"
+    jq -e '.kind == "full-access"' "$(git -C "${dir:-$PWD}" rev-parse --absolute-git-dir)/muster-card.json" >/dev/null \
+      && (cd "${dir:-$PWD}" && bash "$here/dev-loop.sh") | grep -q '^routing: on$' && { printf '%s\n' "$back"; exit 0; }
+  fi
+fi
 payload="$(jq -c --arg ppid "$PPID" --arg hc "${HC_TERMINAL_ID:-}" --arg he "${HERDR_ENV:-}" --arg hp "${HERDR_PANE_ID:-}" --arg orca "${ORCA_TERMINAL_HANDLE:-}" --arg relay "${MUSTER_RELAY:-}" '
   .at = (.at // now)
   | .agent = (.agent // (if has("turn_id") then "codex" else "claude" end))
