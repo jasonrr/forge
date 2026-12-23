@@ -13,7 +13,6 @@ Rules for every task: read `home/AGENTS.md` before a change under `home/`. `home
 Followed: decision `2026-12-22-home-redesign.md` (the UI state map), `docs/learnings.md` sections home-state-map, home-start, web-home-client-app-3, -4 and -6, and #807 (the 7 MiB limit). No outside search was needed beyond what the design holds: each part follows the chat's pictures.
 
 ## Task 1
-
 **The menus of the Start dialog keep their arrow on the line in the terminal browser**
 
 - **Exists because:** terminal-browser puts `select, ::picker(select){appearance:base-select !important}` in each page. Such a select lays out its words and its arrow as a flex row, and `display:block` in `START_CSS` breaks that, so the arrow drops to a second line.
@@ -31,7 +30,6 @@ Followed: decision `2026-12-22-home-redesign.md` (the UI state map), `docs/learn
 **Verify:** `node --test home/design.test.js && node home/layout-check.mjs --require`
 
 ## Task 2
-
 **The server saves a picture for a start and names it to the agent**
 
 - **Exists because:** `POST /chat/upload` needs an open chat, and `POST /start` has no field for a picture, so the agent cannot get one.
@@ -53,7 +51,6 @@ Followed: decision `2026-12-22-home-redesign.md` (the UI state map), `docs/learn
 **Verify:** `node --test home/server.test.js home/start.test.js home/model.test.js home/load.test.js home/pictures.test.js home/api.test.js home/chat.test.js`
 
 ## Task 3
-
 **The rules of the dialog know its pictures, and the state map walks them**
 
 - **Exists because:** the dialog keeps text only. Without these rules a picture is lost when the dialog closes, goes to the wrong repository, or a start goes out while a picture is still on its way.
@@ -78,7 +75,6 @@ Followed: decision `2026-12-22-home-redesign.md` (the UI state map), `docs/learn
 **Verify:** `node --test home/start.test.js home/app.test.js home/states.test.js home/chat.test.js`
 
 ## Task 4
-
 **The dialog takes pictures by its button, by paste and by drop**
 
 - **Exists because:** without the control the person still cannot give a picture.
@@ -105,7 +101,6 @@ Followed: decision `2026-12-22-home-redesign.md` (the UI state map), `docs/learn
 **Verify:** `node --test home/app.test.js home/chat.test.js home/chat-page.test.js home/design.test.js home/start.test.js && node home/layout-check.mjs --require`
 
 ## Task 5
-
 **The start skill reads the pictures and hands them on**
 
 - **Exists because:** the picture lies in a folder of this machine for 7 days. If the agent does not put in words what it shows, the issue, the design and each later agent lose it.
