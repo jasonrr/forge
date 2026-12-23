@@ -149,6 +149,22 @@ rm -f "$MARK"; : > "$log"
 { SLEEPY=1 bash -c 'bash "$1/track.sh" PermissionRequest <<<"$2" >/dev/null 2>&1 & sleep 1; kill -9 $$' _ "$here" "{\"cwd\":\"$w\"}"; } 2>/dev/null
 for _ in $(seq 100); do [ -e "$MARK" ] && break; sleep 0.1; done
 [ -e "$MARK" ] || bad "muster not ended after its agent died"
+# A Claude that ends its turn with a question in plain text is sent back once to ask it in its dialog, and that Stop is
+# not reported. Any other Stop is reported and prints nothing.
+stop="$(jq -c --arg w "$w" '.shell | .cwd = $w | .background_tasks = [] | .last_assistant_message = "**Questions**\n1. Count the list?\n2. Do you approve this design at `/leads`?"' "$here/../engine/tests/contract/hooks/stop-background.json")"
+sent_back() { : > "$log"; held_out="$(jq -c "$1" <<<"$stop" | bash "$here/track.sh" Stop 2>/dev/null)" || bad "exit of a question's Stop ($1)"
+  jq -e '.decision=="block" and (.reason | contains("AskUserQuestion"))' <<<"$held_out" >/dev/null || bad "question not sent back ($1): $held_out"
+  sleep 1; [ ! -s "$log" ] || bad "a Stop that was sent back was reported ($1): $(cat "$log")"; }
+stops() { fire Stop "$(jq -c "$1" <<<"$stop")"; [ "$(sed -n 1p "$log")" = "hook stop" ] || bad "stop not reported ($1): $(cat "$log")"; }
+sent_back .
+sent_back '.last_assistant_message = "**Do you want A or B?** \n"'
+stops '.stop_hook_active = true'
+stops '.last_assistant_message = "What do you do now? Nothing."'
+stops 'del(.last_assistant_message)'
+stops '.turn_id = "x"'
+stops '.agent = "pi"'
+none Stop "$(jq -c --arg m "$main" '.cwd = $m' <<<"$stop")" "a question in the main checkout"
+MUSTER_PANE=1 none Stop "$stop" "a question with MUSTER_PANE"
 fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"request_user_input_async\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ptu ask"
 fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"Bash\"}"; [ "$(sed -n 1p "$log")" = "hook prompt" ] || bad "ptu prompt"
 fire SubagentActivity "{\"cwd\":\"$w\",\"session_id\":\"s1\"}"; [ "$(sed -n 1p "$log")" = "hook prompt" ] || bad "subagent activity prompt"
@@ -274,6 +290,7 @@ git -C "$t/off" worktree add -q -b feat-o-existing "$t/feat-o-existing"
 existing_git="$(git -C "$t/feat-o-existing" rev-parse --absolute-git-dir)"
 printf '%s\n' '{"card":"t_1","kind":"full-access"}' > "$existing_git/muster-card.json"
 HCGET="$(jq -cn --arg cwd "$t/feat-o-existing" '{cwd: $cwd, labels: {}}')" HC_TERMINAL_ID=t9   none Stop "{\"cwd\":\"$w\",\"agent\":\"omp\"}" "routing off, unbound linked checkout with an existing card"
+none Stop "$(jq -c --arg o "$t/feat-o-existing" '.cwd = $o' <<<"$stop")" "a question with routing off"
 MUSTER_RELAY=r7 RELAY_TRACK="$t/feat-o-existing" none Stop "{\"cwd\":\"$w\"}" "routing off, relay binding with an existing card"
 HCGET='{"labels":{}}' HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$t/off\",\"agent\":\"omp\"}" "routing off, unbound main checkout"
 go="$(git -C "$t/feat-o" rev-parse --absolute-git-dir)"; [ ! -e "$go/muster-no-track" ] || bad "routing off: marker in the git folder"
