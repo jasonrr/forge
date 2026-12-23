@@ -301,6 +301,7 @@ test("a page whose stream opens after the tap gets the step that the tap is at, 
   const post = s.app(tapOf("/start", SCRATCH));
   for (let i = 0; i < 100 && !opened.length; i++) await wait(5);
   assert.equal(opened.length, 1);
+  assert.equal(JSON.parse((await s.app(tapOf("/start", SCRATCH))).body).ok, false); // refused, with the same id: the first tap keeps its step
   const late = await open(s.app, HOME());
   assert.deepEqual(steps(late), [{ tap: TAP, text: "Opening the agent…" }]);
   end(); assert.equal(JSON.parse((await post).body).ok, true);
