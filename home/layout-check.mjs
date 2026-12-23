@@ -355,6 +355,12 @@ async function main() {
       if (how === "middle") for (const l of await run("(() => { const list = document.querySelector('.hlist'), out = [], hold = " + groupsHold + "; for (let y = 0; y <= list.scrollHeight - list.clientHeight; y += 13) { list.scrollTop = y; out.push(...hold(" + JSON.stringify(counts) + ", null)); } return [...new Map(out.map((l) => [l.split(' (scrolled')[0], l])).values()]; })()")) lines.push("390 " + what + ", scrolled: " + l);
       await run(rowAt(key) + ".querySelector('.hmore').click()"); await until("!document.querySelector('.hopen')");
     }
+    // A drag that marks the text of a title that is no link is no tap: the row stays closed.
+    const text = await run("(() => { const e = document.querySelector(\"[data-row*='t_live'] span.htt\"); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.left + 4, y: b.top + 9 }; })()"), drag = (type, by) => send("Input.dispatchMouseEvent", { type, x: text.x + by, y: text.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await drag("mousePressed", 0); await drag("mouseMoved", 40); await drag("mouseMoved", 90); await drag("mouseReleased", 90); await settle();
+    if (!(await run("getSelection().toString()"))) lines.push("390 a drag over a title marks no text");
+    if (await run("!!document.querySelector('.hopen')")) lines.push("390 a drag that marks the text of a title opens its row");
+    await run("getSelection().removeAllRanges()");
     // The same while the row above it is open with its tall part, which closes: also in a browser that does not hold the scroll place by itself.
     const [above, below] = ["run::harbor6:/r/harbor", "run::quarry1:/r/quarry"], openRow = async (key) => { await run(rowAt(key) + ".querySelector('[data-open]').click()"); await until("!!" + rowAt(key) + ".querySelector('.hopen')"); await settle(); };
     for (const anchor of ["auto", "none"]) {
