@@ -46,3 +46,4 @@ None.
 
 - T1 commit d2665e70 — deviation: none — not fixed: none
 - T2 commit c330f875 — deviation: home/server.js: a chat with no state counts as a chat (`hasChat`), because the plan's own condition refused it — not fixed: none
+- T3 commit 7f948574, fe5d2703 — deviation: the plan's `!ask` took the yellow from Open agent beside a Reply box; the foot uses `!asks` — not fixed: none
