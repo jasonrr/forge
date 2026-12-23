@@ -2064,3 +2064,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A click handler on a whole row also gets the click that ends a drag, so marking text to copy it opened the row, and a mark dragged out of an open part closed it → a tap on something that holds text checks `getSelection().isCollapsed`.
 - A closed row has a chevron only when its button does not open it already (`more` in `buttonOf`) → find what opens a row by `[data-open]`, never by `.hmore`.
+
+## open-agent-in-the-message-bar (PR #914, 2026-12-23)
+
+- A plan checked a new control of the chat's key row at 390 and 1280 px only, and in the peek (410 px of a 1280 px window) the control was outside the screen: an implicit grid column (`.chatbox` with no `grid-template-columns`) grows to the smallest width of its content → a control added to the chat's box is checked in the peek and at 360 px too, with a terminal chat's long meta, and a grid that holds a flex row names its column `minmax(0,1fr)`.
+- The plan's own snippet took the yellow from Open agent beside a Reply box, because `ask` in `Track` also holds a plain Reply → a rule about "a question waits" reads `asks`, never `ask`.
