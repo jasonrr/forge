@@ -52,7 +52,7 @@ Before a change to a command line in `herdr-app.js`, check it against `herdr-app
 
 `GET /api/update` gives the state of `update.js`: `boot` (a new one means Home restarted), `off` (why this Home cannot update itself) and `run` (the work that is on, or how it ended). `POST /update` takes `act`: `check` (what `forge update --check` finds), `update` (update, then restart) or `restart`. No value of the form reaches a command line.
 
-The order is: update; let no new POST in and wait for those on their way; restart `muster serve`; try the new Home code; restart Home. Home is last, because launchd ends it and every command it started. The wait keeps that from cutting off an answer or a merge. The try stops a broken `main` from taking Home away from a person with no terminal.
+The order is: update; let no new POST in and wait for those on their way; restart `muster serve` through the person's login shell (new agents get its environment, and launchd gives Home almost none); try the new Home code; restart Home. Home is last, because launchd ends it and every command it started. The wait keeps that from cutting off an answer or a merge. The try stops a broken `main` from taking Home away from a person with no terminal.
 
 It runs this checkout's `scripts/forge` by its full path, never bare `forge`. It needs no release code: it only moves this machine to merged code, and the same person can start an agent with any text. It is not on the release origin. It works only when launchd started Home (`XPC_SERVICE_NAME` and the parent process).
 

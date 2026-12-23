@@ -208,3 +208,12 @@ test("a path with a quote stays one word in the login shell", async () => {
   const { stdout } = await run("/bin/sh", ["-c", "printf '%s|' " + seen[0][1]]);
   assert.equal(stdout, "/a b/it's/forge|restart|relay|");
 });
+
+test("a login shell that hangs and ignores SIGTERM is ended at the limit", async () => {
+  const began = Date.now();
+  await assert.rejects(run("/bin/sh", ["-c", "trap '' TERM; while :; do sleep 0.1; done"], { timeout: 200, killSignal: "SIGKILL" }));
+  assert.ok(Date.now() - began < 5000);
+  const seen = [], u = makeUpdate({ launchd: true, forge: "forge", server: "/s.js", node: "node", wait: async () => {}, exec: async (cmd, args, opts) => { seen.push([named(cmd, args), opts.killSignal]); return { code: 0, stdout: "", stderr: "" }; } });
+  await u.start(false, { shut: async () => {}, open() {} });
+  assert.deepEqual(seen[0], ["restart relay", "SIGKILL"]);
+});

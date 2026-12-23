@@ -2198,7 +2198,7 @@ def update_pulls_show_and_runs_its_installer_when_it_is_a_clone():
         old, new = "a" * 40, "b" * 40
         for tip, line in ((old, f"current: show ({old[:12]})"), (new, f"available: show ({old[:12]} → {new[:12]})")):
             rows.clear()
-            m.run = lambda argv, timeout=120, cwd=None: (0, old + "\n" if "rev-parse" in argv else tip + "\tHEAD\n")
+            m.run = lambda argv, timeout=120, cwd=None: (int("merge-base" in argv and tip == new), old + "\n" if "rev-parse" in argv else tip + "\tHEAD\n")
             assert u.show_update(m, True, rows.append) is (tip == old) and rows == [line], rows
         m.run = run
         ran.clear()

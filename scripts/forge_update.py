@@ -1826,8 +1826,9 @@ def show_update(m, check, out):
         if status or asked or not SHA.fullmatch(head) or not SHA.fullmatch(tip):
             out("installed: show (forge update pulls it)")  # what is new could not be read
             return True
-        out(f"current: show ({head[:12]})" if head == tip else f"available: show ({head[:12]} → {tip[:12]})")
-        return head == tip
+        has = m.run(["git", "-C", str(path), "merge-base", "--is-ancestor", tip, "HEAD"], timeout=30, cwd=path)[0] == 0  # also a clone with commits of its own
+        out(f"current: show ({head[:12]})" if has else f"available: show ({head[:12]} → {tip[:12]})")
+        return has
     for step, argv in (("git pull", ["git", "-C", str(path), "pull", "--ff-only"]), ("install.sh", ["bash", str(path / "install.sh")])):
         status, _ = m.run(argv, timeout=300, cwd=path)
         if status:

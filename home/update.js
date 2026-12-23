@@ -46,6 +46,7 @@ const updatedTo = (text) => {
   return { title: to ? `Forge is updated to ${to}.` : done.length ? `Updated: ${done.join(", ")}.` : "Nothing was updated. Home restarted.", hand, bad: failed };
 };
 
+// SIGKILL at the limit: an interactive shell ignores SIGTERM, and a .zshrc that hangs would hold Home shut.
 // The restart of muster serve goes through the person's login shell: new agents get their environment from it, and launchd gave Home almost none of what a terminal has.
 const inShell = (forge) => [process.env.SHELL || "/bin/zsh", ["-lic", `'${forge.replaceAll("'", "'\\''")}' restart relay`]];
 
@@ -71,7 +72,7 @@ export function makeUpdate({ exec, launchd = startedByLaunchd(), forge = at("../
       await gate.shut();
       step("Restarting muster serve…");
       try {
-        const r = await exec(...inShell(forge), { timeout: 120000 }), { hand, any, failed } = sorted(r.stdout);
+        const r = await exec(...inShell(forge), { timeout: 120000, killSignal: "SIGKILL" }), { hand, any, failed } = sorted(r.stdout);
         if (r.code !== 0) { result.hand.push(...(any ? hand : ["muster serve: the restart failed"])); result.bad ||= failed || !any; } // code 0: what else is there is the shell's own greeting
       } catch { result.hand.push("muster serve: the restart did not end"); result.bad = true; }
       step("Trying the new Home code…");
