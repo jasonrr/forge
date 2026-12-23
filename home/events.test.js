@@ -295,6 +295,21 @@ test("a start tells its steps to every open page, with the tap's id", async () =
   h.close(); t.close();
 });
 
+test("a page whose stream opens after the tap gets the step that the tap is at, and none of a tap that has its answer (#894)", async () => {
+  const s = setup({ run: gitOk }), opened = [];
+  let end; s.f.A.openAgent = () => new Promise((r) => { opened.push(1); end = () => r({ folder: "n" }); });
+  const post = s.app(tapOf("/start", SCRATCH));
+  for (let i = 0; i < 100 && !opened.length; i++) await wait(5);
+  assert.equal(opened.length, 1);
+  assert.equal(JSON.parse((await s.app(tapOf("/start", SCRATCH))).body).ok, false); // refused, with the same id: the first tap keeps its step
+  const late = await open(s.app, HOME());
+  assert.deepEqual(steps(late), [{ tap: TAP, text: "Opening the agent…" }]);
+  end(); assert.equal(JSON.parse((await post).body).ok, true);
+  const after = await open(s.app, HOME());
+  assert.deepEqual(steps(after), []);
+  late.close(); after.close();
+});
+
 test("a Sandboxed start from an issue or a brief says that it opens the agent once", async () => {
   const s = setup({ run: gitOk }), h = await open(s.app, HOME());
   const r = JSON.parse((await s.app(tapOf("/start", { ...SCRATCH, way: "sandboxed" }))).body);

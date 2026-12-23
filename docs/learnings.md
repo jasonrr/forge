@@ -2046,6 +2046,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A shell block that an agent runs from a skill or a multiplexer file runs in the person's shell, often zsh → a variable named `path` empties PATH and `status` is read-only there, while the same block passes in bash. `bash hooks/multiplexers.test.sh` refuses these names; prove a changed block with `zsh -f`, because a `.zshenv` can put the real `hc` before a fake one.
 
+## layout-check-start-step (issue #894, 2026-12-23)
+
+- A page can send a tap before its `EventSource` is open (the Start button is on as soon as `/api/start` answers, the stream opens only after `/api/home`), and an event written then is gone → a check that fails by chance was a real fault of the app. A stream that tells a state sends the present one when it opens. To find such a race, hold the stream in the test until the tap is on its way, not a slower machine.
+
 ## restart-lock-and-off-reason (PR #891, 2026-12-23)
 
 - muster: a relay removes its socket before it frees its lock → a restart that waits only for the socket can start the new relay too early, and it ends at once; wait for the lock, the last thing a process lets go.
