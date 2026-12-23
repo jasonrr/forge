@@ -48,3 +48,4 @@ None.
 - T2 commit c330f875 — deviation: home/server.js: a chat with no state counts as a chat (`hasChat`), because the plan's own condition refused it — not fixed: none
 - T3 commit 7f948574, fe5d2703 — deviation: the plan's `!ask` took the yellow from Open agent beside a Reply box; the foot uses `!asks` — not fixed: none
 - T4 commit 86f3fbee, a49c1096, 38bb2d9f — deviation: the chat box has a column that can shrink, and a narrow track leaves out the "Shift Enter" hint (the button was cut off in the peek); outside Herdr with no live chat the button is not drawn on the Chat tab — not fixed: none
+- review commit 31caf965 — deviation: in a window under 400 px high the foot is hidden while a question waits, because it left the question no room (design rule 2 says every tab); the reason of the disabled button says "no live chat", because an ended chat can still be opened — not fixed: none
