@@ -1,5 +1,7 @@
 # The agent that removes a worktree runs on haiku
 
+> Superseded (2026-12-23): Home runs the two git commands itself and starts no agent (#915). The model names of the ▾ menus stay.
+
 ## Problem
 
 "Remove worktree" on a merged track's row sometimes starts an agent. Native Home does so when the worktree has changes or no space; web Home always does. The agent runs two git commands (`removeTask` in `herdr/mods/forge/model.js`), but it starts with its own default model, which is usually the most expensive one.

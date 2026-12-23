@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { rowAction, STEP_KINDS, removeTask } from "./model.js";
+import { rowAction, STEP_KINDS } from "./model.js";
 import { actOf, actsOf, removeAct, WEB_STEPS } from "./server.js";
 
 const here = { root: "/r/forge", on: null };
@@ -33,11 +33,11 @@ const CASES = [
   { ...C("a track whose agent is a relay", "flight", "t::/w/relay", track({ path: "/w/relay", agents: [{ address: "r1", status: "working" }] }), { kind: "focus", label: "Open agent", web: { label: "Open agent", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Frelay&tab=chat" } }), mux: "relay" },
   C("a track whose agent asks", "needs", "t::/w/asks", track({ path: "/w/asks", agents: [{ address: "t3", status: "blocked" }] }), { kind: "focus", label: "Open agent", web: focus("t::/w/asks", "Open agent") }),
   C("a Full access run whose Codex agent asks to approve a command", "needs", "run::t_apr:/r/forge", track({ path: "/w/apr", branch: "feat/apr", run: { card: "t_apr", state: "asking", runState: "asking", actor: "human", kind: "full-access", reply: false, approve: { text: "Bash: touch x", id: "s1" } }, agents: [{ address: "t9", status: "blocked" }] }), { ask: "approve", kind: "tab", label: "Open tab", web: focus("run::t_apr:/r/forge", "Open agent") }, { approve: { card: "t_apr", text: "Bash: touch x", id: "s1" } }),
-  C("a merged track", "done", "t::/w/old", track({ path: "/w/old", branch: "feat/old", merged: true }), { kind: "remove", label: "Remove worktree", web: post("t::/w/old", "Remove worktree", "feat/old") }),
+  C("a merged track", "done", "t::/w/old", track({ path: "/w/old", branch: "feat/old", merged: true }), { kind: "remove", label: "Remove worktree", web: { ...post("t::/w/old", "Remove worktree", "feat/old"), nokey: true } }),
   C("a track with no agent", "flight", "t::/w/x", track(), { kind: "agent", label: "Start", web: post("t::/w/x", "Start", "feat/x") }),
   C("a merged run that still deploys keeps its worktree", "done", "run::t_dep:/r/forge", track({ path: "/w/dep", merged: true, run: { card: "t_dep", state: "deploying" } }), { kind: "tab", label: "Open tab" }),
   C("a covered run that an agent works on", "flight", "run::t_cov:/r/forge", track({ path: "/w/cov", run: { card: "t_cov", runState: "working", actor: "agent" } }), { kind: "tab", label: "Open tab" }),
-  C("a covered run that is merged and cleaned up", "done", "run::t_gone:/r/forge", track({ path: "/w/gone", branch: "feat/gone", merged: true, run: { card: "t_gone", runState: "merged", actor: "cleanup" } }), { kind: "remove", label: "Remove worktree", web: post("run::t_gone:/r/forge", "Remove worktree", "feat/gone") }),
+  C("a covered run that is merged and cleaned up", "done", "run::t_gone:/r/forge", track({ path: "/w/gone", branch: "feat/gone", merged: true, run: { card: "t_gone", runState: "merged", actor: "cleanup" } }), { kind: "remove", label: "Remove worktree", web: { ...post("run::t_gone:/r/forge", "Remove worktree", "feat/gone"), nokey: true } }),
   C("a merged pull request with no worktree", "done", "pr::/r/forge#5", bare({ pr: { url: "https://github.com/o/forge/pull/5", number: 5 }, merged: true }), {}), // its title links to the pull request: no step
   C("a run problem", "needs", "problem::t_p", bare({ problem: { card: "t_p", kind: "k", at: 1, text: "x" }, run: undefined }), {}),
   C("a run with an open request", "needs", "run::t_ask:/r/forge", bare({ run: { card: "t_ask", state: "waiting" }, requests: [Q] }), { ask: "answer", kind: "tab", label: "Open tab" }, { requests: [Q] }),
@@ -60,7 +60,7 @@ test("the walk, model.js: rowAction says what each kind of row offers", () => {
   assert.deepEqual(step("design needed").task.skill, "brainstorm"); assert.deepEqual(step("start needed").task, { skill: "start", args: "#12 --build-with full-access" });
   assert.deepEqual(step("a draft"), { kind: "draft", label: "Plan", slug: "ring", root: "/r/forge" });
   assert.deepEqual(step("a track whose agent asks"), { kind: "focus", label: "Open agent", address: "t3" });
-  assert.match(step("a merged track").task, /git worktree remove "\/w\/old"/);
+  assert.deepEqual(step("a merged track"), { kind: "remove", label: "Remove worktree" });
   assert.deepEqual(step("a track with no agent"), { kind: "agent", label: "Start", path: "/w/x", task: { skill: "start" } });
 });
 
@@ -85,8 +85,8 @@ test("the walk, web Home: actOf maps each row to its link, its post or nothing",
   for (const c of CASES) {
     const agents = (c.row.item?.agents ?? []).map((a) => ({ ...a, key: "claude", cwd: c.row.item.path, ...(c.mux ? { mux: c.mux } : {}) }));
     assert.deepEqual(actOf(c.lane, c.row, { here, up: true, agents }), c.web, c.name);
-    const why = "No window.", down = actOf(c.lane, c.row, { here, up: false, why, agents }); // the default place is down: a link still leads, any other button is there with the reason and nothing to send
-    assert.deepEqual(down, c.web?.post ? { label: c.web.label, off: why } : c.web, c.name + ", with the default place down");
+    const why = "No window.", down = actOf(c.lane, c.row, { here, up: false, why, agents }); // the default place is down: a link still leads and Remove worktree opens no agent, any other button is there with the reason and nothing to send
+    assert.deepEqual(down, c.web?.post && c.kind !== "remove" ? { label: c.web.label, off: why } : c.web, c.name + ", with the default place down");
   }
   const at = (name) => CASES.find((x) => x.name === name);
   const again = (c, key) => actOf(c.lane, c.row, { here, up: true, started: (k) => k === key });
@@ -101,15 +101,15 @@ test("the walk, web Home: actsOf gives each row's buttons as data, in the order 
   for (const c of CASES) {
     const agents = (c.row.item?.agents ?? []).map((a) => ({ ...a, key: "claude", cwd: c.row.item.path, ...(c.mux ? { mux: c.mux } : {}) }));
     const w = c.web, f = { card: c.row.run?.card, repo: "/r/forge" };
-    const step = !w ? [] : w.href ? [{ label: w.label, cls: "btn", href: w.href }] : w.post === "/focus" ? [{ label: w.label, focus: w.fields }] : [{ ...w, ...(c.kind === "remove" ? { nokey: true } : {}), pick: true }];
+    const step = !w ? [] : w.href ? [{ label: w.label, cls: "btn", href: w.href }] : w.post === "/focus" ? [{ label: w.label, focus: w.fields }] : [{ ...w, ...(c.kind === "remove" ? {} : { pick: true }) }];
     const rest = [...(c.retry ? [{ label: "Try again", post: "/retry", fields: f }] : []), ...(c.archive ? [{ label: "Archive", post: "/archive", fields: f }] : [])];
     assert.deepEqual(actsOf(c.lane, c.row, { here, up: true, agents }), [...step, ...rest], c.name);
-    assert.deepEqual(actsOf(c.lane, c.row, { here, up: false, why: "No window.", agents }), [...(w?.post ? [{ label: w.label, off: "No window.", ...(c.kind === "remove" ? { nokey: true } : {}) }] : step), ...rest], c.name + ", with the default place down");
+    assert.deepEqual(actsOf(c.lane, c.row, { here, up: false, why: "No window.", agents }), [...(w?.post && c.kind !== "remove" ? [{ label: w.label, off: "No window." }] : step), ...rest], c.name + ", with the default place down");
   }
   const lane = { key: "flight" }, row = (item) => ({ key: "t::/w/x", item, on: null, run: item.run ?? null }), labels = (r, o = {}) => actsOf(lane, r, { here, up: true, ...o }).map((a) => a.label);
   const next = (step) => ({ key: "t::/w/x", repo: "/r/forge", branch: "feat/x", step, track: "/w/x", tab: "plan" });
-  assert.deepEqual(actsOf(lane, row(track({ ahead: 0 })), { here, up: false, why: "No window." }), [{ label: "Start", off: "No window." }, { label: "Remove worktree", off: "No window.", nokey: true }]);
-  assert.deepEqual(actsOf(lane, row(track({ ahead: 0 })), { here, up: true, extra: { track: "/w/x", tab: "plan" } }), [{ label: "Start", post: "/next", fields: next("Start"), pick: true }, { label: "Remove worktree", post: "/next", fields: next("Remove worktree"), nokey: true, pick: true }]);
+  assert.deepEqual(actsOf(lane, row(track({ ahead: 0 })), { here, up: false, why: "No window." }), [{ label: "Start", off: "No window." }, { label: "Remove worktree", post: "/next", fields: { key: "t::/w/x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" }, nokey: true }]); // it opens no agent, so it needs no place
+  assert.deepEqual(actsOf(lane, row(track({ ahead: 0 })), { here, up: true, extra: { track: "/w/x", tab: "plan" } }), [{ label: "Start", post: "/next", fields: next("Start"), pick: true }, { label: "Remove worktree", post: "/next", fields: next("Remove worktree"), nokey: true }]);
   assert.deepEqual(actsOf(lane, row(track()), { here, up: true, started: () => true }), [{ label: "Started", done: true }]);
   const run = { card: "t_stop", runState: "working", kind: "sandboxed", stop: null, canStop: true };
   assert.deepEqual(actsOf(lane, row(track({ run })), { here, up: false, why: "No window." }), [{ label: "Start", off: "No window." }, { label: "Stop", post: "/stop", fields: { card: "t_stop", repo: "/r/forge", label: "Stop" }, nokey: true }]);
@@ -124,15 +124,14 @@ test("an empty track also offers Remove worktree", () => {
   const item = track({ ahead: 0 }), row = rowOfT(item);
   const o = rowAction(lane, row, here);
   assert.equal(o.step.kind, "agent"); assert.equal(o.step.label, "Start");
-  assert.deepEqual(o.remove, { kind: "remove", label: "Remove worktree", task: removeTask(item), model: "haiku" });
-  assert.match(o.remove.task, /no commit of its own/); assert.match(o.remove.task, /git worktree remove "\/w\/x"/); assert.doesNotMatch(o.remove.task, /merged/);
+  assert.deepEqual(o.remove, { kind: "remove", label: "Remove worktree" });
   const none = [track(), track({ ahead: null }), track({ ahead: 1 }), track({ ahead: 0, pr: { number: 1, isDraft: true, url: "u" } }), track({ ahead: 0, agents: [{ status: "idle", address: "a" }] }),
     track({ ahead: 0, run: { card: "t_x", state: "working" } }), track({ ahead: 0, merged: true })];
   for (const it of none) assert.equal(rowAction(lane, rowOfT(it), here).remove, null, JSON.stringify(it));
   assert.equal(rowAction({ key: "backlog" }, { key: "backlog:#7", issue: { number: 7, title: "S", labels: [], body: "" } }, here).remove, null);
   const a = actOf(lane, row, { here, up: true });
   assert.deepEqual(a, post("t::/w/x", "Start", "feat/x"));
-  assert.deepEqual(removeAct(a, o), { label: "Remove worktree", post: "/next", fields: { ...a.fields, step: "Remove worktree" } });
+  assert.deepEqual(removeAct(a, o), { label: "Remove worktree", post: "/next", fields: { ...a.fields, step: "Remove worktree" }, nokey: true });
   assert.equal(removeAct(actOf(lane, rowOfT(track()), { here, up: true }), rowAction(lane, rowOfT(track()), here)), null);
   assert.equal(removeAct(null, o), null);
   assert.equal(removeAct({ label: "Started", done: true }, o), null);

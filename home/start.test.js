@@ -360,20 +360,15 @@ test("Remove worktree is a nokey button; Start is not", async () => {
   assert.deepEqual([a.label, a.nokey], ["Remove worktree", true]);
 });
 
-test("Remove worktree starts its agent on haiku; another step names no model", async () => {
-  const { f, app } = setup();
-  await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
-  assert.deepEqual(f.opened[0].argv, ["claude"]);
-  const g = setup(), at = new Date().toISOString();
-  g.f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: at, updatedAt: at, body: "" }];
-  await g.app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" }));
-  assert.deepEqual(g.f.opened[0].argv, ["claude", "--model", "haiku"]); assert.equal(g.f.opened[0].folder, "/r/forge");
-  const remove = { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" };
-  for (const [pick, argv] of [["claude:opus:opus", ["claude", "--model", "opus"]], ["claude:", ["claude"]]]) {
-    const h = setup(), t = new Date().toISOString();
-    h.f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: t, updatedAt: t, body: "" }];
-    await h.app(POST("/next", { ...remove, pick }));
-    assert.deepEqual(h.f.opened[0].argv, argv, pick);
+test("Remove worktree runs git and opens no agent, also with no place that can open one (#915)", async () => {
+  for (const up of [true, false]) for (const merged of [true, false]) {
+    const { f, app } = setup({ up: () => up }, (cmd, args) => ({ code: 0, stdout: cmd === "git" && args.includes("--show-current") ? "feat/x\n" : "" })), at = new Date().toISOString();
+    if (merged) f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: at, updatedAt: at, body: "" }];
+    else f.core.repos[0].data.ahead = { "/w/feat-x": 0 };
+    const a = rowOf(await home(app), "t::/w/feat-x").acts.find((x) => x.label === "Remove worktree");
+    assert.deepEqual([a.post, a.nokey, a.pick], ["/next", true, undefined]);
+    await app(POST("/next", a.fields));
+    assert.ok((await said(app)).includes("Worktree removed. Branch feat/x deleted."), `up ${up}, merged ${merged}`); assert.equal(f.opened.length, 0);
   }
 });
 

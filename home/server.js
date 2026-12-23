@@ -13,7 +13,7 @@ import { relayMux } from "./relay.js";
 import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
-import { age, toastOf, countKnown, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { releaseOf, age, toastOf, countKnown, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, REFUSED, modelsOf, noModels, pickedModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -56,10 +56,10 @@ export function agentOf(row, step, agents) {
   const w = row.item?.run?.worktree;
   return w ? agents.find((a) => (a.track ?? a.cwd) === w) ?? null : null;
 }
-// A button that opens or shows an agent, while the place it needs is down: its label and the reason (why), and nothing to send. The page draws it disabled, so it is never a button that went away.
-const offAct = (a, why) => (why && (a?.post || a?.focus) ? { label: a.label, off: why, ...(a.nokey ? { nokey: true } : {}) } : a);
+// A button that opens or shows an agent, while the place it needs is down: its label and the reason (why), and nothing to send. The page draws it disabled, so it is never a button that went away. "Remove worktree" (nokey) opens no agent and needs no place.
+const offAct = (a, why) => (why && (a?.post || a?.focus) && !a.nokey ? { label: a.label, off: why } : a);
 // The second button of an empty track (rowAction's remove), or null: drawn only while the row's own step is still a live post to /next (not "Started", not a link).
-export const removeAct = (a, o) => (o?.remove && a?.post === "/next" ? { label: o.remove.label, post: "/next", fields: { ...a.fields, step: o.remove.label } } : null);
+export const removeAct = (a, o) => (o?.remove && a?.post === "/next" ? { label: o.remove.label, post: "/next", fields: { ...a.fields, step: o.remove.label }, nokey: true } : null);
 // A row's step on the page: null, a link, a post to /next, "Started", or { label, off: why } while the server's default place can open no agent (up is false; why: its reason).
 // What the row offers is model.js rowAction; this only maps it. A link to Start work or to a chat needs no default place. A row with open requests shows its Answer form, and no step.
 // tab: why no agent's tab can be shown now, or null. A tab is the terminal's also when the default place is Forge.
@@ -79,7 +79,7 @@ function stepOf(lane, row, { here, started = () => false, agents = null }) {
   if (how !== "post") return null;
   // label: the one shown; branch: the one the row's worktree is on. Both are sent back only as a check (POST /next acts when they still hold), never as what runs.
   const it = row.item;
-  return once(tapKey(row), { label: s.label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: s.label } }, s.label);
+  return once(tapKey(row), { label: s.label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: s.label }, ...(s.kind === "remove" ? { nokey: true } : {}) }, s.label);
 }
 
 // Every button of a row as data, in the order Home draws them: the step, "Remove worktree", Stop, Try again, Archive, Done. The pages draw their HTML from this list and GET /api/home sends it.
@@ -88,9 +88,9 @@ function stepOf(lane, row, { here, started = () => false, agents = null }) {
 export function actsOf(lane, row, { here, up, why = NO_OPENER, tab = up ? null : why, started, agents, extra = {} }) {
   const a = stepOf(lane, row, { here, started, agents }), o = rowAction(lane, row, here), r = removeAct(a, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
   const off = up ? null : why, step = !a ? null : a.done ? a : a.href ? { label: a.label, cls: "btn", href: a.href } : a.post === "/focus" ? { label: a.label, focus: { ...a.fields, ...extra } }
-    : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(o.step?.kind === "remove" ? { nokey: true } : {}), pick: true };
+    : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(a.nokey ? { nokey: true } : { pick: true }) };
   return [offAct(step, step?.focus ? tab : off),
-    offAct(r && { label: r.label, post: r.post, fields: { ...r.fields, ...extra }, nokey: true, pick: true }, off),
+    r && { ...r, fields: { ...r.fields, ...extra } },
     o.stop && { label: o.stop, post: "/stop", fields: { ...f, label: o.stop }, nokey: true },
     o.retry && { label: RETRY.label, post: "/retry", fields: f },
     o.archive && { label: "Archive", post: "/archive", fields: f },
@@ -261,14 +261,14 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // The repositories as the rows and the list name them. texts: loopTexts', of the repositories that have a row.
   const reposOf = (texts) => core.repos.map((r) => ({ root: r.root, label: repoLabel(r, core.repos), icon: repoIcon(r.root, texts.has(r.root) ? texts.get(r.root) : keptText(r.root)) }));
   // A row's facts (its `t`). A row whose repository has no folder here names it with root null.
-  const factsOf = (lane, row, repos) => trackFacts(lane.key, row, { relay: row.item?.path ? relayOf(row) : null,
+  const factsOf = (lane, row, repos, own = false) => trackFacts(lane.key, row, { own, relay: row.item?.path ? relayOf(row) : null,
     repo: repos.find((r) => r.root === row.item?.root) ?? (row.item?.repo ? { root: null, label: row.item.repo, icon: repoIcon(row.item.repo) } : null) });
   // The Track page as data (GET /api/track), in the order it is drawn. Markup is only in pane.html, a question's html (in the rail's ask) and chat.html (chatTab's, the same on every tab). picks: the agent menu of a button with pick.
   const trackData = async (here, found, tab, { quiet, edit = null, releaseBase = "" }) => {
     const v = await trackLoad(here, found, tab, edit), { title, sub, tabs, error, pane, state, deliveries } = trackParts(v), { relay, place } = v;
     const toasts = [toastOf(quiet ? null : told())].filter(Boolean);
     if (!quiet) tell(null);
-    return { title, sub, place, t: factsOf(v.lane, v.row, reposOf(await loopTexts(here))), tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
+    return { title, sub, place, t: factsOf(v.lane, v.row, reposOf(await loopTexts(here)), true), tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
       chat: relay && { id: relay.id, html: chatTab({ place: { ...place, chat: relay.id }, relay }) }, picks: pickRows(offered(v.text)),
       rail: { state, deliveries, log: v.detail.log ?? [], ask: askFor(v.lane, v.row, place, releaseBase), acts: v.acts } };
   };
@@ -292,7 +292,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (issues) core.homeIssues(call, () => here);
     const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: HOWS.some((how) => A.up(how)), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
     if (!quiet) tell(null);
-    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub", root: rootOf(row, here),
+    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here && !releaseOf(row.item) ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub", root: rootOf(row, here),
       card: row.item?.problem ? { parts: problemParts(row.item.problem.text) } : null, deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
     const lanes = view.lanes.map((lane) => ({ key: lane.key, rows: lane.rows.map(rowData(lane)) }));
     const facts = lanes.flatMap((l) => l.rows.map((r) => r.t));
@@ -815,12 +815,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const p = await pickedOf(form, rootOf(core.homeLanes(here).lanes.flatMap((l) => l.rows).find((x) => x.key === key), here)); if (p.refused) return gone(p.refused);
       let at = null; // the row with that key, when web Home still draws a post for it: the multiplexer answers, and no tap is remembered for it
       const find = () => {
-        for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) })?.post === "/next" ? { lane, row } : null; return at; } }
+        for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = rowActs(lane, row, here).some((a) => a.post === "/next") ? { lane, row } : null; return at; } }
         return null;
       };
       const r = await core.step(find, { label, branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) { tell({ text: r.done.text, bad: true }); return home; }
+      if (r.done.text) { await fresh(here); tell(r.done); return home; } // Home did the step itself (Remove worktree)
       tapped(tapKey(at.row), label, r.done.opened);
       await fresh(here);
       tell(startedText(r.done.folder)); // after the read: a read that failed says so in the same place, and the agent did start

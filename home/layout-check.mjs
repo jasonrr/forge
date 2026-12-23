@@ -44,6 +44,7 @@ function build(png, dir) {
   d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [ ] T1\n- [ ] T2\n- [ ] T3\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
   files.runs.push({ card: "c5", backend: "files", state: "waiting", title: "Released", repo: "o/forge", clone: "/r/forge", branch: "feat/live", base: "main" });
   files.requests.find((r) => r.id === "rel1").run_card = "c5"; // a run of its own: its row links to the release page, and c1's row has Merge
+  files.requests.find((r) => r.id === "rel1").release.changes = [{ number: 8, title: "The first change", sha: "a".repeat(40) }, { number: 9, title: "The second change", sha: "b".repeat(40) }]; // the row is the release's: no branch, no pull request (#915)
   f.core.homeIssues = () => {}; // gh is a fake that fails: with its read Home could not tell what needs the person, and would say so
   files.runs.find((r) => r.card === "c2").deliveries = [{ phase: "failed", reason: "Its session ended before the answer arrived" }];
   files.runs.push({ card: "c6", backend: "files", kind: "full-access", state: "working", runState: "asking", actor: "human", reply: true, title: "Two questions", why: "Asks two things", repo: "o/forge", clone: "/r/forge", branch: "feat/two", base: "main", ask: { id: "a1", questions: [{ text: "Which one?", options: ["The first", "The second"] }, { text: "Why?", options: [] }] } });
