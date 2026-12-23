@@ -43,6 +43,23 @@ test("the text colours can be read on each surface, in light and in dark (4.5 to
     for (const s of on) for (const i of [0, 1]) assert.ok(ratio(COLORS[text][i], COLORS[s][i]) >= 4.5, `${text} on ${s} ${i ? "dark" : "light"}: ${ratio(COLORS[text][i], COLORS[s][i]).toFixed(2)}`);
 });
 
+test("words on the phone's glass bars can be read over a yellow button and over solid text (4.5 to 1)", () => {
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const lum = (c) => { const [r, g, b] = c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const over = (top, under) => { const a = parseInt(top.slice(7, 9), 16) / 255; return rgb(top).map((v, i) => v * a + under[i] * (1 - a)); }; // a colour with an alpha, on what is under it
+  const strong = (c, s = 1.8) => { const grey = 0.213 * c[0] + 0.715 * c[1] + 0.072 * c[2]; return c.map((v) => Math.min(255, Math.max(0, grey + (v - grey) * s))); }; // saturate(180%), as in page.js
+  assert.ok(CSS.includes("backdrop-filter:blur(8px) saturate(180%)") && CSS.includes("background:var(--f-glass)"));
+  for (const [rule, text] of [[".hfilter a{", "ink"], [".hfilter .pick{", "ink"], [".hfilter .z{", "ink"], [".hfilter b{", "yout"], [".hviews a{", "ink"]]) { // the colours measured below are the ones drawn
+    const at = CSS.indexOf(rule);
+    assert.ok(at >= 0 && CSS.slice(at, CSS.indexOf("}", at)).includes(`color:var(--f-${text})`), rule);
+  }
+  for (const i of [0, 1]) for (const [text, behind] of [["ink", "pcap"], ["ink", "ink"], ["ink", "plate"], ["yout", "pcap"], ["yout", "plate"]]) { // a count over solid text is left out: blurred letters are never one solid colour
+    const r = ratio(rgb(COLORS[text][i]), over(COLORS.glass[i], strong(rgb(COLORS[behind][i]))));
+    assert.ok(r >= 4.5, `${text} on glass over ${behind} ${i ? "dark" : "light"}: ${r.toFixed(2)}`);
+  }
+});
+
 test("the CSS has no class that nothing draws", () => {
   const code = ["app/views.js", "app/chat.js", "app/main.js", "app/motion.js", "app/taps.js", "app/logic.js", "markdown.js", "page.js", "chat-page.js"]
     .map((f) => readFileSync(new URL("./" + f, import.meta.url), "utf8").replace(/^(export )?const [A-Z_]*(CSS|SLIM) = `[^]*?`;$/gm, "")).join("\n");
