@@ -9,7 +9,7 @@ export function codeChecker(root) {
       for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
         const path = join(dir, entry.name);
         if (entry.isDirectory()) walk(path);
-        else if (entry.isFile() && !entry.name.endsWith(".test.js") && entry.name !== "AGENTS.md") files.push(path);
+        else if (entry.isFile() && !entry.name.endsWith(".test.js") && entry.name !== "AGENTS.md" && !(dir === join("home", "docs") && entry.name.endsWith(".md"))) files.push(path);
       }
     };
     walk("home");

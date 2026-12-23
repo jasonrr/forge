@@ -1,0 +1,68 @@
+# Web Home: Start, and how an agent opens
+
+Paths are from the repository root. The root `AGENTS.md` applies too.
+
+## The adapter and the places an agent opens
+
+`adapter.js` is web Home's adapter for the loader core (`load.js`): commands through `node:child_process`, a cache in memory, one machine (every `on` is null).
+
+`herdr-app.js` holds every command line of the multiplexer (the Herdr desktop app); another multiplexer is another file with the same five functions (`look`, `kinds`, `open`, `focus`, `events`): `relay.js` is the relay's, and the server loads both, lists the agents of both, and takes the repositories of both.
+
+The adapter names the two places an agent opens: `terminal` (the Herdr app) and `forge` (the relay, "In Forge" to a person). `up(how)`, `kindsOf(how)` and `openAgent({ how })` ask one of them; without `how` the default one answers. `--multiplexer herdr-app|relay` on `server.js` (and on `scripts/install-home.sh`) names the default place: `/next`, Pause, a conflict agent and a start that names no place open there.
+
+A kind whose hooks-fire fails in `engine/tests/contract/relay/gate.json` is not in the relay's kinds.
+
+`openAgent` also takes `mode` (the picked one, else the dev-loop file's), and a Claude at `auto` or `yolo` starts with `FORGE_NEVER_ASK=1`, so it is never asked about a permission (`docs/decisions/2026-12-23-never-ask-at-auto-or-yolo.md`).
+
+A Codex opens through `multiplexers/codex-start.sh` (its own Codex app-server, so Send reaches it with no typed input).
+
+A Codex, claude, pi or omp agent takes its task as its last argument, after `--`, not `--task` (`open` in `herdr-app.js`; design, What still types).
+
+## The Start dialog
+
+- The Start dialog is drawn from `state.pick` in `main.js`: a control with `data-pick` makes one choice (`startChoose`), and the POST sends `startBody`, never the fields of the form. The server's data never moves a choice that was made: one that is off now stays, shown with its reason, and the button says what to pick.
+- What was typed in Start is kept at each change (`startDrafts` in `logic.js`, one text for each repository and one for each issue and draft; a text never shows in another repository's dialog), so it is there when the dialog opens again, also after a refusal that came when the person had left. A start that ran ends it.
+- When Start closes, the focus goes back to the link that opened it, else to the page's heading (`focusBack` in `main.js`).
+- When the button says "Pick another agent", the reason stands beside it and not under the selects, because on a phone those are under the fold.
+- No place is ever chosen instead of one that is off: when the wanted one (the person's last, else `place` of `GET /api/start`, the repository's build-with or the server's default) is off, none is picked.
+- A picked issue always has its plate, also while the list is not read, and one that closed stays picked, marked, until the person taps it: what is sent is what is shown.
+- A picked repository that is gone (404) is forgotten at once, and the dialog asks for another. In the dialog another repository takes the text along, unless it has its own. The repository that is picked in the dialog changes no address.
+- Its middle scrolls and its foot stays; on a phone it is the whole screen above the keyboard (`covered` in `logic.js`, `--kb`).
+- The place, mode, agent kind and model that the person picked last in each repository (never a default that they did not touch) are in `localStorage` (`forge.start`), and `startFill` picks them only when they can still be made.
+- A refusal names the question it is about (`field` in the JSON of `POST /start`), and the dialog says it there.
+- Its pictures (`pics`) are part of the pick: they come by its button, a paste or a drop (`addPictures` in `main.js`; none for a draft's start, which the server would drop), an upload's end goes to every kept pick that has the picture, by its key (`drafts.uploaded`) and to the pick on screen, never to the pick from before the `await`, and Start waits for it.
+- An open Start is not read again by itself.
+
+## The agent and model picker
+
+Agent and model picker: `PickMenu` in `views.js` (from `pickRows` in `page.js`) is the ▾ in each `/next` form and the Pause form: a row per installed agent kind and a button per model it offers (`modelsOf` in `model.js`, from the dev-loop file's `<kind>-models:` lines; the server keeps that text for 60 s, `loopText`).
+
+A button is `name="pick" value="<kind>:<name>:<model>"` (`<kind>:` for Default, that kind's own model, also on a step that names one) and starts the step at once; `/next` and `/pause` take only a kind in `kindsNow()` and a name that kind offers, a form with no `pick` is the loader core's own pick, and any other value is refused.
+
+Start has no popup: its agent kind and its model are two native selects, because a popup at the foot of the dialog is cut off by `.dlg`'s `overflow:hidden`. A kind that is off is a disabled option, and its reason is a line under the selects, because an option can show none.
+
+The rule of the picker: a tap starts the model its label showed, or nothing, and says why. So a model's button or radio sends `<name>:<model>` (`pickValue`), and `pickedModel` refuses a name that now starts another model; the start then maps the name with the same text the check read (`loop` to `openAgent`), never a second read.
+
+A row's menu and its tap use the dev-loop text of the row's own repository (`loopTexts`, `rootOf`). A repository with no row needs it only for its icon: `keptText` gives the text that is kept and starts the read beside the draw, so such a read never holds up a draw. A failed read keeps the last good text and is tried again after 5 s; with no good text the page says the file could not be read, and a tap on a mapped model is refused with that reason.
+
+A kind whose command cannot take a model (`takesModel`, the one rule `withModel` also uses) offers none, and `noModels` gives the reason the page shows.
+
+## `POST /start` and `GET /api/start`
+
+A Sandboxed start from an issue or a brief keeps the model and says that it is the first agent's only.
+
+`POST /start` takes `how`, the place the agent opens in: `terminal` or `forge` (none: the server's default). Sandboxed names no place.
+
+With no draft, an agent opens to start the run, and only in a place that is up and can start the picked agent kind (the server's default place first, `sandOf` in `server.js`; #859): in `GET /api/start` a kind that no such place can start is sent in the Sandboxed place with `off`, its reason, and is never the picked one, and `POST /start` refuses it with the same reason.
+
+The kinds of Sandboxed are those that are installed for some place, not only for the server's default one (#862). A Sandboxed start from a draft opens no agent, so no place's kinds hold it.
+
+`GET /api/start` gives every place (`places`: Terminal, In Forge, Sandboxed) with its words, `off` (the reason it can start nothing now, or null) and `kinds`: every agent kind that is installed for some place, where one that this place cannot start has `off`, its reason (`notHere`, `noPlace` in `model.js`; #861).
+
+A place or a kind that is off is sent with its reason, never left out, and the POST refuses it with the same reason.
+
+A refusal of `POST /start` names in `field` what it is about (`repo`, `what`, `place`, `kind`, `model`), when it is about one of them.
+
+`POST /start` refuses an agent kind that the place cannot start or that is no longer installed.
+
+Under the relay, a model the agent refuses ends the relay (its task never runs), and `muster relay start` starts `muster serve` again by itself when that still runs older code.

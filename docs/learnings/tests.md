@@ -161,7 +161,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## terminal-chat (PR #739, 2026-12-17)
 
-- A docs task changed a sentence of `home/AGENTS.md` that `home/load.test.js` matches word for word, and its Verify ran no Home test → a task that edits `home/AGENTS.md` names `node --test home/load.test.js` in its Verify.
+- A docs task changed a sentence of `home/AGENTS.md` that `home/load.test.js` matches word for word, and its Verify ran no Home test → a task that edits `home/AGENTS.md` or a `home/docs/*.md` file names `node --test home/load.test.js` in its Verify.
 
 ## terminal-chat-follow-ups (PR #755, 2026-12-17)
 

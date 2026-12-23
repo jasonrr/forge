@@ -65,7 +65,7 @@ Without `muster` set up on the machine (no `muster` command, or no `config.toml`
 
 ## Who may use it
 
-Every port listens on `127.0.0.1` only. Another device reaches Home through `tailscale serve` on the tailnet port, and each request there must carry a `Tailscale-User-Login` from the `--allow` list. A login on that list can do everything you can in Home, except Release now and Roll back without the code. Release now and Roll back are answered only on a separate port, on a page that runs no script, and need the release code that `muster configure` sets. The full list of controls and the threat each one stops is in [`home/AGENTS.md`](AGENTS.md) and in "Web Home" in [`docs/surfaces.md`](../docs/surfaces.md).
+Every port listens on `127.0.0.1` only. Another device reaches Home through `tailscale serve` on the tailnet port, and each request there must carry a `Tailscale-User-Login` from the `--allow` list. A login on that list can do everything you can in Home, except Release now and Roll back without the code. Release now and Roll back are answered only on a separate port, on a page that runs no script, and need the release code that `muster configure` sets. The full list of controls and the threat each one stops is in [`home/docs/server-and-safety.md`](docs/server-and-safety.md) and in "Web Home" in [`docs/surfaces.md`](../docs/surfaces.md).
 
 ## Run and test
 

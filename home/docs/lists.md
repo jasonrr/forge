@@ -1,0 +1,138 @@
+# Web Home: the lists
+
+Paths are from the repository root. The root `AGENTS.md` applies too.
+
+## The data of a row
+
+Each row of Home that is work (not only an issue) and the Track page have one key `t`, the row as facts: repository, branch, status, title, line, phase, plan, issue, where it runs and with which model, pull request, last change and activity (`trackFacts` in `model.js`).
+
+`parseWorktrees` in `model.js` excludes Claude Code's linked subagent checkouts before Home builds tracks or looks up their PRs: the directory is `.claude/worktrees/agent-` followed by 17 hex digits and Git reports a `CLAUDE_BASE` marker in its worktree metadata (`REPO_SCRIPT`). An ordinary Git checkout with the same name but no marker is still a track. Home leaves the files and Git records alone.
+
+Each entry of `repos` in `/api/home` has its `icon` and its `counts` (`working`: the groups work and wrap; `needs`: needs and stuck), from the rows of that answer by the repository's folder: a row whose repository has no folder on this machine counts for none.
+
+The data holds only what `app/` reads: a lane is its `key` and its `rows`, a row has a `card` only for a problem (`parts`), and what a row says and looks like comes from its `t` (a test in `api.test.js` lists the keys, #871).
+
+`engineDown` is true while the engine's last read failed (not for a list that is cut short, and not on a machine with no engine).
+
+The `line` of `t` says only what the agent does: `trackFacts` takes a run's reason without "full access", "sandboxed run", "not locked in", "task n of m" and a bare "blocked", which the columns show; the row of a release with more than one change (`releaseOf`) is the release's and not the run's whose card asks: `trackFacts` gives it no branch, pull request, plan, activity or place, its line names each change, and it leads to no track (`own` gives the run's facts, for its Track page; #915); the card of the Track page has the whole text (`runLine`), but not when the header's line is its end.
+
+A repository has an icon: `repoIcon` in `model.js` takes the line `icon: <name>` of its dev-loop file when the name is in `REPO_ICONS`, else the one that the base name of its folder picks.
+
+## A row's action
+
+The model decides each row's action (`rowAction`: Answer or Reply, the row's step, and whether Archive and Try again are offered, and a second step "Remove worktree" for an empty track (`isEmpty`: no commit of its own, no pull request, no agent, no run)).
+
+Home removes a worktree itself (`removeWorktree` in `actions.js`): `git worktree remove` and `git branch -d` in the main checkout, never with force, and it opens no agent (threat: an agent that ended its work stays open in the main checkout, and the relay lets one agent run in a folder, so each later removal was refused; #915).
+
+`actOf` in `server.js` only maps its step kinds (`WEB_STEPS`) to a link, a post, a button to the agent's tab (`POST /focus`, which runs the multiplexer file's `focus`; a relay agent's is a link to its Chat tab) or nothing, and `row-action.test.js` walks every kind of row through it.
+
+A `start-needed` row is drawn like a "design needed" row with the engine's reason, and its button "Start it with Full access" (`designStep`) opens an agent on the issue with /forge:start.
+
+A request of kind `cleanup` (a workspace that cleanup kept) is a Needs-you row of its own and never a run row's (`asks` in `model.js` leaves it out): "Workspace kept in <repository>", the question's text, its worktree and workspace when available, guidance, and its choices in the Answer block; the confirm digest covers those locations; "Back up and remove" asks first (`confirmOf`).
+
+## Runs with an unusual state
+
+Run delivery outcomes come from `muster status --json` in `deliveries`. Home and Track show the escaped evidence and guidance alongside the run. The same run can have a new answerable request while an earlier answer waits for its original session or has a recorded delivery outcome.
+
+A Full access run with `worktree_presence: "unavailable"` stays in Needs you while its worktree is unavailable. Home keeps its own row even when the repository scan finds no worktree and `worktree_own` is false. Home and Track offer Archive when eligible, preserve release requests, and withhold actions that need the worktree. Local actions read the engine again before acting. Archive ends the run and its local questions permanently. Restoring the original worktree lets the engine verify its identity and resume the same run.
+
+## Phase and status
+
+Home's rows and the header of an open track draw loop phase beside activity using the same map in model.js. Sandboxed runs use their current step or role. Full access runs use the optional phase in muster status, which is that of the agent that entered a skill last. Beside an open pull request a Full access phase of design or plan does not count (`phaseAt`): the build opened it, and a Codex that builds from a brief reports no skill. Known phase remains visible while that session waits or is idle.
+
+`statusOf` in `model.js` is the one rule for what a row says: its `group` (needs, stuck, wrap, work, idle, done) and, for needs, its `sub` (answer, review, merge, release, other; the first that holds in the order release, answer, merge, review, other, but an unavailable worktree gives `other` before `answer`; a Merge request that the engine calls stuck is no merge, and a Full access run whose agent stopped and waits is `answer` unless a merge that can be tapped now waits, or a review with no Merge request that is off).
+
+`trackFacts` gives a row as facts (the `t` of a row on the wire), and `phaseAt` its place on the way Design, Plan, Build, Review, Merge, Live: the rule table is the comment above it.
+
+The lane is another thing (`group`): a stuck or an idle row stays in the lane it has.
+
+A row of the actor `nobody` is `wrap` ("Wrapping up") when the engine's row is `wrapping`, `ready` or, for a Sandboxed run, `recommended` (its Merge waits for the checks), and for both kinds `merged` (its Release now waits for CI): `wraps` keys on the engine's words and works nothing out. Home holds no timer for these.
+
+## The lists, their address and the Floor
+
+The lists. `Lists` in `views.js` draws Home (`/`), Backlog (`/backlog`) and Done this week (`/done`) in one shell: the rail (the logo goes Home, the views, then Repos), the top, and on a phone two floating bars of tinted glass (`.hfilter`, `.hviews` and the round Start work; design `docs/decisions/2026-12-23-home-liquid-glass-bar.md`): the list shows through, so words on them use `ink`, a count badge has a solid `tone`, and a test in `design.test.js` holds the filter row's words and counts to 4.5 to 1 over a yellow button; the glass stands on the element itself, never on a pseudo-element in an isolated or clipped box, which lets sharp text through.
+
+The address holds the place: `repo` (the filter, on each view), `group=status`, `needs=1` and `view=list|floor`; the theme is the browser's (`localStorage["forge.theme"]`). An address that names no `view` takes the one this browser chose last (`named` in `logic.js`), so an address of Home always says what is drawn.
+
+`drawnOf` in `logic.js` is the one rule of what Home draws at a width (`shownAt` asks it for an address and a window: `main.js` at each draw, and the walk of `states.test.js`): the Floor has room when 1280 px are free beside the narrow rail (56 px) and an open peek (410 px), so from a window of 1336 px, and of 1746 px with a peek; its six columns then have about 185 px each. Without that room Home is the list and the address keeps the choice.
+
+The Floor has the list's own groups by repository (`screenOf`), each split into six columns by `columnOf` (`floorOf`): the same tracks, the same counts.
+
+When List and Floor take each other's place (`swapped`), the row that was drawn as selected is stored first, so it stays the selected one. The address that the switch leaves names the view that it drew (`leftAs`), so one Back leads to it.
+
+A row's title, and Space, open its track beside the list: the list's own address with `peek` (the worktree; empty for a row that has no track) and `tab` (`toPeek`, `toTab`, `toClosed` and `frameOf` in `logic.js`). Under `PEEK_MIN` (1100 px of window) the same address is drawn as the track alone, so a resize, a reload and a shared link keep the track and the tab; `Open full page` leads to `/track`, which a title's link has too for another tab of the browser.
+
+A step of j, k or a tab's arrows replaces the address, a tap adds one. The way back brings the list's scroll place again (`keepScroll`).
+
+Under 900 px the rail has icons only, under 640 px the bars take its place, and every target there is 44 px high.
+
+## A row and its open part
+
+A row (`ListRow`) is a grid of the facts in `t`; as its list narrows the columns go in this order: Issue, Runs in, Plan, the label over the activity strip, PR (`LIST_CSS` in `page.js`). Where the PR column is gone the row's quiet line has the link (`.hpl`); a phone has it in the last line. On a phone every closed row has the same three lines, with its button and its chevron side by side.
+
+An answer that did not arrive (`deliveries`) is said in the quiet line of the closed row.
+
+A group's heading sticks to the top only while a part of its rows is in sight under it (`--tail`), and a row that is scrolled to comes under the heading, not behind it (`scroll-padding-top` of `.hlist`, the heading's height).
+
+A row has one button (`buttonOf` in `logic.js`): a recommended merge (it says "Merge"), Release now, a step or a link acts at once. What must be read first (any other answer, a question, a command, a problem) has a button that opens the row.
+
+The open part draws the same `Ask` and `Acts` as before, one row is open at a time (`open` in `main.js`), and while it is open the row's own button is not drawn, so no form is there twice.
+
+A tap anywhere on a row whose title is no link (it has no track to open, such as a release) opens and closes it, as its chevron or its Answer… button does (`bare` in `main.js`); a drag that marks text does not.
+
+The row that a person opens becomes the selected one, its open part takes the focus (never its text box), and Enter inside an open part belongs to that part's controls (`inside` in `homeKey`).
+
+What a person typed or picked in an open row is kept by `typedOf` in `taps.js`, by the form's name and the field's, and put back after each draw until that form's POST ran: closing the row, another grouping, a filter or another view never loses it. The name is taken when the form is sent, because a row that is closed while the POST runs leaves the form with no row; text typed after the send stays.
+
+## What is missing or off
+
+While Home cannot know (`countKnown` is false) no text says that nothing is there: the empty states, the headings and the Needs-you count say "Can't tell" with the first of `warns` (`needsSay` and `screenOf` in `logic.js`).
+
+A repository whose issues could not be read keeps its heading in the Backlog, with Try again.
+
+Start work is off only with no repository or while no place can open an agent (`startOff`; `up` in `/api/home` and `/api/backlog` is true when any place, a terminal or Forge, can), never because of the engine.
+
+A button that needs the server's default place (a row's next step, Pause; not Remove worktree, which opens no agent) stays where it is while that place is down, and so does Open agent inside Herdr, which needs the terminal, while no Herdr window is open: the server sends it as `{ label, off }`, its reason and nothing to post (`offAct` in `server.js`), the page draws it disabled, and the open part of the row says the reason in words. It is never left out.
+
+The pictures of the states are in `icons.js` and take their colours from classes, because the CSP refuses a `style`.
+
+The wheel and a drag scroll the phone's filter row (`watchBar` in `main.js`); its wheel listener is not passive, and it takes the wheel only while there is something left to scroll.
+
+## Backlog and repositories
+
+The Backlog of every repository is read by the app, one `/api/backlog` call for each (`loadBacklogs` in `main.js`): on the first load, when the Backlog is opened, on another search or filter, after an action, on `changed` while the Backlog is open or when the list of repositories changed, and on the minute timer (the rail shows the count, beside a track too). A repository that did not answer keeps the rows it has for the same search, else it shows as `failed`.
+
+Typing in the Backlog's search box hides rows by their `data-text` at once (`matches` in `logic.js`); Enter makes it a new address.
+
+The `by` filter (`all|agent|yours`) is applied on the server with `backlogPass`; Yours needs the GitHub login (`core.snap(...).data.me`) and is not drawn without it.
+
+The repositories are the filter `Repos` of the rail, and the filter row on a phone (`ViewRail` and `ViewBar` in `views.js`); Home also learns repositories from the `repos` key of `muster status --json` (each configured repository with a clone on the host). Each of those repositories is loaded on every refresh like any other (worktrees, pull requests, issues), its tracks show in the three lists, and Start can open an agent in that clone. Repositories that the multiplexer or the folder lists name stay first, so Home still opens on one of them; with more than one repository, Start with no `repo` asks which.
+
+## The app's own rules
+
+The app's own rules, each from a fault a review found:
+
+- An answer that arrives after the person went to another page or another track only shows its toast (`leftPlace`, `afterPost`). A list's filter is no place: the answer names the repository of its form, which never becomes the filter, and a person on a list stays on it (`under` in `main.js` is the last list's address, also kept in `sessionStorage["forge.list"]`: a dialog closes to it and a track's way Home goes to it). An answer older than the last one applied, or for a dialog that was closed, is dropped.
+- Text a person typed and a choice they picked are never replaced. A field gets its first state by `defaultValue` or `defaultChecked`, never `value` or `checked`, and a form, a request or a choice has a `key` that says which one it is, so an answer never moves to another question. What a person typed or picked in an open row or on a track is also kept by the form's name (`typedOf` in `taps.js`: the row, the action and the hidden fields without `repo` and `tab`) and put back after each draw, so closing the row, another tab, another track and a reload of the page (`savedMap`, `sessionStorage`) lose nothing. It ends when the form's POST ran: `forget` takes what the form held when it was sent (`sentOf`), so text typed after the send stays, and in a document it is then merged against the text that was saved. An edit of a design or a plan is kept with the base, the branch and the file it began from, and opens its editor again until it is saved or cancelled. Edit, Save and Cancel take the place of the address they leave (`onlyEdit` in `logic.js`), so one Back leaves the tab. The chat keeps its own box the same way (`drafts` in `chat.js`).
+- A POST with no JSON answer says that it may have run (`unanswered`): the browser cannot tell a POST that never left from one whose answer was lost. Only a 413 says that nothing ran.
+- A tap shows at once, before anything is awaited: the pressed button says what it does (`doing` in `logic.js`: "Merging…", "Starting…"), has the class `going` and `aria-busy`, and every button of its form is off. A tap marks a button with `aria-disabled` and never writes `disabled`, which is Preact's: so the end of the tap leaves what new data turned off meanwhile (#853). `onSubmit` refuses a form that such a button sends (`held`), and a CSS rule for a button that is off uses `OFF` in `page.js`, which means both. So is every other form on the page that sends the same action for the same `id`, `card` or `key` (`thingOf`), and the same button there has the same look: the row, its open part and the card of the open track can draw one request, and one tap answers it. The server refuses a second answer to a request while the first one runs (`guard`). `taps.js` keeps each one by its tap id until the POST answers, writes the step of a `progress` event into it (in Start also into the line beside the button), and draws it again after each draw, on the new button when the row was drawn anew. A Reply to a question (a nonempty `expectAsk`) also dims and makes inert both the choices and free text while sending. A refusal restores them immediately. After success the tap stays through the refresh so the old question cannot take another answer while Home reads the new data. The look never says an outcome: "Merged" and "Released" come only from the server's data.
+- `#page` (a list or a track) stays the same element while its content loads and changes: else Preact moves the dialog after it, and a field that is moved loses the focus.
+- A dialog (Start, a confirm) makes the list under it `inert` and takes the focus. Escape, ✕ and the shade close it, but not while its own POST is on its way.
+
+## The state map
+
+The UI state map is `home/states.js`: the lane and the status of each row of the engine (`ROW_STATUS`, with what the engine always prints beside the row, and `MODIFIERS` for what else decides it) the life of a tap (`TAP_STATES`, `TAP_STEPS`) and where the person is (`WHERE`, `WHERE_STEPS`, `WHERE_DATA`: the view, the repository filter, the grouping, only what needs me, List or Floor, whether the Floor has room, the width and the theme, and the empty state of each view for each kind of data) the Start work dialog (`START_STATES`, `START_STEPS`) and the open track (`TRACK`, `TRACK_STEPS`: beside the list or alone, its tab, the width, the kept text and the streams). The page does not load it. `states.test.js` walks each row, each step of a tap and each step of the dialog with Home's own code, and fails when a row, a state or a step is missing.
+
+`answered` in `app/logic.js` decides what a POST's answer does (the toast, the confirm, the way on, the new data, and whether a Start form stays): `main.js` and the walk both call it, so a new decision of that kind goes there and not into `main.js`. The walk does not run what `main.js` does itself: it ends the tap and resets a form that ran.
+
+Where the person is, which rows and groups a view shows, its counts, its title and its one empty state are pure functions in `app/logic.js` (`placeOf` to `titleOf`; `screenOf` is the one place that picks an empty state, so no view is ever blank), and so is the one button of a row (`buttonOf`).
+
+The Start work dialog is there too (`startDrafts` to `startSaid`): its open with the kept text, the choices it opens with, one choice, what is missing, what the button says, what the tap sends and what a refusal says. The open track is there too (`openOf` to `streamOf`). Start work's walk uses `GET /api/start`'s own answers, and `start.test.js` holds that `POST /start` refuses exactly what those answers give as off.
+
+A change to a status rule, a step of a tap or a view rule changes the table and its walk in the same pull request.
+
+The engine's rows come from `engine/tests/contract/states/rows.json`, which `engine/tests/test_home_rows.py` holds equal to the engine: a new row of the engine changes that file first, then the table. That file covers rows only: `MODIFIERS` is kept by hand, with the code each entry comes from named beside it (the engine's, or `relayWaiting` in `model.js`).
+
+A row that is wrong today is in `DIFFERS` with the status it has `today`, and its test is a `todo`; when you fix it, change its row and take its line out.
+
+Test: `node --test home/states.test.js`.
