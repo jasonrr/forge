@@ -7,6 +7,7 @@ import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE, MUSTER } from "./load.js";
 import { nodeAdapter, run } from "./adapter.js";
+import { makeUpdate } from "./update.js";
 import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
@@ -136,7 +137,7 @@ const CHAT = {
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
 const SHELL = { "/": "Home", "/backlog": "Backlog", "/done": "Done this week", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
 const APP_FILES = ["theme.js", "icons.js", "logic.js", "taps.js", "chat.js", "views.js", "motion.js", "main.js"];
-export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir }) {
+export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   // The message of a tap belongs to that tap. A POST that asked for JSON runs with a store of its own, so two at once never take each other's message; any other request uses `said`, the one-time line that the next page shows.
   const tap = new AsyncLocalStorage(); // { said, id, step }: id is the tap id the app sent, or null; step is the last step that say told, or none
@@ -189,6 +190,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (busy) return refuse("Another action is running. Wait, then try again.");
     busy = true; try { return await fn(); } finally { busy = false; }
   };
+  // An update restarts Home, which ends every command that Home started. So it holds act from its start, and before the restart it lets no POST in and waits for those on their way.
+  let posts = 0, shut = false;
+  const gate = {
+    async shut() { shut = true; while (posts > 0) await new Promise((r) => setTimeout(r, 50)); },
+    open() { shut = false; busy = false; },
+  };
+  const RESTARTS = "Home is restarting. Nothing ran.";
   // What only tells the engine something about one run or one request (STILL's routes) is held by its own id: a second tap on the same one is refused, and any other tap runs at once, also beside an act.
   const inFlight = new Set(); // "<route>:<id>"
   const guard = async (path, id, fn, refuse) => {
@@ -467,10 +475,18 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const toast = toastOf(told()), ok = !told()?.bad, field = told()?.field; // field: what a refused Start is about ("repo", "what", "place", "kind" or "model"), for the app to say the reason there
     return json(r.status === 303 ? { ok, toast, location: r.headers.location } : { ok: false, ...(field ? { field } : {}), toast: toast ?? { tone: "stop", title: "Nothing ran.", text: "", sticky: false } });
   };
-  return async (req) => {
+  const answer = async (req) => {
     if (req.method !== "POST" || req.release || !wantsJson(req)) return route(req);
     const own = { said: null, id: tapId(req.form.get("tap")), step: null };
     running.add(own); try { return await tap.run(own, async () => asJson(await route(req))); } finally { running.delete(own); }
+  };
+  // /update passes a shut gate: while a run is on it only answers ok, so a second device follows the same work.
+  return async (req) => {
+    if (req.method !== "POST") return answer(req);
+    if (shut && req.path !== "/update") return !req.release && wantsJson(req)
+      ? { status: 200, headers: JSON_HEAD, body: JSON.stringify({ ok: false, said: RESTARTS, toast: { tone: "stop", title: RESTARTS, text: "Try again when Home is back.", sticky: false } }) }
+      : { status: 503, headers: { "content-type": "text/plain; charset=utf-8" }, body: RESTARTS };
+    posts++; try { return await answer(req); } finally { posts--; }
   };
   async function route(req) {
     const { method, path, query, form } = req, release = req.release === true, other = req.other ?? "";
@@ -720,6 +736,19 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       tell({ text: r.done.text, bad: r.done.bad });
       return home;
     }, (text) => (json ? answer({ ok: false, said: text }) : gone(text)));
+    if (method === "GET" && path === "/api/update") return { status: 200, headers: JSON_HEAD, body: JSON.stringify(update ? update.state() : { boot: null, off: "This Home cannot update itself.", run: null }) };
+    if (method === "POST" && path === "/update") {
+      const says = (body) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(body) }), no = (said) => says({ ok: false, said }), what = form.get("act");
+      if (!update) return no("This Home cannot update itself.");
+      if (what === "check") return update.check().then((check) => says({ ok: true, check }), (e) => no(e.message));
+      if (what !== "update" && what !== "restart") return no("Nothing ran.");
+      if (update.state().off) return no(update.state().off);
+      if (update.running()) return says({ ok: true }); // a second tap, or another device: the same work
+      if (busy) return no("Another action is running. Wait, then try again.");
+      busy = true;
+      update.start(what === "update", gate);
+      return says({ ok: true });
+    }
     if (method === "POST" && path === "/refresh") return act(async () => {
       const here = hereOf(form);
       core.force = true;
@@ -975,7 +1004,7 @@ export async function serve({ port, allow = [], origin, app, multiplexer, links 
   if (!app) {
     uploadsDir().then(({ dir }) => dir && sweep(dir)).catch(() => {}); // old pictures go; a failure stops nothing
     const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
-    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links });
+    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links, update: makeUpdate({ exec: run }) });
   }
   const local = { tailnet: false, allow: [], names: [], origins: [], release: false };
   const servers = [http.createServer(handler(app, local))];
