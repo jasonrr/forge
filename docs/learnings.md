@@ -2032,3 +2032,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## orca-permission-mode (PR #887, 2026-12-23)
 
 - `claude --permission-mode auto` wins over `defaultMode` in the settings, but with `disableAutoMode` it starts in `default` with exit 0 (measured, Claude Code 2.1.357) → a text must not say that the flag always gives auto mode.
+
+## track-step-zsh-path (PR #890, 2026-12-23)
+
+- A shell block that an agent runs from a skill or a multiplexer file runs in the person's shell, often zsh → a variable named `path` empties PATH and `status` is read-only there, while the same block passes in bash. `bash hooks/multiplexers.test.sh` refuses these names; prove a changed block with `zsh -f`, because a `.zshenv` can put the real `hc` before a fake one.
