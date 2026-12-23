@@ -1,5 +1,7 @@
 # Web Home: a page for one track
 
+> Superseded in part (2026-12-22): the look, the rail, the order of the tabs and what a title opens. `docs/decisions/2026-12-22-home-redesign.md`, point 2.
+
 ## Problem
 
 A click on a track row in web Home (`home/`) does nothing. In Herdr the same work has the track pane: what the track waits on, its requests, its next step, the design, the plan, the pull request, the issues, its agents and its last commits. `docs/decisions/2026-12-06-web-home.md` cut that pane from web Home, because a browser cannot show a Herdr window. But the pane's content is data that web Home has or can read, so a page can show it. This design reverses that one cut, for reading, answering, the next step and Pause.

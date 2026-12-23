@@ -5,6 +5,7 @@ import { fakeCore, seed } from "./fake.js";
 import { CSS } from "./page.js";
 import { EMPTY } from "./model.js";
 import { TONE_LABEL } from "./design.js";
+import { tabEmpty } from "./app/logic.js";
 
 const PLAN = "# Plan\n\n## Task 1\n**First <b>thing</b>**\n\n## Task 2\n**Second thing**\n";
 const FILES = { "/w/feat-x/docs/decisions/x.md": "# The design\n\n<script>alert(1)</script>", "/w/feat-x/docs/plans/x.md": PLAN };
@@ -28,7 +29,7 @@ const POST = (path, body) => rq({ method: "POST", path, form: new URLSearchParam
 const home = async (app, q = { repo: "/r/forge" }) => JSON.parse((await app(GET("/api/home", q))).body);
 const rowsOf = (d) => d.lanes.flatMap((l) => l.rows);
 const at = { repo: "/r/forge", path: "/w/feat-x" }, from = { repo: "/r/forge", track: "/w/feat-x", tab: "plan", branch: "feat/x" };
-const tk = async (app, q = at, status = 200) => { const r = await app(GET("/api/track", q)); assert.equal(r.status, status); return JSON.parse(r.body); }; // GET /api/track as data
+const tk = async (app, q = { ...at, tab: "design" }, status = 200) => { const r = await app(GET("/api/track", q)); assert.equal(r.status, status); return JSON.parse(r.body); }; // GET /api/track as data
 const flat = (v) => (typeof v === "string" ? v : v && typeof v === "object" ? Object.values(v).map(flat).join("\n") : ""); // every string of it, to look for a text
 const acted = (d, post) => (d.rail?.acts ?? []).some((a) => a.post === post);
 const stepOf = (d) => d.rail.acts.find((a) => a.post === "/next").fields.step;
@@ -40,6 +41,12 @@ test("a track row links to its page; a draft row and a run with no worktree do n
   assert.equal(rows.filter((r) => r.href).length, 1);
 });
 
+test("a track of another repository than the address names, or than the first one, has its own repository in every form", async () => {
+  const { f, app } = setup();
+  f.core.repos.unshift({ root: "/r/first", on: null, error: null, data: { ...f.core.repos[0].data, nwo: "o/first", worktrees: [], docs: {}, prs: [], drafts: [] } });
+  for (const q of [{ path: at.path }, { path: at.path, repo: "/r/first" }]) { const d = await tk(app, q); assert.deepEqual([d.place.repo, d.rail.acts.find((a) => a.post === "/next").fields.repo], ["/r/forge", "/r/forge"], JSON.stringify(q)); }
+});
+
 test("the page shows the design, the agents and the commits", async () => {
   const { app } = setup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }), d = await tk(app), b = flat(d);
   for (const s of ["Pause → issue", "<h1>The design</h1>", "&lt;script&gt;alert(1)&lt;/script&gt;", "feat/x", "t3", "a1b2c3d", "Add <i>it</i>"]) assert.ok(b.includes(s), s);
@@ -47,14 +54,14 @@ test("the page shows the design, the agents and the commits", async () => {
 });
 
 
-test("each tab shows its own part, and an unknown tab is the design", async () => {
+test("each tab shows its own part, and an unknown tab is the overview", async () => {
   const { app } = setup(), tab = (t) => tk(app, { ...at, tab: t });
   const plan = await tab("plan");
   assert.deepEqual(plan.pane.tasks.map((k) => [k.done, k.title]), [[true, "First <b>thing</b>"], [false, "Second thing"]]);
   assert.ok(plan.pane.html.includes("<h1>Plan</h1>"));
   assert.ok((await tab("pr")).pane.html.includes("About <strong>it</strong>"));
   assert.equal((await tab("issues")).pane.rows[0].url, "https://github.com/o/forge/issues/7");
-  assert.ok((await tab("nope")).pane.html.includes("<h1>The design</h1>"));
+  for (const t of ["nope", "overview"]) assert.deepEqual([(await tab(t)).place.tab, (await tab(t)).pane.tasks], ["overview", plan.pane.tasks], t);
 });
 
 test("a path that is no track of the server reads nothing and goes Home", async () => {
@@ -68,7 +75,7 @@ test("a path that is no track of the server reads nothing and goes Home", async 
 test("a missing file says so", async () => {
   const { f, app } = setup();
   f.core.repos[0].data.docs["/w/feat-x"] = { design: null, plan: "docs/plans/gone.md", designText: "" };
-  assert.equal((await tk(app)).pane.invite.title, EMPTY.tab.design[0]);
+  assert.equal(tabEmpty(await tk(app)).title, "No design.");
   assert.match((await tk(app, { ...at, tab: "plan" })).error, /^can't read docs\/plans\/gone\.md/);
 });
 
@@ -247,17 +254,15 @@ test("Pause comes back after the minute while the step's agent works in a place 
   assert.ok(flat(d.rail.acts).includes("Started") && pauses(d));
 });
 
-test("the Chat tab shows only with a relay, and tab=chat without one is the design", async () => {
+test("the Chat tab is always there; with no chat it is empty and says why", async () => {
   const chat = { id: "s1", agent: "claude", lines: true, interrupt: true };
   const on = await tk(setup({ run: { chat } }).app, { ...at, tab: "chat" });
-  assert.deepEqual([on.place.tab, on.tabs.some((t) => t.key === "chat")], ["chat", true]);
+  assert.deepEqual([on.place.tab, on.tabs.find((t) => t.key === "chat").empty], ["chat", false]);
   assert.ok(on.chat.html.includes('action="/chat/send"') && !on.chat.html.includes("<script") && !on.chat.html.includes("<noscript>"));
   const other = await tk(setup({ run: { chat } }).app, { ...at, tab: "design" });
   assert.deepEqual([other.place.tab, other.chat.id], ["design", "s1"]); // the chat is in the data on every tab
-  for (const tab of ["design", "chat"]) {
-    const off = await tk(setup().app, { ...at, tab });
-    assert.ok(!off.tabs.some((t) => t.key === "chat") && !off.chat && off.pane.html.includes("<h1>The design</h1>"), tab);
-  }
+  const off = await tk(setup().app, { ...at, tab: "chat" });
+  assert.deepEqual([off.place.tab, off.chat, tabEmpty(off).title], ["chat", null, "No chat."]);
 });
 
 
@@ -286,10 +291,10 @@ test("the pull request shows its checks", async () => {
 
 test("an empty design tab offers the step again, an empty pr or issues tab does not, and a working agent takes it away", async () => {
   const { f, app } = setup(); noDesign(f);
-  assert.equal((await tk(app)).pane.invite?.step, true);
-  for (const tab of ["pr", "issues"]) assert.equal((await tk(app, { ...at, tab })).pane.invite?.step ?? false, false, tab);
+  assert.equal((await tk(app)).pane.step, true);
+  for (const tab of ["pr", "issues"]) assert.equal((await tk(app, { ...at, tab })).pane.step ?? false, false, tab);
   const w = setup({ agents: [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x" }] }); noDesign(w.f);
-  assert.equal((await tk(w.app)).pane.invite?.step ?? false, false);
+  assert.equal((await tk(w.app)).pane.step, false);
 });
 
 test("every button still sends repo, track and tab in that order", async () => {
@@ -310,20 +315,47 @@ test("Pause starts the agent the person picked, and the default for none or an u
   assert.equal(picked[0], "codex"); assert.deepEqual(picked.slice(-2), ["--model", "gpt-6-luna"]);
 });
 
-test("a terminal chat with an open request: the Answer block is in the rail and Chat is the first tab", async () => {
+test("a terminal chat with an open request: the Answer block is in the data of the Chat tab too", async () => {
   const { app } = setup({ run: { chat: { id: "s1", agent: "claude", lines: true, interrupt: true } }, request: true });
   const d = await tk(app, { ...at, tab: "chat" });
   assert.equal(d.rail.ask.requests[0].id, "rq9", "the request is answered in the rail");
   assert.ok(d.chat.html.includes("claude · terminal") && d.chat.html.includes(">Stop</button>"));
-  assert.equal(d.tabs[0].key, "chat");
+  assert.equal(tabEmpty(d), null);
 });
 
-test("the narrow rail puts the question block under the headline, full width", () => {
-  assert.ok(CSS.includes(".rstate>p,.rstate>.rq{display:none}.rstate>.ask{grid-column:1/-1;padding-left:0}"));
+test("in a narrow frame the facts are the end of the Overview, and the questions stay on every tab", () => {
+  assert.ok(CSS.includes(".track:not(.t-overview) .tfx{display:none}"));
+  assert.ok(!/\.tcd[^{}]*\{[^}]*display:none/.test(CSS.replaceAll(".tcd .acts:not(:has(*)){display:none}", "").replaceAll(/\.talks[^{]*:not\(:has\([^{]*\{display:none\}/g, "")));
 });
 
 test("Home and Track display the loop phase next to activity", async () => {
   const { app } = setup({ run: { kind: "full-access", state: "working", phase: "plan" } });
   assert.equal(rowsOf(await home(app)).find((r) => r.title === "Feature x").card.phase, "Planning");
   assert.equal((await tk(app)).rail.state.phase, "Planning");
+});
+
+// What tabEmpty reads of GET /api/track. has: the tabs that have something.
+const EMPTY_OF = (on, { has = [], at: phase = null, where = "terminal", group = "work", requests = [], step = false, edit = null } = {}) => tabEmpty({ tabs: ["overview", "chat", "plan", "design", "pr", "issues"].map((key) => ({ key, on: key === on, empty: key !== "overview" && !has.includes(key) })),
+  t: { phase: phase === null ? null : { at: phase }, runs: { where }, status: { group }, repo: { root: "/r/forge", label: "forge" } }, pane: { step, edit }, rail: { ask: { requests } } });
+test("an empty tab says what is missing, why, and one way on", () => {
+  const says = (...a) => { const e = EMPTY_OF(...a); return [e.title, e.text, e.act.label, e.act.tab ?? e.act.href]; };
+  assert.deepEqual(says("plan", { has: ["design"] }), ["No plan.", "The design comes first.", "Read the design", "design"]);
+  assert.deepEqual(says("plan", { has: ["chat"], at: 1 }), ["No plan.", "The agent is writing it now.", "Open the chat", "chat"]);
+  assert.deepEqual(says("plan", { at: 1, group: "idle" }), ["No plan.", "No agent is writing it now.", "See the overview", "overview"]);
+  assert.deepEqual(says("plan", { at: 2, where: "sandbox" }), ["No plan.", "This work went straight to the build.", "See its steps", "chat"]);
+  assert.deepEqual(says("design", { has: ["plan"], at: 2 }), ["No design.", "This work was small enough to start with a plan.", "Read the plan", "plan"]);
+  assert.deepEqual(says("design", { at: 2 }), ["No design.", "This work went straight to the build.", "See the overview", "overview"]);
+  assert.deepEqual(says("design", { has: ["chat"], at: 0 }), ["No design.", "The agent is still working on it.", "Open the chat", "chat"]);
+  assert.deepEqual(says("pr", { has: ["plan"], at: 1 }), ["No pull request.", "The agent opens a draft when it starts to build.", "Read the plan", "plan"]);
+  assert.deepEqual(says("issues"), ["No linked issue.", "This track started from a brief.", "See the backlog of forge", "/backlog?repo=%2Fr%2Fforge"]);
+  const boxed = "A Sandboxed run has no chat. Its questions show here.";
+  assert.deepEqual(says("chat", { where: "sandbox" }), [boxed, "What it did last is below.", "See the overview", "overview"]);
+  assert.deepEqual(says("chat", { where: "sandbox", requests: [{ typed: "note" }] }).slice(0, 2), [boxed, "You can leave a note for the next step below."]);
+  assert.deepEqual(says("chat").slice(0, 2), ["No chat.", "No agent on this track can chat now."]);
+  assert.deepEqual([EMPTY_OF("design", { step: true }).step, EMPTY_OF("design").step], [true, false]); // the row's step fills it
+});
+test("a tab with something to show has no empty state; an open editor is never replaced by one", () => {
+  for (const tab of ["chat", "plan", "design", "pr", "issues"]) assert.equal(EMPTY_OF(tab, { has: [tab] }), null, tab);
+  assert.equal(EMPTY_OF("overview"), null);
+  assert.equal(EMPTY_OF("plan", { edit: { text: "typed" } }), null); // the file went while a person edits it
 });

@@ -109,6 +109,26 @@ test("a change of what the page shows gives exactly one changed", async () => {
   c.close();
 });
 
+test("a change of another row reaches the stream of a page that shows a track: Home's list or its rail is beside it", async () => {
+  const s = setup(), t = await open(s.app), before = changes(t);
+  s.f.store.get("forge.muster.").files.runs.push({ card: "c9", backend: "files", state: "working", title: "Another track", repo: "o/forge", clone: "/r/forge", branch: "feat/y", base: "main" });
+  await s.follows[0].onChange();
+  assert.equal(changes(t), before + 1);
+  t.close();
+});
+
+test("an issue that closes reaches the stream of the track's Issues tab", async () => {
+  const s = setup(), issue = { number: 7, title: "A thing", state: "OPEN", url: "https://github.com/o/forge/issues/7" }, detail = s.f.core.trackDetail.bind(s.f.core);
+  s.f.core.trackDetail = async (...a) => ({ ...(await detail(...a)), issues: [{ ...issue }] });
+  const t = await open(s.app, rq({ path: "/events", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=issues&at=track") })), before = changes(t);
+  await s.follows[0].onChange();
+  assert.equal(changes(t), before);
+  issue.state = "CLOSED";
+  await s.follows[0].onChange();
+  assert.equal(changes(t), before + 1);
+  t.close();
+});
+
 test("a change only the track shows goes to the track's stream only", async () => {
   const s = setup(), h = await open(s.app, HOME()), t = await open(s.app);
   await s.follows[0].onChange(); // the fake gh fails once and Home shows its warning: settle that first

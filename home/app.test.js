@@ -5,9 +5,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, placeOf, rowsOf } from "./app/logic.js";
+import { EMPTY } from "./model.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
-import { tapsOf, typedOf, nameOf } from "./app/taps.js";
+import { tapsOf, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
 import { Chat } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
@@ -98,7 +99,7 @@ test("routeOf leaves any other address to the browser", () => {
 test("homeKey: moves, acts, and keys that are not Home's", () => {
   const rows = [{ key: "a", lane: "needs" }, { key: "b", lane: "flight" }, { key: "c", lane: "done" }];
   const k = (key, cur, o) => homeKey(key, rows, cur, o);
-  for (const [key, cur, to] of [["j", "a", "b"], ["ArrowDown", "a", "b"], ["k", "b", "a"], ["ArrowUp", "b", "a"], ["k", "a", "a"], ["j", "c", "c"], ["Home", "c", "a"], ["End", "a", "c"], ["j", "zz", "b"]]) assert.deepEqual(k(key, cur), { cur: to }, key + " from " + cur);
+  for (const [key, cur, to] of [["j", "a", "b"], ["ArrowDown", "a", "b"], ["k", "b", "a"], ["ArrowUp", "b", "a"], ["k", "a", "a"], ["j", "c", "c"], ["Home", "c", "a"], ["End", "a", "c"], ["j", "zz", "a"]]) assert.deepEqual(k(key, cur), { cur: to }, key + " from " + cur);
   assert.deepEqual(k("Enter", "a"), { act: "run" });
   assert.deepEqual(k("Enter", "c"), {});
   assert.deepEqual(k("o", "a"), { act: "open" });
@@ -115,7 +116,31 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
   for (const key of ["j", "k", "Enter", "o", "Home", "End", "ArrowDown", "x"]) assert.equal(homeKey(key, [], null), null, key);
   assert.deepEqual(homeKey("r", [], null), { act: "refresh" });
   assert.deepEqual(homeKey("Escape", [], null, { toast: true }), { act: "toast" });
+  assert.deepEqual([homeKey("Escape", rows, "a", { track: true }), homeKey("Escape", rows, "a", { track: true, toast: true }), homeKey("Escape", rows, "a")], [{ act: "close" }, { act: "toast" }, null]);
+  assert.deepEqual([homeKey(" ", rows, "a"), homeKey(" ", rows, "a", { held: true }), homeKey(" ", [], null)], [{ act: "peek" }, {}, null]); // a held Space opens it once
+  for (const key of [" ", "Enter", "j", "o", "r", "n"]) assert.equal(homeKey(key, rows, "a", { typing: true, track: true }), null, key); // a text field has every key
+  assert.deepEqual(homeKey("Escape", rows, "a", { typing: true, track: true }), { act: "leave" }); // and Escape leaves it first
+  for (const key of ["j", "k", "ArrowDown"]) assert.deepEqual(homeKey(key, rows, ""), { cur: "a" }, key); // the open track has no row here: no row is passed over
   for (const key of ["Enter", "o"]) for (const cur of [null, "missing"]) assert.equal(homeKey(key, [{ key: "a", lane: "needs" }], cur), null);
+  // Inside an open track the keys that scroll are the browser's; j and k still move the selection.
+  for (const key of ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]) assert.equal(k(key, "a", { inside: true, reading: true, track: true }), null, key);
+  assert.deepEqual([k("j", "a", { reading: true }), k("k", "b", { reading: true })], [{ cur: "b" }, { cur: "a" }]);
+  // Escape closes the innermost open thing: the row's open part, then the track.
+  assert.deepEqual([k("Escape", "a", { open: true, track: true }), k("Escape", "a", { track: true })], [{ act: "fold" }, { act: "close" }]);
+});
+
+test("streamOf: while a track loads the page keeps the stream it has, so a walk over the list opens none", () => {
+  const track = { place: { repo: "/r", track: "/w", tab: "chat" } }, home = { here: null };
+  assert.equal(streamOf({ home, loading: true, was: null }), null);
+  assert.equal(streamOf({ home, loading: true, was: "/events?at=home" }), "/events?at=home");
+  assert.equal(streamOf({ home, track, was: "/events?at=home" }), "/events?repo=%2Fr&path=%2Fw&tab=chat&at=track");
+  assert.equal(streamOf({ home, was: "/events?at=track" }), "/events?at=home");
+});
+
+test("onlyEdit: the editor of a tab opens and closes in the same place, every other step is a new one", () => {
+  const is = (a, b) => onlyEdit(routeOf(a), routeOf(b));
+  assert.deepEqual([is("/?peek=/w&tab=plan", "/?peek=/w&tab=plan&edit=1"), is("/track?path=/w&tab=plan&edit=1", "/track?path=/w&tab=plan")], [true, true]);
+  assert.deepEqual([is("/?peek=/w&tab=plan", "/?peek=/w&tab=plan"), is("/?peek=/w&tab=plan", "/?peek=/w&tab=design&edit=1"), is("/?peek=/w&tab=plan&edit=1", "/?repo=/r&peek=/w&tab=plan"), is("/?peek=/w&tab=plan&edit=1", "/track?path=/w&tab=plan&edit=1")], [false, false, false, false]);
 });
 
 test("doing: a pressed button's own label in its doing form, and never an outcome", () => {
@@ -169,7 +194,7 @@ test("taps: a row that is drawn anew has the look on its new button, found by th
   const note = button("Send note"), anew = button("Send back", { name: "pick", value: "Send back" }), merge = button("Merge", { name: "pick", value: "Merge" }), other = button("Send back", { name: "pick", value: "Send back" });
   root.forms = [formOf("r2", "/answer", { id: "q2" }, [other]), formOf("r1", "/answer", { id: "q1" }, [note]), formOf("r1", "/answer", { id: "q1" }, [merge, anew])];
   taps.draw();
-  assert.deepEqual([look(anew), look(merge), look(note), look(other)], [["Step", true, true, "true"], ["Merge", true, false, null], ["Send note", false, false, null], ["Send back", false, false, null]]);
+  assert.deepEqual([look(anew), look(merge), look(note), look(other)], [["Step", true, true, "true"], ["Merge", true, false, null], ["Send note", true, false, null], ["Send back", false, false, null]]);
   taps.end("t1");
   assert.deepEqual([look(anew), look(merge)], [["Send back", false, false, null], ["Merge", false, false, null]]);
   taps.begin("t2", root.forms[0], other);
@@ -191,9 +216,29 @@ test("taps: of two forms of one row with the same fields, the look goes back to 
   for (const b of old) b.isConnected = false;
   root.forms = forms(anew);
   taps.draw();
-  assert.deepEqual(anew.map(look), [["Send answers", false, false, null], ["Sending…", true, true, "true"]]);
+  assert.deepEqual(anew.map(look), [["Send answers", true, false, null], ["Sending…", true, true, "true"]]); // the other one answers the same run, so it is off
   taps.end("t1");
   assert.deepEqual(anew.map(look), [["Send answers", false, false, null], ["Send", false, false, null]]);
+});
+
+test("taps: a tap turns off every form that answers the same thing, wherever it is drawn, and the same button there says its step", () => {
+  const merge = () => button("Merge", { name: "pick", value: "Merge" }), back = () => button("Send back", { name: "pick", value: "Send back" }), row = merge(), card = [merge(), back()], note = button("Send note"), other = merge(), cmd = button("Merge");
+  const inRow = formOf("r1", "/answer", { id: "q1", repo: "/r" }, [row]), inCard = formOf(null, "/answer", { id: "q1", repo: "/r", track: "/w", tab: "overview" }, card), root = page(inRow, inCard, formOf(null, "/answer", { id: "q1", track: "/w" }, [note]), formOf("r2", "/answer", { id: "q2" }, [other]), formOf("r1", "/archive", { id: "q1" }, [cmd])), taps = tapsOf(root);
+  const free = [["Merge", false, false, null], ["Merge", false, false, null], ["Send back", false, false, null], ["Send note", false, false, null], ["Merge", false, false, null], ["Merge", false, false, null]], now = () => [row, ...card, note, other, cmd].map(look);
+  for (const [form, by] of [[inCard, card[0]], [inRow, row]]) { // from the card, and the reverse
+    taps.begin("t1", form, by);
+    taps.step("t1", "Merging on GitHub…");
+    assert.deepEqual(now(), [["Merging on GitHub…", true, true, "true"], ["Merging on GitHub…", true, true, "true"], ["Send back", true, false, null], ["Send note", true, false, null], ...free.slice(4)]);
+    taps.end("t1");
+    assert.deepEqual(now(), free);
+  }
+  taps.begin("t2", inCard, card[1]); // Send back, which the row does not offer: the row's Merge is off and says nothing new
+  assert.deepEqual(look(row), ["Merge", true, false, null]);
+  const late = merge(); root.forms.push(formOf("r1", "/answer", { id: "q1" }, [late])); // the row is opened, or the peek, while it runs
+  taps.draw();
+  assert.equal(late.disabled, true);
+  taps.end("t2");
+  assert.deepEqual([...now(), look(late)], [...free, free[0]]);
 });
 
 test("taps: a model of the agent menu says that an agent starts, not the model's name", () => {
@@ -298,11 +343,11 @@ test("answered: what main.js does with a POST's answer, and what it leaves alone
 });
 
 test("main.js does what answered says, and decides nothing itself", () => {
-  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), call = "  const next = answered(result, { at, now: placeNow(), openConfirm: state.confirm, own: confirm, route: state.route, under: listRoute(state.under), start, offScreen: start && !form.isConnected });\n", from = src.indexOf(call);
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), call = "  const base = baseOf(state.route), next = answered(action === \"/refresh\" ? { ...result, location: null } : result, { at, now: placeNow(track), openConfirm: state.confirm, own: confirm, route: track ? { page: \"track\", params: { repo: at.repo } } : state.route, under: track ? toClosed(base, state.under) : listRoute(state.under), start, offScreen: start && !form.isConnected });\n", from = src.indexOf(call);
   assert.ok(from > src.indexOf("taps.end(tap);"));
   const rest = src.slice(from + call.length, src.indexOf("\n};\n", from));
   assert.deepEqual([...rest.matchAll(/\bif \((.*?)\) /g)].map((m) => m[1]), ["next.confirm", "next.closes", "next.stays", "document.activeElement === document.body", "!result.lost", "next.toast", "next.go", "!moves", "next.load"]);
-  assert.match(rest, /if \(next\.confirm\) update\(\{ confirm: \{ \.\.\.next\.confirm, request \} \}\);\n  else if \(next\.closes\) update\(\{ confirm: null \}\);\n/);
+  assert.match(rest, /if \(next\.confirm\) update\(\{ confirm: \{ \.\.\.next\.confirm, request, track \} \}\);\n  else if \(next\.closes\) update\(\{ confirm: null \}\);\n/);
   assert.equal(rest.split("confirm: null").length, 2);
 });
 
@@ -336,9 +381,82 @@ test("typedOf: what a person typed or picked in an open row is there again when 
   typed.note({ closest: () => null }); // a field of no open row
 });
 
+// A form with its fields, as taps.js reads one. closest: the parts of the page that it is in.
+const keptForm = (action, hiddens, inputs, row) => { const f = { closest: (s) => (s === "[data-row]" ? (row ? { dataset: { row } } : null) : f), getAttribute: () => action, querySelectorAll: (s) => (s === "input[type=hidden]" ? hiddens : inputs) }; for (const i of inputs) i.closest = () => f; return f; };
+const store = (map = new Map()) => ({ getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) });
+
+test("typedOf: what was typed on a track is there again on another tab of it and after a reload, and on no other track", () => {
+  const disk = store(), load = () => { const root = { forms: [], querySelectorAll: () => root.forms }; return { root, typed: typedOf(root, savedMap("k", () => disk)) }; };
+  const make = (track, tab) => { const text = { name: "text", type: "text", value: "" }; return { text, form: keptForm("/reply", [{ name: "card", value: "c1" }, { name: "repo", value: "/r" }, { name: "track", value: track }, { name: "tab", value: tab }], [text]) }; };
+  const a = load(), one = make("/w/a", "overview");
+  one.text.value = "use the old name"; a.typed.note(one.text);
+  const b = load(), again = make("/w/a", "pr"), other = make("/w/b", "pr");
+  b.root.forms = [again.form, other.form]; b.typed.draw();
+  assert.deepEqual([again.text.value, other.text.value], ["use the old name", ""]);
+  b.typed.forget(nameOf(again.form), sentOf(again.form));
+  const c = load(), last = make("/w/a", "overview"); c.root.forms = [last.form]; c.typed.draw();
+  assert.equal(last.text.value, "");
+});
+
+test("an open track: another one never opens with the editor, a closed one leaves nothing in the address, and a chat stays mounted on the other tabs", () => {
+  const list = { page: "home", params: { repo: "/r", peek: "/w/a", tab: "design", edit: "1" } };
+  assert.equal(hrefOf(toPeek(list, "/w/b")), hrefOf({ page: "home", params: { repo: "/r", peek: "/w/b", tab: "design" } }));
+  assert.equal(hrefOf(toClosed(list)), hrefOf({ page: "home", params: { repo: "/r" } }));
+  const d = (kind, track = "/w/a", id = "s1") => ({ place: { track }, chat: { id }, pane: { kind } }), on = chatShown(null, d("chat"));
+  assert.ok(on);
+  assert.deepEqual([chatShown(null, d("doc")), chatShown(on, d("doc")), chatShown(on, d("doc", "/w/b")), chatShown(on, d("doc", "/w/a", "s2")), chatShown(on, null)], [null, on, null, null, null]);
+});
+
+test("typedOf: an edit of a document keeps the base, the branch and the file it began from, and says that it is there until it is forgotten", () => {
+  const disk = store(), root = { forms: [], querySelectorAll: () => root.forms }, load = () => typedOf(root, savedMap("k", () => disk));
+  const make = (base, branch = "feat/x") => { const text = { name: "text", type: "textarea", value: base }, h = { base: { name: "base", value: base }, branch: { name: "branch", value: branch }, file: { name: "file", value: "docs/d.md" } }; return { text, ...h, form: keptForm("/doc", [{ name: "repo", value: "/r" }, { name: "track", value: "/w/a" }, { name: "tab", value: "design" }, h.file, h.branch, h.base], [text]) }; };
+  const one = make("# One\n"), typed = load();
+  assert.equal(typed.edits("/w/a", "design"), false);
+  one.text.value = "# One, better\n"; typed.note(one.text);
+  const later = load(), now = make("# Two\n", "feat/y"); // the file and the branch changed since
+  root.forms = [now.form]; later.draw();
+  assert.deepEqual([now.text.value, now.base.value, now.branch.value], ["# One, better\n", "# One\n", "feat/x"]); // the server merges against the old base, and refuses the old branch
+  assert.deepEqual([later.edits("/w/a", "design"), later.edits("/w/a", "plan"), later.edits("/w/b", "design")], [true, false, false]);
+  const name = nameOf(now.form), sent = sentOf(now.form); // Save is pressed, and the person goes on typing in the editor that was opened again
+  const more = make("# Two\n"); root.forms = [more.form]; later.draw();
+  assert.equal(later.find(name, sent), more.form);
+  more.text.value = "# One, better still\n"; later.note(more.text);
+  later.forget(name, sent);
+  const next = make("# Agent's\n"); root.forms = [next.form]; load().draw();
+  assert.deepEqual([next.text.value, next.base.value], ["# One, better still\n", "# One, better\n"]); // the newer text stays, and is merged against the text that was saved
+  later.forget(nameOf(next.form), sentOf(next.form));
+  assert.equal(load().edits("/w/a", "design"), false);
+});
+
+test("savedMap: with no storage, or a full one, the texts last until the next load", () => {
+  for (const s of [() => { throw new Error("denied"); }, () => ({ getItem: () => "not json", setItem() { throw new Error("full"); } })]) { const m = savedMap("k", s); m.set("a", "x"); assert.deepEqual([m.get("a"), m.has("b"), m.keys()], ["x", false, ["a"]]); m.delete("a"); assert.equal(m.has("a"), false); }
+});
+
+test("answered: a tap in the open track stays on that track, beside the list too; when its answer leads to the list, the track closes", () => {
+  const at = { page: "track", repo: "/r", path: "/w/a" }, base = routeOf("/?group=status&peek=/w/a&tab=pr"), says = (location, now = at) => answered({ ok: true, location }, { at, now, openConfirm: null, own: null, route: { page: "track", params: { repo: "/r" } }, under: toClosed(base) });
+  assert.deepEqual([says("/track?repo=/r&path=/w/a&tab=pr").go, says("/track?repo=/r&path=/w/a&tab=pr").load], [undefined, true]);
+  assert.equal(hrefOf(says("/?repo=/r").go), "/?group=status");
+  assert.deepEqual([says("/?repo=/r", { ...at, path: "/w/b" }).away, says("/?repo=/r", { ...at, path: "/w/b" }).go], [true, undefined]); // the person looks at another track by now
+});
+
+test("typedOf: the texts of a track that is gone are there to read, and only what a person typed", () => {
+  const typed = typedOf({ querySelectorAll: () => [] }, savedMap("k", () => store())), type = (action, hiddens, name, value) => { const f = { name, type: "text", value }; keptForm(action, hiddens, [f]); typed.note(f); };
+  const track = { name: "track", value: "/w/a" };
+  type("/reply", [{ name: "card", value: "c" }, track], "text", "use the old name");
+  type("/doc", [track, { name: "tab", value: "plan" }, { name: "base", value: "# Old" }, { name: "branch", value: "b" }], "text", "# New");
+  type("/reply", [{ name: "track", value: "/w/b" }], "text", "another one");
+  assert.deepEqual([typed.of("/w/a"), typed.of("/w/c")], [["use the old name", "# New"], []]);
+});
+
+test("main.js: an edit that was not saved opens its editor again; a save that worked and Cancel end it", () => {
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
+  for (const line of ["const route = reopened(to);", "if (result?.ok) typed.forget(sentAs, sent);", 'if (cancelled) typed.forget(nameOf(cancelled), sentOf(cancelled));']) assert.ok(src.includes(line), line);
+  assert.ok(src.indexOf("if (result?.ok) typed.forget(sentAs, sent);") < src.indexOf("if (!drawn.isConnected || leftPlace(at, placeNow(true))) return;")); // also when the person left while it ran
+});
+
 test("main.js: a click that opens a row selects it, and the opened part takes the focus, never its text box", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
-  for (const line of ["mark(b.dataset.open, true);", 'inside: !!e.target.closest?.(".hopen")', 'root.querySelector(".hopen")?.focus({ preventScroll: true })', 'row?.querySelector(".htt, .hin").scrollIntoView({ block: "nearest" })', "useEffect(() => typed.draw());", "typed.forget(sentAs, sent);", '"input, textarea, summary, select, [contenteditable]"']) assert.ok(src.includes(line), line);
+  for (const line of ["select(b.dataset.open);", 'inside: !!at(".hopen, .track")', 'root.querySelector(".hopen")?.focus({ preventScroll: true })', 'row?.querySelector(".htt, .hin").scrollIntoView({ block: "nearest" })', "useEffect(() => typed.draw());", "typed.forget(sentAs, sent);", 'if (e.key !== "Escape" && at("summary")) return;']) assert.ok(src.includes(line), line);
 });
 
 test("main.js: Enter and o press what the row marks, n opens Start work, and the wheel is taken only when it scrolls the repositories", () => {
@@ -347,6 +465,13 @@ test("main.js: Enter and o press what the row marks, n opens Start work, and the
   assert.match(src, /addEventListener\("wheel", onWheel, \{ passive: false \}\)/);
   assert.ok(src.indexOf("room >= 1") < src.indexOf("e.preventDefault(); s.scrollLeft += by;"));
   assert.match(src, /under: underOf\(here\(\), hrefOf\(listRoute\(read\(LIST\)\)\)\)/); // the way back from a track, also after a reload
+});
+
+test("main.js: a title, Space, and j and k open and move the peek through logic.js; a tab's arrows replace the address", () => {
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
+  for (const line of ['if (!a.matches(".htt, .hti")) return go(route, onlyEdit(state.route, route));', "go(toPeek(state.route, route.params.path));", "go(toPeek(state.route, rowsNow().find((r) => r.key === key)?.path), true, true);", "mark(selected());", 'go(routeOf(next.getAttribute("href")), true);', 'typing = !!at("input, textarea, select, [contenteditable]")']) assert.ok(src.includes(line), line);
+  assert.equal(src.split("new EventSource(").length, 2); // one stream of the page; the chat's is chat.js's
+  assert.ok(src.indexOf("e.button !== 0 || e.metaKey || e.ctrlKey") > 0 && src.indexOf("e.button !== 0 || e.metaKey || e.ctrlKey") < src.indexOf('a.matches(".htt, .hti")')); // with a modifier key the browser opens the track's own page
 });
 
 test("leftPlace: another page or another repository is a move; the same place is not", () => {
@@ -367,6 +492,9 @@ test("elsewhere: an address that names no repository is the one the server shows
   for (const [a, b] of [["/track?path=/w/a&tab=design", "/track?repo=/r&path=/w/a&tab=plan"], ["/", "/?repo=/r"], ["/?repo=/r", "/backlog?repo=/r"], ["/", "/?repo=/q"], ["/done?repo=/r", "/start?repo=/q"]]) { assert.equal(is(a, b, "/r"), false, a); assert.equal(is(b, a, "/r"), false, b); }
   for (const [a, b] of [["/track?path=/w/a", "/track?repo=/q&path=/w/a"], ["/track?repo=/r&path=/w/a", "/track?repo=/r&path=/w/b"], ["/?repo=/r", "/track?repo=/r&path=/w/a"], ["/track?repo=/r", "/?repo=/r"]]) assert.equal(is(a, b, "/r"), true, a + " " + b);
   assert.equal(is("/track?path=/w/a", "/track?repo=/r&path=/w/a", undefined), true); // not known yet
+  // Beside the list: the worktree alone says which track it is, so its full page and another filter of the list are the same place, and no answer is dropped.
+  for (const b of ["/?repo=/q&peek=/w/a&tab=plan", "/?group=status&peek=/w/a", "/track?repo=/r&path=/w/a"]) assert.equal(is("/?peek=/w/a", b, "/r"), false, b);
+  for (const b of ["/", "/?peek=/w/b", "/?peek="]) assert.equal(is("/?peek=/w/a", b, "/r"), true, b);
 });
 
 test("afterPost: a person who moved to another repository stays there, and a confirm for the old one says nothing ran", () => {
@@ -653,34 +781,45 @@ const trackData = async (q = {}, { run = null, requests = [], relays = [], chang
   if (run) files.runs.push({ card: "c9", backend: "files", state: "reviewed", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main", pr: "https://github.com/o/forge/pull/12", ...run });
   files.requests.push(...requests);
   change(d);
-  const r = await createApp({ core: f.core, A: f.A, auto: false, script: "/x" })({ ...rq("/api/track"), query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", ...q }) });
+  const r = await createApp({ core: f.core, A: f.A, auto: false, script: "/x" })({ ...rq("/api/track"), query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", tab: "design", ...q }) });
   assert.equal(r.status, 200);
   return JSON.parse(r.body);
 };
-const trackTree = (data, props = {}) => all(html`<${Track} data=${data} back="/done?group=status" retry="/again" ...${props} />`);
+const trackTree = (data, props = {}) => all(html`<${Track} route=${routeOf(at(data?.place.tab ?? "design"))} under="/done?group=status" data=${data} screen=${{ kind: "track" }} ...${props} />`);
 const byClass = (list, c) => list.filter((n) => n.props.class === c);
 const one = (list, tag, c) => { const found = list.filter((n) => n.tag === tag && n.props.class === c); assert.equal(found.length, 1, tag + "." + c); return found[0]; };
 const under = (n) => walk(n.kids);
 const at = (tab) => `${TRACK_PATH}?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=${tab}`;
 
-test("Track: the bar, the tabs as links, and the design in the pane", async () => {
-  const list = trackTree(await trackData()), bar = one(list, "header", "bar"), main = one(list, "main", "track");
-  assert.deepEqual(under(bar).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["← Home", "/done?group=status"]]);
-  assert.deepEqual([under(bar).find((n) => n.tag === "h1"), one(under(bar), "span", "sub")].map(txt), ["Feature x", "forge · feat/x"]);
-  assert.deepEqual(hidden(under(bar).find((n) => n.props.action === "/refresh")), { ...PLACE, tab: "design" });
-  assert.deepEqual(main.kids[0].kids.map((n) => n.props.class), ["twork", "rail"]);
-  const [work, rail] = main.kids[0].kids;
-  assert.equal(rail.tag, "aside");
-  assert.deepEqual(work.kids.map((n) => [n.tag, n.props.class]), [["nav", "tabs"], ["div", "tpane"]]);
-  assert.deepEqual(work.kids[0].kids.map((n) => [n.tag, txt(n), n.props.href, n.props.class]), [["a", "Design", at("design"), "on"], ["a", "Plan 1/2", at("plan"), null], ["a", "PR #12 (draft)", at("pr"), null], ["a", "Issues (1)", at("issues"), null]]);
-  assert.match(one(under(work.kids[1]), "div", "doc").props.dangerouslySetInnerHTML.__html, /<h1>The design<\/h1>/);
-  assert.deepEqual(under(work.kids[1]).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Edit", at("design") + "&edit=1"]]);
+const isClass = (list, c) => list.filter((n) => String(n.props.class ?? "").split(" ").includes(c)), pane = (list) => under(isClass(list, "tpane")[0]);
+
+test("Track: the header has the way back, the repository, the branch, the title, the status and the phases; the tabs are a tablist of links", async () => {
+  const data = await trackData({}, { run: { card: "f1", kind: "full-access", state: "running", runState: "working", actor: "session", phase: "plan", why: "Writes the plan", worktree: "/w/feat-x" } }), list = trackTree(data), head = under(one(list, "header", "thd")), box = isClass(list, "track")[0];
+  assert.deepEqual([box.tag, box.props.role, box.props.class], ["section", "main", "track page t-design"]); // one element for both frames: a resize never mounts the chat again
+  assert.deepEqual(head.filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Done this week", "/done?group=status"]]);
+  assert.deepEqual([head.find((n) => n.tag === "h1"), head.find((n) => n.tag === "b"), byClass(head, "hbr ell")[0]].map(txt), ["Feature x", "forge", "feat/x"]);
+  assert.deepEqual(hidden(head.find((n) => n.props.action === "/refresh")), { ...PLACE, tab: "design" });
+  assert.deepEqual(under(isClass(head, "tst")[0]).filter((n) => ["b", "span"].includes(n.tag)).map(txt), ["Working", "Writes the plan"]);
+  assert.deepEqual(one(head, "ol", "tph").kids.map((n) => [txt(n), n.props.class, n.props["aria-current"]]), [["Design", "dn", null], ["Plan", "now g-work", "step"], ["Build", null, null], ["Review", null, null], ["Merge", null, null], ["Live", null, null]]);
+  const tabs = one(list, "div", "tabs");
+  assert.equal(tabs.props.role, "tablist");
+  assert.deepEqual(tabs.kids.map((n) => [n.tag, txt(n), n.props.href, n.props.role, n.props["aria-selected"], n.props.tabindex]), [["Overview", "overview"], ["Chat", "chat"], ["Plan 1/2", "plan"], ["Design", "design"], ["PR #12", "pr"], ["Issues 1", "issues"]].map(([t, key]) => ["a", t, at(key), "tab", key === "design" ? "true" : "false", key === "design" ? "0" : "-1"]));
+  assert.equal(list.find((n) => n.props.role === "tabpanel").props["aria-label"], "Design");
+  assert.match(one(pane(list), "div", "doc").props.dangerouslySetInnerHTML.__html, /<h1>The design<\/h1>/);
+  assert.deepEqual(pane(trackTree(await trackData())).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Edit", at("design") + "&edit=1"]]);
+});
+
+test("Track: one component in two frames: beside the list it is no main, its links keep the list's address, and it can be closed or opened full", async () => {
+  const data = await trackData(), route = routeOf("/?group=status&peek=%2Fw%2Ffeat-x&tab=design"), list = trackTree(data, { route, frame: "peek" }), box = isClass(list, "track")[0], links = Object.fromEntries(under(one(list, "header", "thd")).filter((n) => n.tag === "a").map((n) => [n.props["aria-label"], n.props.href]));
+  assert.deepEqual([box.tag, box.props.role, one(list, "h2", "ttt") && 1], ["section", "complementary", 1]);
+  assert.deepEqual(links, { "Open full page": at("design"), Close: "/?group=status" });
+  assert.deepEqual(one(list, "div", "tabs").kids.map((n) => routeOf(n.props.href).params), ["overview", "chat", "plan", "design", "pr", "issues"].map((tab) => ({ group: "status", peek: "/w/feat-x", tab })));
 });
 
 test("Track: the plan's tasks, the pull request and the issues with their links out", async () => {
-  const pane = async (tab) => under(one(trackTree(await trackData({ tab })), "div", "tpane")), rows = (l) => byClass(l, "row dense").map((n) => [txt(byClass(under(n), "ref")[0]), txt(byClass(under(n), "t")[0]), txt(byClass(under(n), "meta")[0]), under(n).find((x) => x.tag === "a")?.props.href ?? null]);
-  const [plan, pr, issues] = [await pane("plan"), await pane("pr"), await pane("issues")];
-  assert.deepEqual(rows(plan), [["✓ T1", "First thing", "", null], ["○ T2", "Second thing", "", null]]);
+  const draw = async (tab) => pane(trackTree(await trackData({ tab }))), rows = (l) => byClass(l, "row dense").map((n) => [txt(byClass(under(n), "ref")[0]), txt(byClass(under(n), "t")[0]), txt(byClass(under(n), "meta")[0]), under(n).find((x) => x.tag === "a")?.props.href ?? null]);
+  const [plan, pr, issues] = [await draw("plan"), await draw("pr"), await draw("issues")];
+  assert.deepEqual(one(plan, "ol", "ttk").kids.map((n) => [txt(n), n.props.class, n.props["aria-current"]]), [["Done: First thing", "dn", null], ["Second thing", "now", "step"]]);
   assert.equal(byClass(plan, "doc").length, 1);
   assert.deepEqual(rows(pr), [["#12", "Feature x", "open", "https://github.com/o/forge/pull/12"]]);
   assert.match(byClass(pr, "doc")[0].props.dangerouslySetInnerHTML.__html, /<strong>it<\/strong>/);
@@ -688,56 +827,74 @@ test("Track: the plan's tasks, the pull request and the issues with their links 
   assert.equal(byClass(issues, "doc").length, 0);
 });
 
-test("Track: the rail has the state, the plan, the pull request, the agents and the commit log", async () => {
-  const data = await trackData({ tab: "plan" }), rail = one(trackTree(data), "aside", "rail"), state = one(under(rail), "section", "rstate"), s = data.rail.state;
-  assert.deepEqual([txt(byClass(under(state), "rtone t-" + s.tone)[0]), txt(under(state).find((n) => n.tag === "h2")), txt(under(state).find((n) => n.tag === "p"))], [s.label, s.headline, s.text]);
-  const sections = Object.fromEntries(rail.kids.filter((n) => n.tag === "section" && n !== state).map((n) => [txt(n.kids[0]), n]));
-  assert.deepEqual(Object.keys(sections), ["Plan", "Pull request", "Agents", "Latest commit"]);
-  assert.deepEqual(one(under(sections.Plan), "div", "rsegs").kids.map((n) => n.props.class), ["d", "n"]);
-  assert.ok(txt(sections.Plan).endsWith("2. Second thing"));
-  assert.deepEqual(one(under(sections["Pull request"]), "dl", "rkv").kids.map(txt).slice(0, 1), ["#12"]);
-  assert.match(txt(sections.Agents), /t3 idle$/);
-  assert.match(txt(sections["Latest commit"]), /Add it2 hours ago, a1b2c3dAll 2 commitsb2First3 hours ago$/);
-  const checks = (c) => { const r = one(trackTree({ ...data, rail: { ...data.rail, state: { ...s, pr: { ...s.pr, ahead: 3, review: "Approved", checks: c } } } }), "aside", "rail"); return under(r).filter((n) => ["dt", "dd"].includes(n.tag)).map(txt); };
-  assert.deepEqual(checks({ passed: 2, failed: 1, running: 0 }), ["#12", "Draft, 3 commits ahead of main", "Checks", "2 passed, 1 failed", "Review", "Approved"]);
-  assert.deepEqual(checks({ passed: 0, failed: 0, running: 0 }), ["#12", "Draft, 3 commits ahead of main", "Review", "Approved"]);
-  const none = trackTree(await trackData({}, { log: "", change: (d) => { d.prs = []; d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; } }));
-  assert.equal(byClass(none, "rnone").length, 3); // no plan, no pull request, no commit
+test("Track: the Overview and the facts have the state, the plan, the activity, the commits, the pull request and the agents", async () => {
+  const activity = { step: 300, end: 1_000_000, tools: Array(24).fill(0).with(3, 2), failed: Array(24).fill(0).with(3, 1), waiting: Array(24).fill(0).with(4, 300), commits: Array(24).fill(0).with(5, 1) };
+  const data = await trackData({ tab: "overview" }), s = data.rail.state, blocks = (l) => Object.fromEntries(isClass(l, "tbl").map((n) => [txt(n.kids[0]), n]));
+  const list = trackTree({ ...data, t: { ...data.t, activity } }), b = blocks(list);
+  assert.deepEqual(Object.keys(b), ["Plan1 of 2", "Last 2 hours", "Recent work", "Linked", "Runs in"]);
+  const card = txt(isClass(list, "tcd")[0]), head = txt(one(list, "header", "thd"));
+  assert.deepEqual([card.startsWith(s.headline), head.includes(data.t.line), (card + head).includes(s.text), txt(isClass(list, "tfx")[0]).endsWith(s.since)], [true, true, true, true]); // each is said, and once
+  assert.deepEqual(under(b["Plan1 of 2"]).filter((n) => n.tag === "li").map(txt), ["Done: First thing", "Second thing"]);
+  assert.deepEqual(under(b["Plan1 of 2"]).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Read the plan", at("plan")]]);
+  const pieces = under(one(list, "div", "tsp")).filter((n) => n.tag === "i").map(txt);
+  assert.equal(pieces.length, 24);
+  assert.deepEqual([3, 4, 5, 6].map((i) => pieces[i].replace(/^.+?: /, "")), ["2 tools, 1 failed", "waited 5 min for you", "1 commit", "quiet"]);
+  assert.deepEqual(under(b["Recent work"]).filter((n) => n.tag === "li").map(txt), ["Add it2 hours ago, a1b2c3d", "First3 hours ago, b2"]);
+  assert.match(txt(b["Runs in"]), /t3 idle$/);
+  const linked = (pr) => { const l = blocks(trackTree({ ...data, rail: { ...data.rail, state: { ...s, pr: { ...s.pr, ...pr } } } })).Linked; return [under(l).filter((n) => n.tag === "dd").map(txt), under(l).filter((n) => n.tag === "a").map((n) => n.props.href)]; };
+  assert.deepEqual(linked({ ahead: 3, review: "Approved", checks: { passed: 2, failed: 1, running: 0 } }), [["#7", "#12 draft, approved 2 passed, 1 failed", "feat/x 3 commits ahead of main"], [at("issues"), at("pr")]]);
+  assert.deepEqual(linked({ ahead: null, checks: { passed: 0, failed: 0, running: 0 } })[0], ["#7", "#12 draft ", "feat/x"]);
+  const none = blocks(trackTree(await trackData({ tab: "overview" }, { log: "", change: (d) => { d.prs = []; d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; } })));
+  assert.deepEqual([none.Plan, none["Last 2 hours"], none["Recent work"]].map((n) => txt(n.kids[1])), [EMPTY.plan, "No activity in the last 2 hours.", EMPTY.commit]);
+  assert.deepEqual(under(none.Linked).filter((n) => n.tag === "dd").map(txt).slice(0, 2), ["none", "none"]);
 });
 
-test("Track: every form of the rail posts its place, each part of it once", async () => {
+test("Track: the plan's count is the one of the list, also when only the run knows it; a pull request with no checks says nothing of them", async () => {
+  const count = { run: { card: "f1", kind: "full-access", state: "running", runState: "working", actor: "session", worktree: "/w/feat-x", tasks: { done: 1, total: 4 } }, change: (d) => { d.prs[0].body = ""; d.prs[0].checks = { passed: 0, failed: 0, running: 0 }; } };
+  const over = trackTree(await trackData({ tab: "overview" }, count)), pr = pane(trackTree(await trackData({ tab: "pr" }, count)));
+  assert.equal(txt(one(over, "div", "tabs").kids[2]), "Plan 1/4");
+  assert.ok(txt(isClass(over, "tov")[0]).startsWith("Plan1 of 4"));
+  assert.doesNotMatch(txt(one(pr, "p", "tpr")), /·\s*(·|$)/);
+});
+
+test("Track: every form of a track posts its place, each part of it once; what waits for the person is on every tab", async () => {
   const MERGE = { id: "rq9", kind: "build", backend: "files", run_card: "c9", questions: [{ text: "Merge it?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], recommended: "merge" };
   const RUN = { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", worktree: "/w/feat-x" };
-  for (const [opts, actions] of [[{ run: {}, requests: [MERGE] }, ["/answer", "/answer"]], [{ run: RUN }, ["/reply"]], [{ run: { ...RUN, reply: false, runState: "asking", approve: { text: "Bash: ls", id: "s1" } } }, ["/approve"]], [{}, []]]) {
-    const data = await trackData({ tab: "plan" }, opts), forms = under(one(trackTree(data), "aside", "rail")).filter((n) => n.tag === "form");
-    assert.deepEqual(forms.map((n) => n.props.action), [...actions, ...data.rail.acts.filter((a) => !a.href && !a.done).map((a) => a.post ?? "/focus")]);
-    assert.ok(forms.length);
-    for (const f of forms) for (const [k, v] of Object.entries({ ...PLACE, tab: "plan" })) assert.deepEqual(under(f).filter((n) => n.props.name === k).map((n) => n.props.value), [v], f.props.action + " " + k);
+  for (const tab of ["overview", "plan"]) for (const [opts, card, foot] of [[{ run: {}, requests: [MERGE] }, ["/answer", "/answer"], []], [{ run: RUN }, [], ["/reply"]], [{ run: { ...RUN, reply: false, runState: "asking", approve: { text: "Bash: ls", id: "s1" } } }, ["/approve"], []], [{}, tab === "plan" ? null : [], []]]) {
+    const data = await trackData({ tab }, opts), list = trackTree(data), formsIn = (c) => isClass(list, c).flatMap((n) => under(n)).filter((n) => n.tag === "form"), forms = [...formsIn("tcd"), ...formsIn("tft")];
+    assert.deepEqual(formsIn("tcd").map((n) => n.props.action), card && [...card, ...data.rail.acts.filter((a) => !a.href && !a.done).map((a) => a.post ?? "/focus")] || []);
+    assert.deepEqual(formsIn("tft").map((n) => n.props.action), foot);    for (const f of forms) for (const [k, v] of Object.entries({ ...PLACE, tab })) assert.deepEqual(under(f).filter((n) => n.props.name === k).map((n) => n.props.value), [v], f.props.action + " " + k);
   }
+});
+
+test("Track: with a chat and no reply that the run takes, the foot leads to the chat, but not from the chat itself nor under an open editor", async () => {
+  const foot = (d) => isClass(trackTree(d), "tft").flatMap((n) => under(n)).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href.includes("tab=chat")]), RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 }, d = await trackData({ tab: "plan" }, { relays: [RELAY] });
+  assert.deepEqual([foot(d), foot(await trackData({ tab: "chat" }, { relays: [RELAY] })), foot({ ...d, pane: { ...d.pane, edit: { text: "", base: "", file: "x.md", branch: "b" } } }), foot(await trackData({ tab: "plan" }))], [[["Message the agent", true]], [], [], []]);
 });
 
 test("Track: an empty tab says what it waits for, with the row's step and no Pause; a file that cannot be read says so", async () => {
   const data = await trackData({}, { change: (d) => { d.prs = []; d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; } });
-  assert.equal(data.pane.invite.step, true);
-  const draw = (over) => one(under(one(trackTree({ ...data, ...over }), "div", "tpane")), "div", "invite"), posts = (n) => under(n).filter((x) => x.tag === "form").map((x) => x.props.action);
-  assert.deepEqual([txt(draw().kids[0]), txt(draw().kids[1])], [data.pane.invite.title, data.pane.invite.text]);
+  assert.equal(data.pane.step, true);
+  const draw = (over) => one(pane(trackTree({ ...data, ...over })), "div", "hnil"), posts = (n) => under(n).filter((x) => x.tag === "form").map((x) => x.props.action);
+  assert.deepEqual([txt(draw().kids[0]), txt(draw().kids[1])], [tabEmpty(data).title, tabEmpty(data).text]);
   assert.ok(posts(draw()).length && !posts(draw()).includes("/pause") && data.rail.acts.some((a) => a.post === "/pause"));
-  assert.deepEqual(posts(draw({ pane: { ...data.pane, invite: { ...data.pane.invite, step: false } } })), []);
+  assert.deepEqual(posts(draw({ pane: { ...data.pane, step: false } })), []);
   assert.ok(byClass(trackTree(await trackData({}, { change: (d) => { d.docs["/w/feat-x"].design = "no.md"; } })), "note").some((n) => /^can't read no\.md/.test(txt(n))));
 });
 
 test("Track: the Chat tab is an app link; the chat is drawn when its tab was shown first and then stays, hidden on the others, keyed by its id; no field's state is written", async () => {
   const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
-  const chat = trackTree(await trackData({ tab: "chat" }, { relays: [RELAY] })), tab = one(chat, "nav", "tabs").kids[0], off = trackTree(await trackData({}, { relays: [RELAY] }));
+  const chat = trackTree(await trackData({ tab: "chat" }, { relays: [RELAY] })), tab = one(chat, "div", "tabs").kids[1], off = trackTree(await trackData({}, { relays: [RELAY] }));
   assert.deepEqual([txt(tab), tab.props.href, tab.props.class], ["Chat", at("chat"), "on"]);
   assert.equal(routeOf(tab.props.href).page, "track");
   const seen = trackTree(await trackData({}, { relays: [RELAY] }), { opened: true }); // opened: the person showed the Chat tab of this track before
   assert.deepEqual([chat, seen].map((l) => l.filter((n) => n.tag === "chat").map((n) => [n.key, n.props.chat.id, n.props.hidden])), [[["ab12cd34", "ab12cd34", false]], [["ab12cd34", "ab12cd34", true]]]);
   assert.equal(off.filter((n) => n.tag === "chat").length, 0); // a chat nobody opened is not mounted: it would hold a stream open on every tab
-  assert.deepEqual([byClass(chat, "tpane").length, byClass(off, "tpane").length], [0, 1]); // the chat is its own pane
-  const data = await trackData({ edit: "1" });
+  const gone = trackTree(await trackData({ tab: "chat" }));
+  assert.deepEqual([gone.filter((n) => n.tag === "chat").length, one(gone, "div", "hnil").props["data-empty"]], [0, "chat"]);
+  const data = await trackData({ edit: "1" }), edit = trackTree(data);
   assert.ok(data.pane.edit);
-  assert.equal(byClass(trackTree(data), "doc").length, 0);
+  assert.deepEqual([byClass(edit, "doc").length, under(one(edit, "form", "docedit")).filter((n) => n.tag === "a").map((n) => n.props.href)], [0, [at("design")]]); // Cancel closes the editor
   for (const n of trackTree(await trackData({}, { run: { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "", reply: true, state: "running", worktree: "/w/feat-x" } }))) {
     if (n.tag === "input" && n.props.type === "text") assert.ok(!("value" in n.props));
     if ("dangerouslySetInnerHTML" in n.props) assert.ok(n.html, n.tag);
@@ -804,14 +961,28 @@ test("settle: the message shown at once, from Send to the stream's copy of it", 
   for (const e of [said("x"), { open: true }, { ok: true }, { refused: "x" }]) assert.equal(settle(null, e), null);
 });
 
-test("Track: while it loads and when it failed there is still a way Home and a main.track", () => {
-  const loading = trackTree(null), failed = trackTree(null, { failed: true });
-  for (const l of [loading, failed]) { one(l, "main", "track"); assert.ok(l.some((n) => n.tag === "a" && n.props.href === "/done?group=status")); }
-  assert.ok(loading.some((n) => n.kids.includes("Loading…")));
-  assert.deepEqual(failed.filter((n) => n.tag === "a" && txt(n) === "Try again").map((n) => n.props.href), ["/again"]);
+test("Track: while it loads, when it failed, when it is gone and for a row with no track there is one screen with a way back, never an old track", async () => {
+  const row = { title: "Feature x", t: (await trackData()).t }, draw = (over, more) => trackTree(null, { screen: trackScreen({ path: "/w/feat-x", ...over }), row, ...more }), back = (l) => l.some((n) => n.tag === "a" && n.props.href === "/done?group=status"), empty = (l) => isClass(l, "hnil").map((n) => n.props["data-empty"]);
+  const loading = draw({}), failed = draw({ failed: true }), gone = draw({ gone: true }, { kept: ["my text"] }), none = trackTree(null, { screen: trackScreen({ path: null }) });
+  for (const l of [loading, failed, gone, none]) assert.ok(back(l));
+  assert.deepEqual([loading, failed, gone, none].map(empty), [[], ["failed"], ["gone"], ["none"]]);
+  assert.deepEqual([loading, gone].map((l) => txt(one(l, "h1", "ttt"))), ["Feature x", "Track"]); // the row's own title until the data is here
+  assert.ok(loading.some((n) => n.props["aria-busy"] === "true"));
+  assert.deepEqual(failed.filter((n) => n.tag === "a" && txt(n) === "Try again").map((n) => n.props.href), [at("design")]);
+  assert.deepEqual(gone.filter((n) => n.tag === "textarea").map((n) => [txt(n), n.props.readonly]), [["my text", true]]); // what was typed is still there to copy
 });
 
-test("the app's root takes no box, so a Track page's bar and main are the two rows of the body's grid", () => assert.ok(CSS.includes("#app,#page{display:contents}")));
+test("Lists: the open track stands beside the list, or in its place with the rail on its repository", async () => {
+  const data = await trackData(), home = JSON.parse(JSON.stringify({ lanes: [], repos: [{ root: "/r/forge", label: "forge", icon: "hammer" }, { root: "/r/b", label: "b", icon: "box" }], loaded: true, countKnown: true, warns: [], links: [], picks: {}, up: true, here: { root: "/r/b" } }));
+  const draw = (frame, route) => all(html`<${Lists} at=${placeOf(routeOf("/?repo=/r/b"))} home=${home} track=${{ frame, route: routeOf(route), under: "/?repo=/r/b", screen: { kind: "track" }, data }} />`), picked = (l) => under(one(l, "nav", "hrail")).filter((n) => /pick/.test(n.props.class ?? "")).map((n) => n.props.title);
+  const peek = draw("peek", "/?repo=/r/b&peek=/w/feat-x"), page = draw("page", at("design"));
+  assert.deepEqual([peek, page].map((l) => [isClass(l, "hmain").length, isClass(l, "hbar").length, isClass(l, "track").length, l.filter((n) => n.tag === "h1").length, picked(l)]), [[1, 1, 1, 1, ["b"]], [0, 0, 1, 1, ["forge"]]]); // alone: no list, and no bars of a phone over it
+  assert.ok(under(one(page, "header", "thd")).some((n) => n.props.href === "/?repo=%2Fr%2Fb")); // back to the filter it came from
+  const keys = (l) => under(one(under(one(l, "nav", "hrail")), "div", "hkeys")).filter((n) => n.tag === "kbd").map(txt);
+  assert.deepEqual([keys(peek), keys(page)], [["j", "k", "Space", "Enter", "r"], ["Esc", "r"]]); // alone, the rail names only the keys that act there
+});
+
+test("the app's root takes no box: the shell is a child of the body", () => assert.ok(CSS.includes("#app,#page{display:contents}")));
 
 test("docTooBig: each text is at most 1 MiB UTF-8 once its line ends are \\n", () => {
   const MiB = 1048576;
@@ -852,7 +1023,7 @@ test("docKeep: while the editor is open its pane is never replaced, so the text 
 
 const DOCED = { text: "# d\nnew\n", base: "# d\n", file: "docs/d.md", branch: "feat/x" }, DPLACE = { repo: "/r/forge", track: "/w/feat-x", tab: "design" };
 test("Doc: one form to /doc with the identity as hidden fields, the text and the base as defaultValue, keyed on the file", async () => {
-  const tree = all(html`<${Doc} edit=${DOCED} place=${DPLACE} />`), form = one(tree, "form", "docedit");
+  const tree = all(html`<${Doc} edit=${DOCED} place=${DPLACE} back=${at("design")} />`), form = one(tree, "form", "docedit");
   assert.equal(form.props.action, "/doc");
   assert.equal(form.props.method, "post");
   assert.deepEqual({ ...hidden(form), base: undefined }, { base: undefined, repo: "/r/forge", track: "/w/feat-x", tab: "design", file: "docs/d.md", branch: "feat/x" });

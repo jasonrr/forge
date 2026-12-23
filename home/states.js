@@ -131,6 +131,7 @@ const PENDING = ["pressed", "step"], ENDED = ["ran", "refused", "unknown"], REST
 export const TAP_STEPS = [
   ["press", ["idle", ...ENDED], "pressed", "The pressed button says its doing-word, and every button of the form is off."],
   ["press again", PENDING, null, "Refused: a button that is off sends nothing."],
+  ["press the same answer elsewhere", PENDING, null, "Refused: a form that sends the same action for the same id, card or key is off too, and its same button says the same."],
   ["a step of this tap", PENDING, "step", "The button says the step."],
   ["a step of another tap", TAP_STATES, null, "Nothing changes."],
   ["a step after the answer", REST, null, "Nothing changes."],
@@ -209,4 +210,31 @@ export const START_STEPS = [
   ["the answer: lost", ["starting", "closed"], ["lost", "closed"], "Every typed and picked value is as before."],
   ["close", ["loading", ...OPEN, ...SAID], ["closed"], "Refused while a start is on its way: it would look like a cancel."],
   ["go back", ["starting"], ["closed"], "The browser's Back. The start goes on, and its answer is only a toast."],
+];
+
+// --- Table 5: an open track ---
+// where: only the list; the list with the track beside it (peek); the track alone (page). track: "a" and "b" are two rows with a track, "none" is a row that has none. tab: three of the six (each other one is as "plan"). wide: the window has room for a peek (PEEK_MIN).
+// focus: in the list or in the text field of the open track. typed: the tracks whose text is kept. sel, acted and repo stand beside the table: the selected row, the row that the last key acted on, and the filter. stream: what holds a connection open. screen: what stands where the track is drawn (trackScreen).
+export const TRACK = { where: ["list", "peek", "page"], track: [null, "none", "a", "b"], tab: [null, "overview", "chat", "plan"], wide: [true, false], focus: ["list", "field", "pane"], typed: ["", "a", "b", "ab"], stream: ["page", "page+chat"], screen: [null, "track", "none", "gone"] };
+// [step, what it can change, the rule]. Whatever else changes is a fault.
+const OPENS = ["where", "track", "tab", "stream", "screen"];
+export const TRACK_STEPS = [
+  ["Space", OPENS, "Opens the selected row's track, and closes it again. In a narrow window the same address is drawn as the page. A row with no track opens nothing."],
+  ["click a title", [...OPENS, "sel", "focus"], "That row is the selected one, and its track opens; another one that was open goes."],
+  ["j or k", ["sel", "track", "stream", "screen", "focus"], "From anywhere but a text field. The selection moves and the open peek goes with it, on the same tab."],
+  ["Enter", ["acted"], "Acts on the selected row. In a text field it is the field's own key and acts on no row."],
+  ["an arrow key", ["sel", "track", "stream", "screen"], "The arrows, Home, End and Page keys. In the list as j and k. After a click in the track they scroll it, and the selection stays."],
+  ["click in the track", ["focus"], "The part that was clicked takes the focus: the keys that scroll are its own."],
+  ["Escape", [...OPENS, "focus"], "Leaves the text field first. Then it closes the track."],
+  ["open the full page", ["where"], "The same track on the same tab."],
+  ["the way back", [...OPENS, "focus"], "From the page to the list it came from, with its filter and its grouping."],
+  ["pick a tab", ["tab", "stream", "focus"], "The chat's stream opens with its tab, and stays while the track is open."],
+  ["pick a repository", ["repo"], "The filter of the list. An open peek stays."],
+  ["resize", ["wide", "where"], "The peek and the page are two drawings of one address."],
+  ["reload", ["focus", "stream", "where", "acted"], "The address is the source. A chat whose tab is not the open one is not mounted again."],
+  ["the track goes", ["screen", "stream", "focus", "sel"], "It was paused, merged or removed. The page says so, with a way back; it draws nothing old."],
+  ["the track comes back", ["screen", "stream", "sel"], "The next data draws it again."],
+  ["new data arrives", [], "Nothing that a person sees of the place or of what was typed changes."],
+  ["type", ["typed", "focus"], "In the open track. The text is that track's."],
+  ["send", ["typed", "focus"], "The POST ran: its text is done with."],
 ];

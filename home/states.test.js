@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runs, tracks, homeRow, statusOf, toneOf, toastOf, trackState } from "./model.js";
 import { TONES } from "./design.js";
-import { tapsOf } from "./app/taps.js";
-import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid } from "./app/logic.js";
+import { tapsOf, typedOf, nameOf as formName, sentOf, savedMap } from "./app/taps.js";
+import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid, homeKey, tabEmpty, PEEK_MIN, openOf, frameOf, toPeek, toTab, toFull, toClosed, toggled, selectedOf, trackScreen, chatShown, streamOf } from "./app/logic.js";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { emptyData } from "./load.js";
-import { STATUSES, ROW_STATUS, MODIFIERS, DIFFERS, TAP_STATES, TAP_STEPS, WHERE, WHERE_STEPS, WHERE_DATA, START_STATES, START_STEPS } from "./states.js";
+import { STATUSES, ROW_STATUS, MODIFIERS, DIFFERS, TAP_STATES, TAP_STEPS, WHERE, WHERE_STEPS, WHERE_DATA, START_STATES, START_STEPS, TRACK, TRACK_STEPS } from "./states.js";
 
 // A known difference: want is what should hold and does not. The second test fails the day it holds: then take the known difference out.
 const known = (name, why, want) => {
@@ -122,8 +122,9 @@ const CHOICES = [["Merge", { name: "pick", value: "Merge" }], ["Send back", { na
 const FORMS = {
   A: { row: "r1", action: "/answer", hidden: { id: "q1" }, buttons: CHOICES },
   B: { row: "r2", action: "/answer", hidden: { id: "q2" }, buttons: CHOICES },
-  confirm: { row: null, action: "/answer", hidden: { id: "q1", yes: "1" }, buttons: [["Merge", {}]] },
+  confirm: { row: null, action: "/answer", hidden: { yes: "1" }, buttons: [["Merge", {}]] }, // its id is that of the form it asks for
 };
+const TWIN = { row: null, action: "/answer", hidden: { id: "q1", track: "/w", tab: "overview" }, buttons: CHOICES.slice(0, 1) }; // form A's request once more, with one button: the row's own beside the card of the open track
 const WORDS = { Merge: "Merging…", "Merge PR #7": "Merge PR #7…", "Send back": "Send back…" }; // the doing-words, written out
 const HERE = { page: "home", repo: "/r", path: undefined }, AWAY = { page: "track", repo: "/r", path: "/w" };
 const names = Object.keys(FORMS), IDLE = { state: "idle", taps: [], toast: null, anew: false };
@@ -137,10 +138,11 @@ const page = (tapsFrom = tapsOf) => { // tapsFrom: a test gives a broken one
   return w;
 };
 // Preact draws a form with new nodes, or takes it off the screen; then main.js calls taps.draw().
-const gone = (w, f) => { for (const b of w.on[f]?.buttons ?? []) b.isConnected = false; delete w.on[f]; };
-const draw = (w, f) => { gone(w, f); w.on[f] = formOf(FORMS[f], FORMS[f].buttons.map(([label, more], i) => button(i ? label : w.labels[f], more))); w.taps.draw(); };
-const press = (w, [f, i]) => {
-  const form = w.on[f], by = form.buttons[i], me = w.form[f];
+const gone = (w, f) => { for (const n of f === "A" ? ["A", "twin"] : [f]) { for (const b of w.on[n]?.buttons ?? []) b.isConnected = false; delete w.on[n]; } };
+const make = (w, f, form) => formOf(form, form.buttons.map(([label, more], i) => button(i ? label : w.labels[f], more)));
+const draw = (w, f) => { gone(w, f); w.on[f] = make(w, f, f === "confirm" ? { ...FORMS.confirm, hidden: { ...FORMS.confirm.hidden, id: FORMS[w.confirm.of].hidden.id } } : FORMS[f]); if (f === "A") w.on.twin = make(w, f, TWIN); w.taps.draw(); };
+const press = (w, [f, i, where = f]) => { // where: "twin", the other place where form A's request stands
+  const form = w.on[where], by = form.buttons[i], me = w.form[f];
   if (by.disabled) return; // the browser's own rule: a button that is off submits nothing, by a click or by Enter
   const id = "tap" + ++w.n;
   me.taps.push({ id, at: w.place, own: f === "confirm" ? w.confirm : null, by: i, word: WORDS[by.firstChild.data], step: null, left: false });
@@ -168,13 +170,17 @@ const shut = (w) => { w.form[w.confirm.of].state = "idle"; w.confirm = null; gon
 const view = (w) => ({ here: w.place === HERE, confirm: w.confirm?.of ?? null, forms: Object.fromEntries(names.map((f) => {
   const { state, taps, toast, anew } = w.form[f];
   return [f, { state, toast, anew, label: w.labels[f], taps: taps.map(({ by, word, step, left }) => ({ by, word, step, left })), // left: its form was off the screen, which taps.js can remember and the person cannot see
-    buttons: w.on[f]?.buttons.map((b) => ({ text: b.firstChild.data, off: b.disabled, going: b.classes.has("going"), busy: b.attrs["aria-busy"] ?? null })) ?? null }];
+    buttons: seenOf(w.on[f]), twin: f === "A" ? seenOf(w.on.twin) : null }];
 })) });
+const seenOf = (form) => form?.buttons.map((b) => ({ text: b.firstChild.data, off: b.disabled, going: b.classes.has("going"), busy: b.attrs["aria-busy"] ?? null })) ?? null;
 const pending = (v, f) => v.forms[f].taps.length > 0, shown = (v, f) => v.forms[f].buttons !== null;
 const free = (v, f) => (f === "confirm" ? v.confirm !== null : v.confirm === null); // the confirm is modal: under it nothing is pressed
 const drawn = (v, f) => FORMS[f].buttons.map(([label, { off = false }], i) => ({ text: i ? label : v.forms[f].label, off, going: false, busy: null })); // the form with no tap
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const others = (a, b, f) => names.filter((x) => x !== f).every((x) => same(a.forms[x], b.forms[x])); // the other forms are as they were
+// The forms that answer the same request as f: the confirm and the form it asks for.
+const kin = (v, f) => (f === "confirm" ? v.confirm : v.confirm === f ? "confirm" : null), held = (v, f) => { const k = kin(v, f); return !!k && pending(v, k); };
+const wants = (v, f, twin = false) => { const [t] = v.forms[f].taps, off = !!t || held(v, f); return drawn(v, f).slice(0, twin ? 1 : undefined).map((b, i) => (t?.by === i ? { text: t.step ?? t.word, off, going: true, busy: "true" } : { ...b, off: b.off || off })); };
+const others = (a, b, f) => names.filter((x) => x !== f).every((x) => same({ ...a.forms[x], buttons: 0, twin: 0 }, { ...b.forms[x], buttons: 0, twin: 0 })); // the other forms are as they were: what their buttons look like is an invariant
 const to = (state) => (_, b, f) => (b.forms[f].state === state ? null : "it is " + b.forms[f].state);
 const all = (...checks) => (a, b, p) => checks.map((c) => c(a, b, p)).find(Boolean) ?? null;
 const onlyOf = (f, a, b) => (others(a, b, f) ? null : "it changed another form");
@@ -183,14 +189,15 @@ const settled = (kind, title) => all(to(kind), (a, b, f) => (pending(b, f) ? "th
 const late = (v) => !v.here || v.confirm !== null; // an answer that asks first can open no confirm
 
 const ACTIONS = [
-  { name: "press", params: [["A", 0], ["A", 1], ["A", 2], ["B", 0], ["confirm", 0]], can: (v, [f]) => shown(v, f) && !pending(v, f) && free(v, f), pre: (v, [f, i]) => !FORMS[f].buttons[i][1].off, apply: press,
+  { name: "press", params: [["A", 0], ["A", 0, "twin"], ["A", 1], ["A", 2], ["B", 0], ["confirm", 0]], can: (v, [f]) => shown(v, f) && !pending(v, f) && free(v, f), pre: (v, [f, i]) => !FORMS[f].buttons[i][1].off, apply: press,
     post: (a, b, [f, i]) => { const word = WORDS[a.forms[f].buttons[i].text]; return to("pressed")(a, b, f) ?? (b.forms[f].buttons[i].text !== word ? `the button says ${b.forms[f].buttons[i].text}, not ${word}` : onlyOf(f, a, b)); } },
   { name: "press again", params: [["A", 0], ["A", 1], ["A", 2], ["B", 0], ["confirm", 0]], can: (v, [f]) => shown(v, f) && pending(v, f) && free(v, f), pre: () => false, apply: press },
+  { name: "press the same answer elsewhere", params: [["A", 0, "twin"]], can: (v, [f]) => shown(v, f) && pending(v, f) && free(v, f), pre: () => false, apply: press },
   { name: "a step of this tap", params: names, can: pending, apply: (w, f) => { const t = w.form[f].taps[0]; t.step = "Step of " + f + "…"; w.form[f].state = "step"; w.taps.step(t.id, t.step); },
     post: all(to("step"), (a, b, f) => onlyOf(f, a, b)) },
   { name: "a step of another tap", params: names, pre: () => false, apply: (w) => w.taps.step("another page's", "Step of another page…") },
   { name: "a step after the answer", params: names, can: (v, f) => !pending(v, f), pre: () => false, apply: (w, f) => w.taps.step(w.form[f].last ?? "none", "Late step…") },
-  { name: "the label is drawn", params: ["A"], can: shown, apply: (w, f) => { w.labels[f] = w.labels[f] === "Merge" ? "Merge PR #7" : "Merge"; w.on[f].buttons[0].firstChild.data = w.labels[f]; w.taps.draw(); },
+  { name: "the label is drawn", params: ["A"], can: shown, apply: (w, f) => { w.labels[f] = w.labels[f] === "Merge" ? "Merge PR #7" : "Merge"; for (const n of ["A", "twin"]) w.on[n].buttons[0].firstChild.data = w.labels[f]; w.taps.draw(); },
     post: (a, b, f) => to(a.forms[f].state)(a, b, f) ?? (b.forms[f].label === a.forms[f].label ? "the label is the old one" : onlyOf(f, a, b)) },
   { name: "the form is drawn anew", params: names, can: shown, apply: (w, f) => { w.form[f].anew = true; draw(w, f); }, post: (a, b, f) => (same({ ...a.forms[f], anew: true }, b.forms[f]) ? onlyOf(f, a, b) : "the form looks different") },
   { name: "the person leaves", params: ["A", "B"], can: (v) => v.here && !v.confirm, apply: leave, post: (a, b, f) => to(a.forms[f].state)(a, b, f) ?? (shown(b, f) ? "the form is there" : null) },
@@ -209,10 +216,9 @@ const OUTCOME = /\b(Merged|Released|Started|Done)\b/;
 const each = (holds) => (v) => names.every((f) => holds(v.forms[f], v, f));
 const INVARIANTS = [
   { name: "invariant: a form has at most one tap on its way", holds: each((x) => x.taps.length <= 1 && (x.taps.length === 1) === ["pressed", "step"].includes(x.state)) },
-  { name: "invariant: a form with a tap on its way has every button off", holds: each((x) => !x.taps.length || (x.buttons ?? []).every((b) => b.off)) },
-  { name: "invariant: the pressed button says its doing-word or the step of its own tap, and no other button changes", holds: each((x, v, f) => !x.taps.length || !x.buttons || x.buttons.every((b, i) => { const [t] = x.taps, me = i === t.by;
-    return b.text === (me ? t.step ?? t.word : drawn(v, f)[i].text) && b.going === me && b.busy === (me ? "true" : null); })) },
-  { name: "invariant: a form with no tap on its way is as Home drew it", holds: each((x, v, f) => x.taps.length || !x.buttons || same(x.buttons, drawn(v, f))) }, // the postcondition of each answer: every button the tap turned off is as it was
+  { name: "invariant: while a tap is on its way every button that answers the same request is off, in the other place too", holds: each((x, v, f) => !(x.taps.length || held(v, f)) || [...(x.buttons ?? []), ...(x.twin ?? [])].every((b) => b.off)) },
+  { name: "invariant: the pressed button says its doing-word or the step of its own tap, in each place, and no other button changes", holds: each((x, v, f) => !x.taps.length || !x.buttons || (same(x.buttons, wants(v, f)) && (!x.twin || same(x.twin, wants(v, f, true))))) },
+  { name: "invariant: a form with no tap on its way is as Home drew it", holds: each((x, v, f) => x.taps.length || held(v, f) || !x.buttons || (same(x.buttons, drawn(v, f)) && (!x.twin || same(x.twin, wants(v, f, true))))) }, // the postcondition of each answer: every button the tap turned off is as it was
   { name: "invariant: an outcome word is only in the toast of a tap that ran", holds: each((x) => !(x.buttons ?? []).some((b) => OUTCOME.test(b.text)) && (x.state === "ran" || !OUTCOME.test(x.toast ?? ""))) },
 ];
 const LIVENESS = names.flatMap((f) => ["ran", "refused", "unknown"].map((kind) => ({ name: `liveness: ${f} is free again after the answer: ${kind}`, by: ["the answer: " + kind], from: (v) => pending(v, f), to: (v) => !pending(v, f) && (!shown(v, f) || same(v.forms[f].buttons, drawn(v, f))) })));
@@ -241,6 +247,12 @@ test("a tap: the walk sees a defect: an end() that leaves a button off", () => {
   const { fails } = walk({ init: () => page(broken), view, actions: ACTIONS, invariants: INVARIANTS, liveness: LIVENESS });
   assert.ok(fails.some((x) => x.name === "invariant: a form with no tap on its way is as Home drew it"));
   assert.ok(fails.some((x) => x.name.startsWith("liveness: ")));
+});
+
+test("a tap: the walk sees a defect: a tap that turns off only its own form, so the same request is answered twice", () => {
+  const alone = (root) => tapsOf({ querySelectorAll: (s) => root.querySelectorAll(s).filter((f) => f.closest("[data-row]")) }); // it sees the rows only, not the open track
+  const { fails } = walk({ init: () => page(alone), view, actions: ACTIONS, invariants: INVARIANTS, liveness: [] });
+  assert.ok(fails.some((x) => x.name === "precondition: press the same answer elsewhere"));
 });
 
 {
@@ -522,4 +534,94 @@ test("start work: the walk sees a defect: a dialog that opens with a last choice
   assert.ok(walk4(ONE, { refused: (drafts, tap) => drafts.ran(tap.params, tap.pick) }, []).fails.some((f) => f.name === "postcondition: close, then open again" && f.why === "the typed text is gone"));
   const drops = (data, pick, saved) => { const next = startFill(data, pick, saved); return data.issues && !data.issues.some((i) => i.number === next.issue) ? { ...next, issue: null } : next; };
   assert.ok(walk4(LIST, { fill: drops }, []).fails.some((f) => f.name === "postcondition: the answer: refused" && f.why === "a value changed"));
+});
+
+// --- Table 5: an open track ---
+// The world is what main.js keeps: the address, the last list, the window, the selected row and what the browser stores (disk). Each step calls the functions that main.js calls, in its order. "a" has a chat, "b" is Sandboxed and has none, "none" is a row with no track.
+const PATHS5 = { a: "/w/a", b: "/w/b" }, name5 = (path) => Object.keys(PATHS5).find((k) => PATHS5[k] === path) ?? "none", text5 = (path) => "for " + path;
+const world5 = (logic = {}) => ({ toPeek, chatShown, keep: true, ...logic, disk: new Map(), href: "/", under: "/", width: 1650, alive: { a: true, b: true }, saved: "a", focus: "list", acted: null, chat: null, asked: null, data: null, gone: false, form: null });
+const typed5 = (w) => typedOf({ querySelectorAll: () => (w.form ? [w.form.form] : []) }, savedMap("k", () => ({ getItem: (k) => (w.keep ? w.disk.get(k) ?? null : null), setItem: (k, v) => w.disk.set(k, v) })));
+const form5 = (path) => { const text = { name: "text", type: "text", value: "" }, form = { closest: (s) => (s === "[data-row]" ? null : form), getAttribute: () => "/reply", querySelectorAll: (s) => (s === "input[type=hidden]" ? [{ name: "card", value: "c" }, { name: "track", value: path }, { name: "tab", value: "x" }] : [text]) }; text.closest = () => form; return { text, form }; };
+const route5 = (w) => routeOf(w.href), rows5 = (w) => [["a", w.alive.a], ["none", true], ["b", w.alive.b]].filter(([, on]) => on).map(([key]) => ({ key, path: PATHS5[key] ?? null, lane: "flight" }));
+// GET /api/track's answer, and the draw after it.
+const read5 = (w) => {
+  const o = openOf(route5(w)), there = !!o?.path && w.alive[name5(o.path)];
+  w.gone = !!o?.path && !there;
+  w.data = there ? { place: { repo: "/r", track: o.path, tab: o.tab }, chat: name5(o.path) === "a" ? { id: "s1" } : null, pane: { kind: o.tab === "chat" ? "chat" : "doc" } } : null;
+  w.chat = w.chatShown(w.chat, w.data);
+  w.asked = there && (o.tab === "chat" || w.asked === o.path) ? o.path : null; // the track whose chat tab was shown since it opened, worked out here and not by chatShown
+  w.form = there && o.tab !== "chat" ? form5(o.path) : null; // the chat's own box is chat.js's
+  typed5(w).draw();
+  if (!w.form) w.focus = "list";
+};
+const go5 = (w, route) => { if (!route) return; w.href = hrefOf(route); w.under = underOf(route5(w), w.under); read5(w); };
+const sel5 = (w) => { const rows = rows5(w), key = selectedOf(rows, route5(w), w.saved); return rows.some((r) => r.key === key) ? key : null; };
+const key5 = (key) => (w) => {
+  const was = w.acted; w.acted = null;
+  const rows = rows5(w), r = homeKey(key, rows, sel5(w), { typing: w.focus === "field", inside: w.focus === "pane", reading: w.focus === "pane", track: !!openOf(route5(w)) });
+  if (r?.act === "leave") w.focus = "list";
+  if (r?.act === "close") go5(w, toClosed(route5(w), w.under));
+  if (r?.act === "peek") { const to = toggled(route5(w), rows.find((x) => x.key === sel5(w))?.path); if (to) go5(w, to); else w.acted = was; }
+  if (r?.act === "run") w.acted = sel5(w);
+  if (r?.cur) { w.saved = r.cur; w.focus = "list"; if (openOf(route5(w))) go5(w, w.toPeek(route5(w), rows.find((x) => x.key === r.cur).path)); }
+};
+const place5 = (w) => { const route = route5(w), o = openOf(route); return { where: frameOf(route, w.width), track: o && name5(o.path), tab: o && o.tab, screen: o && trackScreen({ path: o.path, data: w.data, gone: w.gone }).kind, repo: placeOf(listRoute(w.under)).repo }; };
+const load5 = (w) => { const n = { ...w, chat: null, asked: null, focus: "list", acted: null, form: null, data: null, gone: false }; n.under = underOf(route5(n), n.under); read5(n); return n; }; // what a reload makes of the address and of what the browser stores
+const kept5 = (w) => Object.values(PATHS5).filter((path) => { const at = { ...w, form: form5(path) }; typed5(at).draw(); return at.form.text.value; }).map(name5).join("");
+const view5 = (w) => { const p = place5(w), o = openOf(route5(w)), n = load5(w); return { ...p, wide: w.width >= PEEK_MIN, focus: w.focus, typed: kept5(w), sel: sel5(w), acted: w.acted, asked: w.asked, stream: [streamOf({ home: {}, track: w.data }) && "page", w.chat && "chat"].filter(Boolean).join("+"),
+  alive: Object.keys(w.alive).filter((k) => w.alive[k]).join(""), again: same(place5(n), p) && kept5(n) === kept5(w) && sel5(n) === sel5(w), field: w.form ? w.form.text.value === (kept5(w).includes(name5(o.path)) ? text5(o.path) : "") : null }; };
+const listed = (v) => v.where !== "page", shown5 = (v) => v.screen === "track", nav = (f) => (w, p) => { w.acted = null; go5(w, f(route5(w), p, w)); };
+const STEPS5 = [
+  { name: "Space", params: [0], can: listed, pre: (v) => v.focus === "list" && (v.track !== null || !["none", null].includes(v.sel)), apply: key5(" "), wants: (a, b) => (a.track ? b.track === null : b.track === a.sel && b.tab === "overview") },
+  { name: "click a title", params: ["a", "b"], can: (v, p) => listed(v) && v.alive.includes(p), apply: (w, p) => { w.acted = null; w.saved = p; w.focus = "list"; go5(w, w.toPeek(route5(w), PATHS5[p])); }, wants: (a, b, p) => b.track === p && b.sel === p && (!a.tab || b.tab === a.tab) },
+  { name: "j or k", params: ["j", "k"], can: listed, pre: (v) => v.focus !== "field", apply: (w, p) => key5(p)(w), wants: (a, b) => !!a.track === !!b.track && (!b.track || b.track === b.sel) },
+  { name: "an arrow key", params: ["ArrowDown", "End"], can: listed, pre: (v) => v.focus === "list", apply: (w, p) => key5(p)(w), wants: (a, b) => !!a.track === !!b.track && (!b.track || b.track === b.sel) },
+  { name: "click in the track", params: [0], can: (v) => shown5(v) && v.tab !== "chat", apply: (w) => { w.acted = null; w.focus = "pane"; }, wants: (a, b) => b.focus === "pane" },
+  { name: "Enter", params: [0], can: listed, apply: key5("Enter"), wants: (a, b) => b.acted === (a.focus === "list" ? a.sel : null) },
+  { name: "Escape", params: [0], apply: key5("Escape"), wants: (a, b) => (a.focus === "field" ? b.focus === "list" && b.track === a.track : b.track === null) },
+  { name: "open the full page", params: [0], can: (v) => v.where === "peek" && v.track !== "none", apply: nav(toFull), wants: (a, b) => b.where === "page" },
+  { name: "the way back", params: [0], can: (v) => v.where === "page", apply: nav((r, _, w) => toClosed(r, w.under)), wants: (a, b) => b.where === "list" },
+  { name: "pick a tab", params: TRACK.tab.filter(Boolean), can: shown5, apply: nav(toTab), wants: (a, b, p) => b.tab === p },
+  { name: "pick a repository", params: [null, "/r"], can: listed, apply: nav((r, p) => routeOf(placeHref(toRepo(placeOf(r), p)))), wants: (a, b, p) => b.repo === p },
+  { name: "resize", params: [1650, PEEK_MIN, PEEK_MIN - 1, 390], apply: (w, p) => { w.acted = null; w.width = p; }, wants: (a, b, p) => b.wide === p >= PEEK_MIN },
+  { name: "reload", params: [0], apply: (w) => Object.assign(w, load5(w)), wants: () => true },
+  { name: "the track goes", params: ["a", "b"], can: (v, p) => v.alive.includes(p), apply: (w, p) => { w.acted = null; w.alive = { ...w.alive, [p]: false }; read5(w); }, wants: (a, b, p) => a.track !== p || b.screen === "gone" },
+  { name: "the track comes back", params: ["a", "b"], can: (v, p) => !v.alive.includes(p), apply: (w, p) => { w.acted = null; w.alive = { ...w.alive, [p]: true }; read5(w); }, wants: (a, b, p) => a.track !== p || b.screen === "track" },
+  { name: "new data arrives", params: [0], apply: (w) => { w.acted = null; read5(w); }, wants: () => true },
+  { name: "type", params: [0], can: (v) => shown5(v) && v.tab !== "chat", apply: (w) => { w.acted = null; w.focus = "field"; w.form.text.value = text5(openOf(route5(w)).path); typed5(w).note(w.form.text); }, wants: (a, b) => b.typed.includes(a.track) && b.focus === "field" },
+  { name: "send", params: [0], can: (v) => v.focus === "field" && v.typed.includes(v.track), apply: (w) => { w.acted = null; typed5(w).forget(formName(w.form.form), sentOf(w.form.form)); w.form.text.value = ""; w.focus = "list"; }, wants: (a, b) => !b.typed.includes(a.track) },
+].map((s) => ({ ...s, post: (a, b, p) => { const can = [...TRACK_STEPS.find(([n]) => n === s.name)[1], "alive", "again", "field", "asked", ...(b.acted === null ? ["acted"] : [])], bad = Object.keys(a).filter((k) => !same(a[k], b[k]) && !can.includes(k)); return bad.length ? "it changed " + bad : s.wants(a, b, p) ? null : "it did not do it"; } }));
+const INVARIANTS5 = [
+  { name: "a value is one of the table's", holds: (v) => Object.entries(TRACK).every(([k, list]) => list.includes(v[k])) },
+  { name: "the address alone gives the same place again, and the kept texts are there", holds: (v) => v.again },
+  { name: "a chat stream only for the open track, and only when that track has a chat", holds: (v) => v.stream === "page" || (v.track === "a" && v.screen === "track") },
+  { name: "no chat stream before the chat tab was shown", holds: (v) => v.stream === "page" || !!v.asked },
+  { name: "the open chat tab has its stream", holds: (v) => !(v.track === "a" && v.screen === "track" && v.tab === "chat") || v.stream === "page+chat" },
+  { name: "something stands where the track is drawn, and never a track that is gone", holds: (v) => (v.where === "list") === (v.screen === null) && (v.screen !== "track" || v.alive.includes(v.track)) },
+  { name: "the text field has its own track's text", holds: (v) => v.field !== false },
+  { name: "the row of the open track is the selected one", holds: (v) => !["a", "b"].includes(v.track) || !v.alive.includes(v.track) || v.sel === v.track },
+  { name: "beside the list only where the list keeps its width", holds: (v) => v.where !== "peek" || v.wide },
+];
+const LIVE5 = [{ name: "the list can always be reached with Escape alone", by: ["Escape"], from: () => true, to: (v) => v.where === "list" }, { name: "and with the way back from every page", by: ["the way back"], from: (v) => v.where === "page", to: (v) => v.where === "list" }];
+const walk5 = (logic, live = LIVE5, steps = STEPS5) => walk({ init: () => world5(logic), view: view5, actions: steps, invariants: INVARIANTS5, liveness: live });
+const seen5 = walk5();
+
+test("an open track: no step breaks its rule, and there is always a way back", () => assert.deepEqual(seen5.fails.slice(0, 5), []));
+
+test("an open track: the walk makes each step of the table and no other, and reaches each value", (t) => {
+  t.diagnostic(`${seen5.nodes.size} states, ${seen5.edges.length} steps`);
+  assert.deepEqual([...new Set(seen5.edges.map((e) => e.action))].sort(), TRACK_STEPS.map(([n]) => n).sort());
+  for (const [k, list] of Object.entries(TRACK)) assert.deepEqual(list.filter((x) => ![...seen5.nodes.values()].some((n) => n.view[k] === x)), [], k);
+});
+
+test("an open track: the walk sees a defect: a peek that forgets its tab, a text that only the page's memory has, and a chat that is mounted before its tab was shown", () => {
+  const fails = (logic, name, why) => assert.ok(walk5(logic, []).fails.some((f) => f.name === name && (!why || f.why === why)), name);
+  fails({ toPeek: (r, path) => toPeek(toTab(r, undefined), path) }, "postcondition: j or k", "it changed tab");
+  fails({ keep: false }, "the text field has its own track's text");
+  fails({ chatShown: (_, d) => (d?.chat ? "s1" : null) }, "no chat stream before the chat tab was shown");
+});
+
+test("table 5: the selected row is the open track's; with that row gone, or filtered away, none is", () => {
+  const rows = [{ key: "a", path: "/w/a" }, { key: "b", path: null }], on = (href) => selectedOf(rows, routeOf(href), "b");
+  assert.deepEqual([on("/"), on("/?peek=%2Fw%2Fa"), on("/?peek=%2Fw%2Fgone"), on("/?peek=")], ["b", "a", "", "b"]);
 });

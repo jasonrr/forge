@@ -35,15 +35,20 @@ export const homeAsk = ({ repo, gone, auto: addr }, auto) => ({ repo, gone: auto
 const DOING = new Map([["Merge", "Merging…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Done", "Recording…"], ["Remove worktree", "Removing worktree…"], ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"]]);
 export const doing = (label) => DOING.get(label) ?? (/^Start( work| it with Full access)?$/.test(label) ? "Starting…" : label + "…");
 
+export const SCROLLS = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "];
 // Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
-// Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "start", "toast"), {} for a key that is taken and does nothing, null for a key that is not Home's.
-// inside: the key was pressed in the open part of a row, whose own controls take Enter: the selected row may be another one.
-export function homeKey(key, rows, cur, { held = false, toast = false, inside = false } = {}) {
-  if (key === "Escape") return toast ? { act: "toast" } : null;
+// Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "start", "toast", "peek", "close", "fold", "leave"), {} for a key that is taken and does nothing, null for a key that is not Home's.
+// reading: it was pressed in a track, where the keys that scroll are the browser's: the person is in the track's text, not in the list. open: a row's open part is drawn.
+// inside: the key was pressed in the open part of a row or in a track, whose own controls take Enter: the selected row may be another one. typing: it was pressed in a text field, which has every key but Escape. track: one is open, beside the list or alone.
+export function homeKey(key, rows, cur, { held = false, toast = false, inside = false, reading = false, typing = false, open = false, track = false } = {}) {
+  if (typing) return key === "Escape" ? { act: "leave" } : null;
+  if (reading && SCROLLS.includes(key)) return null;
+  if (key === "Escape") return toast ? { act: "toast" } : open ? { act: "fold" } : track ? { act: "close" } : null;
   if (key === "r") return held ? {} : { act: "refresh" };
   if (key === "n") return held ? {} : { act: "start" };
+  if (key === " ") return held ? {} : rows.length ? { act: "peek" } : null;
   if (!rows.length || (inside && key === "Enter")) return null;
-  const i = Math.max(0, rows.findIndex((r) => r.key === cur)), to = (n) => ({ cur: rows[Math.max(0, Math.min(rows.length - 1, n))].key });
+  const i = rows.findIndex((r) => r.key === cur), to = (n) => ({ cur: rows[Math.max(0, Math.min(rows.length - 1, n))].key }); // no selected row (the open track has none here): the first step gives the first row
   const step = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[key];
   if (step) return to(i + step);
   if (!["Home", "End", "Enter", "o"].includes(key)) return null;
@@ -64,7 +69,8 @@ export const leftPlace = (at, now) => at.page !== now.page || at.repo !== now.re
 
 // Two routes with other data under them: another track, or one of them is a Track page. The lists share one read of Home, whatever their filter, and Start is a dialog over them; another tab of a track is the same too.
 // first: the repository the server shows for an address that names none.
-export const elsewhere = (a, b, first) => { const place = ({ page, params }) => (page === "track" ? { page: true, repo: params.repo ?? first, path: params.path } : { page: false }); return leftPlace(place(a), place(b)); };
+// A track beside the list is the same place as that track alone: only its worktree says which one it is.
+export const elsewhere = (a, b, first) => { const [x, y] = [a, b].map(openOf); return !!x !== !!y || (!!x && (x.path !== y.path || (a.page === "track" && b.page === "track" && (x.repo ?? first) !== (y.repo ?? first)))); };
 
 // What a POST that got no JSON answer says. The server refuses a text that is too long (413) before it runs anything. Else the network cannot tell a POST that never left from one
 // whose answer was lost (lost). status: undefined when nothing answered.
@@ -165,11 +171,12 @@ export function answered(result, { at, now, openConfirm, own, route, under, star
 export const VIEWS = [["home", "Home"], ["backlog", "Backlog"], ["done", "Done this week"]];
 export const isList = (page) => VIEWS.some(([v]) => v === page);
 // repo: a repository's root, or null for all. needs is Home's only.
-export const placeOf = ({ page, params = {} }) => ({ view: page, repo: params.repo ?? null, group: params.group === "status" ? "status" : "repo", needs: page === "home" && params.needs === "1" });
+// peek and tab are there only while a track is open beside the list: they stay when the list is filtered or grouped, and go with a change of the view.
+export const placeOf = ({ page, params = {} }) => ({ view: page, repo: params.repo ?? null, group: params.group === "status" ? "status" : "repo", needs: page === "home" && params.needs === "1", ...(params.peek === undefined ? {} : { peek: params.peek, tab: params.tab }) });
 // find: the Backlog's search, { q, by, label }: it stays while the view and the repository stay.
-export const placeHref = ({ view, repo, group, needs }, find = {}) => hrefOf({ page: view, params: { repo, group: group === "status" ? "status" : null, needs: needs && view === "home" ? "1" : null, ...find } });
+export const placeHref = ({ view, repo, group, needs, peek, tab }, find = {}) => hrefOf({ page: view, params: { repo, group: group === "status" ? "status" : null, needs: needs && view === "home" ? "1" : null, ...find, peek, tab } });
 // The steps. The filter and the grouping survive a change of the view.
-export const toView = (at, view) => ({ ...at, view, needs: false });
+export const toView = ({ repo, group }, view) => ({ view, repo, group, needs: false });
 export const toRepo = (at, repo) => ({ ...at, repo });
 export const toGroup = (at) => ({ ...at, group: at.group === "repo" ? "status" : "repo" });
 export const toNeeds = (at) => ({ ...at, view: "home", needs: !at.needs }); // from another view it goes to Home with it on
@@ -334,6 +341,65 @@ export const startSaid = ({ lost = false, field = null, toast: { title, text } }
 
 // The height of the page's foot that a phone's keyboard hides. high: innerHeight, which the keyboard does not change. v: window.visualViewport; a page that is zoomed in shows less of it too, and has no keyboard to clear.
 export const covered = (high, v) => (v.scale > 1 ? 0 : Math.max(0, high - v.height - v.offsetTop));
+
+// --- An open track: beside the list (the peek) or alone (the page). main.js, the components and the walk of states.test.js (table 5) use these functions and no others. ---
+// Two addresses show one: /track, and a list's own address with `peek` (the track's worktree; empty: the selected row has none) and `tab`. The width decides only how the second is drawn, so a resize loses nothing.
+export const PEEK_MIN = 1100; // px of window: the narrow rail, the list's least width and the peek
+export const openOf = ({ page, params }) => (page === "track" ? { repo: params.repo, path: params.path, tab: params.tab ?? "overview", edit: params.edit } : isList(page) && params.peek !== undefined ? { repo: params.repo, path: params.peek || null, tab: params.tab ?? "overview", edit: params.edit } : null);
+export const frameOf = (route, width) => (!openOf(route) ? "list" : route.page === "track" || width < PEEK_MIN ? "page" : "peek");
+// The steps. The tab stays from track to track; an open editor does not.
+export const toPeek = ({ page, params }, path) => ({ page, params: { ...params, peek: path ?? "", edit: undefined } });
+export const toTab = ({ page, params }, tab, edit) => ({ page, params: { ...params, tab, edit } });
+// True when the step from a to b only opens or closes the editor of the same tab. That is no new place: it takes the place of a in the history, so one Back leaves the tab, whatever was typed.
+export const onlyEdit = (a, b) => { const bare = ({ page, params }) => hrefOf({ page, params: { ...params, edit: null } }); return a.params.edit !== b.params.edit && bare(a) === bare(b); };
+export const toFull = (route, own) => { const { repo, path, tab, edit } = openOf(route); return { page: "track", params: { repo: own ?? repo, path, tab, edit } }; }; // own: the track's repository; a list's is only its filter
+export const toClosed = (route, under = "/") => { const { page, params: { peek, tab, edit, ...params } } = isList(route.page) ? route : listRoute(under); return { page, params }; };
+export const rowAt = (home, path) => (path && home?.lanes.flatMap((l) => l.rows).find((r) => r.href && routeOf(r.href).params.path === path)) || null; // the track's row of Home
+export const toggled = (route, path) => (openOf(route) ? toClosed(route) : path ? toPeek(route, path) : null); // Space on the selected row; path: its track's, or null
+// The selected row: with a track open the row of that track, so Enter never acts on another one than the person looks at. rows: { key, path }. saved: the last one that the person selected.
+export const selectedOf = (rows, route, saved) => { const { path } = openOf(route) ?? {}; return path ? rows.find((r) => r.path === path)?.key ?? "" : saved; }; // "": the open track has no row here, so no row is selected and Enter does nothing
+// What stands where the track is drawn: the track itself or one screen that says why not, so it is never blank and never another track. data: GET /api/track's last answer for this track. gone: the server said that it is not there. failed: the last read got no answer.
+export function trackScreen({ path, data = null, gone = false, failed = false }) {
+  if (!path) return { kind: "none", title: "Nothing to show here.", text: "This row has no track page. What you can do with it is in the row." };
+  if (gone) return { kind: "gone", title: "This track is gone.", text: "It was paused, merged or removed." };
+  if (data) return { kind: "track" };
+  return failed ? { kind: "failed", title: "Could not load the track.", text: "Web Home did not answer." } : { kind: "loading", title: "Loading" };
+}
+// Which chat is mounted, as its name, or null. It mounts when its tab is first shown, not before: each mounted chat holds a stream open, and a browser gives one address 6. It then stays while the same track is open, hidden on the other tabs. was: the one that is mounted now.
+export const chatShown = (was, d) => { const key = d?.chat ? d.place.track + "|" + d.chat.id : null; return key && (d.pane.kind === "chat" || was === key) ? key : null; };
+// The address of the page's own stream, or null before its data came. There is one, also with a track open: the server's digest of a track holds Home's too.
+// loading: the open track's data is on its way. Then the page keeps the stream it has (was): j and k pass many tracks, and each stream costs the server a read.
+export const streamOf = ({ home = null, track = null, loading = false, was = null }) => {
+  if (loading) return was;
+  if (track) { const { repo, track: path, tab } = track.place; return "/events?" + new URLSearchParams({ repo, path, tab, at: "track" }); }
+  return home && "/events?" + (home.here ? "repo=" + encodeURIComponent(home.here.root) + "&" : "") + "at=home";
+};
+
+// The six phases of a track, as its header names them, and its status in words: the list's own group, and what is asked of the person.
+export const PHASES = ["Design", "Plan", "Build", "Review", "Merge", "Live"];
+export const statusWords = (row) => { const { group } = row.t.status, [, label] = GROUPS.find(([k]) => k === groupKey(row)); return group === "needs" ? ["Needs you", label === "Other" ? null : label] : [group === "done" ? "Done" : label, null]; };
+// The 24 pieces of an activity as texts: the time, then what happened in it. a: { step, end (seconds), tools, failed, waiting, commits }.
+export const bucketsOf = (a) => a.tools.map((n, i) => { const at = (k) => new Date((a.end - (24 - k) * a.step) * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), some = (k, one) => (k ? `${k} ${one}${k === 1 ? "" : "s"}` : null), waited = Math.round(a.waiting[i] / 60);
+  return at(i) + " to " + at(i + 1) + ": " + ([some(n, "tool"), a.failed[i] ? a.failed[i] + " failed" : null, some(a.commits[i], "commit"), waited ? `waited ${waited} min for you` : null].filter(Boolean).join(", ") || "quiet"); });
+
+// What the open tab of a track says when it has nothing to show, or null when it has something. The one place that decides it, so a tab is never blank. d: GET /api/track's data.
+// Gives { key, title, text, act, step }: act is { label, tab } or { label, href }; step: the row's own step fills the tab, so its button stands there too.
+export function tabEmpty({ tabs, t, pane, rail }) {
+  const tab = tabs.find((x) => x.on), has = (key) => !tabs.find((x) => x.key === key).empty;
+  if (!tab.empty || pane.edit) return null;
+  const at = t.phase?.at ?? 0, boxed = t.runs.where === "sandbox", busy = ["work", "wrap", "needs"].includes(t.status.group), over = { label: "See the overview", tab: "overview" };
+  const look = has("chat") ? { label: "Open the chat", tab: "chat" } : boxed && tab.key !== "chat" ? { label: "See its steps", tab: "chat" } : over, plan = has("plan") ? { label: "Read the plan", tab: "plan" } : look;
+  const writes = busy ? "The agent is" : "No agent is", small = "This work went straight to the build.";
+  const says = {
+    chat: boxed ? ["A Sandboxed run has no chat. Its questions show here.", (rail.ask?.requests ?? []).some((q) => q.typed) ? "You can leave a note for the next step below." : "What it did last is below.", over] : ["No chat.", "No agent on this track can chat now.", over],
+    plan: ["No plan.", at === 0 ? "The design comes first." : at === 1 ? writes + " writing it now." : small, at === 0 && has("design") ? { label: "Read the design", tab: "design" } : look],
+    design: ["No design.", at === 0 ? (busy ? "The agent is still working on it." : writes + " writing it now.") : has("plan") ? "This work was small enough to start with a plan." : small, plan],
+    pr: ["No pull request.", "The agent opens a draft when it starts to build.", plan],
+    issues: ["No linked issue.", "This track started from a brief.", t.repo ? { label: "See the backlog of " + t.repo.label, href: hrefOf({ page: "backlog", params: { repo: t.repo.root } }) } : over],
+  };
+  const [title, text, act] = says[tab.key];
+  return { key: tab.key, title, text, act, step: !!pane.step };
+}
 
 // The heading of the page and the title of its tab. n: how many tracks need the person, when known.
 export const headOf = (at, home) => { const repo = filterOf(at, home); return { view: VIEWS.find(([v]) => v === at.view)[1], repo: repo && nameOf(repo, home) }; };

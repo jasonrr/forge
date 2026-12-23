@@ -356,6 +356,7 @@ export function createLoader(A) {
     async trackDetail(t, tab) {
       const on = t.on ?? null, out = { text: null, issues: [], log: null, error: null };
       const held = t.worktreeUnavailable || unavailable(t.run);
+      if (tab === "overview") tab = "plan"; // the Overview lists the plan's tasks
       if (tab === "design" || tab === "plan") {
         if (!held && t[tab]) try { out.text = await A.readText(`${t.path}/${t[tab]}`, on); } catch (e) { out.error = `can't read ${t[tab]}: ${e?.message ?? e}`; }
       } else if (tab === "pr" && t.pr) {
@@ -367,7 +368,7 @@ export function createLoader(A) {
         out.issues = got.filter((i) => i.failed || i.url?.includes("/issues/")); // gh issue view resolves PR numbers too
       }
       if (held) return out;
-      const lg = await this.git(["log", "-6", "--format=%h%x09%cr%x09%s"], t.path, on);
+      const lg = await this.git(["log", "-5", "--format=%h%x09%cr%x09%s"], t.path, on);
       if (lg.ok) out.log = lg.out.split("\n").filter(Boolean).map((l) => { const [hash, when, ...s] = l.split("\t"); return { hash, when, subject: s.join("\t") }; });
       return out;
     },

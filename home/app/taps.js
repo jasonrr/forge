@@ -2,51 +2,81 @@
 // The taps on their way: what a pressed button shows from the tap until its answer. main.js begins, steps and ends them, and draws them again after each draw. No fetch and no state of the page: a test gives it plain objects.
 import { doing } from "./logic.js";
 
-// A form's own name, to find it again when its row was drawn anew (another lane, another grouping): the row, the action and the hidden fields. Text a person typed is not in it, nor `repo`: that is where the tap comes back to, and the filter changes it.
-export const nameOf = (form) => JSON.stringify([form.closest("[data-row]")?.dataset.row ?? null, form.getAttribute("action"), ...[...form.querySelectorAll("input[type=hidden]")].filter((f) => f.name !== "repo").map((f) => [f.name, f.value])]);
+// A form's own name, to find it again when it was drawn anew (another lane, another grouping, another tab of its track): the row, the action and the hidden fields. Text a person typed is not in it, nor `repo` and `tab`: they say where the tap comes back to.
+// A document's form is its track and its tab: its text, its base, its branch and its file belong together and are kept together, so the server still sees when one of them is not the file's any more.
+const DOC = "/doc", hiddenOf = (form) => [...form.querySelectorAll("input[type=hidden]")], isDoc = (form) => form.getAttribute("action") === DOC;
+export const nameOf = (form) => JSON.stringify([form.closest("[data-row]")?.dataset.row ?? null, form.getAttribute("action"), ...hiddenOf(form).filter((f) => (isDoc(form) ? ["track", "tab"].includes(f.name) : f.name !== "repo" && f.name !== "tab")).map((f) => [f.name, f.value])]);
 const wordsOf = (button) => (button.firstChild?.nodeType === 3 ? button.firstChild : null); // the text node is Preact's own: it stays. An icon has none
 
 export const fieldsOf = (el) => [...el.querySelectorAll("input:not([type=hidden]), textarea")];
+const partsOf = (form) => [...fieldsOf(form), ...(isDoc(form) ? hiddenOf(form).filter((f) => ["base", "branch", "file"].includes(f.name)) : [])];
+// What a form holds at the moment it is sent, as [field, value, checked] of each field: typedOf's forget and find take it.
+export const sentOf = (form) => partsOf(form).map((f) => [f, f.value, f.checked]);
 
-// What a person typed or picked in the open part of a row. The part goes when the row closes, moves to another group or is filtered away, so each value is kept here by its form's name and its own, and put back after each draw.
-// It lasts until its form's POST ran, or the page is loaded again.
-export function typedOf(root) {
-  const kept = new Map(), box = (f) => f.type === "radio" || f.type === "checkbox", keyIn = (name, f) => JSON.stringify([name, f.name, box(f) ? f.value : null]), keyOf = (form, f) => keyIn(nameOf(form), f);
+// A Map of texts that a reload of the page keeps (sessionStorage: this tab's). With no storage, or no room in it, it lasts until the next load.
+export function savedMap(key, store = () => sessionStorage) {
+  let map;
+  try { map = new Map(JSON.parse(store().getItem(key))); } catch { map = new Map(); }
+  const save = () => { try { store().setItem(key, JSON.stringify([...map])); } catch { /* storage refused */ } };
+  return { get: (k) => map.get(k), has: (k) => map.has(k), keys: () => [...map.keys()], set(k, v) { map.set(k, v); save(); }, delete(k) { if (map.delete(k)) save(); } };
+}
+
+// What a person typed or picked in the open part of a row and on a track. The form goes when the row closes, moves to another group or is filtered away, and when another tab or another track is shown. So each value is kept here by its form's name and its own, and put back after each draw.
+// It lasts until its form's POST ran, or Cancel for a document. kept: savedMap's, so a reload keeps it too. The chat's box has its own (chat.js), and the Start dialog too (startDrafts).
+const HOLDS = ".hopen form, .track form:not(.chatbox form)";
+export function typedOf(root, kept = savedMap("forge.typed")) {
+  const box = (f) => f.type === "radio" || f.type === "checkbox", keyIn = (name, f) => JSON.stringify([name, f.name, box(f) ? f.value : null]), keyOf = (form, f) => keyIn(nameOf(form), f);
   return {
-    note(field) { const form = field.closest(".hopen form"); if (form) for (const f of fieldsOf(form)) kept.set(keyOf(form, f), box(f) ? f.checked : f.value); }, // all of them: a radio that is picked takes the pick from another
-    draw() { if (kept.size) for (const form of root.querySelectorAll(".hopen form")) for (const f of fieldsOf(form)) { const v = kept.get(keyOf(form, f)), at = box(f) ? "checked" : "value"; if (v !== undefined && f[at] !== v) f[at] = v; } },
-    // name: the form's name when it was sent; closed since, it has no row to be named by. sent: [field, value, checked] of that moment. What the person typed after it, in the row drawn anew, stays.
-    forget(name, sent) { for (const [f, value, checked] of sent) if (kept.get(keyIn(name, f)) === (box(f) ? checked : value)) kept.delete(keyIn(name, f)); },
+    note(field) { const form = field.closest(HOLDS); if (form) for (const f of partsOf(form)) kept.set(keyOf(form, f), box(f) ? f.checked : f.value); }, // all of them: a radio that is picked takes the pick from another
+    draw() { for (const form of root.querySelectorAll(HOLDS)) for (const f of partsOf(form)) { const v = kept.get(keyOf(form, f)), at = box(f) ? "checked" : "value"; if (v !== undefined && f[at] !== v) f[at] = v; } },
+    // name: the form's name when it was sent; closed since, it has no row to be named by. sent: sentOf's of that moment. What the person typed after it, in the form drawn anew, stays; in a document it stays with its branch and its file, and the text that was saved is its base.
+    forget(name, sent) {
+      const [text, base] = ["text", "base"].map((n) => sent.find(([f]) => f.name === n));
+      if (base && kept.has(keyIn(name, text[0])) && kept.get(keyIn(name, text[0])) !== text[1]) return kept.set(keyIn(name, base[0]), text[1]);
+      for (const [f, value, checked] of sent) if (kept.get(keyIn(name, f)) === (box(f) ? checked : value)) kept.delete(keyIn(name, f));
+    },
     // The form of that name on the screen now: the one that was sent, or the one that took its place. Null when there is none.
-    find(name, sent) { const keys = (fields) => fields.map((f) => keyIn(name, f)).join(); return [...root.querySelectorAll(".hopen form")].find((f) => nameOf(f) === name && keys(fieldsOf(f)) === keys(sent.map(([f]) => f))) ?? null; },
+    find(name, sent) { const keys = (fields) => fields.map((f) => keyIn(name, f)).join(); return [...root.querySelectorAll(HOLDS)].find((f) => nameOf(f) === name && keys(partsOf(f)) === keys(sent.map(([f]) => f))) ?? null; },
+    // The texts that a person typed on a track, for the page that says it is gone: not the fields that only go with them.
+    of: (track) => kept.keys().filter((k) => { const [form, name, picked] = JSON.parse(k); return picked === null && !["base", "branch", "file"].includes(name) && JSON.parse(form).some((p) => p?.[0] === "track" && p[1] === track); }).map((k) => kept.get(k)).filter((v) => v.trim()),
+    // True when an edit of this document that was not saved is kept: its editor then opens again by itself (main.js).
+    edits: (track, tab) => kept.has(JSON.stringify([JSON.stringify([null, DOC, ["track", track], ["tab", tab]]), "text", null])),
   };
 }
 
+// What a form answers: its action and the id, the card or the key that it names, or null for a form with none of them. One thing can be drawn in two places (a row, its open part, the track beside it), and the server runs one answer to it at a time (guard in server.js).
+const thingOf = (form) => { const f = ["id", "card", "key"].map((n) => hiddenOf(form).find((h) => h.name === n)).find(Boolean); return f ? JSON.stringify([form.getAttribute("action"), f.name, f.value]) : null; };
+
 export function tapsOf(root) {
-  const taps = new Map(); // tap id -> { form, by, buttons, name, label, shown, text }: label is what the button says without the tap, shown what the tap wrote last, text what it says now
-  const hold = (t) => { t.buttons = [...t.form.querySelectorAll("button:not(:disabled)")]; for (const b of t.buttons) b.disabled = true; };
-  const paint = (t) => {
-    if (!t.by) return;
-    if (!t.by.isConnected) {
-      if (t.form.getAttribute("action") === "/start") return; // a Start form drawn anew is a new one, maybe for other work: it takes no tap's look
-      const { name, value } = t.by, same = (b) => b.name === name && b.value === value && (name || (wordsOf(b)?.data ?? null) === t.label); // a button with no name is known by its label: one row can have two forms with the same fields
-      const form = [...root.querySelectorAll("form")].find((f) => nameOf(f) === t.name && [...f.querySelectorAll("button")].some(same));
-      if (!form) return; // the row is gone, or the button is not offered now
-      t.form = form; t.by = [...form.querySelectorAll("button")].find(same); t.shown = null;
-      hold(t);
-    }
-    const words = wordsOf(t.by);
+  const taps = new Map(); // tap id -> { form, by, name, thing, label, text, held, looks }: label is what the pressed button says without the tap, text what it says now, held each button that the tap turned off, looks each button that has its look -> { label, wrote }
+  const buttons = (form) => [...form.querySelectorAll("button")];
+  const look = (t, b) => {
+    const words = wordsOf(b), was = t.looks.get(b), label = words && (words.data === was?.wrote ? was.label : words.data); // else new, or a draw wrote the label since
     if (words) {
-      if (words.data !== t.shown) t.label = words.data; // new, or a draw wrote the label since
-      t.text ??= t.by.name === "pick" && t.form.getAttribute("action") !== "/answer" ? "Starting…" : doing(t.label); // a pick is a model of the agent menu, which starts an agent; in an answer it is the choice
-      words.data = t.shown = t.text;
+      if (b === t.by) t.label = label;
+      t.text ??= b.name === "pick" && t.form.getAttribute("action") !== "/answer" ? "Starting…" : doing(label); // a pick is a model of the agent menu, which starts an agent; in an answer it is the choice
+      words.data = t.text;
     }
-    t.by.classList.add("going");
-    t.by.setAttribute("aria-busy", "true");
+    t.looks.set(b, { label, wrote: words && t.text });
+    b.classList.add("going");
+    b.setAttribute("aria-busy", "true");
+  };
+  // Every form that answers the same thing is off, and the same button in each of them has the tap's look: also one that was drawn since.
+  const paint = (t) => {
+    const all = [...root.querySelectorAll("form")], same = (b) => !!t.by && b.name === t.by.name && b.value === t.by.value && (!!b.name || (t.looks.get(b)?.label ?? wordsOf(b)?.data ?? null) === t.label); // a button with no name is known by its label: one row can have two forms with the same fields
+    if (t.by && !t.by.isConnected && t.form.getAttribute("action") !== "/start") { // a Start form drawn anew is a new one, maybe for other work: it takes no tap's look
+      const form = all.find((f) => nameOf(f) === t.name && buttons(f).some(same)); // none: the row is gone, or the button is not offered now
+      if (form) { t.form = form; t.by = buttons(form).find(same); }
+    }
+    for (const form of new Set([t.form, ...(t.thing ? all.filter((f) => thingOf(f) === t.thing) : [])])) {
+      for (const b of form.querySelectorAll("button:not(:disabled)")) { b.disabled = true; t.held.add(b); }
+      const b = form === t.form ? t.by : buttons(form).find(same);
+      if (b) look(t, b);
+    }
   };
   return {
-    // by: the button that was pressed, or null when the browser names none. Every button of the form is off until end.
-    begin(id, form, by) { const t = { form, by: by ?? null, name: nameOf(form), label: null, shown: null, text: null }; taps.set(id, t); hold(t); paint(t); },
+    // by: the button that was pressed, or null when the browser names none.
+    begin(id, form, by) { const t = { form, by: by ?? null, name: nameOf(form), thing: thingOf(form), label: null, text: null, held: new Set(), looks: new Map() }; taps.set(id, t); paint(t); },
     // The step of a tap. Gives its form, or null for a tap that is not this page's or has its answer.
     step(id, text) { const t = taps.get(id); if (!t) return null; t.text = text; paint(t); return t.form; },
     draw() { for (const t of taps.values()) paint(t); },
@@ -54,12 +84,13 @@ export function tapsOf(root) {
       const t = taps.get(id);
       if (!t) return;
       taps.delete(id);
-      for (const b of t.buttons) b.disabled = false;
-      if (!t.by) return;
-      const words = wordsOf(t.by);
-      if (words && words.data === t.shown) words.data = t.label;
-      t.by.classList.remove("going");
-      t.by.removeAttribute("aria-busy");
+      for (const b of t.held) b.disabled = false;
+      for (const [b, { label, wrote }] of t.looks) {
+        const words = wordsOf(b);
+        if (words && words.data === wrote) words.data = label;
+        b.classList.remove("going");
+        b.removeAttribute("aria-busy");
+      }
     },
   };
 }

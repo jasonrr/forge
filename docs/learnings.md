@@ -1975,3 +1975,20 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - The by-branch read asked for 20 pull requests of each head name → two popular names (main, patch-1: forks of strangers) brought 40 heavy rows and the same 502. The weight of a GitHub read is the rows it returns with their checks, not the rows it searches: measure with the worst names, and keep the page small.
 - gh api graphql asks github.com unless --hostname is given, and gh pr list asks the host of the folder → a swap of one for the other changes the host. Name the host and the repository in the call.
 - On a changed set of branches the kept list was marked old but kept → a failed read then gave the old list as if read, with no warning. A kept answer for another question is dropped, not aged.
+
+## home-track (PR #875, 2026-12-22)
+
+- One list of keys that a digest leaves out was used for Home's rows and for the track's own data, because `meta` counts time in the first → in the second `meta` is the state of an issue and a pull request, and a close no longer reached the open page. A key is left out per data set, never by name for all.
+- A walk of the layout check asked for a mark (`.cur`) that any redraw takes away → it failed once in some runs. A walk asks for the thing itself (the row, by its key), not for a mark on it.
+- The kept text of an editor was updated only when the answer of its save also closed the editor → a person who typed on and left was merged against their own save. What is saved is recorded for each save that ran, before any question about what the screen does next.
+- A guard against a second save was keyed by the form element → the same document opened again is another element. Key a guard by the thing (track and tab), not by its form.
+- "No row is selected" became a state that a person can be in (an open track that the filter hides), and an old `Math.max(0, findIndex)` made it row 0 → the first j passed a row over. When a new state gives an old function a value it never had, walk that function with it.
+- A Refresh button that stood only on lists got a second place (the rail beside a track) → the server's answer, which names a list, led the person off the track. A control that is drawn on one more page needs its answer walked from that page.
+- A walk that sends a real POST to the seeded server changes the data for every later step → the failure showed 40 steps further, as "Invalid parameters". A walk of what the page does with an answer fakes the answer.
+- Chrome fires `change` on a dirty text field when it is removed, and Preact has taken the form's hidden fields out by then → the kept text got a name with no track in it. Listen to `input` for a text and to `change` only for a radio or a box.
+- A walk waited until a button was drawn, not until it was on → it failed in 1 of 3 runs. Wait for the state that the next step needs.
+- A walk pressed ArrowDown when `scrollTop` had its last value, some frames before Chrome's `scrollend` → Chrome dropped the key and the walk failed in 1 of 180 rounds. After a key that scrolls, wait for `scrollend`, not for the number.
+- The same walk sent Space with no character, which scrolls nothing in Chrome, and passed because the scroll before it still moved → it failed each time once the walk waited. A wait that is made right can show that the next step never proved anything.
+- `GET /api/track` took the repository from the address, and the address of a track beside the list may name none → for a moment the forms of a track of another repository had the first repository's name. Take a track's repository from its own row.
+- The layout check drew a phone held sideways with a mouse, so no `pointer:coarse` rule was ever drawn there → tabs of 32 px passed. A size that stands for a phone needs touch emulation too, and the first true draw showed that the chat log no longer had its room.
+- A new design replaced parts of an older one and only the new file said so → a reader of the old file believes it. The task that adds a design also puts the `Superseded in part` line in the old one.

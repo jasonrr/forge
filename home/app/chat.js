@@ -2,15 +2,21 @@
 // The event stream draws the log piece by piece; the app never draws it again. The rules of the message shown at once are settle's, in logic.js.
 import { html, useEffect, useRef } from "../vendor/htm-preact.mjs";
 import { settle, unanswered, sendable, takeable } from "./logic.js";
+import { savedMap } from "./taps.js";
 
 const WAIT = 5000; // ms between two reopenings of the stream by itself
 const AGAIN = 1500; // ms before a picture that failed is asked for once more
 const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
 const toEnd = (log, latest) => { log.scrollTop = log.scrollHeight; latest.hidden = true; };
 
-// Text a person typed outlives its chat: what is in the box when the chat goes (another agent took the track, the engine did not answer once, the person left) waits here for the track's next one.
-const drafts = new Map(), boxes = new Map(); // the track -> the text; the track -> what puts text back in the box on screen
+// Text a person typed outlives its chat (another agent took the track, the engine did not answer once, the person left) and a reload of the page: what is in the box is always here too, for the track's next one.
+export const drafts = savedMap("forge.chat"), boxes = new Map(); // the track -> the text; the track -> what puts text back in the box on screen
 const giveBack = (track, text) => { if (!text) return; const put = boxes.get(track); if (put) put(text); else drafts.set(track, text + (drafts.has(track) ? "\n" + drafts.get(track) : "")); };
+
+// The text of each message whose POST has no answer yet, by its track and its number: a chat that was left and opened again can send while the message before is still on its way. A page that is loaded again gets no answer any more, so the text is a draft again: it may have been sent, and the chat above the box shows that.
+const flying = savedMap("forge.flying");
+let flights = 0;
+for (const key of flying.keys().reverse()) { giveBack(JSON.parse(key)[0], flying.get(key)); flying.delete(key); } // the oldest last: giveBack puts a text above the others
 
 // root holds chatTab's markup. Every listener is on root or inside it. onToast(toast): a refusal. onChanged(): the track must be read again; its promise ends when that is drawn. Gives the function that unmounts.
 export function mountChat(root, { onToast, onChanged }) {
@@ -31,7 +37,11 @@ export function mountChat(root, { onToast, onChanged }) {
 
   // A reader at the end of the log stays there when a picture loads late. Asked after the load, the log is taller and nobody is at its end, so the scroll keeps it: only a move up leaves the end.
   let ended = atEnd(log), top = log.scrollTop;
+  log.tabIndex = -1; // a click in the log gives it the keys that scroll
   log.onscroll = () => { ended = atEnd(log) || (ended && log.scrollTop >= top); top = log.scrollTop; };
+
+  const keep = () => { if (box.value.trim()) drafts.set(track, box.value); else drafts.delete(track); }; // after each change of the box
+  root.addEventListener("input", (e) => { if (e.target === box) keep(); }, listen);
 
   // The pictures of the next message: { file, url, node, state: "up" | "ok" | "bad", id }. url is a blob address: it is let go when neither the row, nor the message shown at once, uses it.
   let thumbs = [], urls = [];
@@ -133,6 +143,7 @@ export function mountChat(root, { onToast, onChanged }) {
       if (was?.lost && !pending) { // the answer was lost, but the message was sent: its text must not go twice. Anything typed since stays.
         if (box.value === was.text) box.value = "";
         else if (was.text && box.value.startsWith(was.text + "\n")) box.value = box.value.slice(was.text.length + 1); // what giveBack put in front of it
+        keep();
         setThumbs(thumbs.filter((t) => !was.pics.includes(t)));
         if (said.textContent === was.why) said.hidden = true;
         lostToast?.();
@@ -174,7 +185,7 @@ export function mountChat(root, { onToast, onChanged }) {
     if (f.action.endsWith("/chat/end")) return; // main.js posts it: it asks first, in the app's dialog
     e.preventDefault();
     if (sending.has(f)) return;
-    const may = send ? sendable(text, thumbs) : { ok: true }, pics = send ? thumbs : [];
+    const may = send ? sendable(text, thumbs) : { ok: true }, pics = send ? thumbs : [], flight = JSON.stringify([track, ++flights]);
     if (!may.ok) { if (may.why) refuse(may.why); return; }
     const body = new URLSearchParams(new FormData(f));
     for (const t of pics) body.append("image", t.id);
@@ -182,7 +193,9 @@ export function mountChat(root, { onToast, onChanged }) {
     said.hidden = true; // the refusal of the send before is not this one's
     if (send) {
       held = true;
+      if (text) flying.set(flight, text);
       box.value = ""; // it stays usable: what is typed now is the next message
+      keep();
       move({ text, pics, state: "sending", why: null });
       setThumbs([]);
       toEnd(log, latest);
@@ -197,6 +210,7 @@ export function mountChat(root, { onToast, onChanged }) {
         : { lost: true, said: "No answer came: it may have been sent. Look at the chat before you try again." };
     }
     sending.delete(f);
+    flying.delete(flight); // the answer came: it ran, or the text goes back into the box below
     const echoed = send && !pending; // the stream has shown the message already
     if (send) { held = false; setBtn(); }
     if (r.ok || (r.lost && echoed)) {
@@ -266,9 +280,9 @@ export function mountChat(root, { onToast, onChanged }) {
     over.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   }, { ...listen, capture: true });
 
-  const put = (text) => { box.value = text + (box.value ? "\n" + box.value : ""); };
+  const put = (text) => { box.value = text + (box.value ? "\n" + box.value : ""); keep(); };
   boxes.set(track, put);
-  if (drafts.has(track)) { put(drafts.get(track)); drafts.delete(track); }
+  if (drafts.has(track)) put(drafts.get(track));
   showMode();
   connect();
   return () => {
@@ -276,8 +290,7 @@ export function mountChat(root, { onToast, onChanged }) {
     clearTimeout(timer);
     events.close();
     freeUrls();
-    if (boxes.get(track) === put) boxes.delete(track);
-    if (box.value.trim()) giveBack(track, box.value);
+    if (boxes.get(track) === put) { boxes.delete(track); keep(); } else giveBack(track, box.value.trim() && box.value); // the track's next chat can be there already
   };
 }
 
@@ -288,5 +301,5 @@ export function Chat({ chat, hidden, onToast, onChanged }) {
   shown.current = !hidden;
   useEffect(() => { root.current.innerHTML = chat.html; return mountChat(root.current, { onToast, onChanged }); }, []);
   useEffect(() => { if (!hidden) { if (place.current.end) toEnd(el("log"), el("latest")); else el("log").scrollTop = place.current.top; } }, [hidden]);
-  return html`<div class="tpane" hidden=${hidden} ref=${root}></div>`;
+  return html`<div class="tpane" tabindex="-1" hidden=${hidden} ref=${root}></div>`;
 }
