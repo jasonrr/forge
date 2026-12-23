@@ -911,6 +911,13 @@ test("Track: with a chat and no reply that the run takes, the foot leads to the 
   assert.deepEqual([opened({ focus: { key: "k", repo: "/r/forge", track: "/w/feat-x", tab: "plan" } }), opened({ cls: "btn", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat" })], [[["Message the agent"], ["/focus"]], [["Message the agent"], []]]);
 });
 
+test("Track: Open agent in the foot is the yellow button while the agent waits for the person, also beside a Reply box, and never beside a question", async () => {
+  const RUN = { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", worktree: "/w/feat-x" }, d = await trackData({ tab: "plan" }, { run: RUN });
+  const yellow = (ask) => isClass(trackTree({ ...d, rail: { ...d.rail, ask, acts: [{ label: OPEN_AGENT, focus: { key: "k", repo: "/r/forge" } }] } }), "you").map(txt);
+  assert.deepEqual([yellow(d.rail.ask), yellow({ noReply: { card: "f1", why: "Not now." } }), yellow(null)], [[OPEN_AGENT], [OPEN_AGENT], [OPEN_AGENT]]);
+  assert.deepEqual(yellow({ reply: { ...d.rail.ask.reply, questions: [{ text: "Which?", options: ["A", "B"] }] } }), []);
+});
+
 test("Track: an empty tab says what it waits for, with the row's step and no Pause; a file that cannot be read says so", async () => {
   const data = await trackData({}, { change: (d) => { d.prs = []; d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; } });
   assert.equal(data.pane.step, true);
