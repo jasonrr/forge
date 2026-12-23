@@ -52,6 +52,7 @@ OFF = "The worktree is on detached HEAD. Expected branch feat/x"
     ({"state": "asking", "ask": {"kind": "question", "text": "Red?"}}, "asking", "human", "the agent asks you: Red?"),
     ({"stop_at": NOW - 10, "helpers": 1}, "wrapping", "nobody", "1 helper still running"),
     ({"state": "working", "age": track.QUIET + 60}, "quiet", "nobody", "quiet for 16 min"),
+    ({"state": "working", "age": 3 * track.IDLE}, "idle", "nobody", "idle for 3 days"),
     ({}, "waiting", "human", f"the agent stopped. {OFF}"),
     ({"gone": True}, "waiting", "human", f"the agent stopped. {OFF}"),
 ])

@@ -298,7 +298,8 @@ def answer(run, now, presence=None, only=None):
     live = [s for s in found if not s.get("gone")]
     n, age, actor = pr.get("number"), now - seen(last), None
     tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
-    quiet = f"quiet for {int(age // 60)} min" + tasks
+    days = int(age // IDLE)
+    rest = ("idle", f"idle for {days} day{'' if days == 1 else 's'}" + tasks) if days >= 1 else ("quiet", f"quiet for {int(age // 60)} min" + tasks)
     asking = next((s for s in live if s.get("state") == "asking"), None)
     if got := released(run, pr):
         return got
@@ -323,7 +324,7 @@ def answer(run, now, presence=None, only=None):
         # After the agent's own states: a rebase or a look at another pull request detaches HEAD while the agent works.
         # Before the merge: what is checked out here is not the run's work.
         if last.get("state") == "working" and not last.get("gone"):
-            state, why = "quiet", quiet
+            state, why = rest
         else:
             state, why = "waiting", f"the agent stopped. {off}"
     elif pr.get("state") == "ready":
@@ -339,11 +340,8 @@ def answer(run, now, presence=None, only=None):
             why = f"PR #{n} is not ready to merge: {stop['why']}" if stop["why"] else f"PR #{n} is ready"
     elif last.get("gone"):
         state, why = "ended-session", "the agent's session ended"
-    elif age >= IDLE:
-        days = int(age // IDLE)
-        state, why = "idle", f"idle for {days} day{'' if days == 1 else 's'}" + tasks
-    elif last.get("state") == "working":
-        state, why = "quiet", quiet
+    elif days >= 1 or last.get("state") == "working":
+        state, why = rest
     else:
         state, why = "waiting", "the agent stopped and waits for your message" + tasks
     return {"state": state, "actor": actor or ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}
@@ -354,11 +352,11 @@ def answer(run, now, presence=None, only=None):
 REPLY = ("waiting", "working", "wrapping", "idle", "ready")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
 
 
-def reply_to(run, now, presence=None, states=REPLY, session=None):
+def reply_to(run, now, presence=None, states=REPLY, session=None, anywhere=False):
     """The session that takes the human's Reply, or None when none may be sent now. The engine's own state decides,
     never the multiplexer's status: with a dialog open, text typed to Codex picks an option (spike, 2026-12-09).
     session: only the session with this id (a chat's own), by its own state, whatever another session of the run
-    does (#741)."""
+    does (#741). anywhere: also off the run's branch, for a caller that sends nothing."""
     from . import decisions  # lazy: decisions imports runs
 
     presence = presence or worktree_presence(run)
@@ -381,7 +379,7 @@ def reply_to(run, now, presence=None, states=REPLY, session=None):
         found = []
     typed = [s for s in found if isinstance(s.get("address"), dict) and isinstance(s["address"].get("multiplexer"), str)
              and isinstance(s["address"].get("pane"), str) and session_owns_track(run["card"], s)]
-    return max(typed, key=seen, default=None) if typed and not branch_refusal(run) else None
+    return max(typed, key=seen, default=None) if typed and (anywhere or not branch_refusal(run)) else None
 
 
 NO_INBOX = "This agent has no inbox. Restart this agent."
@@ -782,9 +780,9 @@ def interrupt_to(run, now, presence=None, session=None, proven=True):
     denies it and ends the whole turn (docs/learnings/harnesses.md, "A denied Claude approval"). Working is the session's own
     word (no Stop event came since its last prompt or tool), however long ago and whatever its pull request's
     state: a quiet agent may be stuck in a turn. proven=False: whether a turn runs, even where no Stop is proven
-    for the terminal (the chat's state)."""
+    for the terminal or the worktree is off its branch (the chat's state)."""
     presence = presence or worktree_presence(run)
-    target = reply_to(run, now, presence, REPLY + ("quiet",), session)  # no dialog open, in any state a turn can run in
+    target = reply_to(run, now, presence, REPLY + ("quiet",), session, anywhere=not proven)  # no dialog open, in any state a turn can run in
     state = answer(run, now, presence, session)["state"]
     if target is None or state not in ("working", "quiet") and not (session and target.get("state") == "working"):
         return None
