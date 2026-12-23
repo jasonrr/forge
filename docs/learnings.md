@@ -1975,3 +1975,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - The by-branch read asked for 20 pull requests of each head name → two popular names (main, patch-1: forks of strangers) brought 40 heavy rows and the same 502. The weight of a GitHub read is the rows it returns with their checks, not the rows it searches: measure with the worst names, and keep the page small.
 - gh api graphql asks github.com unless --hostname is given, and gh pr list asks the host of the folder → a swap of one for the other changes the host. Name the host and the repository in the call.
 - On a changed set of branches the kept list was marked old but kept → a failed read then gave the old list as if read, with no warning. A kept answer for another question is dropped, not aged.
+## home-track (PR #875, 2026-12-22)
+
+- One list of keys that a digest leaves out was used for Home's rows and for the track's own data, because `meta` counts time in the first → in the second `meta` is the state of an issue and a pull request, and a close no longer reached the open page. A key is left out per data set, never by name for all.
+- A walk of the layout check asked for a mark (`.cur`) that any redraw takes away → it failed once in some runs. A walk asks for the thing itself (the row, by its key), not for a mark on it.
