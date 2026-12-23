@@ -13,9 +13,12 @@ case "$#:${1:-}" in
 esac
 branch=$(git branch --show-current)
 [ -n "$branch" ] || die "no branch is checked out"
-list=$(gh pr list --head "$branch" --state open --json number,body) || die "gh could not read the pull request of $branch"
-pr=$(jq -er '.[0].number' <<< "$list") || die "$branch has no open pull request"
-body=$(jq -r '.[0].body' <<< "$list")
+list=$(gh pr list --head "$branch" --state open --json number,body,isCrossRepository) || die "gh could not read the pull request of $branch"
+# --head knows only the branch's name, so a fork's pull request can be in the list: this repository's own comes first.
+own=$(jq -c 'sort_by(.isCrossRepository)[0] // empty' <<< "$list") || die "jq could not read what gh printed"
+[ -n "$own" ] || die "$branch has no open pull request"
+pr=$(jq -r .number <<< "$own")
+body=$(jq -r .body <<< "$own")
 [ -n "$body" ] || die "the body of pull request $pr is empty"
 if [ -z "$n" ]; then
   grep '^- \[ \]' <<< "$body" || true

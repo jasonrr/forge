@@ -16,7 +16,7 @@ esac
 EOF
 chmod +x "$t/bin/gh"; export T="$t" PATH="$t/bin:$PATH"
 run() { rm -f "$t/written"; bash "$here/pr-tasks.sh" "$@" > "$t/out" 2>&1; } # merged, as an agent's shell tool does
-body() { jq -n --arg b "$1" '[{number: 7, body: $b}]' > "$t/list"; }
+body() { jq -n --arg b "$1" '[{number: 9, body: "- [ ] T2 — a fork", isCrossRepository: true}, {number: 7, body: $b, isCrossRepository: false}]' > "$t/list"; }
 refused() { ! run "$@" || fail "$*: not refused"; [ ! -e "$t/written" ] || fail "$*: a refused tick wrote the body"; }
 
 old=$'Plan: docs/plans/a.md\n\n- [x] T1 — one\n- [ ] T2 — two `a` $b & \\n\n- [ ] T12 — twelve\n\nText.'
@@ -35,6 +35,7 @@ body $'- [x] T1 — one'; run || fail "an all-ticked list failed"
 body ''; refused tick 1; refused
 echo '[]' > "$t/list"; refused tick 1; refused
 echo 'hint: on stdout' > "$t/list"; refused tick 1
+grep -q 'jq could not read' "$t/out" || fail "an unreadable answer is not named: $(cat "$t/out")"
 body "$old"; touch "$t/fail"; refused tick 2; refused
 
 # No skill writes a body itself: the read before it is what let the hint in.
