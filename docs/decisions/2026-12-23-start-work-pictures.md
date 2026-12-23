@@ -58,3 +58,4 @@ None.
 
 - T1 commit 8839f660, 609caa50 — deviation: `overflow-wrap:anywhere` added after review (a long model name pushed the arrow out of the box) — not fixed: none
 - T2 commit 482f510a — deviation: none — not fixed: none
+- T3 commit f5f04fd6, e06f5d35 — deviation: two more walks with pictures (slow loading, two repositories) after review, because one walk left states out of the table — not fixed: none. Ruled, not changed (review p3): when a picked repository goes away and "no repo" holds a text or picture of its own, that one shows and the other stays under its repository; text did so before
