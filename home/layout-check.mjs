@@ -24,7 +24,7 @@ const findChrome = () => {
 const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
 const upd = (n, update) => JSON.stringify({ n, at: 1, kind: "update", update });
 const command = "tail -15 /tmp/" + "long-directory/".repeat(24) + "run.log";
-const tool = (n, id, sessionUpdate = "tool_call", status = "completed") => upd(n, { sessionUpdate, toolCallId: id, title: command, kind: "execute", status });
+const tool = (n, id, sessionUpdate = "tool_call", status = "completed") => upd(n, { sessionUpdate, toolCallId: id, title: id === "a" ? "A long helper name ".repeat(10) + "› " + command : command, kind: "execute", status });
 const chatOf = (png) => [
   JSON.stringify({ n: 1, at: 1, kind: "said", q: 1, text: "Please make the phone layout use one side margin everywhere.", queued: false, images: [png] }),
   upd(2, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "I read the stylesheet first.\n\n- the bar uses 12 px\n- the chat uses 4 px\n\n" + "```js\nconst margin = 16;\n```\nThe picture is " + png + "\n" } }),
@@ -104,7 +104,8 @@ function inPage(width, label) {
     if (!t.length) continue;
     const r = document.createRange(); let l = Infinity, rt = -Infinity;
     for (const n of t) { r.selectNodeContents(n); for (const q of r.getClientRects()) { l = Math.min(l, q.left); rt = Math.max(rt, q.right); } }
-    if (getComputedStyle(e).textOverflow === "ellipsis") rt = Math.min(rt, box(e).right);
+    const style = getComputedStyle(e);
+    if (style.textOverflow === "ellipsis" && style.overflowX === "hidden") rt = Math.min(rt, box(e).right);
     if (l < 15.5 || rt > cw - 15.5) out.push("c: text " + Math.round(l) + " px from the left and " + Math.round(cw - rt) + " px from the right: " + name(e));
   }
   if (width < 600) for (const sel of [".chat .asst p", ".chat .tools"]) { // the chat's own text has the same 16 px as every page: rule c alone lets 24 pass
@@ -207,11 +208,12 @@ function inPage(width, label) {
   if (label === "track chat") {
     const summaries = [...document.querySelectorAll(".trow > summary")];
     for (const status of ["Ran", "Running"]) {
-      const summary = summaries.find((s) => s.firstChild.textContent.trim() === status);
-      if (!summary) { out.push("k: tool status not drawn: " + status); continue; }
-      const range = document.createRange();
-      range.selectNodeContents(summary.firstChild);
+      const text = summaries.flatMap((s) => [...s.childNodes]).find((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim() === status);
+      if (!text) { out.push("k: tool status not drawn: " + status); continue; }
+      const summary = text.parentElement, range = document.createRange();
+      range.selectNodeContents(text);
       if (range.getClientRects().length !== 1) out.push("k: tool status wraps: " + status);
+      if (range.getBoundingClientRect().right > box(summary).right + 0.5) out.push("k: tool status is clipped: " + status);
       const target = summary.querySelector(".target");
       if (!target.clientWidth || target.scrollWidth <= target.clientWidth || box(target).right > box(summary).right + 0.5) out.push("k: long command does not truncate within the row: " + status);
     }

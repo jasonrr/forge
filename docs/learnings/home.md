@@ -483,3 +483,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - pi relay emits a title before the input, and a status update can repeat the name alone → match by call ID inside watch and preserve the more specific classification when only status changes.
 - Codex exec wraps shell calls in JavaScript and omp eval puts its description in title → replay actual sessions from each reader before choosing which fields to show. Treat malformed arguments and multiline scripts as source, never a display title.
 - A late update to an older tool adds no visible row → keep the current text or thought together, or Markdown delimiters can land in separate disclosures.
+
+## chat-tool-status (PR #926, 2026-12-23)
+
+- A chat flex row inherits `overflow-wrap: anywhere` → a long command can split even “Ran”; reserve one line for the status and let the command and helper name truncate separately.
