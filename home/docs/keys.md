@@ -14,10 +14,6 @@ j and k move the selection from anywhere but a text field. On the Floor they go 
 
 A text field has every key but Escape, which leaves it (`typing`; the Backlog's search box keeps the focus, and Escape clears its text); a text that waits in a field without the focus blocks no key, because it is kept.
 
-The tabs of a track are a tablist (`onTabKey` in `main.js`: the arrows, Home and End open the tab they reach).
-
-Each row of `views.js` (`ListRow`, `IssueRow`, `DoneRow`) has `data-row` (its key) and `data-lane`. Enter presses the row's `data-do`, o its `data-out` link, n the `data-start` link.
-
 Enter never runs in the Done lane and never presses Archive, Try again or a `nokey` button ("Remove worktree", and Done on a Make it live row); a focused link or button keeps its own Enter and Space (but Space on the title of the selected row is the row's: it opens and closes the peek), and a focused summary, select or text field all its keys but Escape (the Backlog's search box too, which holds no new data back).
 
 ## The selection
@@ -26,7 +22,7 @@ The selection is `sessionStorage["forge.cur"]`; the app marks the row again afte
 
 With a track open beside the list the selected row is that track's (`selectedOf`), so Enter never acts on another one than the person looks at.
 
-If the remembered row is absent from new data, no row is selected until it returns or the person moves the selection. Enter and o do nothing without a selected row.
+If the remembered row is absent from new data, no row is selected until it returns or the person moves the selection.
 
 ## Tokens of the Floor and controls of a row
 
@@ -52,4 +48,4 @@ The field that a person types in keeps the focus and its place when List and Flo
 
 ## The title
 
-Title: `titleOf` in `logic.js` (the page and the repository filter, with the Needs-you count before it). While the count is not known (`countKnown` in the JSON) the app keeps the last known one; a title is set also while a busy field holds the new data back.
+While the count is not known (`countKnown` in the JSON) the app keeps the last known one; a title is set also while a busy field holds the new data back.
