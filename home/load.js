@@ -296,7 +296,7 @@ export function createLoader(A) {
       const no = call ? await this.checkWorktree({ root, on, branch }, call) : this.worktreeRefusal({ root, on, branch });
       if (no) return { ok: false, message: no };
       if (way === "sandboxed") { // Sandboxed: an agent tab in the main checkout reads the work, then starts a run for it. /forge:start makes no worktree first, so a run start leaves none behind
-        if (fromPaused) return { ok: false, message: "This issue was paused with work on its branch. Choose Full access to resume it." }; // the engine would start a fresh branch from the base
+        if (fromPaused) return { ok: false, field: "place", message: "This issue was paused with work on its branch. Pick Terminal or In Forge to resume it." }; // the engine would start a fresh branch from the base
         say("Opening the agent…");
         return { ok: true, path: root, task: { skill: "start", args: startArgs({ issue, title, brief, mode, agent: kindFor(agent.key) }) } };
       }
@@ -332,7 +332,7 @@ export function createLoader(A) {
       const branch = draftBranch(draft.plan ? await A.readText(`${root}/${draft.plan}`, on) : null, draft.slug);
       if (await this.hasBranch(root, on, branch) || await this.onOrigin(root, on, branch)) return { ok: false, message: `The branch ${branch} already exists. Name another in the plan's header.` }; // the engine's worktree code would reuse its work or refuse after making a card
       const m = this.musterOf(on), from = draft.plan ? "plan" : "design", file = draft.plan ?? draft.design, title = humanize(draft.slug);
-      if (!m?.starts) return { ok: false, message: "Nothing on this machine can start a run now. Choose Full access." };
+      if (!m?.starts) return { ok: false, message: "Nothing on this machine can start a run now. Pick Terminal or In Forge." };
       say("Starting the run…");
       const [cmd, args] = musterCmd(runArgv({ root, branch, title, from, file, kind: kindFor(agent.key), mode: m.has.includes("mode") ? mode : null }));
       const r = await A.exec(cmd, args, { cwd: root, on, timeout: 600000 }); // it returns once the first role has its brief

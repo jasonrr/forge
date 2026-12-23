@@ -24,6 +24,7 @@ export const ICONS = {
   "plus": "<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>",
   "refresh-cw": "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>",
   "triangle-alert": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>",
+  "x": "<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>",
   // Forge's own: the logo, the views, and the states of a row (s-). A state's colours are classes of home.css (.p-y, .p-r, .p-g …): a style here would be refused by the CSP.
   "logo": "<path transform=\"translate(0 3.2) scale(.8)\" fill=\"currentColor\" stroke=\"none\" d=\"M0 2h8V0h21v5.5c-4.5 0-7.5 2-7.5 5.5h2.5l2 11H8l2-11h2.5C12.5 6.5 7 4.5 0 4.5z\"/>",
   "list": "<path d=\"M4 6h16M4 12h16M4 18h16\"/>",

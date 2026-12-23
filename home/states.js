@@ -175,3 +175,38 @@ export const WHERE_DATA = {
   "nothing to show": { home: "first", backlog: "noissues", done: "nodone" },
   rows: { home: null, backlog: null, done: null },
 };
+
+// --- Table 4: the Start work dialog ---
+// What the dialog is, in this order: closed, a start on its way, what the last start said, else what is missing before it can start (need, from startSays in app/logic.js).
+export const START_STATES = {
+  closed: "The dialog is not on the screen.",
+  loading: "What can be chosen in the picked repo is still on its way (need: load). The text can be typed, and the picked issue is drawn.",
+  "open-empty": "Nothing says what to do (need: what). The button says so.",
+  "open-ready": "Nothing is missing. The button says Start.",
+  "issue-closed": "The picked issue is not in the list that was read (need: issue). Its plate says that it is not open now, and a tap on it lets it go.",
+  "place-off": "The place that was picked is off now, or the wanted one was off and none was picked (need: place). It is drawn with its reason.",
+  "kind-off": "The picked agent cannot start in the picked place (need: kind). It is drawn with its reason.",
+  starting: "The start is on its way.",
+  refused: "Nothing ran. The reason stands beside the question it is about.",
+  lost: "No answer came. It may have run.",
+};
+const OPEN = ["open-empty", "open-ready", "issue-closed", "place-off", "kind-off"], SAID = ["refused", "lost"];
+// [step, from, to, the rule]. Each line lists every state the step can start in and every state it can end in. A step that is refused changes nothing.
+export const START_STEPS = [
+  ["open", ["closed"], ["loading", "open-empty", "open-ready", "place-off"], "From the top button, a repo's + or a Backlog row. That repo's (or issue's) typed text is there again, and never another's. The place is the person's last one, else the repo's; when it is off none is picked, and no other one is chosen for the person."],
+  ["the choices come", ["loading"], ["open-empty", "open-ready", "issue-closed"], "The repo, the text and the issue stay."],
+  ["type", ["loading", ...OPEN, ...SAID], ["loading", ...OPEN, "lost"], "Only the text changes. A refusal goes, a lost answer stays."],
+  ["pick an issue", ["loading", ...OPEN, ...SAID], ["loading", "open-empty", "open-ready", "place-off", "kind-off", "lost"], "The picked one again lets it go, also one that is closed. The text stays."],
+  ["the picked issue closes", ["closed", "loading", "open-ready", "starting", ...SAID], ["closed", "loading", "open-ready", "starting", ...SAID], "GitHub changes. The next read marks the plate, and the issue is still the picked one: it never turns into other work without a tap of the person."],
+  ["pick a repo", ["open-empty", "open-ready", ...SAID], ["open-empty", "open-ready", "lost"], "The text goes along, unless that repo has its own kept text: then that one comes, and this one stays with its repo. The issue goes, and the other choices are the ones the person made last in that repo."],
+  ["pick a place", ["open-empty", "open-ready", "place-off", "kind-off", ...SAID], ["open-empty", "open-ready", "kind-off", "lost"], "Refused for a place that is off. The agent stays as it was picked, also when it is off there."],
+  ["pick an agent", ["open-empty", "open-ready", "place-off", "kind-off", ...SAID], ["open-empty", "open-ready", "place-off", "lost"], "Refused for an agent that is off there. Its model is its own default."],
+  ["a place opens or closes", ["closed", "open-empty", "open-ready", "place-off", "kind-off", "starting", ...SAID], ["closed", "open-empty", "open-ready", "place-off", "kind-off", "starting", ...SAID], "The machine changes. The dialog knows it from its next read."],
+  ["press Start", ["open-ready", ...SAID], ["starting"], "Refused while something is missing: then nothing is sent. Else it sends what is drawn as chosen."],
+  ["the answer: ran", ["starting", "closed"], ["closed"], "The dialog closes, and the kept text of its repo (or issue) is done with."],
+  ["the answer: refused", ["starting", "closed"], ["refused", "closed"], "Every typed and picked value is as before. What is offered is read again."],
+  ["close, then open again", ["refused"], ["loading", "open-ready", "place-off"], "Directly after a refusal: the typed text is there."],
+  ["the answer: lost", ["starting", "closed"], ["lost", "closed"], "Every typed and picked value is as before."],
+  ["close", ["loading", ...OPEN, ...SAID], ["closed"], "Refused while a start is on its way: it would look like a cancel."],
+  ["go back", ["starting"], ["closed"], "The browser's Back. The start goes on, and its answer is only a toast."],
+];

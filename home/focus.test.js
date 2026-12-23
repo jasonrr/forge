@@ -6,9 +6,9 @@ import { fakeCore, seed } from "./fake.js";
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const POST = (form) => rq({ method: "POST", path: "/focus", form: new URLSearchParams({ repo: "/r/forge", ...form }) });
 // The seeded track /w/feat-x, with an agent in its worktree that works.
-const setup = ({ agents = [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x" }], focus } = {}) => {
+const setup = ({ agents = [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x" }], focus, ...over } = {}) => {
   const focused = [];
-  const f = fakeCore({ agents: () => agents, focus: focus ?? (async (a) => { focused.push(a); }) });
+  const f = fakeCore({ agents: () => agents, focus: focus ?? (async (a) => { focused.push(a); }), ...over });
   seed(f);
   return { focused, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" }), f };
 };
@@ -28,6 +28,19 @@ test("the row of a track with an agent has the Open agent button", async () => {
   const { app } = setup();
   const row = (await home(app)).lanes.flatMap((l) => l.rows).find((r) => r.key === KEY);
   assert.deepEqual(row.acts.filter((a) => a.focus), [{ label: "Open agent", focus: { key: KEY, repo: "/r/forge" } }]);
+});
+
+test("Open agent needs the terminal, also when the server's default place is Forge", async () => {
+  const only = (open) => setup({ first: "forge", up: (how = "forge") => how === open }), actsOf = async (app) => rowOf(await home(app)).acts.map((a) => [a.label, a.off ?? null]);
+  const rowOf = (j) => j.lanes.flatMap((l) => l.rows).find((r) => r.key === KEY);
+  const a = only("terminal"); // muster does not answer, the Herdr window is open
+  assert.deepEqual(await actsOf(a.app), [["Open agent", null]]);
+  await a.app(POST({ key: KEY }));
+  assert.deepEqual(a.focused, ["t3"]);
+  const b = only("forge"); // the window is closed
+  assert.deepEqual(await actsOf(b.app), [["Open agent", "No Herdr window is open on this machine."]]);
+  await b.app(POST({ key: KEY }));
+  assert.deepEqual(b.focused, []);
 });
 
 test("POST /focus of a row with no agent runs nothing and says so", async () => {

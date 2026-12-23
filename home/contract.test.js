@@ -367,7 +367,7 @@ test("an open brainstorm question lets the person type an answer", () => {
 test("Sandboxed questions and finished work appear in Home; coordinators check when asked", () => {
   const words = "It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.";
   const paths = ["brainstorm", "plan", "start", "debug", "coordinate"].map((name) => `skills/${name}/SKILL.md`);
-  paths.push("engine/skills/coordinate/SKILL.md", "home/model.js", "home/server.js", "docs/surfaces.md", "README.md");
+  paths.push("engine/skills/coordinate/SKILL.md", "home/server.js", "docs/surfaces.md", "README.md");
   for (const path of paths) {
     const text = readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
     assert.ok(text.includes(words), path);

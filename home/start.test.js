@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp, actOf } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
-import { REFUSED, PLACES, NO_KIND, NO_OPENER, noPlace } from "./model.js";
+import { repoIcon, REFUSED, PLACES, NO_KIND, NO_OPENER, noPlace, notHere } from "./model.js";
 import { CSS } from "./page.js";
+import { startDrafts, startFill, startChoose, startSays, startBody, startSaid, unanswered } from "./app/logic.js";
 
 const here = { root: "/r/forge", on: null };
 const setup = (over = {}, run) => {
@@ -30,7 +31,8 @@ const gitOk = (cmd, args) => (cmd === "git" ? { code: args.includes("show-ref") 
 test("actOf gives each row its step", () => {
   const { f } = setup();
   assert.deepEqual(act(f, "backlog:#7"), { label: "Start", href: "/start?repo=%2Fr%2Fforge&issue=7" });
-  assert.equal(act(f, "backlog:#7", { up: false }), null);
+  assert.deepEqual(act(f, "backlog:#7", { up: false }), { label: "Start", href: "/start?repo=%2Fr%2Fforge&issue=7" }); // the dialog says which place is off
+  assert.deepEqual(act(f, "t::/w/feat-x", { up: false, why: "No window." }), { label: "Start", off: "No window." });
   assert.equal(act(f, "run::c1:/r/forge"), null);
   assert.equal(act(f, "run::c2:/r/forge"), null);
   assert.deepEqual(act(f, "t::/w/feat-x"), { label: "Start", post: "/next", fields: { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" } });
@@ -81,18 +83,16 @@ test("POST /next says why an agent did not start", async () => {
   assert.ok((await said(app)).includes("The agent did not start: no window"));
 });
 
-test("GET /api/start asks both questions", async () => {
-  const { f, app } = setup();
+test("GET /api/start gives the modes and the issues; with no engine Sandboxed is there, off", async () => {
+  const { f, app } = setup(), sand = (j) => placeOf(j, "sandboxed").off;
   const r = await app(GET("/api/start", { repo: "/r/forge" }));
   assert.equal(r.status, 200);
   const j = JSON.parse(r.body);
-  assert.equal(j.where, "Where does it work?");
-  assert.equal(j.modeQ, "How much may it decide without you?");
-  assert.ok(j.ways.some(([k]) => k === "sandboxed"));
+  assert.deepEqual(j.modes.map(([k, label]) => [k, label]), [["ask", "Ask me"], ["auto", "Auto: small choices"], ["yolo", "Yolo: everything"]]);
   assert.deepEqual(j.issues.map((i) => i.title), ["Seven"]);
-  assert.ok(j.kinds.some((k) => k.key === "codex"));
+  assert.equal(sand(j), null);
   f.store.delete("forge.muster.");
-  assert.ok(!(await json(app, "/api/start", { repo: "/r/forge" })).ways.some(([k]) => k === "sandboxed"));
+  assert.equal(sand(await json(app, "/api/start", { repo: "/r/forge" })), "muster does not answer on this machine.");
 });
 
 test("GET /api/start asks which repository", async () => {
@@ -126,9 +126,10 @@ test("GET /api/start gives each place with its words, its agent kinds, and the r
     ["terminal", "Terminal", "Opens in a Herdr pane on your Mac. Has your tools and logins. You can also chat with it here.", null],
     ["forge", "In Forge", "No terminal window. You chat with it here, from any device. Has your tools and logins.", null],
     ["sandboxed", "Sandboxed", "Works on a copy of the code with no internet and no logins. Each step is checked. Keeps going when you leave.", null]]);
-  assert.deepEqual(j.places.map((p) => p.kinds.map((k) => k.key)), [["claude", "codex"], ["claude"], ["claude", "codex"]]);
-  assert.deepEqual(placeOf(j, "terminal").kinds, j.kinds);
-  assert.deepEqual(placeOf(j, "forge").kinds[0], j.kinds.find((k) => k.key === "claude"));
+  assert.deepEqual(j.places.map((p) => p.kinds.map((k) => k.key)), Array(3).fill(["claude", "codex"])); // every kind in every place: one it cannot start has its reason
+  assert.deepEqual(j.places.map((p) => p.kinds.map((k) => k.off)), [[null, null], [null, "Forge cannot start Codex. Pick another agent or another place."], [null, null]]);
+  assert.deepEqual(j.repos, [{ root: "/r/forge", label: "forge", icon: repoIcon("/r/forge") }]);
+  assert.deepEqual(placeOf(j, "forge").kinds[0], placeOf(j, "terminal").kinds[0]);
   assert.equal(j.place, "terminal");
   assert.deepEqual([(await json(setup().app, "/api/start", { repo: "/r/forge", how: "forge" })).place, (await json(setup().app, "/api/start", { repo: "/r/forge", way: "sandboxed", how: "forge" })).place], ["forge", "sandboxed"]);
   const picked = await json(setup().app, "/api/start", { repo: "/r/forge", agent: "codex" });
@@ -138,14 +139,17 @@ test("GET /api/start gives each place with its words, its agent kinds, and the r
 test("GET /api/start: a place that cannot start is there with its reason", async () => {
   const off = async (over, gone = false, q = {}) => { const { f, app } = setup(over); if (gone) f.store.delete("forge.muster."); const j = await json(app, "/api/start", { repo: "/r/forge", ...q }); return [j.place, ...j.places.map((p) => p.off)]; };
   const none = "No agent that can start there is installed on this machine.", window = "No Herdr window is open on this machine.", silent = "muster does not answer on this machine.";
-  assert.deepEqual(await off({ up: (how) => how === "forge" }), ["forge", window, null, null]);
+  assert.deepEqual(await off({ up: (how) => how === "forge" }), ["terminal", window, null, null]); // the wanted place, also when it is off: no other one is chosen for the person
   assert.deepEqual(await off({ up: (how) => how !== "forge" }), ["terminal", null, silent, null]);
   assert.deepEqual(await off({ kindsOf: async () => [{ key: "pi", name: "Pi", run: ["pi"], installed: false }] }), ["terminal", null, none, null]);
   assert.deepEqual(await off({ kindsOf: async () => { throw new Error("x"); } }), ["terminal", null, none, null]);
   assert.deepEqual(await off({}, true), ["terminal", null, null, silent]);
   assert.deepEqual(await off({ up: () => false }), ["terminal", window, silent, "An agent starts it, and none can open now: not in a terminal and not in Forge."]);
   assert.deepEqual(await off({ up: () => false }, false, { draft: "web-home" }), ["terminal", window, silent, null]); // a draft's run is started by Home itself
-  assert.deepEqual(await off({ first: "forge", up: (how) => how === "terminal" }), ["terminal", null, silent, null]);
+  assert.deepEqual(await off({ first: "forge", up: (how) => how === "terminal" }), ["forge", null, silent, null]);
+  const wants = setup({}, withLoop("build-with: sandboxed\n")); wants.f.store.delete("forge.muster."); // the repo's build-with is the wanted place, also with no engine: no other one is chosen for the person
+  const built = await json(wants.app, "/api/start", { repo: "/r/forge" });
+  assert.deepEqual([built.place, built.places[2].off], ["sandboxed", silent]);
 });
 
 test("POST /start opens the agent in the place that was picked, and in the server's own with none", async () => {
@@ -160,7 +164,7 @@ test("POST /start opens the agent in the place that was picked, and in the serve
   assert.equal((await start({ first: "forge" }, {})).f.opened[0].how, "forge");
   assert.equal((await start({ up: (how) => how === "forge" }, { way: "sandboxed" })).f.opened[0].how, "forge"); // Sandboxed names no place: the one that can open now
   for (const [over, body, why] of [[{}, { how: "moon" }, "That place is not known. Nothing started."], [{ up: (how) => how !== "forge" }, { how: "forge" }, "muster does not answer on this machine."],
-    [{}, { how: "forge", agent: "codex" }, "In Forge cannot start that agent now. Pick another."]]) {
+    [{}, { how: "forge", agent: "codex" }, notHere("forge", "Codex")]]) {
     const { f, r } = await start(over, body);
     assert.deepEqual([f.opened.length, r.ok], [0, false]);
     assert.ok((r.toast.title + r.toast.text).includes(why), why);
@@ -211,6 +215,33 @@ test("a Sandboxed start with no draft opens its agent only in a place that can s
   assert.ok((await said(shut.app)).includes(NO_OPENER));
 });
 
+test("Sandboxed offers every agent kind that an open place can start, whichever place is the server's own (#862)", async () => {
+  const claude = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }, codex = { key: "codex", name: "Codex", run: ["codex", "--no-daemon"], installed: true };
+  const forgeFirst = (up = () => true) => { const s = setup({ first: "forge", up, kindsOf: async () => [claude, codex] }, gitOk); s.f.store.set("forge.agents", { "": [claude] }); return s; }; // Forge has no Codex, the terminal has
+  const boxed = async (s) => (await json(s.app, "/api/start", { repo: "/r/forge" })).places.map((p) => [p.key, p.kinds.map((k) => [k.key, k.off])]);
+  assert.deepEqual(await boxed(forgeFirst()), [["terminal", [["claude", null], ["codex", null]]], ["forge", [["claude", null], ["codex", notHere("forge", "Codex")]]], ["sandboxed", [["claude", null], ["codex", null]]]]);
+  const s = forgeFirst();
+  await s.app(POST("/start", { ...scratch, way: "sandboxed" }));
+  assert.deepEqual([s.f.opened.length, s.f.opened[0].how, s.f.opened[0].argv[0]], [1, "terminal", "codex"]);
+  const shut = forgeFirst((how) => how === "forge"); // the terminal is closed: Codex is shown, off
+  assert.deepEqual((await boxed(shut))[2], ["sandboxed", [["claude", null], ["codex", noPlace("Codex")]]]);
+  const draft = forgeFirst((how) => how === "forge"); // a draft's run opens no agent
+  assert.deepEqual((await json(draft.app, "/api/start", { repo: "/r/forge", draft: "web-home" })).places[2].kinds.map((k) => [k.key, k.off]), [["claude", null], ["codex", null]]);
+});
+
+// What the dialog shows and what a tap does are one rule: each kind in each place, with each set of open places.
+test("POST /start refuses exactly the kinds and places that GET /api/start gives as off, with the same reason and what it is about", async () => {
+  for (const [name, up] of [["both open", () => true], ["only Forge", (how) => how === "forge"], ["only the terminal", (how) => how === "terminal"], ["none", () => false]]) {
+    const places = (await json(setup({ up }).app, "/api/start", { repo: "/r/forge" })).places;
+    for (const p of places) for (const k of p.kinds) {
+      const { f, app } = setup({ up }, gitOk), way = p.key === "sandboxed" ? { way: "sandboxed" } : { way: "full-access", how: p.key };
+      const r = JSON.parse((await app({ ...POST("/start", { ...scratch, ...way, agent: k.key }), ...JSONS })).body), off = p.off ?? k.off;
+      assert.deepEqual([r.ok, r.field ?? null, f.opened.length], [!off, p.off ? "place" : k.off ? "kind" : null, off ? 0 : 1], [name, p.key, k.key].join());
+      if (off) assert.equal(r.toast.text, off);
+    }
+  }
+});
+
 test("the words of a place never say relay", () => assert.ok(!/relay/i.test(JSON.stringify(PLACES))));
 
 test("POST /start with no title starts nothing", async () => {
@@ -241,7 +272,7 @@ test("POST /start refuses Sandboxed for a kind that cannot start a run while mus
 });
 
 test("the default place with no agent kind installed is off before a start makes anything; a list not read yet still offers Claude", async () => {
-  const { f, app } = setup({}, gitOk);
+  const { f, app } = setup({ kindsOf: async () => [] }, gitOk);
   f.store.set("forge.agents", { "": [{ key: "pi", name: "Pi", run: ["pi"], installed: false }] });
   assert.equal(placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "terminal").off, NO_KIND);
   const r = JSON.parse((await app({ ...POST("/start", { ...scratch, agent: "claude" }), ...JSONS })).body);
@@ -279,6 +310,9 @@ test("an issue: POST /start reads it from GitHub", async () => {
   const form = { repo: "/r/forge", from: "issue", issue: "7", way: "sandboxed", mode: "ask", agent: "claude" };
   await app(POST("/start", form));
   assert.equal(f.opened[0].task, "/forge:start #7 --mode ask --sandboxed --agent claude");
+  const h = setup({}, (cmd) => (cmd === "gh" ? { code: 0, stdout: JSON.stringify(issues) } : {})); // what the person typed beside the issue goes along
+  await h.app(POST("/start", { ...form, brief: " Keep the old route. " }));
+  assert.equal(h.f.opened[0].task, "/forge:start #7\n\nKeep the old route.\n\n--mode ask --sandboxed --agent claude");
   const g = setup();
   await g.app(POST("/start", form));
   assert.equal(g.f.opened.length, 0);
@@ -360,49 +394,31 @@ test("a failed start keeps the tab, the text and every choice", async () => {
   assert.ok((await said(app)).includes("no window"));
   const q = from(r), j = await json(app, "/api/start", Object.fromEntries(q));
   for (const k of ["from", "title", "brief", "also", "way", "mode", "agent", "custom", "model.codex"]) assert.equal(q.get(k), typed[k], k);
-  assert.equal(j.fromIssue, false);
-  assert.equal(j.way, "sandboxed");
-  assert.equal(j.mode, "yolo");
-  assert.equal(j.agent, "codex");
-  assert.equal(j.kinds.find((k) => k.key === "codex").models.find((m) => m.on).value, "haiku:gpt-6-luna");
+  assert.deepEqual([j.place, j.mode, placeOf(j, "sandboxed").kinds.find((k) => k.on).key], ["sandboxed", "yolo", "codex"]);
 });
 
 test("GET /api/start: a value that is no choice gives the default", async () => {
-  const { app } = setup();
-  const j = await json(app, "/api/start", { repo: "/r/forge", way: "x", mode: "x", agent: "x" });
-  assert.deepEqual([j.way, j.mode, j.agent], ["full-access", "ask", "claude"]);
-  const m = await json(setup({}, withLoop(LOOP)).app, "/api/start", { repo: "/r/forge", "model.codex": "x" });
-  assert.equal(m.kinds.find((k) => k.key === "codex").models.find((x) => x.on).value, "opus:gpt-6.2-sol");
+  const j = await json(setup().app, "/api/start", { repo: "/r/forge", way: "x", how: "x", mode: "x", agent: "x" });
+  assert.deepEqual([j.place, j.mode, placeOf(j, "terminal").kinds.find((k) => k.on).key], ["terminal", "ask", "claude"]);
 });
 
-test("GET /api/start has the picked issue when it is past the first 50", async () => {
+test("GET /api/start has every open issue: the app searches them as the person types", async () => {
   const { f, app } = setup();
   const one = f.store.get(f.core.issuesKey(null, "/r/forge")).data[0];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 60 }, (_, i) => ({ ...one, number: i + 1 })) });
-  const j = await json(app, "/api/start", { repo: "/r/forge", from: "issue", issue: "60" });
-  assert.equal(j.picked, 60);
-  assert.equal(j.fromIssue, true);
-  assert.ok(j.issues.some((i) => i.number === 60));
-  assert.equal(j.issues.length, 51);
+  assert.equal((await json(app, "/api/start", { repo: "/r/forge" })).issues.length, 60);
 });
 
-test("Where and How much are choices, each with one hint, and the defaults are picked", async () => {
-  const { app } = setup();
-  const b = await json(app, "/api/start", { repo: "/r/forge", from: "scratch" });
-  assert.deepEqual([b.way, b.mode], ["full-access", "ask"]);
-  assert.deepEqual(b.ways.map(([k, label]) => [k, label]), [["full-access", "Full access"], ["sandboxed", "Sandboxed"]]);
-  assert.deepEqual(b.modes.find(([k]) => k === "yolo"), ["yolo", "Yolo", "It also merges when the tests and the review pass."]);
-  const d = await json(setup({}, withLoop(LOOP)).app, "/api/start", { repo: "/r/forge", from: "scratch" });
-  assert.equal(d.agent, "claude");
-  assert.equal(d.kinds.find((k) => k.key === "claude").models.find((m) => m.on).value, "opus:opus");
-  const codex = d.kinds.find((k) => k.key === "codex");
-  assert.equal(codex.models.find((m) => m.on).value, "opus:gpt-6.2-sol");
-  assert.ok(codex.models.some((m) => m.label === "gpt-6.2-sol"));
+test("GET /api/start: each mode says what happens, and each agent kind has its models", async () => {
+  const d = await json(setup({}, withLoop(LOOP)).app, "/api/start", { repo: "/r/forge" }), [claude, codex] = placeOf(d, "terminal").kinds;
+  assert.deepEqual(d.modes.find(([k]) => k === "yolo"), ["yolo", "Yolo: everything", "It also merges when the tests and the review pass."]);
+  assert.deepEqual(claude.models.map((m) => m.value), ["haiku:haiku", "sonnet:sonnet", "opus:opus", "fable:fable"]);
+  assert.deepEqual(codex.models, [{ value: "haiku:gpt-6-luna", label: "gpt-6-luna" }, { value: "opus:gpt-6.2-sol", label: "gpt-6.2-sol" }]);
 });
 
 test("an agent kind with no models line shows the reason", async () => {
   const { app } = setup({}, withLoop("build-model: opus\n"));
-  const codex = (await json(app, "/api/start", { repo: "/r/forge", from: "scratch" })).kinds.find((k) => k.key === "codex");
+  const codex = placeOf(await json(app, "/api/start", { repo: "/r/forge" }), "terminal").kinds.find((k) => k.key === "codex");
   assert.deepEqual(codex.models, []);
   assert.equal(codex.none, "Codex has no codex-models line in .claude/dev-loop.md.");
 });
@@ -414,7 +430,6 @@ test("a draft shows why a Sandboxed run takes no model", async () => {
   const plain = (await json(app, "/api/start", { repo: "/r/forge" })).sandNote; // #733: an issue or a brief keeps the model, and says whose it is
   assert.ok(!plain.includes("A Sandboxed run from a draft"));
   assert.equal(plain, "This model is for the agent that opens. The Sandboxed run it starts uses the engine's model.");
-  assert.ok(CSS.includes("form.start:has(input[name=way][value=sandboxed]:checked) :is(.mdraft,.msand){display:block}"));
 });
 
 test("a Sandboxed start from a draft sends no model to muster launch", async () => {
@@ -525,10 +540,141 @@ test("POST /start refuses an agent kind that is not installed now, and starts no
 });
 
 test("the Start data lists the agent kinds and, for each, its models, in one order", async () => {
-  const j = await json(setup({}, withLoop(LOOP)).app, "/api/start", { repo: "/r/forge", from: "scratch" });
-  assert.ok(j.kinds.length >= 2);
-  assert.deepEqual(j.kinds.map((k) => k.key), ["claude", "codex"]);
-  assert.ok(j.kinds.every((k) => k.models.length === 0 ? typeof k.none === "string" : k.none === null));
-  assert.ok(CSS.includes(".seg:has(label:nth-child(2) input:checked) ~ .seg-hint:nth-child(2 of .seg-hint){display:block}"));
-  assert.ok(CSS.includes("form.start:has(.seg.agents label:nth-child(2) input:checked) .mcol>.mnone:nth-child(2 of :is(.mk,.mnone)){display:block}"));
+  const { kinds } = placeOf(await json(setup({}, withLoop(LOOP)).app, "/api/start", { repo: "/r/forge" }), "terminal");
+  assert.deepEqual(kinds.map((k) => k.key), ["claude", "codex"]);
+  assert.ok(kinds.every((k) => k.models.length === 0 ? typeof k.none === "string" : k.none === null));
+});
+
+// The dialog's own rules (app/logic.js) on the server's real answer. states.test.js walks them; here are the values.
+const offer = async (q = {}, over, run = withLoop(LOOP)) => json(setup(over, run).app, "/api/start", { repo: "/r/forge", ...q });
+const opened = (data, params = { repo: "/r/forge" }, saved = null) => startFill(data, startDrafts().open(params), saved);
+const chosen = (pick, ...steps) => steps.reduce((at, [name, value]) => startChoose(at, name, value), { pick });
+
+test("the dialog opens with the server's choices, or the person's last ones in that repository where they can still be made", async () => {
+  const data = await offer(), made = (p) => [p.place, p.mode, p.kind, p.model];
+  assert.deepEqual(made(opened(data)), ["terminal", "ask", "claude", ""]);
+  const { saved } = chosen(opened(data), ["place", "sandboxed"], ["mode", "yolo"], ["kind", "codex"], ["model", "haiku"]);
+  assert.deepEqual(JSON.parse(saved), { "/r/forge": { place: "sandboxed", mode: "yolo", kind: "codex", model: "haiku" } });
+  assert.deepEqual(made(opened(data, undefined, saved)), ["sandboxed", "yolo", "codex", "haiku"]);
+  assert.deepEqual(made(opened(await offer({}, {}, withLoop("build-model: opus\ncodex-models: opus=gpt-6.2-sol\n")), undefined, saved)), ["sandboxed", "yolo", "codex", ""]); // that model is gone
+  assert.deepEqual(made(opened(await offer({}, { up: (how) => how === "forge" }), undefined, saved)), ["sandboxed", "yolo", "claude", ""]); // no open place can start Codex
+  const other = JSON.stringify({ "/r/forge": { place: "terminal", mode: "moon", kind: "codex", model: "" }, "/r/other": { place: "sandboxed" } });
+  assert.deepEqual(made(opened(await offer({}, { up: (how) => how === "forge" }), undefined, other)), [null, "ask", "codex", ""]); // the terminal is closed: no other place is chosen for the person
+  for (const bad of [null, "", "{", "null", "[]", '{"/r/forge":null}']) assert.deepEqual(made(opened(data, undefined, bad)), ["terminal", "ask", "claude", ""], String(bad));
+  assert.equal(opened(await offer({}, { up: () => false })).place, null); // no place is on: none is picked
+});
+
+test("when the wanted place is off the dialog picks none, whichever place it is, and says so; the last choice is kept", async () => {
+  const last = (place) => JSON.stringify({ "/r/forge": { place, mode: "ask", kind: "claude", model: "" } }), s = setup({}, withLoop(LOOP)); s.f.store.delete("forge.muster.");
+  const noMuster = await json(s.app, "/api/start", { repo: "/r/forge" });
+  for (const [name, data, wanted, saved] of [["Sandboxed", noMuster, "sandboxed", last("sandboxed")], ["Terminal", await offer({}, { up: (how) => how === "forge" }), "terminal", last("terminal")],
+    ["In Forge", await offer({}, { up: (how) => how === "terminal" }), "forge", last("forge")], ["the server's own", await offer({}, { up: (how) => how === "forge" }), "terminal", null]]) {
+    const pick = chosen(opened(data, undefined, saved), ["text", "Fix it"]).pick, says = startSays(data, pick);
+    assert.ok(data.places.some((p) => !p.off), name); // another place could be picked
+    assert.deepEqual([pick.place, says.need, says.label, startBody(data, pick), pick.kind], [null, "place", "Pick where it works", null, "claude"], name);
+    const mode = startChoose({ pick, saved }, "mode", "yolo"); // another choice does not forget the wanted place
+    assert.equal(JSON.parse(mode.saved)["/r/forge"].place ?? "terminal", wanted, name);
+  }
+});
+
+test("only a choice that the person made is remembered: a repo file that changes its mode later is still followed", async () => {
+  const pick = opened(await offer({}, {}, withLoop("mode: yolo\n"))), { saved } = startChoose({ pick }, "place", "sandboxed");
+  assert.equal(pick.mode, "yolo");
+  assert.deepEqual(JSON.parse(saved), { "/r/forge": { place: "sandboxed" } });
+  const later = opened(await offer({}, {}, withLoop("mode: ask\n")), undefined, saved);
+  assert.deepEqual([later.place, later.mode], ["sandboxed", "ask"]);
+  assert.deepEqual(JSON.parse(startChoose({ pick, saved }, "model", "haiku").saved)["/r/forge"], { place: "sandboxed", kind: "claude", model: "haiku" }); // a model is its agent's
+});
+
+test("while another repo's choices load, no choice of the one before is taken or saved as the new one's", async () => {
+  const saved = JSON.stringify({ "/r/other": { place: "sandboxed", mode: "ask", kind: "claude", model: "" } }), moved = startChoose({ pick: opened(await offer(), undefined, saved), saved }, "repo", "/r/other");
+  for (const [name, value] of [["place", "terminal"], ["mode", "yolo"], ["kind", "codex"], ["model", "opus"]]) assert.deepEqual(startChoose(moved, name, value), moved, name);
+  assert.equal(startChoose(moved, "text", "Fix it").pick.text, "Fix it"); // typing goes on
+  assert.equal(moved.saved, saved);
+});
+
+test("a text field of Start work is 16 px on each touch screen, so an iPhone does not zoom, also when it is held sideways", () => assert.match(CSS, /@media\(pointer:coarse\)\{\.wk :is\(textarea,select,\.wq\)\{font-size:16px\}\}/));
+
+test("a later answer of the server moves no choice, also when it is off now; the button says what is missing", async () => {
+  const pick = chosen(opened(await offer()), ["text", "Fix it"], ["kind", "codex"]).pick, shut = await offer({}, { up: (how) => how === "forge" });
+  assert.equal(startFill(shut, pick), pick);
+  const says = (data, p) => { const s = startSays(data, p); return [s.label, s.need, startBody(data, p) === null]; };
+  assert.deepEqual(says(await offer(), pick), ["Start", null, false]);
+  assert.deepEqual(says(shut, pick), ["Pick where it works", "place", true]);
+  assert.deepEqual(says(shut, chosen(pick, ["place", "forge"]).pick), ["Pick another agent", "kind", true]);
+  assert.deepEqual(says(await offer(), chosen(pick, ["text", "  "]).pick), ["Say what to do first", "what", true]);
+  assert.deepEqual(says(null, startDrafts().open({})), ["Start", "load", true]);
+  assert.deepEqual(says({ repo: null, repos: [] }, startDrafts().open({})), ["Pick a repo first", "repo", true]);
+  assert.deepEqual(says(await offer(), chosen(pick, ["repo", "/r/other"]).pick), ["Start", "load", true]); // the other repository is still read
+  assert.deepEqual(says(await offer({}, {}, withLoop("codex-models: opus=gpt-6.2-sol\n")), chosen(pick, ["model", "haiku"]).pick), ["Pick another model", "model", true]);
+});
+
+test("the issues of the dialog: every word counts, at most 50 are drawn, and the picked one stays in sight", async () => {
+  const data = await offer(), issues = Array.from({ length: 60 }, (_, i) => ({ number: i + 1, title: i % 2 ? "Fix the build" : "Seven", meta: "" })), many = { ...data, issues }, at = (p, q, d = many) => startSays(d, { ...p, q });
+  const pick = opened(data), picked = chosen(pick, ["issue", 60]).pick;
+  assert.deepEqual([at(pick, "").issues.length, at(pick, "BUILD fix").issues.length, at(pick, "#12").issues.map((i) => i.number)], [50, 30, [12]]);
+  assert.deepEqual([at(picked, "").issues[0].number, at(picked, "").issues.length, at(picked, "zzz").issues.map((i) => i.number), at(picked, "zzz").none, at(pick, "zzz").none], [60, 51, [60], true, true]);
+  const shown = (d) => { const s = startSays(d, { ...picked, text: "Fix it" }), b = d && startBody(d, { ...picked, text: "Fix it" }); return [s.issue.number, s.issues.includes(s.issue), !!s.issue.closed, s.label, b?.issue ?? null, !!b]; };
+  for (const [name, d, want] of [["listed", many, [false, "Start", 60, true]], ["not read", { ...data, issues: null }, [false, "Start", 60, true]], ["none open", { ...data, issues: [] }, [true, "Pick an open issue, or remove #60", null, false]],
+    ["closed", { ...data, issues: issues.slice(0, 9) }, [true, "Pick an open issue, or remove #60", null, false]], ["loading", null, [false, "Start", null, false]]]) assert.deepEqual(shown(d), [60, true, ...want], name); // what is sent is what is drawn, or nothing
+  const closed = { ...data, issues: [] }, off = chosen(picked, ["text", "Fix it"], ["issue", 60]).pick;
+  assert.deepEqual([startSays(closed, off).label, startBody(closed, off).title], ["Start", "Fix it"]); // the person removed it: now it is new work
+  assert.equal(chosen(picked, ["issue", 60]).pick.issue, null); // the picked one again lets it go
+});
+
+test("what the dialog sends: the text's first line is the title and the rest the brief, an issue takes the text along, and Sandboxed names no place", async () => {
+  const data = await offer(), body = (...steps) => startBody(data, chosen(opened(data), ...steps).pick), base = { repo: "/r/forge", way: "full-access", how: "terminal", mode: "ask", agent: "claude" };
+  assert.deepEqual(body(["text", " Fix it "]), { ...base, from: "scratch", title: "Fix it", brief: "" });
+  assert.deepEqual(body(["text", "Fix it\n\nOnly on a phone.\n"], ["also", true], ["place", "forge"]), { ...base, how: "forge", from: "scratch", title: "Fix it", brief: "Only on a phone.", also: "on" });
+  assert.deepEqual(body(["issue", 7]), { ...base, from: "issue", issue: 7 });
+  const { how: _, ...boxed } = { ...base, way: "sandboxed", mode: "auto", agent: "codex", custom: "1", "model.codex": "haiku:gpt-6-luna" };
+  assert.deepEqual(body(["text", "Keep the old route"], ["issue", 7], ["place", "sandboxed"], ["mode", "auto"], ["kind", "codex"], ["model", "haiku"]), { ...boxed, from: "issue", issue: 7, brief: "Keep the old route" });
+  const draft = await offer({ draft: "web-home" }), planned = chosen(opened(draft), ["model", "opus"], ["place", "sandboxed"]).pick;
+  assert.deepEqual(startBody(draft, planned), { repo: "/r/forge", draft: "web-home", way: "sandboxed", mode: "ask", agent: "claude" }); // that run uses the engine's model
+});
+
+test("the text of a repo is there again when its dialog opens again and never in another repo's, each issue has its own, and a start that ran ends it", () => {
+  const drafts = startDrafts(), top = { repo: "/r/a" }, row = { repo: "/r/a", issue: "7" }, typed = { ...drafts.open(top), text: "Fix it", issue: 9 };
+  drafts.keep(top, typed);
+  assert.deepEqual([drafts.open(top).text, drafts.open(top).first, drafts.open(top).issue, drafts.open({}).repo, drafts.open({}).text], ["Fix it", "Fix it", 9, "/r/a", "Fix it"]);
+  assert.deepEqual([drafts.open({ repo: "/r/b" }).text, drafts.open({ repo: "/r/b" }).issue], ["", null]);
+  drafts.keep({ repo: "/r/b" }, { ...drafts.open({ repo: "/r/b" }), text: "For b" });
+  assert.deepEqual([drafts.open(top).text, drafts.open({ repo: "/r/b" }).text], ["Fix it", "For b"]);
+  drafts.ran({ repo: "/r/b" }, drafts.open({ repo: "/r/b" })); // only its own
+  assert.deepEqual([drafts.open(top).text, drafts.open({ repo: "/r/b" }).text, drafts.open({}).repo], ["Fix it", "", null]);
+  assert.deepEqual([drafts.open(row).text, drafts.open(row).issue], ["", 7]);
+  drafts.keep(row, { ...drafts.open(row), issue: null, text: "And that" });
+  assert.deepEqual([drafts.open(row).text, drafts.open(row).issue, drafts.open(top).text], ["And that", 7, "Fix it"]); // the row that was tapped names the issue
+  drafts.ran(top, { ...typed, text: "Older text" }); assert.equal(drafts.open(top).text, "Fix it"); // typed since
+  drafts.ran(top, typed); assert.equal(drafts.open(top).text, "");
+  assert.deepEqual([drafts.open({ repo: "/r/a", title: "T", brief: "B\nC", also: "on" }).text, drafts.open({ also: "on" }).also], ["T\nB\nC", true]); // an address of a form that was posted with no app
+});
+
+test("another repo in the dialog: the text goes along, unless that repo has its own; no text is lost", () => {
+  const drafts = startDrafts(), a = { repo: "/r/a" }, b = { repo: "/r/b" }, type = (params, text) => drafts.keep(params, { ...drafts.open(params), text }), to = (params, pick, repo) => drafts.keep(params, startChoose({ pick }, "repo", repo).pick, pick);
+  const moved = to(a, type(a, "Fix it"), "/r/b");
+  assert.deepEqual([moved.text, moved.repo, drafts.open(b).text, drafts.open(a).text], ["Fix it", "/r/b", "Fix it", ""]); // typed first, then the repo
+  type(a, "For a");
+  const back = to(b, drafts.open(b), "/r/a");
+  assert.deepEqual([back.text, back.first, drafts.open(a).text, drafts.open(b).text], ["For a", "For a", "For a", "Fix it"]);
+});
+
+test("a repo that is not there any more is forgotten: none is picked, the text stays, and the next dialog does not ask for it", () => {
+  const none = startDrafts(), b = { repo: "/r/b" };
+  none.keep({}, { ...none.open({}), text: "Fix it" }); none.keep(b, { ...none.open(b), text: "For b" }); // typed before a repo was picked, then another dialog
+  assert.deepEqual([none.open({}).repo, none.open({}).text], ["/r/b", "For b"]); // the last one typed comes first
+  none.keep(b, { ...none.open(b), text: "" });
+  assert.deepEqual([none.open({}).repo, none.open({}).text], [null, "Fix it"]); // and the other one is not lost
+  const drafts = startDrafts(), a = { repo: "/r/a" }, pick = drafts.keep(a, { ...drafts.open(a), text: "Fix it", issue: 9 }), left = drafts.gone(a, pick);
+  assert.deepEqual([left.repo, left.issue, left.text], [null, null, "Fix it"]);
+  assert.deepEqual([drafts.open({}).repo, drafts.open({}).text, drafts.open(a).text], [null, "Fix it", ""]);
+});
+
+test("startSaid: a refusal is its reason and its question; a lost answer says that it may have run", () => {
+  const toast = { title: "That failed", text: "That draft is gone." };
+  assert.deepEqual(startSaid({ ok: false, field: "place", toast }), { text: "That draft is gone.", bad: true, lost: false, field: "place" });
+  const lost = startSaid(unanswered(undefined));
+  assert.deepEqual([lost.lost, lost.field, lost.text], [true, null, "Could not reach web Home. It may have run: look at Home before you try again."]);
+  const pick = startDrafts().open({});
+  assert.deepEqual([startChoose({ pick, said: lost }, "text", "x").said, startChoose({ pick, said: { ...lost, lost: false } }, "text", "x").said], [lost, null]);
 });

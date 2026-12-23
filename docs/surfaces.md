@@ -152,7 +152,7 @@ A brief with no role is refused. An old record of that kind can still be on disk
 
 ## Words a person reads
 
-The skills and Home's Start work window ask one question, "Where does it work?", with two answers. Home's window gives each answer a shorter sentence of its own, and then asks "How much may it decide without you?".
+The skills and Home's Start work window ask one question, "Where does it work?", with two answers: Full access and Sandboxed. Home's window splits Full access in two, "Terminal" and "In Forge" (no terminal window), gives each place a sentence of its own, and then asks how much it may decide.
 
 **Full access.**
 It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.

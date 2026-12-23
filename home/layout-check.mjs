@@ -34,8 +34,8 @@ const LONG = "A backlog title that runs on and on so that it has to wrap on a ph
 const issue = (number, title, labels) => ({ number, title, url: "https://github.com/o/forge/issues/" + number, createdAt: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })), author: null, body: "" });
 
 function build(png, dir) {
-  const st = fakeStream(chatOf(png)), slow = { open: null }, hooks = {}; // slow.open: ends the engine command that a tap walk holds; hooks.onChange: what a watched file's change does
-  const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream: st.make, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
+  const st = fakeStream(chatOf(png)), slow = { open: null }, hooks = {}, down = new Set(); // down: the places that are off (terminal, forge); slow.open: ends the engine command that a tap walk holds; hooks.onChange: what a watched file's change does
+  const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream: st.make, up: (how) => !down.has(how), agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
   (cmd, args) => cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? (args[2] === "rq1" ? new Promise((r) => { slow.open = () => r({ code: 0, stdout: "ok" }); }) : { code: 0, stdout: "ok" }) : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f, { release: true }); // rel1: Home's Release now link, and the release page
@@ -67,7 +67,7 @@ function build(png, dir) {
   d.prs.push({ id: "P13", number: 13, title: "A change that is merged", body: "", url: "https://github.com/o/forge/pull/13", isDraft: false, state: "MERGED", mergedAt: new Date().toISOString(), headRefName: "feat/done" });
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
-  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) }), run, slow, hooks, files, A: f.A }; // GET /events opens, and nothing changes while a page is drawn
+  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) }), run, slow, hooks, files, A: f.A, down, repos: f.core.repos, issues: (data) => { const k = f.core.issuesKey(null, "/r/forge"), was = f.store.get(k); f.store.set(k, { at: Date.now(), data: typeof data === "function" ? data(was.data) : data }); return was.data; } }; // GET /events opens, and nothing changes while a page is drawn
 }
 
 // A flat-colour PNG of 2400 x 1600 px: wide enough to overflow a phone if the picture's box does not hold it.
@@ -144,15 +144,16 @@ function inPage(width, label) {
     if (width === 1280 && !(pane && pane.scrollHeight >= pane.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(pane).overflowY))) out.push("j: the pane does not scroll: .tpane");
   }
   if (label.endsWith("start")) { // at every size: the issue list can be used, and nothing is drawn over a control
-    const list = document.querySelector(".p-issue .list");
-    if (!list || !visible(list) || box(list).height < 88) out.push("g: issue list is not visible or is under 88 px high (" + (list ? Math.round(box(list).height) : "none") + "): .p-issue .list");
+    const list = document.querySelector(".wis");
+    if (!list?.children.length || !visible(list) || box(list).height < Math.min(88, list.scrollHeight)) out.push("g: issue list is not visible or is under 88 px high (" + (list ? Math.round(box(list).height) : "none") + "): .wis");
     // Boxes do not tell it: a part squeezed to no height still draws its controls over the next part. So ask what a tap in the middle of each control hits.
-    for (const e of document.querySelectorAll("form.start :is(input,button,textarea)")) if (visible(e)) {
+    for (const e of document.querySelectorAll(".wk :is(input,button,textarea,select,a)")) if (visible(e) && !e.disabled) {
       e.scrollIntoView({ block: "center" });
       const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
-      if (!hit || !(hit === e || e.contains(hit) || e.closest("label")?.contains(hit))) out.push("h: a tap on " + name(e) + "[name=" + e.name + "] hits " + (hit ? name(hit) : "nothing"));
+      if (!hit || !(hit === e || e.contains(hit) || e.closest("label")?.contains(hit))) out.push("h: a tap on " + name(e) + " '" + (e.dataset.pick ?? e.textContent.trim()) + "' hits " + (hit ? name(hit) : "nothing"));
     }
-    for (const e of document.querySelectorAll(".dlg, .dlg .list")) e.scrollTop = 0; // the picture shows the top
+    if (width < 600) for (const e of document.querySelectorAll(".wk :is(button,a,select,textarea,label,input[type=search])")) if (visible(e) && box(e).height < 43.5) out.push("m: a target of " + Math.round(box(e).height) + " px, under 44: " + name(e) + " '" + (e.dataset.pick ?? e.textContent.trim()) + "'");
+    for (const e of document.querySelectorAll(".wb, .wis")) e.scrollTop = 0; // the picture shows the top
   }
   if (label === "track chat") { // pictures: they load, stay inside their message, and every control to add or remove one can be tapped
     for (const i of document.querySelectorAll(".pic img")) {
@@ -480,8 +481,8 @@ async function main() {
     seeded.slow.open?.();
     await until("!document.querySelector('.going')");
     if (await run("[...document.querySelectorAll('.rq button')].some((b) => b.textContent === 'Send back…')")) lines.push("walk: an answered Send back kept its doing word");
-    // The default place is down: its places are read again with each read of Home (the minute timer is one), and a late answer of an older read is not put back.
-    await send("Page.addScriptToEvaluateOnNewDocument", { source: "const si=window.setInterval;window.setInterval=(f,ms)=>{if(ms===60000)window.__minute=f;return si(f,ms)};const sf=window.fetch;window.__held=[];window.fetch=async(u,o)=>{if(window.__fail&&String(u).startsWith('/api/backlog'))throw new Error('down');const r=await sf(u,o);if(window.__hold&&String(u).startsWith('/api/start'))await new Promise((x)=>__held.push(x));return r}" });
+    // No place is up: Home is read again each minute, also with no "changed", so a place that comes up turns Start work on. While the default place is down, a row's button is there, off, with its reason.
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "const si=window.setInterval;window.setInterval=(f,ms)=>{if(ms===60000)window.__minute=f;return si(f,ms)};const sf=window.fetch;window.fetch=async(u,o)=>{if(window.__fail&&String(u).startsWith('/api/backlog'))throw new Error('down');return sf(u,o)}" });
     const allUp = seeded.A.up, down = () => false, startOn = "!!document.querySelector('.htop a.hb.key')", startsOff = "!!document.querySelector('.htop button.hb.key[disabled]')";
     const minute = async () => { await run("__minute()"); await new Promise((r) => setTimeout(r, 300)); };
     seeded.A.up = down;
@@ -491,13 +492,8 @@ async function main() {
     seeded.A.up = (how) => how === "forge";
     await minute(); await until(startOn);
     if (!(await run(startOn))) lines.push("walk: a place that came up left Start work off");
-    seeded.A.up = down;
-    await run("window.__hold = true"); await minute(); await until("__held.length === 1");
-    seeded.A.up = allUp;
-    await minute(); await run("__held[0]()"); await new Promise((r) => setTimeout(r, 300));
-    seeded.A.up = down;
-    await minute();
-    if (!(await run(startOn))) lines.push("walk: an old answer about the places was put back after the default place was up again");
+    const stepOff = "!!document.querySelector('[data-row] button[disabled][title=\"No Herdr window is open on this machine.\"]')";
+    if (!(await run(stepOff))) lines.push("walk: with the default place down, no row's button is off with its reason");
     seeded.A.up = allUp;
     // The Backlog: a failed read keeps the rows of the same search, and never the rows of another one.
     await send("Page.navigate", { url: base + "/backlog" });
@@ -520,11 +516,160 @@ async function main() {
     if (!(await run("!!document.querySelector('.cur')?.hidden"))) lines.push("walk: the search box does not hide the selected row");
     await press("Enter", "\r"); await new Promise((r) => setTimeout(r, 300));
     if (await run("location.pathname !== '/backlog' || !!document.querySelector('.dlg')")) lines.push("walk: Enter pressed the button of a hidden row");
-    // Start work: the button and the line beside it both follow the step (syncStart writes that button's label on each draw). Last: the refresh after it empties the seed.
-    const starts = "(() => { const b = document.querySelector('form.start button.primary'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
+    // The Start work dialog on a wide screen and on a phone with its keyboard up: what is off says why, the button says what is missing, and it is always on the screen.
+    const say = "document.querySelector('.wfoot button').textContent + (document.querySelector('.wfoot button').disabled ? ' (off)' : '')", field = "document.querySelector('.wk textarea')";
+    const is = async (what, expr, want) => { await until("(" + expr + ") === " + JSON.stringify(want), 3000); const got = await run(expr); if (got !== want) lines.push("start: " + what + ": " + JSON.stringify(got) + ", not " + JSON.stringify(want)); };
+    const place = (key) => "document.querySelector('.wk [data-pick=place][value=" + key + "]')", typeIn = (text) => run("(() => { const t = " + field + "; t.value = " + JSON.stringify(text) + "; t.dispatchEvent(new Event('input', { bubbles: true })); })()");
+    const notes = "[...document.querySelectorAll('.wk .wbad')].map((n) => n.textContent).join()", plate = "[...document.querySelectorAll('.wis [aria-pressed=true]')].map((n) => n.textContent).join()", closed = "!document.querySelector('.wk')";
+    // A place that is off looks off, in the theme that is drawn: its name has less contrast than that of a place that is on, its reason has at least 4.5:1, and the pointer changes nothing.
+    const looks = "(() => { const px = (c) => { const x = new OffscreenCanvas(1, 1).getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); }, lum = (c) => px(c).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0), css = (e) => getComputedStyle(e), back = lum(css(document.querySelector('.wk')).backgroundColor), ratio = (e) => { const l = lum(css(e).color); return (Math.max(l, back) + 0.05) / (Math.min(l, back) + 0.05); }; const off = document.querySelector('.wwh :disabled'), on = document.querySelector('.wwh button:not(:disabled):not([aria-pressed=true])'); return [ratio(off.querySelector('b')) < ratio(on.querySelector('b')) / 2, ratio(off.querySelector('small')) >= 4.5, css(off).cursor, css(off).backgroundColor].join(' '); })()";
+    const snap = async (what, width) => { if (shots) for (const theme of ["dark", "light"]) { await run("document.documentElement.dataset.theme = " + JSON.stringify(theme) + "; new Promise((r) => setTimeout(r, 300))"); writeFileSync(join(shots, ["start", what, width, theme].join("-") + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64")); } };
+    for (const [width, height, keyboard] of [[1280, 800, 0], [390, 844, 336]]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 900 });
+      seeded.down.add("forge");
+      await run("localStorage.removeItem('forge.start')"); // the last choices of the walk before
+      await send("Page.navigate", { url: base + "/start?repo=/r/forge" });
+      await is("In Forge when it is off, " + width, place("forge") + "?.disabled + ' ' + " + place("forge") + "?.querySelector('small').textContent", "true muster does not answer on this machine.");
+      const spot = await run("(() => { const b = " + place("forge") + ".getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()");
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...spot });
+      for (const theme of ["light", "dark"]) { await run("document.documentElement.dataset.theme = " + JSON.stringify(theme)); await is("a place that is off looks off, its reason can be read and the pointer changes nothing, " + theme + " " + width, looks, "true true not-allowed rgba(0, 0, 0, 0)"); }
+      await run("delete document.documentElement.dataset.theme");
+      await is("the button of an empty dialog, " + width, say, "Say what to do first (off)");
+      await is("the text box has the focus, " + width, "document.activeElement === " + field, true);
+      await typeIn("Fix the margin");
+      await is("the button with text, " + width, say, "Start");
+      if (keyboard) {
+        const covered = (px) => run("Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - " + px + " }); visualViewport.dispatchEvent(new Event('resize'))"), foot = "Math.round(document.querySelector('.wk').getBoundingClientRect().bottom)";
+        await covered(keyboard);
+        await is("the end of the dialog above a keyboard", foot, height - keyboard);
+        await is("the button above a keyboard", "(() => { const b = document.querySelector('.wfoot button'), r = b.getBoundingClientRect(), x = document.querySelector('.wx').getBoundingClientRect(), t = " + field + ".getBoundingClientRect(); return b.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)) && r.bottom <= " + (height - keyboard) + " && x.top >= 0 && t.top >= x.bottom && t.bottom <= r.top; })()", true);
+        await run("document.querySelector('.wb').scrollTop = 9999; window.__at = document.querySelector('.wb').scrollTop; visualViewport.dispatchEvent(new Event('scroll'))");
+        await is("a scroll with the keyboard up does not go back to the text box", "window.__at > 0 && document.querySelector('.wb').scrollTop === window.__at", true);
+        await covered(0);
+        await is("the end of the dialog with no keyboard", foot, height);
+      }
+      // The terminal closes after the dialog was read: the refusal is under its question, and nothing that was typed goes, not even when the dialog closes.
+      seeded.down.delete("forge"); seeded.down.add("terminal");
+      await run("document.querySelector('.wfoot button').click()");
+      await is("a refusal at its question, " + width, "document.querySelector('.wk [aria-label=\"Where it works\"] .wbad')?.textContent", "No Herdr window is open on this machine.");
+      await is("the button after it, " + width, say, "Pick where it works (off)");
+      await run("document.querySelector('.wx').click()"); // directly after the refusal, before any other choice
+      await until(closed);
+      await is("the focus when a dialog that no control opened closes, " + width, "document.activeElement.tagName", "H1");
+      await press("n", "n");
+      await is("the text when it opens again directly after a refusal, " + width, field + "?.value", "Fix the margin");
+      await is("no other place is picked for the person, " + width, say, "Pick where it works (off)");
+      await run(place("forge") + ".click()");
+      await is("another place, " + width, say, "Start");
+      await is("the reason of an agent that Forge has not, " + width, "[...document.querySelectorAll('.wk .wnote')].map((n) => n.textContent).join()", "Forge cannot start Codex. Pick another agent or another place.");
+      // The picked issue has its plate while the list is not read, and one that closes stays picked, marked, until the person taps it.
+      const issues = seeded.issues(null);
+      await send("Page.navigate", { url: base + "/start?repo=/r/forge&issue=5" });
+      await is("the plate of an issue while GitHub does not answer, " + width, plate, "#5 ");
+      seeded.issues(issues);
+      seeded.down.clear();
+      await send("Page.navigate", { url: base + "/start?repo=/r/forge&issue=5" });
+      await is("the plate of the picked issue, " + width, plate, "#5 Issue number 5");
+      await run(place("terminal") + ".click()");
+      await is("the button with an issue, " + width, say, "Start");
+      await typeIn("Keep the old route");
+      seeded.issues((list) => list.filter((i) => i.number !== 5)); seeded.down.add("terminal");
+      await run("document.querySelector('.wfoot button').click()");
+      await is("the plate of an issue that closed, " + width, plate, "#5 is not open now");
+      await is("the button then, " + width, say, "Pick an open issue, or remove #5 (off)");
+      await run("document.querySelector('.wis [aria-pressed=true]').click()");
+      await is("the plate after a tap, " + width, plate, "");
+      await run(place("forge") + ".click()");
+      await is("the text alone, " + width, say, "Start");
+      await is("the text after all that, " + width, field + ".value", "Keep the old route");
+      seeded.issues(issues); seeded.down.clear();
+      // The reason that the button names is on the screen, not under the fold: an agent that the place cannot start, and a refusal.
+      const inSight = (sel) => "(() => { const n = document.querySelector(" + JSON.stringify(sel) + "), b = document.querySelector('.wb').getBoundingClientRect(), r = n?.getBoundingClientRect(); return !!n && r.height > 0 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1; })()", top = () => run("document.querySelector('.wb').scrollTop = 0");
+      await send("Page.navigate", { url: base + "/start?repo=/r/forge" });
+      await until("!!" + place("terminal"));
+      await typeIn("Fix the margin");
+      await run("(() => { const s = document.querySelector('.wk select[data-pick=kind]'); s.value = 'codex'; s.dispatchEvent(new Event('change', { bubbles: true })); })()");
+      await run(place("terminal") + ".click()");
+      await is("the button with Codex in the terminal, " + width, say, "Start");
+      await snap("ready", width);
+      await top();
+      await run(place("forge") + ".click()");
+      await is("the button with an agent that is off, " + width, say, "Pick another agent (off)");
+      await is("the reason of that agent stands beside the button, once, on the screen, " + width, "(() => { const p = document.querySelector('.wfoot .said'), r = p.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return p.textContent + (hit === p && r.bottom <= innerHeight ? '' : ' (hidden)') + document.querySelectorAll('.wk .wnote').length; })()", "Forge cannot start Codex. Pick another agent or another place.0");
+      await snap("agent-off", width);
+      await run(place("terminal") + ".click()");
+      await is("the button with the terminal again, " + width, say, "Start");
+      await run("document.querySelector('.wb').scrollTop = 9999");
+      seeded.down.add("terminal");
+      await run("document.querySelector('.wfoot button').click()");
+      await is("the button after a refusal, " + width, say, "Pick where it works (off)");
+      await is("a refusal is on the screen, " + width, inSight(".wk .wbad"), true);
+      await snap("refused", width);
+      await send("Page.navigate", { url: base + "/start?repo=/r/forge" });
+      await is("the button when the place is off from the start, " + width, field + "?.value + ' ' + " + say, " Say what to do first (off)");
+      await typeIn("Fix the margin");
+      await is("the button with text then, " + width, say, "Pick where it works (off)");
+      await snap("place-off", width);
+      seeded.down.clear();
+      // Closing gives the focus back to what opened the dialog. A text stays with its own repository.
+      const opens = async (what, path, sel) => {
+        await send("Page.navigate", { url: base + path });
+        await until("!!document.querySelector(" + JSON.stringify(sel) + ")");
+        await run("(window.__from = document.querySelector(" + JSON.stringify(sel) + ")).click()");
+        await is(what + " opens the dialog", "!!" + field, true);
+        await until("!document.querySelector('.wbones')");
+        await press("Escape");
+        await until(closed);
+        await is("the focus after " + what + ", " + width, "document.activeElement === window.__from", true);
+      };
+      const second = "[aria-label='Start work in second-repository']";
+      if (keyboard) await opens("the round +", "/", ".hbar a.round");
+      else for (const [what, path, sel] of [["the top button", "/", ".htop a[data-start]"], ["a Backlog row", "/backlog", ".his a[data-do]"], ["a repo's +", "/", "a.hplus"]]) await opens(what, path, sel);
+      await opens("an idle repo's button", "/", second);
+      await run("window.__from.click()"); await until("!!" + field); await typeIn("For the second");
+      await press("Escape"); await until(closed);
+      await run("document.querySelector(\"[aria-label='Start work in forge']\").click()");
+      await is("another repo's text, " + width, field + "?.value", "");
+      await press("Escape"); await until(closed);
+      await run("window.__from.click()");
+      await is("a repo's own text, " + width, field + "?.value", "For the second");
+      // Each repository has its own text and its own tick at "Also open an issue": what the dialog shows after a tap on another repo is what is sent, also when both texts are the same and the fields were used.
+      const tick = "document.querySelector('.walso input')", repoPlate = (root) => "document.querySelector('.wk [data-pick=repo][value=\"" + root + "\"]')", loaded = "!!document.querySelector('.wwh')";
+      const roots = seeded.repos.slice(0, 2).map((r) => r.root);
+      await run("window.__sent = null; window.__fetch ??= window.fetch; window.fetch = (u, o) => o?.method === 'POST' ? (window.__sent = String(o.body), Promise.resolve(new Response(JSON.stringify({ ok: false, toast: { title: 'No', text: 'No.' } }), { headers: { 'content-type': 'application/json' } }))) : window.__fetch(u, o)");
+      await until(loaded); await typeIn("Same words"); await run(tick + ".click()"); // the second repository: ticked
+      await press("Escape"); await until(closed);
+      await run("document.querySelector(\"[aria-label='Start work in forge']\").click()"); await until(loaded);
+      await typeIn("Same words"); await run(tick + ".click()"); await run(tick + ".click()"); // the first one: ticked, then not
+      await press("Escape"); await until(closed);
+      await run("document.querySelector(\"[aria-label='Start work in forge']\").click()"); await until(loaded);
+      await typeIn("Same words and more"); await run(tick + ".click()"); await run(tick + ".click()");
+      await run(repoPlate(roots[1]) + ".click()"); await until(loaded);
+      await is("the text and the tick of the other repo, " + width, field + ".value + ' ' + " + tick + ".checked", "Same words true");
+      await is("its button, " + width, say, "Start");
+      await run("document.querySelector('.wfoot button').click()"); await until("window.__sent !== null");
+      await is("what is sent is what is shown, " + width, "(() => { const b = new URLSearchParams(window.__sent); return b.get('repo') + ' ' + b.get('title') + ' ' + b.get('also'); })()", roots[1] + " Same words on");
+      await run("window.fetch = window.__fetch");
+      await press("Escape"); await until(closed);
+      await run("window.__from.click()"); await until(loaded); await typeIn("For the second"); // as it was
+      // The repository goes away while its dialog is open, and its button with it: the focus goes to the heading. The next dialog forgets that repository, says so, and stays open.
+      const gone = seeded.repos.splice(1, 1);
+      await seeded.hooks.onChange();
+      await until("!document.querySelector(" + JSON.stringify(second) + ")");
+      await press("Escape"); await until(closed);
+      await is("the focus when what opened the dialog is gone, " + width, "document.activeElement.tagName", "H1");
+      await press("n", "n");
+      await is("a repo that is gone, " + width, notes, "second-repository is not here any more. Pick another repo.");
+      await until("!document.querySelector('.wbones')");
+      await is("no repo is picked, and the dialog stays, " + width, say + " + document.querySelectorAll('.wk [data-pick=repo][aria-pressed=true]').length + " + field + ".value", "Pick a repo first (off)0For the second");
+      seeded.repos.splice(1, 0, ...gone);
+    }
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    // Start work: the button and the line beside it both follow the step. Last: the refresh after it empties the seed.
+    const starts = "(() => { const b = document.querySelector('form.start .wfoot button'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
     await send("Page.navigate", { url: base + "/start?repo=/r/forge&draft=web-home" });
-    await until("!!document.querySelector('form.start button.primary')");
-    if (!(await run("(() => { const b = document.querySelector('form.start button.primary'); b.click(); return b.textContent === 'Starting…' && b.disabled; })()"))) lines.push("walk: a pressed Start does not say Starting… at once");
+    await until("!!document.querySelector('form.start .wfoot button')");
+    if (!(await run("(() => { const b = document.querySelector('form.start .wfoot button'); b.click(); return b.textContent === 'Starting…' && b.disabled; })()"))) lines.push("walk: a pressed Start does not say Starting… at once");
     await until(starts);
     if (!(await run(starts))) lines.push("walk: Start work does not show the step of its tap");
     seeded.slow.open?.();

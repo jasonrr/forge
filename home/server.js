@@ -14,7 +14,7 @@ import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.j
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, cardParts, trackParts, trackHref, TABS } from "./page.js";
 import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, PLACES, NO_KIND, NO_OPENER, noPlace, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, WHERE, MODE_Q, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
+  MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, REFUSED, modelsOf, noModels, pickedModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -56,13 +56,17 @@ export function agentOf(row, step, agents) {
   const w = row.item?.run?.worktree;
   return w ? agents.find((a) => (a.track ?? a.cwd) === w) ?? null : null;
 }
+// A button that opens or shows an agent, while the place it needs is down: its label and the reason (why), and nothing to send. The page draws it disabled, so it is never a button that went away.
+const offAct = (a, why) => (why && (a?.post || a?.focus) ? { label: a.label, off: why, ...(a.nokey ? { nokey: true } : {}) } : a);
 // The second button of an empty track (rowAction's remove), or null: drawn only while the row's own step is still a live post to /next (not "Started", not a link).
 export const removeAct = (a, o) => (o?.remove && a?.post === "/next" ? { label: o.remove.label, post: "/next", fields: { ...a.fields, step: o.remove.label } } : null);
-// A row's step on the page: null, a link, a post to /next, or "Started". What the row offers is model.js rowAction; this only maps it.
-// No multiplexer (up is false): no step. A row with open requests shows its Answer form, and no step.
-export function actOf(lane, row, { here, up, started = () => false, agents = null }) {
+// A row's step on the page: null, a link, a post to /next, "Started", or { label, off: why } while the server's default place can open no agent (up is false; why: its reason).
+// What the row offers is model.js rowAction; this only maps it. A link to Start work or to a chat needs no default place. A row with open requests shows its Answer form, and no step.
+// tab: why no agent's tab can be shown now, or null. A tab is the terminal's also when the default place is Forge.
+export const actOf = (lane, row, { up, why = NO_OPENER, tab = up ? null : why, ...at }) => { const a = stepOf(lane, row, at); return offAct(a, a?.post === "/focus" ? tab : up ? null : why); };
+function stepOf(lane, row, { here, started = () => false, agents = null }) {
   const a = rowAction(lane, row, here), s = a.step;
-  if (!up || a.ask === "answer" || !s) return null;
+  if (a.ask === "answer" || !s) return null;
   const once = (key, v, what) => (started(key, what) ? { label: "Started", done: true } : v);
   const how = WEB_STEPS[s.kind];
   if (how === "link") return s.kind === "issue" ? once(`issue:${s.root}#${s.issue}`, { label: s.label, href: `/start?repo=${encodeURIComponent(s.root)}&issue=${s.issue}` })
@@ -79,14 +83,14 @@ export function actOf(lane, row, { here, up, started = () => false, agents = nul
 }
 
 // Every button of a row as data, in the order Home draws them: the step, "Remove worktree", Stop, Try again, Archive, Done. The pages draw their HTML from this list and GET /api/home sends it.
-// Each is { label } with done (a text: the step was started), href (a link), post and fields (a form), or focus (the fields of a POST /focus).
+// Each is { label } with done (a text: the step was started), href (a link), post and fields (a form), focus (the fields of a POST /focus), or off (why it cannot run now: it is drawn disabled, with nothing to send).
 // nokey: Enter never presses it (app/main.js). pick: the agent menu stands beside it. extra: the Track page's place, so that a tap there comes back there.
-export function actsOf(lane, row, { here, up, started, agents, extra = {} }) {
-  const a = actOf(lane, row, { here, up, started, agents }), o = rowAction(lane, row, here), r = removeAct(a, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
-  const step = !a ? null : a.done ? a : a.href ? { label: a.label, cls: "btn", href: a.href } : a.post === "/focus" ? { label: a.label, focus: { ...a.fields, ...extra } }
+export function actsOf(lane, row, { here, up, why = NO_OPENER, tab = up ? null : why, started, agents, extra = {} }) {
+  const a = stepOf(lane, row, { here, started, agents }), o = rowAction(lane, row, here), r = removeAct(a, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
+  const off = up ? null : why, step = !a ? null : a.done ? a : a.href ? { label: a.label, cls: "btn", href: a.href } : a.post === "/focus" ? { label: a.label, focus: { ...a.fields, ...extra } }
     : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(o.step?.kind === "remove" ? { nokey: true } : {}), pick: true };
-  return [step,
-    r && { label: r.label, post: r.post, fields: { ...r.fields, ...extra }, nokey: true, pick: true },
+  return [offAct(step, step?.focus ? tab : off),
+    offAct(r && { label: r.label, post: r.post, fields: { ...r.fields, ...extra }, nokey: true, pick: true }, off),
     o.stop && { label: o.stop, post: "/stop", fields: { ...f, label: o.stop }, nokey: true },
     o.retry && { label: RETRY.label, post: "/retry", fields: f },
     o.archive && { label: "Archive", post: "/archive", fields: f },
@@ -204,7 +208,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const loop = await loopText(root), m = pickedModel(agent, rest, loop);
     return m.refused ? { refused: m.refused } : { agent, model: m.name, loop };
   };
-  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), started, agents: A.agents(null), extra });
+  const tabOff = () => (A.up("terminal") ? null : PLACES.terminal.off);
+  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), why: PLACES[A.first].off, tab: tabOff(), started, agents: A.agents(null), extra });
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
@@ -224,7 +229,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
     const steps = rowActs(lane, row, here, extra), paused = started(tapKey(row), "pause");
-    const pause = !canPause(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
+    const pause = !pausable(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : !A.up() ? { label: "Pause → issue", off: PLACES[A.first].off } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
     return { lane, row, place, relay, text, detail, edit, steps, acts: [...steps, ...pause], step: rowAction(lane, row, here).step };
   };
   // The dev-loop text of a repository with no row, which only its icon needs: the text that is kept, or null. No draw waits for it: the read runs beside the draw, one at a time, and a later draw has what it gave.
@@ -250,7 +255,6 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   const streams = new Map(); // relay id -> open event streams (at most 4: one person's tabs, not a flood)
   const sending = new Set(); // the chats with a Send on its way: a second one is refused, so a slow send never types the prompt twice (#743)
-  const canPause = (it) => A.up() && pausable(it); // the Pause button is drawn only when the multiplexer answers; the rule is model.js pausable
   // What each page that shows the rows does first: look at the multiplexer, and load when the data is old. Gives the shown repository.
   const open = async (query) => {
     await A.look();
@@ -267,7 +271,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
-    const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
+    const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: HOWS.some((how) => A.up(how)), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
     if (!quiet) tell(null);
     const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub",
       dense: !!row.dense, ref: row.ref ?? "", meta: row.meta ?? "", icon: row.icon ?? "circle", tone: row.tone ?? null, root: rootOf(row, here),
@@ -341,12 +345,14 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const kinds = how === A.first ? ownKinds() : ((await A.kindsOf(how).catch(() => null)) ?? []).filter((a) => a.installed);
     return { how, kinds, off: !A.up(how) ? PLACES[how].off : kinds.length ? null : NO_KIND };
   };
-  // A Sandboxed start of the kinds in list. With no draft an agent opens to start the run: howOf(kind) is the place it opens in, the first one (the server's own
-  // first) that is up and can start that kind, and why(kind) the reason when there is none (#859). A draft's run opens no agent, so no place's kinds hold it.
-  const sandOf = async (list, { draft, muster }) => {
-    const openers = draft ? [] : await Promise.all([A.first, ...HOWS.filter((how) => how !== A.first)].map(openerOf));
-    const howOf = (a) => openers.find((o) => !o.off && o.kinds.some((k) => k.key === a.key))?.how ?? null, why = (a) => (draft || howOf(a) ? null : noPlace(a.name));
-    return { kinds: list, howOf, why, off: !muster ? PLACES.sandboxed.off : !list.length ? NO_KIND : list.every(why) ? NO_OPENER : null };
+  // A Sandboxed start. kinds: every agent kind that is installed for some place, once, as the first open place knows it (#862: the server's own place alone can miss one).
+  // With no draft an agent opens to start the run: howOf(kind) is the place it opens in, the first one (the server's own first) that is up and can start that kind,
+  // and why(kind) the reason when there is none (#859). A draft's run opens no agent, so no place's kinds hold it.
+  const sandOf = async ({ draft, muster }) => {
+    const openers = await Promise.all([A.first, ...HOWS.filter((how) => how !== A.first)].map(openerOf)), open = openers.filter((o) => !o.off);
+    const kinds = [...open, ...openers.filter((o) => o.off)].flatMap((o) => o.kinds).filter((a, i, all) => all.findIndex((b) => b.key === a.key) === i);
+    const howOf = (a) => (draft ? null : open.find((o) => o.kinds.some((k) => k.key === a.key))?.how ?? null), why = (a) => (draft || howOf(a) ? null : noPlace(a.name));
+    return { openers, kinds, howOf, why, off: !muster ? PLACES.sandboxed.off : !kinds.length ? NO_KIND : kinds.every(why) ? NO_OPENER : null };
   };
   // The repository a Start form or address names. With no name, the only one; a name that is not known is never another one.
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (!params.get("repo") && core.repos.length === 1 ? core.repos[0] : null);
@@ -365,47 +371,33 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const startOf = async (query) => {
     const repo = repoOf(query);
     if (!repo) return { repos: core.repos };
-    const sent = Object.fromEntries(query), one = (list, v) => (list.some(([k]) => k === v) ? v : null);
-    const kinds = kindsNow(), def = kinds.find((a) => a.key === sent.agent) ?? pickAgent(kinds) ?? CLAUDE;
-    const dl = await core.devLoop(repo.root, null, script);
-    const muster = !!core.musterOf(null)?.starts, offer = kinds.some((a) => canStartRun({ muster, kind: kindFor(a.key) }));
+    const sent = Object.fromEntries(query), one = (list, v) => (list.some(([k]) => k === v) ? v : null), dl = await core.devLoop(repo.root, null, script);
     let draft = null, issues = null;
-    const q = query.get("q") ?? "";
     if (query.get("draft")) { draft = draftOf(repo, query.get("draft")); if (!draft) return { gone: true }; }
     else {
       let all = A.cache.get(core.issuesKey(null, repo.root))?.data;
       if (all === undefined) all = await core.loadIssues(repo.root, null);
-      issues = all ? all.filter((i) => matchQ(i, q)).slice(0, 50) : null;
-      const mine = all?.find((i) => i.number === Number(sent.issue)); // an issue picked after a search can be past the first 50
-      if (mine && issues && !issues.includes(mine)) issues.unshift(mine);
+      issues = all ?? null; // all of them: the app searches as the person types
     }
-    const text = dl?.text ?? null;
-    return { repo, repos: core.repos, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent, build: buildModel(text),
-      way: offer ? wayOf(one(WAYS, sent.way), dl?.buildWith ?? null) : "full-access", mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null), text, places: await placesOf({ draft, muster }) };
+    return { repo, draft, issues, text: dl?.text ?? null, places: await placesOf({ draft, muster: !!core.musterOf(null)?.starts }),
+      agent: sent.agent ?? pickAgent(kindsNow())?.key, how: sent.how, way: wayOf(["full-access", "sandboxed"].includes(sent.way) ? sent.way : null, dl?.buildWith ?? null), mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null) };
   };
-  // Every place of the Start dialog, also one that is off: { key, kinds, off }.
+  // Every place of the Start dialog, also one that is off: { key, kinds, off }. Each has every kind that is installed for some place: one it cannot start is sent off with its reason, never left out (#861).
   const placesOf = async ({ draft, muster }) => {
-    const openers = await Promise.all(HOWS.map(openerOf)), sand = await sandOf(ownKinds().filter((a) => canStartRun({ muster: true, kind: kindFor(a.key) })), { draft, muster });
-    return [...openers.map(({ how, kinds, off }) => ({ key: how, kinds, off })),
-      { key: "sandboxed", kinds: sand.kinds.map((a) => ({ ...a, off: sand.why(a) })), off: sand.off }]; // a kind that no open place can start is sent off with its reason, never left out
+    const sand = await sandOf({ draft, muster });
+    return [...HOWS.map((how) => sand.openers.find((o) => o.how === how)).map(({ how, kinds, off }) => ({ key: how, off, kinds: sand.kinds.map((a) => kinds.find((k) => k.key === a.key) ?? { ...a, off: notHere(how, a.name) }) })),
+      { key: "sandboxed", off: sand.off, kinds: sand.kinds.filter((a) => canStartRun({ muster: true, kind: kindFor(a.key) })).map((a) => ({ ...a, off: sand.why(a) })) }];
   };
-  // Those facts as data, with the defaults: which tab, and which model of each kind.
+  // Those facts as data, with the defaults: the place, the mode, and the agent kind of each place (on). The place is the wanted one, also when it is off: no other place is chosen for the person.
   const startData = (v) => {
-    const repos = v.repos.map((r) => ({ root: r.root, label: repoLabel(r, v.repos) })), now = Date.now();
+    const repos = reposOf(new Map()), now = Date.now();
     if (!v.repo) return { repo: null, repos };
-    // One agent kind as the form draws it. on: the kind that is picked. A place that cannot start the picked kind picks its own first one.
-    const kindData = (a, on) => {
-      const list = modelsOf(a, v.text), pick = (v.typed["model." + a.key] ?? "").split(":")[0], model = list.find((m) => m.name === pick) ?? list.find((m) => m.name === v.build) ?? list[0];
-      return { key: a.key, name: a.name, on, off: a.off ?? null, none: list.length ? null : noModels(a, v.text), models: list.map((m) => ({ value: pickValue(m), label: m.label, on: m === model })) };
-    };
-    const kindsData = (list) => { const can = list.filter((a) => !a.off), on = can.find((a) => a.key === v.def.key) ?? can[0]; return list.map((a) => kindData(a, a === on)); };
-    const can = v.places.filter((p) => !p.off && p.key !== "sandboxed").map((p) => p.key);
+    const kindData = (a, on) => { const list = modelsOf(a, v.text); return { key: a.key, name: a.name, on, off: a.off ?? null, none: list.length ? null : noModels(a, v.text), models: list.map((m) => ({ value: pickValue(m), label: m.label })) }; };
+    const kindsData = (list) => { const can = list.filter((a) => !a.off), on = can.find((a) => a.key === v.agent) ?? can[0]; return list.map((a) => kindData(a, a === on)); }; // a place that cannot start that kind has its own first one
     return { repo: { root: v.repo.root, name: v.repo.root.split("/").pop() }, repos, draft: v.draft && { slug: v.draft.slug, title: humanize(v.draft.slug), line: sandboxedLine({ draft: v.draft }) },
-      issues: v.issues && v.issues.map((i) => ({ number: i.number, title: i.title, meta: backlogRow(i, now).meta })), q: v.q, picked: v.picked,
-      fromIssue: v.typed.from ? v.typed.from === "issue" : !!v.picked || !!v.issues?.length || !!v.q,
-      kinds: kindsData(v.kinds), places: v.places.map((p) => ({ key: p.key, label: PLACES[p.key].label, text: PLACES[p.key].text, off: p.off, kinds: kindsData(p.kinds) })),
-      place: v.way === "sandboxed" ? "sandboxed" : HOWS.includes(v.typed.how) ? v.typed.how : can.includes(A.first) ? A.first : can[0] ?? A.first,
-      agent: v.def.key, ways: WAYS.filter(([k]) => k !== "sandboxed" || v.offer), way: v.way, modes: MODES, mode: v.mode, where: WHERE, modeQ: MODE_Q,
+      issues: v.issues && v.issues.map((i) => ({ number: i.number, title: i.title, meta: backlogRow(i, now).meta })),
+      places: v.places.map((p) => ({ key: p.key, label: PLACES[p.key].label, text: PLACES[p.key].text, off: p.off, kinds: kindsData(p.kinds) })),
+      place: v.way === "sandboxed" ? "sandboxed" : HOWS.includes(v.how) ? v.how : A.first, modes: MODES, mode: v.mode,
       sandNote: v.draft ? "A Sandboxed run from a draft uses the engine's model." : "This model is for the agent that opens. The Sandboxed run it starts uses the engine's model." };
   };
   // An API's answer for what is not there. While the first load still runs nobody knows, so it is not a 404: the app offers Try again.
@@ -448,8 +440,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (r.headers?.["content-type"] === JSON_HEAD["content-type"]) return r;
     const json = (body) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(body) });
     if (r.confirm) return json({ ok: false, confirm: r.confirm });
-    const toast = toastOf(told()), ok = !told()?.bad;
-    return json(r.status === 303 ? { ok, toast, location: r.headers.location } : { ok: false, toast: toast ?? { tone: "stop", title: "Nothing ran.", text: "", sticky: false } });
+    const toast = toastOf(told()), ok = !told()?.bad, field = told()?.field; // field: what a refused Start is about ("repo", "what", "place", "kind" or "model"), for the app to say the reason there
+    return json(r.status === 303 ? { ok, toast, location: r.headers.location } : { ok: false, ...(field ? { field } : {}), toast: toast ?? { tone: "stop", title: "Nothing ran.", text: "", sticky: false } });
   };
   return (req) => (req.method === "POST" && !req.release && wantsJson(req) ? tap.run({ said: null, id: tapId(req.form.get("tap")) }, async () => asJson(await route(req))) : route(req));
   async function route(req) {
@@ -472,7 +464,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       await (core.loaded ? A.look() : open(query)); // before the first load has ended the repositories are not known yet: wait for it as Home does
       const b = core.repos.some((r) => r.root === query.get("repo")) || !query.has("repo") ? await backlogOf(query) : null;
       if (!b) return missing("No such repository.");
-      const { here, issues, shown, picked, q, by, me, stale } = b, now = Date.now(), up = A.up();
+      const { here, issues, shown, picked, q, by, me, stale } = b, now = Date.now(), up = HOWS.some((how) => A.up(how));
       const rows = shown.map((i) => {
         const c = backlogCells(i, { me, now });
         return { number: i.number, ref: c.ref, url: typeof c.url === "string" && c.url.startsWith("https://") ? c.url : null, title: c.title, sub: c.sub, labels: c.labels, from: c.from, by: c.by, age: c.age,
@@ -793,7 +785,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = hereOf(form), key = form.get("key"), agents = A.agents(null);
       for (const lane of core.homeLanes(here).lanes) {
         const row = lane.rows.find((x) => x.key === key);
-        if (!row || actOf(lane, row, { here, up: A.up(), agents })?.post !== "/focus") continue;
+        if (!row || actOf(lane, row, { here, up: A.up(), tab: tabOff(), agents })?.post !== "/focus") continue;
         try { await A.focus(agentOf(row, rowAction(lane, row, here).step, agents).address); } catch (e) { return gone(`The tab did not open: ${e?.message ?? e}`); }
         return home;
       }
@@ -817,8 +809,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return home;
     }, gone);
     // A refused start. The app keeps its form. A form posted with no JSON header (an old page that was left open) goes back to Start with its values in the address, and the app draws them.
-    const back = (text) => {
-      tell({ text, bad: true });
+    const back = (text, field) => {
+      tell({ text, bad: true, field });
       if (json) return { status: 200, body: "" }; // the app keeps its form as it is: asJson sends the reason alone
       const { brief = "", ...sent } = Object.fromEntries(form);
       return go("/start", encodeURIComponent(brief).length > 8000 ? sent : { ...sent, brief }); // Node refuses an address near 16 KB (431): then the reason shows and the brief is gone
@@ -828,27 +820,28 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       try {
         await A.look();
         const repo = repoOf(form);
-        if (!repo) return json ? back("That repository is not known now. Nothing started.") : go("/start");
+        if (!repo) return json ? back("That repository is not known now. Nothing started.", "repo") : go("/start");
         const slug = form.get("draft"), from = form.get("from");
         const key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : `scratch:${repo.root}:${slugify((form.get("title") ?? "").trim()) || (form.get("title") ?? "").trim()}`;
-        if (key && started(key)) return no("That was started already.");
+        if (key && started(key)) return no("That was started already.", "what");
         const sandboxed = form.get("way") === "sandboxed", named = (!sandboxed && form.get("how")) || A.first; // the place that was picked, "terminal" or "forge"; none: the server's own
-        if (!HOWS.includes(named)) return back("That place is not known. Nothing started.");
+        if (!HOWS.includes(named)) return back("That place is not known. Nothing started.", "place");
         // Sandboxed names no place: with no draft its agent opens in a place that is up and can start the picked kind, else the start is refused with the reason GET /api/start gave.
-        const sand = sandboxed ? await sandOf(ownKinds(), { draft: slug, muster: !!core.musterOf(null)?.starts }) : null;
+        const sand = sandboxed ? await sandOf({ draft: slug, muster: !!core.musterOf(null)?.starts }) : null;
         const { kinds, off } = sand ?? await openerOf(named);
-        if (off) return back(off);
+        if (off) return back(off, "place");
         const agent = kinds.find((a) => a.key === form.get("agent")) ?? (form.get("agent") ? null : pickAgent(sand ? kinds.filter((a) => !sand.why(a)) : kinds) ?? CLAUDE);
-        if (agent && sand?.why(agent)) return back(sand.why(agent));
+        if (agent && sand?.why(agent)) return back(sand.why(agent), "kind");
         const how = (agent && sand?.howOf(agent)) || named;
-        if (!agent) return back(sandboxed || how === A.first ? "That agent is not installed now. Pick again." : `${PLACES[how].label} cannot start that agent now. Pick another.`); // never another kind in its place: the model radio the form sent is the other kind's
+        const name = agent || sandboxed ? null : (await sandOf({ muster: true })).kinds.find((a) => a.key === form.get("agent"))?.name; // the name of a kind that is installed for the other place
+        if (!agent) return back(name ? notHere(how, name) : "That agent is not installed now. Pick again.", "kind"); // never another kind in its place: the model radio the form sent is the other kind's
         const dl = await core.devLoop(repo.root, null, script);
         const mode = MODES.some(([k]) => k === form.get("mode")) ? form.get("mode") : modeFor(null, dl?.fileMode ?? null);
         const sent = form.get("custom") === "1" ? form.get("model." + agent.key) || null : null, loop = dl?.text ?? null;
         const pm = sent ? pickedModel(agent, sent, loop) : { name: null }; // the name must still start the model the page showed
-        if (pm.refused) return back(pm.refused);
+        if (pm.refused) return back(pm.refused, "model");
         const model = pm.name;
-        if (sandboxed && !canStartRun({ muster: !!core.musterOf(null)?.starts, kind: kindFor(agent.key) })) return back(REFUSED);
+        if (sandboxed && !canStartRun({ muster: !!core.musterOf(null)?.starts, kind: kindFor(agent.key) })) return back(REFUSED, "kind");
         const done = async (text, opened) => {
           if (key) tapped(key, "", key.startsWith("scratch:") ? null : opened); // the same title later can be other work
           await fresh({ root: repo.root, on: null });
@@ -868,14 +861,14 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         let issue = null;
         if (from === "issue") {
           const all = await core.loadIssues(repo.root, null);
-          if (!all) return back("gh unavailable — try again.");
+          if (!all) return back("gh unavailable — try again.", "what");
           issue = all.find((i) => i.number === Number(form.get("issue"))) ?? null;
         }
         const title = issue ? issue.title : (form.get("title") ?? "").trim();
-        if (!title) return back("Pick an issue or type a title.");
+        if (!title) return back("Pick an issue or type a title.", "what");
         const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
-          brief: issue ? "" : (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call });
-        if (!p.ok) return back(p.message);
+          brief: (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call });
+        if (!p.ok) return back(p.message, p.field);
         if (!sandboxed) say("Opening the agent…"); // a Sandboxed start said it in prepareStart
         const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop, how });
         return done(startedText(p.path, how).text, opened);

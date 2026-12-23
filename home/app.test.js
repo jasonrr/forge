@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, startLabel, doing, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, placeOf, rowsOf } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, placeOf, rowsOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, typedOf, nameOf } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
@@ -119,7 +119,7 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
 });
 
 test("doing: a pressed button's own label in its doing form, and never an outcome", () => {
-  for (const [label, text] of [["Merge", "Merging…"], ["Start", "Starting…"], ["Start on #7", "Starting…"], ["Start work", "Starting…"], ["Start it with Full access", "Starting…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"],
+  for (const [label, text] of [["Merge", "Merging…"], ["Start", "Starting…"], ["Start work", "Starting…"], ["Start it with Full access", "Starting…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"],
     ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Done", "Recording…"], ["Remove worktree", "Removing worktree…"], ["Send back", "Send back…"], ["Start over", "Start over…"], ["constructor", "constructor…"]]) assert.equal(doing(label), text, label);
 });
 
@@ -151,14 +151,14 @@ test("taps: the pressed button says what it does at once, then the step, and has
 });
 
 test("taps: a draw that writes the label again keeps the look, and the newest label comes back", () => {
-  const start = button("Start on #7"), form = formOf(null, "/start", { repo: "/r" }, [start]), taps = tapsOf(page(form));
+  const start = button("Start work"), form = formOf(null, "/start", { repo: "/r" }, [start]), taps = tapsOf(page(form));
   taps.begin("t1", form, start);
-  start.firstChild.data = "Start on #8"; start.classes.clear();
+  start.firstChild.data = "Start"; start.classes.clear();
   taps.draw();
   assert.deepEqual(look(start), ["Starting…", true, true, "true"]);
   taps.draw();
   taps.end("t1");
-  assert.equal(start.firstChild.data, "Start on #8");
+  assert.equal(start.firstChild.data, "Start");
 });
 
 test("taps: a row that is drawn anew has the look on its new button, found by the row, the action, the hidden fields and the button's own value", () => {
@@ -215,14 +215,14 @@ test("taps: a pending Start is not painted onto another Start form with the same
   taps.end("t1");
 });
 
-test("main.js gives each POST a tap id, begins and ends its look, follows its steps, and draws it again after syncStart", () => {
+test("main.js gives each POST a tap id, begins and ends its look, follows its steps, and draws it again after each draw", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
   const at = ["taps.begin(tap, form, by);", "await send(action, body, tap);", "taps.end(tap);", "if (result.ok) {"].map((s) => src.indexOf(s));
   assert.ok(at.every((n, i) => n > 0 && (!i || n > at[i - 1])), at.join());
   assert.ok(src.includes("\n  const result = await send(action, body, tap);\n  taps.end(tap);\n")); // directly after the answer, whatever it is: a refused tap ends too
-  assert.doesNotMatch(src.slice(src.indexOf("e.preventDefault();\n  if (by?.name)"), at[0]), /await/); // the look comes before the first wait
+  assert.doesNotMatch(src.slice(src.indexOf("e.preventDefault();\n  if (start && !body.size)"), at[0]), /await/); // the look comes before the first wait
   assert.match(src, /addEventListener\("progress"/);
-  assert.ok(src.indexOf("useEffect(() => taps.draw())") > src.indexOf('if (route.page === "start") syncStart(); });'));
+  assert.ok(src.includes("  useEffect(() => taps.draw());"));
 });
 
 test("the look of a tap on its way: a CSS spinner that reduced motion stops, with the spinners there were", () => {
@@ -263,7 +263,7 @@ test("answered: what main.js does with a POST's answer, and what it leaves alone
   const home = { page: "home", repo: undefined, path: undefined }, track = { page: "track", repo: "/r", path: "/w" }, route = { page: "home", params: { repo: "/z" } }, onTrack = { page: "track", params: { repo: "/r", path: "/w" } }, under = { page: "home", params: { group: "status" } };
   const toast = { tone: "done", title: "Merged PR #7" }, ran = { ok: true, toast, location: "/" }, no = { ok: false, toast }, asks = { ok: false, confirm: { text: "Sure?" } }, own = { text: "Merge A?" }, other = { text: "Stop B?" };
   const does = (result, more = {}) => answered(result, { at: home, now: home, openConfirm: null, own: null, route, under, ...more });
-  const none = { away: false, closes: false, unsent: false, stays: false, load: false };
+  const none = { away: false, closes: false, stays: false, load: false };
   assert.deepEqual(does(ran), { ...none, toast, load: true }); // the place on screen: new data and no new address
   assert.deepEqual(does(no), { ...none, toast });
   assert.deepEqual(does({ ...ran, location: "/track?repo=/r&path=/w" }), { ...none, toast, go: { page: "track", params: { repo: "/r", path: "/w" } }, load: true });
@@ -289,11 +289,11 @@ test("answered: what main.js does with a POST's answer, and what it leaves alone
   assert.deepEqual(does(no, { now: track }), { ...none, away: true, toast });
   assert.equal(does(asks, { now: track, openConfirm: other }).toast.title, "Not done: it asks first.");
   assert.equal(does(ran, { now: track, openConfirm: own, own }).closes, true);
-  // Start: a refusal stays in the form, or its text is kept when the form is gone.
+  // Start: a refusal stays in the form; when the form is gone it is a toast, and startDrafts has the text.
   assert.deepEqual(does({ ...ran, location: "/track?repo=/r&path=/w" }, { start: true }), { ...none, toast, go: { page: "track", params: { repo: "/r", path: "/w" } }, load: true }); // it ran: the form does not stay
   assert.deepEqual(does(no, { start: true }), { ...none, toast, stays: true });
-  assert.deepEqual(does(no, { start: true, offScreen: true }), { ...none, away: true, toast, unsent: true });
-  assert.deepEqual(does(no, { start: true, now: track }), { ...none, away: true, toast, unsent: true });
+  assert.deepEqual(does(no, { start: true, offScreen: true }), { ...none, away: true, toast });
+  assert.deepEqual(does(no, { start: true, now: track }), { ...none, away: true, toast });
   assert.deepEqual(does(ran, { start: true, offScreen: true }), { ...none, away: true, toast, load: true });
 });
 
@@ -301,7 +301,7 @@ test("main.js does what answered says, and decides nothing itself", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), call = "  const next = answered(result, { at, now: placeNow(), openConfirm: state.confirm, own: confirm, route: state.route, under: listRoute(state.under), start, offScreen: start && !form.isConnected });\n", from = src.indexOf(call);
   assert.ok(from > src.indexOf("taps.end(tap);"));
   const rest = src.slice(from + call.length, src.indexOf("\n};\n", from));
-  assert.deepEqual([...rest.matchAll(/\bif \((.*?)\) /g)].map((m) => m[1]), ["next.unsent", "next.confirm", "next.closes", "next.stays", "document.activeElement === document.body", "!result.lost", "next.toast", "next.go", "!moves", "next.load"]);
+  assert.deepEqual([...rest.matchAll(/\bif \((.*?)\) /g)].map((m) => m[1]), ["next.confirm", "next.closes", "next.stays", "document.activeElement === document.body", "!result.lost", "next.toast", "next.go", "!moves", "next.load"]);
   assert.match(rest, /if \(next\.confirm\) update\(\{ confirm: \{ \.\.\.next\.confirm, request \} \}\);\n  else if \(next\.closes\) update\(\{ confirm: null \}\);\n/);
   assert.equal(rest.split("confirm: null").length, 2);
 });
@@ -461,61 +461,96 @@ test("matches: every word must be in the text; an empty search matches all", () 
   for (const q of ["", "  ", null]) assert.equal(matches("x", q), true);
 });
 
-test("startLabel: the Start button names the issue that is picked", () => {
-  assert.equal(startLabel("614"), "Start on #614");
-  for (const none of [null, undefined, ""]) assert.equal(startLabel(none), "Start");
-});
-
 // The Start form's data (GET /api/start) from a seed.
 const START_RUN = (cmd) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 0, stdout: "build-model: opus\ncodex-models: haiku=gpt-6-luna opus=gpt-6.2-sol\n" } : {});
-const startData = async (q, run = START_RUN) => {
-  const f = fakeCore({}, run); seed(f);
+const startData = async (q, run = START_RUN, over = {}) => {
+  const f = fakeCore(over, run); seed(f);
   return JSON.parse((await createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" })({ ...rq("/api/start"), query: new URLSearchParams(q) })).body);
 };
-const startTree = (data, props = {}) => all(html`<${Start} data=${data} retry="/start" ...${props} />`);
+// The dialog as main.js draws it: opened with params, then steps, each [name, value] a choice (startChoose).
+const startTree = (data, { params = { repo: "/r/forge" }, steps = [], ...props } = {}) => {
+  const { pick, said } = steps.reduce((at, [name, value]) => startChoose(at, name, value), { pick: data?.places ? startFill(data, startDrafts().open(params)) : startDrafts().open(params), said: props.said ?? null });
+  return all(html`<${Start} data=${data} pick=${pick} retry="/start" form=${startKey(params)} draft=${!!params.draft} ...${props} said=${said} />`);
+};
+const picks = (list, name) => list.filter((n) => n.tag === "button" && n.props["data-pick"] === name), pressed = (list, name) => picks(list, name).filter((n) => n.props["aria-pressed"] === "true").map((n) => n.props.value);
+const options = (list, name) => walk(list.find((n) => n.tag === "select" && n.props["data-pick"] === name).kids).filter((n) => n.tag === "option");
+const startButton = (list) => { const b = list.find((n) => n.tag === "button" && n.props.class === "hb key"); return [txt(b), !!b.props.disabled]; };
 
-test("Start: one model block for each agent kind in order, defaults by defaultChecked, and no field's state is written", async () => {
-  const data = await startData("repo=/r/forge&issue=7", (cmd) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 0, stdout: "build-model: opus\n" } : {})), list = startTree(data);
-  const fields = list.filter((n) => ["input", "textarea"].includes(n.tag) && n.props.type !== "hidden");
-  assert.deepEqual([...new Set(fields.map((n) => n.props.name))], ["from", "issue", "q", "title", "brief", "also", "way", "mode", "agent", "custom", "model.claude"].sort((x, y) => fields.findIndex((n) => n.props.name === x) - fields.findIndex((n) => n.props.name === y)));
-  assert.deepEqual(fields.filter((n) => n.props.defaultChecked).map((n) => n.props.name + "=" + n.props.value), ["from=issue", "issue=7", "way=full-access", "mode=ask", "agent=claude", "custom=", "model.claude=opus:opus"]);
-  for (const n of fields) { assert.ok(!("checked" in n.props), n.props.name); if (n.tag === "textarea" || ["text", "checkbox"].includes(n.props.type)) assert.ok(!("value" in n.props), n.props.name); }
-  assert.ok(list.some((n) => n.props.class === "seg agents"));
-  const mcol = list.find((n) => n.props.class === "mcol");
-  assert.deepEqual(walk(mcol.kids).filter((n) => ["mk", "mnone"].includes(n.props.class)).map((n) => [n.props.class, n.props["data-k"]]), [["mk", "claude"], ["mnone", "codex"]]);
-  assert.equal(list.find((n) => n.props.id === "sf").props.action, "/start");
+test("Start: each question with its choices, the picked ones pressed, and no field's text is written", async () => {
+  const data = await startData("repo=/r/forge"), list = startTree(data, { params: { repo: "/r/forge", issue: "7" } });
+  assert.deepEqual(list.filter((n) => n.props.role === "group").map((n) => n.props["aria-label"]), ["Repo", "What to do", "Where it works", "It may decide", "Agent"]);
+  assert.deepEqual(["repo", "issue", "place", "mode"].map((k) => [picks(list, k).length, pressed(list, k)]), [[1, ["/r/forge"]], [1, [7]], [3, ["terminal"]], [3, ["ask"]]]);
+  assert.deepEqual(picks(list, "place").map(txt), data.places.map((p) => p.label + p.text));
+  assert.deepEqual(picks(list, "mode").map((n) => [txt(n), n.props.title]), data.modes.map(([, label, text]) => [label, text]));
+  assert.deepEqual([options(list, "kind"), options(list, "model")].map((os) => os.map((o) => [txt(o), !!o.props.selected])), [[["Claude Code", true], ["Codex", false]], [["Default model", true], ["haiku", false], ["sonnet", false], ["opus", false], ["fable", false]]]);
+  for (const n of list.filter((n) => n.tag === "textarea" || (n.tag === "input" && n.props.type !== "hidden"))) assert.ok(!("value" in n.props) && !("checked" in n.props), n.props["data-pick"]);
   assert.ok(!list.some((n) => n.tag === "iframe" || n.tag === "dialog"));
 });
 
-test("Start: the repositories to pick from, loading, a failed load, a failed search over the form, and what the server said", async () => {
-  const pick = startTree({ repo: null, repos: [{ root: "/r/a", label: "a" }, { root: "/r/b", label: "b" }] });
-  assert.deepEqual(pick.filter((n) => n.props.class === "opt").map((n) => n.props.href), ["/start?repo=%2Fr%2Fa", "/start?repo=%2Fr%2Fb"]);
-  assert.ok(startTree(null).some((n) => n.kids.includes("Loading…")));
-  assert.deepEqual(startTree(null, { failed: true, retry: "/start?repo=x" }).filter((n) => n.props.class === "btn").map((n) => n.props.href), ["/start?repo=x"]);
-  const data = await startData("repo=/r/forge"), list = startTree(data, { failed: true, said: { text: "No.", bad: true } });
-  assert.ok(list.some((n) => n.props.name === "issue") && list.some((n) => n.kids.includes("Try again")));
-  assert.deepEqual(list.filter((n) => /\bsaid\b/.test(n.props.class ?? "")).map((n) => [n.props.class, n.kids]), [["grow said nop bad", ["No."]]]);
-  assert.deepEqual([...new Set(list.filter((n) => "data-close" in n.props).map((n) => n.props.href))], ["/?repo=%2Fr%2Fforge"]);
+test("Start: a place or an agent that is off is there, disabled, with its reason; the button says what is missing", async () => {
+  const data = await startData("repo=/r/forge", START_RUN, { up: (how) => how === "forge" }), none1 = startTree(data, { steps: [["text", "Fix it"]] }), terminal = picks(none1, "place")[0], forge = ["place", "forge"], list = startTree(data, { steps: [forge] });
+  assert.deepEqual([txt(terminal), terminal.props.disabled, pressed(none1, "place"), startButton(none1)], ["Terminal" + data.places[0].off, true, [], ["Pick where it works", true]]); // the server's own place is off: no other one is picked
+  const codex = options(list, "kind")[1], note = (l) => l.filter((n) => n.props.class === "wnote").map(txt);
+  assert.deepEqual([txt(codex), codex.props.disabled, note(list)], ["Codex", true, ["Forge cannot start Codex. Pick another agent or another place."]]); // before any tap (#861)
+  assert.deepEqual([startButton(list), startButton(startTree(data, { steps: [forge, ["text", "Fix it"]] })), startButton(startTree(null)), startButton(startTree(data, { steps: [forge, ["issue", 7]] }))], [["Say what to do first", true], ["Start", false], ["Start", true], ["Start", false]]);
+  const open = await startData("repo=/r/forge"), moved = startTree(open, { steps: [["text", "Fix it"], ["kind", "codex"], ["place", "forge"]] });
+  const beside = (l) => txt(l.find((n) => /\bsaid\b/.test(n.props.class ?? "")));
+  assert.deepEqual([beside(moved), note(moved), beside(list)], ["Forge cannot start Codex. Pick another agent or another place.", [], ""]); // the reason of the agent the button names is beside the button, once
+  assert.deepEqual([startButton(moved), options(moved, "kind").filter((o) => o.props.selected).map(txt)], [["Pick another agent", true], ["Codex"]]);
+  const none = startTree(await startData("repo=/r/forge", START_RUN, { up: () => false }), { steps: [["text", "Fix it"]] });
+  assert.deepEqual([pressed(none, "place"), picks(none, "place").every((n) => n.props.disabled), startButton(none)], [[], true, ["Pick where it works", true]]);
+});
+
+test("Start: the repositories to pick from, loading, a failed load, a failed read over the form, and what the server said", async () => {
+  const first = startTree({ repo: null, repos: [{ root: "/r/a", label: "a", icon: "box" }, { root: "/r/b", label: "b", icon: "leaf" }] }, { params: {} });
+  assert.deepEqual([picks(first, "repo").map((n) => n.props.value), pressed(first, "repo"), startButton(first)], [["/r/a", "/r/b"], [], ["Pick a repo first", true]]);
+  assert.ok(first.some((n) => n.tag === "textarea")); // the person can type before that
+  const busy = startTree(null);
+  assert.ok(busy.some((n) => n.kids.includes("Loading the issues")) && busy.some((n) => n.props.class === "wbones") && busy.some((n) => n.tag === "textarea"));
+  const again = (l) => l.filter((n) => n.props.class === "hlink").map((n) => [txt(n), n.props.href]);
+  assert.deepEqual(again(startTree(null, { failed: true, retry: "/start?repo=x" })), [["Try again", "/start?repo=x"]]);
+  const data = await startData("repo=/r/forge"), says = (said) => { const l = startTree(data, { said, steps: [] }); return [l.filter((n) => /\bsaid\b/.test(n.props.class ?? "")).map((n) => [n.props.class, txt(n)]), l.filter((n) => n.props.class === "wbad").map(txt)]; };
+  assert.deepEqual(again(startTree(data, { failed: true })), [["Try again", "/start"]]);
+  assert.deepEqual(says({ text: "No.", bad: true, field: null }), [[["said bad", "No."]], []]);
+  assert.deepEqual(says({ text: "Opening the agent…" }), [[["said", "Opening the agent…"]], []]);
+  for (const field of ["repo", "what", "place", "kind", "model"]) assert.deepEqual(says({ text: "No.", bad: true, field }), [[["said bad", ""]], ["No."]], field); // beside its question, once
+});
+
+test("Start: while another repo's choices load, or did not load, those of the one before are not there to tap", async () => {
+  const data = await startData("repo=/r/forge"), two = { ...data, repos: [...data.repos, { root: "/r/b", label: "b", icon: "leaf" }] };
+  for (const failed of [false, true]) {
+    const list = startTree(two, { failed, steps: [["repo", "/r/b"]] });
+    assert.deepEqual([pressed(list, "repo"), picks(list, "place").length, picks(list, "mode").length, list.filter((n) => n.tag === "select").length, startButton(list)], [["/r/b"], 0, 0, 0, ["Start", true]]);
+  }
+});
+
+test("Start: the picked issue has its plate in every state of the list, and what is sent is what is drawn, or nothing", async () => {
+  const data = await startData("repo=/r/forge"), other = data.issues.map((i) => ({ ...i, number: 9 })), params = { repo: "/r/forge", issue: "7" }, off = "Pick an open issue, or remove #7";
+  for (const [name, d, plate, button] of [["listed", data, "#7 Seven", ["Start", false]], ["not read", { ...data, issues: null }, "#7 ", ["Start", false]], ["loading", null, "#7 ", ["Start", true]],
+    ["none open", { ...data, issues: [] }, "#7 is not open now", [off, true]], ["closed", { ...data, issues: other }, "#7 is not open now", [off, true]]]) for (const steps of [[], [["text", "Fix it"]], [["q", "zzz"]]]) {
+    const at = [name, ...steps].join(), list = startTree(d, { params, steps }), drawn = picks(list, "issue").filter((n) => n.props["aria-pressed"] === "true"), { pick } = steps.reduce((x, [k, v]) => startChoose(x, k, v), { pick: d ? startFill(d, startDrafts().open(params)) : startDrafts().open(params) });
+    assert.deepEqual([drawn.map(txt), startButton(list)], [[plate], button], at);
+    assert.deepEqual(startBody(d, pick)?.issue ?? null, button[1] ? null : drawn[0].props.value, at);
+  }
+  assert.deepEqual(pressed(startTree(null, { params, failed: true }), "issue"), [7]);
+  const removed = startTree({ ...data, issues: other }, { params, steps: [["text", "Fix it"], ["issue", 7]] }); // a tap on the plate: now the text alone is the work
+  assert.deepEqual([pressed(removed, "issue"), startButton(removed)], [[], ["Start", false]]);
+});
+
+test("Start: the issue search: its words, no match, no issues, and a list that did not load", async () => {
+  const data = await startData("repo=/r/forge"), at = (d, ...steps) => startTree(d, { steps }), says = (l) => l.filter((n) => n.props.class === "wnote" || n.props["data-empty"]).map(txt);
+  assert.equal(at(data).find((n) => n.props["data-pick"] === "q").props.placeholder, "Or find an issue in forge");
+  assert.deepEqual(says(at(data, ["q", "zzz"])), ["No open issue in forge matches “zzz”.You can describe the work above instead.Clear the search"]);
+  const picked = at(data, ["issue", 7], ["q", "zzz"]);
+  assert.deepEqual([pressed(picked, "issue"), startButton(picked)], [[7], ["Start", false]]); // what is chosen is always in sight
+  assert.deepEqual(says(at({ ...data, issues: [] })).slice(0, 1), ["No open issues in forge. Describe the work above."]);
+  assert.match(says(at({ ...data, issues: null }))[0], /^GitHub did not answer, so the open issues of forge are not listed\. Try again$/);
 });
 
 test("unanswered: a POST with no JSON answer may have run; one that was too long did not", () => {
   const { toast, lost } = unanswered(413);
   assert.deepEqual([toast.title, toast.text, !!lost], ["The text is too long. Nothing ran.", "", false]);
   for (const [status, title] of [[undefined, "Could not reach web Home."], [500, "That failed."]]) assert.deepEqual([unanswered(status).lost, unanswered(status).toast.title, /^It may have run/.test(unanswered(status).toast.text)], [true, title, true]);
-});
-
-test("dropped: says which picked choice is not offered any more, and what is picked now", async () => {
-  const was = await startData("repo=/r/forge"), on = { way: "sandboxed", agent: "codex", custom: "1", "model.codex": "haiku:gpt-6-luna" };
-  assert.equal(dropped(on, was, was), "");
-  const ways = was.ways.slice(0, 1), [claude, codex] = was.kinds, kinds = (models) => [claude, { ...codex, models }];
-  assert.equal(dropped(on, was, { ...was, ways }), "Sandboxed is not offered now: Full access is picked.");
-  assert.equal(dropped({ ...on, way: "full-access" }, was, { ...was, ways }), "");
-  assert.equal(dropped(on, was, { ...was, kinds: [claude] }), "Codex is not offered now: Claude Code is picked.");
-  const opus = codex.models[1];
-  assert.equal(dropped(on, was, { ...was, kinds: kinds([opus]) }), `${codex.models[0].label} is not offered now: ${opus.label} is picked.`);
-  assert.equal(dropped(on, was, { ...was, kinds: kinds([{ ...codex.models[0], value: "haiku:gpt-7" }, opus]) }), ""); // the same name, its new model in the label
-  assert.equal(dropped(on, was, { ...was, kinds: kinds([]) }), `${codex.models[0].label} is not offered now: Codex starts with its own model.`);
-  assert.equal(dropped({ ...on, custom: "" }, was, { ...was, kinds: kinds([opus]) }), "");
 });
 
 // What each view draws, asserted on the views themselves.
@@ -553,13 +588,14 @@ test("Ask: an approval and every Reply form carry what they answer; a multi-ques
   assert.deepEqual(multi.filter((n) => n.tag === "input" && n.props.type !== "hidden" && n.props.name?.startsWith("q")).map((n) => [n.props.type, n.props.name, n.props.value ?? null, n.props.required]), [["radio", "q0", 0, true], ["radio", "q0", 1, true], ["text", "q1", null, true]]);
 });
 
-test("Start: a draft carries its slug; the title, brief, also and Custom of the address are the fields' first state", async () => {
-  const draft = await startData("repo=/r/forge&draft=web-home");
-  assert.deepEqual(startTree(draft).filter((n) => n.props.type === "hidden" && n.props.name === "draft").map((n) => n.props.value), [draft.draft.slug]);
-  const data = await startData("repo=/r/forge");
-  const state = (params) => { const l = startTree(data, { params }); return [l.find((n) => n.props.name === "title").props.defaultValue, l.find((n) => n.props.name === "brief").props.defaultValue, l.find((n) => n.props.name === "also").props.defaultChecked, l.filter((n) => n.props.name === "custom" && n.props.defaultChecked).map((n) => n.props.value)]; };
-  assert.deepEqual(state({}), ["", "", false, [""]]);
-  assert.deepEqual(state({ title: "T", brief: "B\nC", also: "on", custom: "1" }), ["T", "B\nC", true, ["1"]]);
+test("Start: a draft is shown and not asked about; the address of a form posted with no app fills the text", async () => {
+  const draft = await startData("repo=/r/forge&draft=web-home"), list = startTree(draft, { params: { repo: "/r/forge", draft: "web-home" }, steps: [["place", "sandboxed"]] });
+  assert.equal(txt(list.find((n) => n.props.class === "wdraft")), draft.draft.title + draft.draft.line);
+  assert.ok(!list.some((n) => n.tag === "textarea" || n.props["data-pick"] === "q"));
+  assert.deepEqual([startButton(list), list.find((n) => n.tag === "select" && n.props["data-pick"] === "model").props.disabled], [["Start", false], true]); // that run uses the engine's model
+  const data = await startData("repo=/r/forge"), state = (params) => { const l = startTree(data, { params: { repo: "/r/forge", ...params } }); return [l.find((n) => n.tag === "textarea").props.defaultValue, l.find((n) => n.props["data-pick"] === "also")?.props.defaultChecked]; };
+  assert.deepEqual(state({}), ["", undefined]); // an issue is offered only beside text
+  assert.deepEqual(state({ title: "T", brief: "B\nC", also: "on" }), ["T\nB\nC", true]);
 });
 
 test("Confirm shows its text; homeAsk passes the address's auto=1 on to the first Home call", () => {
@@ -580,12 +616,27 @@ test("Ask: the caption line, the hints of a choice, and the answers of one Reply
   assert.deepEqual(reply.filter((n) => n.tag === "button").map((n) => [n.props.name, n.props.value, txt(n)]), [["text", "Which? A", "A"], ["text", "Which? B", "B"], [undefined, undefined, "Send"]]);
 });
 
-test("Start: both questions with a hint for each choice, the sentence for a Sandboxed run, and a list that is empty or did not load", async () => {
-  const data = await startData("repo=/r/forge"), list = startTree(data), has = (l, text) => l.some((n) => n.props.class === "note" && txt(n) === text);
-  assert.deepEqual(list.filter((n) => n.tag === "h2").map(txt), [data.where, data.modeQ, "Run with", "Model"]);
-  assert.deepEqual(list.filter((n) => n.props.class === "seg-hint" && txt(n)).map((n) => [n.props["data-for"], txt(n)]), [...data.ways, ...data.modes].map(([k, , text]) => [k, text]));
-  assert.deepEqual([list.filter((n) => n.props.class === "msand").map(txt), startTree(await startData("repo=/r/forge&draft=web-home")).filter((n) => n.props.class === "mdraft").map(txt)], [[data.sandNote], ["A Sandboxed run from a draft uses the engine's model."]]);
-  assert.ok(has(startTree({ ...data, issues: [] }), "no open issues") && has(startTree({ ...data, issues: null }), "gh unavailable — the backlog may be stale"));
+test("Start: a Sandboxed start says whose model it is, and an agent with no models why", async () => {
+  const data = await startData("repo=/r/forge", (cmd) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 0, stdout: "build-model: opus\n" } : {})), notes = (...steps) => startTree(data, { steps }).filter((n) => n.props.class === "wnote").map(txt);
+  assert.deepEqual([notes(), notes(["place", "sandboxed"])], [[], [data.sandNote]]);
+  assert.deepEqual(notes(["kind", "codex"]), ["Codex has no codex-models line in .claude/dev-loop.md. It starts with its own model."]);
+});
+
+test("covered: how much of the page a keyboard hides; a page that is zoomed in is not covered", () => {
+  assert.equal(covered(844, { height: 844, offsetTop: 0, scale: 1 }), 0);
+  assert.equal(covered(844, { height: 508, offsetTop: 0, scale: 1 }), 336);
+  assert.equal(covered(844, { height: 508, offsetTop: 100, scale: 1 }), 236); // the browser moved the page up under it
+  assert.equal(covered(844, { height: 422, offsetTop: 0, scale: 2 }), 0);
+  assert.equal(covered(800, { height: 844, offsetTop: 0, scale: 1 }), 0);
+});
+
+test("main.js: the text of a Start dialog is kept at each change, Enter in its search presses nothing, and a refusal reads the choices again", () => {
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), choose = src.slice(src.indexOf("const choose = "), src.indexOf("const pickBy = "));
+  assert.ok(choose.indexOf("drafts.keep(") > 0 && choose.indexOf("drafts.keep(") < choose.indexOf("update(")); // before the draw
+  assert.match(src, /e\.key === "Enter" && e\.target\.matches\?\.\("\.wq"\)\) e\.preventDefault\(\)/);
+  assert.match(src, /if \(result\.ok\) drafts\.ran\(typing\.params, typing\.pick\)/); // a refusal and a lost answer keep the text
+  assert.match(src, /new URLSearchParams\(start \? startBody\(state\.start, state\.pick\)/); // what is sent is what the rules say, not what the form's fields hold
+  assert.match(src, /update\(\{ said: startSaid\(result\) \}\);[\s\S]{0,200}if \(!result\.lost\) loadStart\(\);/);
 });
 
 // The Track page's data (GET /api/track) from a seed: /w/feat-x with a design, a plan, pull request #12 that closes #7, and what over adds.

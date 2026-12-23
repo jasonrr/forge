@@ -437,12 +437,7 @@ export function confirmOf(req, j, run) {
 const ROLE_KINDS = new Set(["claude", "codex", "pi", "omp"]);
 // Whether "Sandboxed" is drawn: an engine answers on that machine and the agent's kind has roles. False: Start offers only Full access.
 export const canStartRun = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind);
-// Start's two questions (docs/decisions/2026-12-01-decide-together.md), in the order drawn, each answer as [key, label, what happens].
-// Full access and Sandboxed are the skills' answers too (docs/decisions/2026-12-01-full-access-sandboxed.md); build-with: keeps its values.
-export const WHERE = "Where does it work?";
-export const WAYS = [["full-access", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
-  ["sandboxed", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask."]];
-// The same question as three places, for the Start dialog that has them: Full access is a terminal or Forge. off: why that place can open no agent when its program does not answer.
+// Where it works, the Start work dialog's three places. The skills ask the same with two answers: Full access (a terminal or Forge) and Sandboxed (docs/decisions/2026-12-01-full-access-sandboxed.md). off: why that place can open no agent when its program does not answer.
 export const PLACES = {
   terminal: { label: "Terminal", text: "Opens in a Herdr pane on your Mac. Has your tools and logins. You can also chat with it here.", off: "No Herdr window is open on this machine." },
   forge: { label: "In Forge", text: "No terminal window. You chat with it here, from any device. Has your tools and logins.", off: "muster does not answer on this machine." },
@@ -450,26 +445,25 @@ export const PLACES = {
 };
 export const NO_KIND = "No agent that can start there is installed on this machine.";
 export const noPlace = (name) => `An agent starts it, and no place that is open now can start ${name}.`;
+export const notHere = (how, name) => `${how === "forge" ? "Forge" : "A terminal"} cannot start ${name}. Pick another agent or another place.`;
 export const NO_OPENER = "An agent starts it, and none can open now: not in a terminal and not in Forge.";
-export const MODE_Q = "How much may it decide without you?";
-export const MODES = [["ask", "Ask", "It asks you each question."],
-  ["auto", "Auto", "It takes the usual answer for small questions. The design and the merge stay yours."],
-  ["yolo", "Yolo", "It also merges when the tests and the review pass."]];
+// It may decide: [mode, label, what happens], in the order drawn (docs/decisions/2026-12-01-decide-together.md).
+export const MODES = [["ask", "Ask me", "It asks you each question."],
+  ["auto", "Auto: small choices", "It takes the usual answer for small questions. The design and the merge stay yours."],
+  ["yolo", "Yolo: everything", "It also merges when the tests and the review pass."]];
 // The first `<name>: ` line of a dev-loop file decides, as in the skills and the hook; a value not in the list is null.
 const setting = (text, name, values) => { const v = new RegExp(`^${name}: (.*)$`, "m").exec(text ?? "")?.[1]; return values.includes(v) ? v : null; };
 // The answer a repo preselects: the exact line `build-with: full-access|sandboxed` of its dev-loop file (the setup skill writes it); null when absent.
 export const buildWith = (text) => setting(text, "build-with", ["full-access", "sandboxed"]);
 // The mode a repo starts runs at: the exact line `mode: ask|auto|yolo` of its dev-loop file; null when absent.
 export const modeOf = (text) => setting(text, "mode", ["ask", "auto", "yolo"]);
-// The dev-loop file's build-model, when it is a model name; else null.
-export const buildModel = (text) => setting(text, "build-model", MODEL_NAMES);
 // A repository's icon, a name in app/icons.js: the exact line `icon: <name>` of its dev-loop file when the name is in this list, else the one the base name of its folder picks (path; not its label, which gets longer when two folders share a name).
 // ponytail: twelve icons, so two repositories can share one; the line is the way out. The order is part of the pick: a new icon at the end moves the icons of the repositories with no line.
 export const REPO_ICONS = ["box", "book-open", "layers", "hammer", "chart-column", "leaf", "app-window", "key-round", "flask-conical", "blend", "anchor", "funnel"];
 export const repoIcon = (path, text = null) => setting(text, "icon", REPO_ICONS) ?? REPO_ICONS[[...path.split("/").pop()].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 0) % REPO_ICONS.length];
 // The answers Start runs with: the person's pick, else the repo's line (build-with: sandboxed picks Sandboxed, anything else Full access; mode:), else Full access and Ask.
 export const wayOf = (pick, line) => pick ?? (line === "sandboxed" ? "sandboxed" : "full-access");
-export const REFUSED = "That agent cannot start a run yet. Pick another, or choose Full access.";
+export const REFUSED = "That agent cannot start a run yet. Pick another agent, or another place.";
 // The Start dialog's whole choice. offer: "Sandboxed" is drawn for `kind`. key: what Start runs (sandboxed only while offered and wanted).
 // refused: the question was drawn for the Start button's agent (startKind) with Sandboxed wanted, and `kind`, picked from the menu, has no roles.
 export function startWay({ muster, startKind, kind, pick = null, line = null }) {
@@ -489,8 +483,8 @@ export function sandboxedLine({ issue = null, draft = null } = {}) {
 // (kindFor), given only for Sandboxed, which adds --sandboxed; null for Full access, which sends --build-with full-access (a repo with build-with: sandboxed must not undo the pick). alsoIssue: the brief asks for an issue too.
 export function startArgs({ issue = null, title = "", brief = "", alsoIssue = false, mode = "ask", agent = null }) {
   const flags = `--mode ${mode}${agent ? ` --sandboxed --agent ${agent}` : " --build-with full-access"}`;
-  if (issue) return `#${issue.number} ${flags}`;
   const extra = brief.trim();
+  if (issue) return extra ? `#${issue.number}\n\n${extra}\n\n${flags}` : `#${issue.number} ${flags}`; // extra: what the person typed beside the issue they picked
   return `${title}${extra ? `\n\n${extra}` : ""}${alsoIssue ? "\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls." : ""}\n\n${flags}`;
 }
 // `launch` arguments of a run start (merge design, point 5), one shape per start. file: the design or plan relative to the clone, or the brief
