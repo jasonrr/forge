@@ -6,7 +6,7 @@ import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { EMPTY } from "./model.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
@@ -1047,6 +1047,11 @@ test("Doc: one form to /doc with the identity as hidden fields, the text and the
   assert.equal(drawn.filter((n) => n.props.href?.includes("edit=1")).length, 0); // no Edit link while the form is open
 });
 
+test("pairsOf: a list is one field for each value, so no value is joined with commas", () => {
+  assert.deepEqual(pairsOf({ repo: "/r/a", image: ["1.png", "2.png"], issue: 7 }), [["repo", "/r/a"], ["image", "1.png"], ["image", "2.png"], ["issue", 7]]);
+  assert.deepEqual([pairsOf({}), pairsOf({ image: [] })], [[], []]);
+});
+
 test("takeable: which files become pictures of a message, and why another does not", () => {
   const f = (name, type = "image/png", size = 1) => ({ name, type, size }), [a, b, c, d, e] = "abcde".split("").map((n) => f(n + ".png"));
   assert.equal(MAX_PICTURE, KEPT); // the page's copy of the server's limit
@@ -1055,6 +1060,7 @@ test("takeable: which files become pictures of a message, and why another does n
   assert.deepEqual(takeable([a, b, c, d, e], 0), { take: [a, b, c, d], refused: [four] });
   assert.deepEqual(takeable([a, b], 3), { take: [a], refused: [four] });
   assert.deepEqual(takeable([a, b], 6), { take: [], refused: [four] });
+  assert.deepEqual(takeable([a, b], 3, "request"), { take: [a], refused: ["At most 4 pictures in one request."] }); // Start work's
   assert.deepEqual(takeable([f("x.pdf", "application/pdf"), f("y.png", "image/png", MAX_PICTURE + 1), a], 3), { take: [a], refused: ["Not a PNG, JPEG, GIF or WebP picture: x.pdf", "A picture is at most 7 MiB: y.png"] });
 });
 

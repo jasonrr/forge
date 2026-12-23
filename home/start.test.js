@@ -7,7 +7,7 @@ import { createApp, actOf } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { repoIcon, REFUSED, PLACES, NO_KIND, NO_OPENER, noPlace, notHere } from "./model.js";
 import { CSS } from "./page.js";
-import { startDrafts, startFill, startChoose, startSays, startBody, startSaid, unanswered } from "./app/logic.js";
+import { startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, unanswered } from "./app/logic.js";
 
 const here = { root: "/r/forge", on: null };
 const setup = (over = {}, run, pictures) => {
@@ -678,6 +678,57 @@ test("a repo that is not there any more is forgotten: none is picked, the text s
   const drafts = startDrafts(), a = { repo: "/r/a" }, pick = drafts.keep(a, { ...drafts.open(a), text: "Fix it", issue: 9 }), left = drafts.gone(a, pick);
   assert.deepEqual([left.repo, left.issue, left.text], [null, null, "Fix it"]);
   assert.deepEqual([drafts.open({}).repo, drafts.open({}).text, drafts.open(a).text], [null, "Fix it", ""]);
+});
+
+const pic = (key, state = "ok") => ({ key, name: key + ".png", url: "blob:" + key, state, ...(state === "ok" ? { id: "id-" + key } : {}) });
+test("the pictures of a dialog are kept as its text is: there again, along to a repo with nothing kept, and never mixed with another repo's", () => {
+  const a = { repo: "/r/a" }, b = { repo: "/r/b" }, add = (d, params, ...pics) => d.keep(params, { ...d.open(params), pics }), to = (d, params, pick, repo) => d.keep(params, startChoose({ pick }, "repo", repo).pick, pick), keys = (d, params) => d.open(params).pics.map((p) => p.key).join();
+  const one = startDrafts();
+  assert.deepEqual(one.open(a).pics, []);
+  const pick = add(one, a, pic("k1")); // no text
+  assert.deepEqual([keys(one, a), keys(one, {}), keys(one, b)], ["k1", "k1", ""]);
+  assert.deepEqual([to(one, a, pick, "/r/b").pics.map((p) => p.key), keys(one, b), keys(one, a)], [["k1"], "k1", ""]); // it went along
+  for (const own of [{ text: "For b", pics: [] }, { text: "", pics: [pic("k2")] }]) { // its own text or its own pictures
+    const two = startDrafts(); two.keep(b, { ...two.open(b), ...own });
+    const moved = to(two, a, add(two, a, pic("k1")), "/r/b");
+    assert.deepEqual([moved.text, moved.pics, moved.swaps, keys(two, a)], [own.text, own.pics, 1, "k1"]);
+  }
+  const none = startDrafts(); add(none, {}, pic("k1")); none.keep(b, { ...none.open(b), text: "For b" }); none.keep(b, { ...none.open(b), text: "" });
+  assert.deepEqual([none.open({}).repo, keys(none, {})], [null, "k1"]); // added before a repo was picked: the only way back to it
+  const gone = startDrafts(), left = gone.gone(a, add(gone, a, pic("k1")));
+  assert.deepEqual([left.repo, left.pics.length, keys(gone, {}), keys(gone, a)], [null, 1, "k1", ""]);
+});
+
+test("an upload that ends after the repo changed or the dialog closed is in the dialog that has the picture", () => {
+  const drafts = startDrafts(), a = { repo: "/r/a" }, b = { repo: "/r/b" };
+  drafts.keep(b, { ...drafts.open(b), text: "For b" });
+  const pick = drafts.keep(a, { ...drafts.open(a), pics: [pic("k1", "up"), pic("k2", "up")] });
+  drafts.keep(a, startChoose({ pick }, "repo", "/r/b").pick, pick);
+  drafts.uploaded("k1", { state: "ok", id: "id-k1" }); drafts.uploaded("k2", { state: "bad", why: "Too big" }); drafts.uploaded("k9", { state: "ok" }); // k9: removed meanwhile
+  assert.deepEqual(drafts.open(a).pics, [pic("k1"), { ...pic("k2", "up"), state: "bad", why: "Too big" }]);
+  assert.deepEqual([drafts.open(b).pics, pick.pics[0].state, withPicture(pick, "k1", { state: "ok" }).pics.map((p) => p.state)], [[], "up", ["ok", "up"]]); // no list is changed in place
+});
+
+test("a start that ran ends the text and its pictures, and keeps them when a picture was added since", () => {
+  const drafts = startDrafts(), a = { repo: "/r/a" }, sent = drafts.keep(a, { ...drafts.open(a), text: "Fix it", pics: [pic("k1")] });
+  drafts.keep(a, { ...sent, pics: [pic("k1"), pic("k2", "up")] });
+  drafts.ran(a, sent);
+  assert.deepEqual([drafts.open(a).text, drafts.open(a).pics.length], ["Fix it", 2]);
+  drafts.keep(a, { ...sent, pics: [...sent.pics] }); // another list of the same pictures
+  drafts.ran(a, sent);
+  assert.deepEqual([drafts.open(a).text, drafts.open(a).pics], ["", []]);
+});
+
+test("the pictures in what the dialog says and sends: one on its way or failed holds the start, the ids go in order, and a draft's start sends none", async () => {
+  const data = await offer(), at = (d, pics, text = "Fix it") => { const { pick } = chosen(opened(d), ["text", text], ["pics", pics]), s = startSays(d, pick); return [s.need, s.label, startBody(d, pick)?.image]; };
+  assert.deepEqual(at(data, [pic("k1", "bad"), pic("k2", "up")]), ["up", "A picture is still uploading", undefined]);
+  assert.deepEqual(at(data, [pic("k1"), pic("k2", "bad")]), ["bad", "Remove the picture that failed", undefined]);
+  assert.deepEqual(at(data, [pic("k2"), pic("k1")]), [null, "Start", ["id-k2", "id-k1"]]);
+  assert.deepEqual(at(data, [pic("k1", "up")], "")[0], "what"); // every other need comes first, and a picture alone does not say what to do
+  assert.deepEqual(startBody(data, chosen(opened(data), ["issue", 7], ["pics", [pic("k1")]]).pick).image, ["id-k1"]); // an issue does
+  assert.ok(!("image" in startBody(data, chosen(opened(data), ["text", "Fix it"]).pick)));
+  const draft = await offer({ draft: "web-home" });
+  for (const state of ["ok", "up", "bad"]) assert.deepEqual(at(draft, [pic("k1", state)]), [null, "Start", undefined]);
 });
 
 test("startSaid: a refusal is its reason and its question; a lost answer says that it may have run", () => {
