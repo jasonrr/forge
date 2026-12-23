@@ -356,6 +356,7 @@ export function createLoader(A) {
     async trackDetail(t, tab) {
       const on = t.on ?? null, out = { text: null, issues: [], log: null, error: null };
       const held = t.worktreeUnavailable || unavailable(t.run);
+      if (tab === "overview") tab = "plan"; // the Overview lists the plan's tasks
       if (tab === "design" || tab === "plan") {
         if (!held && t[tab]) try { out.text = await A.readText(`${t.path}/${t[tab]}`, on); } catch (e) { out.error = `can't read ${t[tab]}: ${e?.message ?? e}`; }
       } else if (tab === "pr" && t.pr) {

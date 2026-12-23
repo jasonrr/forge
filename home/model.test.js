@@ -1614,7 +1614,6 @@ test("toastOf: refused, failed and done results; a confirm or nothing is no toas
 test("EMPTY: the words of the empty places", () => {
   assert.equal(EMPTY.chatText("Claude"), "Tell Claude what to do on this track.");
   assert.equal(EMPTY.backlog("", null), "No issue matches"); assert.equal(EMPTY.backlog("csv", "bug"), 'No issue matches "csv" with bug');
-  assert.deepEqual(EMPTY.tab.pr, ["No pull request yet", "The build step opens a draft when it starts."]);
 });
 test("backlogCells: the cells of an agent's issue, my issue and another person's", () => {
   const now = Date.parse("2026-11-03T00:00:00Z"), at = "2026-11-01T00:00:00Z";

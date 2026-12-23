@@ -1,5 +1,5 @@
 // Web Home's HTML: the app's shell, the confirm page for a form's own POST, the release page, and the CSS that the app uses too. Home, Backlog, Start and the Track page are the app (home/app/), drawn from server.js's JSON.
-import { RELEASE_PICKS, isMerge, pickValue, trackState, tabStep, EMPTY, planTasks, ownsTree, deliveryLines, unavailable, handoffParts } from "./model.js";
+import { RELEASE_PICKS, isMerge, pickValue, trackState, tabStep, planTasks, ownsTree, deliveryLines, unavailable, handoffParts } from "./model.js";
 import { markdown, markdownLines, markdownPlain } from "./markdown.js";
 import { cssVars, themed } from "./design.js";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -238,24 +238,24 @@ export const askFor = (lane, row, repo = "", releaseBase = "") => (row.requests?
 // pickRows: that menu as data. A model's value is what its button sends (pick); the first one is the kind's own model.
 export const pickRows = (rows) => rows.map((a) => ({ key: a.key, name: a.name, why: a.models.length ? "" : a.why, models: [{ name: "", label: "Default" }, ...a.models].map((m) => ({ value: a.key + ":" + (m.name && pickValue(m)), label: m.label })) }));
 // The Track page. place: { repo, track, tab }. acts, under: HTML, as on its Home row.
-export const TABS = ["chat", "design", "plan", "pr", "issues"];
+export const TABS = ["overview", "chat", "plan", "design", "pr", "issues"];
 // What the Track page shows, as data: GET /api/track sends it. pane.html is markdown's output; edit is the document form's fields, or null when the text is shown.
 export function trackParts({ place, row, detail, relay = null, step, edit = null }) {
-  const tab = place.tab === "chat" && !relay ? "design" : place.tab, it = row.item, done = it.progress?.total ? ` ${it.progress.done}/${it.progress.total}` : "";
-  const label = { design: "Design", plan: "Plan" + done, pr: it.pr ? `PR #${it.pr.number}${it.pr.isDraft ? " (draft)" : ""}` : "PR", chat: "Chat", issues: `Issues (${tab === "issues" ? detail.issues.length : it.issues.length})` }; // a number can be a pull request: known only when the tab has loaded them
+  const { tab } = place, it = row.item;
+  const linked = tab === "issues" ? detail.issues.length : it.issues.length; // a number can be a pull request: known only when the tab has loaded them
+  // Each tab: its name, the small count beside it, and whether it has nothing to show (tabEmpty in app/logic.js then says why).
+  const about = { overview: ["Overview", "", false], chat: ["Chat", "", !relay], plan: ["Plan", it.progress?.total ? `${it.progress.done}/${it.progress.total}` : "", !it.plan], design: ["Design", "", !it.design], pr: ["PR", it.pr ? "#" + it.pr.number : "", !it.pr], issues: ["Issues", linked ? String(linked) : "", !linked] };
   const editable = !it.worktreeUnavailable && !unavailable(it.run) && !ownsTree(it.run, it.merged) && detail.text !== null && (tab === "design" || tab === "plan") && !!it[tab] && !detail.text.includes("\r");
-  const tasks = tab === "plan" ? planTasks(detail.text, it.pr?.body) : null, html = detail.text === null ? null : markdown(detail.text);
-  // An empty tab: what it waits for, and whether the step's own form stands there, when that step is what fills it.
-  const invite = (filled) => (filled ? null : { title: EMPTY.tab[tab][0], text: EMPTY.tab[tab][1], step: !!tabStep(it, tab, step) });
+  const tasks = tab === "plan" || tab === "overview" ? planTasks(detail.text, it.pr?.body) : null, html = detail.text === null ? null : markdown(detail.text);
   const doc = () => {
     const form = edit && editable ? edit : null;
-    return { kind: "doc", html: form ? null : html, editable, edit: form, tasks: tasks ?? [], invite: invite(it[tab] || edit) };
+    return { kind: "doc", html: form ? null : html, editable, edit: form, tasks: tasks ?? [], step: !!tabStep(it, tab, step) }; // step: the row's step fills this empty tab, so its button stands there
   };
   const pane = {
-    design: doc, plan: doc, chat: () => ({ kind: "chat" }),
-    pr: () => ({ kind: "pr", row: it.pr ? { ref: `#${it.pr.number}`, title: it.pr.title, meta: it.merged ? "merged" : String(it.pr.state ?? "").toLowerCase(), url: httpsOnly(it.pr.url) } : null, html, invite: invite(it.pr) }),
-    issues: () => ({ kind: "issues", rows: detail.issues.map((i) => ({ ref: `#${i.number}`, title: i.failed ? "couldn't load" : i.title, meta: String(i.state ?? "").toLowerCase(), url: httpsOnly(i.url) })), invite: invite(detail.issues.length) }),
+    overview: () => ({ kind: "overview", tasks: tasks ?? [] }), design: doc, plan: doc, chat: () => ({ kind: "chat" }),
+    pr: () => ({ kind: "pr", row: it.pr ? { ref: `#${it.pr.number}`, title: it.pr.title, meta: it.merged ? "merged" : String(it.pr.state ?? "").toLowerCase(), url: httpsOnly(it.pr.url) } : null, html }),
+    issues: () => ({ kind: "issues", rows: detail.issues.map((i) => ({ ref: `#${i.number}`, title: i.failed ? "couldn't load" : i.title, meta: String(i.state ?? "").toLowerCase(), url: httpsOnly(i.url) })) }),
   }[tab]();
-  return { title: row.title, sub: `${it.repo} · ${it.branch}`, tab, tabs: TABS.filter((k) => k !== "chat" || relay).map((key) => ({ key, label: label[key], on: key === tab })), error: detail.error, pane,
+  return { title: row.title, sub: `${it.repo} · ${it.branch}`, tab, tabs: TABS.map((key) => ({ key, label: about[key][0], count: about[key][1], on: key === tab, empty: about[key][2] })), error: detail.error, pane,
     state: trackState(it, { log: detail.log, step, tasks }), deliveries: deliveryLines(it.run) };
 }

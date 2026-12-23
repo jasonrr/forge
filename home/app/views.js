@@ -2,7 +2,7 @@
 // A field a person can change gets its first state by defaultChecked or defaultValue, never checked or value: Preact would write those over what the person picked or typed. The Start dialog's plates and selects are drawn from the pick main.js keeps; its text is not.
 import { html } from "../vendor/htm-preact.mjs";
 import { ICONS, SVG_ATTRS } from "./icons.js";
-import { hrefOf, CODE_CHANGED, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, needsMe, VIEWS, placeHref, toView, toRepo, toGroup, toNeeds, filterOf, talliesOf, countOf, screenOf, startOff, headOf, needsSay, NOWHERE, startSays } from "./logic.js";
+import { hrefOf, CODE_CHANGED, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, needsMe, VIEWS, placeHref, toView, toRepo, toGroup, toNeeds, filterOf, talliesOf, countOf, screenOf, startOff, headOf, needsSay, NOWHERE, startSays, tabEmpty } from "./logic.js";
 import { Chat } from "./chat.js";
 
 // Icon and Markdown are the only places that set HTML: an icon is ours, and the server made a question's html and a problem card's parts safe (markdown.js).
@@ -169,16 +169,18 @@ const CodeWarning = ({ changed }) => html`<div data-code-warning hidden=${!chang
 
 // The Track page (GET /api/track). place: { repo, track, tab }. The classes are its CSS's: under 820 px the rail is a strip above the tabs.
 const trackHref = (place, more) => hrefOf({ page: "track", params: { repo: place.repo, path: place.track, tab: place.tab, ...more } });
-export const Tabs = ({ tabs, place }) => html`<nav class="tabs">${tabs.map(({ key, label, on }) => html`<a key=${key} href=${trackHref(place, { tab: key })} class=${on ? "on" : null}>${label}</a>`)}</nav>`;
+export const Tabs = ({ tabs, place }) => html`<nav class="tabs">${tabs.map(({ key, label, count, on }) => html`<a key=${key} href=${trackHref(place, { tab: key })} class=${on ? "on" : null}>${label}${count ? html`<small> ${count}</small>` : null}</a>`)}</nav>`;
 
 const Line = ({ line: l }) => html`<div class="row dense"><span class="ref">${l.ref}</span><span class="t">${l.title}</span><span class="meta">${l.meta}</span><${Out} url=${l.url} label="Open on GitHub" /></div>`;
 // The document editor. text and base are defaultValue: main.js keeps what is typed, and moves the base only with the sent text (a save with newer typing).
 export const Doc = ({ edit, place }) => html`<form key=${edit.file} method="post" action="/doc" class="docedit"><${Hidden} fields=${{ repo: place.repo, track: place.track, tab: place.tab, file: edit.file, branch: edit.branch }} /><input type="hidden" name="base" defaultValue=${edit.base} /><div class="line dbar"><span class="grow"></span><a href=${trackHref(place)} class="btn secondary">Cancel</a><button class="primary">Save</button></div><p class="meta">The document and its original version are each limited to 1 MiB UTF-8.</p><textarea name="text" rows="30" spellcheck="false" defaultValue=${edit.text}></textarea></form>`;
 // steps: the row's own buttons, for an empty tab that the row's step fills.
-export const Pane = ({ pane, place, steps, picks }) => {
-  if (pane.invite) return html`<div class="invite"><h3>${pane.invite.title}</h3><p>${pane.invite.text}</p>${pane.invite.step ? html`<${Acts} row=${{ acts: steps }} picks=${picks} />` : null}</div>`;
+export const Pane = ({ pane, place, steps, picks, empty = null }) => {
+  if (empty) return html`<div class="hnil" data-empty=${empty.key}><b>${empty.title}</b><p>${empty.text}</p><div class="do">${empty.step ? html`<${Acts} row=${{ acts: steps }} picks=${picks} />` : null}<a class="hlink" href=${empty.act.href ?? trackHref(place, { tab: empty.act.tab })}>${empty.act.label}</a></div></div>`;
   const text = pane.html == null ? null : html`<${Markdown} tag="div" cls="doc" text=${pane.html} />`;
-  if (pane.kind === "doc") return html`${pane.tasks.map((k) => html`<${Line} key=${k.n} line=${{ ref: `${k.done ? "✓" : "○"} T${k.n}`, title: k.title, meta: "" }} />`)}${pane.edit ? html`<${Doc} edit=${pane.edit} place=${place} />` : pane.editable ? html`<div class="row"><a href=${trackHref(place, { edit: "1" })} class="btn secondary">Edit</a></div>` : null}${text}`;
+  const tasks = pane.tasks?.map((k) => html`<${Line} key=${k.n} line=${{ ref: `${k.done ? "✓" : "○"} T${k.n}`, title: k.title, meta: "" }} />`);
+  if (pane.kind === "overview") return tasks;
+  if (pane.kind === "doc") return html`${tasks}${pane.edit ? html`<${Doc} edit=${pane.edit} place=${place} />` : pane.editable ? html`<div class="row"><a href=${trackHref(place, { edit: "1" })} class="btn secondary">Edit</a></div>` : null}${text}`;
   if (pane.kind === "pr") return html`<${Line} line=${pane.row} />${text}`;
   return pane.kind === "issues" ? pane.rows.map((r) => html`<${Line} key=${r.ref} line=${r} />`) : null;
 };
@@ -204,7 +206,8 @@ export const Track = ({ data: d, back = "/", failed = false, retry, opened = fal
   const bar = html`<header class="bar"><a href=${back} class="btn secondary">← Home</a><h1 tabindex="-1">${d?.title ?? "Track"}</h1>${d ? html`<span class="sub">${d.sub}</span>` : null}<span class="grow"></span>${d ? html`<${Refresh} fields=${d.place} />` : null}</header>`;
   if (!d) return html`${bar}<main class="track">${failed ? html`<p class="note">Could not load the track. <a href=${retry} class="btn">Try again</a></p>` : html`<${Note} text="Loading…" />`}</main>`;
   const steps = d.rail.acts.filter((a, i) => !a.label.startsWith("Pause") && !(a.done && i)); // Pause is the last one, and a "Started" after another button is Pause's
-  return html`${bar}<main class="track"><div class="split"><div class="twork"><${Tabs} tabs=${d.tabs} place=${d.place} />${d.pane.kind === "chat" ? null : html`<div class="tpane">${d.error ? html`<${Note} text=${d.error} />` : null}<${Pane} pane=${d.pane} place=${d.place} steps=${steps} picks=${d.picks} /></div>`}${d.chat && (opened || d.pane.kind === "chat") ? html`<${Chat} key=${d.chat.id} chat=${d.chat} hidden=${d.pane.kind !== "chat"} onToast=${onToast} onChanged=${onChanged} />` : null}</div><${Rail} data=${d} /></div></main>`;
+  const empty = tabEmpty(d);
+  return html`${bar}<main class="track"><div class="split"><div class="twork"><${Tabs} tabs=${d.tabs} place=${d.place} />${d.pane.kind === "chat" && !empty ? null : html`<div class="tpane">${d.error ? html`<${Note} text=${d.error} />` : null}<${Pane} pane=${d.pane} place=${d.place} steps=${steps} picks=${d.picks} empty=${empty} /></div>`}${d.chat && (opened || d.pane.kind === "chat") ? html`<${Chat} key=${d.chat.id} chat=${d.chat} hidden=${d.pane.kind !== "chat"} onToast=${onToast} onChanged=${onChanged} />` : null}</div><${Rail} data=${d} /></div></main>`;
 };
 
 // --- The Start work dialog, over Home. Class names start with w; their CSS is START_CSS in page.js. startSays in logic.js says what is chosen and what is missing. main.js reads data-pick: the choice a control makes. ---

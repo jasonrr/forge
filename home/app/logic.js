@@ -335,6 +335,26 @@ export const startSaid = ({ lost = false, field = null, toast: { title, text } }
 // The height of the page's foot that a phone's keyboard hides. high: innerHeight, which the keyboard does not change. v: window.visualViewport; a page that is zoomed in shows less of it too, and has no keyboard to clear.
 export const covered = (high, v) => (v.scale > 1 ? 0 : Math.max(0, high - v.height - v.offsetTop));
 
+// --- An open track ---
+// What the open tab of a track says when it has nothing to show, or null when it has something. The one place that decides it, so a tab is never blank. d: GET /api/track's data.
+// Gives { key, title, text, act, step }: act is { label, tab } or { label, href }; step: the row's own step fills the tab, so its button stands there too.
+export function tabEmpty({ tabs, t, pane, rail }) {
+  const tab = tabs.find((x) => x.on), has = (key) => !tabs.find((x) => x.key === key).empty;
+  if (!tab.empty || pane.edit) return null;
+  const at = t.phase?.at ?? 0, boxed = t.runs.where === "sandbox", busy = ["work", "wrap", "needs"].includes(t.status.group), over = { label: "See the overview", tab: "overview" };
+  const look = has("chat") ? { label: "Open the chat", tab: "chat" } : boxed && tab.key !== "chat" ? { label: "See its steps", tab: "chat" } : over, plan = has("plan") ? { label: "Read the plan", tab: "plan" } : look;
+  const writes = busy ? "The agent is" : "No agent is", small = "This work went straight to the build.";
+  const says = {
+    chat: boxed ? ["A Sandboxed run has no chat. Its questions show here.", (rail.ask?.requests ?? []).some((q) => q.typed) ? "You can leave a note for the next step below." : "What it did last is below.", over] : ["No chat.", "No agent on this track can chat now.", over],
+    plan: ["No plan.", at === 0 ? "The design comes first." : at === 1 ? writes + " writing it now." : small, at === 0 && has("design") ? { label: "Read the design", tab: "design" } : look],
+    design: ["No design.", at === 0 ? (busy ? "The agent is still working on it." : writes + " writing it now.") : has("plan") ? "This work was small enough to start with a plan." : small, plan],
+    pr: ["No pull request.", "The agent opens a draft when it starts to build.", plan],
+    issues: ["No linked issue.", "This track started from a brief.", t.repo ? { label: "See the backlog of " + t.repo.label, href: hrefOf({ page: "backlog", params: { repo: t.repo.root } }) } : over],
+  };
+  const [title, text, act] = says[tab.key];
+  return { key: tab.key, title, text, act, step: !!pane.step };
+}
+
 // The heading of the page and the title of its tab. n: how many tracks need the person, when known.
 export const headOf = (at, home) => { const repo = filterOf(at, home); return { view: VIEWS.find(([v]) => v === at.view)[1], repo: repo && nameOf(repo, home) }; };
 export const titleOf = (at, home, n = 0) => { const { view, repo } = headOf(at, home); return (n ? `(${n}) ` : "") + view + (repo ? " · " + repo : ""); };

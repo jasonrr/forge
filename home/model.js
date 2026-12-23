@@ -644,8 +644,6 @@ const REVIEW = { APPROVED: "Approved", CHANGES_REQUESTED: "Changes asked", REVIE
 // The words of every empty place.
 export const EMPTY = { needs: "Nothing waits on you.", done: "Nothing merged this week yet.", flightTitle: "No work is running", flightText: "Start an agent on an issue from the backlog, or give it a brief.",
   chatTitle: "No message yet", chatText: (kind) => `Tell ${kind} what to do on this track.`, chatTextTerm: "What the agent says in its terminal shows here.", plan: "No plan yet. The agent writes one after the design.", pr: "None yet. The build step opens it.", commit: "No commit on this branch yet.",
-  tab: { design: ["No design on this branch yet", "The design step asks you its questions, then writes the file to docs/decisions/."], plan: ["No plan yet", "A plan comes after an approved design."],
-    pr: ["No pull request yet", "The build step opens a draft when it starts."], issues: ["No issue is linked to this track", "An issue is linked when the track starts from it, or when the pull request says Closes #n."] },
   backlog: (q, label) => `No issue matches${q ? ` "${q}"` : ""}${label ? ` with ${label}` : ""}` };
 // What a track's pane shows. log: [{hash, subject, when}] newest first, or null when it could not be read. tasks: planTasks(), for the current task.
 // step: undefined gives nextStep (a track with a worktree), null none, anything else is drawn as given (rowAction's step).

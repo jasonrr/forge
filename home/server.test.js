@@ -844,7 +844,7 @@ test("a terminal chat: the Chat tab, the stream of muster chat watch, and a wron
   const a = termSetup({ lines: [said(1, "hi")] });
   await a.f.core.loadMuster(null, { changed() {} }, true);
   const b = JSON.parse((await TRACK(a.app)).body);
-  assert.ok(b.tabs[0].key === "chat" && b.chat.id === "s1" && b.chat.html.includes('name="chat" value="s1"'));
+  assert.ok(b.tabs.find((t) => t.on).key === "chat" && b.chat.id === "s1" && b.chat.html.includes('name="chat" value="s1"'));
   assert.equal((await a.app(TEQ("zz"))).status, 404);
   const c = await open(a.app, TEQ());
   await wait(30);

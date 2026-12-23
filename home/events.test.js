@@ -109,6 +109,14 @@ test("a change of what the page shows gives exactly one changed", async () => {
   c.close();
 });
 
+test("a change of another row reaches the stream of a page that shows a track: Home's list or its rail is beside it", async () => {
+  const s = setup(), t = await open(s.app), before = changes(t);
+  s.f.store.get("forge.muster.").files.runs.push({ card: "c9", backend: "files", state: "working", title: "Another track", repo: "o/forge", clone: "/r/forge", branch: "feat/y", base: "main" });
+  await s.follows[0].onChange();
+  assert.equal(changes(t), before + 1);
+  t.close();
+});
+
 test("a change only the track shows goes to the track's stream only", async () => {
   const s = setup(), h = await open(s.app, HOME()), t = await open(s.app);
   await s.follows[0].onChange(); // the fake gh fails once and Home shows its warning: settle that first

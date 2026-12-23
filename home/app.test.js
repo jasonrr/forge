@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, placeOf, rowsOf } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, placeOf, rowsOf, tabEmpty } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, typedOf, nameOf } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
@@ -653,7 +653,7 @@ const trackData = async (q = {}, { run = null, requests = [], relays = [], chang
   if (run) files.runs.push({ card: "c9", backend: "files", state: "reviewed", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main", pr: "https://github.com/o/forge/pull/12", ...run });
   files.requests.push(...requests);
   change(d);
-  const r = await createApp({ core: f.core, A: f.A, auto: false, script: "/x" })({ ...rq("/api/track"), query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", ...q }) });
+  const r = await createApp({ core: f.core, A: f.A, auto: false, script: "/x" })({ ...rq("/api/track"), query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", tab: "design", ...q }) });
   assert.equal(r.status, 200);
   return JSON.parse(r.body);
 };
@@ -672,7 +672,7 @@ test("Track: the bar, the tabs as links, and the design in the pane", async () =
   const [work, rail] = main.kids[0].kids;
   assert.equal(rail.tag, "aside");
   assert.deepEqual(work.kids.map((n) => [n.tag, n.props.class]), [["nav", "tabs"], ["div", "tpane"]]);
-  assert.deepEqual(work.kids[0].kids.map((n) => [n.tag, txt(n), n.props.href, n.props.class]), [["a", "Design", at("design"), "on"], ["a", "Plan 1/2", at("plan"), null], ["a", "PR #12 (draft)", at("pr"), null], ["a", "Issues (1)", at("issues"), null]]);
+  assert.deepEqual(work.kids[0].kids.map((n) => [n.tag, txt(n), n.props.href, n.props.class]), [["a", "Overview", at("overview"), null], ["a", "Chat", at("chat"), null], ["a", "Plan 1/2", at("plan"), null], ["a", "Design", at("design"), "on"], ["a", "PR #12", at("pr"), null], ["a", "Issues 1", at("issues"), null]]);
   assert.match(one(under(work.kids[1]), "div", "doc").props.dangerouslySetInnerHTML.__html, /<h1>The design<\/h1>/);
   assert.deepEqual(under(work.kids[1]).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Edit", at("design") + "&edit=1"]]);
 });
@@ -718,17 +718,17 @@ test("Track: every form of the rail posts its place, each part of it once", asyn
 
 test("Track: an empty tab says what it waits for, with the row's step and no Pause; a file that cannot be read says so", async () => {
   const data = await trackData({}, { change: (d) => { d.prs = []; d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; } });
-  assert.equal(data.pane.invite.step, true);
-  const draw = (over) => one(under(one(trackTree({ ...data, ...over }), "div", "tpane")), "div", "invite"), posts = (n) => under(n).filter((x) => x.tag === "form").map((x) => x.props.action);
-  assert.deepEqual([txt(draw().kids[0]), txt(draw().kids[1])], [data.pane.invite.title, data.pane.invite.text]);
+  assert.equal(data.pane.step, true);
+  const draw = (over) => one(under(one(trackTree({ ...data, ...over }), "div", "tpane")), "div", "hnil"), posts = (n) => under(n).filter((x) => x.tag === "form").map((x) => x.props.action);
+  assert.deepEqual([txt(draw().kids[0]), txt(draw().kids[1])], [tabEmpty(data).title, tabEmpty(data).text]);
   assert.ok(posts(draw()).length && !posts(draw()).includes("/pause") && data.rail.acts.some((a) => a.post === "/pause"));
-  assert.deepEqual(posts(draw({ pane: { ...data.pane, invite: { ...data.pane.invite, step: false } } })), []);
+  assert.deepEqual(posts(draw({ pane: { ...data.pane, step: false } })), []);
   assert.ok(byClass(trackTree(await trackData({}, { change: (d) => { d.docs["/w/feat-x"].design = "no.md"; } })), "note").some((n) => /^can't read no\.md/.test(txt(n))));
 });
 
 test("Track: the Chat tab is an app link; the chat is drawn when its tab was shown first and then stays, hidden on the others, keyed by its id; no field's state is written", async () => {
   const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
-  const chat = trackTree(await trackData({ tab: "chat" }, { relays: [RELAY] })), tab = one(chat, "nav", "tabs").kids[0], off = trackTree(await trackData({}, { relays: [RELAY] }));
+  const chat = trackTree(await trackData({ tab: "chat" }, { relays: [RELAY] })), tab = one(chat, "nav", "tabs").kids[1], off = trackTree(await trackData({}, { relays: [RELAY] }));
   assert.deepEqual([txt(tab), tab.props.href, tab.props.class], ["Chat", at("chat"), "on"]);
   assert.equal(routeOf(tab.props.href).page, "track");
   const seen = trackTree(await trackData({}, { relays: [RELAY] }), { opened: true }); // opened: the person showed the Chat tab of this track before

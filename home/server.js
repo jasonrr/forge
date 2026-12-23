@@ -224,7 +224,6 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // What the Track page of a found row is drawn from (GET /api/track and its stream). edit: true opens the form with the file as read; { text, base, file, branch } opens it with those. steps: the row's own buttons; acts: those and Pause.
   const trackLoad = async (here, { lane, row }, tab, edit) => {
     const it = { ...row.item }, relay = chatOf(row);
-    if (tab === "chat" && !relay) tab = "design";
     const text = (await loopTexts(here)).get(rootOf(row, here)) ?? null, extra = { track: it.path, tab }, place = { repo: here.root, ...extra };
     const detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
@@ -288,16 +287,18 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // The pages' own streams (GET /events): each tells its page when it would now draw differently. One follower, three timers, all only while a stream is open.
   const pageStreams = new Set();
   let follower = null, timers = [], checking = false, again = false;
-  const tabOf = (query) => (TABS.includes(query.get("tab")) ? query.get("tab") : "design");
+  const tabOf = (query) => (TABS.includes(query.get("tab")) ? query.get("tab") : TABS[0]);
   // What the clock alone moves in a row's facts stays out of the digest. A run's activity is 24 buckets that end now, so at each read the same work can stand in an older bucket: its sums stand for it, without the seconds of waiting.
   // last goes out too: the row's "Last change 5m ago" says it, once a minute.
   const steady = (k, v) => (k === "last" ? undefined : k === "activity" && v ? [v.tools, v.failed, v.commits].map((list) => list.reduce((a, b) => a + b, 0)) : v);
   const draw = async (s) => {
     const here = hereOf(s.query);
-    if (s.at === "home") return JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }), steady);
+    const home = async (keep) => JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }), keep);
+    if (s.at === "home") return home(steady);
     const found = trackOf(here, s.query.get("path"));
     // what a read changes with no change of the track leaves out: toasts, the refreshing flag, and the texts that count time ("Last change 5m ago", a commit's age)
-    return found ? JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), (k, v) => (["toasts", "refreshing", "since", "when"].includes(k) ? undefined : steady(k, v))) : "gone";
+    const still = (k, v) => (["toasts", "refreshing", "since", "when", "meta", "facts"].includes(k) ? undefined : steady(k, v)); // the last two are texts of Home's rows that count time and that no page draws
+    return found ? await home(still) + JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), still) : "gone"; // a page that shows a track shows Home's list or its rail beside it: one stream is for both
   };
   const check = async () => {
     if (checking) { again = true; return; }
