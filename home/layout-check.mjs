@@ -151,7 +151,7 @@ function inPage(width, label) {
     for (const row of document.querySelectorAll(".hrow, .hrow2, .ftok, .fhd")) { // u: each control of a row can be seen, and a tap on its middle hits it and nothing that lies over it. A token shows its own while it is the selected one
       const other = !row.classList.contains("cur"); if (other) row.classList.add("cur");
       for (const e of row.querySelectorAll("a[href], button")) if (e.checkVisibility() && !e.disabled && !e.closest(".hopen :is(p, dd, li)")) {
-        e.scrollIntoView({ block: "center" });
+        e.scrollIntoView({ block: "center", inline: "center" }); // to the middle: at the list's right edge an overlay scroll bar lies over it for a moment
         const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
         if (!visible(e) || !(hit === e || e.contains(hit))) out.push("u: a tap on " + name(e) + " '" + (e.textContent.trim() || e.ariaLabel) + "' of " + (row.dataset.row ?? "a repository") + " hits " + (hit ? name(hit) : "nothing"));
       }
@@ -514,7 +514,7 @@ async function main() {
     await sure("and it is drawn again when it is back", "!!document.querySelector('.track .tabs')");
     await tap("Escape"); await sure("Escape closes the peek", "!location.search && !document.querySelector('.track') && !!document.querySelector('.hrow')");
     // The person reads in the peek: after a click there the keys that scroll are its own, and the selection stays. j still moves it.
-    const go = async (path, ready = "!!document.querySelector('.track .tabs')") => { await send("Page.navigate", { url: base + path }); await sure("open " + path, ready); }, size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    const go = async (path, ready = "!!document.querySelector('.track .tabs')") => { await send("Page.navigate", { url: base + path }); await sure("open " + path, ready); }, size = async (width, height) => { await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); await settle(); }; /* the rail's width is drawn by the script, so a check waits for that frame */
     // The foot of a track: inside Herdr the Reply box and Open agent are on one line; elsewhere Open agent is a link to the chat.
     const replied = seeded.run.reply, send9 = ".tft form[action='/reply'] button", open9 = ".tft form[action='/focus'] button", foot9 = "/track?repo=/r/forge&path=/w/feat-x&tab=plan";
     seeded.run.reply = true;
@@ -605,21 +605,58 @@ async function main() {
       for (const width of [900, 1280, 390, 1280]) { await size(width, 800); await sure("typed text after a resize to " + width + ", " + path, "!!document.querySelector('.track." + (width < 1100 || path[1] === "t" ? "page" : "peek") + "') && " + box + "?.value === 'typed before'"); }
       await run("{ const f = " + box + "; f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); }");
     }
-    // The Floor. Its switch is there only where each of the six columns has 184 px, also beside the peek; the choice stays in the address and in the browser.
+    // The Floor. Its switch is there from a window of 1100 px, where each of the six columns has 145 px; an open peek takes no room from the Floor, it lies over its right end. The choice stays in the address and in the browser.
     const floorNow = "[+!!document.querySelector('.floor'), +!!document.querySelector('[data-flip=View]'), +!!document.querySelector('[data-flip=Group]'), +!!document.querySelector('.track')].join('')", keysNow = "[...document.querySelectorAll('[data-row]:not(.fopen)')].map((e) => e.dataset.row).sort().join()";
-    for (const [width, path, want] of [[390, "/?view=floor", "0000"], [1100, "/?view=floor", "0010"], [1280, "/?view=floor", "0010"], [1335, "/?view=floor", "0010"], [1336, "/?view=floor", "1100"], [1650, "/?view=floor", "1100"], [2200, "/?view=floor", "1100"], [1650, "/?view=floor&peek=/w/feat-x", "0001"], [1745, "/?view=floor&peek=/w/feat-x", "0001"], [1746, "/?view=floor&peek=/w/feat-x", "1101"], [2200, "/?view=floor&peek=/w/feat-x", "1101"], [1650, "/?view=list", "0110"]]) {
+    // whole: the thing is whole inside the list's box, so the peek hides no part of it.
+    const whole = (sel) => "(() => { const t = document.querySelector(" + JSON.stringify(sel) + ")?.getBoundingClientRect(), l = document.querySelector('.hlist').getBoundingClientRect(); return !!t && t.left >= l.left && t.right <= l.right; })()", floorWide = "document.querySelector('.floor').getBoundingClientRect().width", wide = {};
+    for (const [width, path, want] of [[390, "/?view=floor", "0000"], [1099, "/?view=floor", "0010"], [1100, "/?view=floor", "1100"], [1280, "/?view=floor", "1100"], [1336, "/?view=floor", "1100"], [1650, "/?view=floor", "1100"], [2200, "/?view=floor", "1100"], [1100, "/?view=floor&peek=/w/feat-x", "1101"], [1650, "/?view=floor&peek=/w/feat-x", "1101"], [2200, "/?view=floor&peek=/w/feat-x", "1101"], [1650, "/?view=list", "0110"]]) {
       await size(width, 900); await go(path, "!!document.querySelector('.ftok, .hrow, .track')");
       if (width === 390) { if (await run("!!document.querySelector('.floor, [data-flip=View]')")) lines.push("floor: a phone offers the Floor"); continue; }
       await sure("the Floor, its switch, the Group switch and the peek at " + width + " " + path, floorNow + " === '" + want + "'");
       if (want[0] === "0") continue;
-      const narrow = await run("Math.min(...[...document.querySelectorAll('.fcols b')].map((e) => e.getBoundingClientRect().width)) + ((l) => l.offsetWidth - l.clientWidth)(document.querySelector('.hlist')) / 6"); /* a scroll bar that takes room is shared by the six */ if (!(narrow >= 184)) lines.push(width + " floor: a column is " + narrow + " px wide, under 184");
+      const narrow = await run("Math.min(...[...document.querySelectorAll('.fcols b')].map((e) => e.getBoundingClientRect().width)) + ((l) => l.offsetWidth - l.clientWidth)(document.querySelector('.hlist')) / 6"); /* a scroll bar that takes room is shared by the six */ if (!(narrow >= 145)) lines.push(width + " floor: a column is " + narrow + " px wide, under 145");
+      if (!path.includes("peek")) wide[width] = await run(floorWide);
+      else { // before overlaps and inPage, which scroll each token into view and so the list sideways too
+        await sure("the selected token is beside the peek at " + width, whole(".ftok.cur"));
+        const got = await run("[" + floorWide + ", ((l) => l.scrollWidth - l.clientWidth)(document.querySelector('.hlist')), document.documentElement.scrollWidth - innerWidth, ((b) => [b.width, innerWidth - b.right])(document.querySelector('.track.peek').getBoundingClientRect())].flat()"), [floor, scrolls, page, peek, past] = got;
+        if (!(Math.abs(floor - wide[width]) <= 1 && scrolls >= 409 && page <= 0 && peek === 410 && past === 0)) lines.push(width + " floor behind the peek: its width, the list's sideways scroll, the page's, the peek's width and its gap to the edge are " + got + "; without the peek the Floor has " + wide[width]);
+      }
       for (const l of [...await run("(" + overlaps + ")()"), ...await run("(" + inPage + ")(" + width + ",'floor')")]) lines.push(width + " floor: " + l);
+      await run("document.querySelector('.hlist').scrollLeft = 0");
       if (shots) writeFileSync(join(shots, "floor-" + width + (path.includes("peek") ? "-peek" : "") + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     }
     await go("/?view=floor", "!!document.querySelector('.ftok')");
-    for (let width = 1336; width <= 2300; width += 60) { await size(width, 900); for (const l of await run("(" + overlaps + ")()")) lines.push(width + " floor: " + l); }
+    for (let width = 1100; width <= 2300; width += 60) { await size(width, 900); for (const l of await run("(" + overlaps + ")()")) lines.push(width + " floor: " + l); }
+    // A token's plan count or "no phase" is whole or wrapped out of sight, never cut; from 1336 px it is always in sight. "gone": its words stand below its one line.
+    for (const width of [1100, 1336]) { await size(width, 900); const bad = await run("[...document.querySelectorAll('.fst .hpn')].filter((e) => e.checkVisibility() && e.textContent).filter((e) => { const r = document.createRange(); r.selectNodeContents(e); const gone = r.getBoundingClientRect().top >= e.getBoundingClientRect().bottom - 1; return gone ? " + (width >= 1336) + " : e.scrollWidth > e.clientWidth; }).map((e) => e.textContent)"); if (bad.length) lines.push(width + " floor: a token's phase is cut or not drawn: " + bad); }
     // Every token as the selected one, with its controls: no text over another. And each Start work off, with its reason, while no place can open an agent.
-    for (const width of [1336, 1650]) { await size(width, 900); await run("for (const t of document.querySelectorAll('.ftok')) t.classList.add('cur')"); for (const l of await run("(" + overlaps + ")()")) lines.push(width + " floor, selected: " + l); }
+    for (const width of [1100, 1336, 1440, 1650]) { await size(width, 900); await run("for (const t of document.querySelectorAll('.ftok')) t.classList.add('cur')"); for (const l of await run("(" + overlaps + ")()")) lines.push(width + " floor, selected: " + l);
+      // Its buttons stay inside the token, and from 1336 px each shows its words whole: the Range is the words' own width, to the part of a pixel that scrollWidth rounds away.
+      const got = await run("(() => { const all = [...document.querySelectorAll('.ftok')].flatMap((t) => { t.classList.add('cur'); return [...t.querySelectorAll('.hmore, .hact .hb')]; }).filter((e) => e.checkVisibility()), words = all.filter((e) => e.matches('.hb')); return { more: all.filter((e) => e.matches('.hmore')).length, buttons: words.length, out: all.map((e) => { const b = e.getBoundingClientRect(), t = e.closest('.ftok').getBoundingClientRect(); return Math.max(t.left - b.left, b.right - t.right); }).filter((px) => px > 0.5), cut: words.filter((e) => { const r = document.createRange(), s = getComputedStyle(e); r.selectNodeContents(e); return r.getBoundingClientRect().width > e.getBoundingClientRect().width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - parseFloat(s.borderLeftWidth) - parseFloat(s.borderRightWidth) + 0.05; }).map((e) => e.textContent.trim()) }; })()");
+      if (!got.more || !got.buttons) lines.push(width + " floor, selected: measured " + got.more + " chevrons and " + got.buttons + " buttons, so the check of them proves nothing");
+      if (got.out.length) lines.push(width + " floor, selected: " + got.out.length + " buttons stick out of their token, by up to " + Math.max(...got.out) + " px");
+      if (width >= 1336 && got.cut.length) lines.push(width + " floor, selected: a button's words are cut: " + got.cut.join(", "));
+      // Beside its button a status word is whole or wrapped out of sight, never cut to a letter, and never out of sight where it has room.
+      const words = await run("[...document.querySelectorAll('.ftok .fst>b')].filter((e) => e.checkVisibility() && e.textContent).filter((e) => { const r = document.createRange(); r.selectNodeContents(e); const t = r.getBoundingClientRect(), b = e.getBoundingClientRect(); return t.top >= b.bottom - 1 ? t.width <= b.width : t.width > b.width + 0.05; }).map((e) => e.textContent)"); if (words.length) lines.push(width + " floor, selected: a status word is cut, or not drawn with room for it: " + words); }
+    // At 1100 px Space on a token of the right-most column that has a track brings it beside the peek, and it stays in sight when the peek closes. The seed's right columns hold no track, so c9 asks for its merge, which puts it in Merge, for the walks that need one.
+    asks(true); await seeded.hooks.onChange();
+    await size(1100, 900); await go("/?view=floor", "document.querySelector(\".ftok[data-row*='c9']\")?.dataset.column === '4'");
+    const farTok = await run("[...document.querySelectorAll('.ftok:has(a.htt)')].sort((a, b) => b.getBoundingClientRect().left - a.getBoundingClientRect().left)[0].dataset.row"), farTokIs = "document.querySelector('.ftok.cur')?.dataset.row === " + JSON.stringify(farTok) + " && " + whole(".ftok.cur");
+    await toRow(farTok); await tap(" "); await sure("Space on a token of the right-most column", "!!document.querySelector('.track.peek') && " + farTokIs + " && ((t) => { const b = t.querySelector('.htt').getBoundingClientRect(); return t.contains(document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)); })(document.querySelector('.ftok.cur'))");
+    await tap(" "); await sure("and it is in sight after the peek", "!document.querySelector('.track') && !!document.querySelector('.floor') && " + farTokIs);
+    // Back to the first column with h, the peek still open: the list is at its start again, so the head of each line (the repository's name, its counts, its +) is in sight.
+    await tap(" "); await sure("the peek again, the list scrolled", "!!document.querySelector('.track.peek') && document.querySelector('.hlist').scrollLeft > 0");
+    for (let i = 0; i < 6 && !(await run("document.querySelector('.cur').dataset.column === '0'")); i++) { await tap("h", "h"); await settle(); }
+    await sure("h back to the first column beside the peek", "document.querySelector('.cur').dataset.column === '0' && document.querySelector('.hlist').scrollLeft === 0 && " + whole(".fline:has(.ftok.cur) .fhd"));
+    await tap(" "); await sure("the peek closes", "!document.querySelector('.track')");
+    asks(false); await seeded.hooks.onChange();
+    // With only what needs me, the header says so beside a peek too: the link alone would not say what it takes off.
+    await size(1100, 900); await go("/?view=floor&needs=1&peek=/w/feat-x", "!!document.querySelector('.track.peek') && !!document.querySelector('.ftok')");
+    await sure("only what needs me, said beside the peek", "((e) => !!e?.checkVisibility() && e.textContent === 'Only what needs you.')(document.querySelector('.htop .fhint')) && " + "((b, h) => b.right <= h.right && b.width > 0)(document.querySelector('.htop .grow ~ *').getBoundingClientRect(), document.querySelector('.htop').getBoundingClientRect())");
+    for (const l of await run("(" + overlaps + ")()")) lines.push("1100 floor, needs, peek: " + l);
+    // The open part of a token, beside the peek: inside the part of the list that is in sight, with the list at its start and at its end. c6 stands in the first column, so at 1100 px its open part has the whole list to fill.
+    await size(1100, 900); await go("/?view=floor&peek=/w/feat-x", "!!document.querySelector(\".ftok[data-row*='c6'] [data-open]\")"); await run("document.querySelector(\".ftok[data-row*='c6'] [data-open]\").click()"); await until("!!document.querySelector('.fopen')"); await settle();
+    for (const at of [0, 410]) { await run("document.querySelector('.hlist').scrollLeft = " + at); await sure("the open part beside the peek, the list at " + at, whole(".fopen")); }
     for (const how of ["terminal", "forge"]) seeded.down.add(how);
     await go("/?view=floor", "!!document.querySelector('.fhd .hplus:disabled')"); for (const l of await run("(" + inPage + ")(1650,'floor')")) lines.push("floor, no place: " + l);
     seeded.down.clear();
@@ -649,7 +686,7 @@ async function main() {
     await step("Floor", ["[data-flip=View] a.hfw", "Floor"], drawnAs("floor", keysNow + " === " + JSON.stringify(listed))); // the same tracks in both
     await go("/?view=floor&needs=1", "!!document.querySelector('.ftok')"); await sure("only what needs me, on the Floor", drawnAs("floor", "document.querySelectorAll('.ftok').length > 0 && [...document.querySelectorAll('.ftok')].every((t) => t.matches('.g-needs, .g-stuck'))"));
     await step("all again", [".htop a.hlink"], keysNow + " === " + JSON.stringify(listed));
-    await size(1280, 900); await sure("the Floor with no room is the list", "!!document.querySelector('.hrow') && !document.querySelector('.floor, [data-flip=View]') && location.search === '?view=floor'");
+    await size(1099, 900); await sure("the Floor with no room is the list", "!!document.querySelector('.hrow') && !document.querySelector('.floor, [data-flip=View]') && location.search === '?view=floor'");
     await size(1650, 900); await sure("and comes back with its room", drawnAs("floor"));
     await go("/", drawnAs("floor")); await sure("an address that names no view takes the last choice and says so", drawnAs("floor"));
     await step("the logo on Home leaves no second entry for Back", ["a.hlogo"], drawnAs("floor", "navigation.currentEntry.key === " + JSON.stringify(await run("navigation.currentEntry.key"))));
@@ -666,7 +703,7 @@ async function main() {
     await tap("Home"); const from = await run(curAt); await tap("l", "l"); const right = await run(curAt); await tap("h", "h"); const again = await run(curAt);
     if (!(right.column > from.column && again.column < right.column)) lines.push("floor: l and h go " + [from, right, again].map((x) => x.line + "/" + x.column).join(" -> "));
     await tap("End"); const end = await run(curAt); await tap("k", "k"); const before = await run(curAt); if (before.row === end.row || before.line * 6 + before.column > end.line * 6 + end.column) lines.push("floor: k does not go back in reading order");
-    await toRow("c9"); await tap(" "); await sure("Space on the Floor", floorNow + " === '0001' && new URLSearchParams(location.search).get('peek') === '/w/feat-x' && location.search.includes('view=floor')");
+    await toRow("c9"); await tap(" "); await sure("Space on the Floor", floorNow + " === '1101' && new URLSearchParams(location.search).get('peek') === '/w/feat-x' && location.search.includes('view=floor')");
     await tap(" "); await sure("the Floor after the peek, with its row", drawnAs("floor", "document.querySelector('.ftok.cur')?.dataset.row.includes('c9')"));
     // A text in the open part of a token is the row's: it is there in the list, on the Floor and after each width.
     // A finger on a token at rest, where its button would be: it opens the track, and presses nothing that nobody saw.
@@ -686,13 +723,22 @@ async function main() {
     await toRow("c1"); await sure("the selected token shows its button", "document.querySelector('.ftok.cur [data-do]')?.textContent === 'Merge' && document.querySelector('.ftok.cur [data-do]').checkVisibility({ opacityProperty: true })");
     await run("window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') { __posts.push(u); return new Promise(() => {}); } return f(u, o); }; }");
     await tap("Enter", "\r"); await sure("Enter on the selected token", "__posts.join() === '/answer'"); await go("/?view=floor", "!!document.querySelector('.ftok')");
-    // The second click of a double click on a title: the list may stand there now, with another row's button under the pointer. It presses nothing.
-    asks(true); await seeded.hooks.onChange(); await go("/?view=floor", "document.querySelector(\".ftok[data-row*='c9'] [data-do]\")?.textContent === 'Merge'"); await size(1650, 900);
+    // The second click of a double click on a title: the peek may stand there now, with its button under the pointer. It presses nothing.
+    asks(true); seeded.run.phase = "merge"; await seeded.hooks.onChange(); await go("/?view=floor", "document.querySelector(\".ftok[data-row*='c9'] [data-do]\")?.textContent === 'Merge'"); await size(1650, 900);
     await run("window.__sent = 0; addEventListener('submit', (e) => { __sent++; e.preventDefault(); e.stopImmediatePropagation(); }, true)");
     const mid = (sel) => run("(() => { const b = document.querySelector(" + JSON.stringify(sel) + ").getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()"), clickAt = async (p, clickCount) => { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount }); };
-    await clickAt(await mid(".ftok[data-row*='c9'] .htt"), 1); await sure("a click on a title of the Floor", "!!document.querySelector('.track') && !!document.querySelector('.hrow')");
-    const other = await mid(".hrow[data-row*='c1'] [data-do]"); await clickAt(other, 2); if (await run("__sent")) lines.push("floor: the second click of a double click presses the button that came under it");
-    await clickAt(other, 1); await sure("a click of its own presses it", "__sent === 1"); asks(false); await seeded.hooks.onChange(); await go("/?view=floor", "!!document.querySelector('.ftok')");
+    await run("window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') __posts.push(u); return f(u, o); }; }");
+    const p = await mid(".ftok[data-row*='c9'] .htt");
+    await clickAt(p, 1); await sure("a click on a title of the Floor", "document.querySelector('.track.peek')?.getBoundingClientRect().right <= innerWidth && !!document.querySelector('.floor')"); // the peek has slid in
+    if (!(await run("!!document.elementFromPoint(" + p.x + ", " + p.y + ").closest('.track')"))) lines.push("floor: the peek does not stand where the title was, so the walk of the second click proves nothing");
+    const submit = ".track form button:not(:disabled)"; await sure("a button of the peek that submits", "!!document.querySelector('" + submit + "')?.checkVisibility()");
+    const q = await mid(submit); await clickAt(q, 2); if (await run("__sent || __posts.length || !location.search.includes('peek=')")) lines.push("floor: the second click of a double click presses the button that came under it");
+    await clickAt(q, 1); await sure("a click of its own presses it", "__sent === 1");
+    // The same for a choice of a request, whose label is no button: the second click of a double click on a title does not pick it.
+    await go("/?view=floor", "!!document.querySelector('.ftok')"); await clickAt(await mid(".ftok[data-row*='c9'] .htt"), 1); await sure("the peek, for the label", "!!document.querySelector('.track.peek')"); await settle();
+    await run("document.querySelector('.track').insertAdjacentHTML('afterbegin', '<label id=probe style=\\'display:block\\'><input type=radio> A choice</label>')");
+    const at4 = await mid("#probe"); await clickAt(at4, 2); if (await run("document.querySelector('#probe input').checked")) lines.push("floor: the second click of a double click picks the choice that came under it");
+    await clickAt(at4, 1); await sure("a click of its own picks it", "document.querySelector('#probe input').checked"); asks(false); seeded.run.phase = "build"; await seeded.hooks.onChange(); await go("/?view=floor", "!!document.querySelector('.ftok')");
     const spot6 = (sel) => run("(() => { const e = document.querySelector(\".ftok[data-row*='c6']" + sel + "\"); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 }; })()"), point = async (type, p) => send("Input.dispatchMouseEvent", { type, ...p, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
     if (await run("matchMedia('(hover:hover) and (not (any-pointer:coarse))').matches")) { await point("mouseMoved", await spot6("")); const opener6 = await spot6(" [data-open]"); for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await point(type, opener6); }
     else await run("document.querySelector(\".ftok[data-row*='c6'] [data-open]\").click()"); // a machine with no mouse
@@ -703,10 +749,33 @@ async function main() {
     await tap("f", "f"); await sure("and on the Floor again", drawnAs("floor", kept6));
     // While the person types, the swap at a resize gives the field the focus again, at the same place in the text.
     await run("{ const f = document.querySelector('.hopen [name=q1]'); f.focus(); f.setSelectionRange(3, 8); }");
-    for (const width of [1280, 1650]) { await size(width, 900); await sure("and at " + width + ", with the focus and the caret", (width === 1650 ? "" : "!") + "document.querySelector('.floor') && " + kept6 + " && ((f) => f.name === 'q1' && f.selectionStart === 3 && f.selectionEnd === 8)(document.activeElement)"); }
+    for (const width of [1099, 1650]) { await size(width, 900); await sure("and at " + width + ", with the focus and the caret", (width === 1650 ? "" : "!") + "document.querySelector('.floor') && " + kept6 + " && ((f) => f.name === 'q1' && f.selectionStart === 3 && f.selectionEnd === 8)(document.activeElement)"); }
     await run("{ const f = document.querySelector('.hopen [name=q1]'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); f.focus(); }");
     await tap("Escape"); await tap("Escape"); await sure("Escape closes the open part, and the focus is on its token", "!document.querySelector('.hopen') && !!document.activeElement.closest('.ftok')?.dataset.row.includes('c6')");
     await run("localStorage.removeItem('forge.view')"); await size(1280, 800);
+    // The rail's button: icons only or full. The choice stays in the browser; a track beside the list, or the Floor, with no room for the full rail forces icons.
+    const railIs = (px, more = "true") => "Math.round(document.querySelector('.hrail')?.getBoundingClientRect().width) === " + px + " && " + more, hrb = ".hrail button.hrb", forced = hrb + "[disabled][title='No room for the full rail at this width']";
+    const pressRail = () => run("document.querySelector('.hrail button.hrb').click()"), snapRail = async (name) => { if (shots) writeFileSync(join(shots, name), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64")); };
+    await size(1650, 900); await go("/", "!!document.querySelector('.hrow')"); await sure("the full rail at 1650", railIs(232)); await snapRail("rail-full-1650.png");
+    await pressRail(); await sure("the button makes the rail icons only", railIs(56, "localStorage['forge.rail'] === 'slim' && !!document.querySelector('.hm.slim') && [...document.querySelectorAll('.halso a')].some((a) => a.checkVisibility())"));
+    await go("/", "!!document.querySelector('.hrow')"); await sure("icons only after a load", railIs(56)); await snapRail("rail-slim-1650.png");
+    for (const l of await run("(" + overlaps + ")()")) lines.push("1650 slim rail: " + l);
+    await pressRail(); await go("/backlog", "!!document.querySelector('#bl li')");
+    for (const [from, to] of [[232, 56], [56, 232]]) { // a real double click: the rail changes its width at the first, so a link comes under the second
+      await sure("the rail before a double click", railIs(from)); const b = await mid(hrb);
+      for (const n of [1, 2]) { await clickAt(b, n); await settle(); }
+      await sure("a double click on the rail's button at " + from + " presses it once and nothing else", railIs(to, "location.pathname + location.search === '/backlog'"));
+    }
+    await pressRail(); await go("/track?path=/w/feat-x"); await sure("a track alone with icons only", railIs(56, "!!document.querySelector('" + hrb + "')"));
+    await pressRail(); await sure("and its full rail", railIs(232)); await go("/", "!!document.querySelector('.hrow')");
+    for (const [width, path, ready, px] of [[1280, "/?view=floor", ".ftok", 56], [1512, "/?view=floor", ".ftok", 232], [1100, "/?peek=/w/feat-x", ".track.peek", 56], [1280, "/?peek=/w/feat-x", ".track.peek", 232]]) {
+      await size(width, 900); await go(path, "!!document.querySelector('" + ready + "')");
+      await sure("the rail at " + width + " " + path, railIs(px, px === 56 ? "!!document.querySelector(\"" + forced + "\")" : "!document.querySelector('" + hrb + "').disabled"));
+    }
+    for (const [width, height] of [[820, 900], [390, 844]]) { await size(width, height); await go("/", "!!document.querySelector('.hrow')"); if (await run("!!document.querySelector('.hrb')?.checkVisibility()")) lines.push("walk: the rail's button is drawn at " + width); }
+    await size(1650, 900); await send("Emulation.setTouchEmulationEnabled", { enabled: true }); await go("/", "!!document.querySelector('.hrow')");
+    const finger = await run("Math.round(document.querySelector('.hrail button.hrb').getBoundingClientRect().height)"); if (!(finger >= 36)) lines.push("walk: the rail's button is " + finger + " px high for a finger");
+    await send("Emulation.setTouchEmulationEnabled", { enabled: false }); await run("localStorage.removeItem('forge.rail')"); await size(1280, 800); await go("/?view=list", "!!document.querySelector('.hrow')"); await run("localStorage.removeItem('forge.view')");
     // Motion: a track that comes to need the person goes to its new place; the end is the same with and without motion, and only transform and opacity move.
     const looked = "((e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join() + ' ' + getComputedStyle(e).color; })";
     const seenNow = "(() => { window.__runs = []; window.__ghosts = []; const f = Element.prototype.animate; if (!f.__ours) { Element.prototype.animate = function (frames, o) { __runs.push({ id: o.id, ms: o.duration, row: this.dataset?.row ?? null, empty: this.matches('.ghost.track:not(:has(.tabs))'), css: [...new Set(frames.flatMap(Object.keys))].join() }); const a = f.call(this, frames, o); if (o.id === 'ghost') __ghosts.push(" + looked + "(this)); return a; }; Element.prototype.animate.__ours = true; } window.__first = document.getAnimations().filter((a) => a.id).length; })()";

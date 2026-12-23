@@ -52,9 +52,9 @@ A row of the actor `nobody` is `wrap` ("Wrapping up") when the engine's row is `
 
 The lists. `Lists` in `views.js` draws Home (`/`), Backlog (`/backlog`) and Done this week (`/done`) in one shell: the rail (the logo goes Home, the views, then Repos), the top, and on a phone two floating bars of tinted glass (`.hfilter`, `.hviews` and the round Start work; design `docs/decisions/2026-12-23-home-liquid-glass-bar.md`): the list shows through, so words on them use `ink`, a count badge has a solid `tone`, and a test in `design.test.js` holds the filter row's words and counts to 4.5 to 1 over a yellow button; the glass stands on the element itself, never on a pseudo-element in an isolated or clipped box, which lets sharp text through.
 
-The address holds the place: `repo` (the filter, on each view), `group=status`, `needs=1` and `view=list|floor`; the theme is the browser's (`localStorage["forge.theme"]`). An address that names no `view` takes the one this browser chose last (`named` in `logic.js`), so an address of Home always says what is drawn.
+The address holds the place: `repo` (the filter, on each view), `group=status`, `needs=1` and `view=list|floor`; the theme is the browser's (`localStorage["forge.theme"]`). The rail's choice is the browser's too (`localStorage["forge.rail"]`, `railNow` and `setRail` in `main.js`). An address that names no `view` takes the one this browser chose last (`named` in `logic.js`), so an address of Home always says what is drawn.
 
-`drawnOf` in `logic.js` is the one rule of what Home draws at a width (`shownAt` asks it for an address and a window: `main.js` at each draw, and the walk of `states.test.js`): the Floor has room when 1280 px are free beside the narrow rail (56 px) and an open peek (410 px), so from a window of 1336 px, and of 1746 px with a peek; its six columns then have about 185 px each. Without that room Home is the list and the address keeps the choice.
+`drawnOf` in `logic.js` is the one rule of what Home draws at a width (`shownAt` asks it for an address and a window: `main.js` at each draw, and the walk of `states.test.js`): the Floor has room when `FLOOR` (1044 px) is free beside the narrow rail (56 px), so from a window of 1100 px. Its six columns then have about 145 px each. An open peek takes no room from it: the Floor keeps its width, the peek's column hides its right 410 px, the list's box scrolls sideways (`.flr.pk .floor` in `page.js`), and the selected token is scrolled into view. Beside a peek, the open part of a token is as wide as the part of the list in sight allows (`.flr.pk .fopen`). Without that room Home is the list and the address keeps the choice.
 
 The Floor has the list's own groups by repository (`screenOf`), each split into six columns by `columnOf` (`floorOf`): the same tracks, the same counts.
 
@@ -62,9 +62,11 @@ When List and Floor take each other's place (`swapped`), the row that was drawn 
 
 A row's title, and Space, open its track beside the list: the list's own address with `peek` (the worktree; empty for a row that has no track) and `tab` (`toPeek`, `toTab`, `toClosed` and `frameOf` in `logic.js`). Under `PEEK_MIN` (1100 px of window) the same address is drawn as the track alone, so a resize, a reload and a shared link keep the track and the tab; `Open full page` leads to `/track`, which a title's link has too for another tab of the browser.
 
+The peek is 410 px wide. The rail has icons only when the person chose that with the button at its head (`button.hrb`), or when the width forces it: under `RAIL_PEEK` (1280 px) beside a peek, and under `RAIL_FLOOR` (1512 px) beside the Floor (`railOf` in `logic.js`). When the width forces it, the button is drawn disabled, with its reason as title. From 900 px up the class `slim` on `.hm` draws the narrow rail.
+
 A step of j, k or a tab's arrows replaces the address, a tap adds one. The way back brings the list's scroll place again (`keepScroll`).
 
-Under 900 px the rail has icons only, under 640 px the bars take its place, and every target there is 44 px high.
+Under 900 px the width alone rules: the rail has icons only and its button is not drawn. Under 640 px the bars take its place, and every target there is 44 px high.
 
 ## A row and its open part
 
@@ -121,7 +123,7 @@ The app's own rules, each from a fault a review found:
 
 ## The state map
 
-The UI state map is `home/states.js`: the lane and the status of each row of the engine (`ROW_STATUS`, with what the engine always prints beside the row, and `MODIFIERS` for what else decides it) the life of a tap (`TAP_STATES`, `TAP_STEPS`) and where the person is (`WHERE`, `WHERE_STEPS`, `WHERE_DATA`: the view, the repository filter, the grouping, only what needs me, List or Floor, whether the Floor has room, the width and the theme, and the empty state of each view for each kind of data) the Start work dialog (`START_STATES`, `START_STEPS`) and the open track (`TRACK`, `TRACK_STEPS`: beside the list or alone, its tab, the width, the kept text and the streams). The page does not load it. `states.test.js` walks each row, each step of a tap and each step of the dialog with Home's own code, and fails when a row, a state or a step is missing.
+The UI state map is `home/states.js`: the lane and the status of each row of the engine (`ROW_STATUS`, with what the engine always prints beside the row, and `MODIFIERS` for what else decides it) the life of a tap (`TAP_STATES`, `TAP_STEPS`) and where the person is (`WHERE`, `WHERE_STEPS`, `WHERE_DATA`: the view, the repository filter, the grouping, only what needs me, List or Floor, whether the Floor has room, the width, the theme and the rail, and the empty state of each view for each kind of data) the Start work dialog (`START_STATES`, `START_STEPS`) and the open track (`TRACK`, `TRACK_STEPS`: beside the list or alone, its tab, the width, the kept text and the streams). The page does not load it. `states.test.js` walks each row, each step of a tap and each step of the dialog with Home's own code, and fails when a row, a state or a step is missing.
 
 `answered` in `app/logic.js` decides what a POST's answer does (the toast, the confirm, the way on, the new data, and whether a Start form stays): `main.js` and the walk both call it, so a new decision of that kind goes there and not into `main.js`. The walk does not run what `main.js` does itself: it ends the tap and resets a form that ran.
 

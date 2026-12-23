@@ -197,13 +197,17 @@ export const named = (route, saved) => (route?.page === "home" && !SHAPES.includ
 export const leftAs = (route, to) => ({ ...route, params: { ...route.params, view: to.params.view === "floor" ? "list" : "floor" } });
 // List and Floor take each other's place with this draw. was: { view, floor }, what was drawn before it. next: shownAt's. From another view it is no swap: the row that is marked there is not one of Home's.
 export const swapped = (was, next) => was.view === "home" && next.at.view === "home" && next.floor !== was.floor;
-// What Home draws. width: the window's, in px. offered: the Floor has room, so the switch is there: 1280 px beside the narrow rail (56 px) and an open peek (410 px), which gives its six columns about 185 px each.
-// floor: it is drawn. A Floor that was chosen and has no room is the list, and the address keeps the choice. fixed: no Group switch: the Floor is always by repository, and so is the list that stands in its place while the peek takes its room.
-export const FLOOR = 1280;
+// What Home draws. width: the highest of WIDTHS that the window reaches. offered: the Floor has room, so the switch is there: FLOOR px beside the narrow rail (56 px), which gives its six columns about 145 px each. An open peek takes no room from it: the Floor stays at its width and the peek hides its right end.
+// floor: it is drawn. A Floor that was chosen and has no room is the list, and the address keeps the choice. The Floor is always by repository, so it has no Group switch.
+export const FLOOR = 1044;
 export function drawnOf(at, width) {
-  const peek = at.peek !== undefined && width >= PEEK_MIN, room = (taken) => at.view === "home" && width - 56 - taken >= FLOOR, offered = room(peek ? 410 : 0), floor = offered && at.shape === "floor", fixed = at.shape === "floor" && room(0);
-  return { offered, floor, fixed, group: fixed ? "repo" : at.group };
+  const offered = at.view === "home" && width - 56 >= FLOOR, floor = offered && at.shape === "floor";
+  return { offered, floor, group: floor ? "repo" : at.group };
 }
+// The rail. chosen: "full" or "slim", the person's choice in this browser. floor: the Floor is drawn. peek: a track is open beside the list. forced: the width leaves no room for the full rail, so the button is off.
+export const RAIL_PEEK = 1280, RAIL_FLOOR = 1512; // px of window from which the full rail has room beside a peek, and beside the Floor
+export const railOf = ({ chosen, width, floor, peek }) => { const forced = floor ? width < RAIL_FLOOR : !!peek && width < RAIL_PEEK; return { slim: forced || chosen === "slim", forced }; };
+
 // The list under a dialog, and the one that a track goes back to: the address of the last list, which main.js keeps for the tab.
 export const listRoute = (href) => { const r = routeOf(href ?? "/"); return r && isList(r.page) ? r : { page: "home", params: {} }; };
 export const underOf = (route, under) => (isList(route.page) ? hrefOf({ page: route.page, params: { ...route.params, gone: null, auto: null } }) : under);
@@ -380,7 +384,7 @@ export const covered = (high, v) => (v.scale > 1 ? 0 : Math.max(0, high - v.heig
 // --- An open track: beside the list (the peek) or alone (the page). main.js, the components and the walk of states.test.js (table 5) use these functions and no others. ---
 // Two addresses show one: /track, and a list's own address with `peek` (the track's worktree; empty: the selected row has none) and `tab`. The width decides only how the second is drawn, so a resize loses nothing.
 export const PEEK_MIN = 1100; // px of window: the narrow rail, the list's least width and the peek
-export const WIDTHS = [PEEK_MIN, FLOOR + 56, FLOOR + 56 + 410]; // the widths of a window at which another thing is drawn (frameOf, drawnOf)
+export const WIDTHS = [...new Set([PEEK_MIN, FLOOR + 56, RAIL_PEEK, RAIL_FLOOR])].sort((a, b) => a - b); // the widths of a window at which another thing is drawn (frameOf, drawnOf, railOf)
 export const widthAt = (fits) => WIDTHS.findLast(fits) ?? 0; // the highest of them that fits. fits(px): the window is at least so wide
 // The list that an address stands for (under: the one under a dialog or a track) and what of it is drawn in this window. main.js asks it at each draw, so a resize changes no address and no choice.
 export const shownAt = (route, under, fits) => { const at = placeOf(isList(route.page) ? route : listRoute(under)), width = widthAt(fits); return { at, width, ...drawnOf(at, width) }; };

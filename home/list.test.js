@@ -317,6 +317,16 @@ const FLOOR = [ROW(T("needs", "merge", { phase: { at: 4, word: "Merging" }, plan
   ROW(T("needs", "answer", { phase: { at: 2, word: "Building" } }), { key: "ask", title: "Ask", ask: { requests: [Q({ id: "q2", kind: "question", typed: "or type" })] } }), ROW(T("stuck", null, { phase: { at: 2, word: "Building" } }), { key: "s", title: "S" }), ROW(T("idle", null, { phase: { at: 5, word: "Live" } }), { key: "i", title: "I" })];
 const floor = (over = {}, props = {}) => page({ shape: "floor", ...over }, { home: HOME(FLOOR, props.repos ?? {}), width: 1650, ...props }), tokens = (list) => list.filter((n) => has(n, "ftok"));
 
+const railed = (list) => [list.find((n) => /^hm( |$)/.test(n.props.class ?? "")).props.class.split(" ").includes("slim"), one(list, "hrb").props];
+const BTN = (slim, forced) => ({ type: "button", class: "hrb", "data-rail-to": slim ? "full" : "slim", "aria-label": slim ? "Show the full rail" : "Show icons only", "aria-expanded": slim ? "false" : "true", disabled: forced, title: forced ? "No room for the full rail at this width" : null });
+
+test("the rail's button: icons only or full as the person chose; the Floor with no room forces icons and the button says why", () => {
+  const of = (list) => { const [slim, { children, ...props }] = railed(list); return [slim, props]; };
+  assert.deepEqual(of(page({}, { rail: "slim", width: 1512 })), [true, BTN(true, false)]);
+  assert.deepEqual(of(page({}, { rail: "full", width: 1512 })), [false, BTN(false, false)]);
+  assert.deepEqual(of(floor({}, { rail: "full", width: 1280 })), [true, BTN(true, true)]);
+});
+
 test("floorOf: each track stands once, in the column of its phase, in the order of the list; one with no phase stands first", () => {
   const groups = screenOf(AT, { home: HOME(FLOOR) }).groups, [a, b] = floorOf(groups);
   assert.deepEqual([a.columns.map((c) => c.map((r) => r.key).join(" ")), b.columns.map((c) => c.length)], [["w", "", "ask s", "", "run::x", "i"], [0, 0, 0, 0, 0, 0]]);
@@ -325,10 +335,10 @@ test("floorOf: each track stands once, in the column of its phase, in the order 
 
 test("the switch List or Floor: links on Home, only where the Floor has room; the address keeps the choice in each other link", () => {
   const flips = (list) => list.filter((n) => has(n, "hflip") && n.props["data-flip"] !== "Theme").map((n) => n.props["data-flip"]), view = (list) => walk(list.find((n) => n.props["data-flip"] === "View").kids).filter((n) => n.tag === "a").map((n) => n.props.href);
-  assert.deepEqual([floor(), floor({}, { width: 1335 }), floor({ view: "backlog" }), page({ shape: "list" }, { width: 1336 }), floor({ peek: "/w/x" }), page({}, {})].map(flips), [["View"], ["Group"], [], ["View", "Group"], [], ["Group"]]);
+  assert.deepEqual([floor(), floor({}, { width: 0 }), floor({ view: "backlog" }), page({ shape: "list" }, { width: 1336 }), floor({ peek: "/w/x" }), page({}, {})].map(flips), [["View"], ["Group"], [], ["View", "Group"], ["View"], ["Group"]]);
   assert.deepEqual([view(floor({ repo: "/r/a", needs: true })), view(page({}, { width: 1650 }))], [[ "/?repo=%2Fr%2Fa&needs=1&view=list", "/?repo=%2Fr%2Fa&needs=1&view=list", null], [null, "/?view=floor", "/?view=floor"]]);
   assert.ok(floor().filter((n) => has(n, "hnav")).every((n) => /[?&]view=floor$/.test(n.props.href)));
-  assert.deepEqual([floor(), floor({}, { width: 1335 }), floor({ group: "status" }, { width: 1335 })].map((l) => [l.some((n) => has(n, "floor")), l.some((n) => has(n, "hst"))]), [[true, false], [false, false], [false, true]]);
+  assert.deepEqual([floor(), floor({}, { width: 0 }), floor({ group: "status" }, { width: 0 })].map((l) => [l.some((n) => has(n, "floor")), l.some((n) => has(n, "hst"))]), [[true, false], [false, false], [false, true]]);
   assert.ok(floor({ view: "backlog", repo: "/r/a" }).some((n) => n.tag === "input" && n.props.name === "view" && n.props.value === "floor")); // the search form of the Backlog
 });
 
