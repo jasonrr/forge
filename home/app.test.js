@@ -1122,6 +1122,13 @@ test("Lists: the open track stands beside the list, or in its place with the rai
   assert.deepEqual([keys(peek), keys(page)], [["j", "k", "Space", "Enter", "r"], ["Esc", "r"]]); // alone, the rail names only the keys that act there
 });
 
+test("Lists: the rail beside a peek is icons only while there is no room, and a track alone keeps the button", async () => {
+  const data = await trackData(), home = { lanes: [], repos: [], loaded: true, countKnown: true, warns: [], links: [], picks: {}, up: true, here: null };
+  const of = (frame, rail, width) => { const list = all(html`<${Lists} at=${placeOf(routeOf("/"))} home=${home} rail=${rail} width=${width} track=${{ frame, route: routeOf("/?peek=/w/feat-x"), under: "/", screen: { kind: "track" }, data }} />`), { props } = one(list, "button", "hrb");
+    return [isClass(list, "hm")[0].props.class.split(" ").includes("slim"), props.disabled, props.title]; };
+  assert.deepEqual([of("peek", "full", 1100), of("peek", "full", 1280), of("page", "slim", 1280)], [[true, true, "No room for the full rail at this width"], [false, false, null], [true, false, null]]);
+});
+
 test("the app's root takes no box: the shell is a child of the body", () => assert.ok(CSS.includes("#app,#page{display:contents}")));
 
 test("docTooBig: each text is at most 1 MiB UTF-8 once its line ends are \\n", () => {
