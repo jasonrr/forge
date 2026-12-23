@@ -1087,7 +1087,7 @@ printf '%s\\n' "$wl" | sed -n 's/^worktree //p' | sed 1d | while IFS= read -r w;
   printf '%s\\n' "$f"
   printf '@@age %s\\n@@ahead %s\\n@@design\\n' "$(g -C "$w" log -1 --format=%ct 2>/dev/null)" "$(g -C "$w" rev-list --count "$b..HEAD" 2>/dev/null)"
   d=$(printf '%s\\n' "$f" | grep -m1 '^docs/decisions/')
-  [ -n "$d" ] && grep '#[0-9]' "$w/$d"
+  [ -n "$d" ] && awk '/#[0-9]/ { print " " $0 }' "$w/$d" # indent design text so it cannot be read as a section marker
 done
 exit 0`;
 // -> { base, porcelain, status (null: git status could not run), claudeBases: Set<path>, per: { <worktree path>: { files, age, ahead, designText } } }.
@@ -1100,7 +1100,7 @@ export function parseRepo(out) {
     const m = /^@@(base|worktrees|status|nostatus|claudebase|wt|age|ahead|design)(?: (.*))?$/.exec(line);
     if (!m) {
       if (sec === "worktrees") wl.push(line); else if (sec === "status" && line) st.push(line);
-      else if (sec === "wt" && line) cur.files.push(line); else if (sec === "design" && line) cur.design.push(line);
+      else if (sec === "wt" && line) cur.files.push(line); else if (sec === "design" && line.startsWith(" ")) cur.design.push(line.slice(1));
       continue;
     }
     const [, k, v = ""] = m;

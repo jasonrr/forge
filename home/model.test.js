@@ -410,7 +410,7 @@ test("homeGroups: a PR-only Done copy yields to another machine's worktree track
 
 // --- one-exec repo read, issue cache, repo lookup ---
 test("parseRepo: sections, unreadable counts stay null, a failed status is null", () => {
-  const r = parseRepo("@@base origin/main\n@@worktrees\nworktree /r\nHEAD a\nbranch refs/heads/main\n\nworktree /w a\nHEAD b\nbranch refs/heads/feat/x\n@@status\n?? docs/plans/2026-01-01-x.md\n@@wt /w a\ndocs/decisions/2026-01-01-x.md\ndocs/plans/2026-01-01-x.md\n@@age 1700000000\n@@ahead 3\n@@design\nCloses #12\n@@wt /w2\n@@age \n@@ahead \n@@design\n");
+  const r = parseRepo("@@base origin/main\n@@worktrees\nworktree /r\nHEAD a\nbranch refs/heads/main\n\nworktree /w a\nHEAD b\nbranch refs/heads/feat/x\n@@status\n?? docs/plans/2026-01-01-x.md\n@@wt /w a\ndocs/decisions/2026-01-01-x.md\ndocs/plans/2026-01-01-x.md\n@@age 1700000000\n@@ahead 3\n@@design\n Closes #12\n@@wt /w2\n@@age \n@@ahead \n@@design\n");
   assert.equal(r.base, "origin/main");
   assert.deepEqual(parseWorktrees(r.porcelain).map((w) => w.path), ["/r", "/w a"]);
   assert.equal(r.status, "?? docs/plans/2026-01-01-x.md");
@@ -426,7 +426,7 @@ test("REPO_SCRIPT: runs against a real repo with a linked worktree (a space in i
     mkdirSync(root); git(root, "init", "-q"); writeFileSync(`${root}/a`, "a"); git(root, "add", "."); git(root, "commit", "-qm", "init");
     git(root, "worktree", "add", "-q", "-b", "feat/x", wt);
     mkdirSync(`${wt}/docs/decisions`, { recursive: true }); mkdirSync(`${wt}/docs/plans`, { recursive: true });
-    writeFileSync(`${wt}/docs/decisions/2026-01-01-x.md`, "# X\n\nprose\nCloses #12 and #13\n");
+    writeFileSync(`${wt}/docs/decisions/2026-01-01-x.md`, "# X\n\nprose\n@@claudebase #14\nCloses #12 and #13\n");
     mkdirSync(`${wt}/docs/decisions/2026-01-01-x-mock`); writeFileSync(`${wt}/docs/decisions/2026-01-01-x-mock/a.png`, "PNG #1\n"); // a design's pictures sort before it and are never the design
     git(wt, "add", "."); git(wt, "commit", "-qm", "design");
     writeFileSync(`${wt}/docs/plans/2026-01-01-x.md`, "plan"); // untracked
@@ -437,7 +437,8 @@ test("REPO_SCRIPT: runs against a real repo with a linked worktree (a space in i
     assert.deepEqual(drafts(r.status), [{ slug: "draft", design: "docs/decisions/2026-02-02-draft.md", plan: null }]);
     const p = r.per[wt];
     assert.deepEqual(p.files, ["docs/decisions/2026-01-01-x.md", "docs/plans/2026-01-01-x.md"]);
-    assert.equal(p.ahead, 1); assert.ok(p.age > 1600000000); assert.equal(p.designText, "Closes #12 and #13");
+    assert.equal(p.ahead, 1); assert.ok(p.age > 1600000000); assert.equal(p.designText, "@@claudebase #14\nCloses #12 and #13");
+    assert.equal(r.claudeBases.size, 0);
     assert.throws(() => execFileSync("sh", ["-c", REPO_SCRIPT], { cwd: dir, stdio: "pipe" })); // not a repo: non-zero, never an empty success
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

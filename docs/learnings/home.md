@@ -491,3 +491,4 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## claude-subagent-worktrees (2026-12-23)
 
 - Git still lists a Claude subagent checkout after it changes to a normal feature branch or loses its lock → check its native directory name and `CLAUDE_BASE` in the linked Git metadata. A name alone can also belong to an ordinary checkout.
+- The repo scan puts design text and section headers on one stream → prefix payload lines before printing them, so prose cannot become scanner metadata.
