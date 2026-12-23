@@ -119,6 +119,7 @@ denied() { jq -e '.hookSpecificOutput | .hookEventName=="PermissionRequest" and 
 asked() { [ "$held_out" = "$dec" ] && [ "$(sed -n 1p "$log")" = "hook permission" ] || bad "not asked ($1): $held_out $(cat "$log")"; }
 never() { FORGE_NEVER_ASK=1 held PermissionRequest "$(jq -c "$1" <<<"$auto")"; }
 never .; denied auto
+MUSTER_PANE=1 never .; denied "MUSTER_PANE set"
 never '.agent_id = "child"'; denied "a helper"
 never ".cwd = \"$main\""; denied "no linked worktree"
 never '.permission_mode = "bypassPermissions"'; denied bypassPermissions
