@@ -192,7 +192,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   // An update restarts Home, which ends every command that Home started. So it holds act from its start, and before the restart it lets no POST in and waits for those on their way.
   let posts = 0, shut = false;
-  const gate = {
+  const restartGate = {
     async shut() { shut = true; while (posts > 0) await new Promise((r) => setTimeout(r, 50)); },
     open() { shut = false; busy = false; },
   };
@@ -746,7 +746,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (update.running()) return says({ ok: true }); // a second tap, or another device: the same work
       if (busy) return no("Another action is running. Wait, then try again.");
       busy = true;
-      update.start(what === "update", gate);
+      update.start(what === "update", restartGate);
       return says({ ok: true });
     }
     if (method === "POST" && path === "/refresh") return act(async () => {

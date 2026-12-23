@@ -16,7 +16,7 @@ export function sorted(text) {
     if (!line.trim() || /^\s/.test(line)) continue; // indented: a hint about the line above, for a terminal
     const m = /^([a-z][a-z ]*): ([^(;]+)(.*)$/.exec(line);
     if (!m) { out.hand.push(line); continue; }
-    const state = m[1], name = m[2].trim(), why = m[3].trim().replace(/^\((.*)\)$/, "$1");
+    const state = m[1], name = m[2].trim(), why = m[3].trim().replace(/^\(((?:[^()]|\([^()]*\))*)\)$/, "$1"); // the parentheses go only when they hold all of it
     out.any = true;
     if (name === CHECKOUT) out.checkout = { state, why };
     if (MOVES.includes(state)) out.moves.push({ state, name });
@@ -55,12 +55,19 @@ export function makeUpdate({ exec, launchd = startedByLaunchd(), forge = at("../
     try {
       if (update) {
         step("Updating Forge…");
-        try { result = updatedTo((await exec(forge, ["update"], { timeout: 20 * 60000 })).stdout); } catch { result = { title: "The update did not end. Home restarted.", hand: ["Forge: the update did not end; open this box again to see what is left"], bad: true }; }
+        try {
+          const r = await exec(forge, ["update"], { timeout: 20 * 60000 });
+          result = updatedTo(r.stdout);
+          if (r.stderr?.includes("Traceback")) { result.bad = true; result.hand.push("Forge: the update stopped before its end; open this box again to see what is left"); } // exit 1 alone is normal: one part to do by hand gives it
+        } catch { result = { title: "The update did not end. Home restarted.", hand: ["Forge: the update did not end; open this box again to see what is left"], bad: true }; }
       }
       step("Waiting for other actions to end…");
       await gate.shut();
       step("Restarting muster serve…");
-      try { result.hand.push(...sorted((await exec(forge, ["restart", "relay"], { timeout: 120000 })).stdout).hand); } catch { result.hand.push("muster serve: the restart did not end"); }
+      try {
+        const r = await exec(forge, ["restart", "relay"], { timeout: 120000 }), { hand, any } = sorted(r.stdout);
+        result.hand.push(...hand, ...(r.code !== 0 && !any ? ["muster serve: the restart failed"] : []));
+      } catch { result.hand.push("muster serve: the restart did not end"); }
       step("Trying the new Home code…");
       const tried = await exec(node, ["--input-type=module", "-e", "await import(process.argv[2]);", "--", "try", server], { timeout: 30000 }).catch(() => null);
       if (tried?.code !== 0) return stop("The new Home code does not start, so Home was not restarted.");

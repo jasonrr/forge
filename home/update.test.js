@@ -143,3 +143,37 @@ test("startedByLaunchd needs both the name and launchd as the parent", () => {
   assert.equal(startedByLaunchd({}, 1), false);
   assert.equal(startedByLaunchd({ XPC_SERVICE_NAME: "com.forge.home" }, 4242), false);
 });
+
+test("each step ends before the next one begins, and the pages get their time before Home goes", async () => {
+  const log = [], slow = async (name, out) => { log.push(name); await new Promise((r) => setTimeout(r, 2)); log.push(name + " ended"); return out; };
+  const u = makeUpdate({ launchd: true, forge: "forge", server: "/server.js", node: "node", wait: (ms) => slow("wait " + ms),
+    exec: (cmd, args) => slow(cmd === "forge" ? args.join(" ") : cmd, { code: 0, stdout: "", stderr: "" }) });
+  await u.start(true, { shut: () => slow("shut"), open: () => log.push("open") });
+  assert.deepEqual(log, [...["update", "shut", "restart relay", "node", "wait 3000", "restart home", "wait 30000"].flatMap((x) => [x, x + " ended"]), "open"]);
+});
+
+test("a check after another one runs again", async () => {
+  const r = rig({ "update --check": { stdout: CHECK } });
+  await r.u.check(); await r.u.check();
+  assert.equal(r.calls.length, 2);
+});
+
+test("an update of the plugins only is no failure", async () => {
+  let seen;
+  const r = rig({ update: { stdout: "current: Forge checkout (6fbf37b5346f)\nupdated: pi (a → b)\n" }, "restart home": () => { seen = r.u.state().run.result; return {}; } });
+  await r.u.start(true, r.gate);
+  assert.deepEqual(seen, { title: "Updated: pi.", hand: [], bad: false });
+});
+
+test("a part that stops with only a trace on stderr is said", async () => {
+  let seen;
+  const r = rig({ update: { code: 1, stdout: UPDATED, stderr: "Traceback (most recent call last):\n" }, "restart relay": { code: 1, stderr: "Forge requires uv" }, "restart home": () => { seen = r.u.state().run.result; return {}; } });
+  await r.u.start(true, r.gate);
+  assert.equal(seen.bad, true);
+  assert.deepEqual(seen.hand, ["Forge: the update stopped before its end; open this box again to see what is left", "muster serve: the restart failed"]);
+});
+
+test("parentheses that do not hold the whole reason stay", () => {
+  const rest = "(refresh exited 2); existing processes keep their imports (add --agents for idle ones)";
+  assert.deepEqual(checked("failed: muster " + rest + "\nmanual: Orca (runtime 1.4 (old); check it)\n").hand, ["muster: " + rest, "Orca: runtime 1.4 (old); check it"]);
+});
