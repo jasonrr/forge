@@ -48,3 +48,5 @@ None.
 - T1 commit 9a9c5800 — deviation: none; the 3-line change was reviewed by the build itself, with no separate reviewer — not fixed: none
 - T2 commit 9c69fd15 — deviation: after its review, a part that fails with words only on stderr is named, and a reason keeps parentheses that do not hold all of it — not fixed: none
 - T3 commit c62fcc0d — deviation: a shut gate also refuses a check, and the answer to a start names the server that does the work — not fixed: none
+- T4 commit 44355f5f — deviation: Update has a line of its own in the rail's foot, because its word did not fit beside the theme switch; the layout check waits for a redraw after each resize — not fixed: none
+- review commits 65b1df54 and 9e3b91ac — deviation: `muster serve` restarts through the login shell; the start check uses the name Home was started by, not one installed node version; `forge update --check` compares the commits of show; a failed part is no green result; parts that wait for a refused checkout are named; focus after a double click and after Back — not fixed: none
