@@ -42,3 +42,7 @@ Followed: `2026-12-16-forge-update.md`, `2026-12-18-forge-restart.md` (it left a
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 9a9c5800 — deviation: none; the 3-line change was reviewed by the build itself, with no separate reviewer — not fixed: none
