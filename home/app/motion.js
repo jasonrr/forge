@@ -18,7 +18,12 @@ const rowsIn = (root) => new Map([...root.querySelectorAll(".hrow[data-row], .ft
   const { left, top } = el.getBoundingClientRect(), icon = el.querySelector(".hgl"), css = icon && getComputedStyle(icon);
   return [el.dataset.row, { el, group: /\bg-\w+/.exec(el.className)?.[0] + (el.dataset.column ?? ""), left, top, icon, was: icon?.cloneNode(true), at: icon?.getBoundingClientRect(), style: css && { width: css.width, height: css.height, color: css.color }, bar: el.querySelector(".x-now")?.getAttribute("d") }];
 }));
-export const look = (root, place, rows) => ({ place, rows: rows ? rowsIn(root) : null });
+// track: one is drawn, beside the list or alone. peek: it is the one beside the list. leaves: this draw closes it, so a copy is kept (Preact takes the parts out of what it removes), and how far its parts are scrolled. dialog: one is open. open: the row whose open part is drawn.
+const TOPS = ".tbd, .tpane, .clog";
+export const look = (root, place, rows = false, leaves = false) => {
+  const peek = root.querySelector(".track.peek");
+  return { place, rows: rows ? rowsIn(root) : null, track: !!root.querySelector(".track"), peek: !!peek, leaves, copy: leaves && peek ? peek.cloneNode(true) : null, tops: leaves && peek ? [...peek.querySelectorAll(TOPS)].map((e) => e.scrollTop) : [], dialog: !!root.querySelector(".dlg"), open: root.querySelector(".hopen")?.closest("[data-row]").dataset.row };
+};
 
 const run = (el, frames, duration, id) => el.animate(frames, { duration, easing: EASE, id });
 // What is gone from the page is drawn once more, over it, for the time of its motion. It takes no tap and no focus.
@@ -29,6 +34,11 @@ const ghost = (el, frames) => {
 };
 export function play(root, was, place) {
   if (matchMedia("(prefers-reduced-motion:reduce)").matches) return;
+  const { peek, dialog, open } = look(root, place), aside = { transform: "translateX(100%)" }, here = { transform: "none" };
+  if (peek && !was.peek && !was.track) { document.querySelector(".ghost.track")?.remove(); run(root.querySelector(".track.peek"), [aside, here], TIME.move, "peek"); }
+  if (was.copy && !root.querySelector(".track")) { ghost(was.copy, [here, aside]); was.copy.querySelectorAll(TOPS).forEach((e, i) => { e.scrollTop = was.tops[i]; }); }
+  if (dialog && !was.dialog) { const el = root.querySelector(".dlg"), at = getComputedStyle(el).transform.replace("none", ""); run(el, [{ transform: "translateY(8px) " + at, opacity: 0 }, { transform: at || "none", opacity: 1 }], TIME.change, "dialog"); } // its place is a transform of its own
+  if (open !== undefined && open !== was.open) run(root.querySelector(".hopen"), [{ transform: "translateY(-4px)", opacity: 0 }, { transform: "none", opacity: 1 }], TIME.change, "open");
   if (!was.rows) return;
   let moving = false;
   for (const a of document.getAnimations()) if (a.id === "move") a.cancel(), moving = true; // else the end of a row would be measured on its way

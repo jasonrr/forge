@@ -47,7 +47,8 @@ const titleOf = ({ route, home, counted, track, start }) => {
 let shot = null; // what is on the screen, as motion.js reads it, before the draws that are on their way; its rows only when new data of Home comes
 const placeKey = () => hrefOf(state.route) + " " + widthNow() + " " + innerWidth;
 const update = (patch) => {
-  if (state.home && (!shot || (patch.home && !shot.rows))) shot = look(root, placeKey(), !!patch.home);
+  const rows = !!(patch.home || shot?.rows), leaves = !!(shot?.leaves || (patch.route && !openOf(baseOf(patch.route))));
+  if (state.home && (!shot || (rows && !shot.rows) || (leaves && !shot.leaves))) shot = look(root, shot?.place ?? placeKey(), rows, leaves); // two updates can be one draw
   state = { ...state, ...patch };
   if (patch.route && isList(state.route.page)) store(LIST, state.under = underOf(state.route, state.under));
   if (swapped({ view: onScreen, floor: !!root.querySelector(".floor") }, shownAt(baseOf(state.route), state.under, fits))) keepPlace();

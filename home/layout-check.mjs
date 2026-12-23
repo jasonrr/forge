@@ -569,7 +569,7 @@ async function main() {
     await run("localStorage.removeItem('forge.view')"); await size(1280, 800);
     // Motion: a track that comes to need the person goes to its new place; the end is the same with and without motion, and only transform and opacity move.
     const looked = "((e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join() + ' ' + getComputedStyle(e).color; })";
-    const seenNow = "(() => { window.__runs = []; window.__ghosts = []; const f = Element.prototype.animate; if (!f.__ours) { Element.prototype.animate = function (frames, o) { __runs.push({ id: o.id, ms: o.duration, row: this.dataset?.row ?? null, css: [...new Set(frames.flatMap(Object.keys))].join() }); const a = f.call(this, frames, o); if (o.id === 'ghost') __ghosts.push(" + looked + "(this)); return a; }; Element.prototype.animate.__ours = true; } window.__first = document.getAnimations().filter((a) => a.id).length; })()";
+    const seenNow = "(() => { window.__runs = []; window.__ghosts = []; const f = Element.prototype.animate; if (!f.__ours) { Element.prototype.animate = function (frames, o) { __runs.push({ id: o.id, ms: o.duration, row: this.dataset?.row ?? null, empty: this.matches('.ghost.track:not(:has(.tabs))'), css: [...new Set(frames.flatMap(Object.keys))].join() }); const a = f.call(this, frames, o); if (o.id === 'ghost') __ghosts.push(" + looked + "(this)); return a; }; Element.prototype.animate.__ours = true; } window.__first = document.getAnimations().filter((a) => a.id).length; })()";
     const spots = "JSON.stringify([...document.querySelectorAll('.hrow, .ftok')].map((e) => { const b = e.getBoundingClientRect(); return [e.dataset.row, Math.round(b.left), Math.round(b.top)]; }))", ends = {};
     for (const view of ["list", "floor"]) for (const reduced of [false, true]) {
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: reduced ? "reduce" : "no-preference" }] });
@@ -601,6 +601,20 @@ async function main() {
         await until("!document.querySelector('.ghost')");
       }
       asks(false); seeded.run.activity.waiting[23] = 300; await seeded.hooks.onChange();
+    }
+    // What opens eases in, what closes slides out, the working lamp glows; and not one of them with reduced motion.
+    for (const reduced of [false, true]) {
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: reduced ? "reduce" : "no-preference" }] });
+      const runs = async (what, id) => { await new Promise((r) => setTimeout(r, 60)); const ids = await run("__runs.splice(0).map((r) => r.id + (r.ms < 250 ? '' : ' too long')).join()"); if (ids !== (reduced ? "" : id)) lines.push("motion: " + what + (reduced ? ", reduced motion" : "") + " ran '" + ids + "'"); await until("!document.querySelector('.ghost') && document.getAnimations().every((a) => !a.id)"); if (await run("!!document.querySelector('.ghost') || document.documentElement.scrollWidth > innerWidth")) lines.push("motion: something is left over after " + what); };
+      await go("/start?repo=/r/forge", "!!document.querySelector('.dlg form.start')"); await run(seenNow); if (await run("__first")) lines.push("motion: a dialog that the address opens moves on the first draw");
+      await go("/?peek=/w/feat-x", "!!document.querySelector('.track.peek .tabs')"); await run(seenNow); if (await run("__first")) lines.push("motion: a peek that the address opens moves on the first draw");
+      await tap("Escape"); await sure("Escape closes the peek at once", "!document.querySelector('#app .track')"); if (await run("__runs.some((r) => r.empty)")) lines.push("motion: the peek that slides out is empty"); await runs("the peek that closes", "ghost");
+      await tap(" "); await sure("the peek", "!!document.querySelector('#app .track.peek')"); await runs("the peek that opens", "peek"); await tap("Escape"); await runs("the peek that closes again", "ghost");
+      await run("document.querySelector(\"[data-row*='c6'] [data-open]\").click()"); await sure("the open part", "!!document.querySelector('.hopen')"); await runs("the open part", "open");
+      await run("document.querySelector('.htop a[data-start]').click()"); await sure("the dialog", "!!document.querySelector('.dlg')"); await runs("the dialog", "dialog");
+      const mid = await run("(() => { const b = document.querySelector('.dlg').getBoundingClientRect(); return Math.abs(b.left + b.right - innerWidth) < 2 && Math.abs(b.top + b.bottom - innerHeight) < 2; })()"); if (!mid) lines.push("motion: the dialog does not end in the middle");
+      await tap("Escape"); await sure("the dialog closes", "!document.querySelector('.dlg')");
+      const lamp = await run("getComputedStyle(document.querySelector('.hph .now.g-work')).animationName + ' ' + getComputedStyle(document.querySelector('.hph .now.g-needs')).animationName"); if (lamp !== (reduced ? "none none" : "horb none")) lines.push("motion: the lamps have " + lamp);
     }
     await send("Emulation.setEmulatedMedia", { features: [] });
     // One request, drawn in the row and in the card of its open track: one tap turns both off, and sends one POST.

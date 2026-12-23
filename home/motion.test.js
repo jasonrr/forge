@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { movesOf, grownFrom, TIME } from "./app/motion.js";
 import { traceOf } from "./app/logic.js";
+import { CSS } from "./page.js";
 
 const at = (place, rows) => ({ place, rows: new Map(Object.entries(rows).map(([key, [group, left, top]]) => [key, { group, left, top }])) });
 
@@ -39,4 +40,13 @@ test("each motion is under 250 ms and changes only transform and opacity; with r
   assert.ok(src.includes(".finished.then(gone, gone)")); // a ghost goes also when its motion was cancelled
   for (const [, frame] of src.matchAll(/\{ ((?:transform|opacity)[^}]*(?:\}[^}]*)?) \}/g)) assert.doesNotMatch(frame, /width|height|margin|\btop:|\bleft:/);
   assert.ok(src.indexOf("prefers-reduced-motion:reduce") > 0 && src.indexOf("prefers-reduced-motion:reduce") < src.indexOf("movesOf(was, now, moving))"));
+});
+
+test("the animations of the CSS change only transform and opacity too, and a lamp glows only while an agent works", () => {
+  const frames = [...CSS.matchAll(/@keyframes ([\w-]+)\{((?:[^{}]*\{[^{}]*\})+)\}/g)];
+  assert.ok(frames.length >= 4);
+  for (const [, name, body] of frames) for (const [, css] of body.matchAll(/\{([^{}]*)\}/g)) for (const part of css.split(";").filter(Boolean)) assert.match(part.trim(), /^(transform|opacity):/, name);
+  const lamps = [...CSS.matchAll(/([^{}]*\.now[^{}]*)\{([^{}]*)\}/g)].filter(([, , css]) => css.includes("animation:")).map(([, sel]) => sel.trim());
+  assert.deepEqual(lamps, [".hph .now.g-work", ".hph .now.g-wrap::before"]);
+  assert.ok(!CSS.includes("@starting-style{.dlg")); // it ran on the first paint of /start too
 });
