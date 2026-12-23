@@ -2095,3 +2095,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - pi relay emits a title before the input, and a status update can repeat the name alone → match by call ID inside watch and preserve the more specific classification when only status changes.
 - Codex exec wraps shell calls in JavaScript and omp eval puts its description in title → replay actual sessions from each reader before choosing which fields to show. Treat malformed arguments and multiline scripts as source, never a display title.
+- A late update to an older tool adds no visible row → keep the current text or thought together, or Markdown delimiters can land in separate disclosures.
