@@ -37,7 +37,8 @@ export const doing = (label) => DOING.get(label) ?? (/^Start( work| it with Full
 
 export const SCROLLS = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "];
 // Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
-// Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "start", "toast", "peek", "close", "fold", "leave"), {} for a key that is taken and does nothing, null for a key that is not Home's.
+// Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "start", "toast", "view", "peek", "close", "fold", "leave"), {} for a key that is taken and does nothing, null for a key that is not Home's.
+// A row of the Floor has its line and its column too: h, l and the arrows to the sides go to the nearest row in that direction, first in the same line.
 // reading: it was pressed in a track, where the keys that scroll are the browser's: the person is in the track's text, not in the list. open: a row's open part is drawn.
 // inside: the key was pressed in the open part of a row or in a track, whose own controls take Enter: the selected row may be another one. typing: it was pressed in a text field, which has every key but Escape. track: one is open, beside the list or alone.
 export function homeKey(key, rows, cur, { held = false, toast = false, inside = false, reading = false, typing = false, open = false, track = false } = {}) {
@@ -46,11 +47,19 @@ export function homeKey(key, rows, cur, { held = false, toast = false, inside = 
   if (key === "Escape") return toast ? { act: "toast" } : open ? { act: "fold" } : track ? { act: "close" } : null;
   if (key === "r") return held ? {} : { act: "refresh" };
   if (key === "n") return held ? {} : { act: "start" };
+  if (key === "f") return held ? {} : { act: "view" }; // List or Floor, where the switch is drawn
   if (key === " ") return held ? {} : rows.length ? { act: "peek" } : null;
   if (!rows.length || (inside && key === "Enter")) return null;
   const i = rows.findIndex((r) => r.key === cur), to = (n) => ({ cur: rows[Math.max(0, Math.min(rows.length - 1, n))].key }); // no selected row (the open track has none here): the first step gives the first row
   const step = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[key];
   if (step) return to(i + step);
+  const side = { h: -1, ArrowLeft: -1, l: 1, ArrowRight: 1 }[key];
+  if (side) {
+    if (rows[0].column === undefined || (reading && key.length > 1)) return null; // the list has no columns
+    if (i < 0) return to(0);
+    const far = (r) => [Math.abs(r.line - rows[i].line), Math.abs(r.column - rows[i].column)], [near] = rows.filter((r) => (r.column - rows[i].column) * side > 0).sort((a, b) => far(a)[0] - far(b)[0] || far(a)[1] - far(b)[1]);
+    return near ? { cur: near.key } : {};
+  }
   if (!["Home", "End", "Enter", "o"].includes(key)) return null;
   if (held) return {}; // a held key only moves: it never runs an action twice
   if (key === "Home") return to(0);
@@ -167,19 +176,34 @@ export function answered(result, { at, now, openConfirm, own, route, under, star
     load: reload || (away && !!result.ok && (!at.repo || !now.repo || now.repo === at.repo)) }; // elsewhere on the same repository, or on a list, which has every repository's rows: its data is new
 }
 
-// --- Where the person is: a view, a repository filter, a grouping and "only what needs me". The address holds all four; main.js, the components and the walk of states.test.js (table 3) use these functions and no others. ---
+// --- Where the person is: a view, a repository filter, a grouping, "only what needs me" and List or Floor. The address holds all five; main.js, the components and the walk of states.test.js (table 3) use these functions and no others. ---
 export const VIEWS = [["home", "Home"], ["backlog", "Backlog"], ["done", "Done this week"]];
 export const isList = (page) => VIEWS.some(([v]) => v === page);
-// repo: a repository's root, or null for all. needs is Home's only.
+// repo: a repository's root, or null for all. needs is Home's only. shape: "list" or "floor", the address's `view`; not there when the address names none (named).
 // peek and tab are there only while a track is open beside the list: they stay when the list is filtered or grouped, and go with a change of the view.
-export const placeOf = ({ page, params = {} }) => ({ view: page, repo: params.repo ?? null, group: params.group === "status" ? "status" : "repo", needs: page === "home" && params.needs === "1", ...(params.peek === undefined ? {} : { peek: params.peek, tab: params.tab }) });
+const SHAPES = ["list", "floor"];
+export const placeOf = ({ page, params = {} }) => ({ view: page, repo: params.repo ?? null, group: params.group === "status" ? "status" : "repo", needs: page === "home" && params.needs === "1", ...(SHAPES.includes(params.view) ? { shape: params.view } : {}), ...(params.peek === undefined ? {} : { peek: params.peek, tab: params.tab }) });
 // find: the Backlog's search, { q, by, label }: it stays while the view and the repository stay.
-export const placeHref = ({ view, repo, group, needs, peek, tab }, find = {}) => hrefOf({ page: view, params: { repo, group: group === "status" ? "status" : null, needs: needs && view === "home" ? "1" : null, ...find, peek, tab } });
+export const placeHref = ({ view, repo, group, needs, shape, peek, tab }, find = {}) => hrefOf({ page: view, params: { repo, group: group === "status" ? "status" : null, needs: needs && view === "home" ? "1" : null, view: shape, ...find, peek, tab } });
 // The steps. The filter and the grouping survive a change of the view.
-export const toView = ({ repo, group }, view) => ({ view, repo, group, needs: false });
+export const toView = ({ repo, group, shape }, view) => ({ view, repo, group, needs: false, ...(shape ? { shape } : {}) });
 export const toRepo = (at, repo) => ({ ...at, repo });
 export const toGroup = (at) => ({ ...at, group: at.group === "repo" ? "status" : "repo" });
 export const toNeeds = (at) => ({ ...at, view: "home", needs: !at.needs }); // from another view it goes to Home with it on
+export const toShape = (at) => ({ ...at, shape: at.shape === "floor" ? "list" : "floor" });
+// The route of Home with its view named: an address that names none takes the one this browser chose last (saved). So the address alone always gives the view again.
+export const named = (route, saved) => (route?.page === "home" && !SHAPES.includes(route.params.view) && SHAPES.includes(saved) ? { ...route, params: { ...route.params, view: saved } } : route);
+// The address that a switch of the view leaves, with the view that it drew in its name: a bare one would take the new choice, and Back would change nothing. to: where the switch goes.
+export const leftAs = (route, to) => ({ ...route, params: { ...route.params, view: to.params.view === "floor" ? "list" : "floor" } });
+// List and Floor take each other's place with this draw. was: { view, floor }, what was drawn before it. next: shownAt's. From another view it is no swap: the row that is marked there is not one of Home's.
+export const swapped = (was, next) => was.view === "home" && next.at.view === "home" && next.floor !== was.floor;
+// What Home draws. width: the window's, in px. offered: the Floor has room, so the switch is there: 1280 px beside the narrow rail (56 px) and an open peek (410 px), which gives its six columns about 185 px each.
+// floor: it is drawn. A Floor that was chosen and has no room is the list, and the address keeps the choice. fixed: no Group switch: the Floor is always by repository, and so is the list that stands in its place while the peek takes its room.
+export const FLOOR = 1280;
+export function drawnOf(at, width) {
+  const peek = at.peek !== undefined && width >= PEEK_MIN, room = (taken) => at.view === "home" && width - 56 - taken >= FLOOR, offered = room(peek ? 410 : 0), floor = offered && at.shape === "floor", fixed = at.shape === "floor" && room(0);
+  return { offered, floor, fixed, group: fixed ? "repo" : at.group };
+}
 // The list under a dialog, and the one that a track goes back to: the address of the last list, which main.js keeps for the tab.
 export const listRoute = (href) => { const r = routeOf(href ?? "/"); return r && isList(r.page) ? r : { page: "home", params: {} }; };
 export const underOf = (route, under) => (isList(route.page) ? hrefOf({ page: route.page, params: { ...route.params, gone: null, auto: null } }) : under);
@@ -259,6 +283,9 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false }) {
   if (!shown.length) return { kind: "quiet", ...(why === null ? { title: "Nothing needs you." } : { title: "Can't tell what needs you.", text: why }), act: { label: "Show all tracks", href: placeHref(toNeeds(at)) } };
   return { kind: "rows", groups: at.group === "status" ? byStatus(shown, at.needs, why) : byRepo(shown, shownRepos(home, repo), at.needs, why) };
 }
+// The Floor: the list's own groups by repository, each with its rows in six columns by phase. A row whose phase is not known stands in the first one, and says so.
+export const columnOf = (row) => row.t.phase?.at ?? 0;
+export const floorOf = (groups) => groups.map((g) => ({ ...g, columns: PHASES.map((_, i) => g.rows.filter((r) => columnOf(r) === i)) }));
 // Why Start work is off, or null. home.up: some place, a terminal or Forge, can open an agent. An engine that does not answer turns nothing off: a start in a terminal needs none.
 export const NOWHERE = "No agent can open on this machine now: no Herdr window is open and muster does not answer.";
 export const startOff = (home) => (!home ? "Home has not loaded yet" : !home.repos.length ? "No repo to start work in" : home.up ? null : NOWHERE);
@@ -345,6 +372,10 @@ export const covered = (high, v) => (v.scale > 1 ? 0 : Math.max(0, high - v.heig
 // --- An open track: beside the list (the peek) or alone (the page). main.js, the components and the walk of states.test.js (table 5) use these functions and no others. ---
 // Two addresses show one: /track, and a list's own address with `peek` (the track's worktree; empty: the selected row has none) and `tab`. The width decides only how the second is drawn, so a resize loses nothing.
 export const PEEK_MIN = 1100; // px of window: the narrow rail, the list's least width and the peek
+export const WIDTHS = [PEEK_MIN, FLOOR + 56, FLOOR + 56 + 410]; // the widths of a window at which another thing is drawn (frameOf, drawnOf)
+export const widthAt = (fits) => WIDTHS.findLast(fits) ?? 0; // the highest of them that fits. fits(px): the window is at least so wide
+// The list that an address stands for (under: the one under a dialog or a track) and what of it is drawn in this window. main.js asks it at each draw, so a resize changes no address and no choice.
+export const shownAt = (route, under, fits) => { const at = placeOf(isList(route.page) ? route : listRoute(under)), width = widthAt(fits); return { at, width, ...drawnOf(at, width) }; };
 export const openOf = ({ page, params }) => (page === "track" ? { repo: params.repo, path: params.path, tab: params.tab ?? "overview", edit: params.edit } : isList(page) && params.peek !== undefined ? { repo: params.repo, path: params.peek || null, tab: params.tab ?? "overview", edit: params.edit } : null);
 export const frameOf = (route, width) => (!openOf(route) ? "list" : route.page === "track" || width < PEEK_MIN ? "page" : "peek");
 // The steps. The tab stays from track to track; an open editor does not.
@@ -434,14 +465,14 @@ export const phaseWord = (phase) => (phase ? SHORT[phase.word] ?? phase.word : "
 const WHERE = { terminal: "Terminal", forge: "Forge", sandbox: "Sandbox" };
 export const whereOf = ({ runs }) => ({ place: WHERE[runs?.where] ?? "", model: runs?.model ?? "" });
 export const ago = (ms, now = Date.now()) => { if (!ms) return ""; const m = Math.max(0, Math.floor((now - ms) / 60000)); return m < 1 ? "now" : m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d"; };
-// The activity strip as SVG path data. a: `t.activity` or null; bars: how many bars one bucket gets. A bar is 2 wide and 1 apart, the strip 20 high: marks in the top 5, bars in the lower 14. Yellow: the run waited for the person most of the bucket.
+// The activity strip as SVG path data. a: `t.activity` or null; bars: how many bars one bucket gets. A bar is 2 wide and 1 apart, the strip 20 high: marks in the top 5, bars in the lower 14. Yellow: the run waited for the person most of the bucket. now: the work bars of the newest bucket, which grow in when they change (motion.js).
 export function traceOf(a, bars = 1) {
-  const n = 24, w = 3 * bars, p = { base: "", quiet: "", work: "", wait: "", commit: "", failed: "" }, top = a ? Math.max(4, ...a.tools) : 1;
+  const n = 24, w = 3 * bars, p = { base: "", quiet: "", work: "", now: "", wait: "", commit: "", failed: "" }, top = a ? Math.max(4, ...a.tools) : 1;
   const seen = a ? a.tools.findIndex((v, i) => v || a.waiting[i] || a.commits[i]) : -1; // before the first sign of life there is only the line
   for (let i = 0; i < n; i++) {
     const x = i * w, wait = !!a && a.waiting[i] >= a.step / 2, h = !a || seen < 0 || i < seen ? 1 : a.tools[i] ? Math.max(4, Math.round(14 * Math.sqrt(a.tools[i] / top))) : 3;
     if (wait) { let j = i + 1; while (a.waiting[j] >= a.step / 2) j++; if (!(a.waiting[i - 1] >= a.step / 2)) p.wait += `M${x} 15h${(j - i) * w - 1}v5H${x}z`; } // one block for a wait of any length
-    else for (let b = 0; b < bars; b++) p[h === 1 ? "base" : a.tools[i] ? "work" : "quiet"] += `M${x + 3 * b} ${20 - h}h2v${h}h-2z`;
+    else for (let b = 0; b < bars; b++) p[h === 1 ? "base" : !a.tools[i] ? "quiet" : i === n - 1 ? "now" : "work"] += `M${x + 3 * b} ${20 - h}h2v${h}h-2z`;
     const c = Math.min(Math.max(x + w / 2, 3), n * w - 3);
     if (a?.failed[i]) p.failed += `M${c - 2} .5l4 4M${c + 2} .5l-4 4`;
     if (a?.commits[i]) p.commit += `M${a.failed[i] ? (c < n * w - 6 ? c + 3 : c - 5) : c - 1} 0h2v5h-2z`; // beside the cross of the same bucket

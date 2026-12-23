@@ -66,7 +66,7 @@ test("the shell: the page's head, and an empty app", async () => {
     assert.ok(r.body.endsWith('<body><div id="app"></div></body></html>'));
     assert.ok(!r.body.includes("home.js"));
   }
-  for (const p of ["/app/logic.js", "/app/taps.js", "/app/chat.js", "/app/views.js", "/app/main.js"]) assert.equal((await app()(rq(p))).headers["content-type"], "text/javascript; charset=utf-8", p);
+  for (const p of ["/app/logic.js", "/app/taps.js", "/app/chat.js", "/app/views.js", "/app/motion.js", "/app/main.js"]) assert.equal((await app()(rq(p))).headers["content-type"], "text/javascript; charset=utf-8", p);
 });
 
 test("the theme is set before the first paint: a plain script of Home's own, before the styles, and nothing inline", async () => {
@@ -121,6 +121,11 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
   for (const key of [" ", "Enter", "j", "o", "r", "n"]) assert.equal(homeKey(key, rows, "a", { typing: true, track: true }), null, key); // a text field has every key
   assert.deepEqual(homeKey("Escape", rows, "a", { typing: true, track: true }), { act: "leave" }); // and Escape leaves it first
   for (const key of ["j", "k", "ArrowDown"]) assert.deepEqual(homeKey(key, rows, ""), { cur: "a" }, key); // the open track has no row here: no row is passed over
+  // f is List or Floor. On the Floor h and l go to the nearest row to that side, first in the same line; in the list they are not Home's.
+  assert.deepEqual([homeKey("f", [], null), homeKey("f", rows, "a", { held: true }), homeKey("h", rows, "a"), homeKey("ArrowRight", rows, "a")], [{ act: "view" }, {}, null, null]);
+  const floor = [["a", 0, 0], ["b", 0, 4], ["c", 1, 2], ["d", 1, 2], ["e", 2, 1]].map(([key, line, column]) => ({ key, lane: "flight", line, column })), side = (key, cur, o) => homeKey(key, floor, cur, o)?.cur ?? null;
+  assert.deepEqual([side("l", "a"), side("ArrowRight", "a"), side("h", "b"), side("h", "d"), side("l", "d"), side("l", "e"), side("l", "b"), side("h", "a"), side("j", "b"), side("k", "e"), side("h", "")], ["b", "b", "a", "e", "b", "c", null, null, "c", "d", "a"]);
+  assert.deepEqual([homeKey("l", floor, "b"), homeKey("ArrowLeft", floor, "b", { reading: true }), homeKey("h", floor, "b", { reading: true, held: true })], [{}, null, { cur: "a" }]);
   for (const key of ["Enter", "o"]) for (const cur of [null, "missing"]) assert.equal(homeKey(key, [{ key: "a", lane: "needs" }], cur), null);
   // Inside an open track the keys that scroll are the browser's; j and k still move the selection.
   for (const key of ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]) assert.equal(k(key, "a", { inside: true, reading: true, track: true }), null, key);
@@ -450,7 +455,7 @@ test("typedOf: the texts of a track that is gone are there to read, and only wha
 
 test("main.js: an edit that was not saved opens its editor again; a save that worked and Cancel end it", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
-  for (const line of ["const route = reopened(to);", "if (result?.ok) typed.forget(sentAs, sent);", 'if (cancelled) typed.forget(nameOf(cancelled), sentOf(cancelled));']) assert.ok(src.includes(line), line);
+  for (const line of ["const route = reopened(named(to, shapeNow()));", "if (result?.ok) typed.forget(sentAs, sent);", 'if (cancelled) typed.forget(nameOf(cancelled), sentOf(cancelled));']) assert.ok(src.includes(line), line);
   assert.ok(src.indexOf("if (result?.ok) typed.forget(sentAs, sent);") < src.indexOf("if (!drawn.isConnected || leftPlace(at, placeNow(true))) return;")); // also when the person left while it ran
 });
 
@@ -464,7 +469,7 @@ test("main.js: Enter and o press what the row marks, n opens Start work, and the
   for (const line of ['if (r.act === "run") cur?.querySelector("[data-do]")?.click();', 'if (r.act === "open") cur?.querySelector("[data-out]")?.click();', 'if (r.act === "start") root.querySelector("a[data-start]")?.click();']) assert.ok(src.includes(line), line);
   assert.match(src, /addEventListener\("wheel", onWheel, \{ passive: false \}\)/);
   assert.ok(src.indexOf("room >= 1") < src.indexOf("e.preventDefault(); s.scrollLeft += by;"));
-  assert.match(src, /under: underOf\(here\(\), hrefOf\(listRoute\(read\(LIST\)\)\)\)/); // the way back from a track, also after a reload
+  assert.match(src, /under: underOf\(here\(\), hrefOf\(named\(listRoute\(read\(LIST\)\), shapeNow\(\)\)\)\)/); // the way back from a track, also after a reload
 });
 
 test("main.js: a title, Space, and j and k open and move the peek through logic.js; a tab's arrows replace the address", () => {
