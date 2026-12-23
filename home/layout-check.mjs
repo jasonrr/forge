@@ -630,7 +630,8 @@ async function main() {
     // A token's plan count or "no phase" is whole or wrapped out of sight, never cut; from 1336 px it is always in sight. "gone": its words stand below its one line.
     for (const width of [1100, 1336]) { await size(width, 900); const bad = await run("[...document.querySelectorAll('.fst .hpn')].filter((e) => e.checkVisibility() && e.textContent).filter((e) => { const r = document.createRange(); r.selectNodeContents(e); const gone = r.getBoundingClientRect().top >= e.getBoundingClientRect().bottom - 1; return gone ? " + (width >= 1336) + " : e.scrollWidth > e.clientWidth; }).map((e) => e.textContent)"); if (bad.length) lines.push(width + " floor: a token's phase is cut or not drawn: " + bad); }
     // Every token as the selected one, with its controls: no text over another. And each Start work off, with its reason, while no place can open an agent.
-    for (const width of [1100, 1336, 1650]) { await size(width, 900); await run("for (const t of document.querySelectorAll('.ftok')) t.classList.add('cur')"); for (const l of await run("(" + overlaps + ")()")) lines.push(width + " floor, selected: " + l); }
+    for (const width of [1100, 1336, 1650]) { await size(width, 900); await run("for (const t of document.querySelectorAll('.ftok')) t.classList.add('cur')"); for (const l of await run("(" + overlaps + ")()")) lines.push(width + " floor, selected: " + l);
+      const out = await run("[...document.querySelectorAll('.ftok')].flatMap((t) => { t.classList.add('cur'); return [...t.querySelectorAll('.hmore, .hact .hb')]; }).filter((e) => e.checkVisibility()).map((e) => { const b = e.getBoundingClientRect(), t = e.closest('.ftok').getBoundingClientRect(); return Math.max(t.left - b.left, b.right - t.right); }).filter((px) => px > 0.5)"); if (out.length) lines.push(width + " floor, selected: " + out.length + " buttons stick out of their token, by up to " + Math.max(...out) + " px"); }
     // At 1100 px Space on a token of the right-most column that has a track brings it beside the peek, and it stays in sight when the peek closes. The seed's right columns hold no track, so c9 goes to Merge for the two walks that need one.
     seeded.run.phase = "merge"; await seeded.hooks.onChange();
     await size(1100, 900); await go("/?view=floor", "!!document.querySelector('.ftok')");
@@ -638,9 +639,9 @@ async function main() {
     await toRow(farTok); await tap(" "); await sure("Space on a token of the right-most column", "!!document.querySelector('.track.peek') && " + farTokIs + " && ((t) => { const b = t.querySelector('.htt').getBoundingClientRect(); return t.contains(document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)); })(document.querySelector('.ftok.cur'))");
     await tap(" "); await sure("and it is in sight after the peek", "!document.querySelector('.track') && !!document.querySelector('.floor') && " + farTokIs);
     seeded.run.phase = "build"; await seeded.hooks.onChange();
-    // The open part of a token, beside the peek: inside the part of the list that is in sight, also with the list scrolled to its end.
-    await go("/?view=floor&peek=/w/feat-x", "!!document.querySelector(\".ftok[data-row*='c6'] [data-open]\")"); await run("document.querySelector(\".ftok[data-row*='c6'] [data-open]\").click()");
-    await sure("the open part beside the peek", whole(".fopen")); await run("document.querySelector('.hlist').scrollLeft = 410"); await sure("the open part beside the peek, the list at its end", whole(".fopen"));
+    // The open part of a token, beside the peek: inside the part of the list that is in sight, with the list at its start and at its end. c6 stands in the first column, so at 1100 px its open part has the whole list to fill.
+    await size(1100, 900); await go("/?view=floor&peek=/w/feat-x", "!!document.querySelector(\".ftok[data-row*='c6'] [data-open]\")"); await run("document.querySelector(\".ftok[data-row*='c6'] [data-open]\").click()"); await until("!!document.querySelector('.fopen')"); await settle();
+    for (const at of [0, 410]) { await run("document.querySelector('.hlist').scrollLeft = " + at); await sure("the open part beside the peek, the list at " + at, whole(".fopen")); }
     for (const how of ["terminal", "forge"]) seeded.down.add(how);
     await go("/?view=floor", "!!document.querySelector('.fhd .hplus:disabled')"); for (const l of await run("(" + inPage + ")(1650,'floor')")) lines.push("floor, no place: " + l);
     seeded.down.clear();
