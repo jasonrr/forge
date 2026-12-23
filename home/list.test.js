@@ -379,6 +379,7 @@ test("a token has three lines: the status and the plan, the title, what goes on 
 test("a token has the row's own button and form in its first line, where Enter finds it; its open part is the row's, under its line, with the row's key", () => {
   const merge = token(floor(), "run::x"), row = draw(FLOOR[0]), by = (l) => dos(l).map((n) => [n.props.class, n.props.value]);
   assert.deepEqual([formsOf(merge), by(merge)], [formsOf(row), by(row)]);
+  assert.equal(one(merge, "fst").kids.find((n) => n.tag === "b").props.title, "Needs you"); // the column can cut the word
   assert.ok(dos(walk(one(merge, "fst").kids)).length === 1 && !merge.some((n) => has(n, "fgo")));
   const open = floor({}, { open: "ask" }), part = one(open, "fopen"), ask = token(open, "ask");
   assert.deepEqual([part.props["data-row"], one(walk(part.kids), "hopen").props["aria-label"], formsOf(walk(part.kids))], ["ask", "More for Ask", formsOf(draw(FLOOR[2], { open: true }))]);
@@ -397,6 +398,11 @@ test("a token's link to a review stays while its open part is drawn, as in the r
   const of = (open) => dos(token(floor({}, { home: HOME([review]), open }), "rev")).map((n) => [n.tag, txt(n)]);
   assert.deepEqual([of(null), of("rev")], [[["a", "Review"]], [["a", "Review"]]]);
   assert.match(CSS, /\.fst \.hact button:disabled\[title\]\{pointer-events:inherit\}/);
+});
+
+test("a token's button shows while the token has the focus itself, as a tap gives it, and while a press is on its way", () => {
+  const shown = ".ftok:is(.cur,.fon,:focus,:has(:focus-visible,.going))>.fst>"; // one list for the button and for the plan that makes room for it
+  assert.ok(CSS.includes(shown + ".hact{") && CSS.includes(shown + ".hpn:has(+.hact>*){display:none}"));
 });
 
 test("Backlog: a row, its Start link, and for one repository the chips; the search box is defaultValue and its form keeps the filters", () => {
