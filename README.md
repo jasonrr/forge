@@ -65,7 +65,7 @@ The other skills:
 - `/forge:debug` finds the root cause of a bug before any fix.
 - `/forge:pause` records where the work stopped in an issue, closes the draft pull request and removes the worktree. The branch stays.
 - `/forge:setup` writes the repository's settings to `.claude/dev-loop.md`, after asking.
-- `/forge:update` checks or updates forge on this machine.
+- `/forge:update` checks or updates forge on this machine. The Update button in Home does the same with no terminal, and restarts what it updated.
 - `/forge:coordinate` starts sandboxed runs for you, watches them and recommends what to do with the result.
 
 These are the names in Claude Code. Codex uses `$forge:plan`; pi and omp use `/skill:plan`.

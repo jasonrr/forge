@@ -1,7 +1,7 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect, useLayoutEffect } from "../vendor/htm-preact.mjs";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, takeable, pairsOf, withPicture, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, trackScreen, chatShown, streamOf, actsHere } from "./logic.js";
-import { Lists, Toasts, Confirm, Start } from "./views.js";
+import { Lists, Toasts, Confirm, Start, UpdateBox } from "./views.js";
 import { drafts as chatDrafts, pastedFrom, uploadPicture } from "./chat.js";
 import { tapsOf, held, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
 import { look, play } from "./motion.js";
@@ -32,8 +32,8 @@ const inHerdr = (() => {
   return marked || read(HERDR) === "1";
 })();
 // home: the last data drawn. counted: the last one whose Needs-you count was known, for the title. lost: the last read of Home failed. under: the address of the last list, which a dialog lies over and a track goes back to. backlogs: root -> GET /api/backlog's data or "failed". open: the key of the row whose open part is drawn. track: the open track's data (null: loading, or it is gone). gone: the server said that it is not there. lostTrack: its last read failed. pending, pendingTrack: newer data of Home and of the track, each held while a person types in its own part. start: the dialog's data (null: loading); pick: what is chosen in it; dlgFailed: its last fetch failed.
-// said: what a start says, beside its button or at the question it is about ({ text, bad, field }). The listeners read state; draw is App's setter.
-let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(named(listRoute(read(LIST)), shapeNow()))), backlogs: {}, open: null, track: null, gone: false, lostTrack: false, pending: null, pendingTrack: null, start: null, pick: pickOf(here() ?? {}), dlgFailed: false, said: null, confirm: null, toasts: storedToasts() }, draw = () => {};
+// box: the Update box (open, phase and what UpdateBox draws), or null before it was asked for. said: what a start says, beside its button or at the question it is about ({ text, bad, field }). The listeners read state; draw is App's setter.
+let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(named(listRoute(read(LIST)), shapeNow()))), backlogs: {}, open: null, track: null, gone: false, lostTrack: false, pending: null, pendingTrack: null, start: null, pick: pickOf(here() ?? {}), dlgFailed: false, said: null, confirm: null, box: null, toasts: storedToasts() }, draw = () => {};
 const wides = new Map(WIDTHS.map((px) => [px, matchMedia(`(min-width:${px}px)`)])), fits = (px) => wides.get(px).matches, widthNow = () => widthAt(fits); // the width that frameOf takes
 // List and Floor draw every row anew when one takes the other's place. The row that was drawn as selected stays it, also when the person selected none, and the field that a person types in has the focus again, at the same place in its text (an effect of App).
 const FIELDS = ".hopen :is(input, select, textarea)";
@@ -260,16 +260,76 @@ const filterBacklog = () => {
 
 let running = null, starting = null; // the confirm, and the Start form, whose POST is on its way: closing it would look like a cancel
 const closeConfirm = () => { if (state.confirm !== running) update({ confirm: null }); };
-const dialogOn = ({ confirm, route }) => !!confirm || route.page === "start";
+const dialogOn = ({ confirm, box, route }) => !!confirm || !!box?.open || route.page === "start";
 // ✕, the shade and Escape: a confirm closes, else Start goes back to the list under it. What was typed in Start is there when it opens again.
 const closeDialog = () => {
   if (state.confirm) return closeConfirm();
+  if (state.box?.open) return update({ box: { ...state.box, open: false } });
   if (!dialogOn(state) || (starting && starting === startForm())) return;
   const to = listRoute(state.under);
   history.pushState(null, "", hrefOf(to));
   show(to);
 };
-let opener = null, startOpen = false; // the link that opened Start work, and whether it is drawn
+// The Update box. It asks the server for the step each second, one loop at a time, also while it is closed: a request of minutes would be cut off by a phone's browser, and the server that began the work is not the one that ends it.
+const HOME_LOG = "~/Library/Logs/forge-home.log", SECOND = 1000;
+let askedU = 0, polling = false;
+const box = (patch) => update({ box: { ...state.box, ...patch } });
+const updateState = async () => { try { const r = await fetch("/api/update", { headers: JSON_HEAD, signal: AbortSignal.timeout(3000) }); return r.status === 200 ? await r.json() : null; } catch { return null; } };
+const openUpdate = async () => {
+  if (state.box?.phase === "running" || state.box?.phase === "reload") return box({ open: true });
+  const n = ++askedU;
+  update({ box: { open: true, phase: "checking" } });
+  const now = await updateState();
+  if (n !== askedU) return;
+  if (!now) return box({ phase: "failed", said: UNREACHED });
+  if (now.run && !now.run.done) return watchUpdate(now.boot, now.run.step);
+  const r = await send("/update", [["act", "check"]], crypto.randomUUID());
+  if (n !== askedU) return;
+  box({ boot: now.boot, off: now.off, ...(r.ok ? { phase: "ready", check: r.check } : { phase: "failed", said: r.said ?? r.toast?.title }) });
+};
+const runUpdate = async (act) => {
+  const { boot } = state.box;
+  askedU++;
+  box({ phase: "running", step: act === "update" ? "Updating Forge…" : "Restarting…", hand: [] });
+  const r = await send("/update", [["act", act]], crypto.randomUUID());
+  if (!r.ok && !r.lost) return box({ phase: "failed", said: r.said ?? r.toast?.title });
+  watchUpdate(boot, state.box.step); // lost: the answer did not come, so the loop finds out what runs
+};
+const watchUpdate = async (boot, step) => {
+  box({ phase: "running", step, boot });
+  if (polling) return;
+  polling = true;
+  try {
+    let result = null, missed = 0;
+    for (;;) {
+      const now = await updateState();
+      if (now && now.boot !== boot) return restarted(result);
+      if (now) {
+        missed = 0;
+        if (!now.run) return popUp({ phase: "failed", said: "Nothing ran. Try again." });
+        if (now.run.done) return popUp({ phase: "failed", said: now.run.title, hand: now.run.hand });
+        result = now.run.result ?? result;
+        if (now.run.step !== state.box.step) box({ step: now.run.step });
+      } else if (++missed >= 60) return popUp({ phase: "failed", boot: null, said: "Home does not answer. On its machine, look at " + HOME_LOG + "." });
+      else if (missed === 2) box({ step: "Waiting for Home…" });
+      await new Promise((r) => setTimeout(r, SECOND));
+    }
+  } finally { polling = false; }
+};
+// Another server answers. The page loads again for the new code of the app. Its toast is a sticky one, which a reload keeps, as it keeps what was typed in a row, on a track and in a chat (savedMap); only a Start work text is lost.
+const restarted = (result) => {
+  const { title, hand, bad } = result ?? { title: "Home restarted. Open Update to see what is left.", hand: [], bad: true }; // no result: this page slept while the work ended
+  if (drafts.any()) return popUp({ phase: "reload", said: title, hand });
+  say({ tone: bad ? "stop" : "done", title, text: hand.length ? "By hand: " + hand.join(" · ") : "", sticky: true });
+  location.reload();
+};
+// The box opens by itself, but never over a confirm or an open Start dialog.
+const popUp = (patch) => {
+  if (!state.confirm && state.route.page !== "start") return box({ ...patch, open: true });
+  box(patch);
+  say({ tone: "stop", title: patch.said, text: [patch.phase === "reload" ? "Load the page again when your text is sent." : "", ...(patch.hand ?? [])].filter(Boolean).join(" · "), sticky: true });
+};
+let opener = null, startOpen = false, boxOpen = false; // the link that opened Start work (or the button that opened the Update box), and whether each is drawn
 // Start work closed, whatever closed it: the focus goes back to what opened it, else (that is gone, hidden, or it was opened by an address) to the page's heading.
 const focusBack = () => {
   if (opener?.isConnected) opener.focus();
@@ -404,6 +464,11 @@ const onClick = (e) => {
   const b = e.target.closest("button[data-open], button[data-theme-to]");
   if (b?.dataset.themeTo) return setTheme(b.dataset.themeTo);
   if (b?.dataset.open) { select(b.dataset.open); return update({ open: state.open === b.dataset.open ? null : b.dataset.open }); } // the row a person opens is the selected one: Enter never acts on another
+  const up = e.target.closest("button[data-update]");
+  if (up) {
+    if (up.dataset.update === "open") { opener = up; return openUpdate(); }
+    return up.dataset.update === "reload" ? location.reload() : runUpdate(up.dataset.update);
+  }
   const unpic = e.target.closest("button[data-unpic]");
   if (unpic) return removePicture(unpic.dataset.unpic);
   const made = e.target.closest("button[data-pick]");
@@ -523,8 +588,8 @@ const watchBar = () => {
   root.addEventListener("pointerdown", (e) => { const s = e.target.closest(".hscroll"); drag = s && e.pointerType === "mouse" && !e.button ? { x: e.clientX, from: s.scrollLeft, on: false } : null; });
   addEventListener("pointermove", (e) => { const s = scroller(); if (!drag || !e.buttons || !s) return; drag.on ||= Math.abs(e.clientX - drag.x) > 5; if (drag.on) s.scrollLeft = drag.from - (e.clientX - drag.x); });
   addEventListener("click", (e) => { if (drag?.on && e.detail) { e.preventDefault(); e.stopPropagation(); } }, true); // the end of a drag is no tap. The next press begins anew, and a click by a key has no press (detail 0)
-  let hit = null; // the second click of a double click on a title can land on a button that this tap put there: another row's Merge. It presses nothing
-  addEventListener("click", (e) => { const on = e.target.closest("a, button"); if (e.detail > 1 && on !== hit && on?.closest("[data-row]")) { e.preventDefault(); e.stopPropagation(); } else hit = on; }, true);
+  let hit = null; // the second click of a double click on a title can land on a button that this tap put there: another row's Merge, or the shade or ✕ of a box that the first one opened. It presses nothing
+  addEventListener("click", (e) => { const on = e.target.closest("a, button"); if (e.detail > 1 && on !== hit && on?.closest("[data-row], .shade, .upd")) { e.preventDefault(); e.stopPropagation(); } else hit = on; }, true);
   root.addEventListener("focusin", (e) => { if (e.target.matches(".hscroll a:focus-visible")) e.target.scrollIntoView({ inline: "nearest", block: "nearest" }); });
 };
 
@@ -537,7 +602,7 @@ let closing = null; // the open track, until it is closed
 let chatOpen = null; // chatShown's: the chat that is mounted
 let onScreen = null; // the view of the list that was drawn last, null for a track alone. The state is ahead of the screen: two updates can come before one draw
 function App() {
-  const [{ route, home, under, backlogs, lost, open, track, gone, lostTrack, pending, pendingTrack, start, pick, dlgFailed, said, confirm, toasts }, set] = useState(state);
+  const [{ route, home, under, backlogs, lost, open, track, gone, lostTrack, pending, pendingTrack, start, pick, dlgFailed, said, confirm, box, toasts }, set] = useState(state);
   const base = route.page === "start" ? listRoute(under) : route, at = openOf(base), screen = at && trackScreen({ path: at.path, data: track, gone, failed: lostTrack }), stream = streamOf({ home, track, loading: screen?.kind === "loading", was: followed });
   const { at: place, width, floor } = shownAt(base, under, fits);
   chatOpen = chatShown(chatOpen, track);
@@ -595,21 +660,23 @@ function App() {
     if (from != null) f.setSelectionRange(from, to);
   });
   useEffect(() => taps.draw()); // a draw can repaint a pressed button, or draw its row anew
-  const dialog = dialogOn({ confirm, route }), filled = !!start, list = isList(base.page) ? base : listRoute(under);
+  const dialog = dialogOn({ confirm, box, route }), filled = !!start, list = isList(base.page) ? base : listRoute(under);
   useEffect(() => { // behind a dialog nothing takes the focus or a tap; the dialog takes the focus when it opens
     root.querySelector("#page").inert = dialog;
     if (startOpen && route.page !== "start") focusBack();
     startOpen = route.page === "start";
-    if (confirm) root.querySelector(".dlg .line [data-close]").focus();
+    if (boxOpen && !box?.open) focusBack();
+    boxOpen = !!box?.open;
+    if (confirm) root.querySelector(".dlg:not(.upd) .line [data-close]").focus(); // the Update box is drawn before it
     else if (dialog && !root.querySelector(".dlg").contains(document.activeElement)) (root.querySelector(".dlg [data-first]") ?? root.querySelector(".dlg [data-close]")).focus(); // Start's text box, else what closes the dialog
     if (dialog && filled) root.querySelector(".wis [aria-pressed=true]")?.scrollIntoView({ block: "nearest" }); // the issue it was opened for
-  }, [confirm, dialog, route.page, filled, dlgFailed]); // a link that was tapped in a dialog can go with its part
+  }, [confirm, dialog, route.page, filled, dlgFailed, box?.open, box?.phase]); // a link that was tapped in a dialog can go with its part
   useEffect(() => { root.querySelector(".wbad")?.scrollIntoView({ block: "nearest" }); }, [said]); // a refusal can be about a question that is not on a phone's screen
   // #page stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
   const open1 = at && { route: base, frame: frameOf(base, width), under, screen, data: track, opened: !!chatOpen, low, fold: low && !document.activeElement?.closest(".tcd"), kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
   return html`<div id="page"><${Lists} at=${place} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} width=${width} track=${open1} /></div>
     <${Toasts} list=${toasts} />${(pending || pendingTrack) && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ ...(pending ? { home: pending, pending: null } : {}), ...(pendingTrack ? { track: pendingTrack, pendingTrack: null } : {}) })}>New data</button>` : null}
-    ${route.page === "start" ? html`<${Start} data=${start} pick=${pick} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${startKey(route.params)} draft=${!!route.params.draft} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
+    ${route.page === "start" ? html`<${Start} data=${start} pick=${pick} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${startKey(route.params)} draft=${!!route.params.draft} />` : null}${box?.open ? html`<${UpdateBox} box=${box} back=${hrefOf(route)} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
 }
 
 if (state.route) { update({}); render(html`<${App} />`, root); } // update: the title

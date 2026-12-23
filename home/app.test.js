@@ -9,7 +9,7 @@ import { EMPTY } from "./model.js";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
-import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
+import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc, UpdateBox } from "./app/views.js";
 import { Chat, pastedFrom, uploadPicture } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
 import { MAX_PICTURE as KEPT } from "./pictures.js";
@@ -781,6 +781,43 @@ test("a paste of pictures: the files, and whether its text is only their names; 
   assert.deepEqual(await up(async () => new Response("no", { status: 413 })), { said: "A picture is at most 7 MiB." });
   assert.deepEqual(await up(async () => new Response("no", { status: 403 })), { said: "Not added: the server refused it (403)." });
   assert.deepEqual(await up(async () => { throw new Error("off"); }), { said: "No answer came from web Home." });
+});
+
+test("startDrafts says whether a Start work text is kept", () => {
+  const d = startDrafts(), params = { repo: "/r" };
+  assert.equal(d.any(), false);
+  const pick = d.keep(params, { ...d.open(params), text: "do it" });
+  assert.equal(d.any(), true);
+  d.ran(params, pick);
+  assert.equal(d.any(), false);
+});
+
+test("UpdateBox: what each phase says, and which one button it has", () => {
+  const draw = (box) => all(html`<${UpdateBox} box=${box} back="/" />`);
+  const main = (list) => list.filter((n) => n.tag === "button").map((n) => [txt(n), n.props["data-update"], !!n.props.disabled]);
+  const says = (list) => txt(list.find((n) => n.props["aria-live"] === "polite"));
+  const rows = (list) => list.filter((n) => n.tag === "dt").map(txt);
+  const check = { refused: null, from: "2c6b177", to: "6fbf37b", now: null, update: true, will: ["Forge checkout", "muster"], hand: [], same: ["pi"] };
+  const ready = draw({ phase: "ready", check, boot: "b1", off: null });
+  assert.equal(says(ready), "New code is ready: 2c6b177 → 6fbf37b");
+  assert.deepEqual(rows(ready), ["Will update", "Up to date"]); // a row with nothing in it is not drawn
+  assert.deepEqual(rows(draw({ phase: "ready", check: { ...check, hand: ["pi: run it"] }, boot: "b1" })), ["Will update", "By hand", "Up to date"]);
+  assert.deepEqual(main(ready), [["Update and restart", "update", false]]);
+  const refused = draw({ phase: "ready", check: { ...check, refused: "local changes", update: false, will: [] }, boot: "b1" });
+  assert.deepEqual([says(refused), main(refused)], ["Cannot update: local changes", [["Restart", "restart", false]]]);
+  const same = draw({ phase: "ready", check: { ...check, from: null, to: null, now: "6fbf37b", update: false, will: [] }, boot: "b1" });
+  assert.deepEqual([says(same), main(same)], ["No new code is ready (6fbf37b).", [["Restart", "restart", false]]]);
+  const off = draw({ phase: "ready", check, boot: "b1", off: "Not started by launchd." }), button = off.find((n) => n.tag === "button");
+  assert.equal(button.props.disabled, true);
+  assert.equal(txt(off.find((n) => n.props.id === button.props["aria-describedby"])), "Not started by launchd.");
+  const running = draw({ phase: "running", step: "Updating Forge…", boot: "b1" });
+  assert.deepEqual([says(running), main(running)], ["Updating Forge…", []]);
+  assert.ok(running.some((n) => n.tag === "a" && txt(n) === "Close" && "data-close" in n.props));
+  const failed = (more) => main(draw({ phase: "failed", said: "No.", ...more }));
+  assert.deepEqual(failed({ boot: null }), []);
+  assert.deepEqual(failed({ boot: "b1" }), [["Restart", "restart", false]]);
+  assert.deepEqual(failed({ boot: "b1", check }), [["Update and restart", "update", false]]); // the tap was refused: a retry still updates
+  assert.deepEqual(main(draw({ phase: "reload", said: "Forge is updated." })), [["Load the page again", "reload", false]]);
 });
 
 test("Confirm shows its text; homeAsk passes the address's auto=1 on to the first Home call", () => {
