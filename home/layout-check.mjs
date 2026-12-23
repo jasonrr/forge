@@ -442,12 +442,12 @@ async function main() {
     await size(1280, 420); await go("/?peek=/w/feat-x");
     const top9 = "document.querySelector('.track .tbd').scrollTop", same9 = shows("/w/feat-x", "document.querySelector('.cur').dataset.row.includes('c9')");
     // A key that scrolls, until the scroll has ended (scrollend): scrollTop has its last value some frames before, and Chrome drops a key that comes in between.
-    const scrolls = async (key, what, ready) => { await run("window.__end = new Promise((r) => { addEventListener('scrollend', r, { capture: true, once: true }); setTimeout(r, 3000); }); 0"); await tap(key); await sure(what, ready); await run("window.__end.then(() => 0)"); };
+    const scrolls = async (key, what, ready) => { await run("window.__end = new Promise((r) => { addEventListener('scrollend', r, { capture: true, once: true }); setTimeout(r, 3000); }); 0"); await tap(...[key].flat()); await sure(what, ready); await run("window.__end.then(() => 0)"); };
     for (const [what, sel] of [["the text", ".track .tpane h3"], ["the header", ".track .ttt"], ["a tab", ".track .tabs .on"]]) {
       await press1(sel); await scrolls("ArrowDown", "ArrowDown after a click on " + what + " scrolls the peek", same9 + " && " + top9 + " > 0");
       await scrolls("Home", "Home scrolls it back", same9 + " && " + top9 + " === 0");
     }
-    await press1(".track .tpane h3"); await tap(" "); await sure("Space scrolls it and does not close it", same9 + " && " + top9 + " > 0");
+    await press1(".track .tpane h3"); await scrolls([" ", " "], "Space scrolls it and does not close it", same9 + " && " + top9 + " > 0"); // with its character: a key with none scrolls nothing
     await tap("j", "j"); await sure("j leaves the peek's text and moves the selection", "!(" + same9 + ") && document.activeElement === document.body");
     // A text that is typed stays when the window crosses the width of the peek, and back: the reply and the chat's box, in the peek and on the page.
     for (const [path, sel] of [["/?peek=/w/feat-x", ".tft input[type=text]"], ["/?peek=/w/feat-x&tab=chat", ".compose textarea"], ["/track?path=/w/feat-x", ".tft input[type=text]"], ["/track?path=/w/feat-x&tab=chat", ".compose textarea"]]) {
