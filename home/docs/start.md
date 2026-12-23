@@ -37,11 +37,9 @@ A Codex, claude, pi or omp agent takes its task as its last argument, after `--`
 
 Agent and model picker: `PickMenu` in `views.js` (from `pickRows` in `page.js`) is the ▾ in each `/next` form and the Pause form: a row per installed agent kind and a button per model it offers (`modelsOf` in `model.js`, from the dev-loop file's `<kind>-models:` lines; the server keeps that text for 60 s, `loopText`).
 
-A button is `name="pick" value="<kind>:<name>:<model>"` (`<kind>:` for Default, that kind's own model, also on a step that names one) and starts the step at once; `/next` and `/pause` take only a kind in `kindsNow()` and a name that kind offers, a form with no `pick` is the loader core's own pick, and any other value is refused. an open menu holds new data back (`busy` in `logic.js`, `isBusy` in `app/main.js`).
+A button is `name="pick" value="<kind>:<name>:<model>"` (`<kind>:` for Default, that kind's own model, also on a step that names one) and starts the step at once; `/next` and `/pause` take only a kind in `kindsNow()` and a name that kind offers, a form with no `pick` is the loader core's own pick, and any other value is refused.
 
 Start has no popup: its agent kind and its model are two native selects, because a popup at the foot of the dialog is cut off by `.dlg`'s `overflow:hidden`. A kind that is off is a disabled option, and its reason is a line under the selects, because an option can show none.
-
-Under the relay the model reaches the agent through `muster relay start --model`.
 
 The rule of the picker: a tap starts the model its label showed, or nothing, and says why. So a model's button or radio sends `<name>:<model>` (`pickValue`), and `pickedModel` refuses a name that now starts another model; the start then maps the name with the same text the check read (`loop` to `openAgent`), never a second read.
 
