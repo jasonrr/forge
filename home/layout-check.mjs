@@ -548,11 +548,21 @@ async function main() {
       await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [p] }); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await sure("a finger on a token at rest, " + dx + " px from its edge", "!!document.querySelector('.track') && !document.querySelector('.hopen') && !__sent");
     }
+    await go("/?view=floor", "!!document.querySelector('.ftok')"); await toRow("c9");
+    const small = await run("[...document.querySelectorAll('.ftok.cur .hact :is(.hb, .hmore)')].map((b) => b.getBoundingClientRect()).map((b) => Math.round(b.width) + 'x' + Math.round(b.height)).filter((s) => +s.split('x')[0] < 28 || +s.split('x')[1] < 36)");
+    if (small.length) lines.push("floor: a control of a token is too small for a finger: " + small);
     asks(false); await seeded.hooks.onChange(); await send("Emulation.setTouchEmulationEnabled", { enabled: false }); await go("/?view=floor", "!!document.querySelector('.ftok')");
     // The selected token shows its button, and Enter presses it. A pointer over another one shows its own, and a click there opens it.
     await toRow("c1"); await sure("the selected token shows its button", "document.querySelector('.ftok.cur [data-do]')?.textContent === 'Merge' && document.querySelector('.ftok.cur [data-do]').checkVisibility({ opacityProperty: true })");
     await run("window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') { __posts.push(u); return new Promise(() => {}); } return f(u, o); }; }");
     await tap("Enter", "\r"); await sure("Enter on the selected token", "__posts.join() === '/answer'"); await go("/?view=floor", "!!document.querySelector('.ftok')");
+    // The second click of a double click on a title: the list may stand there now, with another row's button under the pointer. It presses nothing.
+    asks(true); await seeded.hooks.onChange(); await go("/?view=floor", "document.querySelector(\".ftok[data-row*='c9'] [data-do]\")?.textContent === 'Merge'"); await size(1650, 900);
+    await run("window.__sent = 0; addEventListener('submit', (e) => { __sent++; e.preventDefault(); e.stopImmediatePropagation(); }, true)");
+    const mid = (sel) => run("(() => { const b = document.querySelector(" + JSON.stringify(sel) + ").getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()"), clickAt = async (p, clickCount) => { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount }); };
+    await clickAt(await mid(".ftok[data-row*='c9'] .htt"), 1); await sure("a click on a title of the Floor", "!!document.querySelector('.track') && !!document.querySelector('.hrow')");
+    const other = await mid(".hrow[data-row*='c1'] [data-do]"); await clickAt(other, 2); if (await run("__sent")) lines.push("floor: the second click of a double click presses the button that came under it");
+    await clickAt(other, 1); await sure("a click of its own presses it", "__sent === 1"); asks(false); await seeded.hooks.onChange(); await go("/?view=floor", "!!document.querySelector('.ftok')");
     const spot6 = (sel) => run("(() => { const e = document.querySelector(\".ftok[data-row*='c6']" + sel + "\"); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 }; })()"), point = async (type, p) => send("Input.dispatchMouseEvent", { type, ...p, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
     if (await run("matchMedia('(hover:hover) and (not (any-pointer:coarse))').matches")) { await point("mouseMoved", await spot6("")); const opener6 = await spot6(" [data-open]"); for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await point(type, opener6); }
     else await run("document.querySelector(\".ftok[data-row*='c6'] [data-open]\").click()"); // a machine with no mouse
