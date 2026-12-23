@@ -4,6 +4,7 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { settle, unanswered, sendable, takeable } from "./app/logic.js";
 import { Chat } from "./app/chat.js";
+import { savedMap } from "./app/taps.js";
 import { html, render } from "./vendor/htm-preact.mjs";
 
 // The script runs in node:vm, so each page has its own globals and its own module state. Its imports are put in by hand.
@@ -12,7 +13,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 
 // A small page: elements by id; innerHTML on a created div makes firstElementChild from the id in the html; append adds 100 to the log's height.
 // again(): what a new mount of the same track finds (the app puts the same markup in a new element). hidden: the log has no height.
-const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null } = {}) => {
+const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null, kept = new Map() } = {}) => {
   const clock = { t: 0, timers: [] }, advance = (ms) => { clock.t += ms; for (const t of clock.timers.filter((x) => x.at <= clock.t)) { clock.timers = clock.timers.filter((x) => x !== t); t.fn(); } }; // the page's own clock and timers
   const sources = [], posts = [], toasts = [], changes = { n: 0 }, ls = new Map(stored ? [["forge.send", stored]] : []);
   class EventSource { constructor(url) { this.url = url; this.on = {}; this.readyState = 0; sources.push(this); } addEventListener(t, fn) { this.on[t] = fn; } close() { this.readyState = 2; } }
@@ -28,7 +29,7 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null 
     replaceChildren(...cs) { for (const c of this.children) { byId.delete(c.id); c.up = null; } this.children = []; this.append(...cs); },
     setAttribute(k, v) { this[k] = v; },
     remove() { byId.delete(this.id); if (this.up) this.up.children = this.up.children.filter((x) => x !== this); this.up = null; } });
-  const context = vm.createContext({ settle, unanswered, sendable, takeable, html: () => null, useEffect() {}, useRef() {}, document: { createElement: (tag) => Object.assign(el(""), { tag }), createTextNode: (text) => ({ text }) }, URL: { createObjectURL: (f) => { blobs.made.push("blob:" + f.name); return "blob:" + f.name; }, revokeObjectURL: (u) => { blobs.gone.push(u); } }, EventSource, fetch, setTimeout: (fn, ms) => { const t = { fn, at: clock.t + ms }; clock.timers.push(t); return t; }, clearTimeout: (t) => { clock.timers = clock.timers.filter((x) => x !== t); }, Date: { now: () => clock.t }, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
+  const context = vm.createContext({ savedMap: (key) => savedMap(key, () => ({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) })), settle, unanswered, sendable, takeable, html: () => null, useEffect() {}, useRef() {}, document: { createElement: (tag) => Object.assign(el(""), { tag }), createTextNode: (text) => ({ text }) }, URL: { createObjectURL: (f) => { blobs.made.push("blob:" + f.name); return "blob:" + f.name; }, revokeObjectURL: (u) => { blobs.gone.push(u); } }, EventSource, fetch, setTimeout: (fn, ms) => { const t = { fn, at: clock.t + ms }; clock.timers.push(t); return t; }, clearTimeout: (t) => { clock.timers = clock.timers.filter((x) => x !== t); }, Date: { now: () => clock.t }, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
     localStorage: { getItem: (k) => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v) }, matchMedia: () => ({ matches: false }), ...extra });
   vm.runInContext(SRC, context);
   const mount = ({ chat = "ab12cd34", track = "/w" } = {}) => {
@@ -311,7 +312,7 @@ test("Enter sends in enter mode, Shift Enter does not, and an empty box never se
 test("Enter in another text box does nothing, and every listener is on the chat's root", () => {
   const p = page(), editor = { tagName: "TEXTAREA", value: "# design", form: { requestSubmit: () => assert.fail("the editor was sent") } };
   assert.deepEqual(key(p, { target: editor }), { sent: 0, prevented: 0 });
-  assert.deepEqual(Object.keys(p.listeners).sort(), ["change", "click", "dragleave", "dragover", "drop", "error", "keydown", "load", "paste", "submit"]); // the fake document has no addEventListener: one there would have thrown
+  assert.deepEqual(Object.keys(p.listeners).sort(), ["change", "click", "dragleave", "dragover", "drop", "error", "input", "keydown", "load", "paste", "submit"]); // the fake document has no addEventListener: one there would have thrown
 });
 
 test("in mod mode only Cmd or Ctrl Enter sends; a coarse pointer never sends", () => {
@@ -465,6 +466,27 @@ test("a refusal after the chat went: the toast, and the text is in the track's c
     done({ ok: false, said: "Gone." }); await sent;
     next ??= p.mount();
     assert.deepEqual([p.toasts.length, next.box.value], [1, "hello"]);
+  }
+});
+
+test("text in the box outlives a reload of the page, and a message that was sent does not come back", async () => {
+  const kept = new Map(), typing = (p, text) => { p.box.value = text; p.listeners.input({ target: p.box }); }; // kept: sessionStorage
+  const p = page({ kept });
+  typing(p, "half a thought");
+  assert.deepEqual([page({ kept }).box.value, page({ kept }).mount({ track: "/other" }).box.value], ["half a thought", ""]); // no unmount: a reload runs none
+  await p.submit();
+  assert.equal(page({ kept }).box.value, "");
+  typing(p, "no"); typing(p, "");
+  assert.equal(page({ kept }).box.value, "");
+});
+
+test("a reload while a message is on its way brings its text back; after the answer it ran, nothing, and after a refusal the text once", async () => {
+  const kept = new Map(), reload = () => page({ kept: new Map(kept) }).box.value; // each reload has the storage of that moment
+  for (const [answer, after] of [[{ ok: true }, ""], [{ ok: false, said: "Refused." }, "hello"]]) {
+    const p = page({ kept }), done = later(p), sent = p.type("hello");
+    assert.deepEqual([p.box.value, reload()], ["", "hello"]);
+    done(answer); await sent;
+    assert.equal(reload(), after);
   }
 });
 

@@ -122,8 +122,9 @@ const CHOICES = [["Merge", { name: "pick", value: "Merge" }], ["Send back", { na
 const FORMS = {
   A: { row: "r1", action: "/answer", hidden: { id: "q1" }, buttons: CHOICES },
   B: { row: "r2", action: "/answer", hidden: { id: "q2" }, buttons: CHOICES },
-  confirm: { row: null, action: "/answer", hidden: { id: "q1", yes: "1" }, buttons: [["Merge", {}]] },
+  confirm: { row: null, action: "/answer", hidden: { yes: "1" }, buttons: [["Merge", {}]] }, // its id is that of the form it asks for
 };
+const TWIN = { row: null, action: "/answer", hidden: { id: "q1", track: "/w", tab: "overview" }, buttons: CHOICES.slice(0, 1) }; // form A's request once more, with one button: the row's own beside the card of the open track
 const WORDS = { Merge: "Merging…", "Merge PR #7": "Merge PR #7…", "Send back": "Send back…" }; // the doing-words, written out
 const HERE = { page: "home", repo: "/r", path: undefined }, AWAY = { page: "track", repo: "/r", path: "/w" };
 const names = Object.keys(FORMS), IDLE = { state: "idle", taps: [], toast: null, anew: false };
@@ -137,10 +138,11 @@ const page = (tapsFrom = tapsOf) => { // tapsFrom: a test gives a broken one
   return w;
 };
 // Preact draws a form with new nodes, or takes it off the screen; then main.js calls taps.draw().
-const gone = (w, f) => { for (const b of w.on[f]?.buttons ?? []) b.isConnected = false; delete w.on[f]; };
-const draw = (w, f) => { gone(w, f); w.on[f] = formOf(FORMS[f], FORMS[f].buttons.map(([label, more], i) => button(i ? label : w.labels[f], more))); w.taps.draw(); };
-const press = (w, [f, i]) => {
-  const form = w.on[f], by = form.buttons[i], me = w.form[f];
+const gone = (w, f) => { for (const n of f === "A" ? ["A", "twin"] : [f]) { for (const b of w.on[n]?.buttons ?? []) b.isConnected = false; delete w.on[n]; } };
+const make = (w, f, form) => formOf(form, form.buttons.map(([label, more], i) => button(i ? label : w.labels[f], more)));
+const draw = (w, f) => { gone(w, f); w.on[f] = make(w, f, f === "confirm" ? { ...FORMS.confirm, hidden: { ...FORMS.confirm.hidden, id: FORMS[w.confirm.of].hidden.id } } : FORMS[f]); if (f === "A") w.on.twin = make(w, f, TWIN); w.taps.draw(); };
+const press = (w, [f, i, where = f]) => { // where: "twin", the other place where form A's request stands
+  const form = w.on[where], by = form.buttons[i], me = w.form[f];
   if (by.disabled) return; // the browser's own rule: a button that is off submits nothing, by a click or by Enter
   const id = "tap" + ++w.n;
   me.taps.push({ id, at: w.place, own: f === "confirm" ? w.confirm : null, by: i, word: WORDS[by.firstChild.data], step: null, left: false });
@@ -168,13 +170,17 @@ const shut = (w) => { w.form[w.confirm.of].state = "idle"; w.confirm = null; gon
 const view = (w) => ({ here: w.place === HERE, confirm: w.confirm?.of ?? null, forms: Object.fromEntries(names.map((f) => {
   const { state, taps, toast, anew } = w.form[f];
   return [f, { state, toast, anew, label: w.labels[f], taps: taps.map(({ by, word, step, left }) => ({ by, word, step, left })), // left: its form was off the screen, which taps.js can remember and the person cannot see
-    buttons: w.on[f]?.buttons.map((b) => ({ text: b.firstChild.data, off: b.disabled, going: b.classes.has("going"), busy: b.attrs["aria-busy"] ?? null })) ?? null }];
+    buttons: seenOf(w.on[f]), twin: f === "A" ? seenOf(w.on.twin) : null }];
 })) });
+const seenOf = (form) => form?.buttons.map((b) => ({ text: b.firstChild.data, off: b.disabled, going: b.classes.has("going"), busy: b.attrs["aria-busy"] ?? null })) ?? null;
 const pending = (v, f) => v.forms[f].taps.length > 0, shown = (v, f) => v.forms[f].buttons !== null;
 const free = (v, f) => (f === "confirm" ? v.confirm !== null : v.confirm === null); // the confirm is modal: under it nothing is pressed
 const drawn = (v, f) => FORMS[f].buttons.map(([label, { off = false }], i) => ({ text: i ? label : v.forms[f].label, off, going: false, busy: null })); // the form with no tap
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const others = (a, b, f) => names.filter((x) => x !== f).every((x) => same(a.forms[x], b.forms[x])); // the other forms are as they were
+// The forms that answer the same request as f: the confirm and the form it asks for.
+const kin = (v, f) => (f === "confirm" ? v.confirm : v.confirm === f ? "confirm" : null), held = (v, f) => { const k = kin(v, f); return !!k && pending(v, k); };
+const wants = (v, f, twin = false) => { const [t] = v.forms[f].taps, off = !!t || held(v, f); return drawn(v, f).slice(0, twin ? 1 : undefined).map((b, i) => (t?.by === i ? { text: t.step ?? t.word, off, going: true, busy: "true" } : { ...b, off: b.off || off })); };
+const others = (a, b, f) => names.filter((x) => x !== f).every((x) => same({ ...a.forms[x], buttons: 0, twin: 0 }, { ...b.forms[x], buttons: 0, twin: 0 })); // the other forms are as they were: what their buttons look like is an invariant
 const to = (state) => (_, b, f) => (b.forms[f].state === state ? null : "it is " + b.forms[f].state);
 const all = (...checks) => (a, b, p) => checks.map((c) => c(a, b, p)).find(Boolean) ?? null;
 const onlyOf = (f, a, b) => (others(a, b, f) ? null : "it changed another form");
@@ -183,14 +189,15 @@ const settled = (kind, title) => all(to(kind), (a, b, f) => (pending(b, f) ? "th
 const late = (v) => !v.here || v.confirm !== null; // an answer that asks first can open no confirm
 
 const ACTIONS = [
-  { name: "press", params: [["A", 0], ["A", 1], ["A", 2], ["B", 0], ["confirm", 0]], can: (v, [f]) => shown(v, f) && !pending(v, f) && free(v, f), pre: (v, [f, i]) => !FORMS[f].buttons[i][1].off, apply: press,
+  { name: "press", params: [["A", 0], ["A", 0, "twin"], ["A", 1], ["A", 2], ["B", 0], ["confirm", 0]], can: (v, [f]) => shown(v, f) && !pending(v, f) && free(v, f), pre: (v, [f, i]) => !FORMS[f].buttons[i][1].off, apply: press,
     post: (a, b, [f, i]) => { const word = WORDS[a.forms[f].buttons[i].text]; return to("pressed")(a, b, f) ?? (b.forms[f].buttons[i].text !== word ? `the button says ${b.forms[f].buttons[i].text}, not ${word}` : onlyOf(f, a, b)); } },
   { name: "press again", params: [["A", 0], ["A", 1], ["A", 2], ["B", 0], ["confirm", 0]], can: (v, [f]) => shown(v, f) && pending(v, f) && free(v, f), pre: () => false, apply: press },
+  { name: "press the same answer elsewhere", params: [["A", 0, "twin"]], can: (v, [f]) => shown(v, f) && pending(v, f) && free(v, f), pre: () => false, apply: press },
   { name: "a step of this tap", params: names, can: pending, apply: (w, f) => { const t = w.form[f].taps[0]; t.step = "Step of " + f + "…"; w.form[f].state = "step"; w.taps.step(t.id, t.step); },
     post: all(to("step"), (a, b, f) => onlyOf(f, a, b)) },
   { name: "a step of another tap", params: names, pre: () => false, apply: (w) => w.taps.step("another page's", "Step of another page…") },
   { name: "a step after the answer", params: names, can: (v, f) => !pending(v, f), pre: () => false, apply: (w, f) => w.taps.step(w.form[f].last ?? "none", "Late step…") },
-  { name: "the label is drawn", params: ["A"], can: shown, apply: (w, f) => { w.labels[f] = w.labels[f] === "Merge" ? "Merge PR #7" : "Merge"; w.on[f].buttons[0].firstChild.data = w.labels[f]; w.taps.draw(); },
+  { name: "the label is drawn", params: ["A"], can: shown, apply: (w, f) => { w.labels[f] = w.labels[f] === "Merge" ? "Merge PR #7" : "Merge"; for (const n of ["A", "twin"]) w.on[n].buttons[0].firstChild.data = w.labels[f]; w.taps.draw(); },
     post: (a, b, f) => to(a.forms[f].state)(a, b, f) ?? (b.forms[f].label === a.forms[f].label ? "the label is the old one" : onlyOf(f, a, b)) },
   { name: "the form is drawn anew", params: names, can: shown, apply: (w, f) => { w.form[f].anew = true; draw(w, f); }, post: (a, b, f) => (same({ ...a.forms[f], anew: true }, b.forms[f]) ? onlyOf(f, a, b) : "the form looks different") },
   { name: "the person leaves", params: ["A", "B"], can: (v) => v.here && !v.confirm, apply: leave, post: (a, b, f) => to(a.forms[f].state)(a, b, f) ?? (shown(b, f) ? "the form is there" : null) },
@@ -209,10 +216,9 @@ const OUTCOME = /\b(Merged|Released|Started|Done)\b/;
 const each = (holds) => (v) => names.every((f) => holds(v.forms[f], v, f));
 const INVARIANTS = [
   { name: "invariant: a form has at most one tap on its way", holds: each((x) => x.taps.length <= 1 && (x.taps.length === 1) === ["pressed", "step"].includes(x.state)) },
-  { name: "invariant: a form with a tap on its way has every button off", holds: each((x) => !x.taps.length || (x.buttons ?? []).every((b) => b.off)) },
-  { name: "invariant: the pressed button says its doing-word or the step of its own tap, and no other button changes", holds: each((x, v, f) => !x.taps.length || !x.buttons || x.buttons.every((b, i) => { const [t] = x.taps, me = i === t.by;
-    return b.text === (me ? t.step ?? t.word : drawn(v, f)[i].text) && b.going === me && b.busy === (me ? "true" : null); })) },
-  { name: "invariant: a form with no tap on its way is as Home drew it", holds: each((x, v, f) => x.taps.length || !x.buttons || same(x.buttons, drawn(v, f))) }, // the postcondition of each answer: every button the tap turned off is as it was
+  { name: "invariant: while a tap is on its way every button that answers the same request is off, in the other place too", holds: each((x, v, f) => !(x.taps.length || held(v, f)) || [...(x.buttons ?? []), ...(x.twin ?? [])].every((b) => b.off)) },
+  { name: "invariant: the pressed button says its doing-word or the step of its own tap, in each place, and no other button changes", holds: each((x, v, f) => !x.taps.length || !x.buttons || (same(x.buttons, wants(v, f)) && (!x.twin || same(x.twin, wants(v, f, true))))) },
+  { name: "invariant: a form with no tap on its way is as Home drew it", holds: each((x, v, f) => x.taps.length || held(v, f) || !x.buttons || (same(x.buttons, drawn(v, f)) && (!x.twin || same(x.twin, wants(v, f, true))))) }, // the postcondition of each answer: every button the tap turned off is as it was
   { name: "invariant: an outcome word is only in the toast of a tap that ran", holds: each((x) => !(x.buttons ?? []).some((b) => OUTCOME.test(b.text)) && (x.state === "ran" || !OUTCOME.test(x.toast ?? ""))) },
 ];
 const LIVENESS = names.flatMap((f) => ["ran", "refused", "unknown"].map((kind) => ({ name: `liveness: ${f} is free again after the answer: ${kind}`, by: ["the answer: " + kind], from: (v) => pending(v, f), to: (v) => !pending(v, f) && (!shown(v, f) || same(v.forms[f].buttons, drawn(v, f))) })));
@@ -241,6 +247,12 @@ test("a tap: the walk sees a defect: an end() that leaves a button off", () => {
   const { fails } = walk({ init: () => page(broken), view, actions: ACTIONS, invariants: INVARIANTS, liveness: LIVENESS });
   assert.ok(fails.some((x) => x.name === "invariant: a form with no tap on its way is as Home drew it"));
   assert.ok(fails.some((x) => x.name.startsWith("liveness: ")));
+});
+
+test("a tap: the walk sees a defect: a tap that turns off only its own form, so the same request is answered twice", () => {
+  const alone = (root) => tapsOf({ querySelectorAll: (s) => root.querySelectorAll(s).filter((f) => f.closest("[data-row]")) }); // it sees the rows only, not the open track
+  const { fails } = walk({ init: () => page(alone), view, actions: ACTIONS, invariants: INVARIANTS, liveness: [] });
+  assert.ok(fails.some((x) => x.name === "precondition: press the same answer elsewhere"));
 });
 
 {

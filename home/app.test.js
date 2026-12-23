@@ -7,7 +7,7 @@ import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, placeOf, rowsOf, tabEmpty } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
-import { tapsOf, typedOf, nameOf } from "./app/taps.js";
+import { tapsOf, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
 import { Chat } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
@@ -169,7 +169,7 @@ test("taps: a row that is drawn anew has the look on its new button, found by th
   const note = button("Send note"), anew = button("Send back", { name: "pick", value: "Send back" }), merge = button("Merge", { name: "pick", value: "Merge" }), other = button("Send back", { name: "pick", value: "Send back" });
   root.forms = [formOf("r2", "/answer", { id: "q2" }, [other]), formOf("r1", "/answer", { id: "q1" }, [note]), formOf("r1", "/answer", { id: "q1" }, [merge, anew])];
   taps.draw();
-  assert.deepEqual([look(anew), look(merge), look(note), look(other)], [["Step", true, true, "true"], ["Merge", true, false, null], ["Send note", false, false, null], ["Send back", false, false, null]]);
+  assert.deepEqual([look(anew), look(merge), look(note), look(other)], [["Step", true, true, "true"], ["Merge", true, false, null], ["Send note", true, false, null], ["Send back", false, false, null]]);
   taps.end("t1");
   assert.deepEqual([look(anew), look(merge)], [["Send back", false, false, null], ["Merge", false, false, null]]);
   taps.begin("t2", root.forms[0], other);
@@ -191,9 +191,29 @@ test("taps: of two forms of one row with the same fields, the look goes back to 
   for (const b of old) b.isConnected = false;
   root.forms = forms(anew);
   taps.draw();
-  assert.deepEqual(anew.map(look), [["Send answers", false, false, null], ["Sending…", true, true, "true"]]);
+  assert.deepEqual(anew.map(look), [["Send answers", true, false, null], ["Sending…", true, true, "true"]]); // the other one answers the same run, so it is off
   taps.end("t1");
   assert.deepEqual(anew.map(look), [["Send answers", false, false, null], ["Send", false, false, null]]);
+});
+
+test("taps: a tap turns off every form that answers the same thing, wherever it is drawn, and the same button there says its step", () => {
+  const merge = () => button("Merge", { name: "pick", value: "Merge" }), back = () => button("Send back", { name: "pick", value: "Send back" }), row = merge(), card = [merge(), back()], note = button("Send note"), other = merge(), cmd = button("Merge");
+  const inRow = formOf("r1", "/answer", { id: "q1", repo: "/r" }, [row]), inCard = formOf(null, "/answer", { id: "q1", repo: "/r", track: "/w", tab: "overview" }, card), root = page(inRow, inCard, formOf(null, "/answer", { id: "q1", track: "/w" }, [note]), formOf("r2", "/answer", { id: "q2" }, [other]), formOf("r1", "/archive", { id: "q1" }, [cmd])), taps = tapsOf(root);
+  const free = [["Merge", false, false, null], ["Merge", false, false, null], ["Send back", false, false, null], ["Send note", false, false, null], ["Merge", false, false, null], ["Merge", false, false, null]], now = () => [row, ...card, note, other, cmd].map(look);
+  for (const [form, by] of [[inCard, card[0]], [inRow, row]]) { // from the card, and the reverse
+    taps.begin("t1", form, by);
+    taps.step("t1", "Merging on GitHub…");
+    assert.deepEqual(now(), [["Merging on GitHub…", true, true, "true"], ["Merging on GitHub…", true, true, "true"], ["Send back", true, false, null], ["Send note", true, false, null], ...free.slice(4)]);
+    taps.end("t1");
+    assert.deepEqual(now(), free);
+  }
+  taps.begin("t2", inCard, card[1]); // Send back, which the row does not offer: the row's Merge is off and says nothing new
+  assert.deepEqual(look(row), ["Merge", true, false, null]);
+  const late = merge(); root.forms.push(formOf("r1", "/answer", { id: "q1" }, [late])); // the row is opened, or the peek, while it runs
+  taps.draw();
+  assert.equal(late.disabled, true);
+  taps.end("t2");
+  assert.deepEqual([...now(), look(late)], [...free, free[0]]);
 });
 
 test("taps: a model of the agent menu says that an agent starts, not the model's name", () => {
@@ -334,6 +354,54 @@ test("typedOf: what a person typed or picked in an open row is there again when 
   const end = make(); root.forms = [end.form]; typed.draw();
   assert.equal(end.text.value, "");
   typed.note({ closest: () => null }); // a field of no open row
+});
+
+// A form with its fields, as taps.js reads one. closest: the parts of the page that it is in.
+const keptForm = (action, hiddens, inputs, row) => { const f = { closest: (s) => (s === "[data-row]" ? (row ? { dataset: { row } } : null) : f), getAttribute: () => action, querySelectorAll: (s) => (s === "input[type=hidden]" ? hiddens : inputs) }; for (const i of inputs) i.closest = () => f; return f; };
+const store = (map = new Map()) => ({ getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) });
+
+test("typedOf: what was typed on a track is there again on another tab of it and after a reload, and on no other track", () => {
+  const disk = store(), load = () => { const root = { forms: [], querySelectorAll: () => root.forms }; return { root, typed: typedOf(root, savedMap("k", () => disk)) }; };
+  const make = (track, tab) => { const text = { name: "text", type: "text", value: "" }; return { text, form: keptForm("/reply", [{ name: "card", value: "c1" }, { name: "repo", value: "/r" }, { name: "track", value: track }, { name: "tab", value: tab }], [text]) }; };
+  const a = load(), one = make("/w/a", "overview");
+  one.text.value = "use the old name"; a.typed.note(one.text);
+  const b = load(), again = make("/w/a", "pr"), other = make("/w/b", "pr");
+  b.root.forms = [again.form, other.form]; b.typed.draw();
+  assert.deepEqual([again.text.value, other.text.value], ["use the old name", ""]);
+  b.typed.forget(nameOf(again.form), sentOf(again.form));
+  const c = load(), last = make("/w/a", "overview"); c.root.forms = [last.form]; c.typed.draw();
+  assert.equal(last.text.value, "");
+});
+
+test("typedOf: an edit of a document keeps the base, the branch and the file it began from, and says that it is there until it is forgotten", () => {
+  const disk = store(), root = { forms: [], querySelectorAll: () => root.forms }, load = () => typedOf(root, savedMap("k", () => disk));
+  const make = (base, branch = "feat/x") => { const text = { name: "text", type: "textarea", value: base }, h = { base: { name: "base", value: base }, branch: { name: "branch", value: branch }, file: { name: "file", value: "docs/d.md" } }; return { text, ...h, form: keptForm("/doc", [{ name: "repo", value: "/r" }, { name: "track", value: "/w/a" }, { name: "tab", value: "design" }, h.file, h.branch, h.base], [text]) }; };
+  const one = make("# One\n"), typed = load();
+  assert.equal(typed.edits("/w/a", "design"), false);
+  one.text.value = "# One, better\n"; typed.note(one.text);
+  const later = load(), now = make("# Two\n", "feat/y"); // the file and the branch changed since
+  root.forms = [now.form]; later.draw();
+  assert.deepEqual([now.text.value, now.base.value, now.branch.value], ["# One, better\n", "# One\n", "feat/x"]); // the server merges against the old base, and refuses the old branch
+  assert.deepEqual([later.edits("/w/a", "design"), later.edits("/w/a", "plan"), later.edits("/w/b", "design")], [true, false, false]);
+  const name = nameOf(now.form), sent = sentOf(now.form); // Save is pressed, and the person goes on typing in the editor that was opened again
+  const more = make("# Two\n"); root.forms = [more.form]; later.draw();
+  assert.equal(later.find(name, sent), more.form);
+  more.text.value = "# One, better still\n"; later.note(more.text);
+  later.forget(name, sent);
+  const next = make("# Agent's\n"); root.forms = [next.form]; load().draw();
+  assert.deepEqual([next.text.value, next.base.value], ["# One, better still\n", "# One, better\n"]); // the newer text stays, and is merged against the text that was saved
+  later.forget(nameOf(next.form), sentOf(next.form));
+  assert.equal(load().edits("/w/a", "design"), false);
+});
+
+test("savedMap: with no storage, or a full one, the texts last until the next load", () => {
+  for (const s of [() => { throw new Error("denied"); }, () => ({ getItem: () => "not json", setItem() { throw new Error("full"); } })]) { const m = savedMap("k", s); m.set("a", "x"); assert.deepEqual([m.get("a"), m.has("b"), m.keys()], ["x", false, ["a"]]); m.delete("a"); assert.equal(m.has("a"), false); }
+});
+
+test("main.js: an edit that was not saved opens its editor again; a save that worked and Cancel end it", () => {
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
+  for (const line of ["const route = reopened(to);", "if (out.go) typed.forget(sentAs, sent);", 'if (cancelled) typed.forget(nameOf(cancelled), sentOf(cancelled));']) assert.ok(src.includes(line), line);
+  assert.ok(src.indexOf("if (out.go) typed.forget(sentAs, sent);") < src.indexOf("if (!drawn.isConnected || leftPlace(at, placeNow())) return;")); // also when the person left while it ran
 });
 
 test("main.js: a click that opens a row selects it, and the opened part takes the focus, never its text box", () => {

@@ -296,6 +296,7 @@ test("while a start runs, an answer runs at once with its own toast; a second an
   const one = app(POSTJ("/answer", "id=rq1&pick=Send back"));
   await until(() => answers().length);
   assert.match(toastText(await app(POSTJ("/answer", "id=rq1&pick=Send back"))), /This answer is still running\. Wait, then look again\./);
+  assert.match(toastText(await app(POSTJ("/answer", "id=rq1&pick=Merge"))), /This answer is still running\./); // another choice of the same request too: the guard knows the request, not the choice
   assert.match(toastText(await app(POSTJ("/answer", "id=rq2&pick=Send back"))), /^Answered: Send back · ok rq2/);
   assert.deepEqual(answers(), ["rq1", "rq2"]);
   answered();

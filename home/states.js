@@ -131,6 +131,7 @@ const PENDING = ["pressed", "step"], ENDED = ["ran", "refused", "unknown"], REST
 export const TAP_STEPS = [
   ["press", ["idle", ...ENDED], "pressed", "The pressed button says its doing-word, and every button of the form is off."],
   ["press again", PENDING, null, "Refused: a button that is off sends nothing."],
+  ["press the same answer elsewhere", PENDING, null, "Refused: a form that sends the same action for the same id, card or key is off too, and its same button says the same."],
   ["a step of this tap", PENDING, "step", "The button says the step."],
   ["a step of another tap", TAP_STATES, null, "Nothing changes."],
   ["a step after the answer", REST, null, "Nothing changes."],

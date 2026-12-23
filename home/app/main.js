@@ -2,7 +2,7 @@
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle } from "./logic.js";
 import { Lists, Toasts, Confirm, Start, Track } from "./views.js";
-import { tapsOf, typedOf, fieldsOf, nameOf } from "./taps.js";
+import { tapsOf, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
 
 const root = document.getElementById("app");
 const CUR = "forge.cur", LIST = "forge.list", TOASTS = "forge.toasts"; // sessionStorage: the selected row, the address of the last list, and the sticky toasts, which survive a load until they are closed
@@ -219,7 +219,11 @@ const focusBack = () => {
   if (!opener || document.activeElement !== opener) root.querySelector("#page h1")?.focus();
   opener = null;
 };
-const show = (route) => {
+// An edit that was not saved opens its editor again, whatever way the person comes back to its tab.
+const reopened = (route) => { const { path, tab, edit } = route.params; return route.page === "track" && !edit && typed.edits(path, tab) ? { ...route, params: { ...route.params, edit: "1" } } : route; };
+const show = (to) => {
+  const route = reopened(to);
+  if (route !== to) history.replaceState(null, "", hrefOf(route));
   const prev = state.route, moved = isElsewhere(route), { page } = route;
   if (moved) { closeGone?.(); closeGone = null; }
   const dialogStays = page === prev.page && (page !== "start" || hrefOf(route) === hrefOf(prev));
@@ -253,7 +257,7 @@ const saveDoc = async (e) => {
   e.preventDefault();
   const form = e.target;
   if (saving.has(form)) return;
-  const text = form.querySelector("[name=text]"), base = form.querySelector("[name=base]"), button = form.querySelector("button.primary"), body = new URLSearchParams(new FormData(form)), before = text.value, at = placeNow();
+  const text = form.querySelector("[name=text]"), button = form.querySelector("button.primary"), body = new URLSearchParams(new FormData(form)), before = text.value, sent = sentOf(form), sentAs = nameOf(form), at = placeNow();
   if (docTooBig(body.get("text"), body.get("base"))) return say({ tone: "stop", title: "Save needs attention", text: "The document and its original version must each be at most 1 MiB UTF-8.", sticky: true });
   saving.add(form); button.disabled = true;
   let result = null;
@@ -262,10 +266,12 @@ const saveDoc = async (e) => {
     if (r.ok) result = await r.json();
   } catch { /* null: said below */ }
   saving.delete(form); button.disabled = false;
-  const out = afterSave(result, before, text.value);
+  const drawn = form.isConnected ? form : typed.find(sentAs, sent) ?? form, now = drawn.querySelector("[name=text]"), base = drawn.querySelector("[name=base]"); // the tab can be left and opened again while the save runs
+  const out = afterSave(result, before, now.value);
   say(out.toast);
-  if (!form.isConnected || leftPlace(at, placeNow())) return; // the person left: only the toast
-  if (out.base !== undefined) { base.defaultValue = out.base; text.defaultValue = out.base; } // the typed text stays; the saved text is what it is merged against next
+  if (out.go) typed.forget(sentAs, sent); // also when the person left: it is saved
+  if (!drawn.isConnected || leftPlace(at, placeNow())) return; // the person left: only the toast
+  if (out.base !== undefined) { base.defaultValue = out.base; now.defaultValue = out.base; typed.note(now); } // the typed text stays; the saved text is what it is merged against next
   if (out.go) {
     if (state.track) update({ track: { ...state.track, pane: { ...state.track.pane, edit: null } } }); // nothing typed since: the form goes now, not when the track is read again
     const { edit: _, ...params } = state.route.params, route = { ...state.route, params };
@@ -275,7 +281,7 @@ const saveDoc = async (e) => {
 };
 
 const taps = tapsOf(root); // the pressed buttons whose POST is on its way
-const typed = typedOf(root); // what a person typed or picked in an open row
+const typed = typedOf(root); // what a person typed or picked in an open row or on a track
 const onSubmit = async (e) => {
   if (/^\/chat\/(?!end$)/.test(e.target.getAttribute("action"))) return; // chat.js posts the chat's forms; End session asks first, so it and its confirm are posted here
   if (e.target.matches(".docedit")) return saveDoc(e);
@@ -286,7 +292,7 @@ const onSubmit = async (e) => {
   if (by?.name) body.append(by.name, by.value);
   const at = placeNow(), from = at.repo ?? state.home?.here?.root, confirm = form.closest(".dlg") ? state.confirm : null, request = confirm ? confirm.request : form.closest(".rq");
   if (!body.has("repo") || action === "/refresh") body.set("repo", from ?? ""); // Refresh is for the address's repository, also when its data did not load
-  const sent = fieldsOf(form).map((f) => [f, f.value, f.checked]), sentAs = nameOf(form), rowKey = (request ?? form).closest("[data-row]")?.dataset.row, tap = crypto.randomUUID();
+  const sent = sentOf(form), sentAs = nameOf(form), rowKey = (request ?? form).closest("[data-row]")?.dataset.row, tap = crypto.randomUUID();
   taps.begin(tap, form, by); // the look of the tap, before anything is awaited; every button of the form is off
   if (confirm) running = confirm;
   if (start) { starting = form; form.inert = true; update({ said: { text: "Starting…" } }); } // inert: what is typed now would go with the form
@@ -342,6 +348,8 @@ const onClick = (e) => {
   const route = routeOf(a.pathname + a.search);
   if (!route) return;
   e.preventDefault();
+  const cancelled = a.closest("form.docedit");
+  if (cancelled) typed.forget(nameOf(cancelled), sentOf(cancelled));
   const menu = a.closest("details.menu");
   if (menu) menu.open = false;
   if (route.page === "start" && state.route.page !== "start") opener = a;
