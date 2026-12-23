@@ -54,7 +54,7 @@ export const held = (button) => button?.getAttribute(HELD) === "true";
 
 export function tapsOf(root) {
   const taps = new Map(); // tap id -> { form, by, name, thing, label, text, mine, looks }: label is what the pressed button says without the tap, text what it says now, mine each button that the tap holds, looks each button that has its look -> { label, wrote }
-  const buttons = (form) => [...form.querySelectorAll("button")];
+  const buttons = (form) => (form.elements ? [...form.elements].filter((e) => e.tagName === "BUTTON") : [...form.querySelectorAll("button")]); // elements: also a button that names the form from outside it (Open agent in the chat's box)
   const look = (t, b) => {
     const words = wordsOf(b), was = t.looks.get(b), label = words && (words.data === was?.wrote ? was.label : words.data); // else new, or a draw wrote the label since
     if (words) {

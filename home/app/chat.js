@@ -304,11 +304,13 @@ export function mountChat(root, { onToast, onChanged }) {
 }
 
 // chat: { id, html } of GET /api/track. The parent keys it by the id, so its markup goes in once and a later html is never drawn: the stream has what is newer. hidden: another tab of the track shows.
-export function Chat({ chat, hidden, onToast, onChanged }) {
+export function Chat({ chat, hidden, agent, onToast, onChanged }) {
   const root = useRef(null), shown = useRef(!hidden), place = useRef({ end: true, top: 0 }), el = (id) => root.current?.querySelector("#" + id);
   if (hidden && shown.current && el("log")) place.current = { end: atEnd(el("log")), top: el("log").scrollTop }; // now, before it is hidden: a hidden log has no scroll place
   shown.current = !hidden;
   useEffect(() => { root.current.innerHTML = chat.html; return mountChat(root.current, { onToast, onChanged }); }, []);
+  const there = !!agent, off = agent?.off ?? null;
+  useEffect(() => { const b = root.current.querySelector(".toagent"); b.hidden = !there; b.disabled = off !== null; b.title = off ?? ""; const why = root.current.querySelector(".whyoff"); why.hidden = off === null; why.textContent = off ?? ""; }, [there, off]); // the markup is drawn once, and the button comes and goes with the agent
   useEffect(() => { if (!hidden) { if (place.current.end) toEnd(el("log"), el("latest")); else el("log").scrollTop = place.current.top; } }, [hidden]);
   return html`<div class="tpane" tabindex="-1" hidden=${hidden} ref=${root}></div>`;
 }

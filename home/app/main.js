@@ -1,6 +1,6 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect, useLayoutEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, takeable, pairsOf, withPicture, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, trackScreen, chatShown, streamOf } from "./logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, takeable, pairsOf, withPicture, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, trackScreen, chatShown, streamOf, actsHere } from "./logic.js";
 import { Lists, Toasts, Confirm, Start } from "./views.js";
 import { drafts as chatDrafts, pastedFrom, uploadPicture } from "./chat.js";
 import { tapsOf, held, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
@@ -24,6 +24,13 @@ const here = () => { const route = routeOf(location.pathname + location.search),
 
 const drafts = startDrafts(); // the typed text of each Start dialog, also of one that was closed
 const pickOf = ({ page, params }) => (page === "start" ? drafts.open(params) : null);
+// Home is shown inside Herdr: scripts/web-home.sh opens it with ?in=herdr. The tab of the browser keeps that (sessionStorage), and the address loses it, so no link and no kept address carries it. It says only what Open agent does here; POST /focus has its own checks.
+const HERDR = "forge.herdr";
+const inHerdr = (() => {
+  const at = new URL(location.href), marked = at.searchParams.get("in") === "herdr";
+  if (marked) { store(HERDR, "1"); at.searchParams.delete("in"); history.replaceState(history.state, "", at.pathname + at.search); }
+  return marked || read(HERDR) === "1";
+})();
 // home: the last data drawn. counted: the last one whose Needs-you count was known, for the title. lost: the last read of Home failed. under: the address of the last list, which a dialog lies over and a track goes back to. backlogs: root -> GET /api/backlog's data or "failed". open: the key of the row whose open part is drawn. track: the open track's data (null: loading, or it is gone). gone: the server said that it is not there. lostTrack: its last read failed. pending, pendingTrack: newer data of Home and of the track, each held while a person types in its own part. start: the dialog's data (null: loading); pick: what is chosen in it; dlgFailed: its last fetch failed.
 // said: what a start says, beside its button or at the question it is about ({ text, bad, field }). The listeners read state; draw is App's setter.
 let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(named(listRoute(read(LIST)), shapeNow()))), backlogs: {}, open: null, track: null, gone: false, lostTrack: false, pending: null, pendingTrack: null, start: null, pick: pickOf(here() ?? {}), dlgFailed: false, said: null, confirm: null, toasts: storedToasts() }, draw = () => {};
@@ -94,6 +101,7 @@ const loadHome = async (auto) => {
   }
   home.toasts.forEach(say); // also from an answer that is dropped: the server gives each message once
   if (n < applied) return;
+  for (const l of home.lanes) for (const row of l.rows) row.acts = actsHere(row.acts, inHerdr);
   applied = n; failed = false;
   if (!repo) first = home.here?.root;
   const was = state.home?.repos.map((r) => r.root).join("\n"), held = state.home && isBusy(".hmain", "details.menu.pick[open]");
@@ -147,6 +155,7 @@ const loadTrack = async (auto = false) => {
   appliedT = n;
   if (r.status === 404) return update({ gone: true, track: null, pendingTrack: null, lostTrack: false }); // its page says so; what was typed on it is kept, and shown there
   if (!root) first ??= data.place.repo;
+  data.rail.acts = actsHere(data.rail.acts, inHerdr);
   data = docKeep(state.track, data, edit === "1"); // an open editor keeps its pane: the text and the base it began from stay together
   const held = state.track && isBusy(".track", "details.menu.pick[open]"); // only its questions and buttons wait: its forms and their agent menus stay as they are
   update({ track: held ? { ...data, rail: state.track.rail, picks: state.track.picks } : data, pendingTrack: held ? data : null, gone: false, lostTrack: false });

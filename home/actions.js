@@ -14,18 +14,35 @@ async function engine(core, A, argv, what, timeout, on, call) {
   finally { await core.loadMuster(on, call, true); }
 }
 
-// The step kinds of a row that start an agent (model.js rowAction): the design-needed start, the removal of a merged worktree, the track's next skill.
-const AGENT_STEPS = ["design", "remove", "agent"];
-// The end of Pause and of a row's step: the two checks that stand in front of every agent start in a track's worktree, then the start.
-// call.say(text), when the surface gives one: the step the work is at now. read: what the read of the engine gave. it: the track or the row's item. start(): starts the agent, or does the step in the surface's own way.
+// The step kinds of a row that Home does here (model.js rowAction): the design-needed start, the removal of a worktree, the track's next skill.
+const STEPS = ["design", "remove", "agent"];
+// The two checks that stand in front of every agent start in a track's worktree, and of its removal: why nothing may run, or null. read: what the read of the engine gave. it: the track or the row's item.
+const refusal = async (core, read, on, it, branch) => core.unread(on, read) ?? core.worktreeRefusal({
+  root: it.root, on, nwo: it.needed?.repo, path: it.path, branch: it.needed ? branchFor({ number: it.needed.issue, title: it.needed.title }) : branch,
+}) ?? (it.path ? await core.moved(it.path, branch, on) : null);
+// The end of Pause and of a row's step: the checks, then the start.
+// call.say(text), when the surface gives one: the step the work is at now. start(): starts the agent.
 async function startAgent(core, read, on, it, branch, folder, call, start) {
-  const no = core.unread(on, read) ?? core.worktreeRefusal({
-    root: it.root, on, nwo: it.needed?.repo, path: it.path, branch: it.needed ? branchFor({ number: it.needed.issue, title: it.needed.title }) : branch,
-  }) ?? (it.path ? await core.moved(it.path, branch, on) : null);
+  const no = await refusal(core, read, on, it, branch);
   if (no) return { refused: no };
   call?.say?.("Opening the agent…");
   try { return { done: { text: null, bad: false, folder, opened: await start() } }; }
   catch (e) { return { done: { text: `The agent did not start: ${e?.message ?? e}`, bad: true } }; }
+}
+// Removes a track's worktree and its branch with git, and no agent: one that did this stayed open in the main checkout, where the relay lets only one agent run, so every later removal was refused (#915).
+// Never --force and never -D: git keeps a worktree with unsaved files and a branch that is not merged, and Home says why. A track whose HEAD left its run's branch (tracks): the run's branch goes.
+async function removeWorktree(core, A, it, folder, on, call) {
+  const held = await core.git(["rev-list", "-n", "1", "HEAD", "--not", "--remotes", "--branches"], it.path, on);
+  if (!held.ok || held.out) return { refused: held.ok ? "That worktree holds commits that are on no branch. Nothing ran." : "The commits of that worktree could not be read. Nothing ran." };
+  call?.say?.("Removing the worktree…");
+  const git = async (...args) => { try { const r = await A.exec("git", args, { cwd: folder, on, timeout: 120000 }); const said = (r.stderr ?? "").trim(); return r.code === 0 ? null : /^(?:fatal|error): (.*?);?$/m.exec(said)?.[1] || said.split("\n")[0] || `git exited ${r.code}`; } catch (e) { return String(e?.message ?? e); } }; // null: it worked
+  const kept = await git("-c", "status.showUntrackedFiles=normal", "worktree", "remove", it.path); // with that setting on "no", git would take new files along and say nothing
+  if (kept) return { done: { text: `The worktree was not removed: ${/modified or untracked files/.test(kept) ? "it has changes that are not committed." : kept}`, bad: true } };
+  const b = it.run?.branch ?? it.branch;
+  if (!b || b === "(detached)") return { done: { text: "Worktree removed.", bad: false } };
+  const stays = await git("branch", "-d", b);
+  if (/ not found\.?$/.test(stays ?? "")) return { done: { text: "Worktree removed.", bad: false } }; // the branch was gone already
+  return { done: { text: stays ? `Worktree removed. Branch ${b} stays: ${stays}` : `Worktree removed. Branch ${b} deleted.`, bad: false } };
 }
 export const engineActions = (A) => ({
     // One answer to a request. input: { allow } | { deny, message? } | { text } | { picks: [label | [labels]] }, or a function that gives it for the request as
@@ -230,16 +247,19 @@ export const engineActions = (A) => ({
       if (!pausable(it)) return { refused: "That track cannot be paused now." };
       return startAgent(this, read, on, it, branch, it.path, call, () => this.openAgent(it.path, { skill: "pause" }, { agent, on, track: it, model, script, loop }));
     },
-    // A row's step that starts an agent (AGENT_STEPS). find(): { lane, row } as the surface's data has them now, or null; called after the read of the engine.
+    // A row's step that starts an agent or removes the worktree (STEPS). find(): { lane, row } as the surface's data has them now, or null; called after the read of the engine.
     // label: the step's label the surface showed (a row that now offers another step runs nothing). branch: the branch it showed, for a row with a worktree.
-    // root: the main checkout that a design start and a removal work from (default: the item's). instead(s, it): the surface's own way to do the step, after
-    // the checks: true when it did it (for example, a removal dialog), false to let the agent start. done: as for pause; opened is null when
-    // instead did it. script: the path of hooks/dev-loop.sh, for a step that names a model (openAgent). agent: the kind the person picked in the ▾ menu, and then model is their pick too, null for that kind's own model; with no agent the step's own model holds.
-    async step(find, { label, branch = "", agent = null, model = null, on = null, call, root = null, instead = null, script = null, loop = null } = {}) {
+    // root: the main checkout that a design start and a removal work from (default: the item's). done: as for pause; a removal gives its line as text, and no opened.
+    // script: the path of hooks/dev-loop.sh (openAgent). agent, model: the pick in the ▾ menu, or null for the track's agent and that kind's own model.
+    async step(find, { label, branch = "", agent = null, model = null, on = null, call, root = null, script = null, loop = null } = {}) {
       const read = await this.loadMuster(on, call, true), at = find(), a = at ? rowAction(at.lane, at.row) : null, s = a ? (a.remove && a.remove.label === label ? a.remove : a.step) : null;
-      if (!s || !AGENT_STEPS.includes(s.kind)) return { refused: "That row has no step to start now." };
+      if (!s || !STEPS.includes(s.kind)) return { refused: "That row has no step to start now." };
       if (s.label !== label) return { refused: `This row changed. It now shows “${s.label}”. Nothing ran.` };
       const it = at.row.item, folder = s.kind === "agent" ? s.path : root ?? it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
-      return startAgent(this, read, on, it, branch, folder, call, async () => (instead && await instead(s, it) ? null : this.openAgent(folder, s.task, { agent, on, model: agent ? model : s.model, script, loop, ...(s.kind === "design" ? {} : { track: it }) })));
+      if (s.kind === "remove") {
+        const no = await refusal(this, read, on, it, branch);
+        return no ? { refused: no } : removeWorktree(this, A, it, folder, on, call);
+      }
+      return startAgent(this, read, on, it, branch, folder, call, () => this.openAgent(folder, s.task, { agent, on, model, script, loop, ...(s.kind === "design" ? {} : { track: it }) }));
     },
 });

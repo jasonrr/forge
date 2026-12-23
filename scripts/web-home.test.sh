@@ -24,13 +24,13 @@ check() { # name, folder, page, expected path after the address
   echo "ok $1"
 }
 # The repository's name has a space and a non-ASCII letter: both must be encoded as UTF-8 bytes.
-check home-in-repo "$tmp/my répo" home "/?repo=$(enc "$root")"
-check start-in-repo "$tmp/my répo" start "/start?repo=$(enc "$root")"
-check track-in-worktree "$tmp/wt" track "/track?repo=$(enc "$root")&path=$(enc "$wt")"
-check track-in-main-checkout "$tmp/my répo" track "/?repo=$(enc "$root")"
-check track-in-bare-worktree "$tmp/bare-wt" track "/track?repo=$(enc "$(cd "$tmp/bare.git" && pwd -P)")&path=$(enc "$(cd "$tmp/bare-wt" && pwd -P)")"
-check home-outside-git "$tmp/plain" home "/"
-check start-outside-git "$tmp/plain" start "/start"
-check track-outside-git "$tmp/plain" track "/"
+check home-in-repo "$tmp/my répo" home "/?repo=$(enc "$root")&in=herdr"
+check start-in-repo "$tmp/my répo" start "/start?repo=$(enc "$root")&in=herdr"
+check track-in-worktree "$tmp/wt" track "/track?repo=$(enc "$root")&path=$(enc "$wt")&in=herdr"
+check track-in-main-checkout "$tmp/my répo" track "/?repo=$(enc "$root")&in=herdr"
+check track-in-bare-worktree "$tmp/bare-wt" track "/track?repo=$(enc "$(cd "$tmp/bare.git" && pwd -P)")&path=$(enc "$(cd "$tmp/bare-wt" && pwd -P)")&in=herdr"
+check home-outside-git "$tmp/plain" home "/?in=herdr"
+check start-outside-git "$tmp/plain" start "/start?in=herdr"
+check track-outside-git "$tmp/plain" track "/?in=herdr"
 if (cd "$tmp/plain" && PATH="$tmp/bin:$PATH" bash "$here/web-home.sh" http://127.0.0.1:8801 bogus </dev/null 2>/dev/null); then echo "FAIL bad-page: exit 0" >&2; exit 1; fi
 echo "ok bad-page"

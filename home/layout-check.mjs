@@ -44,6 +44,7 @@ function build(png, dir) {
   d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [ ] T1\n- [ ] T2\n- [ ] T3\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
   files.runs.push({ card: "c5", backend: "files", state: "waiting", title: "Released", repo: "o/forge", clone: "/r/forge", branch: "feat/live", base: "main" });
   files.requests.find((r) => r.id === "rel1").run_card = "c5"; // a run of its own: its row links to the release page, and c1's row has Merge
+  files.requests.find((r) => r.id === "rel1").release.changes = [{ number: 8, title: "The first change", sha: "a".repeat(40) }, { number: 9, title: "The second change", sha: "b".repeat(40) }]; // the row is the release's: no branch, no pull request (#915)
   f.core.homeIssues = () => {}; // gh is a fake that fails: with its read Home could not tell what needs the person, and would say so
   files.runs.find((r) => r.card === "c2").deliveries = [{ phase: "failed", reason: "Its session ended before the answer arrived" }];
   files.runs.push({ card: "c6", backend: "files", kind: "full-access", state: "working", runState: "asking", actor: "human", reply: true, title: "Two questions", why: "Asks two things", repo: "o/forge", clone: "/r/forge", branch: "feat/two", base: "main", ask: { id: "a1", questions: [{ text: "Which one?", options: ["The first", "The second"] }, { text: "Why?", options: [] }] } });
@@ -155,7 +156,11 @@ function inPage(width, label) {
   if (label.startsWith("track")) { // the open track alone: at every size it fits the window under its own header, one part of it scrolls, and no bar of a phone lies over it
     const track = document.querySelector(".track.page"), pane = [...document.querySelectorAll(".track .tpane")].find(visible), body = document.querySelector(".tbd"), scrolls = (e) => !!e && /^(auto|scroll)$/.test(getComputedStyle(e).overflowY);
     if (!track || box(track).bottom > innerHeight + 0.5 || de.scrollHeight > innerHeight + 0.5) out.push("j: the open track ends at " + (track ? Math.round(box(track).bottom) : "none") + ", below the window (" + innerHeight + "): .track");
+    if (track && box(track).bottom < innerHeight - 0.5) out.push("j: the open track ends at " + Math.round(box(track).bottom) + ", above the end of the window (" + innerHeight + "): .track");
+    for (const e of document.querySelectorAll(".track > .tft, .track .compose")) if (visible(e) && Math.abs(box(e).bottom - innerHeight) > 1) out.push("j: the message bar ends at " + Math.round(box(e).bottom) + ", not at the end of the window (" + innerHeight + "): " + name(e));
     if (document.querySelector("#hbar") || document.querySelector(".hmain")) out.push("j: the list or its bars are drawn with a track that is alone");
+    for (const e of document.querySelectorAll(".track .tcd *")) if (visible(e) && e.textContent.trim() === "Open agent") out.push("j: Open agent is in the card, not only in the foot: " + name(e));
+    for (const e of document.querySelectorAll(".tft :is(button,a,input)")) if (visible(e) && box(e).right > innerWidth + 0.5) out.push("j: a control of the foot ends outside the window: " + name(e));
     if (!label.endsWith("chat") && !(track && track.clientWidth >= 900 ? scrolls(pane) : scrolls(body))) out.push("j: the part that holds the tab does not scroll: " + (track?.clientWidth >= 900 ? ".tpane" : ".tbd"));
     const facts = document.querySelector(".tfx"), over = label === "track overview";
     if (facts && visible(facts) !== (track.clientWidth >= 900 || over)) out.push("j: the facts are " + (visible(facts) ? "" : "not ") + "drawn: .tfx");
@@ -484,6 +489,49 @@ async function main() {
     await tap("Escape"); await sure("Escape closes the peek", "!location.search && !document.querySelector('.track') && !!document.querySelector('.hrow')");
     // The person reads in the peek: after a click there the keys that scroll are its own, and the selection stays. j still moves it.
     const go = async (path, ready = "!!document.querySelector('.track .tabs')") => { await send("Page.navigate", { url: base + path }); await sure("open " + path, ready); }, size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    // The foot of a track: inside Herdr the Reply box and Open agent are on one line; elsewhere Open agent is a link to the chat.
+    const replied = seeded.run.reply, send9 = ".tft form[action='/reply'] button", open9 = ".tft form[action='/focus'] button", foot9 = "/track?repo=/r/forge&path=/w/feat-x&tab=plan";
+    seeded.run.reply = true;
+    for (const [width, mobile] of [[390, true], [1280, false]]) {
+      await send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile });
+      await go(foot9 + "&in=herdr", "!!document.querySelector(" + JSON.stringify(send9) + ") && !!document.querySelector(" + JSON.stringify(open9) + ")");
+      const wrong = await run("(() => { const s = document.querySelector(" + JSON.stringify(send9) + ")?.getBoundingClientRect(), o = document.querySelector(" + JSON.stringify(open9) + ")?.getBoundingClientRect(); return [location.search.includes('in=') && 'the address keeps the mark', (!s || !o || o.left < s.right) && 'Open agent is not right of Send', s && o && Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send'].filter(Boolean).join(', '); })()");
+      if (wrong) lines.push("foot " + width + ": " + wrong);
+      for (const l of await run("(" + inPage + ")(" + width + ",'track plan')")) lines.push("foot " + width + ": " + l);
+      if (shots) writeFileSync(join(shots, "track-foot-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      await run("sessionStorage.removeItem('forge.herdr')");
+      await go(foot9, "[...document.querySelectorAll(\".tft a[href*='tab=chat']\")].some((a) => a.textContent === 'Open agent')");
+    }
+    // The Chat tab: inside Herdr Open agent stands right of Send in the chat's own box, also over a phone's keyboard; elsewhere it is not drawn.
+    const chat9 = "/track?repo=/r/forge&path=/w/feat-x&tab=chat", shown9 = "!!document.querySelector('.toagent')?.checkVisibility()";
+    // beside: in the peek, the narrowest box of a wide window. The meta is a terminal chat's longest usual one: the relay of the seed has a short one.
+    for (const [width, height, mobile, beside = false] of [[390, 844, true], [360, 844, true], [390, 500, true], [1280, 844, false], [1280, 844, false, true]]) {
+      await send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+      const path9 = beside ? "/?peek=/w/feat-x&tab=chat" : chat9, size9 = width + "x" + height + (beside ? "-peek" : "");
+      await go(path9 + "&in=herdr", shown9);
+      await run("document.querySelector('#meta').textContent = 'claude · terminal · 42% of context'");
+      const wrong = await run("(() => { const s = document.querySelector('.compose .round').getBoundingClientRect(), o = document.querySelector('.toagent').getBoundingClientRect(), c = document.querySelector('.compose').getBoundingClientRect(), k = document.querySelector('.keyrow').getBoundingClientRect(); return [c.right > innerWidth + 0.5 && 'the chat box ends outside the window', k.height > 46 && 'a text of the key row wraps', !" + shown9 + " && 'Open agent is not drawn', o.left < s.right && 'Open agent is not right of Send', o.right > innerWidth + 0.5 && 'Open agent ends outside the window', Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send', Math.abs(c.bottom - innerHeight) > 1 && 'the chat box does not end at the bottom of the window'].filter(Boolean).join(', '); })()");
+      if (wrong) lines.push("chat " + size9 + ": " + wrong);
+      if (!beside) for (const l of await run("(" + inPage + ")(" + width + ",'track plan chat')")) lines.push("chat " + size9 + ": " + l);
+      if (shots) writeFileSync(join(shots, "track-chat-herdr-" + size9 + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      await run("window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') { __posts.push(u); return new Promise(() => {}); } return f(u, o); }; } document.querySelector('.toagent').click()");
+      await sure("a tap on the chat's Open agent is held, " + size9, "document.querySelector('.toagent').ariaDisabled === 'true' && __posts.join() === '/focus'");
+      await run("sessionStorage.removeItem('forge.herdr')");
+      await go(path9, "!!document.querySelector('.chat .user')");
+      if (await run(shown9)) lines.push("chat " + size9 + ": Open agent is drawn outside Herdr");
+    }
+    await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    seeded.run.reply = replied;
+    // A very low window (a phone held sideways, under its browser's bars): a question that waits can be answered, and the foot gives it the room. In a higher window the foot stays beside it.
+    asks(true);
+    for (const [height, foot] of [[260, false], [500, true]]) {
+      await size(844, height); await go("/track?repo=/r/forge&path=/w/feat-x&tab=overview", "!!document.querySelector('.tcd button[value=Merge]')");
+      if (!(await run("(() => { const e = document.querySelector('.tcd button[value=Merge]'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)); })()"))) lines.push("foot 844x" + height + ": the question cannot be answered");
+      if ((await run("!!document.querySelector('.tft')?.checkVisibility()")) !== foot) lines.push("foot 844x" + height + ": the foot is " + (foot ? "not " : "") + "drawn beside a question");
+    }
+    asks(false);
     const press1 = async (sel) => { const p = await run("(() => { const b = document.querySelector(" + JSON.stringify(sel) + ").getBoundingClientRect(); return { x: b.left + 4, y: b.top + 4 }; })()"); for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 }); };
     await size(1280, 420); await go("/?peek=/w/feat-x");
     const top9 = "document.querySelector('.track .tbd').scrollTop", same9 = shows("/w/feat-x", "document.querySelector('.cur').dataset.row.includes('c9')");

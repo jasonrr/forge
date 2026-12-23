@@ -294,6 +294,16 @@ test("CHAT_CSS declares each selector once, and holds no rule of an unused piece
   assert.ok(CHAT_CSS.includes(".compose{grid-row:2;"), ".compose is placed in row 2 explicitly");
 });
 
+test("the tab: Open agent stands right of Send, drawn hidden, names a form outside the chat's, and its reason has a line of its own", () => {
+  const relay = { id: "a", state: "idle", why: null, kind: "claude", cwd: "/w" };
+  for (const h of [chatTab({ place, relay }), chatTab({ place: { ...place, term: true }, relay: { ...relay, term: true, interrupt: true, reply: true } })]) {
+    assert.match(h, /<button class="round" title="Send">(?:(?!<\/button>).)*<\/button><button form="openagent" class="toagent" hidden>Open agent<\/button><\/div><\/form>/s);
+    assert.match(h, /<\/form><p class="hints whyoff" hidden><\/p><\/div>/);
+    assert.equal(h.split('form="openagent"').length, 2);
+    assert.ok(!h.includes('id="openagent"'), "Track draws that form, outside the chat");
+  }
+});
+
 test("the tab: the log scrolls in its own box, with an empty invite, the key switch and a scoped stylesheet", () => {
   const h = chatTab({ place, relay: { id: "a", state: "idle", why: null, kind: "claude", cwd: "/w" } });
   assert.ok(h.includes('<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>No message yet</h3><p>Tell claude what to do on this track.</p></div><div id="chat" class="chat" data-chat="a"></div></div>'));

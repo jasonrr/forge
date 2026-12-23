@@ -6,13 +6,14 @@ import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { EMPTY } from "./model.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
 import { Chat, pastedFrom, uploadPicture } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
 import { MAX_PICTURE as KEPT } from "./pictures.js";
+import { OPEN_AGENT as KEPT_LABEL } from "./model.js";
 import { html } from "./vendor/htm-preact.mjs";
 
 const VENDOR = new URL("./vendor/htm-preact.mjs", import.meta.url);
@@ -163,6 +164,16 @@ const formOf = (row, action, hidden, buttons) => {
 };
 const page = (...forms) => { const p = { forms, querySelectorAll: () => p.forms }; return p; };
 const look = (b) => [b.firstChild.data, b.disabled || held(b), b.classes.has("going"), b.attrs["aria-busy"] ?? null];
+
+test("taps: a button that names its form from outside it is held with the form's own, and let go at the end", () => {
+  const out = { ...button("Open agent"), tagName: "BUTTON" }, form = formOf(null, "/focus", { key: "k" }, []), taps = tapsOf(page(form));
+  out.classList = { add() {}, remove() {} };
+  form.elements = [{ tagName: "INPUT" }, out];
+  taps.begin("t1", form, out);
+  assert.deepEqual([held(out), out.firstChild.data], [true, "Open agent…"]);
+  taps.end("t1");
+  assert.deepEqual([held(out), out.firstChild.data], [false, "Open agent"]);
+});
 
 test("a pending question freezes both answer forms across redraws and releases them for retry", () => {
   const answer = () => formOf(null, "/reply", { card: "c", expectAsk: "q" }, [button("Send")]);
@@ -903,19 +914,65 @@ test("Track: the plan's count is the one of the list, also when only the run kno
   assert.doesNotMatch(txt(one(pr, "p", "tpr")), /·\s*(·|$)/);
 });
 
+test("Track: what the foot of an open track holds", () => {
+  const focus = { label: OPEN_AGENT, focus: { key: "k" } }, href = { label: OPEN_AGENT, cls: "btn", href: "/track?tab=chat" }, off = { label: OPEN_AGENT, off: NOT_IN_HERDR }, stop = { label: "Stop", post: "/stop" };
+  const none = { reply: { questions: [] } }, noReply = { noReply: { card: "c", why: "w" } }, questions = { reply: { questions: [{ text: "q" }] } };
+  const foot = (open, ask, chat, more = {}) => footOf({ acts: open ? [stop, open] : [stop], ask, chat, edit: null, talks: false, ...more });
+  assert.deepEqual(foot(focus, none, true), { reply: none, message: false, open: focus });
+  assert.deepEqual(foot(focus, null, true), { reply: null, message: true, open: focus });
+  assert.deepEqual(foot(href, null, true), { reply: null, message: true, open: null });
+  assert.deepEqual(foot(href, none, true), { reply: none, message: false, open: href });
+  assert.deepEqual(foot(focus, noReply, true), { reply: null, message: true, open: focus });
+  assert.deepEqual(foot(focus, noReply, false), { reply: noReply, message: false, open: focus });
+  for (const ask of [{ requests: [{}] }, { approve: {} }, questions]) assert.deepEqual(foot(focus, ask, true), { reply: null, message: true, open: focus });
+  assert.deepEqual(foot(off, null, false), { reply: null, message: false, open: off });
+  assert.equal(foot(null, null, false), null);
+  for (const more of [{ edit: {} }, { talks: true }]) for (const ask of [null, none]) assert.equal(foot(focus, ask, true, more), null);
+});
 test("Track: every form of a track posts its place, each part of it once; what waits for the person is on every tab", async () => {
   const MERGE = { id: "rq9", kind: "build", backend: "files", run_card: "c9", questions: [{ text: "Merge it?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], recommended: "merge" };
   const RUN = { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", worktree: "/w/feat-x" };
   for (const tab of ["overview", "plan"]) for (const [opts, card, foot] of [[{ run: {}, requests: [MERGE] }, ["/answer", "/answer"], []], [{ run: RUN }, [], ["/reply"]], [{ run: { ...RUN, reply: false, runState: "asking", approve: { text: "Bash: ls", id: "s1" } } }, ["/approve"], []], [{}, tab === "plan" ? null : [], []]]) {
     const data = await trackData({ tab }, opts), list = trackTree(data), formsIn = (c) => isClass(list, c).flatMap((n) => under(n)).filter((n) => n.tag === "form"), forms = [...formsIn("tcd"), ...formsIn("tft")];
-    assert.deepEqual(formsIn("tcd").map((n) => n.props.action), card && [...card, ...data.rail.acts.filter((a) => !a.href && !a.done).map((a) => a.post ?? "/focus")] || []);
-    assert.deepEqual(formsIn("tft").map((n) => n.props.action), foot);    for (const f of forms) for (const [k, v] of Object.entries({ ...PLACE, tab })) assert.deepEqual(under(f).filter((n) => n.props.name === k).map((n) => n.props.value), [v], f.props.action + " " + k);
+    assert.deepEqual(formsIn("tcd").map((n) => n.props.action), card && [...card, ...data.rail.acts.filter((a) => a.label !== OPEN_AGENT && !a.href && !a.done).map((a) => a.post ?? "/focus")] || []);
+    assert.deepEqual(formsIn("tft").map((n) => n.props.action), [...foot, ...(data.rail.acts.some((a) => a.label === OPEN_AGENT && a.focus) ? ["/focus"] : [])]);
+    for (const f of forms) for (const [k, v] of Object.entries({ ...PLACE, tab })) assert.deepEqual(under(f).filter((n) => n.props.name === k).map((n) => n.props.value), [v], f.props.action + " " + k);
   }
 });
 
 test("Track: with a chat and no reply that the run takes, the foot leads to the chat, but not from the chat itself nor under an open editor", async () => {
   const foot = (d) => isClass(trackTree(d), "tft").flatMap((n) => under(n)).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href.includes("tab=chat")]), RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 }, d = await trackData({ tab: "plan" }, { relays: [RELAY] });
   assert.deepEqual([foot(d), foot(await trackData({ tab: "chat" }, { relays: [RELAY] })), foot({ ...d, pane: { ...d.pane, edit: { text: "", base: "", file: "x.md", branch: "b" } } }), foot(await trackData({ tab: "plan" }))], [[["Message the agent", true]], [], [], []]);
+  const opened = (act) => { const l = isClass(trackTree({ ...d, rail: { ...d.rail, acts: [{ label: OPEN_AGENT, ...act }] } }), "tft").flatMap((n) => under(n)); return [l.filter((n) => n.tag === "a").map(txt), l.filter((n) => n.tag === "form").map((n) => n.props.action)]; };
+  assert.deepEqual([opened({ focus: { key: "k", repo: "/r/forge", track: "/w/feat-x", tab: "plan" } }), opened({ cls: "btn", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat" })], [[["Message the agent"], ["/focus"]], [["Message the agent"], []]]);
+});
+
+test("Track: on the Chat tab the chat's Open agent has a form of its own, outside the chat, only for a terminal inside Herdr", async () => {
+  const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 }, d = await trackData({ tab: "chat" }, { relays: [RELAY] }), plan = await trackData({ tab: "plan" }, { relays: [RELAY] });
+  const focus = { key: "k", repo: "/r/forge", track: "/w/feat-x", tab: "chat" }, seen = (data, act) => trackTree({ ...data, rail: { ...data.rail, acts: act ? [{ label: OPEN_AGENT, ...act }] : [] } }, { opened: true });
+  const forms = (list) => list.filter((n) => n.props.id === "openagent"), chat = (list) => list.find((n) => n.tag === "chat").props.agent;
+  const list = seen(d, { focus }), [form] = forms(list);
+  assert.deepEqual([forms(list).length, form.props.action, hidden(form), forms(pane(list)).length], [1, "/focus", focus, 0]);
+  assert.deepEqual(chat(list), { label: OPEN_AGENT, focus });
+  const off = seen(d, { off: "No Herdr window is open." });
+  assert.deepEqual([forms(off).length, chat(off).off], [0, "No Herdr window is open."]);
+  for (const [data, act] of [[d, { href: "/track?tab=chat" }], [d, null], [d, { off: NOT_IN_HERDR }], [plan, { focus }]]) assert.deepEqual([forms(seen(data, act)).length, chat(seen(data, act))], [0, null]);
+});
+
+test("Track: Open agent in the foot is the yellow button while the agent waits for the person, also beside a Reply box, and never beside a question", async () => {
+  const RUN = { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", worktree: "/w/feat-x" }, d = await trackData({ tab: "plan" }, { run: RUN });
+  const yellow = (ask) => isClass(trackTree({ ...d, rail: { ...d.rail, ask, acts: [{ label: OPEN_AGENT, focus: { key: "k", repo: "/r/forge" } }] } }), "you").map(txt);
+  assert.deepEqual([yellow(d.rail.ask), yellow({ noReply: { card: "f1", why: "Not now." } }), yellow(null)], [[OPEN_AGENT], [OPEN_AGENT], [OPEN_AGENT]]);
+  assert.deepEqual(yellow({ reply: { ...d.rail.ask.reply, questions: [{ text: "Which?", options: ["A", "B"] }] } }), []);
+});
+
+test("Track: where the foot leaves Open agent out, the card's first button stays the yellow one; the foot's link to the chat stays in the peek", async () => {
+  const RUN = { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", state: "running", worktree: "/w/feat-x" }, d = await trackData({ tab: "plan" }, { run: RUN }), LINK = { label: OPEN_AGENT, cls: "btn", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat" }, RETRY = { label: "Try again", post: "/retry", fields: { card: "f1" } };
+  const draw = (over, ask, props) => trackTree({ ...d, ...over, rail: { ...d.rail, ask, acts: [LINK, RETRY] } }, props);
+  assert.deepEqual(isClass(draw({ chat: { id: "ab12cd34", html: "" } }, null), "you").map(txt), ["Try again"]);
+  assert.deepEqual(isClass(draw({ chat: null }, null), "you").map(txt), [OPEN_AGENT]);
+  const peek = routeOf("/?repo=%2Fr%2Fforge&peek=%2Fw%2Ffeat-x&tab=plan"), foot = isClass(draw({}, { reply: { card: "f1", expectAsk: "", questions: [] } }, { route: peek, frame: "peek" }), "tft").flatMap((n) => under(n)).find((n) => n.tag === "a");
+  assert.deepEqual([txt(foot), foot.props.href.startsWith("/?"), foot.props.href.includes("tab=chat")], [OPEN_AGENT, true, true]);
 });
 
 test("Track: an empty tab says what it waits for, with the row's step and no Pause; a file that cannot be read says so", async () => {
@@ -1102,6 +1159,16 @@ test("takeable: which files become pictures of a message, and why another does n
   assert.deepEqual(takeable([a, b], 6), { take: [], refused: [four] });
   assert.deepEqual(takeable([a, b], 3, "start"), { take: [a], refused: ["At most 4 pictures in one start."] }); // Start work's
   assert.deepEqual(takeable([f("x.pdf", "application/pdf"), f("y.png", "image/png", MAX_PICTURE + 1), a], 3), { take: [a], refused: ["Not a PNG, JPEG, GIF or WebP picture: x.pdf", "A picture is at most 7 MiB: y.png"] });
+});
+
+test("Open agent: the terminal inside Herdr, the chat elsewhere, and off with its reason when there is neither", () => {
+  assert.equal(OPEN_AGENT, KEPT_LABEL); // the page's copy of model.js's word
+  const focus = { label: OPEN_AGENT, focus: { key: "k", repo: "/r" } }, chat = "/track?repo=r&path=p&tab=chat", link = { label: OPEN_AGENT, cls: "btn", href: chat }, stop = { label: "Stop", post: "/stop", fields: {} };
+  assert.deepEqual(actsHere([{ ...focus, chat }, stop], true), [{ ...focus, chat }, stop]);
+  assert.deepEqual(actsHere([{ ...focus, chat }, stop], false), [link, stop]);
+  assert.deepEqual(actsHere([{ label: OPEN_AGENT, off: "No Herdr window is open on this machine.", chat }], false), [link]);
+  assert.deepEqual(actsHere([focus], false), [{ label: OPEN_AGENT, off: NOT_IN_HERDR }]);
+  assert.deepEqual(actsHere([link], false), [link]);
 });
 
 test("sendable: a text or a picture, and no picture that is on its way or failed", () => {

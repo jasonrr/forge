@@ -2078,3 +2078,15 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Codex updates its plugins by itself when it starts, and its hook trust is for one exact copy → a trust saved by a script was gone 7 seconds later, and the hooks ended with an error that an ACP client never sees. Set `APP_SERVER_LOGS` to a folder for codex-acp and read `hook/completed` there.
 - A probe for "do the hooks fire" ran in a scratch repository with no GitHub remote, where `muster track` makes no run and says nothing → it could not pass. Run the step by hand in the scratch first, and only then blame the agent.
 - codex-acp words a decline or a cancel of a late question as "The user declined to answer this question." → a client that cannot show a question must answer with an error, which tells the agent nothing.
+## open-agent-in-the-message-bar (PR #914, 2026-12-23)
+
+- A plan checked a new control of the chat's key row at 390 and 1280 px only, and in the peek (410 px of a 1280 px window) the control was outside the screen: an implicit grid column (`.chatbox` with no `grid-template-columns`) grows to the smallest width of its content → a control added to the chat's box is checked in the peek and at 360 px too, with a terminal chat's long meta, and a grid that holds a flex row names its column `minmax(0,1fr)`.
+- The plan's own snippet took the yellow from Open agent beside a Reply box, because `ask` in `Track` also holds a plain Reply → a rule about "a question waits" reads `asks`, never `ask`.
+- A bar that is now always drawn took the last room from a question in a window 260 px high (a phone held sideways) → a change that keeps a part on screen at all times is checked at the lowest window with a question open: can its buttons still be hit?
+- The card gave up its yellow button for one that the foot then left out, so a waiting track had no main button → the part that draws a button says who has the colour, not the data it was picked from.
+
+## release-row-and-remove-worktree (PR #916, 2026-12-23)
+
+- An agent that Home starts for one small job in the main checkout stays open when the job is done, and the relay lets one agent run in a folder → the first "Remove worktree" worked and each later one failed with "a relay already runs in this folder". A job of fixed commands with no judgement is run by the server itself, not by an agent.
+- A release request sits on the card of the newest change, so a row built from that card said the branch, activity and pull request of one run under the title "Release 4 changes" → a row whose title is about several things takes no fact from one of them.
+- `git worktree remove` without force deletes new files and exits 0 when the config has `status.showUntrackedFiles=no` → pass `-c status.showUntrackedFiles=normal`.
