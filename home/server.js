@@ -149,7 +149,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const atWork = (address) => address !== null && A.agents(null).some((a) => a.address === address && (a.status === "working" || a.status === "blocked"));
   const started = (key, what = "") => [...taps.values()].some((t) => t.key === key && (Date.now() - t.at < 60000 || (t.what === what && atWork(t.address))));
   // The step a tap's work is at now, told to every open page: the app that sent the tap knows it by its id, and any other one ignores it. A tap with no id says nothing.
-  const say = (text) => { const id = tap.getStore()?.id; if (id) for (const s of pageStreams) s.write(`event: progress\ndata: ${JSON.stringify({ tap: id, text })}\n\n`); };
+  // steps keeps the last step of each tap until its answer: a page can send a tap before its stream is open, or while it opens another one, and gets the step when the stream opens (#894).
+  const steps = new Map(); // tap id -> text
+  const tellStep = (s, id, text) => s.write(`event: progress\ndata: ${JSON.stringify({ tap: id, text })}\n\n`);
+  const say = (text) => { const id = tap.getStore()?.id; if (!id) return; steps.set(id, text); for (const s of pageStreams) tellStep(s, id, text); };
   const call = { changed() {}, say, spawn(fn) { Promise.resolve().then(() => fn(call)).catch(() => {}); } }; // a page is drawn once: nothing to redraw
   const hereOf = (params) => { const r = core.repos.find((x) => x.root === params.get("repo")) ?? core.repos[0]; return r ? { root: r.root, on: null } : null; };
   const go = (path, params = {}) => { const q = Object.entries(params).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"); return { status: 303, headers: { location: q ? `${path}?${q}` : path } }; };
@@ -445,7 +448,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const toast = toastOf(told()), ok = !told()?.bad, field = told()?.field; // field: what a refused Start is about ("repo", "what", "place", "kind" or "model"), for the app to say the reason there
     return json(r.status === 303 ? { ok, toast, location: r.headers.location } : { ok: false, ...(field ? { field } : {}), toast: toast ?? { tone: "stop", title: "Nothing ran.", text: "", sticky: false } });
   };
-  return (req) => (req.method === "POST" && !req.release && wantsJson(req) ? tap.run({ said: null, id: tapId(req.form.get("tap")) }, async () => asJson(await route(req))) : route(req));
+  return (req) => (req.method === "POST" && !req.release && wantsJson(req) ? tap.run({ said: null, id: tapId(req.form.get("tap")) }, async () => { try { return asJson(await route(req)); } finally { steps.delete(tapId(req.form.get("tap"))); } }) : route(req));
   async function route(req) {
     const { method, path, query, form } = req, release = req.release === true, other = req.other ?? "";
     if (release) return releaseApp(req);
@@ -507,6 +510,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         if (!pageStreams.size) { follower = watch({ paths, onChange }); startTimers(); }
         pageStreams.add(s);
         write(": ok\n\n");
+        for (const [id, text] of steps) tellStep(s, id, text);
         (async () => {
           if (s.path) {
             try { // a commit or a branch change in this worktree appends to its own HEAD log; "logs/HEAD", not "logs": the latter is the main checkout's shared folder
