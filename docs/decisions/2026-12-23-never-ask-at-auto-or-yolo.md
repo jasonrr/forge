@@ -20,8 +20,8 @@ Forge's hook says no. The setting is not used.
 - A Claude that forge or the relay starts at mode `auto` or `yolo` gets `FORGE_NEVER_ASK=1` in its environment. Each side decides it in one place from the mode: the forge side in `home/model.js`, `multiplexers/tmux.py` and the rule in `multiplexers/README.md`; the engine in `engine/muster/relay.py`. Neither side imports the other.
 - With that variable, `hooks/track.sh` answers a Claude `PermissionRequest` at once with a denial and reports nothing. So the row stays Working. This holds for a helper too, and in every folder.
 - Both say no only while Claude's own permission mode is `auto`, `bypassPermissions` or `dontAsk`. In another mode (`default`, `acceptEdits`, `plan`) Claude asks for ordinary work, and a denial of each request would stop the agent. There the requests stay as they were.
-- `AskUserQuestion` and `ExitPlanMode` are questions to the person, not permissions. They stay as they are at every mode.
-- The relay takes `--mode`, keeps it over a Restart, sets the variable, and rejects such a request itself. It never allows one. A permission stays the person's to give; here nobody gives it.
+- `AskUserQuestion` and `ExitPlanMode` are questions to the person, not permissions. They stay as they are at every mode. A relay session has no `AskUserQuestion` (claude-agent-acp 0.117.1 takes it away, with or without this change), so there the denial tells the agent to say in its last message what was denied.
+- The relay takes `--mode`, keeps it over a Restart, sets the variable, and rejects such a request itself. It never allows one. When the relay's answer comes before the hook's, the agent reads the adapter's text "User refused permission to run tool" in place of forge's message; the turn goes on in both cases (seen live 2026-12-23, `engine/tests/contract/hooks/permission-auto.json`). A permission stays the person's to give; here nobody gives it.
 - Mode `ask` stays as it was. So does an agent that a person started by hand: it has no variable.
 
 **Accepted:** a command that matches one of the person's own `permissions.ask` rules is also denied at once at these modes.
