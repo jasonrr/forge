@@ -2014,3 +2014,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## a queued merge that GitHub drops: #852 (2026-12-23)
 
 - A pull request that waits in a GitHub merge queue has `autoMergeRequest: null` (7 of 7 read live in nixpkgs, kibana and servo), and `gh pr view --json` 2.108 has no field for the queue → "open with no auto-merge" does not mean that the queue dropped it. Read `isInMergeQueue` and `autoMergeRequest` together by GraphQL (`decisions.queue_state`).
+
+## never-ask-at-auto-or-yolo (PR #883, 2026-12-23)
+
+- a reviewer probed `hooks/track.sh` with edge payloads and no fake `muster` on PATH → a held request reached the live muster of this worktree's run; a review brief for a hook must say to put a fake `muster` first on PATH.

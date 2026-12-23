@@ -32,3 +32,7 @@ Forge's hook says no. The setting is not used.
 
 - **Claude's own setting.** Rejected by the owner: it takes the question tool away, and the hook must change in any case.
 - **The hook reads the mode from the dev-loop file.** Rejected: a mode given at launch wins over the file, and an agent that a person started by hand would be denied too.
+
+## Deviations
+
+- T1 commit 27f03a30 — deviation: none; one more test case (`MUSTER_PANE` set) after the review — not fixed: none
