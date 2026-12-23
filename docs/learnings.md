@@ -1986,3 +1986,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A walk that sends a real POST to the seeded server changes the data for every later step → the failure showed 40 steps further, as "Invalid parameters". A walk of what the page does with an answer fakes the answer.
 - Chrome fires `change` on a dirty text field when it is removed, and Preact has taken the form's hidden fields out by then → the kept text got a name with no track in it. Listen to `input` for a text and to `change` only for a radio or a box.
 - A walk waited until a button was drawn, not until it was on → it failed in 1 of 3 runs. Wait for the state that the next step needs.
+- A walk pressed ArrowDown when `scrollTop` had its last value, some frames before Chrome's `scrollend` → Chrome dropped the key and the walk failed in 1 of 180 rounds. After a key that scrolls, wait for `scrollend`, not for the number.
