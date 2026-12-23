@@ -59,7 +59,19 @@ def done(status, option=None):
     update({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": status, "rawOutput": option})
 
 
-last_model_call = None
+def form(want):
+    """What claude-agent-acp 0.117.1 sends for AskUserQuestion to a client that announced elicitation.form (seen live)."""
+    properties = {}
+    for i, (question, many, options) in enumerate(want):
+        choices = [{"const": o, "title": o, "description": f"You prefer {o}."} for o in options]
+        properties[f"question_{i}"] = {"title": "Color", **({"description": question} if len(want) > 1 else {}),
+                                       **({"type": "array", "items": {"anyOf": choices}} if many else {"type": "string", "oneOf": choices})}
+        properties[f"question_{i}_custom"] = {"type": "string", "title": "Other"}
+    return {"mode": "form", "sessionId": "s1", "toolCallId": "t1", "requestedSchema": {"type": "object", "properties": properties},
+            "message": want[0][0] if len(want) == 1 else "Please answer the following questions."}
+
+
+last_model_call = client = None
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"fake picture one").decode()
 PNG2 = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"fake picture two").decode()
 
@@ -96,6 +108,16 @@ def prompt(message):
         outcome = read_until(lambda m: m.get("id") == 100 and "method" not in m)["result"]["outcome"]
         done("failed" if outcome.get("optionId") in (None, "reject_once") else "completed", outcome.get("optionId"))
         chunk(json.dumps(outcome))
+        send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        return
+    if text.startswith("FORM "):  # one form; the answer it got comes back as a chunk
+        want = json.loads(text.removeprefix("FORM "))
+        send({"id": 0, "method": "elicitation/create", "params": form(want) if isinstance(want, list) else want})
+        chunk(json.dumps(read_until(lambda m: m.get("id") == 0 and "method" not in m)["result"]))
+        send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        return
+    if text == "CLIENT":
+        chunk(json.dumps(client))
         send({"id": message["id"], "result": {"stopReason": "end_turn"}})
         return
     if text.startswith("MODE "):  # the agent's permission mode changes
@@ -143,6 +165,8 @@ def main():
         message = read()
         method = message.get("method")
         if method == "initialize":
+            global client
+            client = message["params"]["clientCapabilities"]
             capabilities = {"loadSession": True}
             if "--takes-images" in sys.argv:
                 capabilities["promptCapabilities"] = {"image": True}

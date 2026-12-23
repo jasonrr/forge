@@ -2021,7 +2021,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - a captured payload keeps Claude's key `effort`, whose value `medium` is a retired word → `hooks/glossary.test.sh` fails on the fixture; run that check in the Verify of every task that adds a file.
 - `permissions.denyInsteadOfPrompting` still calls the `PermissionRequest` hook and waits for it, and takes `AskUserQuestion` out of the session → a held hook then hangs the agent, and the agent cannot ask the person; deny in the hook instead (Claude Code 2.1.357).
 - a live Claude started with `--plugin-dir <worktree>` writes `tsconfig.json` and `.claude-plugin/types/` into that worktree → remove both after the proof, before a commit.
-- a relay session of Claude has no `AskUserQuestion` (claude-agent-acp 0.117.1) → a text that tells the agent to ask with it must also say what to do without it.
+- a session can lack `AskUserQuestion` (claude-agent-acp takes it away from a client that announces no `elicitation.form`; see `## relay-question-tool`) → a text that tells the agent to ask with it must also say what to do without it.
 - the relay's start thread writes a fact from the session answer while its reader thread already takes updates → an older value can replace a newer one; write the answer's value only when no update came first.
 - a start that goes around a multiplexer's own agent start loses that multiplexer's settings for new agents (Orca's permission setting) → name what is lost in the design.
 
@@ -2055,6 +2055,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: a relay removes its socket before it frees its lock → a restart that waits only for the socket can start the new relay too early, and it ends at once; wait for the lock, the last thing a process lets go.
 - A reason that stands only in a request's question text is not seen beside a button that is off, whose own line still said what a tap would do → say the reason in the button's own line, in place of what a tap would do.
 
+## relay-question-tool (issue #898, 2026-12-23)
+
+- muster: claude-agent-acp drops `AskUserQuestion` when the client's `initialize` does not announce `elicitation.form`, and says nothing → the agent asks in plain text, and Home shows only "the agent stopped and waits for your message". With it announced, the question comes as `elicitation/create` beside the `PermissionRequest` hook; an answer to either ends the other (`$/cancel_request`). So when an adapter seems to lack a tool, read what it asks of the client's capabilities first.
+- muster: with `elicitation.form` announced, an MCP server's own form comes by the same method and can use the same field names → it would pass as the agent's question; only the agent's form has a `toolCallId`, so ask for that.
+- `(bash scripts/test-engine.sh …) &` in a script → the shell starts the job with SIGINT ignored, no child can trap it, and `test_a_start_stopped_while_it_waits_ends_its_server_and_itself[2]` fails each time; start the suite in the foreground or with the harness's own background option.
 ## tap-on-release-row (PR #905, 2026-12-23)
 
 - A click handler on a whole row also gets the click that ends a drag, so marking text to copy it opened the row, and a mark dragged out of an open part closed it → a tap on something that holds text checks `getSelection().isCollapsed`.
