@@ -21,8 +21,8 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
   const fetch = async (url, init) => { const up = url.startsWith("/chat/upload?"); (up ? ups : posts).push([url, init]); const a = await (up ? fetch.upload ?? { ok: true, id: "id" + ups.length + ".png" } : fetch.answer); if (a instanceof Error) throw a; return typeof a === "number" ? { status: a, json: async () => JSON.parse("Wrong site.") } : { status: 200, json: async () => a }; }; // a number: that status, with plain text
   fetch.answer = { ok: true };
   let byId, sc;
-  const so = (h) => (/data-send-off="([^"]*)"/.test(h) ? { sendOff: /data-send-off="([^"]*)"/.exec(h)[1] } : {});
-  const el = (id, h = "") => ({ id, dataset: so(h), _h: h, get outerHTML() { return this._h; }, set outerHTML(x) { this._h = x; this.dataset = so(x); }, hidden: false, textContent: "", className: "", children: [], up: null,
+  const so = (h) => ({ working: h.includes("data-working") ? "" : undefined, stopOff: /data-stop-off="([^"]*)"/.exec(h)?.[1], ...(/data-send-off="([^"]*)"/.test(h) ? { sendOff: /data-send-off="([^"]*)"/.exec(h)[1] } : {}) });
+  const el = (id, h = "") => ({ id, matches: () => false, dataset: so(h), _h: h, get outerHTML() { return this._h; }, set outerHTML(x) { this._h = x; this.dataset = so(x); }, hidden: false, textContent: "", className: "", children: [], up: null,
     get lastElementChild() { return this.children.at(-1) ?? null; },
     set innerHTML(x) { this.firstElementChild = el(/id="([^"]*)"/.exec(x)[1], x); },
     append(...cs) { for (const c of cs) { if (c.up) c.up.children = c.up.children.filter((x) => x !== c); else if (sc) sc.scrollHeight += 100; c.up = this; this.children.push(c); if (c.id) byId.set(c.id, c); } },
@@ -34,10 +34,10 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
   vm.runInContext(SRC, context);
   const mount = ({ chat = "ab12cd34", track = "/w" } = {}) => {
     byId = new Map(); sc = undefined;
-    for (const id of ["chat", "live", "queued", "latest", "reconnecting", "said", "log", "thumbs"]) byId.set(id, el(id));
+    for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "live", "queued", "latest", "reconnecting", "said", "log", "thumbs"]) byId.set(id, el(id));
     const ids = byId, log = sc = Object.assign(byId.get("log"), { scrollTop: top, scrollHeight: height, clientHeight: client });
     byId.get("chat").dataset = { chat };
-    const keys = [], listeners = {}, captured = [], box = { tagName: "TEXTAREA", dataset: {}, placeholder: "Message claude…", disabled: false, value: "" }, btn = { disabled: false }, place = { repo: "/r", track, chat }, classes = new Set(), attach = { hidden: false, querySelector: () => ({ focus() {} }) };
+    const keys = [], listeners = {}, captured = [], box = { tagName: "TEXTAREA", dataset: {}, placeholder: "Message claude…", disabled: false, value: "" }, btn = { disabled: false }, place = { repo: "/r", track, chat }, classes = new Set(), attach = { hidden: false, focus() {}, querySelector: () => ({ focus() {} }) };
     const form = { action: "http://h/chat/send", box, btn, get fields() { return [["text", box.value]]; }, querySelector: (s) => (s === "textarea" ? box : s === "button.round" ? btn : { value: place[/name=(\w+)/.exec(s)[1]] }), requestSubmit() { form.asked = (form.asked ?? 0) + 1; } };
     box.form = form;
     const root = { querySelector: (s) => (s[0] === "#" ? ids.get(s.slice(1)) ?? null : s === ".chatbox" ? { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) }, contains: (x) => x === box } : s === ".attach" ? attach : form), querySelectorAll: () => keys, addEventListener: (t, fn, o) => { listeners[t] = fn; if (o?.capture) captured.push(t); } };
@@ -350,7 +350,7 @@ test("a terminal chat's status piece turns Send off with its reason, and on agai
   p.send({ id: "status", html: '<div id="status" data-send-off="A dialog is open.">x</div>' });
   assert.deepEqual([box.disabled, btn.disabled, box.placeholder], [true, true, "A dialog is open."]);
   p.send({ id: "status", html: '<div id="status" data-send-off="">x</div>' });
-  assert.deepEqual([box.disabled, btn.disabled, box.placeholder], [false, false, "Message claude…"]);
+  assert.deepEqual([box.disabled, btn.disabled, box.placeholder], [false, true, "Message claude…"]);
   p.send({ id: "status", html: '<div id="status" data-send-off="y">x</div>' });
   p.send({ id: "status", html: '<div id="status">relay</div>' });
   assert.deepEqual([box.disabled, btn.disabled, box.placeholder], [true, true, "y"]);
@@ -369,7 +369,7 @@ test("a status piece that comes during a send does not turn the button on again"
   p.send({ id: "status", html: '<div id="status" data-send-off=""></div>' });
   assert.equal(p.btn.disabled, true);
   await sent;
-  assert.equal(p.btn.disabled, false);
+  assert.equal(p.btn.disabled, true);
 });
 
 // The message shown at once (the rules are settle's, in app.test.js).
@@ -381,7 +381,7 @@ test("the message is in the chat before the post answers, last and at the bottom
   p.send({ id: "m-9", html: '<div id="m-9">working on it</div>' }); // a piece that is not the echo: the message stays the last one
   assert.match(p.byId.get("chat").lastElementChild.className, /pend/);
   done({ ok: true }); await sent;
-  assert.deepEqual([p.bubble(), p.btn.disabled], [["user pend", "hello\nthere"], false]);
+  assert.deepEqual([p.bubble(), p.btn.disabled], [["user pend", "hello\nthere"], true]);
 });
 
 test("the stream's copy before the answer replaces the message; one that was in the chat already does not", async () => {
@@ -480,9 +480,9 @@ test("text in the box outlives a reload of the page, and a message that was sent
   assert.equal(page({ kept }).box.value, "");
 });
 
-test("two messages on their way for one track, the chat opened again between them: a refusal of the second one does not lose the first", async () => {
+test("two messages on their way for one track in different chats: a refusal of the second one does not lose the first", async () => {
   const kept = new Map(), p = page({ kept }), answers = [], next = () => new Promise((r) => answers.push(r));
-  p.fetch.answer = next(); p.type("one"); p.unmount(); const again = p.mount();
+  p.fetch.answer = next(); p.type("one"); p.unmount(); const again = p.mount({ chat: "other" });
   p.fetch.answer = next(); again.type("two");
   assert.equal(page({ kept: new Map(kept) }).box.value, "one\ntwo");
   answers[1]({ ok: false, said: "No" }); await tick(); await tick();
@@ -507,7 +507,7 @@ test("Chat puts its markup in once for each chat, keeps it when the html changes
     insertBefore(n, ref) { n.parentNode?.removeChild(n); this.childNodes.splice(ref ? this.childNodes.indexOf(ref) : this.childNodes.length, 0, n); n.parentNode = this; return n; }
     appendChild(n) { return this.insertBefore(n, null); } removeChild(n) { this.childNodes = this.childNodes.filter((x) => x !== n); n.parentNode = null; return n; } remove() { this.parentNode?.removeChild(this); }
     setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; } addEventListener() {}
-    set innerHTML(h) { this.writes.push(h); this.parts = {}; for (const id of ["chat", "log", "latest", "queued", "reconnecting", "said"]) this.parts[id] = { dataset: { chat: "a" }, scrollTop: 0, scrollHeight: 1000, clientHeight: 100, hidden: true }; }
+    set innerHTML(h) { this.writes.push(h); this.parts = {}; for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "log", "latest", "queued", "reconnecting", "said"]) this.parts[id] = { dataset: { chat: "a" }, scrollTop: 0, scrollHeight: 1000, clientHeight: 100, hidden: true }; }
     querySelectorAll() { return []; }
     querySelector(s) { return s[0] === "#" ? this.parts?.[s.slice(1)] ?? null : this.form ??= { querySelector: () => ({ value: "/w", dataset: {} }) }; }
   }
@@ -736,4 +736,77 @@ test("reconnect clears the current activity as well as its history", () => {
   p.send({ id:"live", html:'<div id="live">Reading</div>' });
   p.open();
   assert.equal(p.byId.get("live").hidden, true);
+});
+
+test("Working offers Stop only in an empty slot, Enter always targets Send and either POST holds both across status changes", async () => {
+  const p = page(), stop = p.byId.get("stop"), menu = p.byId.get("stopDraft"), interrupt = p.other("/chat/stop");
+  const working = (why = "") => p.send({ id:"status", html:'<div id="status" data-working data-stop-off="' + why + '"></div>' });
+  const type = text => { p.box.value = text; p.listeners.input({ target:p.box }); };
+  assert.deepEqual([stop.hidden,p.btn.hidden,p.btn.disabled], [true,false,true]);
+  working("unavailable");
+  assert.deepEqual([stop.hidden,stop.disabled,stop.title], [false,true,"unavailable"]);
+  working();
+  assert.deepEqual(key(p,{ text:"  " }), { sent:0, prevented:1 });
+  type("draft");
+  assert.deepEqual([stop.hidden,menu.hidden,p.btn.disabled], [true,false,false]);
+  const done = later(p), stopping = p.submit(interrupt);
+  working();
+  await p.submit();
+  assert.ok(menu.disabled && p.btn.disabled);
+  done({ok:true}); await stopping;
+  assert.equal(p.box.value,"draft");
+  const answer = later(p), sending = p.submit();
+  working();
+  p.send(said("q-1","draft"));
+  assert.ok(!stop.hidden && stop.disabled);
+  await p.submit(interrupt);
+  answer({ok:true}); await sending;
+  await p.submit(interrupt);
+  assert.deepEqual(p.posts.map(([u])=>u), ["http://h/chat/stop","http://h/chat/send"]);
+  await p.advance(500);
+  assert.equal(stop.disabled,false);
+  p.fetch.upload = {ok:false,said:"No."};
+  await p.paste(img());
+  assert.ok(stop.hidden && !menu.hidden && !menu.disabled && p.btn.disabled);
+  p.thumbs()[0].children[1].onclick();
+  assert.equal(stop.hidden,false);
+});
+
+test("typing a longer reply follows the tail only for a reader already there", () => {
+  for (const top of [100, 500]) {
+    const p = page({top});
+    p.log.clientHeight = 380;
+    p.box.value = "lots of lines".repeat(50);
+    p.listeners.input({target:p.box});
+    assert.equal(p.log.scrollTop, top === 500 ? p.log.scrollHeight : top);
+  }
+});
+
+test("the image button's icon opens the picker", () => {
+  const p = page();
+  let opened = false;
+  p.byId.get("images").hidePopover = () => {};
+  p.byId.get("files").click = () => { opened = true; };
+  p.byId.get("choose").onclick({ target: { tagName:"path" } });
+  assert.ok(opened);
+});
+
+test("leaving and reopening the same chat keeps both actions held and observes settlement and the double tap window", async () => {
+  for (const send of [true, false]) {
+    const p = page(), done = later(p), interrupt = p.other("/chat/stop");
+    const working = { id: "status", html: '<div id="status" data-working></div>' };
+    p.send(working);
+    const posting = send ? p.type("hello") : p.submit(interrupt);
+    p.unmount();
+    const again = p.mount();
+    again.send(working);
+    again.submit(interrupt);
+    again.type("another");
+    assert.equal(p.posts.length, 1);
+    done({ok:true}); await posting;
+    assert.equal(again.btn.disabled, false);
+    assert.equal(again.byId.get("stopDraft").disabled, send);
+    p.advance(500);
+    assert.equal(again.byId.get("stopDraft").disabled, false);
+  }
 });

@@ -579,10 +579,10 @@ test("the event stream of a page drawn for another relay is refused, and a watch
 const GET_TRACK = () => rq({ path: "/api/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") });
 
 test("a command that fails puts its first line in the one-time line; a track with no relay runs nothing", async () => {
-  const { app } = chatSetup({ run: () => ({ code: 1, stdout: "That request has ended.\nmore", stderr: "" }) });
+  const { app } = chatSetup({ run: () => ({ code: 1, stdout: "That request has ended.\nSecond line of the error", stderr: "" }) });
   assert.equal((await app(CHAT("/chat/answer", { request: "1-1", answer: "allow" }))).status, 303);
   const page = (await app(GET_TRACK())).body;
-  assert.ok(page.includes("That request has ended.") && !page.includes("more"));
+  assert.ok(page.includes("That request has ended.") && !page.includes("Second line of the error"));
   const none = chatSetup({ relays: [] });
   await none.app(CHAT("/chat/stop", {}));
   assert.equal(none.f.calls.filter((c) => c.cmd === "muster").length, 0);

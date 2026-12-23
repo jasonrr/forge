@@ -27,7 +27,9 @@ const tool = (n, id, title, sessionUpdate = "tool_call", status = "completed") =
 const chatOf = (png) => [
   JSON.stringify({ n: 1, at: 1, kind: "said", q: 1, text: "Please make the phone layout use one side margin everywhere.", queued: false, images: [png] }),
   upd(2, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "I read the stylesheet first.\n\n- the bar uses 12 px\n- the chat uses 4 px\n\n" + "```js\nconst margin = 16;\n```\nThe picture is " + png + "\n" } }),
-  tool(3, "a", "Read home/page.js"), tool(4, "b", "Read home/chat-page.js"), tool(5, "c", "Edit home/page.js"),
+  tool(3, "a", "Read home/page.js"),
+  upd(4, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Checking the margins" } }),
+  tool(5, "c", "Edit home/page.js", "tool_call", "pending"),
 ];
 const FILES = { "/w/feat-x/docs/decisions/x.md": "# The design\n\nOne margin on a phone.\n\n- one\n- two\n", "/w/feat-x/docs/plans/x.md": "# Plan\n\n## Task 1\n**First**\n\n## Task 2\n**Second**\n\n## Task 3\n**Third**\n" };
 const LONG = "A backlog title that runs on and on so that it has to wrap on a phone and still keep its margin, and then goes past one hundred and twenty characters";
@@ -35,7 +37,12 @@ const issue = (number, title, labels) => ({ number, title, url: "https://github.
 
 function build(png, dir) {
   const st = fakeStream(chatOf(png)), slow = { open: null }, hooks = {}, down = new Set(); // down: the places that are off (terminal, forge); slow.open: ends the engine command that a tap walk holds; hooks.onChange: what a watched file's change does; hooks.hold: a promise that GET /events waits for
-  const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream: st.make, up: (how) => !down.has(how), agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
+  let emit;
+  const stream = (...args) => {
+    const source = st.make(...args);
+    return { ...source, onLine(fn) { emit = fn; source.onLine(fn); } };
+  };
+  const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream, up: (how) => !down.has(how), agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
   (cmd, args) => cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? (args[2] === "rq1" ? new Promise((r) => { slow.open = () => r({ code: 0, stdout: "ok" }); }) : { code: 0, stdout: "ok" }) : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f, { release: true }); // rel1: Home's Release now link, and the release page
@@ -70,7 +77,7 @@ function build(png, dir) {
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
   const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
-  return { app: async (req) => { if (req.path === "/events") await hooks.hold; return app(req); }, run, slow, hooks, files, A: f.A, down, repos: f.core.repos, issues: (data) => { const k = f.core.issuesKey(null, "/r/forge"), was = f.store.get(k); f.store.set(k, { at: Date.now(), data: typeof data === "function" ? data(was.data) : data }); return was.data; } }; // GET /events opens, and nothing changes while a page is drawn
+  return { emit: line => emit(line), app: async (req) => { if (req.path === "/events") await hooks.hold; return app(req); }, run, slow, hooks, files, A: f.A, down, repos: f.core.repos, issues: (data) => { const k = f.core.issuesKey(null, "/r/forge"), was = f.store.get(k); f.store.set(k, { at: Date.now(), data: typeof data === "function" ? data(was.data) : data }); return was.data; } }; // GET /events opens, and nothing changes while a page is drawn
 }
 
 // A flat-colour PNG of 2400 x 1600 px: wide enough to overflow a phone if the picture's box does not hold it.
@@ -98,11 +105,10 @@ function inPage(width, label) {
     for (const n of t) { r.selectNodeContents(n); for (const q of r.getClientRects()) { l = Math.min(l, q.left); rt = Math.max(rt, q.right); } }
     if (l < 15.5 || rt > cw - 15.5) out.push("c: text " + Math.round(l) + " px from the left and " + Math.round(cw - rt) + " px from the right: " + name(e));
   }
-  if (width < 600) for (const sel of [".chat .asst p", ".chat .tools .t1"]) { // the chat's own text has the same 16 px as every page: rule c alone lets 24 pass
+  if (width < 600) for (const sel of [".chat .asst p", ".chat .tools"]) { // the chat's own text has the same 16 px as every page: rule c alone lets 24 pass
     const n = document.querySelector(sel);
     if (!n || !visible(n)) continue;
-    const r = document.createRange(); r.selectNodeContents(n);
-    const l = r.getBoundingClientRect().left;
+    const l = box(n).left;
     if (Math.abs(l - 16) > 0.5) out.push("c: chat text starts " + Math.round(l * 10) / 10 + " px from the left, not 16: " + name(n));
   }
   for (const part of document.querySelectorAll(".hopen")) { // the open part of a row reaches the foot of its row (on the Floor, of its own panel), and nothing in it is empty space
@@ -203,12 +209,16 @@ function inPage(width, label) {
       else if (m && box(i).width > box(m).width + 0.5) out.push("k: a picture is wider than its message (" + Math.round(box(i).width) + " > " + Math.round(box(m).width) + "): " + name(i));
     }
     for (const e of document.querySelectorAll(".thumb button, .attach")) if (visible(e) && (box(e).width < 31.5 || box(e).height < 31.5)) out.push("k: a control for pictures is under 32 px (" + Math.round(box(e).width) + " x " + Math.round(box(e).height) + "): " + name(e));
-    const th = document.querySelector(".thumbs"), ta = document.querySelector(".compose textarea"), form = document.querySelector(".compose form");
+    for (const e of document.querySelectorAll(".thumb button")) {
+      const b = box(e);
+      if (document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) !== e) out.push("k: covered remove picture button");
+    }
+    const th = document.querySelector(".thumbs"), ta = document.querySelector(".compose textarea"), form = document.querySelector(".shell form");
     if (!th || !visible(th)) out.push("k: the thumbs are not drawn: .thumbs");
     else if (width < 600 && (box(th).bottom > box(ta).top + 0.5 || box(th).left < 15.5 || box(th).right > cw - 15.5)) out.push("k: the thumbs are not above the box or not inside the 16 px margins: .thumbs");
-    const row = document.querySelector(".keyrow");
-    if (width < 600 && row && box(row).height > 46) out.push("k: the key row wraps to " + Math.round(box(row).height) + " px: .keyrow"); // a part squeezed to a narrow column wraps its text, and nothing reaches outside
-    if (width < 600) for (const e of document.querySelectorAll(".keyrow, .keyrow *")) if (visible(e) && (box(e).left < box(form).left - 0.5 || box(e).right > box(form).right + 0.5)) out.push("k: a control of the key row reaches outside the form (" + Math.round(box(e).left) + " to " + Math.round(box(e).right) + " of " + Math.round(box(form).left) + " to " + Math.round(box(form).right) + "): " + name(e));
+    for (const e of document.querySelectorAll(".entry > *, .chatmeta > *")) if (visible(e) && (box(e).left < box(form).left - 0.5 || box(e).right > box(form).right + 0.5)) out.push("k: outside the reply field: " + name(e));
+    if (box(form).right - box(document.querySelector(".entry .round:not([hidden])")).right > 1) out.push("k: action does not reach the right of the field");
+    for (const e of document.querySelectorAll(".entry button,#more")) if (visible(e) && width < 600 && box(e).width < 44) out.push("k: narrow control: " + name(e));
   }
   for (const v of window.__csp ?? []) out.push("csp: " + v);
   return out;
@@ -264,7 +274,7 @@ const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The desi
 // The lists: Home both ways, a repository where nobody works, the Backlog of one repository and of all, and Done. "open" is Home with the row of a problem open.
 const LISTS = [["home", "/", [".hrow[data-row]", ".hrow form[action='/answer']", ".hidle"]], ["status", "/?group=status", [".hrow.hst", ".hgh .i"]], ["empty", "/?repo=/r/second-repository", ["[data-empty=idle]"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .hrow2", ".hsearch"]], ["backlogs", "/backlog", ["#bl .hgh"]], ["done", "/done", [".hdn"]]];
 const PAGES = [...LISTS, ["open", "/", [".hopen dl.hand"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".hrow"]], ["terminal start", "/start?repo=/r/forge", [".dlg", "form.start", ".wtwo select"]], ["pictures start", "/start?repo=/r/forge", [".dlg", "form.start", ".wadd", ".wis button", ".wtwo select"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
-  ...[["overview", ".tsp"], ["design", ".doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
+  ...[["overview", ".tsp"], ["design", ".doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
   ["track asks chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".tcd form[action='/answer']"]],
   // A track that has nothing yet: each tab says so. And one that is not there any more.
   ...["chat", "plan", "design", "pr", "issues"].map((tab) => ["track no " + tab, "/track?repo=/r/forge&path=/w/bare&tab=" + tab, ["[data-empty=" + tab + "]"]]), ["track gone", "/track?repo=/r/forge&path=/w/nowhere", ["[data-empty=gone]", ".tbk"]],
@@ -323,7 +333,7 @@ async function main() {
         }
         if (label === "track chat") {
           await run("document.querySelector('#chat').insertAdjacentHTML('beforeend'," + JSON.stringify(BUBBLES) + ")");
-          await run("(() => { const t = document.querySelector('#thumbs'); t.insertAdjacentHTML('beforeend'," + JSON.stringify(THUMBS) + "); t.hidden = false; for (const i of document.querySelectorAll('.pic img')) { i.loading = 'eager'; i.scrollIntoView(); } })()");
+          await run("(() => { const t = document.querySelector('#thumbs'); t.insertAdjacentHTML('beforeend'," + JSON.stringify(THUMBS) + "); t.hidden = false; for (const i of t.querySelectorAll('img')) i.src = document.querySelector('.pic img').src; for (const i of document.querySelectorAll('.pic img')) { i.loading = 'eager'; i.scrollIntoView(); } })()");
           await until("(() => { const l = [...document.querySelectorAll('.pic img')]; return l.length >= 2 && l.every((i) => i.complete && i.naturalWidth > 0); })()", 5000);
         }
         if (label === "track design") {
@@ -506,13 +516,13 @@ async function main() {
     // The Chat tab: inside Herdr Open agent stands right of Send in the chat's own box, also over a phone's keyboard; elsewhere it is not drawn.
     const chat9 = "/track?repo=/r/forge&path=/w/feat-x&tab=chat", shown9 = "!!document.querySelector('.toagent')?.checkVisibility()";
     // beside: in the peek, the narrowest box of a wide window. The meta is a terminal chat's longest usual one: the relay of the seed has a short one.
-    for (const [width, height, mobile, beside = false] of [[390, 844, true], [360, 844, true], [390, 500, true], [1280, 844, false], [1280, 844, false, true]]) {
+    for (const [width, height, mobile, beside = false] of [[390, 844, true], [360, 639, true], [410, 640, true], [390, 500, true], [1280, 844, false], [1280, 844, false, true]]) {
       await send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
       const path9 = beside ? "/?peek=/w/feat-x&tab=chat" : chat9, size9 = width + "x" + height + (beside ? "-peek" : "");
       await go(path9 + "&in=herdr", shown9);
       await run("document.querySelector('#meta').textContent = 'claude · terminal · 42% of context'");
-      const wrong = await run("(() => { const s = document.querySelector('.compose .round').getBoundingClientRect(), o = document.querySelector('.toagent').getBoundingClientRect(), c = document.querySelector('.compose').getBoundingClientRect(), k = document.querySelector('.keyrow').getBoundingClientRect(); return [c.right > innerWidth + 0.5 && 'the chat box ends outside the window', k.height > 46 && 'a text of the key row wraps', !" + shown9 + " && 'Open agent is not drawn', o.left < s.right && 'Open agent is not right of Send', o.right > innerWidth + 0.5 && 'Open agent ends outside the window', Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send', Math.abs(c.bottom - innerHeight) > 1 && 'the chat box does not end at the bottom of the window'].filter(Boolean).join(', '); })()");
+      const wrong = await run("(() => { const s = document.querySelector('.compose .round').getBoundingClientRect(), o = document.querySelector('.toagent').getBoundingClientRect(), c = document.querySelector('.compose').getBoundingClientRect(), k = document.querySelector('.chatmeta').getBoundingClientRect(); return [c.right > innerWidth + 0.5 && 'the chat box ends outside the window', k.height > 48 && 'metadata wraps', !" + shown9 + " && 'Open agent is not drawn', o.left < s.right && 'Open agent is not right of Send', o.right > innerWidth + 0.5 && 'Open agent ends outside the window', Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send', Math.abs(c.bottom - innerHeight) > 1 && 'the chat box does not end at the bottom of the window'].filter(Boolean).join(', '); })()");
       if (wrong) lines.push("chat " + size9 + ": " + wrong);
       if (!beside) for (const l of await run("(" + inPage + ")(" + width + ",'track plan chat')")) lines.push("chat " + size9 + ": " + l);
       if (shots) writeFileSync(join(shots, "track-chat-herdr-" + size9 + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
@@ -523,6 +533,34 @@ async function main() {
       if (await run(shown9)) lines.push("chat " + size9 + ": Open agent is drawn outside Herdr");
     }
     await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await size(410, 640);
+    await go(chat9, "!!document.querySelector('.items .thought')");
+    await run("document.querySelector('.tools summary').click(); window.focusedRow = document.querySelector('.items summary'); focusedRow.click(); focusedRow.focus(); document.querySelector('#log').scrollTop = 10");
+    seeded.emit(JSON.stringify({ n: 6, kind: "state", state: "working" }));
+    seeded.emit(tool(7, "c", "Edit home/page.js", "tool_call_update", "failed"));
+    await sure("live activity keeps the nested focus and reading position", "!!document.querySelector('.items .bad') && document.activeElement === focusedRow && focusedRow.parentElement.open && Math.abs(document.querySelector('#log').scrollTop - 10) < 2");
+    await sure("working without a draft", "document.querySelector('#stop:enabled').checkVisibility()");
+    await run("document.querySelector('.entry textarea').focus()");
+    await tap("Enter", "\r");
+    await sure("Enter never stops", "document.querySelector('#stop:enabled').checkVisibility() && !document.querySelector('.pend')");
+    await send("Input.insertText", { text: "Long reply ".repeat(100) });
+    await sure("a long draft scrolls and restores Send", "document.querySelector('.entry .round:enabled').checkVisibility() && document.querySelector('#stop').hidden && document.querySelector('.entry textarea').scrollHeight > 400");
+    await run("document.querySelector('#more').click();document.querySelector('#stopDraft').focus()");
+    seeded.emit(JSON.stringify({ n: 8, kind: "state", state: "idle" }));
+    await sure("a disappearing Stop gives focus back", "document.activeElement.id === 'more' && !document.querySelector(':popover-open')");
+    await run("const draft = document.querySelector('.entry textarea');draft.value='';draft.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('.attach').focus();document.querySelector('.attach').click()");
+    await sure("picture picker opens", "document.activeElement.id === 'choose'");
+    await tap("Escape");
+    await sure("Escape returns to the attachment button", "document.activeElement.matches('.attach') && !document.querySelector(':popover-open')");
+    if (shots) {
+      await sure("idle clears the live tail", "document.querySelector('#live').hidden");
+      await run("document.activeElement.blur();document.querySelector('#latest').click()");
+      for (const value of ["light", "dark"]) {
+        await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] });
+        writeFileSync(join(shots, "chat-" + value + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      }
+      await send("Emulation.setEmulatedMedia", { features: [] });
+    }
     seeded.run.reply = replied;
     // A very low window (a phone held sideways, under its browser's bars): a question that waits can be answered, and the foot gives it the room. In a higher window the foot stays beside it.
     asks(true);

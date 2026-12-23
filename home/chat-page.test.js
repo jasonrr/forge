@@ -199,9 +199,9 @@ test("state draws the status piece, and gone ends every open request", () => {
   const s = chatState(), st = (state, why = null) => pieces(s, { kind: "state", state, why }, place);
   const w = st("working")[0];
   assert.equal(w.id, "status");
-  assert.ok(w.html.includes('action="/chat/stop"') && !w.html.includes("/chat/restart"));
+  assert.ok(w.html.includes('data-working') && !w.html.includes("/chat/restart"));
   const i = st("idle")[0].html;
-  assert.ok(!i.includes("/chat/stop") && !i.includes("/chat/restart"));
+  assert.ok(!i.includes("data-working") && !i.includes("/chat/restart"));
   const r = pieces(s, { kind: "request", request: "1-1", tool: { title: "ls" } }, place)[0];
   const g = st("gone", "exited with code <3>");
   const status = g.find((p) => p.id === "status");
@@ -214,6 +214,7 @@ test("state draws the status piece, and gone ends every open request", () => {
 test("usage and session info change only meta, and the command list draws nothing", () => {
   const s = chatState();
   assert.deepEqual(pieces(s, upd({ sessionUpdate: "usage_update", used: 50, size: 200 }), place).map((p) => p.id), ["meta"]);
+  assert.match(pieces(s, upd({ sessionUpdate: "usage_update", used: 50, size: 200 }), place)[0].html, /data-usage/);
   const m = pieces(s, upd({ sessionUpdate: "session_info_update", model: "Opus <5>" }), place);
   assert.deepEqual(m.map((p) => p.id), ["meta"]);
   assert.ok(m[0].html.includes("Opus &lt;5&gt;") && m[0].html.includes("25%"));
@@ -283,10 +284,11 @@ test("a receipt's how is a fixed check, not a property lookup", () => {
 });
 
 test("CHAT_CSS declares each selector once, and holds no rule of an unused piece", () => {
-  const sels = [...CHAT_CSS.replace("@scope (.chatbox) {\n", "").replace(/\}\s*$/, "").replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*\}/g, "").matchAll(/(?:^|\})([^{}@]+)\{/g)].map((m) => m[1].trim());
+  const sels = [...CHAT_CSS.replace("@scope (.chatbox) {\n", "").replace(/\}\s*$/, "").replace(/@(?:media|container)[^{]*\{(?:[^{}]*\{[^}]*\})*\}/g, "").matchAll(/(?:^|\})([^{}@]+)\{/g)].map((m) => m[1].trim());
   assert.equal(sels.length, new Set(sels).size, sels.filter((x, i) => sels.indexOf(x) !== i).join(" | "));
   for (const dead of [".diff", ".dl", ".term", ".blk", ".quota", ".bar4", ".subag", ".cap2", ".grid2"]) assert.ok(!CHAT_CSS.includes(dead), dead);
   assert.ok(CHAT_CSS.includes(".jump"));
+  assert.ok(CHAT_CSS.includes(".shell form{display:block}"));
   assert.ok(CHAT_CSS.includes(".clog{grid-area:1/1;"), ".clog is placed in row 1 explicitly");
   assert.ok(CHAT_CSS.includes(".compose{grid-row:2;"), ".compose is placed in row 2 explicitly");
 });
@@ -294,8 +296,11 @@ test("CHAT_CSS declares each selector once, and holds no rule of an unused piece
 test("the tab: Open agent stands right of Send, drawn hidden, names a form outside the chat's, and its reason has a line of its own", () => {
   const relay = { id: "a", state: "idle", why: null, kind: "claude", cwd: "/w" };
   for (const h of [chatTab({ place, relay }), chatTab({ place: { ...place, term: true }, relay: { ...relay, term: true, interrupt: true, reply: true } })]) {
-    assert.match(h, /<button class="round" title="Send">(?:(?!<\/button>).)*<\/button><button form="openagent" class="toagent" hidden>Open agent<\/button><\/div><\/form>/s);
-    assert.match(h, /<\/form><p class="hints whyoff" hidden><\/p><\/div>/);
+    assert.match(h, /aria-label="Send" disabled>.*aria-label="Stop".*<button form="openagent" class="toagent" hidden>Open agent<\/button>/s);
+    assert.ok(h.includes('<p class="hints whyoff" hidden>'));
+    assert.ok(h.includes('<form id="interrupt" hidden'));
+    assert.equal(h.match(/action="\/chat\/stop"/g).length, 1);
+    assert.doesNotMatch(h, /<form(?:(?!<\/form>)[\s\S])*<form/);
     assert.equal(h.split('form="openagent"').length, 2);
     assert.ok(!h.includes('id="openagent"'), "Track draws that form, outside the chat");
   }
@@ -306,7 +311,7 @@ test("the tab: the log scrolls in its own box, with an empty invite, the key swi
   assert.ok(h.includes('<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>No message yet</h3><p>Tell claude what to do on this track.</p></div><div id="chat" class="chat" data-chat="a"></div><div id="live" role="status" hidden>'));
   assert.ok(h.includes('<button type="button" class="keys" id="keys" data-send-toggle title="Change the key that sends"><span data-k="enter"><kbd>Enter</kbd> sends</span><span data-k="mod" hidden>'), "one toggle, one choice shown");
   assert.ok(h.includes("<kbd>Shift</kbd> <kbd>Enter</kbd> new line") && !h.includes("Enter sends</button>"));
-  assert.ok(/<div class="keyrow">.*<span class="mono" id="meta">claude<\/span><button class="round" title="Send">/s.test(h), "hint left, agent and send right in one row");
+  assert.match(h, /id="meta">claude<\/span>.*aria-label="Chat options".*popover.*End session/s);
   assert.ok(!CHAT_CSS.includes(".shell .acts"));
   assert.ok(CHAT_CSS.includes("@scope (.chatbox) {") && /^:root\{/.test(CHAT_CSS) && !CHAT_CSS.includes("position:sticky;bottom:0"));
   assert.ok(CHAT_CSS.includes("field-sizing:content") && CHAT_CSS.includes("#nomsg:has(+ .chat:not(:empty)){display:none}"));
@@ -318,7 +323,8 @@ test("a terminal chat draws Send and Stop in every state, off with its reason, a
     const html = chatTab({ place: { ...place, term: true }, relay: { id: "s1", state, kind: "claude", cwd: "/w", term: true, interrupt, reply: true } });
     const name = state + " " + interrupt, sendWhy = send && TERM_OFF[send], stopWhy = stop && TERM_OFF[stop];
     assert.ok(html.includes(">Stop</button>"), name);
-    assert.equal(/<form method="post" action="\/chat\/stop">/.test(html), stop === null, name);
+    assert.equal(html.includes("data-working"), state === "working", name);
+    assert.equal(html.includes('id="stop" class="round" form="interrupt" aria-label="Stop" disabled'), stop !== null, name);
     assert.equal(/<textarea[^>]* disabled>/.test(html), send !== null, name);
     for (const why of [sendWhy, stopWhy].filter(Boolean)) assert.ok(html.includes(esc(why)), name + " " + why);
     assert.ok(!html.includes("/chat/end") && !html.includes("/chat/restart") && !html.includes("endrow"), name);
@@ -478,11 +484,12 @@ test("a picture that the agent names in its message is drawn from this chat's ad
 
 test("the box takes pictures: a picker with no name (no form field carries a file) and a row for them; hidden while Send is off", () => {
   const tab = (state) => chatTab({ place, relay: { id: "s1", state, kind: "claude", cwd: "/w", term: true, interrupt: true, reply: true } });
-  const h = tab("idle"), input = /<label class="gh attach" title="Add pictures"><input ([^>]*)><svg /.exec(h)?.[1] ?? "";
-  assert.ok(h.includes('<div id="thumbs" class="thumbs" role="list" hidden></div><textarea'));
-  for (const a of ['type="file"', 'class="vh"', 'accept="image/png,image/jpeg,image/gif,image/webp"', "multiple", 'aria-label="Add pictures"']) assert.ok(input.includes(a), a);
+  const h = tab("idle"), input = /<input (type="file" [^>]*)>/.exec(h)?.[1] ?? "";
+  assert.ok(h.includes('<div id="thumbs" class="thumbs" role="list" hidden></div><div class="entry"'));
+  for (const a of ['type="file"', 'hidden', 'accept="image/png,image/jpeg,image/gif,image/webp"', "multiple", 'aria-label="Add pictures"']) assert.ok(input.includes(a), a);
   assert.ok(!input.includes("name="));
-  assert.ok(tab("blocked").includes('<label class="gh attach" title="Add pictures" hidden>')); // a status piece shows it again (app/chat.js)
+  assert.match(h, /Choose images.*paste.*drop/is);
+  assert.ok(tab("blocked").includes('class="attach" aria-label="Add pictures" hidden')); // a status piece shows it again (app/chat.js)
 });
 
 const action = (id, operation, rest = {}) => upd({ sessionUpdate: "tool_call", toolCallId: id, title: operation, operation, status: "completed", ...rest });

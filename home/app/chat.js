@@ -31,8 +31,9 @@ export const pastedFrom = (data) => {
 export const drafts = savedMap("forge.chat"), boxes = new Map(); // the track -> the text; the track -> what puts text back in the box on screen
 const giveBack = (track, text) => { if (!text) return; const put = boxes.get(track); if (put) put(text); else drafts.set(track, text + (drafts.has(track) ? "\n" + drafts.get(track) : "")); };
 
-// The text of each message whose POST has no answer yet, by its track and its number: a chat that was left and opened again can send while the message before is still on its way. A page that is loaded again gets no answer any more, so the text is a draft again: it may have been sent, and the chat above the box shows that.
+// The text of each message whose POST has no answer yet, by its track and its number: another chat on the same track can send while the message before is still on its way. A page that is loaded again gets no answer any more, so the text is a draft again: it may have been sent, and the chat above the box shows that.
 const flying = savedMap("forge.flying");
+const posting = new Map(); // a chat can leave the screen and return before its Send or Stop settles
 let flights = 0;
 for (const key of flying.keys().reverse()) { giveBack(JSON.parse(key)[0], flying.get(key)); flying.delete(key); } // the oldest last: giveBack puts a text above the others
 
@@ -42,6 +43,7 @@ export function mountChat(root, { onToast, onChanged }) {
   const log = el("log"), chat = el("chat"), queued = el("queued"), latest = el("latest"), reconnecting = el("reconnecting"), said = el("said");
   const form = root.querySelector('form[action="/chat/send"]'), box = form.querySelector("textarea"), btn = form.querySelector("button.round"), place = (name) => form.querySelector(`[name=${name}]`).value;
   const thumbRow = el("thumbs"), chatbox = root.querySelector(".chatbox"), attach = root.querySelector(".attach");
+  const agent = el("meta")?.textContent;
   const track = place("track"), over = new AbortController(), listen = { signal: over.signal };
 
   // Reuse disclosures by first appearance, including when one row gains a parent.
@@ -100,7 +102,7 @@ export function mountChat(root, { onToast, onChanged }) {
   log.onscroll = () => { ended = atEnd(log) || (ended && log.scrollTop >= top); top = log.scrollTop; };
 
   const keep = () => { if (box.value.trim()) drafts.set(track, box.value); else drafts.delete(track); }; // after each change of the box
-  root.addEventListener("input", (e) => { if (e.target === box) keep(); }, listen);
+  root.addEventListener("input", (e) => { if (e.target === box) { keep(); setBtn(); if (ended && log.clientHeight) toEnd(log, latest); } }, listen);
 
   // The pictures of the next message: { file, url, node, state: "up" | "ok" | "bad", id }. url is a blob address: it is let go when neither the row, nor the message shown at once, uses it.
   let thumbs = [], urls = [];
@@ -141,7 +143,7 @@ export function mountChat(root, { onToast, onChanged }) {
       x.className = "gh";
       x.textContent = "×";
       x.setAttribute("aria-label", "Remove picture " + file.name);
-      x.onclick = () => { setThumbs(thumbs.filter((o) => o !== t)); attach.querySelector("input").focus(); }; // the focus does not go with the button
+      x.onclick = () => { setThumbs(thumbs.filter((o) => o !== t)); (off ? el("more") : attach).focus(); }; // the focus does not go with the button
       t.node.append(imgOf(t), x);
       return t;
     });
@@ -170,14 +172,34 @@ export function mountChat(root, { onToast, onChanged }) {
     chat.append(bubble);
   };
 
-  // A terminal chat's status piece says why Send is off (data-send-off, empty when it can run); a relay's has no such attribute.
-  let held = false, off = el("status")?.dataset.sendOff; // held: a send's post is on its way, so the button stays off, whatever the status says
-  const setBtn = () => { btn.disabled = !!off || held || !!sendable(box.value, thumbs).why; }; // the one place that sets it; an empty box leaves it on, as typing changes nothing here
+  const stop = el("stop"), stopDraft = el("stopDraft"), options = el("options"), images = el("images");
+  const id = JSON.stringify([track, chat.dataset.chat]), post = posting.get(id) ?? { held: false };
+  const update = () => {
+    post.refresh?.();
+    if (!post.held && !post.guard && !post.refresh) posting.delete(id);
+  };
+  let off;
+  const setBtn = () => {
+    const status = el("status")?.dataset;
+    const working = status?.working !== undefined, draft = !!box.value.trim() || thumbs.length > 0;
+    const noStop = !working || post.held || !!post.guard || !!status?.stopOff;
+    if (document.activeElement === stopDraft && (!draft || noStop)) {
+      options.hidePopover();
+      el("more").focus();
+    }
+    stop.hidden = !working || draft;
+    stopDraft.hidden = !working || !draft;
+    stop.disabled = stopDraft.disabled = noStop;
+    stop.title = stopDraft.title = status?.stopOff || "Stop";
+    btn.hidden = !stop.hidden;
+    btn.disabled = post.held || !!off || !sendable(box.value, thumbs).ok;
+    btn.title = off || "Send";
+  };
   const sendOff = () => {
     off = el("status")?.dataset.sendOff ?? off;
-    if (off === undefined) return;
     box.dataset.ph ??= box.placeholder;
     box.disabled = attach.hidden = !!off;
+    if (off && images.matches(":popover-open")) { images.hidePopover(); el("more").focus(); }
     box.placeholder = off || box.dataset.ph;
     setBtn();
   };
@@ -190,6 +212,10 @@ export function mountChat(root, { onToast, onChanged }) {
       reconnecting.hidden = true;
       const stay = log.clientHeight > 0 && atEnd(log), p = JSON.parse(e.data), old = el(p.id); // no height: another tab shows, and Chat puts the place back
       draw(p, old);
+      if (p.id === "meta" && el("meta").hasAttribute("data-usage")) {
+        const meta = el("meta");
+        meta.textContent = [agent, meta.textContent].filter(Boolean).join(" · ");
+      }
       const was = pending;
       move(settle(was, { piece: { ...p, known: !!old } }));
       if (was?.lost && !pending) { // the answer was lost, but the message was sent: its text must not go twice. Anything typed since stays.
@@ -235,17 +261,22 @@ export function mountChat(root, { onToast, onChanged }) {
   const sending = new Set(); // the forms with a post on its way: Enter again sends nothing (#743)
   root.addEventListener("submit", async (e) => {
     const f = e.target, send = f === form, text = send ? box.value : "";
-    if (f.action.endsWith("/chat/end")) return; // main.js posts it: it asks first, in the app's dialog
+    const stopping = f.action.endsWith("/chat/stop"), end = f.action.endsWith("/chat/end");
+    if ((stopping || end) && options.matches(":popover-open")) options.hidePopover();
+    if (end) return; // main.js posts it: it asks first, in the app's dialog
     e.preventDefault();
-    if (sending.has(f)) return;
+    if (sending.has(f) || (send && (post.held || off)) || (stopping && stop.disabled)) return;
     const may = send ? sendable(text, thumbs) : { ok: true }, pics = send ? thumbs : [], flight = JSON.stringify([track, ++flights]);
     if (!may.ok) { if (may.why) refuse(may.why); return; }
     const body = new URLSearchParams(new FormData(f));
     for (const t of pics) body.append("image", t.id);
     sending.add(f);
     said.hidden = true; // the refusal of the send before is not this one's
+    if (stopping || send) { post.held = true; setBtn(); }
     if (send) {
-      held = true;
+      // A quick second tap in the same slot must not interrupt the new turn.
+      clearTimeout(post.guard);
+      post.guard = setTimeout(() => { post.guard = null; update(); }, 450);
       if (text) flying.set(flight, text);
       box.value = ""; // it stays usable: what is typed now is the next message
       keep();
@@ -265,7 +296,7 @@ export function mountChat(root, { onToast, onChanged }) {
     sending.delete(f);
     flying.delete(flight); // the answer came: it ran, or the text goes back into the box below
     const echoed = send && !pending; // the stream has shown the message already
-    if (send) { held = false; setBtn(); }
+    if (send || stopping) { post.held = false; update(); }
     if (r.ok || (r.lost && echoed)) {
       if (send) move(settle(pending, { ok: true }));
       if (f.action.endsWith("/chat/restart") && !over.signal.aborted) await again();
@@ -292,16 +323,20 @@ export function mountChat(root, { onToast, onChanged }) {
     showMode();
   }, listen);
   root.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && root.querySelector(":popover-open")) {
+      e.stopPropagation();
+      return; // native dismissal returns focus to the trigger
+    }
     if (e.target !== box || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
     const may = sendable(box.value, thumbs);
-    if (!may.ok && !may.why) return;
     if (mode === "mod" && !e.metaKey && !e.ctrlKey) return;
     if (matchMedia("(pointer:coarse)").matches) return;
     e.preventDefault();
-    form.requestSubmit(); // the submit handler says why a picture holds the message back
+    if (may.ok || may.why) form.requestSubmit(); // the submit handler says why a picture holds the message back
   }, listen);
 
   // Pictures come in by paste, drop and the file input.
+  el("choose").onclick = () => { images.hidePopover(); el("files").click(); };
   root.addEventListener("paste", (e) => {
     const paste = e.target === box && pastedFrom(e.clipboardData);
     if (!paste) return;
@@ -331,13 +366,17 @@ export function mountChat(root, { onToast, onChanged }) {
     over.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   }, { ...listen, capture: true });
 
-  const put = (text) => { box.value = text + (box.value ? "\n" + box.value : ""); keep(); };
+  const put = (text) => { box.value = text + (box.value ? "\n" + box.value : ""); keep(); setBtn(); };
+  posting.set(id, post);
+  post.refresh = setBtn;
   boxes.set(track, put);
   if (drafts.has(track)) put(drafts.get(track));
+  sendOff();
   showMode();
   connect();
   return () => {
     over.abort();
+    if (post.refresh === setBtn) { post.refresh = null; update(); }
     clearTimeout(timer);
     events.close();
     freeUrls();
