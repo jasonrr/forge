@@ -39,7 +39,7 @@ Without `muster` set up on the machine (no `muster` command, or no `config.toml`
 | Done this week | The person's pull requests, and runs, that were merged in the last 7 days. |
 | Backlog | The open issues of one repository or of all, with search and filters. |
 | Repos | A filter for all three lists, in the rail or, on a phone, above the view bar. |
-| Start work | A dialog that starts an agent or a run from a draft, an issue or a brief. It asks the repository, what to do, where it works (Terminal, In Forge or Sandboxed), how much it may decide, and the agent. |
+| Start work | A dialog that starts an agent or a run from a draft, an issue or a brief. It asks the repository, what to do, where it works (Terminal, In Forge or Sandboxed), how much it may decide, and the agent. Pictures can be added to it, by its button, by paste or by drop. |
 | Track page | One track in tabs: Design, Plan, PR, Chat and Issues. A design or plan can be edited and saved. A rail beside the tabs shows the track's state. |
 | Chat | The conversation of a Full access agent that runs under the relay or in a terminal: pieces of its log, Send, Stop, and pictures in a message. |
 

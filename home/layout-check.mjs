@@ -177,6 +177,12 @@ function inPage(width, label) {
     if (width < 600) for (const e of document.querySelectorAll(".wk :is(button,a,select,textarea,label,input[type=search])")) if (visible(e) && box(e).height < 43.5) out.push("m: a target of " + Math.round(box(e).height) + " px, under 44: " + name(e) + " '" + (e.dataset.pick ?? e.textContent.trim()) + "'");
     for (const e of document.querySelectorAll(".wb, .wis")) e.scrollTop = 0; // the picture shows the top
   }
+  if (label === "pictures start") { // four pictures: each inside the dialog's width, and the button of the foot on the screen
+    const d = box(document.querySelector(".dlg.wk")), imgs = [...document.querySelectorAll(".wth img")], go = document.querySelector(".wfoot button");
+    if (imgs.length !== 4) out.push("p: " + imgs.length + " pictures are drawn, not 4");
+    for (const e of imgs) if (box(e).left < d.left - 0.5 || box(e).right > d.right + 0.5) out.push("p: a picture reaches outside the dialog: " + name(e));
+    if (!visible(go) || box(go).bottom > innerHeight + 0.5 || box(go).top < 0) out.push("p: the button of the foot is not on the screen");
+  }
   if (label === "terminal start") { // the menus, styled as the terminal browser styles them: the arrow stays on the line of the words
     if (!CSS.supports("appearance", "base-select")) out.push("l: this Chrome has no base-select, so the menus of the terminal browser are not checked");
     else for (const e of document.querySelectorAll(".wk select")) {
@@ -251,7 +257,7 @@ const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The desi
 // Each page's selectors must be present once it has loaded: a 404, a load that timed out or a chat that never filled is "not drawn", not a pass.
 // The lists: Home both ways, a repository where nobody works, the Backlog of one repository and of all, and Done. "open" is Home with the row of a problem open.
 const LISTS = [["home", "/", [".hrow[data-row]", ".hrow form[action='/answer']", ".hidle"]], ["status", "/?group=status", [".hrow.hst", ".hgh .i"]], ["empty", "/?repo=/r/second-repository", ["[data-empty=idle]"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .hrow2", ".hsearch"]], ["backlogs", "/backlog", ["#bl .hgh"]], ["done", "/done", [".hdn"]]];
-const PAGES = [...LISTS, ["open", "/", [".hopen dl.hand"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".hrow"]], ["terminal start", "/start?repo=/r/forge", [".dlg", "form.start", ".wtwo select"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
+const PAGES = [...LISTS, ["open", "/", [".hopen dl.hand"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".hrow"]], ["terminal start", "/start?repo=/r/forge", [".dlg", "form.start", ".wtwo select"]], ["pictures start", "/start?repo=/r/forge", [".dlg", "form.start", ".wadd", ".wis button", ".wtwo select"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
   ...[["overview", ".tsp"], ["design", ".doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
   ["track asks chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".tcd form[action='/answer']"]],
   // A track that has nothing yet: each tab says so. And one that is not there any more.
@@ -303,6 +309,12 @@ async function main() {
         if (label === "home") await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
         // terminal-browser puts this rule in every page (SELECT_PICKER_PRELOAD of terminal-browser 0.19.0), and such a select lays out its words and its arrow by its own display. A constructed sheet: the CSP refuses a <style>.
         if (label === "terminal start") await run("(() => { const s = new CSSStyleSheet(); s.replaceSync('select, ::picker(select) { appearance: base-select !important }'); document.adoptedStyleSheets = [s]; })()");
+        if (label === "pictures start") { // the real upload, into the folder that build gives createApp
+          await run("(async () => { const data = new DataTransfer(), input = document.querySelector('input[data-pics]'); for (let i = 0; i < 4; i++) { const c = document.createElement('canvas'); c.width = 300; c.height = 200; const x = c.getContext('2d'); x.fillStyle = 'hsl(' + i * 90 + ' 60% 50%)'; x.fillRect(0, 0, 300, 200); data.items.add(new File([await new Promise((r) => c.toBlob(r))], 'shot ' + i + '.png', { type: 'image/png' })); } input.files = data.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()");
+          const drawn = "(() => { const l = [...document.querySelectorAll('.wth.ok img')]; return l.length === 4 && l.every((i) => i.complete && i.naturalWidth > 0); })()";
+          await until(drawn, 5000);
+          if (!(await run(drawn))) lines.push(width + " " + label + ": four pictures were not uploaded and drawn");
+        }
         if (label === "track chat") {
           await run("document.querySelector('#chat').insertAdjacentHTML('beforeend'," + JSON.stringify(BUBBLES) + ")");
           await run("(() => { const t = document.querySelector('#thumbs'); t.insertAdjacentHTML('beforeend'," + JSON.stringify(THUMBS) + "); t.hidden = false; for (const i of document.querySelectorAll('.pic img')) { i.loading = 'eager'; i.scrollIntoView(); } })()");
@@ -922,6 +934,20 @@ async function main() {
       await is("the text box has the focus, " + width, "document.activeElement === " + field, true);
       await typeIn("Fix the margin");
       await is("the button with text, " + width, say, "Start");
+      // A pasted picture: it is saved, what is sent names it, it is still there when the dialog opens again, and its x takes it away. The upload goes to the server, the start does not.
+      const shown = "[...document.querySelectorAll('.wth.ok img')].map((i) => i.alt).join()";
+      await run("window.__sent = window.__id = null; window.__fetch ??= window.fetch; window.fetch = async (u, o) => { if (o?.method !== 'POST') return window.__fetch(u, o); if (String(u) === '/start/upload') { const r = await window.__fetch(u, o); window.__id = (await r.clone().json()).id; return r; } window.__sent = String(o.body); return new Response(JSON.stringify({ ok: false, toast: { title: 'No', text: 'No.' } }), { headers: { 'content-type': 'application/json' } }); }");
+      await run("(async () => { const c = document.createElement('canvas'), data = new DataTransfer(); data.items.add(new File([await new Promise((r) => c.toBlob(r))], 'pasted.png', { type: 'image/png' })); " + field + ".dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); })()");
+      await is("a pasted picture is saved, " + width, shown, "pasted.png");
+      await is("Start with a picture, " + width, say, "Start");
+      await run("document.querySelector('.wfoot button').click()"); await until("window.__sent !== null");
+      await is("what is sent names the picture, " + width, "new URLSearchParams(window.__sent).getAll('image').join() === window.__id && !!window.__id", true);
+      await run("window.fetch = window.__fetch");
+      await press("Escape"); await until(closed);
+      await press("n", "n");
+      await is("the picture is there when the dialog opens again, " + width, shown, "pasted.png");
+      await run("document.querySelector('.wth button').click()");
+      await is("its x takes it away, " + width, "document.querySelectorAll('.wth').length", 0);
       if (keyboard) {
         const covered = (px) => run("Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - " + px + " }); visualViewport.dispatchEvent(new Event('resize'))"), foot = "Math.round(document.querySelector('.wk').getBoundingClientRect().bottom)";
         await covered(keyboard);
