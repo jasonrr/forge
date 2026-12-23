@@ -1592,7 +1592,7 @@ def ask_merge(card, run, pr):
                  and r.get("status") in ("open", "answered", "executing", "done")), None)
     if held:  # a failed one is handed back, a stale one is gone: neither blocks
         # ponytail: one gh call a sweep while a merge is queued, as states.outside has; a webhook would be the upgrade
-        if decisions.result_of(held) != "queued" or decisions.queue_state(pr["url"]) != "OPEN":
+        if decisions.result_of(held) != "queued" or decisions.queue_state(pr["url"], head=pr["head"]) != "OPEN":
             return
         decisions.transition(held["id"], ("done",), "failed", **decisions.ended_as(None, decisions.QUEUE_ENDED))
     last = next((r for r in found if r.get("head") == pr.get("head")), None)

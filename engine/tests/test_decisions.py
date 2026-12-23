@@ -151,7 +151,8 @@ RUN = {"repo": "acme/app", "issue": 3, "branch": "muster/3", "base": "main", "wo
 
 def queue_reply(pr):
     """GitHub's answer to decisions.queue_state for a fake pull request."""
-    return json.dumps({"data": {"resource": {"state": pr["state"], "isInMergeQueue": pr.get("isInMergeQueue", False),
+    return json.dumps({"data": {"resource": {"state": pr["state"], "headRefOid": pr.get("headRefOid"),
+                                             "isInMergeQueue": pr.get("isInMergeQueue", False),
                                              "autoMergeRequest": pr.get("autoMergeRequest")}}})
 
 

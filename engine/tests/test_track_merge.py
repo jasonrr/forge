@@ -347,6 +347,19 @@ def test_a_queued_merge_that_merged_after_the_last_reading_is_not_asked_again(gh
     assert track.pr_of(CARD)["state"] == "ready" and [r["id"] for r in builds()] == [req["id"]]
 
 
+def test_a_push_that_ends_a_queued_merge_is_asked_about_at_the_new_head_only(gh, capsys):
+    sweep()
+    (req,) = builds()
+    gh.queues = IN_QUEUE
+    tap(capsys, req)
+    sweep(NOW + 1000)
+    gh.pr.update(isInMergeQueue=False, headRefOid="h2")
+    sweep(NOW + 1001)  # the reading still says h1
+    assert [r["id"] for r in builds()] == [req["id"]]
+    sweep(NOW + 2000)
+    assert [(r["head"], r["status"]) for r in builds()] == [("h2", "open"), ("h1", "done")]
+
+
 @pytest.mark.parametrize("rollup, words", [
     ([{"__typename": "CheckRun", "name": "ci", "status": "IN_PROGRESS", "conclusion": None}], "checks running"),
     ([{"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "FAILURE"}], "`lint` did not pass")])

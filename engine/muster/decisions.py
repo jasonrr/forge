@@ -471,15 +471,18 @@ def view(url, fields, env=None, timeout=None):
     return json.loads(core.run(["gh", "pr", "view", url, "--json", fields], env=env, **kw))
 
 
-def queue_state(url, env=None):
+def queue_state(url, env=None, head=None):
     """"QUEUED" while GitHub is to merge the open pull request by itself (auto-merge is on, or it is in the merge queue),
-    else its state: OPEN, CLOSED or MERGED. None when GitHub could not be read. A pull request in a merge queue has no
-    autoMergeRequest, and `gh pr view` has no field for the queue, so this asks GraphQL."""
+    else its state: OPEN, CLOSED or MERGED. None when GitHub could not be read, or when `head` is given and the pull
+    request is at another one (a push ends a queued merge too). A pull request in a merge queue has no autoMergeRequest,
+    and `gh pr view` has no field for the queue, so this asks GraphQL."""
     query = ("query($url:URI!){resource(url:$url){... on PullRequest"
-             "{state isInMergeQueue autoMergeRequest{enabledAt}}}}")
+             "{state headRefOid isInMergeQueue autoMergeRequest{enabledAt}}}}")
     try:
         got = json.loads(core.run(["gh", "api", "graphql", "-f", f"query={query}", "-f", f"url={url}"], env=env,
                                   timeout=CHECKS_WAIT))["data"]["resource"]
+        if head and got["headRefOid"] != head:
+            return None
         return "QUEUED" if got["state"] == "OPEN" and (got["isInMergeQueue"] or got["autoMergeRequest"]) else got["state"]
     except (OSError, core.CommandError, ValueError, KeyError, TypeError) as error:
         core.log("decisions", f"{url}: merge queue unreadable: {error}")
