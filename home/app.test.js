@@ -121,6 +121,11 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
   for (const key of [" ", "Enter", "j", "o", "r", "n"]) assert.equal(homeKey(key, rows, "a", { typing: true, track: true }), null, key); // a text field has every key
   assert.deepEqual(homeKey("Escape", rows, "a", { typing: true, track: true }), { act: "leave" }); // and Escape leaves it first
   for (const key of ["j", "k", "ArrowDown"]) assert.deepEqual(homeKey(key, rows, ""), { cur: "a" }, key); // the open track has no row here: no row is passed over
+  // f is List or Floor. On the Floor h and l go to the nearest row to that side, first in the same line; in the list they are not Home's.
+  assert.deepEqual([homeKey("f", [], null), homeKey("f", rows, "a", { held: true }), homeKey("h", rows, "a"), homeKey("ArrowRight", rows, "a")], [{ act: "view" }, {}, null, null]);
+  const floor = [["a", 0, 0], ["b", 0, 4], ["c", 1, 2], ["d", 1, 2], ["e", 2, 1]].map(([key, line, column]) => ({ key, lane: "flight", line, column })), side = (key, cur, o) => homeKey(key, floor, cur, o)?.cur ?? null;
+  assert.deepEqual([side("l", "a"), side("ArrowRight", "a"), side("h", "b"), side("h", "d"), side("l", "d"), side("l", "e"), side("l", "b"), side("h", "a"), side("j", "b"), side("k", "e"), side("h", "")], ["b", "b", "a", "e", "b", "c", null, null, "c", "d", "a"]);
+  assert.deepEqual([homeKey("l", floor, "b"), homeKey("ArrowLeft", floor, "b", { reading: true }), homeKey("h", floor, "b", { reading: true, held: true })], [{}, null, { cur: "a" }]);
   for (const key of ["Enter", "o"]) for (const cur of [null, "missing"]) assert.equal(homeKey(key, [{ key: "a", lane: "needs" }], cur), null);
   // Inside an open track the keys that scroll are the browser's; j and k still move the selection.
   for (const key of ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]) assert.equal(k(key, "a", { inside: true, reading: true, track: true }), null, key);
