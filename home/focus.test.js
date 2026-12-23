@@ -43,6 +43,16 @@ test("Open agent needs the terminal, also when the server's default place is For
   assert.deepEqual(b.focused, []);
 });
 
+test("Open agent of a track with a chat carries the address of its Chat tab", async () => {
+  const chat = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat", key = "run::c9:/r/forge";
+  for (const [open, act] of [[true, { focus: { key, repo: "/r/forge" } }], [false, { off: "No Herdr window is open on this machine." }]]) {
+    const { app, f } = setup({ first: "forge", up: (how = "forge") => open || how === "forge" });
+    f.store.get("forge.muster.").files.runs.push({ card: "c9", backend: "files", state: "reviewed", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main", chat: { id: "s1", agent: "claude", lines: true, interrupt: true } });
+    const row = (await home(app)).lanes.flatMap((l) => l.rows).find((r) => r.key === key);
+    assert.deepEqual(row.acts.filter((a) => a.label === "Open agent"), [{ label: "Open agent", ...act, chat }]);
+  }
+});
+
 test("POST /focus of a row with no agent runs nothing and says so", async () => {
   const { app, focused } = setup({ agents: [] });
   assert.equal((await app(POST({ key: KEY }))).status, 303);

@@ -47,7 +47,7 @@ flowchart LR
 | Hooks and pi extensions | [`hooks/`](hooks/README.md), `pi/extensions/` | Give a session the routing rules and report its events to muster. | `muster` and `jq` to report events; nothing more for routing |
 | Multiplexer adapters | [`multiplexers/`](multiplexers/README.md) | One file for each multiplexer, with the commands the skills use to open, address and close an agent's pane. | The multiplexer |
 | Web Home | [`home/`](home/README.md) | Shows work in each repository, and takes answers, replies and new work. | Node; `gh`; `muster` for runs |
-| Herdr mods | `herdr/mods/` | `forge-open` shows an agent in Herdr when you select Open agent in web Home. | The Herdr desktop app |
+| Herdr mods | `herdr/mods/` | `forge-open` shows an agent in Herdr when you select Open agent in web Home inside Herdr. | The Herdr desktop app |
 | Engine: muster | [`engine/`](engine/README.md) | Starts and follows runs, stores requests and cleans up worktrees. | uv, git, `gh`, a multiplexer, an agent |
 | Install and release scripts | `scripts/` | Install and update forge on a machine, and release it. | `install.sh` needs macOS |
 | OpenMausBot skills | `openmausbot/` | Let an OpenMausBot bot start and watch runs. | OpenMausBot; `muster` for runs |

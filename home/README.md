@@ -59,7 +59,7 @@ Without `muster` set up on the machine (no `muster` command, or no `config.toml`
 | Relay chat: send, stop, unqueue, answer, restart, end | `muster relay send`, `cancel`, `unqueue`, `answer`, `restart`, `end` |
 | Remove worktree | `git worktree remove` and `git branch -d`, never with force |
 | Start work, Pause, a row's next step | Opens an agent through the multiplexer with the matching skill |
-| Open agent | Sets the label `forge.open` on the agent's terminal and runs `agent.focus` |
+| Open agent | Inside Herdr, sets the label `forge.open` on the agent's terminal and runs `agent.focus`. In another browser, opens the track's Chat tab, or is disabled with its reason when there is no live chat |
 | Save a design or plan | Writes the file in the track's worktree, through `save-document.py` (needs `python3`) |
 | Check the release code | `muster release-code check` |
 

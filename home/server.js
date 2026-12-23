@@ -85,11 +85,13 @@ function stepOf(lane, row, { here, started = () => false, agents = null }) {
 // Every button of a row as data, in the order Home draws them: the step, "Remove worktree", Stop, Try again, Archive, Done. The pages draw their HTML from this list and GET /api/home sends it.
 // Each is { label } with done (a text: the step was started), href (a link), post and fields (a form), focus (the fields of a POST /focus), or off (why it cannot run now: it is drawn disabled, with nothing to send).
 // nokey: Enter never presses it (app/main.js). pick: the agent menu stands beside it. extra: the Track page's place, so that a tap there comes back there.
-export function actsOf(lane, row, { here, up, why = NO_OPENER, tab = up ? null : why, started, agents, extra = {} }) {
+// chat: on Open agent only, the address of the track's Chat tab when it has a chat: what the button does in a browser outside Herdr.
+export function actsOf(lane, row, { here, up, why = NO_OPENER, tab = up ? null : why, started, agents, extra = {}, chat = null }) {
+  const withChat = (a) => (chat && step?.focus ? { ...a, chat } : a);
   const a = stepOf(lane, row, { here, started, agents }), o = rowAction(lane, row, here), r = removeAct(a, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
   const off = up ? null : why, step = !a ? null : a.done ? a : a.href ? { label: a.label, cls: "btn", href: a.href } : a.post === "/focus" ? { label: a.label, focus: { ...a.fields, ...extra } }
     : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(a.nokey ? { nokey: true } : { pick: true }) };
-  return [offAct(step, step?.focus ? tab : off),
+  return [withChat(offAct(step, step?.focus ? tab : off)),
     r && { ...r, fields: { ...r.fields, ...extra } },
     o.stop && { label: o.stop, post: "/stop", fields: { ...f, label: o.stop }, nokey: true },
     o.retry && { label: RETRY.label, post: "/retry", fields: f },
@@ -228,7 +230,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return m.refused ? { refused: m.refused } : { agent, model: m.name, loop };
   };
   const tabOff = () => (A.up("terminal") ? null : PLACES.terminal.off);
-  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), why: PLACES[A.first].off, tab: tabOff(), started, agents: A.agents(null), extra });
+  const hasChat = (row) => { const c = chatOf(row); return !!c && c.state !== "gone"; };
+  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), why: PLACES[A.first].off, tab: tabOff(), started, agents: A.agents(null), extra, chat: here && row.item?.path && hasChat(row) ? trackHref(here.root, row.item.path, "chat") : null });
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
