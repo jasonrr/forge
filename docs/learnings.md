@@ -2018,3 +2018,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## never-ask-at-auto-or-yolo (PR #883, 2026-12-23)
 
 - a reviewer probed `hooks/track.sh` with edge payloads and no fake `muster` on PATH → a held request reached the live muster of this worktree's run; a review brief for a hook must say to put a fake `muster` first on PATH.
+- a captured payload keeps Claude's key `effort`, whose value `medium` is a retired word → `hooks/glossary.test.sh` fails on the fixture; run that check in the Verify of every task that adds a file.
