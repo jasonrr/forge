@@ -522,6 +522,7 @@ async function main() {
     await size(1280, 900); await sure("the Floor with no room is the list", "!!document.querySelector('.hrow') && !document.querySelector('.floor, [data-flip=View]') && location.search === '?view=floor'");
     await size(1650, 900); await sure("and comes back with its room", drawnAs("floor"));
     await go("/", drawnAs("floor")); await sure("an address that names no view takes the last choice and says so", drawnAs("floor"));
+    await step("the logo on Home leaves no second entry for Back", ["a.hlogo"], drawnAs("floor", "navigation.currentEntry.key === " + JSON.stringify(await run("navigation.currentEntry.key"))));
     await step("a repo on the Floor", [".floor a.fnm", "forge"], drawnAs("floor", "document.querySelectorAll('.fline').length === 1 && location.search.includes('repo=')"));
     await step("a repo where nobody works", [".hrail a.hnav", "second-repository"], "!!document.querySelector('[data-empty=idle]') && !!document.querySelector('[data-flip=View]') && !document.querySelector('.floor')");
     await step("All repos", [".hrail a.hnav", "All repos"], drawnAs("floor", "document.querySelectorAll('.fline').length >= 2 && !!document.querySelector('.fidle .hb')"));

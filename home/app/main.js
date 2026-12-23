@@ -246,8 +246,8 @@ const show = (to, rest = false) => {
   if (page === "start") loadStart();
 };
 // replace: a step of the arrow keys or of j and k: Back does not walk them again. rest: one of j and k.
-const go = (route, replace = false, rest = false) => {
-  const href = hrefOf(route);
+const go = (to, replace = false, rest = false) => {
+  const route = named(to, shapeNow()), href = hrefOf(route);
   if (href !== hrefOf(state.route)) history[replace ? "replaceState" : "pushState"](null, "", href);
   show(route, rest);
 };
