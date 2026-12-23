@@ -438,3 +438,14 @@ def test_omp_eval_and_codex_exec_keep_source_out_of_tool_labels():
         payload = {"type": "custom_tool_call", "name": "exec", "call_id": "t", "input": code}
         update = chat.events("codex", {"type": "response_item", "payload": payload})[0]["update"]
         assert update["detail"] == label and "private" not in str(update)
+
+
+def test_terminal_tool_operations():
+    for name, operation in (
+        ("Read", "read"), ("Agent", "delegate"), ("SubagentHandback", "reply"), ("ToolSearch", "search"),
+        ("Bash", "execute"), ("grep", "search"), ("task", "delegate"), ("wait", "wait"), ("eval", "code"),
+        ("repl", "code"), ("exec", "code"), ("subagent_resume", "resume"), ("subagent_steer", "steer"),
+        ("subagent_status", "check"), ("ctx_search", "search"), ("WebFetch", "fetch"), ("Poll", "poll"),
+    ):
+        assert chat._call("t", name, {})[0]["update"]["operation"] == operation
+    assert "operation" not in chat.tool_detail("unknown", {})

@@ -1423,15 +1423,16 @@ def test_slim_tool_detail():
     def slim(raw, **fields):
         return relay.slim({"kind": "update", "update": {**base, "rawInput": raw, **fields}})["update"]
 
-    assert slim({"path": "a.js"}, title="read") == {**base, "title": "read", "action": "read", "detail": "a.js"}
-    assert slim({"cmd": "ls"}, name="exec_command") == {**base, "action": "exec_command", "detail": "ls"}
+    assert slim({"path": "a.js"}, title="read") == {**base, "title": "read", "action": "read", "operation": "read", "detail": "a.js"}
+    assert slim({"cmd": "ls"}, name="exec_command") == {**base, "action": "exec_command", "operation": "execute", "detail": "ls"}
     assert slim({"description": "Check schema", "code": "private"}) == {**base, "detail": "Check schema"}
     assert slim({"job_id": "abc-1"}, title="Poll")["job"] == "abc-1"
     assert slim({"description": [], "query": "x" * 4097}, locations=[{"path": "a"}]) == {**base, "detail": "a"}
-    assert slim([], locations=[None], action="read", detail="private", job="1") == base
+    assert slim([], locations=[None], action="read", operation="read", detail="private", job="1") == base
     assert slim({"job_id": "1"}, title="Poll jobs") == {**base, "title": "Poll jobs"}
     assert slim({"summary": "Count rows", "language": "python", "code": "private"}, title="ctx_execute")["detail"] == "Count rows"
     assert slim({"language": "python", "code": "private"}, title="ctx_execute")["detail"] == "python"
+    assert slim({"language": "shell", "summary": "Check files"}, title="ctx_execute")["operation"] == "execute"
     for command in ("gh pr list", "rg", "wc -l"):
         assert slim({"language": "shell", "code": command + " private"}, title="ctx_execute")["detail"] == command
     assert slim({"language": "shell", "code": "echo private | rg"}, title="ctx_execute")["detail"] == "shell"
@@ -1454,3 +1455,14 @@ def test_watch_matches_late_tool_input_by_id(monkeypatch, capsys):
     assert out[3]["job"] == "7"
     assert out[4]["detail"] == "python"
     assert out[5]["detail"] == "helper abcdefgh"
+    assert [item["operation"] for item in out[3:]] == ["poll", "code", "wait"]
+
+
+def test_status_does_not_reset_shell_operation():
+    actions = {}
+    update = {"sessionUpdate": "tool_call_update", "toolCallId": "a"}
+    relay.slim({"update": {**update, "sessionUpdate": "tool_call", "title": "ctx_execute"}}, actions)
+    shell = relay.slim({"update": {**update, "rawInput": {"language": "shell"}}}, actions)
+    assert shell["update"]["operation"] == "execute"
+    done = relay.slim({"update": {**update, "status": "completed"}}, actions)
+    assert "operation" not in done["update"]

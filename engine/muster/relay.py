@@ -1232,7 +1232,7 @@ def redacted(value):
 
 
 REQUEST_TOOL_KEYS = ("sessionUpdate", "toolCallId", "title", "kind", "status")
-TOOL_KEYS = REQUEST_TOOL_KEYS + ("action", "detail", "job")
+TOOL_KEYS = REQUEST_TOOL_KEYS + ("action", "operation", "detail", "job")
 
 
 def slim(event, actions=None):
@@ -1253,6 +1253,9 @@ def slim(event, actions=None):
         if remember and update["sessionUpdate"] == "tool_call_update":
             name = name or actions.get(key)
         derived = chat.tool_detail(name, update.get("rawInput"), update.get("title"), update.get("locations"))
+        if remember and not update.get("name") and not update.get("rawInput") and update["sessionUpdate"] == "tool_call_update":
+            # A status alone cannot refine the operation inferred from the tool's arguments.
+            derived.pop("operation", None)
         if remember:
             if "action" in derived:
                 actions[key] = derived["action"]

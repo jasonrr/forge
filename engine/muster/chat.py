@@ -173,22 +173,44 @@ def _agent(text):
     return [{"kind": "update", "update": chunk}]
 
 
-_TOOL_NAMES = frozenset("""
-    read write edit multiedit glob grep ls find search websearch webfetch bash shell exec_command
-    apply_patch write_stdin poll repl eval exec ctx_execute subagent subagent_wait subagent_steer agent task
-""".split())
+_OPERATIONS = {
+    name: operation
+    for operation, names in {
+        "read": "read read_file ls",
+        "write": "write write_file",
+        "edit": "edit multiedit apply_patch",
+        "search": "glob grep find search websearch toolsearch ctx_search",
+        "execute": "bash shell exec_command write_stdin",
+        "code": "exec repl eval ctx_execute",
+        "poll": "poll",
+        "wait": "wait subagent_wait wait_agent",
+        "delegate": "agent task subagent subagent_spawn subagent_start spawn_agent",
+        "steer": "subagent_steer send_input",
+        "resume": "subagent_resume resume_agent",
+        "reply": "subagenthandback subagent_reply sendmessage",
+        "fetch": "fetch webfetch",
+        "check": "subagent_status subagent_list subagent_check list_agents",
+    }.items()
+    for name in names.split()
+}
 
 
 def tool_detail(name, args, title=None, locations=None):
     """Only watch derives these fields. Never pass through a tool's own display keys."""
     fields = {}
     if not isinstance(name, str) or len(name) > 120 or not _ID.fullmatch(name):
-        name = title if isinstance(title, str) and len(title) <= 120 and title.lower() in _TOOL_NAMES else ""
+        name = title if isinstance(title, str) and len(title) <= 120 and title.lower() in _OPERATIONS else ""
     if name and redact.secrets(name) == name:
         fields["action"] = name
     action = name.lower()
     if not isinstance(args, dict):
         args = {}
+    if action in _OPERATIONS:
+        fields["operation"] = _OPERATIONS[action]
+    if action == "exec" and args.get("description") == "Shell command":
+        fields["operation"] = "execute"
+    if action == "ctx_execute" and args.get("language") in ("shell", "sh", "bash"):
+        fields["operation"] = "execute"
     if action == "poll":
         job = args.get("job_id")
         if type(job) is int and 0 <= job < 10**64:
