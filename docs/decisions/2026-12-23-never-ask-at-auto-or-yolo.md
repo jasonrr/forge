@@ -1,0 +1,34 @@
+# Never ask for a permission at mode auto or yolo
+
+Issue #880. The owner approved this on 2026-12-23, in a dialog, after the live test below.
+
+## Problem
+
+A Full access run goes to Needs you for about 2 minutes and goes back by itself. Claude Code in auto mode opens a real permission dialog when it cannot read a command safely, and closes it with a denial after 120 s. The payload of the `PermissionRequest` hook does not tell this dialog from one that waits without end. The owner's decision: "Never ask at auto or yolo."
+
+## What was tested (Claude Code 2.1.357, claude-agent-acp 0.117.1, auto mode, 2026-12-23)
+
+- `permissions.denyInsteadOfPrompting: true` denies the permission, for the agent and for a helper. But Claude Code still calls the `PermissionRequest` hook and waits for it: a hook that slept 20 s delayed the denial by 20 s. And the tool `AskUserQuestion` is gone from the session, so the agent cannot ask the person anything in a dialog.
+- A `PermissionRequest` hook that prints a deny decision denies at once, for the agent and for a helper. The agent reads the hook's message. `AskUserQuestion` stays, and its dialog opens.
+- Through the relay, `session/request_permission` reaches the relay beside the hook. Its `toolCall.name` is the tool's name (`Bash`), and its options are `allow_once` and `reject_once`.
+- An environment variable of the agent reaches its hooks.
+
+## Chosen approach
+
+Forge's hook says no. The setting is not used.
+
+- A Claude that forge or the relay starts at mode `auto` or `yolo` gets `FORGE_NEVER_ASK=1` in its environment. Each side decides it in one place from the mode: the forge side in `home/model.js`, `multiplexers/tmux.py` and the rule in `multiplexers/README.md`; the engine in `engine/muster/relay.py`. Neither side imports the other.
+- With that variable, `hooks/track.sh` answers a Claude `PermissionRequest` at once with a denial and reports nothing. So the row stays Working. This holds for a helper too, and in every folder.
+- Both say no only while Claude's own permission mode is `auto`, `bypassPermissions` or `dontAsk`. In another mode (`default`, `acceptEdits`, `plan`) Claude asks for ordinary work, and a denial of each request would stop the agent. There the requests stay as they were.
+- `AskUserQuestion` and `ExitPlanMode` are questions to the person, not permissions. They stay as they are at every mode.
+- The relay takes `--mode`, keeps it over a Restart, sets the variable, and rejects such a request itself. It never allows one. A permission stays the person's to give; here nobody gives it.
+- Mode `ask` stays as it was. So does an agent that a person started by hand: it has no variable.
+
+**Accepted:** a command that matches one of the person's own `permissions.ask` rules is also denied at once at these modes.
+
+**Not changed:** Codex starts with `--dangerously-bypass-approvals-and-sandbox`, omp approves by itself, and forge passes pi no approval flag. The engine's Sandboxed Claude roles keep `denyInsteadOfPrompting`: a role must not ask anything.
+
+## Alternatives
+
+- **Claude's own setting.** Rejected by the owner: it takes the question tool away, and the hook must change in any case.
+- **The hook reads the mode from the dev-loop file.** Rejected: a mode given at launch wins over the file, and an agent that a person started by hand would be denied too.
