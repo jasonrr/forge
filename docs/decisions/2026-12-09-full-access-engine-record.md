@@ -1,5 +1,7 @@
 # A Full access run has an engine record
 
+> Superseded in part (2026-12-23): a hook that only reports. A Claude's Stop with a plain-text question is blocked once, so that the agent asks it in its dialog (`hooks/AGENTS.md`).
+
 Issue #439. Builds on `docs/decisions/2026-12-08-one-answer-who-must-act.md` (PR #440), which made the engine the one place to ask who must act on a Sandboxed run and cut this part. Also read: `docs/decisions/2026-12-06-worktree-from-the-start.md` (a track's worktree), `docs/decisions/2026-11-29-forge-muster-merge.md` (the old builder, which this does not bring back: muster starts no agent here).
 
 ## Problem

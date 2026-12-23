@@ -149,21 +149,26 @@ rm -f "$MARK"; : > "$log"
 { SLEEPY=1 bash -c 'bash "$1/track.sh" PermissionRequest <<<"$2" >/dev/null 2>&1 & sleep 1; kill -9 $$' _ "$here" "{\"cwd\":\"$w\"}"; } 2>/dev/null
 for _ in $(seq 100); do [ -e "$MARK" ] && break; sleep 0.1; done
 [ -e "$MARK" ] || bad "muster not ended after its agent died"
-# A Claude that ends its turn with a question in plain text is sent back once to ask it in its dialog, and that Stop is
-# not reported. Any other Stop is reported and prints nothing.
+# A Claude on a Full access run that ends its turn with a question in plain text goes on once, to ask it in its dialog,
+# and that Stop is not reported. Any other Stop is reported and prints nothing.
 stop="$(jq -c --arg w "$w" '.shell | .cwd = $w | .background_tasks = [] | .last_assistant_message = "**Questions**\n1. Count the list?\n2. Do you approve this design at `/leads`?"' "$here/../engine/tests/contract/hooks/stop-background.json")"
-sent_back() { : > "$log"; held_out="$(jq -c "$1" <<<"$stop" | bash "$here/track.sh" Stop 2>/dev/null)" || bad "exit of a question's Stop ($1)"
-  jq -e '.decision=="block" and (.reason | contains("AskUserQuestion"))' <<<"$held_out" >/dev/null || bad "question not sent back ($1): $held_out"
-  sleep 1; [ ! -s "$log" ] || bad "a Stop that was sent back was reported ($1): $(cat "$log")"; }
+goes_on() { : > "$log"; held_out="$(jq -c "$1" <<<"$stop" | bash "$here/track.sh" Stop 2>/dev/null)" || bad "exit of a question's Stop ($1)"
+  jq -e '.decision=="block" and (.reason | contains("AskUserQuestion"))' <<<"$held_out" >/dev/null || bad "question not blocked ($1): $held_out"
+  sleep 1; [ ! -s "$log" ] || bad "a blocked Stop was reported ($1): $(cat "$log")"; }
 stops() { fire Stop "$(jq -c "$1" <<<"$stop")"; [ "$(sed -n 1p "$log")" = "hook stop" ] || bad "stop not reported ($1): $(cat "$log")"; }
-sent_back .
-sent_back '.last_assistant_message = "**Do you want A or B?** \n"'
+goes_on .
+goes_on '.last_assistant_message = "**Do you want A or B?** \n"'
 stops '.stop_hook_active = true'
 stops '.last_assistant_message = "What do you do now? Nothing."'
 stops 'del(.last_assistant_message)'
 stops '.turn_id = "x"'
 stops '.agent = "pi"'
 none Stop "$(jq -c --arg m "$main" '.cwd = $m' <<<"$stop")" "a question in the main checkout"
+for flag in -p --print; do  # a parent whose command line is that of `claude -p`
+  : > "$log"; held_out="$(bash -c 'bash "$1" Stop <<<"$2"; :' claude "$here/track.sh" "$stop" $flag 2>/dev/null)"
+  for _ in $(seq 50); do [ -s "$log" ] && break; sleep 0.1; done
+  [ -z "$held_out" ] && grep -q '^hook stop$' "$log" || bad "claude $flag: $held_out $(cat "$log")"
+done
 MUSTER_PANE=1 none Stop "$stop" "a question with MUSTER_PANE"
 fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"request_user_input_async\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ptu ask"
 fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"Bash\"}"; [ "$(sed -n 1p "$log")" = "hook prompt" ] || bad "ptu prompt"
