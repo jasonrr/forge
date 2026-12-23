@@ -20,8 +20,8 @@ CSS only: the phone block of `LIST_CSS` in `home/page.js` and new colour pairs i
 - **Glass.** The filter row, the views and the round button each get a tint of the plate colour (dark `#272a27` at 70%, light `#e6e8e4` at 60%), `backdrop-filter: blur(8px) saturate(180%)` with its `-webkit-` form for Safari 17.5, a 0.5 px light rim that is brighter at the top, and a small shadow. The glass stands on the element itself, not on a pseudo-element.
 - **No fade.** `.hbar::before` goes. The list runs to the bottom of the screen, also between and under the bars. A tap in the gaps goes to the list (`pointer-events`).
 - **Selected view** is a see-through light or dark layer, not a solid colour. The count badges keep their solid colour, so the small numbers stay readable.
-- **Words stay readable.** Text and icons on the bars use the full ink colour. The tint is the clearest that keeps 4.5:1 when a yellow button or solid text is right behind a word (calculated in dark: 4.84 for the yellow count on a yellow button, 5.11 for text on text; light is higher). A test in `home/design.test.js` holds this calculation.
-- **Targets stay 44 px.** The filter links are 44 px high and reach 4 px over and under their 36 px row. Each view reaches 4 px past its bar. Rule m of `home/layout-check.mjs` measures this.
+- **Words stay readable.** Text and icons on the bars use the full ink colour. The tint is the clearest that keeps 4.5:1 when a yellow button or solid text is right behind a word (calculated in dark: 4.84 for the yellow count on a yellow button, 5.11 for text on text; light is higher). A yellow count right over one solid area of the text colour is lower (calculated: 4.04 dark, 2.52 light) and is accepted: blurred letters are never one solid area. A test in `home/design.test.js` holds this calculation.
+- **Targets stay 44 px.** The filter links are 44 px high and reach 4 px over and under their 36 px row. Each view is 40 px high and reaches 4 px over and under itself, to the edges of its 48 px bar. Rule m of `home/layout-check.mjs` measures this.
 - **What follows the height:** `--bars` (the list's end and scroll padding) and the place of toasts and the New data pill.
 - **Off state.** When Start work is off, the round button keeps the look and the reason of a button that is off.
 - **Less transparency.** With `prefers-reduced-transparency: reduce` or `prefers-contrast: more` the bars are solid plate colour with no blur. Safari on the iPhone knows only the second one (Increase Contrast).
@@ -44,3 +44,4 @@ None.
 ## Deviations
 
 - T1 commit 03c49f21, 885ab45d — deviation: two additions from the task review. The focus ring of a filter link is drawn 7 px inside the link, because the lower row no longer clips it, and the contrast test also checks that the bars' CSS uses the colours it measures — not fixed: none
+- review — deviation: none in the code. Two sentences above now say what the code does: how far a view reaches, and the contrast of a yellow count over solid text — not fixed: https://github.com/jasonrr/forge/issues/895

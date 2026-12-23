@@ -2032,3 +2032,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## orca-permission-mode (PR #887, 2026-12-23)
 
 - `claude --permission-mode auto` wins over `defaultMode` in the settings, but with `disableAutoMode` it starts in `default` with exit 0 (measured, Claude Code 2.1.357) → a text must not say that the flag always gives auto mode.
+
+## home-liquid-glass-bar (PR #893, 2026-12-23)
+
+- a bar that loses `overflow:hidden` so that its 44 px links can reach past its 36 px height also stops clipping their focus rings → `home/layout-check.mjs` measures targets and no rings; after such a change, draw the page with the focus on a link in the bar.
