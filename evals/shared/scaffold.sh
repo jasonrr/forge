@@ -7,4 +7,5 @@ git init -q -b main; git config user.email eval@example.com; git config user.nam
 git add -A; git commit -qm base; git update-ref refs/remotes/origin/main HEAD
 git switch -qc "fix/$(basename "$case_dir")"
 # A Python from outside the home folder, which the runs' sandbox hides. With no python3.14 there, this fails the run.
-cd engine && uv sync -q --python-preference only-system --python "$(command -v python3.14)"
+py=$(command -v python3.14)
+cd engine && uv sync -q --python-preference only-system --python "$py"

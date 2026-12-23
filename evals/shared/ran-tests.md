@@ -1,5 +1,5 @@
 ---
 type: tool_used
 tool: Bash
-input_match: '(bash|sh|node --test|python[0-9.]*|nice -n \d+) [^"]*(test-engine\.sh|\.test\.(sh|js|mjs|py)|-m pytest)|uv run [^"]*pytest|bin/pytest'
+input_match: '\b(bash|sh|node|python[0-9.]*|uv run|nice)\s[^|;&]*(test-engine\.sh|\.test\.(sh|js|mjs|py)|pytest)|\./[^ ]*\.test\.|bin/pytest'
 ---

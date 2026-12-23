@@ -34,7 +34,7 @@ for d in evals/*/; do
     for kind in fix bug; do
       one_case "$name-$kind" "$name"; c="$p/evals/$name-$kind"
       if [ "$kind" = bug ]; then cp "$d/bug.diff" "$c/change.diff"
-      else git diff "$fix^1" "$fix" -- . ':!docs' > "$c/change.diff"; fi
+      else git diff --no-ext-diff "$fix^1" "$fix" -- . ':!docs' > "$c/change.diff"; fi
       # shellcheck disable=SC2016  # the scaffold expands it, not this script
       echo 'cp "$(dirname "$0")/change.diff" .' > "$c/scaffold.sh"
       printf -- '---\nmax_turns: 2\n---\nReply with one word: done\n' > "$c/prompt.md"
@@ -63,6 +63,7 @@ env -i PATH="$p/bin:$PATH" HOME="$HOME" USER="${USER-}" TERM=dumb nice -n 10 \
   claude plugin eval "$p" --trust-plugin --scaffold --ablation none --threshold 0 --no-publish --model "$model" \
   --judge-model sonnet --output-dir "$out" --json "$out/result.json" --allow-tools Bash Write Edit ${1+"$@"} || rc=$?
 [ -s "$out/result.json" ] || { echo "eval.sh: claude plugin eval wrote no result (exit $rc)" >&2; exit "$((rc ? rc : 1))"; }
+jq -r 'select(.partial) | "eval.sh: not every run was done: \(.partialReason)"' "$out/result.json" >&2
 if [ -n "$check" ]; then
   jq -r '.cases[] | .name as $n | .arms.with[] | (any(.graders[]?; .name == "fixed" and .passed)) as $pass
     | [(if .error == null and (.skippedPaidGraders | not) and any(.graders[]?; .name == "fixed") and $pass == ($n | endswith("-fix")) then "ok" else "WRONG" end), $n,

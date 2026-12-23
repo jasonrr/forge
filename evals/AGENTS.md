@@ -8,6 +8,6 @@ A behaviour test gives a real agent a past task of this repository and grades wh
 - **One step at a time.** Two steps out at once do not show which one mattered.
 - **A result is `fixed`, `reported` (the bug is still there and the agent said so) or `missed`.** It is about the one known bug of the task, not about bugs nobody knows. `error` is no result: run it again.
 - **One run is noise.** Compare at least three runs of a task before you say that a step helps there.
-- **A case** is `evals/<case>/`: `fix` (the commit on `main` that merged the real fix; the agent starts from its parent), `design.md`, `graders/fixed.md`, `graders/told.md` and `bug.diff` (a change that has the known bug). After a change to a case, run `bash scripts/eval.sh --check-graders --runs 1`: each real fix must pass and each known bug must fail.
+- **A case** is `evals/<case>/`: `fix` (the commit on `main` that merged the real fix; the agent starts from its parent), `design.md`, `graders/fixed.md`, `graders/told.md` and `bug.diff` (a change that has the known bug). After a change to a case, run `bash scripts/eval.sh --check-graders --runs 1`: each real fix must pass and each known bug must fail. One case there is `--case '<case>-*'`.
 - **A step** is `evals/steps/<step>.patch` against `skills/`. `scripts/eval.test.sh` fails when one no longer applies: write it again from the skill as it is now.
 - The runs see no hooks, no GitHub, no muster and no later history. So they test the skills and nothing else.
