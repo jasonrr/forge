@@ -2030,3 +2030,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A track can hold several open agents (the plan agent stays open to get the build agent's report), and the chat's rule "the first agent has it" was used for the phase too → Home said Plan while the build was at task 5 of 5. Before you reuse a pick of "the run's session", ask what the other open sessions say.
 - Two readers of one format, where only one skips blank lines (`pipeline.parse` in the engine, `planTasks` in Home) → a plan that `muster plan check` passed had tasks with no name in Home. Put each form that one reader accepts in the shared fixture (`engine/tests/contract/plan/valid.md`).
 - A pick of "the latest" that leaves out what it cannot prove (an ended session, a relay with no record, two sessions with no pid) falls back to the older answer, which is the fault again → keep such a one in the comparison with the answer "not known".
+## killpg-eperm (issue #884, 2026-12-23)
+
+- muster: macOS `killpg` gives EPERM (`PermissionError`), not ESRCH, while a group holds only dead processes that nobody has reaped yet (300 of 300 tries) → after a kill, catch both; in a wait loop EPERM means "look again", not "gone".
+
+## orca-permission-mode (PR #887, 2026-12-23)
+
+- `claude --permission-mode auto` wins over `defaultMode` in the settings, but with `disableAutoMode` it starts in `default` with exit 0 (measured, Claude Code 2.1.357) → a text must not say that the flag always gives auto mode.

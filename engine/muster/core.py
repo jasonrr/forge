@@ -169,7 +169,7 @@ def run(argv, env=None, timeout=300, cwd=None, *, keep_newlines=False, result=No
         except BaseException as error:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):  # macOS: EPERM when only dead, unreaped processes are left
                 pass
             if not isinstance(error, subprocess.TimeoutExpired):
                 proc.wait()  # not communicate(): a grandchild that left the group (setsid) may hold the pipes for ever
