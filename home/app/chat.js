@@ -13,9 +13,10 @@ const toEnd = (log, latest) => { log.scrollTop = log.scrollHeight; latest.hidden
 const drafts = savedMap("forge.chat"), boxes = new Map(); // the track -> the text; the track -> what puts text back in the box on screen
 const giveBack = (track, text) => { if (!text) return; const put = boxes.get(track); if (put) put(text); else drafts.set(track, text + (drafts.has(track) ? "\n" + drafts.get(track) : "")); };
 
-// The text of a message whose POST has no answer yet. A page that is loaded again gets no answer any more, so the text is a draft again: it may have been sent, and the chat above the box shows that.
+// The text of each message whose POST has no answer yet, by its track and its number: a chat that was left and opened again can send while the message before is still on its way. A page that is loaded again gets no answer any more, so the text is a draft again: it may have been sent, and the chat above the box shows that.
 const flying = savedMap("forge.flying");
-for (const track of flying.keys()) { giveBack(track, flying.get(track)); flying.delete(track); }
+let flights = 0;
+for (const key of flying.keys().reverse()) { giveBack(JSON.parse(key)[0], flying.get(key)); flying.delete(key); } // the oldest last: giveBack puts a text above the others
 
 // root holds chatTab's markup. Every listener is on root or inside it. onToast(toast): a refusal. onChanged(): the track must be read again; its promise ends when that is drawn. Gives the function that unmounts.
 export function mountChat(root, { onToast, onChanged }) {
@@ -183,7 +184,7 @@ export function mountChat(root, { onToast, onChanged }) {
     if (f.action.endsWith("/chat/end")) return; // main.js posts it: it asks first, in the app's dialog
     e.preventDefault();
     if (sending.has(f)) return;
-    const may = send ? sendable(text, thumbs) : { ok: true }, pics = send ? thumbs : [];
+    const may = send ? sendable(text, thumbs) : { ok: true }, pics = send ? thumbs : [], flight = JSON.stringify([track, ++flights]);
     if (!may.ok) { if (may.why) refuse(may.why); return; }
     const body = new URLSearchParams(new FormData(f));
     for (const t of pics) body.append("image", t.id);
@@ -191,7 +192,7 @@ export function mountChat(root, { onToast, onChanged }) {
     said.hidden = true; // the refusal of the send before is not this one's
     if (send) {
       held = true;
-      if (text) flying.set(track, text);
+      if (text) flying.set(flight, text);
       box.value = ""; // it stays usable: what is typed now is the next message
       keep();
       move({ text, pics, state: "sending", why: null });
@@ -208,7 +209,7 @@ export function mountChat(root, { onToast, onChanged }) {
         : { lost: true, said: "No answer came: it may have been sent. Look at the chat before you try again." };
     }
     sending.delete(f);
-    if (send && flying.get(track) === text) flying.delete(track); // the answer came: it ran, or the text goes back into the box below
+    flying.delete(flight); // the answer came: it ran, or the text goes back into the box below
     const echoed = send && !pending; // the stream has shown the message already
     if (send) { held = false; setBtn(); }
     if (r.ok || (r.lost && echoed)) {

@@ -252,24 +252,24 @@ const send = async (action, body, tap) => {
 };
 
 // The document editor's save: the form stays (its own text, its own base), so nothing here resets a field.
-const saving = new WeakSet();
+const saving = new Set(); // the names (nameOf) of the documents whose save runs: an editor that was opened again meanwhile is another form of the same document
 const saveDoc = async (e) => {
   e.preventDefault();
-  const form = e.target;
-  if (saving.has(form)) return;
-  const text = form.querySelector("[name=text]"), button = form.querySelector("button.primary"), body = new URLSearchParams(new FormData(form)), before = text.value, sent = sentOf(form), sentAs = nameOf(form), at = placeNow();
+  const form = e.target, sentAs = nameOf(form);
+  if (saving.has(sentAs)) return say({ tone: "stop", title: "The save before still runs", text: "Press Save again when it has ended.", sticky: false }); // sent now, it would be merged against the text before that save
+  const text = form.querySelector("[name=text]"), button = form.querySelector("button.primary"), body = new URLSearchParams(new FormData(form)), before = text.value, sent = sentOf(form), at = placeNow();
   if (docTooBig(body.get("text"), body.get("base"))) return say({ tone: "stop", title: "Save needs attention", text: "The document and its original version must each be at most 1 MiB UTF-8.", sticky: true });
-  saving.add(form); button.disabled = true;
+  saving.add(sentAs); button.disabled = true;
   let result = null;
   try {
     const r = await fetch("/doc", { method: "POST", headers: JSON_HEAD, body });
     if (r.ok) result = await r.json();
   } catch { /* null: said below */ }
-  saving.delete(form); button.disabled = false;
+  saving.delete(sentAs); button.disabled = false;
   const drawn = form.isConnected ? form : typed.find(sentAs, sent) ?? form, now = drawn.querySelector("[name=text]"), base = drawn.querySelector("[name=base]"); // the tab can be left and opened again while the save runs
   const out = afterSave(result, before, now.value);
   say(out.toast);
-  if (out.go) typed.forget(sentAs, sent); // also when the person left: it is saved
+  if (result?.ok) typed.forget(sentAs, sent); // also when the person left: it is saved, and a newer text is merged against it
   if (!drawn.isConnected || leftPlace(at, placeNow())) return; // the person left: only the toast
   if (out.base !== undefined) { base.defaultValue = out.base; now.defaultValue = out.base; typed.note(now); } // the typed text stays; the saved text is what it is merged against next
   if (out.go) {
@@ -306,7 +306,7 @@ const onSubmit = async (e) => {
     const kept = fields.filter((f, i) => f.value !== sent[i][1] || f.checked !== sent[i][2]); // changed while the POST ran: the person's next text
     for (const f of fields) if (!kept.includes(f)) { if (["radio", "checkbox"].includes(f.type)) f.checked = f.defaultChecked; else f.value = f.defaultValue; }
     typed.forget(sentAs, sent);
-    if (kept.length) typed.note(kept[0]);
+    if (kept.length && drawn.isConnected) typed.note(kept[0]); // a form that is gone may hold less than what was typed since
     if (!kept.length) {
       if (drawn.contains(document.activeElement)) document.activeElement.blur();
       const reply = drawn.closest("details.reply");

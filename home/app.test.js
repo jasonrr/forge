@@ -400,8 +400,8 @@ test("savedMap: with no storage, or a full one, the texts last until the next lo
 
 test("main.js: an edit that was not saved opens its editor again; a save that worked and Cancel end it", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
-  for (const line of ["const route = reopened(to);", "if (out.go) typed.forget(sentAs, sent);", 'if (cancelled) typed.forget(nameOf(cancelled), sentOf(cancelled));']) assert.ok(src.includes(line), line);
-  assert.ok(src.indexOf("if (out.go) typed.forget(sentAs, sent);") < src.indexOf("if (!drawn.isConnected || leftPlace(at, placeNow())) return;")); // also when the person left while it ran
+  for (const line of ["const route = reopened(to);", "if (result?.ok) typed.forget(sentAs, sent);", 'if (cancelled) typed.forget(nameOf(cancelled), sentOf(cancelled));']) assert.ok(src.includes(line), line);
+  assert.ok(src.indexOf("if (result?.ok) typed.forget(sentAs, sent);") < src.indexOf("if (!drawn.isConnected || leftPlace(at, placeNow())) return;")); // also when the person left while it ran
 });
 
 test("main.js: a click that opens a row selects it, and the opened part takes the focus, never its text box", () => {

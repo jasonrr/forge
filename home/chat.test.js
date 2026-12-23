@@ -480,6 +480,15 @@ test("text in the box outlives a reload of the page, and a message that was sent
   assert.equal(page({ kept }).box.value, "");
 });
 
+test("two messages on their way for one track, the chat opened again between them: a refusal of the second one does not lose the first", async () => {
+  const kept = new Map(), p = page({ kept }), answers = [], next = () => new Promise((r) => answers.push(r));
+  p.fetch.answer = next(); p.type("one"); p.unmount(); const again = p.mount();
+  p.fetch.answer = next(); again.type("two");
+  assert.equal(page({ kept: new Map(kept) }).box.value, "one\ntwo");
+  answers[1]({ ok: false, said: "No" }); await tick(); await tick();
+  assert.equal(page({ kept: new Map(kept) }).box.value, "one\ntwo"); // the first may have been sent, the second is back
+});
+
 test("a reload while a message is on its way brings its text back; after the answer it ran, nothing, and after a refusal the text once", async () => {
   const kept = new Map(), reload = () => page({ kept: new Map(kept) }).box.value; // each reload has the storage of that moment
   for (const [answer, after] of [[{ ok: true }, ""], [{ ok: false, said: "Refused." }, "hello"]]) {
