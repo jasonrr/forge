@@ -1,0 +1,19 @@
+{
+  "source": "Captured from Claude Code 2.1.357 in auto mode with a PermissionRequest hook. Paths are neutral. Claude's auto mode opens a dialog that denies itself after 2 minutes, and no key of the payload tells it from one that waits for ever. A helper's payload has the key agent_id too. With permissions.denyInsteadOfPrompting on, this event is still sent, and Claude waits for the hook.",
+  "request": {
+    "session_id": "6a5f32d5-155b-4b44-8adf-e1b8529129c3",
+    "transcript_path": "/p/s.jsonl",
+    "cwd": "/w",
+    "prompt_id": "3d4932e8-0a31-439c-85cb-35cb5697264f",
+    "permission_mode": "auto",
+    "effort": {
+      "level": "medium"
+    },
+    "model": "claude-sonnet-5-6",
+    "hook_event_name": "PermissionRequest",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "touch /w/x"
+    }
+  }
+}
