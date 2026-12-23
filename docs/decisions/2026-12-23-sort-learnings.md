@@ -28,3 +28,7 @@ Before and after each of PR 3 and PR 4, a fresh agent answers the same ten quest
 ## Out of scope
 
 No database, search tool or scheduled job; no rewrites of old decisions. Behavior tests remain with #910. The removal list is the decision still owed by a person.
+
+## Deviations
+
+- T1 commit ea1e3dda — deviation: none — not fixed: none
