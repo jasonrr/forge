@@ -863,9 +863,13 @@ test("Track: every form of a track posts its place, each part of it once; what w
   for (const tab of ["overview", "plan"]) for (const [opts, card, foot] of [[{ run: {}, requests: [MERGE] }, ["/answer", "/answer"], []], [{ run: RUN }, [], ["/reply"]], [{ run: { ...RUN, reply: false, runState: "asking", approve: { text: "Bash: ls", id: "s1" } } }, ["/approve"], []], [{}, tab === "plan" ? null : [], []]]) {
     const data = await trackData({ tab }, opts), list = trackTree(data), formsIn = (c) => isClass(list, c).flatMap((n) => under(n)).filter((n) => n.tag === "form"), forms = [...formsIn("tcd"), ...formsIn("tft")];
     assert.deepEqual(formsIn("tcd").map((n) => n.props.action), card && [...card, ...data.rail.acts.filter((a) => !a.href && !a.done).map((a) => a.post ?? "/focus")] || []);
-    assert.deepEqual(formsIn("tft").map((n) => n.props.action), foot);
-    for (const f of forms) for (const [k, v] of Object.entries({ ...PLACE, tab })) assert.deepEqual(under(f).filter((n) => n.props.name === k).map((n) => n.props.value), [v], f.props.action + " " + k);
+    assert.deepEqual(formsIn("tft").map((n) => n.props.action), foot);    for (const f of forms) for (const [k, v] of Object.entries({ ...PLACE, tab })) assert.deepEqual(under(f).filter((n) => n.props.name === k).map((n) => n.props.value), [v], f.props.action + " " + k);
   }
+});
+
+test("Track: with a chat and no reply that the run takes, the foot leads to the chat, but not from the chat itself nor under an open editor", async () => {
+  const foot = (d) => isClass(trackTree(d), "tft").flatMap((n) => under(n)).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href.includes("tab=chat")]), RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 }, d = await trackData({ tab: "plan" }, { relays: [RELAY] });
+  assert.deepEqual([foot(d), foot(await trackData({ tab: "chat" }, { relays: [RELAY] })), foot({ ...d, pane: { ...d.pane, edit: { text: "", base: "", file: "x.md", branch: "b" } } }), foot(await trackData({ tab: "plan" }))], [[["Message the agent", true]], [], [], []]);
 });
 
 test("Track: an empty tab says what it waits for, with the row's step and no Pause; a file that cannot be read says so", async () => {

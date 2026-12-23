@@ -41,6 +41,12 @@ test("a track row links to its page; a draft row and a run with no worktree do n
   assert.equal(rows.filter((r) => r.href).length, 1);
 });
 
+test("a track of another repository than the address names, or than the first one, has its own repository in every form", async () => {
+  const { f, app } = setup();
+  f.core.repos.unshift({ root: "/r/first", on: null, error: null, data: { ...f.core.repos[0].data, nwo: "o/first", worktrees: [], docs: {}, prs: [], drafts: [] } });
+  for (const q of [{ path: at.path }, { path: at.path, repo: "/r/first" }]) { const d = await tk(app, q); assert.deepEqual([d.place.repo, d.rail.acts.find((a) => a.post === "/next").fields.repo], ["/r/forge", "/r/forge"], JSON.stringify(q)); }
+});
+
 test("the page shows the design, the agents and the commits", async () => {
   const { app } = setup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }), d = await tk(app), b = flat(d);
   for (const s of ["Pause → issue", "<h1>The design</h1>", "&lt;script&gt;alert(1)&lt;/script&gt;", "feat/x", "t3", "a1b2c3d", "Add <i>it</i>"]) assert.ok(b.includes(s), s);

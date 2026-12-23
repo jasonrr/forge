@@ -147,7 +147,7 @@ function inPage(width, label) {
     const facts = document.querySelector(".tfx"), over = label === "track overview";
     if (facts && visible(facts) !== (track.clientWidth >= 900 || over)) out.push("j: the facts are " + (visible(facts) ? "" : "not ") + "drawn: .tfx");
     if (facts && track.clientWidth >= 900 && visible(pane) && box(facts).left < box(pane).right - 0.5) out.push("j: the facts lie over the tab: .tfx");
-    if (width < 600) for (const e of document.querySelectorAll(".track :is(a,button,summary,select,textarea,.attach,input[type=text])")) if (visible(e) && !e.closest(".doc, .asst p, .asst li") /* a link in a sentence */ && box(e).height < 43.5) out.push("m: a target of " + Math.round(box(e).height) + " px, under 44: " + name(e) + " '" + e.textContent.trim().slice(0, 20) + "'");
+    for (const e of document.querySelectorAll(width < 600 ? ".track :is(a,button,summary,select,textarea,.attach,input[type=text])" : matchMedia("(pointer:coarse)").matches ? ".track :is(button,.btn,.tabs a,.tbk,textarea,.attach)" : "x-none") /* on a phone held sideways: its controls */) if (visible(e) && !e.closest(".doc, .asst p, .asst li") /* a link in a sentence */ && box(e).height < 43.5) out.push("m: a target of " + Math.round(box(e).height) + " px, under 44: " + name(e) + " '" + e.textContent.trim().slice(0, 20) + "'");
     for (const e of document.querySelectorAll(".tft input[type=text], .compose textarea")) if (visible(e)) { const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); if (hit !== e || b.bottom > innerHeight) out.push("j: the reply box is covered or below the window: " + name(e)); }
     const log = document.querySelector(".clog"), fold = document.querySelector(".tfo > summary");
     if (label.endsWith("chat") && log && box(log).height < 120) out.push("j: the chat log is " + Math.round(box(log).height) + " px high, under 120: .clog"); // with the question, a phone's keyboard or both
@@ -266,6 +266,7 @@ async function main() {
     const asks = (on) => { const l = seeded.files.requests, i = l.findIndex((r) => r.id === "rq9"); if (i >= 0) l.splice(i, 1); if (on) l.push({ ...l.find((r) => r.id === "rq1"), id: "rq9", run_card: "c9", questions: [{ text: "PR #12 is ready. Merge it?" }] }); Object.assign(seeded.run, { runState: on ? "ready" : undefined, actor: on ? "human" : undefined }); };
     for (const { w: width, h: height, only = "" } of SIZES) {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 900 });
+      await send("Emulation.setTouchEmulationEnabled", { enabled: width < 900 }); // a finger: pointer:coarse
       for (const [label, path, must, state = "working", origin] of PAGES.filter(([l]) => l.endsWith(only))) {
         seeded.run.state = state;
         asks(label === "track asks chat");
@@ -312,6 +313,7 @@ async function main() {
       }
     }
     // A phone: opening a row, by a tap and by Enter, near the top, the middle and the end of the first, a middle and the last group, never hides a row of another group.
+    await send("Emulation.setTouchEmulationEnabled", { enabled: false }); // the walks press with a mouse and keys
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await send("Page.navigate", { url: base + "/" });
     await until("document.querySelectorAll('.hrow').length > 12");

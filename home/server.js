@@ -222,7 +222,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     : A.relays().filter((r) => (Object.hasOwn(r, "track") ? r.track : r.cwd) === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   const chatOf = (row) => { const r = relayOf(row); return r && r.state !== "gone" ? r : termOf(row) ?? r; }; // a live relay wins when a track has both; an ended one does not hide the terminal chat
   // What the Track page of a found row is drawn from (GET /api/track and its stream). edit: true opens the form with the file as read; { text, base, file, branch } opens it with those. steps: the row's own buttons; acts: those and Pause.
-  const trackLoad = async (here, { lane, row }, tab, edit) => {
+  const trackLoad = async (at, { lane, row }, tab, edit) => {
+    const here = { ...at, root: rootOf(row, at) }; // the track's own repository: the address of a track beside the list may name another one, or none
     const it = { ...row.item }, relay = chatOf(row);
     const text = (await loopTexts(here)).get(rootOf(row, here)) ?? null, extra = { track: it.path, tab }, place = { repo: here.root, ...extra };
     const detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
