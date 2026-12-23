@@ -227,7 +227,7 @@ export const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURICompo
 // alone on its line, is drawn as a short link. Every other address stays as written.
 const prLine = (text) => text.replace(/^([^\n]*\n)(https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+))(?=\n|$)/, "$1[Open PR #$3]($2)");
 export const problemParts = (text) => handoffParts(prLine(text)).map((p) => ({ label: p.label, html: markdownPlain(p.text) }));
-// A request as data: every text, choice and condition that `Ask` in app/views.js draws. GET /api/home and /api/track send it as it is. html is markdownLines' output. It and a problem card's parts[].html (problemParts) are the values that hold markup.
+// A request as data: every text, choice and condition that `Ask` in app/views.js draws. GET /api/home and /api/track send it as it is. html is markdownLines' output. It, a choice's off (below) and a problem card's parts[].html (problemParts) are the values that hold markup.
 // repo: the repository Home shows now, or on the Track page its place (its { repo, track, tab }). releaseBase: the release origin's address:
 // a release choice is a link (href) to the release page there, never a button: this origin refuses it (RELEASE_ELSEWHERE).
 // off: why a choice that is off cannot be tapped now (markdownPlain's output, so a link to the failed CI run works). It is drawn in place of hint, which says what a tap does. stuck: no wait clears it.
