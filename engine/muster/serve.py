@@ -227,12 +227,18 @@ def end_idle(entry, expected_track=None):
     if not answer.get("ok"):
         return answer.get("why") or "the relay refused to end"
     stop = clock() + END_WAIT + 5  # the relay kills a deaf agent only after 5 s, then ends
-    while track.alive(entry.get("pid"), entry.get("started")) and sock(id).exists():  # as end() waits: the file is written before the socket goes
-        if clock() >= stop:
-            return "the relay did not end"
-        reap()  # a relay that is our child stays a zombie, and so alive, until it is polled
-        sleep(0.05)
-    return None
+    lock = os.open(relay.folder() / (id + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        while True:  # the relay's own lock is the last thing it lets go, after its socket: a new one that finds it held ends at once
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return None
+            except OSError:
+                if clock() >= stop:
+                    return "the relay did not end"
+            sleep(0.05)
+    finally:
+        os.close(lock)
 
 
 def restart(entry, expected_track=None, idle=False):
