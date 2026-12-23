@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, onlyEdit, placeOf, rowsOf, tabEmpty } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
@@ -98,7 +98,7 @@ test("routeOf leaves any other address to the browser", () => {
 test("homeKey: moves, acts, and keys that are not Home's", () => {
   const rows = [{ key: "a", lane: "needs" }, { key: "b", lane: "flight" }, { key: "c", lane: "done" }];
   const k = (key, cur, o) => homeKey(key, rows, cur, o);
-  for (const [key, cur, to] of [["j", "a", "b"], ["ArrowDown", "a", "b"], ["k", "b", "a"], ["ArrowUp", "b", "a"], ["k", "a", "a"], ["j", "c", "c"], ["Home", "c", "a"], ["End", "a", "c"], ["j", "zz", "b"]]) assert.deepEqual(k(key, cur), { cur: to }, key + " from " + cur);
+  for (const [key, cur, to] of [["j", "a", "b"], ["ArrowDown", "a", "b"], ["k", "b", "a"], ["ArrowUp", "b", "a"], ["k", "a", "a"], ["j", "c", "c"], ["Home", "c", "a"], ["End", "a", "c"], ["j", "zz", "a"]]) assert.deepEqual(k(key, cur), { cur: to }, key + " from " + cur);
   assert.deepEqual(k("Enter", "a"), { act: "run" });
   assert.deepEqual(k("Enter", "c"), {});
   assert.deepEqual(k("o", "a"), { act: "open" });
@@ -119,6 +119,7 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
   assert.deepEqual([homeKey(" ", rows, "a"), homeKey(" ", rows, "a", { held: true }), homeKey(" ", [], null)], [{ act: "peek" }, {}, null]); // a held Space opens it once
   for (const key of [" ", "Enter", "j", "o", "r", "n"]) assert.equal(homeKey(key, rows, "a", { typing: true, track: true }), null, key); // a text field has every key
   assert.deepEqual(homeKey("Escape", rows, "a", { typing: true, track: true }), { act: "leave" }); // and Escape leaves it first
+  for (const key of ["j", "k", "ArrowDown"]) assert.deepEqual(homeKey(key, rows, ""), { cur: "a" }, key); // the open track has no row here: no row is passed over
   for (const key of ["Enter", "o"]) for (const cur of [null, "missing"]) assert.equal(homeKey(key, [{ key: "a", lane: "needs" }], cur), null);
   // Inside an open track the keys that scroll are the browser's; j and k still move the selection.
   for (const key of ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]) assert.equal(k(key, "a", { inside: true, reading: true, track: true }), null, key);
@@ -394,6 +395,15 @@ test("typedOf: what was typed on a track is there again on another tab of it and
   b.typed.forget(nameOf(again.form), sentOf(again.form));
   const c = load(), last = make("/w/a", "overview"); c.root.forms = [last.form]; c.typed.draw();
   assert.equal(last.text.value, "");
+});
+
+test("an open track: another one never opens with the editor, a closed one leaves nothing in the address, and a chat stays mounted on the other tabs", () => {
+  const list = { page: "home", params: { repo: "/r", peek: "/w/a", tab: "design", edit: "1" } };
+  assert.equal(hrefOf(toPeek(list, "/w/b")), hrefOf({ page: "home", params: { repo: "/r", peek: "/w/b", tab: "design" } }));
+  assert.equal(hrefOf(toClosed(list)), hrefOf({ page: "home", params: { repo: "/r" } }));
+  const d = (kind, track = "/w/a", id = "s1") => ({ place: { track }, chat: { id }, pane: { kind } }), on = chatShown(null, d("chat"));
+  assert.ok(on);
+  assert.deepEqual([chatShown(null, d("doc")), chatShown(on, d("doc")), chatShown(on, d("doc", "/w/b")), chatShown(on, d("doc", "/w/a", "s2")), chatShown(on, null)], [null, on, null, null, null]);
 });
 
 test("typedOf: an edit of a document keeps the base, the branch and the file it began from, and says that it is there until it is forgotten", () => {

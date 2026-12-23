@@ -48,7 +48,7 @@ export function homeKey(key, rows, cur, { held = false, toast = false, inside = 
   if (key === "n") return held ? {} : { act: "start" };
   if (key === " ") return held ? {} : rows.length ? { act: "peek" } : null;
   if (!rows.length || (inside && key === "Enter")) return null;
-  const i = Math.max(0, rows.findIndex((r) => r.key === cur)), to = (n) => ({ cur: rows[Math.max(0, Math.min(rows.length - 1, n))].key });
+  const i = rows.findIndex((r) => r.key === cur), to = (n) => ({ cur: rows[Math.max(0, Math.min(rows.length - 1, n))].key }); // no selected row (the open track has none here): the first step gives the first row
   const step = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[key];
   if (step) return to(i + step);
   if (!["Home", "End", "Enter", "o"].includes(key)) return null;
