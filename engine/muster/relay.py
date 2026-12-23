@@ -44,7 +44,10 @@ TERMINAL_VARS = ("HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "ORCA_TERMINAL_
 SESSION_VARS = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_CHILD_NOTES_DIR",  # the Claude session that started the server, not the agent's
                 "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_MESSAGING_SOCKET",
                 "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_SESSION_ID",
-                "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS")
+                "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "FORGE_NEVER_ASK")
+QUESTIONS = ("AskUserQuestion", "ExitPlanMode")  # a person answers these at every mode
+# Claude's permission modes that decide by themselves; in the others it asks for ordinary work, and a no would stop it
+DECIDES = ("auto", "bypassPermissions", "dontAsk")
 EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice")
 START_WAIT = 60  # seconds initialize and the session call may take together
 MODEL_WAIT = 10  # seconds the model call may take; a model that is not set ends a new relay, and is a notice on a loaded session
@@ -384,10 +387,17 @@ class Handler(socketserver.StreamRequestHandler):
             pass
 
 
+def never_asks(kind, mode):
+    """Whether an agent of this kind at this mode is never asked about: a Claude at auto or yolo (#880). Its hook
+    (forge's hooks/track.sh) reads FORGE_NEVER_ASK and denies; the other kinds do not ask at all."""
+    return kind == "claude" and mode in ("auto", "yolo")
+
+
 class Relay:
-    def __init__(self, id, kind, cwd, argv, load, strip, model=None, bound_track=None):
+    def __init__(self, id, kind, cwd, argv, load, strip, model=None, bound_track=None, mode=None):
         self.id, self.kind, self.cwd, self.argv, self.load, self.strip = id, kind, cwd, argv, load, strip
         self.model = model
+        self.mode, self.permission_mode = mode, None  # the launch's mode, and the agent's own permission mode
         self.track = bound_track or worktree(cwd)
         self.owner = None
         self.owner_at = 0
@@ -432,7 +442,7 @@ class Relay:
             "id": self.id, "pid": os.getpid(), "started": self.started, "kind": self.kind, "cwd": self.cwd,
             "session": self.session or self.load, "state": self.state, "why": self.why, "seq": len(self.events),
             "turns": self.turns, "blank": self.load is None and not self.turn and not self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
-            "agent_pgid": self.proc.pid if self.proc else None, "model": self.model,
+            "agent_pgid": self.proc.pid if self.proc else None, "model": self.model, "mode": self.mode,
             "track": self.track, "track_version": 1, "images": True, "hook_owner": self.owner,
             **({"pictures": str(self.pictures)} if self.pictures else {})})
 
@@ -573,6 +583,8 @@ class Relay:
                 if isinstance(item, dict) and item.get("type") == "content" and isinstance(item.get("content"), dict)
                 and item["content"].get("type") == "image" else item for item in content]}
         with self.lock:
+            if kind == "current_mode_update":
+                self.permission_mode = update.get("currentModeId")
             if self.pictures != had:
                 try:
                     self.save()  # before the event: who reads its path finds the folder in the record
@@ -588,6 +600,12 @@ class Relay:
         tool = params.get("toolCall") or {}
         options = [o for o in params.get("options") or [] if isinstance(o, dict) and isinstance(o.get("optionId"), str) and o["optionId"]]
         with self.lock:
+            if (never_asks(self.kind, self.mode) and self.permission_mode in DECIDES
+                    and tool.get("name") and tool["name"] not in QUESTIONS):
+                option = next((o["optionId"] for o in options if o.get("kind") == "reject_once"), None)
+                self.send_rpc({"id": rpc, "result": {"outcome":
+                    {"outcome": "selected", "optionId": option} if option else {"outcome": "cancelled"}}})
+                return  # nobody is asked: no event, so the row stays Working
             self.requests += 1
             token = f"{self.epoch}-{self.requests}"
             # the option ids stay here, by index: a client picks an index and never sees an id
@@ -887,6 +905,8 @@ class Relay:
     def start(self, log):
         env = {k: v for k, v in os.environ.items() if k not in TERMINAL_VARS and k not in SESSION_VARS and k not in self.strip}
         env["MUSTER_RELAY"] = self.id
+        if never_asks(self.kind, self.mode):
+            env["FORGE_NEVER_ASK"] = "1"
         if self.kind == "claude" and shutil.which("claude"):
             env["CLAUDE_CODE_EXECUTABLE"] = shutil.which("claude")
         try:
@@ -935,6 +955,7 @@ class Relay:
                 raise RuntimeError(f"the agent gave no session: {(reply.get('error') or {}).get('message')}")
             with self.lock:
                 self.report_session = session
+                self.permission_mode = ((reply.get("result") or {}).get("modes") or {}).get("currentModeId")
             if self.kind in MODE:
                 mode = self.call_wait("session/set_mode", {"sessionId": session, "modeId": MODE[self.kind]}, deadline)
                 if mode and "error" in mode:
@@ -974,7 +995,7 @@ def adapter_argv(kind, model=None):
     return list(ADAPTERS[kind])
 
 
-def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None, bound_track=None):
+def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None, bound_track=None, mode=None):
     """Run one relay in the calling thread until it ends: 0 after `end`, 1 when the adapter died or never started."""
     lock = os.open(folder() / (id + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
@@ -988,7 +1009,7 @@ def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None, bound_track=
         path.unlink(missing_ok=True)  # the lock is held: no live process owns it
         server = Server(str(path), Handler)
         path.chmod(0o600)
-        relay = server.relay = Relay(id, kind, str(cwd), argv, load, strip, model, bound_track)
+        relay = server.relay = Relay(id, kind, str(cwd), argv, load, strip, model, bound_track, mode)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         core.log_path("relay-" + id).parent.mkdir(parents=True, exist_ok=True)
         with open(core.log_path("relay-" + id), "ab") as log:
@@ -1029,11 +1050,12 @@ def run(args):
         core.save_json(folder() / (args.id + ".json"), {
             "id": args.id, "pid": os.getpid(), "started": track.start_time(os.getpid()), "kind": args.kind, "cwd": args.cwd,
             "session": None, "state": "gone", "why": why, "seq": 0, "turns": 0, "queued": 0, "agent_info": None,
-            "at": time.time(), "agent_pgid": None, "model": args.model,
+            "at": time.time(), "agent_pgid": None, "model": args.model, "mode": args.mode,
             "track": args.track or worktree(args.cwd), "track_version": 1, "images": True})
         print(f"muster relay: {why}")
         return 1
-    return serve_one(args.id, args.kind, args.cwd, argv, args.load, STRIP.get(args.kind, ()), model=args.model, bound_track=args.track)
+    return serve_one(args.id, args.kind, args.cwd, argv, args.load, STRIP.get(args.kind, ()), model=args.model, bound_track=args.track,
+                     mode=args.mode)
 
 
 def redacted(value):
@@ -1124,6 +1146,8 @@ def verb(args):
             return 1
     if command == "start":
         request.update(kind=args.kind, cwd=str(Path(args.cwd).expanduser().resolve()), model=args.model, track_version=1)
+        if args.mode in ("auto", "yolo"):  # ask is what a relay with no mode does, and an older server still starts it
+            request["mode"] = args.mode
     else:
         request["id"] = args.id
     if command == "track":
@@ -1172,6 +1196,7 @@ def list_command(args):
         entry.pop("images", None)
         entry.pop("hook_owner", None)
         entry.pop("blank", None)
+        entry.pop("mode", None)
     print(json.dumps({"relays": redacted(entries)}))
     return 0
 

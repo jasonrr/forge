@@ -34,7 +34,7 @@ def needs_socket():
 class Running:
     def __init__(self, id, **kw):
         self.id, self.result = id, []
-        args = {"kind": "fake", "cwd": kw.pop("cwd"), "argv": kw.pop("argv", ARGV)}
+        args = {"kind": kw.pop("kind", "fake"), "cwd": kw.pop("cwd"), "argv": kw.pop("argv", ARGV)}
         self.thread = threading.Thread(target=lambda: self.result.append(relay.serve_one(id, **args, **kw)), daemon=True)
         self.thread.start()
 
@@ -290,6 +290,50 @@ def test_a_request_is_answered_with_the_once_option(start, allow, option, how):
     assert sent == [option]
 
 
+def permit(run, **want):
+    """One permission request of the fake; the events of its turn up to the request or the turn's end."""
+    since = run.ask(op="status")["seq"]  # under the relay's lock; the registry file can lag
+    assert run.ask(op="send", text="PERMIT " + json.dumps(want))["ok"]
+    seen = events(run, lambda e: e["n"] > since and e["kind"] in ("request", "turn"))
+    return [e for e in seen if e["n"] > since]
+
+
+def rejected(seen, outcome={"outcome": "selected", "optionId": "reject_once"}):
+    return (json.loads(texts(seen)) == outcome and not [e for e in seen if e["kind"] in ("request", "request-ended")]
+            and not [e for e in seen if e["kind"] == "state" and e["state"] == "blocked"])
+
+
+@pytest.mark.parametrize("mode", ["yolo", "auto"])
+def test_a_claude_that_never_asks_is_denied_at_once(start, mode):
+    run = idle(start, kind="claude", mode=mode)
+    assert rejected(permit(run, name="Bash"))
+    assert rejected(permit(run, name="Bash", options=[{"optionId": "yes", "name": "Allow", "kind": "allow_once"}]),
+                    {"outcome": "cancelled"})
+
+
+@pytest.mark.parametrize("kind,mode,want", [
+    ("claude", "ask", {"name": "Bash"}), ("claude", None, {"name": "Bash"}), ("pi", "yolo", {"name": "Bash"}),
+    ("claude", "yolo", {"name": "AskUserQuestion"}), ("claude", "yolo", {"name": "ExitPlanMode"}), ("claude", "yolo", {}),
+])
+def test_a_request_that_a_person_must_answer_is_shown(start, kind, mode, want):
+    run = idle(start, kind=kind, mode=mode)
+    assert permit(run, **want)[-1]["kind"] == "request"
+    wait_state(run.id, "blocked")
+
+
+def test_the_sessions_permission_mode_decides_whether_it_is_denied(start):
+    run = idle(start, kind="claude", mode="yolo")
+    assert run.ask(op="send", text="MODE default")["ok"]
+    wait_state(run.id, "idle")
+    request = permit(run, name="Bash")[-1]
+    assert request["kind"] == "request"
+    assert run.ask(op="answer", request=request["request"], allow=False)["ok"]
+    wait_state(run.id, "idle")
+    assert run.ask(op="send", text="MODE auto")["ok"]
+    wait_state(run.id, "idle")
+    assert rejected(permit(run, name="Bash"))
+
+
 def test_a_withdrawn_request_ends_elsewhere(start):
     run = idle(start)
     run.ask(op="send", text="WITHDRAW")
@@ -354,6 +398,15 @@ def test_the_adapter_environment(start, monkeypatch):
     other = idle(start)
     other.ask(op="send", text="ENV")
     assert "ANTHROPIC_API_KEY=k" in texts(events(other, turn_done))
+
+
+def test_the_adapter_of_a_claude_that_never_asks_is_told(start, monkeypatch):
+    monkeypatch.setenv("FORGE_NEVER_ASK", "1")  # the relay's own environment does not count
+    for mode, want in (("yolo", "1"), ("ask", "None")):
+        run = idle(start, kind="claude", mode=mode)
+        run.ask(op="send", text="ENV")
+        assert f"FORGE_NEVER_ASK={want}" in texts(events(run, turn_done))
+        assert relay.registry(run.id)["mode"] == mode
 
 
 def test_the_adapter_gets_no_session_variable_of_the_shell_that_started_the_server(start, monkeypatch):

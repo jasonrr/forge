@@ -16,6 +16,7 @@ from muster import config
 # the suite hung (pane) or failed (relay) when an agent ran pytest directly. scripts/test-engine.sh removes both too.
 os.environ.pop("MUSTER_PANE", None)
 os.environ.pop("MUSTER_RELAY", None)
+os.environ.pop("FORGE_NEVER_ASK", None)  # a never-ask relay's own session; scripts/test-engine.sh removes it too
 
 
 REPO_NAMES = ("radicalcandorai", "radicalcandorwebsite", "RC-Data-Tools", "hermes-rc-engineering-intake")
