@@ -1037,6 +1037,7 @@ async function main() {
       await is("what is sent names the picture, " + width, "new URLSearchParams(window.__sent).getAll('image').join() === window.__id && !!window.__id", true);
       await run("window.fetch = window.__fetch");
       await press("Escape"); await until(closed);
+      await is("the focus when a dialog that no control opened closes, " + width, "document.activeElement.tagName", "H1");
       await press("n", "n");
       await is("the picture is there when the dialog opens again, " + width, shown, "pasted.png");
       await run("document.querySelector('.wth button').click()");
@@ -1059,7 +1060,6 @@ async function main() {
       await is("the button after it, " + width, say, "Pick where it works (off)");
       await run("document.querySelector('.wx').click()"); // directly after the refusal, before any other choice
       await until(closed);
-      await is("the focus when a dialog that no control opened closes, " + width, "document.activeElement.tagName", "H1");
       await press("n", "n");
       await is("the text when it opens again directly after a refusal, " + width, field + "?.value", "Fix the margin");
       await is("no other place is picked for the person, " + width, say, "Pick where it works (off)");

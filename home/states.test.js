@@ -9,7 +9,7 @@ import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRe
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { emptyData } from "./load.js";
-import { STATUSES, ROW_STATUS, MODIFIERS, DIFFERS, TAP_STATES, TAP_STEPS, WHERE, WHERE_STEPS, WHERE_DATA, START_STATES, START_STEPS, TRACK, TRACK_STEPS } from "./states.js";
+import { STATUSES, OPEN_PR, ROW_STATUS, MODIFIERS, DIFFERS, TAP_STATES, TAP_STEPS, WHERE, WHERE_STEPS, WHERE_DATA, START_STATES, START_STEPS, TRACK, TRACK_STEPS } from "./states.js";
 
 // A known difference: want is what should hold and does not. The second test fails the day it holds: then take the known difference out.
 const known = (name, why, want) => {
@@ -40,6 +40,14 @@ const nameOf = ({ kind, row }) => `${kind} ${row[0]} / ${row[1] ?? "nobody acts 
 test("row status: each row of the engine has one entry, and no entry is without a row", () => {
   assert.deepEqual(Object.keys(ROW_STATUS).sort(), Object.keys(ENGINE).sort());
   for (const [kind, pairs] of Object.entries(ENGINE)) assert.deepEqual(ROW_STATUS[kind].map(([state, actor]) => JSON.stringify([state, actor])).sort(), pairs.map((p) => JSON.stringify(p)).sort(), kind);
+});
+
+test("row status: an open PR without a run waits for review only after work stops", () => {
+  for (const [statuses, expected] of OPEN_PR) {
+    const [t] = tracks({ worktrees: [{ path: PATH, branch: PR.headRefName }], prs: [{ ...PR, isDraft: false }],
+      agents: statuses.map((status) => ({ cwd: PATH, status })), now: NOW, root: "/r" });
+    assert.equal(said(t), expected, statuses.join(", "));
+  }
 });
 
 for (const r of rows) test(`row status: ${nameOf(r)} is ${r.status}`, () => assert.equal(said(trackOf(r.kind, r.row, {}, r.own)), r.status));

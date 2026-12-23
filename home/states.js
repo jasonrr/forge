@@ -4,6 +4,13 @@
 // --- Table 1: a row's status ---
 // A status is Home's lane and what the row says there, as "lane/what": group() in model.js gives the lane, statusOf() the rest, which is its sub when the group is needs and its group for any other.
 export const STATUSES = ["needs/answer", "needs/review", "needs/merge", "needs/release", "needs/other", "needs/stuck", "flight/work", "flight/wrap", "flight/idle", "flight/stuck", "done/done", "done/stuck", "hold/idle"];
+// Open non-draft PR without a run, by agent status.
+export const OPEN_PR = [
+  [["working"], "flight/work"],
+  [["working", "blocked"], "needs/answer"],
+  [["idle"], "needs/review"],
+  [[], "needs/review"],
+];
 // The requests the engine has open, as `muster status --json` prints them.
 const ASK = { id: "q1", run_card: "t_1", kind: "question", questions: [{ text: "Retry?" }], choices: [["Retry", "Skip"]] };
 const MERGE = { id: "m1", run_card: "t_1", kind: "build", questions: [{ text: "Merge?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"] };

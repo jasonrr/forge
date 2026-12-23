@@ -106,13 +106,13 @@ test("a CLOSED PR (paused) does not count", () => {
   assert.equal(t.pr, null); assert.equal(nextLabel(t), "Build");
 });
 
-test("group: blocked agent wins, then ready PR, then working, then merged, else hold", () => {
+test("group: blocked agent wins, then working, then ready PR, then merged, else hold", () => {
   const g = (over) => tracks(input(over))[0].group;
   const a = (status) => [{ address: "t9", status, cwd: "/r/.claude/worktrees/ring/sub" }];
   assert.equal(g({ agents: a("blocked") }), "needs");
   assert.equal(g({ prs: [{ ...input().prs[0], isDraft: false }] }), "needs");
   assert.equal(g({ agents: a("working") }), "flight");
-  assert.equal(g({ agents: a("working"), prs: [{ ...input().prs[0], isDraft: false }] }), "needs");
+  assert.equal(g({ agents: a("working"), prs: [{ ...input().prs[0], isDraft: false }] }), "flight");
   assert.equal(g({ prs: [{ ...input().prs[0], state: "MERGED" }] }), "done");
   assert.equal(g({ agents: a("idle") }), "hold");
   assert.equal(g({ agents: [{ address: "t9", status: "working", cwd: "/r/.claude/worktrees/ring2" }] }), "hold");

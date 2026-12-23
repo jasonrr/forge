@@ -143,9 +143,9 @@ function group(t) {
   if (st.includes("blocked")) return "needs";
   if (!merged && (t.requests?.length || t.run?.state === "waiting" || t.run?.blocked)) return "needs"; // a run: an open request on the run's card, its own "your decision" state, or a launch the engine blocked
   if (merged && t.requests?.some(releaseAsk)) return "needs"; // a release request on merged work (task 4)
-  if (t.pr?.state === "OPEN" && !t.pr.isDraft) return "needs";
-  if (t.run?.state === "deploying") return "done";
+  if (t.run?.state === "deploying" && t.pr?.state !== "OPEN") return "done";
   if (st.includes("working")) return "flight";
+  if (t.pr?.state === "OPEN" && !t.pr.isDraft) return "needs";
   if (merged) return "done";
   return RUN_FLIGHT.has(t.run?.state) ? "flight" : "hold";
 }
