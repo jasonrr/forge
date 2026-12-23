@@ -394,9 +394,10 @@ def never_asks(kind, mode):
 
 
 def questions_of(params):
-    """The questions of an AskUserQuestion form (claude-agent-acp 0.117.1: fields question_0, question_1, ...), or [] for
-    any other form: an MCP server's own form and Claude's offer of another model have no place in Home."""
-    schema = params.get("requestedSchema")
+    """The questions of an AskUserQuestion form (claude-agent-acp 0.117.1: fields question_0, question_1, ..., and the
+    tool call's id, which only this form has), or [] for any other form: an MCP server's own form, whatever its fields,
+    and Claude's offer of another model have no place in Home."""
+    schema = params.get("requestedSchema") if isinstance(params.get("toolCallId"), str) and params["toolCallId"] else None
     fields = schema.get("properties") if isinstance(schema, dict) else None
     found = []
     while params.get("mode") == "form" and isinstance(fields, dict) and isinstance(field := fields.get(f"question_{len(found)}"), dict):
@@ -834,7 +835,7 @@ class Relay:
                 for token, entry in list(self.open.items()):  # ACP: a cancelled turn answers each open request as cancelled
                     if not self.send_rpc({"id": entry["rpc"], "result": cancelled(entry)}):
                         return no(self.gone_why)
-                    self.end_requests("denied", lambda r: r is entry)
+                    self.end_requests("ended" if entry.get("form") else "denied", lambda r: r is entry)
                 self.refresh()
                 if not self.send_rpc({"method": "session/cancel", "params": {"sessionId": self.session}}):
                     return no(self.gone_why)

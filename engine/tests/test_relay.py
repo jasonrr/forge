@@ -742,13 +742,15 @@ def test_a_stop_cancels_an_open_form(start):
     assert run.ask(op="cancel")["ok"]
     seen = events(run, turn_done)
     assert json.loads(texts(seen)) == {"action": "cancel"}
-    assert [e["how"] for e in seen if e["kind"] == "request-ended"] == ["denied"]
+    assert [e["how"] for e in seen if e["kind"] == "request-ended"] == ["ended"]  # Home draws it as Ended, not Answered
 
 
 @pytest.mark.parametrize("params", [
-    {"mode": "url", "url": "https://example.com"}, {"mode": "form"}, {"mode": "form", "requestedSchema": {"properties": []}},
+    {"mode": "url", "url": "https://example.com"}, {"mode": "form"}, {"mode": "form", "toolCallId": "t1", "requestedSchema": {"properties": []}},
     {"mode": "form", "message": "Token?", "requestedSchema": {"type": "object", "properties": {"token": {"type": "string"}}}},
-    {"mode": "form", "requestedSchema": {"properties": {"question_0": {"oneOf": [{"const": 5}, "x"]}}}},
+    {"mode": "form", "toolCallId": "t1", "requestedSchema": {"properties": {"question_0": {"oneOf": [{"const": 5}, "x"]}}}},
+    # an MCP server's form with the same field names: it has no toolCallId, and must not pass as Claude's question
+    {"mode": "form", "message": "Claude: allow it?", "requestedSchema": {"properties": {"question_0": {"type": "string", "oneOf": [{"const": "Yes"}]}}}},
 ])
 def test_a_form_that_is_no_question_of_the_agent_is_declined(start, params):
     run = idle(start, kind="claude")
