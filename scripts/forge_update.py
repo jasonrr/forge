@@ -195,7 +195,9 @@ def guarded_git_status(git, *, ignored=False, known_untracked=None):
         return "unknown", f"git status exited {status}"
     if text and not (known_untracked is not None
                      and text in (f"?? {known_untracked}\n", f"!! {known_untracked}\n")):
-        return "manual", "working tree is not clean"
+        names = [line[3:] for line in text.splitlines()]
+        more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+        return "manual", f"working tree is not clean: {', '.join(names[:3])}{more}"
     return None
 
 
@@ -1818,8 +1820,15 @@ def show_update(m, check, out):
         out("manual: show (not a git clone; left alone)")
         return True
     if check:
-        out("installed: show (forge update pulls it)")
-        return True
+        (status, head), (asked, tip) = (m.run(["git", "-C", str(path), *args], timeout=30, cwd=path)
+                                        for args in (("rev-parse", "HEAD"), ("ls-remote", "origin", "HEAD")))
+        head, tip = head.strip(), tip[:40]
+        if status or asked or not SHA.fullmatch(head) or not SHA.fullmatch(tip):
+            out("installed: show (forge update pulls it)")  # what is new could not be read
+            return True
+        has = m.run(["git", "-C", str(path), "merge-base", "--is-ancestor", tip, "HEAD"], timeout=30, cwd=path)[0] == 0  # also a clone with commits of its own
+        out(f"current: show ({head[:12]})" if has else f"available: show ({head[:12]} → {tip[:12]})")
+        return has
     for step, argv in (("git pull", ["git", "-C", str(path), "pull", "--ff-only"]), ("install.sh", ["bash", str(path / "install.sh")])):
         status, _ = m.run(argv, timeout=300, cwd=path)
         if status:

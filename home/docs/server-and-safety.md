@@ -48,9 +48,17 @@ Before a change to a command line in `herdr-app.js`, check it against `herdr-app
 
 `POST /stop` takes a Sandboxed run id from Home's own rows and runs `muster stop <run>` through the loader core. It reads the engine before showing confirmation and before acting. The confirmation covers the run and action, including Retry stop, and preserves the repository and Track page tab. The engine's `can_stop` and `stop` fields drive the control and the status text. Stop requested and the running shutdown share the pending label. A failed shutdown offers Retry stop, and a confirmed shutdown shows Stopped or the already merged outcome. Stop retains the worktree until Archive. This action needs no release code because it cannot move a deploy branch. The same authorized person can already control the run.
 
+## Update and restart
+
+`GET /api/update` gives the state of `update.js`: `boot` (a new one means Home restarted), `off` (why this Home cannot update itself) and `run` (the work that is on, or how it ended). `POST /update` takes `act`: `check` (what `forge update --check` finds), `update` (update, then restart) or `restart`. No value of the form reaches a command line.
+
+The order is: update; let no new POST in and wait for those on their way; restart `muster serve` through the person's login shell (new agents get its environment, and launchd gives Home almost none); try the new Home code; restart Home. Home is last, because launchd ends it and every command it started. The wait keeps that from cutting off an answer or a merge. The try stops a broken `main` from taking Home away from a person with no terminal.
+
+It runs this checkout's `scripts/forge` by its full path, never bare `forge`. It needs no release code: it only moves this machine to merged code, and the same person can start an agent with any text. It is not on the release origin. It works only when launchd started Home (`XPC_SERVICE_NAME` and the parent process).
+
 ## What holds a second tap
 
-What holds a second tap. `act` in `server.js` runs one action at a time and refuses the second ("Another action is running"): it holds what makes or changes a checkout, opens an agent or reads everything again (`/start`, `/next`, `/pause`, `/doc`, `/refresh`), and the release origin's `/answer`, which also takes the `guard` key of its request: an answer on Home and one on the release page for one request do not both run.
+What holds a second tap. `act` in `server.js` runs one action at a time and refuses the second ("Another action is running"): it holds what makes or changes a checkout, opens an agent or reads everything again (`/start`, `/next`, `/pause`, `/doc`, `/refresh`), and the release origin's `/answer`, which also takes the `guard` key of its request: an answer on Home and one on the release page for one request do not both run. An update (`POST /update`) holds `act` until it ends.
 
 `guard` holds what only tells the engine something about one run or one request (`/answer` on the app origin, `/reply`, `/approve`, `/archive`, `/stop`, `/activated`, `/focus`): by the route and the id its form posts, so a second tap on the same one is refused with that route's own words (`STILL`) and any other tap runs at once, also beside an `act`.
 

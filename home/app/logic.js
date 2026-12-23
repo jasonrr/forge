@@ -307,6 +307,7 @@ export function startDrafts() {
   const kept = new Map(), has = (p) => !!(p?.text || p?.pics.length), keys = (p) => p.pics.map((x) => x.key).join();
   let last = null; // the repository whose text was kept last: the dialog that names none opens with it, unless nothing is left there and a text or a picture waits that was put in with no repository picked: that one has no other way back
   return {
+    any: () => [...kept.values()].some(has),
     open(params) { // the issue of the address was tapped now, so it is the picked one, whatever was picked there before
       const repo = params.repo ?? (has(kept.get("")) && !has(kept.get(last)) && !kept.get(last)?.issue ? null : last), was = kept.get(startKey(params, repo)), text = was ? was.text : [params.title, params.brief].filter(Boolean).join("\n");
       return { repo, first: text, text, pics: was?.pics ?? [], also: was ? was.also : !!params.also, issue: Number(params.issue) || was?.issue || null, q: "", filled: null, place: null, mode: null, kind: null, model: "", swaps: 0 };

@@ -121,6 +121,10 @@ The app's own rules, each from a fault a review found:
 - `#page` (a list or a track) stays the same element while its content loads and changes: else Preact moves the dialog after it, and a field that is moved loses the focus.
 - A dialog (Start, a confirm) makes the list under it `inert` and takes the focus. Escape, ✕ and the shade close it, but not while its own POST is on its way.
 
+## Update and restart
+
+Update (`UpdateButton` in `views.js`) is in the rail's foot, at the end of the header on a phone, and in the code warning. Its box (`UpdateBox`) has these phases: `checking`, `ready` (what is new, and Update and restart, or Restart), `running` (the step; Close leaves the work on), `failed` (the reason; a button again where a retry can run) and `reload` (Home runs again, and a Start work text or a picture in a chat would be lost by a reload, so the person loads the page). `main.js` asks `GET /api/update` each second while a run is on, loads the page again when `boot` changes, and opens the box by itself for `failed` and `reload`, but never over a confirm or an open Start dialog: then it says it in a toast.
+
 ## The state map
 
 The UI state map is `home/states.js`: the lane and the status of each row of the engine (`ROW_STATUS`, with what the engine always prints beside the row, and `MODIFIERS` for what else decides it) the life of a tap (`TAP_STATES`, `TAP_STEPS`) and where the person is (`WHERE`, `WHERE_STEPS`, `WHERE_DATA`: the view, the repository filter, the grouping, only what needs me, List or Floor, whether the Floor has room, the width, the theme and the rail, and the empty state of each view for each kind of data) the Start work dialog (`START_STATES`, `START_STEPS`) and the open track (`TRACK`, `TRACK_STEPS`: beside the list or alone, its tab, the width, the kept text and the streams). The page does not load it. `states.test.js` walks each row, each step of a tap and each step of the dialog with Home's own code, and fails when a row, a state or a step is missing.

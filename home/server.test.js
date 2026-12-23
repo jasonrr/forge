@@ -1175,3 +1175,92 @@ test("chat links use the track repository and branch", async () => {
   assert.match(dataOf(c.texts())[0].html, /https:\/\/git.example\/o\/r\/blob\/feat\/x\/docs\/a.md/);
   c.close();
 });
+
+// Update and restart: a stand-in for makeUpdate, which notes each start and keeps its gate.
+const updater = (over = {}) => {
+  const starts = [];
+  const u = { starts, gate: null, on: false, state: () => ({ boot: "b1", off: null, run: null }), check: async () => ({ update: true }), running: () => u.on, start(what, gate) { starts.push(what); u.gate = gate; u.on = true; }, ...over };
+  return u;
+};
+const BUSY = "Another action is running. Wait, then try again.";
+const updates = async (app, form) => JSON.parse((await app(POSTJ("/update", form))).body);
+
+test("GET /api/update gives the state, and says so when this Home has no updater", async () => {
+  const get = async (over) => JSON.parse((await mk(fakeCore(), over)(rq({ path: "/api/update" }))).body);
+  assert.deepEqual(await get({ update: updater() }), { boot: "b1", off: null, run: null });
+  const none = await get({});
+  assert.deepEqual([none.boot, typeof none.off, none.run], [null, "string", null]);
+  assert.equal((await updates(mk(fakeCore()), "act=check")).said, none.off);
+});
+
+test("POST /update: check, update and restart; anything else starts nothing", async () => {
+  assert.deepEqual(await updates(mk(fakeCore(), { update: updater() }), "act=check"), { ok: true, check: { update: true } });
+  const failed = updater({ check: async () => { throw new Error("The check did not end. Try again."); } });
+  assert.deepEqual(await updates(mk(fakeCore(), { update: failed }), "act=check"), { ok: false, said: "The check did not end. Try again." });
+  for (const [act, what] of [["update", true], ["restart", false]]) {
+    const u = updater();
+    assert.deepEqual(await updates(mk(fakeCore(), { update: u }), "act=" + act), { ok: true, boot: "b1" });
+    assert.deepEqual(u.starts, [what]);
+  }
+  const u = updater(), app = mk(fakeCore(), { update: u });
+  assert.equal((await updates(app, "act=rm")).ok, false);
+  assert.deepEqual(u.starts, []);
+  const off = updater({ state: () => ({ boot: "b1", off: "Not from launchd.", run: null }) });
+  assert.deepEqual(await updates(mk(fakeCore(), { update: off }), "act=update"), { ok: false, said: "Not from launchd." });
+  assert.deepEqual(off.starts, []);
+});
+
+test("an update holds act from its start until the gate opens, and a second tap follows the same work", async () => {
+  const f = fakeCore(); seed(f);
+  const u = updater(), app = mk(f, { update: u });
+  await updates(app, "act=update");
+  assert.deepEqual(await updates(app, "act=update"), { ok: true, boot: "b1" });
+  assert.ok(toastText(await app(POSTJ("/refresh", "repo=/r/forge"))).includes(BUSY));
+  await u.gate.shut();
+  assert.deepEqual(await updates(app, "act=restart"), { ok: true, boot: "b1" });
+  assert.equal((await updates(app, "act=check")).said, "Home is restarting. Nothing ran."); // its command would be cut off
+  assert.deepEqual(u.starts, [true]);
+  u.on = false; u.gate.open();
+  assert.ok(!String(toastText(await app(POSTJ("/refresh", "repo=/r/forge")))).includes(BUSY));
+});
+
+test("an update is refused while another action runs", async () => {
+  const u = updater();
+  const f = fakeCore(); seed(f);
+  let release, waits = false; const held = new Promise((r) => { release = r; });
+  f.core.refreshHome = async () => { waits = true; await held; };
+  const other = mk(f, { update: u }), slow = other(POSTJ("/refresh", "repo=/r/forge"));
+  await until(() => waits);
+  assert.deepEqual(await updates(other, "act=update"), { ok: false, said: BUSY });
+  assert.deepEqual(u.starts, []);
+  release(); await slow;
+});
+
+test("a shut gate waits for the POSTs on their way and lets no new one in", async () => {
+  const f = fakeCore(); seed(f);
+  let release; const held = new Promise((r) => { release = r; });
+  f.core.reply = async () => { await held; return { refused: "no" }; };
+  const u = updater(), app = mk(f, { update: u });
+  const reply = app(POSTJ("/reply", "card=c1&expectAsk="));
+  await updates(app, "act=restart");
+  let through = false; const shut = u.gate.shut().then(() => { through = true; });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.ok(!through, "the gate did not wait for the reply");
+  const late = await app(POSTJ("/refresh", "repo=/r/forge")), body = JSON.parse(late.body);
+  assert.equal(late.status, 200);
+  assert.deepEqual([body.ok, typeof body.said, body.toast.title], [false, "string", "Home is restarting. Nothing ran."]);
+  assert.equal((await app(rq({ method: "POST", path: "/refresh" }))).status, 503);
+  assert.equal((await app({ ...POSTJ("/answer", "id=rq1"), release: true })).status, 503);
+  assert.equal((await app(rq({ path: "/api/update" }))).status, 200);
+  release(); await reply; await shut;
+  assert.ok(through);
+  u.gate.open();
+  assert.notEqual(JSON.parse((await app(POSTJ("/refresh", "repo=/r/forge"))).body).toast?.title, "Home is restarting. Nothing ran.");
+});
+
+test("the release origin has no update routes", async () => {
+  const u = updater(), app = mk(fakeCore(), { update: u });
+  assert.equal((await app(rq({ path: "/api/update", release: true }))).status, 404);
+  assert.equal((await app({ ...POSTJ("/update", "act=update"), release: true })).status, 404);
+  assert.deepEqual(u.starts, []);
+});

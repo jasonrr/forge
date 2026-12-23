@@ -472,6 +472,14 @@ test("the foot and the notes: Refresh posts its repository, the theme switch, th
   assert.ok(!list.some((n) => "style" in n.props || "checked" in n.props));
 });
 
+test("Update has a button in the rail's foot, in the header and at the code warning", () => {
+  const list = page({}, { home: HOME(TWO, { codeChanged: true }) });
+  const opens = (l) => l.filter((n) => n.tag === "button" && n.props["data-update"] === "open").map((n) => n.props["aria-label"] ?? txt(n));
+  assert.deepEqual(opens(part(list, "hrail")), ["Update Forge"]);
+  assert.deepEqual(opens(part(list, "htop")), ["Update Forge"]);
+  assert.deepEqual(opens(walk([list.find((n) => "data-code-warning" in n.props)])), ["Update or restart"]);
+});
+
 test("ListRow: the open part of a row has the agent menu of its step, and the first button of a row that waits for you is yellow", () => {
   const picks = [{ key: "claude", name: "Claude", why: "", models: [{ value: "claude:", label: "Default" }, { value: "claude:opus", label: "opus" }] }], open = draw(ROW(T("needs", "other"), { acts: [NEXT, STOP] }), { open: true, picks });
   assert.deepEqual(open.filter((n) => n.props.name === "pick").map((n) => n.props.value), ["claude:", "claude:opus"]);

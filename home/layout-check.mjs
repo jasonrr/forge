@@ -77,7 +77,9 @@ function build(png, dir) {
   d.prs.push({ id: "P13", number: 13, title: "A change that is merged", body: "", url: "https://github.com/o/forge/pull/13", isDraft: false, state: "MERGED", mergedAt: new Date().toISOString(), headRefName: "feat/done" });
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
-  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
+  const check = { refused: null, from: "2c6b177", to: "6fbf37b", now: null, update: true, will: ["Forge checkout", "Claude Code plugin", "Codex plugin", "muster"], hand: ["pi: the checkout at /Users/someone/" + "long-directory/".repeat(8) + "forge has local changes; run git status there"], same: ["omp plugin"] };
+  const update = { state: () => ({ boot: "b1", off: null, run: null }), check: async () => check, running: () => false, start() {} };
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", update, links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
   return { emit: line => emit(line), app: async (req) => { if (req.path === "/events") await hooks.hold; return app(req); }, run, slow, hooks, files, A: f.A, down, repos: f.core.repos, issues: (data) => { const k = f.core.issuesKey(null, "/r/forge"), was = f.store.get(k); f.store.set(k, { at: Date.now(), data: typeof data === "function" ? data(was.data) : data }); return was.data; } }; // GET /events opens, and nothing changes while a page is drawn
 }
 
@@ -378,6 +380,7 @@ async function main() {
       await until("!!document.querySelector(" + JSON.stringify(must) + ")");
       for (let width = 360; width <= 1800; width += 40) {
         await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        await run("new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))"); // the app draws for the new width: until then the header has the last width's switches
         for (const l of await run("(" + overlaps + ")()")) lines.push(width + " " + label + ": " + l);
       }
     }
@@ -460,6 +463,27 @@ async function main() {
     await step("the way back", ["a.tbk", "Home"], at("/?repo=%2Fr%2Fforge&group=status", "!!document.querySelector('.hrow.hst')"));
     if ((await run("window.__same")) !== 1) lines.push("walk: the page loaded again");
     // The peek at each kind of width: beside the list with nothing over it, or, where the list has no room, alone at the same address.
+    // The Update box, from the button that is drawn at each width; Escape closes it and the focus goes back.
+    for (const width of [1280, 390]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 900 });
+      await send("Page.navigate", { url: base + "/" });
+      const open = "[...document.querySelectorAll('button[data-update=open]')].find((b) => b.offsetParent !== null)";
+      await until("!!" + open);
+      await run(open + "?.click()");
+      await until("!!document.querySelector('.dlg [data-update=update]')");
+      if (!(await run("!!document.querySelector('.dlg [data-update=update]')"))) lines.push(width + " update: the box is not drawn");
+      await new Promise((r) => setTimeout(r, 300)); // the box eases in
+      for (const l of await run("(" + inPage + ")(" + width + ",'update')")) lines.push(width + " update: " + l);
+      if (shots) writeFileSync(join(shots, "update-" + width + "x844.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      const closed = "!document.querySelector('.dlg') && document.activeElement === " + open; // the focus comes after the draw
+      await until(closed);
+      if (!(await run(closed))) lines.push(width + " update: Escape does not close the box and put the focus back on its button");
+      // A double tap: the second one lands where the box now is, on the shade or on ✕, and leaves it open.
+      const at = await run("(({ x, y, width, height }) => [x + width / 2, y + height / 2])(" + open + ".getBoundingClientRect())");
+      for (const clickCount of [1, 2]) { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount }); await new Promise((r) => setTimeout(r, 90)); }
+      if (!(await run("!!document.querySelector('.dlg')"))) lines.push(width + " update: a double tap closes the box again");
+    }
     for (const width of [1650, 1280, 1100, 1099, 390]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 900 });
       await send("Page.navigate", { url: base + "/?peek=/w/feat-x&tab=plan" });
