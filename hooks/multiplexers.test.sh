@@ -65,6 +65,12 @@ for name in "${ADAPTERS[@]}"; do
   [ "$(grep -cF -- "From a skill that is already in the track's worktree:" "multiplexers/$name.md" || true)" = 1 ] || fail "multiplexers/$name.md: Checkout needs one paragraph for a worktree that exists"
 done
 grep -qF -- '**Track**, optional,' multiplexers/README.md || fail "multiplexers/README.md does not describe Track"
+# A Claude started at auto or yolo is told so (#880): one rule in the README, and each multiplexer that starts agents names it.
+grep -qxF -- '## Claude at auto or yolo' multiplexers/README.md || fail "multiplexers/README.md lacks '## Claude at auto or yolo'"
+grep -qF -- 'FORGE_NEVER_ASK=1' multiplexers/README.md || fail "multiplexers/README.md: missing FORGE_NEVER_ASK=1"
+for f in herdr-app herdr orca tmux; do
+  grep -qF -- 'Claude at auto or yolo' "multiplexers/$f.md" || fail "multiplexers/$f.md: does not name Claude at auto or yolo"
+done
 # Orca's native launch must take a resolved model for every supported kind, or keep its default.
 orca_agent=$(sed -n '/^### Agent$/,/^## /p' multiplexers/orca.md)
 for kind in claude codex pi omp; do
@@ -122,12 +128,13 @@ done
   forge_track_owner 300 100 || fail "herdr-app.md Track: a plain shell hop is refused"
 )
 # Nothing types into an agent's terminal (design docs/decisions/2026-12-20-agent-inbox-no-typed-input.md, "What still
-# types"). ALLOWED_TYPED holds exactly the one line that may: Orca's Codex start line. "One check" lines are read-only and match nothing here. Orca's own
+# types"). ALLOWED_TYPED holds exactly the lines that may: Orca's start lines for Codex and for a never-ask Claude. "One check" lines are read-only and match nothing here. Orca's own
 # `orca agent launch --prompt` is Orca's start, not ours, and is not in TYPED. A person may still type in their own pane;
 # this checks only what an agent is told to run.
 TYPED='herdr agent (prompt|send-keys|start)|herdr pane (run|send-text|send-keys)|hc (send|keys|interrupt)( |`|$)|orca (terminal send|orchestration send)|orca terminal (create|split) [^`]*--command|tmux (send-keys|paste-buffer)|herdr-app do [^`]*--task|herdr-app do terminal\.(send|paste)'
 ALLOWED_TYPED=(
 '    orca terminal create --worktree "path:<checkout>" --command '"'"'sh "<plugin>/multiplexers/codex-start.sh" codex --dangerously-bypass-approvals-and-sandbox -- "Read .forge-brief.md in this folder, delete it, then follow it."'"'"' --json'
+    '    orca terminal create --worktree "path:<checkout>" --command '"'"'env FORGE_NEVER_ASK=1 claude -- "Read .forge-brief.md in this folder, delete it, then follow it."'"'"' --json'
 )
 typed=$({ grep -nE -- "$TYPED" multiplexers/*.md engine/skills/coordinate/SKILL.md || true; } | while IFS= read -r hit; do
   for ok in "${ALLOWED_TYPED[@]+"${ALLOWED_TYPED[@]}"}"; do [ "${hit#*:*:}" = "$ok" ] && continue 2; done

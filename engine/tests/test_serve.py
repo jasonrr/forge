@@ -53,7 +53,7 @@ class World:
         opts = dict(zip(argv[argv.index("run") + 1::2], argv[argv.index("run") + 2::2]))
         thread = threading.Thread(target=relay.serve_one, daemon=True, args=(opts["--id"], opts["--kind"], opts["--cwd"]),
                                   kwargs={"argv": [sys.executable, FAKE], "load": opts.get("--load"), "model": opts.get("--model"),
-                                          "bound_track": opts.get("--track")})
+                                          "mode": opts.get("--mode"), "bound_track": opts.get("--track")})
         thread.start()
         self.threads.append(thread)
         return Stub()
@@ -208,6 +208,23 @@ def test_start_passes_the_model_and_restart_keeps_it(world, repo):
     assert argv[argv.index("--load") + 1] == "old" and argv[argv.index("--model") + 1] == "opus"
 
 
+def test_start_passes_the_mode_and_restart_keeps_it(world, repo):
+    id = relay.call({"op": "start", "kind": "claude", "cwd": repo, "mode": "yolo"})["id"]
+    argv = world.argvs[0]
+    assert argv[argv.index("--mode") + 1] == "yolo"
+    wait_state(id, "idle")
+    assert relay.registry(id)["mode"] == "yolo"
+    relay.call({"op": "end", "id": id})
+    dead_entry(id, repo, session="old", mode="yolo")
+    assert relay.call({"op": "restart", "id": id})["ok"]
+    argv = world.argvs[1]
+    assert argv[argv.index("--mode") + 1] == "yolo"
+    dead_entry("r1", repo)
+    relay.call({"op": "end", "id": id})
+    assert relay.call({"op": "restart", "id": "r1"})["ok"] and "--mode" not in world.argvs[2]
+    assert relay.call({"op": "start", "kind": "claude", "cwd": repo, "mode": "never"})["ok"] is False
+
+
 def test_restart_idle_restarts_a_running_idle_relay_and_keeps_its_record(world, repo):
     id = started(repo)
     wait_state(id, "idle")
@@ -360,6 +377,15 @@ def test_the_start_command_sends_the_resolved_path(repo, monkeypatch, capsys):
     assert sent[0]["model"] is None
     assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", ".", "--model", "opus"]) == 0
     assert sent[1]["model"] == "opus"
+
+
+def test_the_start_command_sends_a_mode_only_when_it_never_asks(repo, monkeypatch):
+    sent = []
+    monkeypatch.setattr(relay, "call", lambda request, timeout=10: sent.append(request) or {"ok": True, "id": "abc"})
+    monkeypatch.chdir(repo)
+    for flags in (["--mode", "auto"], ["--mode", "ask"], []):
+        assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", ".", *flags]) == 0
+    assert sent[0]["mode"] == "auto" and "mode" not in sent[1] and "mode" not in sent[2]
 
 
 def old_then_new(monkeypatch, first, end=None):

@@ -18,4 +18,4 @@ fi
 # worker so its SEEN check runs. A named file (a live test) or -s/--pdb/--trace (a debug run) stays in one process. -n 0 forces one process.
 par=(); "$py" -c 'import xdist' 2>/dev/null && par=(-n 6 --dist loadgroup)
 for a in "$@"; do case "$a" in tests*|*.py|*::*|-s|--pdb|--trace) par=() ;; esac; done
-exec env -u MUSTER_PANE -u MUSTER_RELAY "$py" -m pytest -q ${par[@]+"${par[@]}"} ${1+"$@"}
+exec env -u MUSTER_PANE -u MUSTER_RELAY -u FORGE_NEVER_ASK "$py" -m pytest -q ${par[@]+"${par[@]}"} ${1+"$@"}

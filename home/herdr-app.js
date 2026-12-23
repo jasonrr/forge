@@ -63,7 +63,7 @@ export function herdrApp(exec, env = {}) {
         { key: "pi", name: "Pi", run: ["pi", ...(env.PI_PROVIDER && env.PI_MODEL ? ["--provider", env.PI_PROVIDER, "--model", env.PI_MODEL] : [])], installed: have.has("pi") }, // Herdr runs plain pi (knownAgents); the two values pick a model when the server has them
       ];
     },
-    async open({ folder, argv, task }) {
+    async open({ folder, argv, task, mode }) {
       const ls = await json(exec("herdr-app", ["ls"]));
       // ponytail: a space is matched by its folder only; model.js spaceFor also matches by terminals. Upgrade when a second space for one folder shows up.
       const space = spacesOf(ls).find((s) => s.folder === folder);
@@ -72,9 +72,10 @@ export function herdrApp(exec, env = {}) {
       // A Codex (through codex-start.sh, its own app-server) and a kind in START_ARG take their task as their start
       // argument after "--": nothing is typed to them, and a task that starts with "-" is not read as an option.
       const own = START_ARG.has(argv[0]?.split("/").pop());
+      const pre = mode ? ["env", "FORGE_NEVER_ASK=1"] : []; // an agent that never asks (#880)
       const tail = codex || own
-        ? ["--argv", JSON.stringify([...(codex ? ["sh", START] : []), ...argv, ...first]), "--focus", "false"]
-        : ["--argv", JSON.stringify(argv), "--task", task, "--focus", "false"];
+        ? ["--argv", JSON.stringify([...pre, ...(codex ? ["sh", START] : []), ...argv, ...first]), "--focus", "false"]
+        : ["--argv", JSON.stringify([...pre, ...argv]), "--task", task, "--focus", "false"];
       const r = await exec("herdr-app", space
         ? ["do", "tab.new", "--space", space.id, "--folder", folder, ...tail]
         : ["do", "space.new", "--folder", folder, ...tail]);

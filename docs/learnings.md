@@ -2014,3 +2014,13 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## a queued merge that GitHub drops: #852 (2026-12-23)
 
 - A pull request that waits in a GitHub merge queue has `autoMergeRequest: null` (7 of 7 read live in nixpkgs, kibana and servo), and `gh pr view --json` 2.108 has no field for the queue → "open with no auto-merge" does not mean that the queue dropped it. Read `isInMergeQueue` and `autoMergeRequest` together by GraphQL (`decisions.queue_state`).
+
+## never-ask-at-auto-or-yolo (PR #883, 2026-12-23)
+
+- a reviewer probed `hooks/track.sh` with edge payloads and no fake `muster` on PATH → a held request reached the live muster of this worktree's run; a review brief for a hook must say to put a fake `muster` first on PATH.
+- a captured payload keeps Claude's key `effort`, whose value `medium` is a retired word → `hooks/glossary.test.sh` fails on the fixture; run that check in the Verify of every task that adds a file.
+- `permissions.denyInsteadOfPrompting` still calls the `PermissionRequest` hook and waits for it, and takes `AskUserQuestion` out of the session → a held hook then hangs the agent, and the agent cannot ask the person; deny in the hook instead (Claude Code 2.1.357).
+- a live Claude started with `--plugin-dir <worktree>` writes `tsconfig.json` and `.claude-plugin/types/` into that worktree → remove both after the proof, before a commit.
+- a relay session of Claude has no `AskUserQuestion` (claude-agent-acp 0.117.1) → a text that tells the agent to ask with it must also say what to do without it.
+- the relay's start thread writes a fact from the session answer while its reader thread already takes updates → an older value can replace a newer one; write the answer's value only when no update came first.
+- a start that goes around a multiplexer's own agent start loses that multiplexer's settings for new agents (Orca's permission setting) → name what is lost in the design.

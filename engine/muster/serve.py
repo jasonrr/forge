@@ -94,7 +94,7 @@ def reap():
         children[:] = [p for p in children if p.poll() is None]
 
 
-def launch(id, kind, cwd, load=None, model=None, settle=False, bound_track=None):
+def launch(id, kind, cwd, load=None, model=None, settle=False, bound_track=None, mode=None):
     argv = [*core.muster_cmd(), "relay", "run", "--id", id, "--kind", kind, "--cwd", cwd]
     if bound_track:
         argv += ["--track", bound_track]
@@ -102,6 +102,8 @@ def launch(id, kind, cwd, load=None, model=None, settle=False, bound_track=None)
         argv += ["--load", load]
     if model:
         argv += ["--model", model]
+    if mode:
+        argv += ["--mode", mode]
     began = clock()
     proc = spawn(argv, "relay-" + id)
     with children_lock:
@@ -164,13 +166,16 @@ def locked(name, busy):
     return lock, None
 
 
-START_KEYS = {"op", "kind", "cwd", "model", "track_version"}
+START_KEYS = {"op", "kind", "cwd", "model", "mode", "track_version"}
 
 
 def start(request):
     if set(request) - START_KEYS or request.get("track_version", 1) != 1:  # a newer client: what this code does not know it would drop without a word
         return no(relay.OLD_SERVER_SAYS)
     kind, cwd = request.get("kind"), request.get("cwd")
+    mode = request.get("mode")
+    if mode not in (None, "ask", "auto", "yolo"):
+        return no("the mode must be ask, auto or yolo")
     why = check_folder(kind, cwd)
     if why:
         return no(why)
@@ -184,7 +189,8 @@ def start(request):
         why = folder_busy(top)
         if why:
             return no(why)
-        answer = launch(secrets.token_hex(4), kind, cwd, model=request.get("model"), settle=bool(request.get("model")), bound_track=top)
+        answer = launch(secrets.token_hex(4), kind, cwd, model=request.get("model"), settle=bool(request.get("model")), bound_track=top,
+                        mode=mode)
         return {**answer, "model": request.get("model")} if answer.get("ok") else answer  # the client checks that its model got here
     finally:
         os.close(lock)
@@ -270,7 +276,8 @@ def restart(entry, expected_track=None, idle=False):
                 except (ProcessLookupError, PermissionError):
                     pass
             session = None if entry.get("blank") else entry.get("session")  # no message yet: the session holds no chat to load
-            return launch(entry["id"], entry["kind"], entry["cwd"], session, model=entry.get("model"), settle=running, bound_track=top)
+            return launch(entry["id"], entry["kind"], entry["cwd"], session, model=entry.get("model"), settle=running, bound_track=top,
+                          mode=entry.get("mode"))
         finally:
             if hold is not None:
                 os.close(hold)

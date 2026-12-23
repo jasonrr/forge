@@ -614,6 +614,26 @@ class DetectTest(unittest.TestCase):
                     native = command.call_args_list[0].args
                     self.assertEqual(list(native[native.index(kind):native.index(';')]), args)
 
+    def test_launch_tells_a_claude_its_mode(self):
+        row = {'server_pid': 10, 'pid': 11}
+        on, off = ['env', 'FORGE_NEVER_ASK=1'], ['env', '-u', 'FORGE_NEVER_ASK']
+        for kind in ('claude', 'codex', 'pi', 'omp'):
+            for mode, prefix in ((None, []), ('ask', off), ('auto', on), ('yolo', on)):
+                with self.subTest(kind=kind, mode=mode), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t10/%1/11']) as command, patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
+                    tmux.launch('/tmp/s', '/tmp', kind, '', 'brief', mode=mode)
+                    native = command.call_args_list[0].args
+                    agent = [kind, *(['--dangerously-bypass-approvals-and-sandbox'] if kind == 'codex' else []), '--', 'brief']
+                    if kind == 'codex':
+                        agent = ['sh', str(tmux.START), *agent]
+                    self.assertEqual(list(native[native.index('/tmp', native.index('-c', native.index('new-session'))) + 1:native.index(';')]),
+                                     [*(prefix if kind == 'claude' else []), *agent])
+
+    def test_launch_refuses_an_unknown_mode_before_anything_starts(self):
+        with patch.object(tmux, 'command') as command:
+            with self.assertRaises(ValueError):
+                tmux.launch('/tmp/s', '/tmp', 'claude', '', 'brief', mode='never')
+            command.assert_not_called()
+
     def test_linux_socket_path_keeps_spaces(self):
         with tempfile.TemporaryDirectory() as tmp:
             proc = Path(tmp)
@@ -696,6 +716,25 @@ class PairTest(unittest.TestCase):
         launch.assert_called_once_with('/tmp/b', '/tmp/work', 'pi', 'm', 'brief', selected)
         self.assertEqual((obs.call_count, own.call_count, val.call_count), (2, 2, 2))
         self.assertEqual(own.call_args_list[0].args, (self.pane, 'pi'))
+
+    def test_launch_commands_take_a_mode_as_their_last_two_arguments(self):
+        result, launch, *_ = self.run_worker(argv=[*self.worker_argv(), '--mode', 'yolo'])
+        self.assertEqual(result[0], 0)
+        self.assertEqual(launch.call_args.kwargs, {'mode': 'yolo'})
+        with patch.object(tmux, 'launch', return_value={}) as launch:
+            self.assertEqual(self.run_main('launch', '/tmp/s', '/tmp', 'claude', '', 'brief', '--mode', 'auto')[0], 0)
+            launch.assert_called_once_with('/tmp/s', '/tmp', 'claude', '', 'brief', mode='auto')
+            launch.reset_mock()
+            self.assertEqual(self.run_main('launch', '/tmp/s', '/tmp', 'claude', '', '--mode')[0], 0)
+            launch.assert_called_once_with('/tmp/s', '/tmp', 'claude', '', '--mode')
+        selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
+        with patch.object(tmux, 'select_server', return_value=selected), patch.object(tmux, 'validate_codex_address', return_value={}), \
+                patch.object(tmux, 'codex_address', return_value={}), patch.object(tmux, 'launch', return_value={}) as launch:
+            self.assertEqual(self.run_main('launch-selected', json.dumps(selected), '{}', '/tmp', 'claude', '', 'brief', '--mode', 'ask')[0], 0)
+            launch.assert_called_once_with('/tmp/b', '/tmp', 'claude', '', 'brief', selected=selected, mode='ask')
+        with patch.object(tmux, 'command') as command:
+            self.assertEqual(self.run_main('launch', '/tmp/s', '/tmp', 'claude', '', 'brief', '--mode', 'never')[0], 1)
+            command.assert_not_called()
 
     def test_launch_worker_refuses_without_launch(self):
         cases = {

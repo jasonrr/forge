@@ -47,10 +47,11 @@ QUESTION = [  # what pi's forge_ask and omp's ask send: every answer is an allow
 ]
 
 
-def ask(request_id, options=PLAIN):
+def ask(request_id, options=PLAIN, name=None):
     send({"id": request_id, "method": "session/request_permission", "params": {
         "sessionId": "s1",
-        "toolCall": {"toolCallId": "t1", "title": "touch x", "kind": "execute", "status": "pending"},
+        "toolCall": {"toolCallId": "t1", "title": "touch x", "kind": "execute", "status": "pending",
+                     **({"name": name} if name else {})},
         "options": options}})
 
 
@@ -89,6 +90,18 @@ def prompt(message):
     text = blocks[0]["text"]
     if "DIE" in text:
         sys.exit(3)
+    if text.startswith("PERMIT "):  # one request with the given name and options; the answer it got comes back as a chunk
+        want = json.loads(text.removeprefix("PERMIT "))
+        ask(100, want.get("options", PLAIN), want.get("name"))
+        outcome = read_until(lambda m: m.get("id") == 100 and "method" not in m)["result"]["outcome"]
+        done("failed" if outcome.get("optionId") in (None, "reject_once") else "completed", outcome.get("optionId"))
+        chunk(json.dumps(outcome))
+        send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        return
+    if text.startswith("MODE "):  # the agent's permission mode changes
+        update({"sessionUpdate": "current_mode_update", "currentModeId": text.removeprefix("MODE ")})
+        send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        return
     if picture(text):
         send({"id": message["id"], "result": {"stopReason": "end_turn"}})
         return
@@ -110,7 +123,7 @@ def prompt(message):
                        ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_USE_BEDROCK")))
     elif "ENV" in text:
         chunk(" ".join(f"{name}={os.environ.get(name)}" for name in
-                       ("MUSTER_RELAY", "HC_TERMINAL_ID", "MUSTER_PANE", "ANTHROPIC_API_KEY")))
+                       ("MUSTER_RELAY", "HC_TERMINAL_ID", "MUSTER_PANE", "ANTHROPIC_API_KEY", "FORGE_NEVER_ASK")))
     else:
         chunk("got: ")
     chunk(text)
@@ -136,7 +149,9 @@ def main():
             send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": capabilities,
                                                   "agentInfo": {"name": "fake", "version": "1"}}})
         elif method == "session/new":
-            send({"id": message["id"], "result": {"sessionId": "s1"}})
+            if "--mode-first" in sys.argv:
+                update({"sessionUpdate": "current_mode_update", "currentModeId": "default"})
+            send({"id": message["id"], "result": {"sessionId": "s1", "modes": {"currentModeId": "auto"}}})
         elif method == "session/load":
             if message["params"]["sessionId"] == "bad":
                 send({"id": message["id"], "error": {"code": -32602, "message": "no such session"}})
@@ -144,7 +159,7 @@ def main():
             chunk("earlier")
             if "--takes-images" in sys.argv:
                 update({"sessionUpdate": "user_message_chunk", "content": {"type": "image", "data": "REPLAYEDBYTES", "mimeType": "image/png"}})
-            send({"id": message["id"], "result": {}})
+            send({"id": message["id"], "result": {"modes": {"currentModeId": "auto"}}})
         elif method == "session/set_mode":
             send({"id": message["id"], "result": {}})
         elif method == "session/set_config_option":

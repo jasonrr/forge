@@ -2,7 +2,7 @@
 # Runs track.sh against a scratch repo with a fake muster: what it calls, when, and that it never prints or fails.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-unset HC_TERMINAL_ID HERDR_ENV HERDR_PANE_ID ORCA_TERMINAL_HANDLE MUSTER_PANE MUSTER_RELAY
+unset HC_TERMINAL_ID HERDR_ENV HERDR_PANE_ID ORCA_TERMINAL_HANDLE MUSTER_PANE MUSTER_RELAY FORGE_NEVER_ASK
 t="$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")"; export GIT_CEILING_DIRECTORIES="$t" TMPDIR="$t"; trap 'rm -rf "$t"' EXIT
 g="git -c user.name=t -c user.email=t@t -c commit.gpgsign=false"
 main="$t/main"; mkdir -p "$main/.claude" "$t/bin"; git -C "$main" init -q -b main
@@ -112,6 +112,25 @@ fire PermissionRequest "{\"cwd\":\"$w\",\"turn_id\":\"x\",\"x\":1}"
 held PermissionRequest "{\"cwd\":\"$w\",\"agent\":\"pi\"}"
 [ "$held_out" = "$dec" ] && [ "$(sed -n 1p "$log")" = "hook permission" ] || bad "pi permission: $held_out $(cat "$log")"
 EXIT2=1 held PermissionRequest "{\"cwd\":\"$w\"}"; [ -z "$held_out" ] || bad "exit 2 printed: $held_out"
+# #880: an agent that never asks is told no at once, and nothing is reported
+auto="$(jq -c --arg w "$w" '.request | .cwd = $w' "$here/../engine/tests/contract/hooks/permission-auto.json")"
+denied() { jq -e '.hookSpecificOutput | .hookEventName=="PermissionRequest" and .decision.behavior=="deny" and (.decision.message | length > 0)' <<<"$held_out" >/dev/null || bad "no denial ($1): $held_out"
+  sleep 1; [ ! -s "$log" ] || bad "a denial was reported ($1): $(cat "$log")"; }
+asked() { [ "$held_out" = "$dec" ] && [ "$(sed -n 1p "$log")" = "hook permission" ] || bad "not asked ($1): $held_out $(cat "$log")"; }
+never() { FORGE_NEVER_ASK=1 held PermissionRequest "$(jq -c "$1" <<<"$auto")"; }
+never .; denied auto
+MUSTER_PANE=1 never .; denied "MUSTER_PANE set"
+never '.agent_id = "child"'; denied "a helper"
+never ".cwd = \"$main\""; denied "no linked worktree"
+never '.permission_mode = "bypassPermissions"'; denied bypassPermissions
+never '.permission_mode = "dontAsk"'; denied dontAsk
+for mode in default acceptEdits plan; do never ".permission_mode = \"$mode\""; asked "$mode"; done
+never 'del(.permission_mode)'; asked "no permission mode"
+for tool in AskUserQuestion ExitPlanMode; do never ".tool_name = \"$tool\""; asked "$tool"; done
+never '.agent = "pi"'; asked pi
+FORGE_NEVER_ASK=1 fire PermissionRequest "$(jq -c '.turn_id = "x"' <<<"$auto")"
+[ "$(sed -n 1p "$log")" = "hook ask" ] || bad "a Codex request: $(cat "$log")"
+FORGE_NEVER_ASK=0 held PermissionRequest "$auto"; asked "FORGE_NEVER_ASK=0"
 none PermissionRequest "{\"cwd\":\"$main\"}" "permission in the main checkout"
 MUSTER_PANE=1 none PermissionRequest "{\"cwd\":\"$w\"}" "permission with MUSTER_PANE"
 # no link yet: muster track runs first and its card id stays out of stdout

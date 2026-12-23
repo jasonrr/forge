@@ -94,6 +94,13 @@ test("open starts a Codex with its own app-server and its task as the start argu
   }
 });
 
+test("open: an agent that never asks starts under env FORGE_NEVER_ASK=1 (#880)", async () => {
+  const f = fx((line) => (line === "herdr-app ls" ? { stdout: LS } : {}));
+  const sent = async (argv) => { await herdrApp(f.exec).open({ folder: "/w", argv, task: "t", mode: "yolo" }); const call = f.calls.at(-1); return JSON.parse(call[call.indexOf("--argv") + 1]); };
+  assert.deepEqual(await sent(["claude"]), ["env", "FORGE_NEVER_ASK=1", "claude", "--", "t"]);
+  assert.deepEqual(await sent(["other"]), ["env", "FORGE_NEVER_ASK=1", "other"]);
+});
+
 test("focus fails only when the mark and agent.focus both fail, with agent.focus's text", async () => {
   const refused = { code: 1, stdout: '{"error":"no such terminal"}' };
   await herdrApp(fx(base({ "herdr-app do agent.focus": refused })).exec).focus("t7"); // no window on this machine: the mark is enough

@@ -1,14 +1,27 @@
 #!/usr/bin/env bash
-# Reports a session's events to muster for a Full access run. Never fails. Prints nothing and never waits, with one
-# exception: a PermissionRequest of an agent whose dialog stays on screen while a hook waits (every agent but Codex) is
+# Reports a session's events to muster for a Full access run. Never fails. Prints nothing and never waits, with two
+# exceptions: a PermissionRequest of an agent whose dialog stays on screen while a hook waits (every agent but Codex) is
 # held in the foreground, and prints the decision that Home's tap gave when the tap came before an answer in the terminal.
+# And with FORGE_NEVER_ASK=1 a Claude PermissionRequest is denied at once and not reported (see below).
 # A Claude event carries pid, this script's parent: Claude runs a hook's command through bash, which execs it (seen live,
 # 2.1.340), so the parent is the claude process itself. muster reply checks it still runs.
 exec 2>/dev/null  # Claude 2.1.340 ignores a held hook's decision while its stderr is an open pipe (seen live)
 event="${1:-}"
+payload="$(cat)"
+# An agent that forge or the relay started at mode auto or yolo never asks for a permission (#880): Claude's auto mode
+# opens a dialog that denies itself after 2 minutes, and no key of the payload tells it from one that waits for ever.
+# So say no at once and report nothing. A question to the person (AskUserQuestion, a plan) is no permission: it goes on.
+# Only in a permission mode that decides by itself: in the others Claude asks for ordinary work, and a no would stop it.
+if [ "$event" = PermissionRequest ] && [ "${FORGE_NEVER_ASK:-}" = 1 ]; then
+  no="$(jq -c --arg m "Denied by forge: this agent runs at mode auto or yolo, so nobody is asked for a permission. The command did not run. Do not retry it, and do not get the same effect another way. Go on with the rest of the work. If the work cannot go on without it, ask the person with AskUserQuestion. If you do not have that tool, say in your final message what was denied and why you need it." '
+    select((.agent // (if has("turn_id") then "codex" else "claude" end)) == "claude")
+    | select(.permission_mode as $p | ["auto", "bypassPermissions", "dontAsk"] | index($p))
+    | select((.tool_name // "") as $t | $t != "" and $t != "AskUserQuestion" and $t != "ExitPlanMode")
+    | {hookSpecificOutput: {hookEventName: "PermissionRequest", decision: {behavior: "deny", message: $m}}}' <<<"$payload")"
+  [ -z "$no" ] || { printf '%s\n' "$no"; exit 0; }
+fi
 [ -z "${MUSTER_PANE:-}" ] || exit 0
 command -v muster >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || exit 0
-payload="$(cat)"
 here="$(cd "$(dirname "$0")" && pwd)"
 payload="$(jq -c --arg ppid "$PPID" --arg hc "${HC_TERMINAL_ID:-}" --arg he "${HERDR_ENV:-}" --arg hp "${HERDR_PANE_ID:-}" --arg orca "${ORCA_TERMINAL_HANDLE:-}" --arg relay "${MUSTER_RELAY:-}" '
   .at = (.at // now)

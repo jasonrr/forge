@@ -51,7 +51,7 @@ The other skills follow the same pattern.
 | Setting | Values | Meaning |
 |---|---|---|
 | `routing` | `on` or `off` | `on` makes the session hook add the routing block (`hooks/routing.md`) and lets the hooks report events to muster. |
-| `mode` | `ask`, `auto`, `yolo` | How much an agent decides without the person. |
+| `mode` | `ask`, `auto`, `yolo` | How much an agent decides without the person. At `auto` and `yolo` a Claude agent that forge starts is never asked about a permission: the command is denied at once, also one that matches your own `permissions.ask` rules. In a terminal it can still ask you a question. This holds while Claude's own permission mode is auto, bypassPermissions or dontAsk. |
 | `build-with` | `full-access`, `sandboxed` | The answer offered first to "Where does it work?". Written only when muster works. |
 | `build-model` | a model name | The model of the build agent that plan starts. |
 | `codex-models`, `pi-models`, `omp-models` | `<name>=<model>` entries separated by spaces | What `haiku`, `sonnet`, `opus` and `fable` mean in that harness. A missing line or name means the agent's own default model. |

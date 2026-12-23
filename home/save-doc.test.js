@@ -67,6 +67,7 @@ test("saveDoc: a conflict writes the markers, opens one agent for the file, and 
   assert.equal(f.opened.length, 1);
   assert.equal(f.opened[0].folder, "/w/x");
   assert.ok(f.opened[0].task.includes("docs/decisions/d.md"));
+  assert.equal("mode" in f.opened[0], false);
   assert.equal(rms(f).length, 1);
   // the file now holds "<<<<", so the same Save sent again is a no-op only when the file holds the text: put it there
   files.set(P, "mine");
@@ -75,6 +76,14 @@ test("saveDoc: a conflict writes the markers, opens one agent for the file, and 
   assert.equal(f.calls.length, calls);
   assert.equal(writes.length, nWrites);
   assert.equal(f.opened.length, 1);
+});
+
+test("saveDoc: the conflict agent takes its mode from the dev-loop file that script reads (#880)", async () => {
+  const { f, loader } = setup({ code: 1, stdout: "<<<<", stderr: "" }, "agent");
+  const merge = f.A.exec;
+  f.A.exec = async (cmd, args, o) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 0, stdout: "mode: yolo\n" } : merge(cmd, args, o));
+  await loader.saveDoc(it, "design", "mine", "base", { script: "/s.sh" });
+  assert.equal(f.opened[0].mode, "yolo");
 });
 
 test("saveDoc: a merge error (code 255 or null) refuses and leaves the file as the agent wrote it", async () => {

@@ -134,10 +134,14 @@ def setup(parser):
     p.add_argument("--track", help=argparse.SUPPRESS)
     p.add_argument("--load", default=None, help="an ACP session id to load instead of a new session")
     p.add_argument("--model", default=None, help="the model the agent starts with; the agent's own when not given")
+    p.add_argument("--mode", default=None, choices=["ask", "auto", "yolo"],
+                   help="at auto or yolo a Claude is not asked about a permission; it is denied at once")
     p = relay.add_parser("start", help="start a relay in a folder and print its id")
     p.add_argument("--kind", required=True, choices=["claude", "codex", "pi", "omp"])
     p.add_argument("--cwd", required=True)
     p.add_argument("--model", default=None, help="the model the agent starts with; the agent's own when not given")
+    p.add_argument("--mode", default=None, choices=["ask", "auto", "yolo"],
+                   help="at auto or yolo a Claude is not asked about a permission; it is denied at once")
     p = relay.add_parser("track", help="move a relay's binding to a Git checkout")
     p.add_argument("id")
     p.add_argument("--cwd", required=True)
