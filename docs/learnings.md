@@ -1992,3 +1992,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `GET /api/track` took the repository from the address, and the address of a track beside the list may name none → for a moment the forms of a track of another repository had the first repository's name. Take a track's repository from its own row.
 - The layout check drew a phone held sideways with a mouse, so no `pointer:coarse` rule was ever drawn there → tabs of 32 px passed. A size that stands for a phone needs touch emulation too, and the first true draw showed that the chat log no longer had its room.
 - A new design replaced parts of an older one and only the new file said so → a reader of the old file believes it. The task that adds a design also puts the `Superseded in part` line in the old one.
+
+## pr-body-hint (PR #879, 2026-12-22)
+
+- "Read the body with `2>/dev/null`" was written here three times and in the skill's own command, and the hint still got into pull request bodies, because an agent writes such a command again in its own words → when a rule only holds if each agent copies a command exactly, put the command in a script (`hooks/pr-tasks.sh`).
+- `home/contract.test.js` holds words of the skills, so a changed command in `skills/*/SKILL.md` fails there and not in `hooks/*.test.sh` → run `node --test home/*.test.js` after a change to a skill.
+- `gh pr list --head <branch>` matches the branch's name only and lists a fork's pull request too → before you write to one, check that it is this repository's (`isCrossRepository`) or that its `headRefOid` is in the branch. To sort the own one first is not enough: with no own one open, the fork's is taken.
