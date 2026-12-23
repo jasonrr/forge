@@ -401,7 +401,7 @@ test("a token's link to a review stays while its open part is drawn, as in the r
 });
 
 test("a token's button shows while the token has the focus itself, as a tap gives it, and while a press is on its way", () => {
-  const shown = ".ftok:is(.cur,.fon,:focus,:has(:focus-visible,.going))>.fst>"; // one list for the button and for the plan that makes room for it
+  const shown = ".ftok:is(.cur,.fon,:focus,:has(:focus-visible,.hact :focus,.going))>.fst>"; // one list for the button and for the plan that makes room for it
   assert.ok(CSS.includes(shown + ".hact{") && CSS.includes(shown + ".hpn:has(+.hact>*){display:none}"));
 });
 

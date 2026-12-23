@@ -91,8 +91,8 @@ body:has(.hbar) :is(.toasts,#newdata){bottom:calc(142px + env(safe-area-inset-bo
 
 // The Floor: a grid of 172 px and six columns for the headings and each line, so they stand under each other. Each slot draws the piece of the line that its token stands on, and with others in its column the two pieces that join them. A thin line and a ring: nothing there.
 // A token at rest has no control to see or to tap: a finger that lands there opens the track. They stay in the page for Enter and Tab. Hover shows them only where no finger can be: a tap makes its place hover first, and would press a button that nobody saw.
-// SHOWN: when a token at rest gets its button back. It has the focus itself after a tap, and a press that is on its way (.going) must be seen.
-const SHOWN = ":is(.cur,.fon,:focus,:has(:focus-visible,.going))";
+// SHOWN: when a token at rest gets its button back. It has the focus itself after a tap, its button has it while the next tap presses it (without that rule the button is gone before the finger is up), and a press that is on its way (.going) must be seen. Not :focus-within: a tap on the title would put the button under the finger.
+const SHOWN = ":is(.cur,.fon,:focus,:has(:focus-visible,.hact :focus,.going))";
 const FLOOR_CSS = `
 .fhint{flex:0 1 auto;color:var(--f-mute)}.hlist:has(.floor){display:flex;flex-direction:column;padding:0;scroll-padding-top:34px}.hlist:has(.floor)>:is(.hwarn,.note,.hfoot){padding-inline:22px}
 .floor{display:flex;flex-direction:column;flex:1 0 auto}.fcols,.fline{display:grid;grid-template-columns:172px repeat(6,minmax(0,1fr))}.fcols{position:sticky;top:0;z-index:2;align-items:center;min-height:30px;background:var(--f-plate)}.fcols b{padding-left:8px;font:700 14px/1.2 var(--f-body);white-space:nowrap}.fcols .off{color:var(--f-mute)}.fcols small{margin-left:3px;font-size:12px;font-weight:400;color:var(--f-mute)}
