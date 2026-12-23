@@ -6,13 +6,14 @@ import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { EMPTY } from "./model.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, actsHere, OPEN_AGENT, NOT_IN_HERDR, streamOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
 import { Chat } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
 import { MAX_PICTURE as KEPT } from "./pictures.js";
+import { OPEN_AGENT as KEPT_LABEL } from "./model.js";
 import { html } from "./vendor/htm-preact.mjs";
 
 const VENDOR = new URL("./vendor/htm-preact.mjs", import.meta.url);
@@ -1070,6 +1071,16 @@ test("takeable: which files become pictures of a message, and why another does n
   assert.deepEqual(takeable([a, b], 3), { take: [a], refused: [four] });
   assert.deepEqual(takeable([a, b], 6), { take: [], refused: [four] });
   assert.deepEqual(takeable([f("x.pdf", "application/pdf"), f("y.png", "image/png", MAX_PICTURE + 1), a], 3), { take: [a], refused: ["Not a PNG, JPEG, GIF or WebP picture: x.pdf", "A picture is at most 7 MiB: y.png"] });
+});
+
+test("Open agent: the terminal inside Herdr, the chat elsewhere, and off with its reason when there is neither", () => {
+  assert.equal(OPEN_AGENT, KEPT_LABEL); // the page's copy of model.js's word
+  const focus = { label: OPEN_AGENT, focus: { key: "k", repo: "/r" } }, chat = "/track?repo=r&path=p&tab=chat", link = { label: OPEN_AGENT, cls: "btn", href: chat }, stop = { label: "Stop", post: "/stop", fields: {} };
+  assert.deepEqual(actsHere([{ ...focus, chat }, stop], true), [{ ...focus, chat }, stop]);
+  assert.deepEqual(actsHere([{ ...focus, chat }, stop], false), [link, stop]);
+  assert.deepEqual(actsHere([{ label: OPEN_AGENT, off: "No Herdr window is open on this machine.", chat }], false), [link]);
+  assert.deepEqual(actsHere([focus], false), [{ label: OPEN_AGENT, off: NOT_IN_HERDR }]);
+  assert.deepEqual(actsHere([link], false), [link]);
 });
 
 test("sendable: a text or a picture, and no picture that is on its way or failed", () => {

@@ -139,7 +139,7 @@ It does not replace a key you already use. The keys need Node to install, and He
 
 The keys open `http://127.0.0.1:8801`. When web Home runs on another machine, add `--home-url https://<tailnet name>:8802`. A later run without `--home-url` keeps the address.
 
-Install the mod on the machine where you use Herdr. `forge-open` is a 1 px strip at the bottom of the window. It lets **Open agent** in web Home show that agent in this window, also when web Home runs on another machine.
+Install the mod on the machine where you use Herdr. `forge-open` is a 1 px strip at the bottom of the window. It lets **Open agent** in web Home inside Herdr (opened with the Forge keys) show that agent in this window, also when web Home runs on another machine.
 
 ## OpenMausBot
 

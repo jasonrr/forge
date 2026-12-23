@@ -1,5 +1,7 @@
 # Web Home: "Open agent" reaches the Herdr window the person looks at
 
+> Superseded in part (2026-12-23): outside Herdr, "Open agent" opens the track's Chat tab (docs/decisions/2026-12-23-open-agent-in-the-message-bar.md).
+
 ## Problem
 
 A row of web Home whose track has an agent has a button to that agent ("Open tab" or "Answer"; for a relay agent a link to its Chat tab). The human reported on 2026-12-16 that the button does nothing.

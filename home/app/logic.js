@@ -436,6 +436,12 @@ export function tabEmpty({ tabs, t, pane, rail }) {
 export const headOf = (at, home) => { const repo = filterOf(at, home); return { view: VIEWS.find(([v]) => v === at.view)[1], repo: repo && nameOf(repo, home) }; };
 export const titleOf = (at, home, n = 0) => { const { view, repo } = headOf(at, home); return (n ? `(${n}) ` : "") + view + (repo ? " · " + repo : ""); };
 
+// The word of the button that goes to an agent: the page's copy of the one in model.js, which a browser cannot import (app.test.js holds them equal).
+export const OPEN_AGENT = "Open agent";
+export const NOT_IN_HERDR = "The agent's terminal opens only inside Herdr, and this agent has no chat.";
+// The buttons of a row as this browser can run them. herdr: Home is shown inside Herdr (main.js). Elsewhere nobody sees a terminal open, so Open agent leads to the track's chat.
+export const actsHere = (acts, herdr) => (herdr ? acts : acts.map((a) => (a.label !== OPEN_AGENT || a.href ? a : a.chat ? { label: a.label, cls: "btn", href: a.chat } : { label: a.label, off: NOT_IN_HERDR })));
+
 // The one button of a row, and whether the rest stands behind the row's open part, which draws today's Ask and Acts.
 // kind: "post" ({ action, fields, name?, value? }), "link" ({ href, keep?: drawn in the open row too, which has no such link }), "open" (opens the row: a question or a command must be read first) or "off" ({ why }). button null: none. more: the open part has something the button does not do.
 export function buttonOf(row, repo = "") {

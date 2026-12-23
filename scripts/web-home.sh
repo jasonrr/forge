@@ -19,6 +19,8 @@ case "$page" in
   track) if [ -n "$here" ] && [ "$here" != "$root" ]; then path="/track?repo=$(enc "$root")&path=$(enc "$here")"; else path="/$repo"; fi ;;
   *) die "unknown page '$page' (home, start or track)" ;;
 esac
+# The mark: this Home is shown inside Herdr, so its Open agent can show the agent's terminal (home/app/main.js keeps it for the tab)
+case "$path" in *\?*) path+="&in=herdr" ;; *) path+="?in=herdr" ;; esac
 tb="$(command -v terminal-browser)" || die "terminal-browser not found on PATH"
 export PIXEL_SKIP_GRAPHICS_CHECK=1 # a new Herdr terminal answers the graphics check "no" at first (docs/learnings.md)
 exec "$tb" open "$url$path"
