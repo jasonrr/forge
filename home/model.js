@@ -10,6 +10,8 @@ export function parseWorktrees(porcelain) {
     const lines = block.split("\n");
     const path = lines.find((l) => l.startsWith("worktree "))?.slice(9);
     if (!path || lines.some((l) => l.startsWith("prunable"))) continue; // gone from disk: not a track
+    // shortcut: Claude's observed subagent directory survives branch renames and unlocks; revisit if Claude changes its native name format.
+    if (out.length && /\/\.claude\/worktrees\/agent-[0-9a-f]{17}$/.test(path)) continue;
     const branch = lines.find((l) => l.startsWith("branch "))?.slice(7).replace(/^refs\/heads\//, "") ?? null;
     out.push({ path, branch, main: out.length === 0 });
   }

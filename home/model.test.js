@@ -19,6 +19,17 @@ test("parseWorktrees: first is main, detached has no branch, prunable is dropped
   ]);
 });
 
+test("Home keeps real tracks but drops locked and unlocked Claude subagent worktrees after branch renames", () => {
+  const porcelain = WT + [
+    ["/r/.claude/worktrees/agent-a8fbab79c3994860b", "feat/agents-md-map", "\nlocked claude agent agent-a8fbab79c3994860b (pid 6678)"],
+    ["/r/.claude/worktrees/agent-a7867a99594958e53", "feat/home-agents-md-map", ""],
+    ["/r/.claude/worktrees/agent-notes", "feat/agent-notes", ""],
+    ["/h/.herdr/worktrees/r/agent-a8fbab79c3994860b", "feat/real-track", ""],
+  ].map(([path, branch, lock]) => `\nworktree ${path}\nHEAD eee\nbranch refs/heads/${branch}${lock}\n`).join("");
+  const worktrees = parseWorktrees(porcelain);
+  assert.deepEqual(tracks({ worktrees }).map((t) => t.branch), ["feat/ring", "(detached)", "feat/agent-notes", "feat/real-track"]);
+});
+
 test("progress counts PR checklist boxes", () => {
   assert.deepEqual(progress("Plan: x\n\n- [x] T1 — a\n- [ ] T2 — b\n- [x] T3 — c\n\nAfter merge:\n- [ ] run the installer\n"), { done: 2, total: 3 });
   assert.deepEqual(progress(null), { done: 0, total: 0 });

@@ -487,3 +487,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## chat-tool-status (PR #926, 2026-12-23)
 
 - A chat flex row inherits `overflow-wrap: anywhere` → a long command can split even “Ran”; reserve one line for the status and let the command and helper name truncate separately.
+
+## claude-subagent-worktrees (2026-12-23)
+
+- Git still lists a Claude subagent checkout after it changes to a normal feature branch or loses its lock → Home identifies those helper checkouts by their native directory name, not branch, lock, or agent status.
