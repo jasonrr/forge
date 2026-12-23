@@ -48,12 +48,13 @@ export const CHAT_CSS = themed(":root{--ok:light-dark(#10b981,#34d399);--fail:li
 .tools details[open]>summary{color:var(--f-mid)}
 .items,.thought,.info{margin:4px 0 2px 6px;border-left:1px solid var(--f-off);padding:1px 0 1px 16px}
 .info,.thought{font-size:13px;color:var(--f-mute);padding-block:5px}
-.preview,.target{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.preview,.target,.tool-lead{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .preview{font-style:italic}
 details[open]>summary .preview,details:not([open])>summary .why{display:none}
 .thought strong{color:var(--f-mid);font-weight:500}
 .info code{white-space:pre-wrap;background:none;padding:0;font-size:12px}
 .items summary{padding-block:5px}
+.trow>summary{white-space:nowrap;overflow:hidden}
 .target{font:12px/1.55 ui-monospace,Menlo,monospace;color:var(--f-mid)}
 .tools .bad,.tools .bad>summary{color:var(--f-red)}
 #live{max-width:44rem;padding:9px 16px 12px 59px;margin:auto;overflow-wrap:anywhere;color:var(--f-runt);font-weight:500;font-size:13px}
@@ -153,13 +154,13 @@ const helper = t => t.title.includes(" › ") ? t.title.slice(0, t.title.lastInd
 function label(t) {
   const op = operation(t), pair = verbs.get(op), prefix = helper(t);
   const title = t.title.slice(prefix.length).trim().split("\n")[0];
-  if (t.ended && !done(t)) return [prefix + "Unfinished", t.detail || title || t.action || "tool"];
-  if (!pair) return [prefix + (title || t.action || "tool"), t.detail && !title.includes(t.detail) ? t.detail : ""];
+  if (t.ended && !done(t)) return [prefix, "Unfinished", t.detail || title || t.action || "tool"];
+  if (!pair) return [prefix + (title || t.action || "tool"), "", t.detail && !title.includes(t.detail) ? t.detail : ""];
   let target = t.detail || (title === t.action || title.toLowerCase() === op ? "" : title);
   if (t.action && target.startsWith(t.action + " ")) target = target.slice(t.action.length + 1);
   if (["read", "write", "edit"].includes(op)) target = base(target) || "file";
   if (!target) target = ({ execute:"command", code:"code", wait:"helper", steer:"helper", reply:"helper", delegate:"work" })[op] || "";
-  return [prefix + pair[done(t) ? 0 : 1], target];
+  return [prefix, pair[done(t) ? 0 : 1], target];
 }
 const group = s => s.group ??= { id: "g-" + ++s.gn, items: [] };
 const liveHtml = text => `<div id="live" role="status"${text ? "" : " hidden"}><span class="bars" aria-hidden="true">${"<i></i>".repeat(7)}</span>${esc(text)}</div>`;
@@ -171,13 +172,13 @@ function actionRow(run, place) {
     const heading = t.text.trim().split("\n")[0].replace(/^#+\s*/, "").replaceAll("**","").slice(0, 86);
     return `<details data-key="${key}"><summary><span class="why">Reasoning</span><span class="preview">${esc(heading || "Reasoning")}</span></summary><div class="thought">${markdown(t.text)}</div></details>`;
   }
-  const [verb, target] = label(t), failed = run.some(x => x.status === "failed");
+  const [lead, verb, target] = label(t), failed = run.some(x => x.status === "failed");
   const info = run.map(x => {
     const original = x.title || x.action || "";
     const full = [original, x.detail && !original.includes(x.detail) ? x.detail : ""].filter(Boolean).join(" · ");
     return `<div class="info"><code>${esc(full)}</code> · ${esc(x.status)}</div>${pics(place, x.pictures, AGENTS)}`;
   }).join("");
-  return `<details data-key="${key}" class="trow${failed ? " bad" : ""}"><summary>${esc(verb)}${target ? ` <span class="target">${esc(target)}</span>` : ""}${run.length > 1 ? " ×" + run.length : ""}${failed ? " · Failed" : ""}</summary><div>${info}</div></details>`;
+  return `<details data-key="${key}" class="trow${failed ? " bad" : ""}"><summary>${lead ? `<span class="tool-lead">${esc(lead)}</span>` : ""}${esc(verb)}${target ? ` <span class="target">${esc(target)}</span>` : ""}${run.length > 1 ? " ×" + run.length : ""}${failed ? " · Failed" : ""}</summary><div>${info}</div></details>`;
 }
 
 function groupHtml(g, active, place) {
@@ -236,7 +237,8 @@ export function pieces(s, event, place) {
   }
   const out = eventPieces(s, ev, u, kind, place);
   const active = s.last === "working" ? [...s.pending].at(-1) : null;
-  const live = active ? label(active).filter(Boolean).join(" ") : s.last === "working" ? "Working" : "";
+  const [lead, verb, target] = active ? label(active) : [];
+  const live = active ? [lead + verb, target].filter(Boolean).join(" ") : s.last === "working" ? "Working" : "";
   if (s.dirty) changed.add(s.dirty);
   if (active !== s.active) {
     if (s.active) changed.add(s.active.group);
