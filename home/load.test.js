@@ -74,7 +74,8 @@ test("loadRepo: failures read as errors", async () => {
 
 // A repository with the main checkout and one linked worktree on feat/x; gh answers what `gh` gives for (args).
 const SH = "@@base main\n@@worktrees\nworktree /r\nHEAD a\nbranch refs/heads/main\n\nworktree /r/w\nHEAD b\nbranch refs/heads/feat/x\n@@status\n";
-const repoOf = (gh) => fake((cmd, args) => cmd === "sh" ? ok(SH) : gh(args));
+const ID = { url: "https://ghe.example.test/o/r", nameWithOwner: "o/r" };
+const repoOf = (gh, sh = () => SH) => fake((cmd, args) => cmd === "sh" ? ok(sh()) : args[0] === "repo" ? ok(ID) : gh(args));
 test("loadRepo reads the open pull requests of the tracks' branches only, in one call, with checks and review (#873)", async () => {
   const node = { id: "P1", number: 7, title: "t", body: "closes #3", url: "u", isDraft: false, state: "OPEN", headRefName: "feat/x", mergedAt: null, updatedAt: "2026-12-01T00:00:00Z", author: { login: "me" }, reviewDecision: "APPROVED",
     commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS" }, { __typename: "StatusContext", state: "FAILURE" }] } } } }] } };
@@ -84,6 +85,7 @@ test("loadRepo reads the open pull requests of the tracks' branches only, in one
   assert.ok(!gh.some((a) => a.includes("open")), "no list of every open pull request");
   const api = gh.filter((a) => a[0] === "api"); assert.equal(api.length, 1);
   assert.equal(api[0][api[0].indexOf("b0=feat/x") - 1], "-f"); // raw: a branch is never typed or read as a file
+  assert.deepEqual(api[0].slice(0, 8), ["api", "graphql", "--hostname", "ghe.example.test", "-f", "owner=o", "-f", "name=r"]); // the repository's own host: gh api alone asks github.com
   assert.match(api[0].at(-1), /^query=.*headRefName:\$b0,states:OPEN.*reviewDecision.*statusCheckRollup/s); assert.doesNotMatch(api[0].at(-1), /feat\/x/);
   assert.equal(gh.filter((a) => a[1] === "list").length, 1); // the person's own merged ones, as before
   assert.deepEqual(r.prs.map((p) => [p.number, p.headRefName, p.reviewDecision, p.checks, p.commits]), [[7, "feat/x", "APPROVED", { passed: 1, failed: 1, running: 0 }, undefined]]);
@@ -93,9 +95,22 @@ test("loadRepo: a failed pull request read says GitHub's reason, and a new branc
   const f = repoOf(() => ({ code: 1, stdout: "", stderr: "HTTP 502: 502 Bad Gateway (https://api.github.com/graphql)" }));
   assert.equal((await createLoader(f.A).loadRepo("/r", null)).prErr, "GitHub did not answer (502) — PRs may be stale");
   assert.equal((await createLoader(repoOf(() => bad).A).loadRepo("/r", null)).prErr, "gh unavailable — PRs may be stale");
-  let sh = SH; const g = fake((cmd, args) => cmd === "sh" ? ok(sh) : ok(args[0] === "api" ? { data: { repository: {} } } : [])), L = createLoader(g.A), asked = () => g.calls.filter((c) => c.args[0] === "api").length;
+  assert.equal(model.ghWhy("HTTP 404: Not Found"), "GitHub refused the read (404)"); assert.equal(model.ghWhy("GraphQL: API rate limit exceeded"), "GitHub's rate limit is reached");
+  let sh = SH, down = false; const g = repoOf((args) => down ? bad : ok(args[0] === "api" ? { data: { repository: {} } } : []), () => sh), L = createLoader(g.A), asked = () => g.calls.filter((c) => c.args[0] === "api").length;
   await L.loadRepo("/r", null); await L.loadRepo("/r", null); assert.equal(asked(), 1); // kept while the branches are the same
   sh = SH.replace("feat/x", "feat/y"); await L.loadRepo("/r", null); assert.equal(asked(), 2);
+  sh = SH; down = true; const r = await L.loadRepo("/r", null); // the kept list is of feat/y: a failed read for feat/x must not pass it off as read
+  assert.equal(r.prs, null); assert.equal(r.prErr, "gh unavailable — PRs may be stale");
+});
+test("loadRepo: with no track no open read is made, and the snapshot still has the merged pull requests (#873)", async () => {
+  const f = repoOf((args) => ok(args[1] === "list" ? [{ number: 2, state: "MERGED", headRefName: "feat/old" }] : []), () => SH.split("\n\n")[0] + "\n@@status\n"), L = createLoader(f.A);
+  const r = await L.loadRepo("/r", null); L.saveRepo("/r", null, r, r.base);
+  assert.ok(!f.calls.some((c) => c.args[0] === "api")); assert.equal(r.prs.length, 1); assert.equal(L.snap("/r", null).data.prs.length, 1);
+});
+test("openPrsOf: this repository's branch and the person's fork come before a stranger's fork with the same head name", () => {
+  const n = (number, cross, owner) => ({ number, headRefName: "patch-1", isCrossRepository: cross, headRepositoryOwner: { login: owner } });
+  const got = model.openPrsOf({ data: { repository: { b0: { nodes: [n(9, true, "stranger"), n(8, true, "me"), n(7, false, "o")] } } } }, "me");
+  assert.deepEqual(got.map((p) => p.number), [8, 7, 9]); assert.ok(!("isCrossRepository" in got[0]) && !("headRepositoryOwner" in got[0]));
 });
 
 test("loadRepo on a remote runs its gh calls one at a time", async () => {
@@ -106,8 +121,9 @@ test("loadRepo on a remote runs its gh calls one at a time", async () => {
   git("worktree", "add", "-q", "-b", "feat/x", join(dir, "w")); // a track: its open pull request is the third gh call
   const sh = execFileSync("sh", ["-c", model.REPO_SCRIPT], { cwd: dir }).toString();
   let now = 0, max = 0;
-  const f = fake(async (cmd) => {
+  const f = fake(async (cmd, a) => {
     if (cmd === "sh") return ok(sh);
+    if (a[0] === "repo") return ok({ url: "https://github.com/o/r", nameWithOwner: "o/r" });
     now++; max = Math.max(max, now); await Promise.resolve(); await Promise.resolve(); now--;
     return ok([]);
   });

@@ -1972,3 +1972,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - Home read the first 100 open pull requests of a repository to find the few of its own tracks → on a large public repository GitHub answered 502 every time, with any field list, and the warning never ended. Ask GitHub for the rows that are drawn (here: by head branch, in one GraphQL call), not for a page of everything to filter here.
 - A failed gh call said "gh unavailable" whatever gh printed → a 502 of GitHub read as a missing program. A warning says the reason the failed command gave.
+- The by-branch read asked for 20 pull requests of each head name → two popular names (main, patch-1: forks of strangers) brought 40 heavy rows and the same 502. The weight of a GitHub read is the rows it returns with their checks, not the rows it searches: measure with the worst names, and keep the page small.
+- gh api graphql asks github.com unless --hostname is given, and gh pr list asks the host of the folder → a swap of one for the other changes the host. Name the host and the repository in the call.
+- On a changed set of branches the kept list was marked old but kept → a failed read then gave the old list as if read, with no warning. A kept answer for another question is dropped, not aged.

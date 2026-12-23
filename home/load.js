@@ -102,14 +102,17 @@ export function createLoader(A) {
       // Open pull requests: only those of a track's branch (tracks() reads no other), in one call. The first 100 of a large repository get a 502 (#873).
       const trees = wt.filter((w) => !w.main), owned = (this.musterOf(on)?.runs ?? []).filter((r) => r.worktreeOwn === true && trees.some((w) => w.path === r.worktree)).map((r) => r.branch); // a run's branch when HEAD left it (tracks: wb)
       const heads = [...new Set([...trees.map((w) => w.branch), ...owned].filter(Boolean))].sort(), hk = `forge.gh.pr-heads:${key}`, ok = `forge.gh.pr-open:${key}`;
-      if (A.cache.get(hk) !== heads.join("\n")) { const h = A.cache.get(ok); if (h) A.cache.set(ok, { ...h, at: 0 }); A.cache.set(hk, heads.join("\n")); } // another set of branches: the kept list was read for the old one, so ask now
+      if (A.cache.get(hk) !== heads.join("\n")) { A.cache.set(ok, null); A.cache.set(hk, heads.join("\n")); } // another set of branches: the kept list was read for the old one. Dropped, so the read is made now, and one that fails says so (the caller keeps the rows it has)
+      if (!heads.length && !A.cache.get(ok)) A.cache.set(ok, { at: Date.now(), data: [], since: Date.now() }); // no track: nothing to ask, and snap() still needs both lists
       let why = null; const fail = (w) => { why ??= w; };
-      const calls = [() => heads.length ? this.cachedGh(`pr-open:${key}`, openPrArgs(heads), root, on, GH_TTL, (a) => openPrsOf(a).map(slimPr), !busy, fail) : [],
-        () => this.cachedGh(`pr-merged:${key}`, [...pl("merged", 30), "--author", "@me"], root, on, GH_TTL, (ps) => ps.map(slimPr), !busy, fail),
-        () => this.cachedGh(`repo:${key}`, ["repo", "view", "--json", "url,nameWithOwner"], root, on, DAY)];
-      const [open, done, id] = on ? await oneByOne(calls) : await Promise.all(calls.map((f) => f())); // sequential on a remote: remote exec rule
+      const id = await this.cachedGh(`repo:${key}`, ["repo", "view", "--json", "url,nameWithOwner"], root, on, DAY); // first: it names the host and the repository the open read asks (kept for a day)
+      const repoUrl = id?.url ?? prev.repoUrl ?? null, nwo = id?.nameWithOwner ?? prev.nwo ?? null, host = /^https?:\/\/([^/]+)\//.exec(repoUrl ?? "")?.[1]; // a failed lookup keeps the previous identity
+      const me = A.cache.get(`forge.gh.me:${on ?? ""}`)?.data ?? null;
+      const calls = [() => !heads.length ? [] : host && nwo ? this.cachedGh(`pr-open:${key}`, openPrArgs(heads, { host, nwo }), root, on, GH_TTL, (a) => openPrsOf(a, me).map(slimPr), !busy, fail) : A.cache.get(ok)?.data ?? null,
+        () => this.cachedGh(`pr-merged:${key}`, [...pl("merged", 30), "--author", "@me"], root, on, GH_TTL, (ps) => ps.map(slimPr), !busy, fail)];
+      const [open, done] = on ? await oneByOne(calls) : await Promise.all(calls.map((f) => f())); // sequential on a remote: remote exec rule
       const prs = open && done ? [...open, ...done] : null; // tracks() ignores CLOSED; an OPEN PR on a reused branch still wins (model.js)
-      return { ok: true, base, worktrees: wt, docs, ages, ahead, prs, prErr: prs ? null : `${why ?? ghWhy()} — PRs may be stale`, repoUrl: id?.url ?? prev.repoUrl ?? null, nwo: id?.nameWithOwner ?? prev.nwo ?? null, drafts: dr }; // a failed lookup keeps the previous identity
+      return { ok: true, base, worktrees: wt, docs, ages, ahead, prs, prErr: prs ? null : `${why ?? ghWhy()} — PRs may be stale`, repoUrl, nwo, drafts: dr };
     },
     // One status read per machine per GH_TTL for every forge view (the cachedGh rule). The script always exits 0, so a rejected exec,
     // a timeout or any other code is "unknown": it changes no run, gives false, and the entry gets the error NO_ANSWER, so the warnings and `unread`
