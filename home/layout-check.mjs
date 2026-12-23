@@ -483,19 +483,22 @@ async function main() {
     }
     // The Chat tab: inside Herdr Open agent stands right of Send in the chat's own box, also over a phone's keyboard; elsewhere it is not drawn.
     const chat9 = "/track?repo=/r/forge&path=/w/feat-x&tab=chat", shown9 = "!!document.querySelector('.toagent')?.checkVisibility()";
-    for (const [width, height, mobile] of [[390, 844, true], [390, 500, true], [1280, 844, false]]) {
+    // beside: in the peek, the narrowest box of a wide window. The meta is a terminal chat's longest usual one: the relay of the seed has a short one.
+    for (const [width, height, mobile, beside = false] of [[390, 844, true], [360, 844, true], [390, 500, true], [1280, 844, false], [1280, 844, false, true]]) {
       await send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
-      await go(chat9 + "&in=herdr", shown9);
-      const wrong = await run("(() => { const s = document.querySelector('.compose .round').getBoundingClientRect(), o = document.querySelector('.toagent').getBoundingClientRect(), c = document.querySelector('.compose').getBoundingClientRect(); return [!" + shown9 + " && 'Open agent is not drawn', o.left < s.right && 'Open agent is not right of Send', o.right > innerWidth + 0.5 && 'Open agent ends outside the window', Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send', Math.abs(c.bottom - innerHeight) > 1 && 'the chat box does not end at the bottom of the window'].filter(Boolean).join(', '); })()");
-      if (wrong) lines.push("chat " + width + "x" + height + ": " + wrong);
-      for (const l of await run("(" + inPage + ")(" + width + ",'track plan chat')")) lines.push("chat " + width + "x" + height + ": " + l);
-      if (shots) writeFileSync(join(shots, "track-chat-herdr-" + width + "x" + height + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      const path9 = beside ? "/?peek=/w/feat-x&tab=chat" : chat9, size9 = width + "x" + height + (beside ? "-peek" : "");
+      await go(path9 + "&in=herdr", shown9);
+      await run("document.querySelector('#meta').textContent = 'claude · terminal · 42% of context'");
+      const wrong = await run("(() => { const s = document.querySelector('.compose .round').getBoundingClientRect(), o = document.querySelector('.toagent').getBoundingClientRect(), c = document.querySelector('.compose').getBoundingClientRect(), k = document.querySelector('.keyrow').getBoundingClientRect(); return [c.right > innerWidth + 0.5 && 'the chat box ends outside the window', k.height > 46 && 'a text of the key row wraps', !" + shown9 + " && 'Open agent is not drawn', o.left < s.right && 'Open agent is not right of Send', o.right > innerWidth + 0.5 && 'Open agent ends outside the window', Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send', Math.abs(c.bottom - innerHeight) > 1 && 'the chat box does not end at the bottom of the window'].filter(Boolean).join(', '); })()");
+      if (wrong) lines.push("chat " + size9 + ": " + wrong);
+      if (!beside) for (const l of await run("(" + inPage + ")(" + width + ",'track plan chat')")) lines.push("chat " + size9 + ": " + l);
+      if (shots) writeFileSync(join(shots, "track-chat-herdr-" + size9 + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       await run("window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') { __posts.push(u); return new Promise(() => {}); } return f(u, o); }; } document.querySelector('.toagent').click()");
-      await sure("a tap on the chat's Open agent is held, " + width + "x" + height, "document.querySelector('.toagent').ariaDisabled === 'true' && __posts.join() === '/focus'");
+      await sure("a tap on the chat's Open agent is held, " + size9, "document.querySelector('.toagent').ariaDisabled === 'true' && __posts.join() === '/focus'");
       await run("sessionStorage.removeItem('forge.herdr')");
-      await go(chat9, "!!document.querySelector('.chat .user')");
-      if (await run(shown9)) lines.push("chat " + width + "x" + height + ": Open agent is drawn outside Herdr");
+      await go(path9, "!!document.querySelector('.chat .user')");
+      if (await run(shown9)) lines.push("chat " + size9 + ": Open agent is drawn outside Herdr");
     }
     await send("Emulation.setTouchEmulationEnabled", { enabled: false });
     seeded.run.reply = replied;
