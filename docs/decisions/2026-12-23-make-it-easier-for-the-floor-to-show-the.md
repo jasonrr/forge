@@ -52,3 +52,7 @@ The rail: full (232 px)      icons (56 px)
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit ce77037c — deviation: the check that the rule "each column of a drawn Floor has room" can fail uses `drawnOf(s.at, s.width + FLOOR + 56)`, not the plan's `+ 1044` (the width is 0 in a small window, so `+ 1044` drew no Floor) — not fixed: none
