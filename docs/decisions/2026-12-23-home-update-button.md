@@ -46,3 +46,4 @@ None.
 ## Deviations
 
 - T1 commit 9a9c5800 — deviation: none; the 3-line change was reviewed by the build itself, with no separate reviewer — not fixed: none
+- T2 commit 9c69fd15 — deviation: after its review, a part that fails with words only on stderr is named, and a reason keeps parentheses that do not hold all of it — not fixed: none
