@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runs, tracks, homeRow, statusOf, toneOf, toastOf, trackState } from "./model.js";
 import { TONES } from "./design.js";
-import { tapsOf } from "./app/taps.js";
-import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid } from "./app/logic.js";
+import { tapsOf, typedOf, nameOf as formName, sentOf, savedMap } from "./app/taps.js";
+import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid, homeKey, tabEmpty, PEEK_MIN, openOf, frameOf, toPeek, toTab, toFull, toClosed, toggled, selectedOf, trackScreen, chatShown, streamOf } from "./app/logic.js";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { emptyData } from "./load.js";
-import { STATUSES, ROW_STATUS, MODIFIERS, DIFFERS, TAP_STATES, TAP_STEPS, WHERE, WHERE_STEPS, WHERE_DATA, START_STATES, START_STEPS } from "./states.js";
+import { STATUSES, ROW_STATUS, MODIFIERS, DIFFERS, TAP_STATES, TAP_STEPS, WHERE, WHERE_STEPS, WHERE_DATA, START_STATES, START_STEPS, TRACK, TRACK_STEPS } from "./states.js";
 
 // A known difference: want is what should hold and does not. The second test fails the day it holds: then take the known difference out.
 const known = (name, why, want) => {
@@ -534,4 +534,94 @@ test("start work: the walk sees a defect: a dialog that opens with a last choice
   assert.ok(walk4(ONE, { refused: (drafts, tap) => drafts.ran(tap.params, tap.pick) }, []).fails.some((f) => f.name === "postcondition: close, then open again" && f.why === "the typed text is gone"));
   const drops = (data, pick, saved) => { const next = startFill(data, pick, saved); return data.issues && !data.issues.some((i) => i.number === next.issue) ? { ...next, issue: null } : next; };
   assert.ok(walk4(LIST, { fill: drops }, []).fails.some((f) => f.name === "postcondition: the answer: refused" && f.why === "a value changed"));
+});
+
+// --- Table 5: an open track ---
+// The world is what main.js keeps: the address, the last list, the window, the selected row and what the browser stores (disk). Each step calls the functions that main.js calls, in its order. "a" has a chat, "b" is Sandboxed and has none, "none" is a row with no track.
+const PATHS5 = { a: "/w/a", b: "/w/b" }, name5 = (path) => Object.keys(PATHS5).find((k) => PATHS5[k] === path) ?? "none", text5 = (path) => "for " + path;
+const world5 = (logic = {}) => ({ toPeek, chatShown, keep: true, ...logic, disk: new Map(), href: "/", under: "/", width: 1650, alive: { a: true, b: true }, saved: "a", focus: "list", acted: null, chat: null, asked: null, data: null, gone: false, form: null });
+const typed5 = (w) => typedOf({ querySelectorAll: () => (w.form ? [w.form.form] : []) }, savedMap("k", () => ({ getItem: (k) => (w.keep ? w.disk.get(k) ?? null : null), setItem: (k, v) => w.disk.set(k, v) })));
+const form5 = (path) => { const text = { name: "text", type: "text", value: "" }, form = { closest: (s) => (s === "[data-row]" ? null : form), getAttribute: () => "/reply", querySelectorAll: (s) => (s === "input[type=hidden]" ? [{ name: "card", value: "c" }, { name: "track", value: path }, { name: "tab", value: "x" }] : [text]) }; text.closest = () => form; return { text, form }; };
+const route5 = (w) => routeOf(w.href), rows5 = (w) => [["a", w.alive.a], ["none", true], ["b", w.alive.b]].filter(([, on]) => on).map(([key]) => ({ key, path: PATHS5[key] ?? null, lane: "flight" }));
+// GET /api/track's answer, and the draw after it.
+const read5 = (w) => {
+  const o = openOf(route5(w)), there = !!o?.path && w.alive[name5(o.path)];
+  w.gone = !!o?.path && !there;
+  w.data = there ? { place: { repo: "/r", track: o.path, tab: o.tab }, chat: name5(o.path) === "a" ? { id: "s1" } : null, pane: { kind: o.tab === "chat" ? "chat" : "doc" } } : null;
+  w.chat = w.chatShown(w.chat, w.data);
+  w.asked = there && (o.tab === "chat" || w.asked === o.path) ? o.path : null; // the track whose chat tab was shown since it opened, worked out here and not by chatShown
+  w.form = there && o.tab !== "chat" ? form5(o.path) : null; // the chat's own box is chat.js's
+  typed5(w).draw();
+  if (!w.form) w.focus = "list";
+};
+const go5 = (w, route) => { if (!route) return; w.href = hrefOf(route); w.under = underOf(route5(w), w.under); read5(w); };
+const sel5 = (w) => { const rows = rows5(w), key = selectedOf(rows, route5(w), w.saved); return rows.some((r) => r.key === key) ? key : null; };
+const key5 = (key) => (w) => {
+  const was = w.acted; w.acted = null;
+  const rows = rows5(w), r = homeKey(key, rows, sel5(w), { typing: w.focus === "field", inside: w.focus === "pane", reading: w.focus === "pane", track: !!openOf(route5(w)) });
+  if (r?.act === "leave") w.focus = "list";
+  if (r?.act === "close") go5(w, toClosed(route5(w), w.under));
+  if (r?.act === "peek") { const to = toggled(route5(w), rows.find((x) => x.key === sel5(w))?.path); if (to) go5(w, to); else w.acted = was; }
+  if (r?.act === "run") w.acted = sel5(w);
+  if (r?.cur) { w.saved = r.cur; w.focus = "list"; if (openOf(route5(w))) go5(w, w.toPeek(route5(w), rows.find((x) => x.key === r.cur).path)); }
+};
+const place5 = (w) => { const route = route5(w), o = openOf(route); return { where: frameOf(route, w.width), track: o && name5(o.path), tab: o && o.tab, screen: o && trackScreen({ path: o.path, data: w.data, gone: w.gone }).kind, repo: placeOf(listRoute(w.under)).repo }; };
+const load5 = (w) => { const n = { ...w, chat: null, asked: null, focus: "list", acted: null, form: null, data: null, gone: false }; n.under = underOf(route5(n), n.under); read5(n); return n; }; // what a reload makes of the address and of what the browser stores
+const kept5 = (w) => Object.values(PATHS5).filter((path) => { const at = { ...w, form: form5(path) }; typed5(at).draw(); return at.form.text.value; }).map(name5).join("");
+const view5 = (w) => { const p = place5(w), o = openOf(route5(w)), n = load5(w); return { ...p, wide: w.width >= PEEK_MIN, focus: w.focus, typed: kept5(w), sel: sel5(w), acted: w.acted, asked: w.asked, stream: [streamOf({ home: {}, track: w.data }) && "page", w.chat && "chat"].filter(Boolean).join("+"),
+  alive: Object.keys(w.alive).filter((k) => w.alive[k]).join(""), again: same(place5(n), p) && kept5(n) === kept5(w) && sel5(n) === sel5(w), field: w.form ? w.form.text.value === (kept5(w).includes(name5(o.path)) ? text5(o.path) : "") : null }; };
+const listed = (v) => v.where !== "page", shown5 = (v) => v.screen === "track", nav = (f) => (w, p) => { w.acted = null; go5(w, f(route5(w), p, w)); };
+const STEPS5 = [
+  { name: "Space", params: [0], can: listed, pre: (v) => v.focus === "list" && (v.track !== null || !["none", null].includes(v.sel)), apply: key5(" "), wants: (a, b) => (a.track ? b.track === null : b.track === a.sel && b.tab === "overview") },
+  { name: "click a title", params: ["a", "b"], can: (v, p) => listed(v) && v.alive.includes(p), apply: (w, p) => { w.acted = null; w.saved = p; w.focus = "list"; go5(w, w.toPeek(route5(w), PATHS5[p])); }, wants: (a, b, p) => b.track === p && b.sel === p && (!a.tab || b.tab === a.tab) },
+  { name: "j or k", params: ["j", "k"], can: listed, pre: (v) => v.focus !== "field", apply: (w, p) => key5(p)(w), wants: (a, b) => !!a.track === !!b.track && (!b.track || b.track === b.sel) },
+  { name: "an arrow key", params: ["ArrowDown", "End"], can: listed, pre: (v) => v.focus === "list", apply: (w, p) => key5(p)(w), wants: (a, b) => !!a.track === !!b.track && (!b.track || b.track === b.sel) },
+  { name: "click in the track", params: [0], can: (v) => shown5(v) && v.tab !== "chat", apply: (w) => { w.acted = null; w.focus = "pane"; }, wants: (a, b) => b.focus === "pane" },
+  { name: "Enter", params: [0], can: listed, apply: key5("Enter"), wants: (a, b) => b.acted === (a.focus === "list" ? a.sel : null) },
+  { name: "Escape", params: [0], apply: key5("Escape"), wants: (a, b) => (a.focus === "field" ? b.focus === "list" && b.track === a.track : b.track === null) },
+  { name: "open the full page", params: [0], can: (v) => v.where === "peek" && v.track !== "none", apply: nav(toFull), wants: (a, b) => b.where === "page" },
+  { name: "the way back", params: [0], can: (v) => v.where === "page", apply: nav((r, _, w) => toClosed(r, w.under)), wants: (a, b) => b.where === "list" },
+  { name: "pick a tab", params: TRACK.tab.filter(Boolean), can: shown5, apply: nav(toTab), wants: (a, b, p) => b.tab === p },
+  { name: "pick a repository", params: [null, "/r"], can: listed, apply: nav((r, p) => routeOf(placeHref(toRepo(placeOf(r), p)))), wants: (a, b, p) => b.repo === p },
+  { name: "resize", params: [1650, PEEK_MIN, PEEK_MIN - 1, 390], apply: (w, p) => { w.acted = null; w.width = p; }, wants: (a, b, p) => b.wide === p >= PEEK_MIN },
+  { name: "reload", params: [0], apply: (w) => Object.assign(w, load5(w)), wants: () => true },
+  { name: "the track goes", params: ["a", "b"], can: (v, p) => v.alive.includes(p), apply: (w, p) => { w.acted = null; w.alive = { ...w.alive, [p]: false }; read5(w); }, wants: (a, b, p) => a.track !== p || b.screen === "gone" },
+  { name: "the track comes back", params: ["a", "b"], can: (v, p) => !v.alive.includes(p), apply: (w, p) => { w.acted = null; w.alive = { ...w.alive, [p]: true }; read5(w); }, wants: (a, b, p) => a.track !== p || b.screen === "track" },
+  { name: "new data arrives", params: [0], apply: (w) => { w.acted = null; read5(w); }, wants: () => true },
+  { name: "type", params: [0], can: (v) => shown5(v) && v.tab !== "chat", apply: (w) => { w.acted = null; w.focus = "field"; w.form.text.value = text5(openOf(route5(w)).path); typed5(w).note(w.form.text); }, wants: (a, b) => b.typed.includes(a.track) && b.focus === "field" },
+  { name: "send", params: [0], can: (v) => v.focus === "field" && v.typed.includes(v.track), apply: (w) => { w.acted = null; typed5(w).forget(formName(w.form.form), sentOf(w.form.form)); w.form.text.value = ""; w.focus = "list"; }, wants: (a, b) => !b.typed.includes(a.track) },
+].map((s) => ({ ...s, post: (a, b, p) => { const can = [...TRACK_STEPS.find(([n]) => n === s.name)[1], "alive", "again", "field", "asked", ...(b.acted === null ? ["acted"] : [])], bad = Object.keys(a).filter((k) => !same(a[k], b[k]) && !can.includes(k)); return bad.length ? "it changed " + bad : s.wants(a, b, p) ? null : "it did not do it"; } }));
+const INVARIANTS5 = [
+  { name: "a value is one of the table's", holds: (v) => Object.entries(TRACK).every(([k, list]) => list.includes(v[k])) },
+  { name: "the address alone gives the same place again, and the kept texts are there", holds: (v) => v.again },
+  { name: "a chat stream only for the open track, and only when that track has a chat", holds: (v) => v.stream === "page" || (v.track === "a" && v.screen === "track") },
+  { name: "no chat stream before the chat tab was shown", holds: (v) => v.stream === "page" || !!v.asked },
+  { name: "the open chat tab has its stream", holds: (v) => !(v.track === "a" && v.screen === "track" && v.tab === "chat") || v.stream === "page+chat" },
+  { name: "something stands where the track is drawn, and never a track that is gone", holds: (v) => (v.where === "list") === (v.screen === null) && (v.screen !== "track" || v.alive.includes(v.track)) },
+  { name: "the text field has its own track's text", holds: (v) => v.field !== false },
+  { name: "the row of the open track is the selected one", holds: (v) => !["a", "b"].includes(v.track) || !v.alive.includes(v.track) || v.sel === v.track },
+  { name: "beside the list only where the list keeps its width", holds: (v) => v.where !== "peek" || v.wide },
+];
+const LIVE5 = [{ name: "the list can always be reached with Escape alone", by: ["Escape"], from: () => true, to: (v) => v.where === "list" }, { name: "and with the way back from every page", by: ["the way back"], from: (v) => v.where === "page", to: (v) => v.where === "list" }];
+const walk5 = (logic, live = LIVE5, steps = STEPS5) => walk({ init: () => world5(logic), view: view5, actions: steps, invariants: INVARIANTS5, liveness: live });
+const seen5 = walk5();
+
+test("an open track: no step breaks its rule, and there is always a way back", () => assert.deepEqual(seen5.fails.slice(0, 5), []));
+
+test("an open track: the walk makes each step of the table and no other, and reaches each value", (t) => {
+  t.diagnostic(`${seen5.nodes.size} states, ${seen5.edges.length} steps`);
+  assert.deepEqual([...new Set(seen5.edges.map((e) => e.action))].sort(), TRACK_STEPS.map(([n]) => n).sort());
+  for (const [k, list] of Object.entries(TRACK)) assert.deepEqual(list.filter((x) => ![...seen5.nodes.values()].some((n) => n.view[k] === x)), [], k);
+});
+
+test("an open track: the walk sees a defect: a peek that forgets its tab, a text that only the page's memory has, and a chat that is mounted before its tab was shown", () => {
+  const fails = (logic, name, why) => assert.ok(walk5(logic, []).fails.some((f) => f.name === name && (!why || f.why === why)), name);
+  fails({ toPeek: (r, path) => toPeek(toTab(r, undefined), path) }, "postcondition: j or k", "it changed tab");
+  fails({ keep: false }, "the text field has its own track's text");
+  fails({ chatShown: (_, d) => (d?.chat ? "s1" : null) }, "no chat stream before the chat tab was shown");
+});
+
+test("table 5: the selected row is the open track's; with that row gone, or filtered away, none is", () => {
+  const rows = [{ key: "a", path: "/w/a" }, { key: "b", path: null }], on = (href) => selectedOf(rows, routeOf(href), "b");
+  assert.deepEqual([on("/"), on("/?peek=%2Fw%2Fa"), on("/?peek=%2Fw%2Fgone"), on("/?peek=")], ["b", "a", "", "b"]);
 });

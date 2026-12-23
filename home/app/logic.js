@@ -35,13 +35,18 @@ export const homeAsk = ({ repo, gone, auto: addr }, auto) => ({ repo, gone: auto
 const DOING = new Map([["Merge", "Merging…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Done", "Recording…"], ["Remove worktree", "Removing worktree…"], ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"]]);
 export const doing = (label) => DOING.get(label) ?? (/^Start( work| it with Full access)?$/.test(label) ? "Starting…" : label + "…");
 
+export const SCROLLS = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "];
 // Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
-// Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "start", "toast"), {} for a key that is taken and does nothing, null for a key that is not Home's.
-// inside: the key was pressed in the open part of a row, whose own controls take Enter: the selected row may be another one.
-export function homeKey(key, rows, cur, { held = false, toast = false, inside = false } = {}) {
-  if (key === "Escape") return toast ? { act: "toast" } : null;
+// Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "start", "toast", "peek", "close", "fold", "leave"), {} for a key that is taken and does nothing, null for a key that is not Home's.
+// reading: it was pressed in a track, where the keys that scroll are the browser's: the person is in the track's text, not in the list. open: a row's open part is drawn.
+// inside: the key was pressed in the open part of a row or in a track, whose own controls take Enter: the selected row may be another one. typing: it was pressed in a text field, which has every key but Escape. track: one is open, beside the list or alone.
+export function homeKey(key, rows, cur, { held = false, toast = false, inside = false, reading = false, typing = false, open = false, track = false } = {}) {
+  if (typing) return key === "Escape" ? { act: "leave" } : null;
+  if (reading && SCROLLS.includes(key)) return null;
+  if (key === "Escape") return toast ? { act: "toast" } : open ? { act: "fold" } : track ? { act: "close" } : null;
   if (key === "r") return held ? {} : { act: "refresh" };
   if (key === "n") return held ? {} : { act: "start" };
+  if (key === " ") return held ? {} : rows.length ? { act: "peek" } : null;
   if (!rows.length || (inside && key === "Enter")) return null;
   const i = Math.max(0, rows.findIndex((r) => r.key === cur)), to = (n) => ({ cur: rows[Math.max(0, Math.min(rows.length - 1, n))].key });
   const step = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[key];
@@ -165,11 +170,12 @@ export function answered(result, { at, now, openConfirm, own, route, under, star
 export const VIEWS = [["home", "Home"], ["backlog", "Backlog"], ["done", "Done this week"]];
 export const isList = (page) => VIEWS.some(([v]) => v === page);
 // repo: a repository's root, or null for all. needs is Home's only.
-export const placeOf = ({ page, params = {} }) => ({ view: page, repo: params.repo ?? null, group: params.group === "status" ? "status" : "repo", needs: page === "home" && params.needs === "1" });
+// peek and tab are there only while a track is open beside the list: they stay when the list is filtered or grouped, and go with a change of the view.
+export const placeOf = ({ page, params = {} }) => ({ view: page, repo: params.repo ?? null, group: params.group === "status" ? "status" : "repo", needs: page === "home" && params.needs === "1", ...(params.peek === undefined ? {} : { peek: params.peek, tab: params.tab }) });
 // find: the Backlog's search, { q, by, label }: it stays while the view and the repository stay.
-export const placeHref = ({ view, repo, group, needs }, find = {}) => hrefOf({ page: view, params: { repo, group: group === "status" ? "status" : null, needs: needs && view === "home" ? "1" : null, ...find } });
+export const placeHref = ({ view, repo, group, needs, peek, tab }, find = {}) => hrefOf({ page: view, params: { repo, group: group === "status" ? "status" : null, needs: needs && view === "home" ? "1" : null, ...find, peek, tab } });
 // The steps. The filter and the grouping survive a change of the view.
-export const toView = (at, view) => ({ ...at, view, needs: false });
+export const toView = ({ repo, group }, view) => ({ view, repo, group, needs: false });
 export const toRepo = (at, repo) => ({ ...at, repo });
 export const toGroup = (at) => ({ ...at, group: at.group === "repo" ? "status" : "repo" });
 export const toNeeds = (at) => ({ ...at, view: "home", needs: !at.needs }); // from another view it goes to Home with it on
@@ -335,7 +341,38 @@ export const startSaid = ({ lost = false, field = null, toast: { title, text } }
 // The height of the page's foot that a phone's keyboard hides. high: innerHeight, which the keyboard does not change. v: window.visualViewport; a page that is zoomed in shows less of it too, and has no keyboard to clear.
 export const covered = (high, v) => (v.scale > 1 ? 0 : Math.max(0, high - v.height - v.offsetTop));
 
-// --- An open track ---
+// --- An open track: beside the list (the peek) or alone (the page). main.js, the components and the walk of states.test.js (table 5) use these functions and no others. ---
+// Two addresses show one: /track, and a list's own address with `peek` (the track's worktree; empty: the selected row has none) and `tab`. The width decides only how the second is drawn, so a resize loses nothing.
+export const PEEK_MIN = 1100; // px of window: the narrow rail, the list's least width and the peek
+export const openOf = ({ page, params }) => (page === "track" ? { repo: params.repo, path: params.path, tab: params.tab ?? "overview", edit: params.edit } : isList(page) && params.peek !== undefined ? { repo: params.repo, path: params.peek || null, tab: params.tab ?? "overview", edit: params.edit } : null);
+export const frameOf = (route, width) => (!openOf(route) ? "list" : route.page === "track" || width < PEEK_MIN ? "page" : "peek");
+// The steps. The tab stays from track to track; an open editor does not.
+export const toPeek = ({ page, params }, path) => ({ page, params: { ...params, peek: path ?? "", edit: undefined } });
+export const toTab = ({ page, params }, tab, edit) => ({ page, params: { ...params, tab, edit } });
+// True when the step from a to b only opens or closes the editor of the same tab. That is no new place: it takes the place of a in the history, so one Back leaves the tab, whatever was typed.
+export const onlyEdit = (a, b) => { const bare = ({ page, params }) => hrefOf({ page, params: { ...params, edit: null } }); return a.params.edit !== b.params.edit && bare(a) === bare(b); };
+export const toFull = (route) => { const { repo, path, tab, edit } = openOf(route); return { page: "track", params: { repo, path, tab, edit } }; };
+export const toClosed = (route, under = "/") => { const { page, params: { peek, tab, edit, ...params } } = isList(route.page) ? route : listRoute(under); return { page, params }; };
+export const toggled = (route, path) => (openOf(route) ? toClosed(route) : path ? toPeek(route, path) : null); // Space on the selected row; path: its track's, or null
+// The selected row: with a track open the row of that track, so Enter never acts on another one than the person looks at. rows: { key, path }. saved: the last one that the person selected.
+export const selectedOf = (rows, route, saved) => { const { path } = openOf(route) ?? {}; return path ? rows.find((r) => r.path === path)?.key ?? "" : saved; }; // "": the open track has no row here, so no row is selected and Enter does nothing
+// What stands where the track is drawn: the track itself or one screen that says why not, so it is never blank and never another track. data: GET /api/track's last answer for this track. gone: the server said that it is not there. failed: the last read got no answer.
+export function trackScreen({ path, data = null, gone = false, failed = false }) {
+  if (!path) return { kind: "none", title: "Nothing to show here.", text: "This row has no track page. What you can do with it is in the row." };
+  if (gone) return { kind: "gone", title: "This track is gone.", text: "It was paused, merged or removed." };
+  if (data) return { kind: "track" };
+  return failed ? { kind: "failed", title: "Could not load the track.", text: "Web Home did not answer." } : { kind: "loading", title: "Loading" };
+}
+// Which chat is mounted, as its name, or null. It mounts when its tab is first shown, not before: each mounted chat holds a stream open, and a browser gives one address 6. It then stays while the same track is open, hidden on the other tabs. was: the one that is mounted now.
+export const chatShown = (was, d) => { const key = d?.chat ? d.place.track + "|" + d.chat.id : null; return key && (d.pane.kind === "chat" || was === key) ? key : null; };
+// The address of the page's own stream, or null before its data came. There is one, also with a track open: the server's digest of a track holds Home's too.
+// loading: the open track's data is on its way. Then the page keeps the stream it has (was): j and k pass many tracks, and each stream costs the server a read.
+export const streamOf = ({ home = null, track = null, loading = false, was = null }) => {
+  if (loading) return was;
+  if (track) { const { repo, track: path, tab } = track.place; return "/events?" + new URLSearchParams({ repo, path, tab, at: "track" }); }
+  return home && "/events?" + (home.here ? "repo=" + encodeURIComponent(home.here.root) + "&" : "") + "at=home";
+};
+
 // What the open tab of a track says when it has nothing to show, or null when it has something. The one place that decides it, so a tab is never blank. d: GET /api/track's data.
 // Gives { key, title, text, act, step }: act is { label, tab } or { label, href }; step: the row's own step fills the tab, so its button stands there too.
 export function tabEmpty({ tabs, t, pane, rail }) {

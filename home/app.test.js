@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, placeOf, rowsOf, tabEmpty } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, onlyEdit, placeOf, rowsOf, tabEmpty } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
@@ -115,7 +115,30 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
   for (const key of ["j", "k", "Enter", "o", "Home", "End", "ArrowDown", "x"]) assert.equal(homeKey(key, [], null), null, key);
   assert.deepEqual(homeKey("r", [], null), { act: "refresh" });
   assert.deepEqual(homeKey("Escape", [], null, { toast: true }), { act: "toast" });
+  assert.deepEqual([homeKey("Escape", rows, "a", { track: true }), homeKey("Escape", rows, "a", { track: true, toast: true }), homeKey("Escape", rows, "a")], [{ act: "close" }, { act: "toast" }, null]);
+  assert.deepEqual([homeKey(" ", rows, "a"), homeKey(" ", rows, "a", { held: true }), homeKey(" ", [], null)], [{ act: "peek" }, {}, null]); // a held Space opens it once
+  for (const key of [" ", "Enter", "j", "o", "r", "n"]) assert.equal(homeKey(key, rows, "a", { typing: true, track: true }), null, key); // a text field has every key
+  assert.deepEqual(homeKey("Escape", rows, "a", { typing: true, track: true }), { act: "leave" }); // and Escape leaves it first
   for (const key of ["Enter", "o"]) for (const cur of [null, "missing"]) assert.equal(homeKey(key, [{ key: "a", lane: "needs" }], cur), null);
+  // Inside an open track the keys that scroll are the browser's; j and k still move the selection.
+  for (const key of ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]) assert.equal(k(key, "a", { inside: true, reading: true, track: true }), null, key);
+  assert.deepEqual([k("j", "a", { reading: true }), k("k", "b", { reading: true })], [{ cur: "b" }, { cur: "a" }]);
+  // Escape closes the innermost open thing: the row's open part, then the track.
+  assert.deepEqual([k("Escape", "a", { open: true, track: true }), k("Escape", "a", { track: true })], [{ act: "fold" }, { act: "close" }]);
+});
+
+test("streamOf: while a track loads the page keeps the stream it has, so a walk over the list opens none", () => {
+  const track = { place: { repo: "/r", track: "/w", tab: "chat" } }, home = { here: null };
+  assert.equal(streamOf({ home, loading: true, was: null }), null);
+  assert.equal(streamOf({ home, loading: true, was: "/events?at=home" }), "/events?at=home");
+  assert.equal(streamOf({ home, track, was: "/events?at=home" }), "/events?repo=%2Fr&path=%2Fw&tab=chat&at=track");
+  assert.equal(streamOf({ home, was: "/events?at=track" }), "/events?at=home");
+});
+
+test("onlyEdit: the editor of a tab opens and closes in the same place, every other step is a new one", () => {
+  const is = (a, b) => onlyEdit(routeOf(a), routeOf(b));
+  assert.deepEqual([is("/?peek=/w&tab=plan", "/?peek=/w&tab=plan&edit=1"), is("/track?path=/w&tab=plan&edit=1", "/track?path=/w&tab=plan")], [true, true]);
+  assert.deepEqual([is("/?peek=/w&tab=plan", "/?peek=/w&tab=plan"), is("/?peek=/w&tab=plan", "/?peek=/w&tab=design&edit=1"), is("/?peek=/w&tab=plan&edit=1", "/?repo=/r&peek=/w&tab=plan"), is("/?peek=/w&tab=plan&edit=1", "/track?path=/w&tab=plan&edit=1")], [false, false, false, false]);
 });
 
 test("doing: a pressed button's own label in its doing form, and never an outcome", () => {
