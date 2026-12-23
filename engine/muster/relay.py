@@ -393,6 +393,30 @@ def never_asks(kind, mode):
     return kind == "claude" and mode in ("auto", "yolo")
 
 
+def questions_of(params):
+    """The questions of an AskUserQuestion form (claude-agent-acp 0.117.1: fields question_0, question_1, ...), or [] for
+    any other form: an MCP server's own form and Claude's offer of another model have no place in Home."""
+    schema = params.get("requestedSchema")
+    fields = schema.get("properties") if isinstance(schema, dict) else None
+    found = []
+    while params.get("mode") == "form" and isinstance(fields, dict) and isinstance(field := fields.get(f"question_{len(found)}"), dict):
+        many = field.get("type") == "array"
+        options = (field["items"].get("anyOf") if isinstance(field.get("items"), dict) else None) if many else field.get("oneOf")
+        options = [o for o in options if isinstance(o, dict) and isinstance(o.get("const"), str) and o["const"]] if isinstance(options, list) else []
+        if not options:
+            return []
+        text = field.get("description") or params.get("message")  # one question: its text is the form's message
+        found.append({"key": f"question_{len(found)}", "text": text if isinstance(text, str) else "", "many": many, "options": [
+            (o["const"], f"{o['const']}: {o['description']}" if isinstance(o.get("description"), str) and o["description"] else o["const"])
+            for o in options]})
+    return found
+
+
+def cancelled(entry):
+    """The answer that cancels an open request: a form's, or a permission's."""
+    return {"action": "cancel"} if entry.get("form") else {"outcome": {"outcome": "cancelled"}}
+
+
 class Relay:
     def __init__(self, id, kind, cwd, argv, load, strip, model=None, bound_track=None, mode=None):
         self.id, self.kind, self.cwd, self.argv, self.load, self.strip = id, kind, cwd, argv, load, strip
@@ -408,7 +432,7 @@ class Relay:
         self.watchers = []
         self.queue = []  # (q, text, images) of messages that wait for the turn to end
         self.takes_images = False
-        self.open = {}  # token -> {"rpc", "allow", "deny", "tool"}
+        self.open = {}  # token -> {"rpc", "options", "tool"}, and "form" for a question of a form
         self.pending = {}  # JSON-RPC id -> callback(message or None)
         self.ids = itertools.count(1)
         self.epoch = secrets.randbits(96)
@@ -543,6 +567,14 @@ class Relay:
         if method and "id" in message:
             if method == "session/request_permission":
                 self.permission(message["id"], params)
+            elif method == "elicitation/create":
+                with self.lock:
+                    questions = questions_of(params)
+                    if questions:
+                        self.ask_form({"rpc": message["id"], "tool": params.get("toolCallId"), "left": questions, "content": {}})
+                        self.refresh()
+                    else:
+                        self.send_rpc({"id": message["id"], "result": {"action": "decline"}})
             else:
                 self.send_rpc({"id": message["id"], "error": {"code": -32601, "message": "method not found"}})
         elif method == "session/update":
@@ -614,6 +646,29 @@ class Relay:
             self.emit("request", request=token, tool=tool, options=[
                 {"name": o["name"] if isinstance(o.get("name"), str) else "", "kind": o.get("kind")} for o in options])
             self.refresh()
+
+    def ask_form(self, form):  # lock held
+        """Show the form's next question as a request with choices, which every client already draws and answers."""
+        question, picked = form["left"][0], form["content"].get(form["left"][0]["key"], [])
+        self.requests += 1
+        token = f"{self.epoch}-{self.requests}"
+        last = "Done" if question["many"] and picked else "Skip"
+        self.open[token] = {"rpc": form["rpc"], "tool": form["tool"], "form": form,
+                            "options": [*(("choice", const) for const, _ in question["options"]), ("reject_once", last)]}
+        self.emit("request", request=token, tool={"toolCallId": form["tool"], "title": question["text"] + (" (pick one or more)" if question["many"] else "")},
+                  options=[*({"name": name, "kind": "choice"} for _, name in question["options"]), {"name": last, "kind": "reject_once"}])
+
+    def answer_form(self, form, pick):  # lock held
+        """Take one pick (None: Skip or Done) into the form, and send the form's answer after its last question."""
+        question, content = form["left"][0], form["content"]
+        if pick is not None:
+            content = {**content, question["key"]: [*content.get(question["key"], []), pick] if question["many"] else pick}
+        options = [o for o in question["options"] if o[0] != pick]
+        left = form["left"][1:] if pick is None or not question["many"] or not options else [{**question, "options": options}, *form["left"][1:]]
+        if not left:
+            return self.send_rpc({"id": form["rpc"], "result": {"action": "accept", "content": content}})
+        self.ask_form({**form, "left": left, "content": content})
+        return True
 
     def start_turn(self, text, images=()):  # lock held
         blocks, gone = [], []
@@ -777,7 +832,7 @@ class Relay:
                 if not self.turn:
                     return no("no turn is running")
                 for token, entry in list(self.open.items()):  # ACP: a cancelled turn answers each open request as cancelled
-                    if not self.send_rpc({"id": entry["rpc"], "result": {"outcome": {"outcome": "cancelled"}}}):
+                    if not self.send_rpc({"id": entry["rpc"], "result": cancelled(entry)}):
                         return no(self.gone_why)
                     self.end_requests("denied", lambda r: r is entry)
                 self.refresh()
@@ -859,11 +914,17 @@ class Relay:
             option = next((o for k, o in options if k == kind), None) if allow or kinds.count("reject_once") == 1 else None
             if allow and option is None:
                 return no("the allow-once answer has no id, so it cannot be sent")
-        outcome = {"outcome": "selected", "optionId": option} if option is not None else {"outcome": "cancelled"}
-        if not self.send_rpc({"id": entry["rpc"], "result": {"outcome": outcome}}):
+        if entry.get("form"):
+            how = "allowed"  # Skip and Done are answers too
+            sent = self.answer_form(entry["form"], option if kind == "choice" else None)
+        else:
+            how = "denied" if kind == "reject_once" else "allowed"
+            sent = self.send_rpc({"id": entry["rpc"], "result": {"outcome": {"outcome": "selected", "optionId": option}}
+                                  if option is not None else cancelled(entry)})
+        if not sent:
             return no(self.gone_why)
         del self.open[token]
-        self.emit("request-ended", request=token, how="denied" if kind == "reject_once" else "allowed")
+        self.emit("request-ended", request=token, how=how)
         self.refresh()
         return {"ok": True}
 
@@ -929,7 +990,9 @@ class Relay:
         deadline = time.monotonic() + START_WAIT
         try:
             init = self.call_wait("initialize", {"protocolVersion": 1, "clientCapabilities": {
-                "fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}, deadline)
+                "fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False,
+                # without it claude-agent-acp takes AskUserQuestion away, and a question is only plain text (#898)
+                **({"elicitation": {"form": {}}} if self.kind == "claude" else {})}}, deadline)
             if init is None:
                 return
             if "error" in init:

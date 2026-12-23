@@ -693,6 +693,70 @@ def test_the_reject_option_of_a_question_is_a_denial(start):
     assert [e["how"] for e in seen if e["kind"] == "request-ended"] == ["denied"]
 
 
+@pytest.mark.parametrize("kind,form", [("claude", True), ("codex", False), ("pi", False)])
+def test_only_claude_is_told_that_a_form_can_be_shown(start, kind, form):
+    # with no elicitation.form, claude-agent-acp takes AskUserQuestion away, and the agent asks in plain text (#898)
+    run = idle(start, kind=kind)
+    run.ask(op="send", text="CLIENT")
+    assert ("elicitation" in json.loads(texts(events(run, turn_done)))) is form
+
+
+def answer_form(run, want, picks):
+    """The requests a form became, answered by the option names in picks; the form's own answer."""
+    assert run.ask(op="send", text="FORM " + json.dumps(want))["ok"]
+    shown = []
+    for pick in picks:
+        event = [e for e in events(run, lambda e: e["kind"] == "request" and e["request"] not in [s["request"] for s in shown])
+                 if e["kind"] == "request"][-1]
+        shown.append(event)
+        names = [o["name"] for o in event["options"]]
+        assert run.ask(op="answer", request=event["request"], choice=names.index(pick))["ok"]
+    seen = events(run, turn_done)
+    assert len([e for e in seen if e["kind"] == "request"]) == len([e for e in seen if e["kind"] == "request-ended"]) == len(picks)
+    return shown, json.loads(texts(seen))
+
+
+def test_a_question_form_is_a_request_with_its_options(start):
+    run = idle(start, kind="claude", mode="yolo")
+    shown, answer = answer_form(run, [["Which color?", False, ["Red", "Blue"]]], ["Blue: You prefer Blue."])
+    assert shown[0]["tool"] == {"toolCallId": "t1", "title": "Which color?"}
+    assert [o["name"] for o in shown[0]["options"]] == ["Red: You prefer Red.", "Blue: You prefer Blue.", "Skip"]
+    assert answer == {"action": "accept", "content": {"question_0": "Blue"}}
+    wait_state(run.id, "idle")
+
+
+def test_the_questions_of_a_form_come_one_after_another(start):
+    run = idle(start, kind="claude")
+    red, blue, green = (f"{c}: You prefer {c}." for c in ("Red", "Blue", "Green"))
+    shown, answer = answer_form(run, [["First?", False, ["Red", "Blue"]], ["Many?", True, ["Red", "Blue", "Green"]],
+                                      ["Last?", False, ["Red"]]], ["Skip", green, red, "Done", red])
+    assert [e["tool"]["title"] for e in shown] == ["First?", *["Many? (pick one or more)"] * 3, "Last?"]
+    assert [o["name"] for o in shown[2]["options"]] == [red, blue, "Done"]
+    assert answer == {"action": "accept", "content": {"question_1": ["Green", "Red"], "question_2": "Red"}}
+
+
+def test_a_stop_cancels_an_open_form(start):
+    run = idle(start, kind="claude")
+    run.ask(op="send", text="FORM " + json.dumps([["Which color?", False, ["Red", "Blue"]]]))
+    events(run, lambda e: e["kind"] == "request")
+    assert run.ask(op="cancel")["ok"]
+    seen = events(run, turn_done)
+    assert json.loads(texts(seen)) == {"action": "cancel"}
+    assert [e["how"] for e in seen if e["kind"] == "request-ended"] == ["denied"]
+
+
+@pytest.mark.parametrize("params", [
+    {"mode": "url", "url": "https://example.com"}, {"mode": "form"}, {"mode": "form", "requestedSchema": {"properties": []}},
+    {"mode": "form", "message": "Token?", "requestedSchema": {"type": "object", "properties": {"token": {"type": "string"}}}},
+    {"mode": "form", "requestedSchema": {"properties": {"question_0": {"oneOf": [{"const": 5}, "x"]}}}},
+])
+def test_a_form_that_is_no_question_of_the_agent_is_declined(start, params):
+    run = idle(start, kind="claude")
+    run.ask(op="send", text="FORM " + json.dumps(params))
+    seen = events(run, turn_done)
+    assert json.loads(texts(seen)) == {"action": "decline"} and not [e for e in seen if e["kind"] == "request"]
+
+
 def test_an_always_option_cannot_be_picked(start):
     run = idle(start)
     token = request_event(run, "ASK")["request"]
