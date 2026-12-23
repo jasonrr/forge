@@ -800,13 +800,13 @@ const at = (tab) => `${TRACK_PATH}?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=${ta
 const isClass = (list, c) => list.filter((n) => String(n.props.class ?? "").split(" ").includes(c)), pane = (list) => under(isClass(list, "tpane")[0]);
 
 test("Track: the header has the way back, the repository, the branch, the title, the status and the phases; the tabs are a tablist of links", async () => {
-  const data = await trackData({}, { run: { card: "f1", kind: "full-access", state: "running", runState: "working", actor: "session", phase: "plan", why: "Writes the plan", worktree: "/w/feat-x" } }), list = trackTree(data), head = under(one(list, "header", "thd")), box = isClass(list, "track")[0];
+  const data = await trackData({}, { run: { card: "f1", kind: "full-access", state: "running", runState: "working", actor: "session", phase: "build", why: "Writes the code", worktree: "/w/feat-x" } }), list = trackTree(data), head = under(one(list, "header", "thd")), box = isClass(list, "track")[0];
   assert.deepEqual([box.tag, box.props.role, box.props.class], ["section", "main", "track page t-design"]); // one element for both frames: a resize never mounts the chat again
   assert.deepEqual(head.filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Done this week", "/done?group=status"]]);
   assert.deepEqual([head.find((n) => n.tag === "h1"), head.find((n) => n.tag === "b"), byClass(head, "hbr ell")[0]].map(txt), ["Feature x", "forge", "feat/x"]);
   assert.deepEqual(hidden(head.find((n) => n.props.action === "/refresh")), { ...PLACE, tab: "design" });
-  assert.deepEqual(under(isClass(head, "tst")[0]).filter((n) => ["b", "span"].includes(n.tag)).map(txt), ["Working", "Writes the plan"]);
-  assert.deepEqual(one(head, "ol", "tph").kids.map((n) => [txt(n), n.props.class, n.props["aria-current"]]), [["Design", "dn", null], ["Plan", "now g-work", "step"], ["Build", null, null], ["Review", null, null], ["Merge", null, null], ["Live", null, null]]);
+  assert.deepEqual(under(isClass(head, "tst")[0]).filter((n) => ["b", "span"].includes(n.tag)).map(txt), ["Working", "Writes the code"]);
+  assert.deepEqual(one(head, "ol", "tph").kids.map((n) => [txt(n), n.props.class, n.props["aria-current"]]), [["Design", "dn", null], ["Plan", "dn", null], ["Build", "now g-work", "step"], ["Review", null, null], ["Merge", null, null], ["Live", null, null]]);
   const tabs = one(list, "div", "tabs");
   assert.equal(tabs.props.role, "tablist");
   assert.deepEqual(tabs.kids.map((n) => [n.tag, txt(n), n.props.href, n.props.role, n.props["aria-selected"], n.props.tabindex]), [["Overview", "overview"], ["Chat", "chat"], ["Plan 1/2", "plan"], ["Design", "design"], ["PR #12", "pr"], ["Issues 1", "issues"]].map(([t, key]) => ["a", t, at(key), "tab", key === "design" ? "true" : "false", key === "design" ? "0" : "-1"]));
