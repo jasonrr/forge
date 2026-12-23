@@ -32,3 +32,4 @@ No database, search tool or scheduled job; no rewrites of old decisions. Behavio
 ## Deviations
 
 - T1 commit ea1e3dda — deviation: none — not fixed: none
+- T2 commit 67f96ae7 — deviation: #917 merged during the build, so the losslessness check used the updated flat file at `7befc0b8` and preserved its three new lessons; also replaced a numeric citation in the inbox contract README — not fixed: none
