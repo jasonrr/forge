@@ -509,11 +509,13 @@ async function main() {
     await send("Page.navigate", { url: base + "/backlog" });
     await until(issues + " > 12");
     await press("j", "j");
+    await run("window.__cur = document.querySelector('.cur').dataset.row"); // by its key: a draw takes the mark from a hidden row
     await run("document.querySelector('.hsearch [name=q]').focus()");
     await send("Input.insertText", { text: "number 7" });
     await run("document.activeElement.blur()");
-    await until("!!document.querySelector('.cur')?.hidden");
-    if (!(await run("!!document.querySelector('.cur')?.hidden"))) lines.push("walk: the search box does not hide the selected row");
+    const curHid = "[...document.querySelectorAll('[data-row]')].some((e) => e.dataset.row === window.__cur && e.hidden)";
+    await until(curHid);
+    if (!(await run(curHid))) lines.push("walk: the search box does not hide the selected row");
     await press("Enter", "\r"); await new Promise((r) => setTimeout(r, 300));
     if (await run("location.pathname !== '/backlog' || !!document.querySelector('.dlg')")) lines.push("walk: Enter pressed the button of a hidden row");
     // The Start work dialog on a wide screen and on a phone with its keyboard up: what is off says why, the button says what is missing, and it is always on the screen.

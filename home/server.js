@@ -293,12 +293,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const steady = (k, v) => (k === "last" ? undefined : k === "activity" && v ? [v.tools, v.failed, v.commits].map((list) => list.reduce((a, b) => a + b, 0)) : v);
   const draw = async (s) => {
     const here = hereOf(s.query);
-    const home = async (keep) => JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }), keep);
+    const home = async (keep) => JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }), keep), but = (...drop) => (k, v) => (drop.includes(k) ? undefined : steady(k, v));
     if (s.at === "home") return home(steady);
     const found = trackOf(here, s.query.get("path"));
     // what a read changes with no change of the track leaves out: toasts, the refreshing flag, and the texts that count time ("Last change 5m ago", a commit's age)
-    const still = (k, v) => (["toasts", "refreshing", "since", "when", "meta", "facts"].includes(k) ? undefined : steady(k, v)); // the last two are texts of Home's rows that count time and that no page draws
-    return found ? await home(still) + JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), still) : "gone"; // a page that shows a track shows Home's list or its rail beside it: one stream is for both
+    const still = ["toasts", "refreshing", "since", "when"];
+    // meta and facts of Home's rows count time and no page draws them; the track's own meta is the state of its pull request and its issues, and stays in
+    return found ? await home(but(...still, "meta", "facts")) + JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), but(...still)) : "gone"; // a page that shows a track shows Home's list or its rail beside it: one stream is for both
   };
   const check = async () => {
     if (checking) { again = true; return; }
