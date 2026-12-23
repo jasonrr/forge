@@ -329,7 +329,7 @@ async function main() {
         for (const l of await run("(" + overlaps + ")()")) lines.push(width + " " + label + ": " + l);
       }
     }
-    // A phone: opening a row, by a tap and by Enter, near the top, the middle and the end of the first, a middle and the last group, never hides a row of another group.
+    // A phone: opening a row, by a tap (in the middle on the title, where that is no link) and by Enter, near the top, the middle and the end of the first, a middle and the last group, never hides a row of another group.
     await send("Emulation.setTouchEmulationEnabled", { enabled: false }); // the walks press with a mouse and keys
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await send("Page.navigate", { url: base + "/" });
@@ -346,7 +346,7 @@ async function main() {
         if (!(await run("!!" + rowAt(key) + ".querySelector('button[data-open][data-do]')"))) continue; // Enter would run its step
         await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", text: "\r", windowsVirtualKeyCode: 13 }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", windowsVirtualKeyCode: 13 });
       } else {
-        const p = await run("(() => { const l = document.querySelector('.hlist'), r = " + rowAt(key) + "; l.scrollTop += r.getBoundingClientRect().top - l.getBoundingClientRect().top - " + (how === "middle" ? 300 : 24) + "; const b = r.querySelector('[data-open]').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()");
+        const p = await run("(() => { const l = document.querySelector('.hlist'), r = " + rowAt(key) + "; l.scrollTop += r.getBoundingClientRect().top - l.getBoundingClientRect().top - " + (how === "middle" ? 300 : 24) + "; const b = (" + (how === "middle") + " && r.querySelector('span.htt') || r.querySelector('[data-open]')).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()");
         for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 });
       }
       await until("!!" + rowAt(key) + ".querySelector('.hopen')"); await settle();
