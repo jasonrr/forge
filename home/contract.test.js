@@ -34,7 +34,9 @@ test("checklist: progress and planTasks read every writer's body", () => {
 test("checklist: the build skill still writes and ticks the fixture's line shape", () => {
   const text = skill("build");
   assert.ok(text.includes('echo "- [$box] T$n — $title'));
-  assert.ok(text.includes('sed "s/^- \\[ \\] T$N /- [x] T$N /"'));
+  assert.ok(text.includes("`bash ../../hooks/pr-tasks.sh tick <n>`"));
+  const script = readFileSync(new URL("../hooks/pr-tasks.sh", import.meta.url), "utf8");
+  assert.ok(script.includes('sed "s/^- \\[ \\] T$n /- [x] T$n /"'));
 });
 
 test("lenses: the review skill holds the one default list and the three-reviewer rule", () => {

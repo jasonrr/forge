@@ -23,6 +23,7 @@ The inbox is for Claude Code, pi and omp. Codex receives a message through its o
 | `hooks/claude-hooks.json` | Read by Claude Code only (`.claude-plugin/plugin.json` names it). | Loads `forge.js` as the plugin's hooks module and runs `track.sh` on PostToolUseFailure. It is separate because Codex refuses a hooks file with keys other than `description` and `hooks`. |
 | `hooks/session-start.sh` | SessionStart of Claude Code and Codex. | Prints the routing block as session context when the dev-loop file says `routing: on`, with one line naming the mode when it is `auto` or `yolo`. |
 | `hooks/dev-loop.sh` | Called by `session-start.sh`, `track.sh`, `pi/extensions/routing.ts`, the skills and web Home. | Prints the dev-loop file as the main branch has it, or nothing. |
+| `hooks/pr-tasks.sh` | Called by the build skill. | Lists the unticked task boxes of the branch's open pull request, or ticks one. |
 | `hooks/routing.md` | Never run. | The routing block: which skill an agent runs for which kind of request. `session-start.sh` and `routing.ts` read it. |
 | `hooks/track.sh` | Each event in `hooks.json`, and PostToolUseFailure. `track.ts` calls it for pi and omp. | Reports the event to `muster track` and `muster hook`. See below. |
 | `hooks/forge.js` | Claude Code loads it from `claude-hooks.json`. | The one hooks module of the plugin. Registers `session.start` and `prompt.compose` once and calls `inbox.js`. |
@@ -44,6 +45,7 @@ bash hooks/track.test.sh
 bash hooks/multiplexers.test.sh
 bash hooks/glossary.test.sh
 bash hooks/back-out.test.sh
+bash hooks/pr-tasks.test.sh
 bash hooks/standards.test.sh
 node --test hooks/inbox.test.mjs
 node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs
