@@ -4,7 +4,7 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 ## Theme and CSS
 
-Every page links `/home.css`. Only the shell loads scripts: `/app/theme.js`, a plain script in its head that sets `data-theme` on `<html>` from `localStorage["forge.theme"]` before the first paint, and `/app/main.js`; the confirm and release pages have none (see the lock) and follow the system's theme.
+Only the shell loads scripts: `/app/theme.js`, a plain script in its head that sets `data-theme` on `<html>` from `localStorage["forge.theme"]` before the first paint, and `/app/main.js`; the confirm and release pages have none (see the lock) and follow the system's theme.
 
 A colour has its light and its dark value in one `light-dark()` (`COLORS` in `design.js`, `:root` in `page.js`), never in a `prefers-color-scheme` rule, which would not follow the switch.
 
