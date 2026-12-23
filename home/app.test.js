@@ -165,6 +165,16 @@ const formOf = (row, action, hidden, buttons) => {
 const page = (...forms) => { const p = { forms, querySelectorAll: () => p.forms }; return p; };
 const look = (b) => [b.firstChild.data, b.disabled || held(b), b.classes.has("going"), b.attrs["aria-busy"] ?? null];
 
+test("taps: a button that names its form from outside it is held with the form's own, and let go at the end", () => {
+  const out = { ...button("Open agent"), tagName: "BUTTON" }, form = formOf(null, "/focus", { key: "k" }, []), taps = tapsOf(page(form));
+  out.classList = { add() {}, remove() {} };
+  form.elements = [{ tagName: "INPUT" }, out];
+  taps.begin("t1", form, out);
+  assert.deepEqual([held(out), out.firstChild.data], [true, "Open agent…"]);
+  taps.end("t1");
+  assert.deepEqual([held(out), out.firstChild.data], [false, "Open agent"]);
+});
+
 test("a pending question freezes both answer forms across redraws and releases them for retry", () => {
   const answer = () => formOf(null, "/reply", { card: "c", expectAsk: "q" }, [button("Send")]);
   const choices = answer(), text = answer(), other = formOf(null, "/reply", { card: "d", expectAsk: "" }, [button("Send")]);
@@ -909,6 +919,18 @@ test("Track: with a chat and no reply that the run takes, the foot leads to the 
   assert.deepEqual([foot(d), foot(await trackData({ tab: "chat" }, { relays: [RELAY] })), foot({ ...d, pane: { ...d.pane, edit: { text: "", base: "", file: "x.md", branch: "b" } } }), foot(await trackData({ tab: "plan" }))], [[["Message the agent", true]], [], [], []]);
   const opened = (act) => { const l = isClass(trackTree({ ...d, rail: { ...d.rail, acts: [{ label: OPEN_AGENT, ...act }] } }), "tft").flatMap((n) => under(n)); return [l.filter((n) => n.tag === "a").map(txt), l.filter((n) => n.tag === "form").map((n) => n.props.action)]; };
   assert.deepEqual([opened({ focus: { key: "k", repo: "/r/forge", track: "/w/feat-x", tab: "plan" } }), opened({ cls: "btn", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat" })], [[["Message the agent"], ["/focus"]], [["Message the agent"], []]]);
+});
+
+test("Track: on the Chat tab the chat's Open agent has a form of its own, outside the chat, only for a terminal inside Herdr", async () => {
+  const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 }, d = await trackData({ tab: "chat" }, { relays: [RELAY] }), plan = await trackData({ tab: "plan" }, { relays: [RELAY] });
+  const focus = { key: "k", repo: "/r/forge", track: "/w/feat-x", tab: "chat" }, seen = (data, act) => trackTree({ ...data, rail: { ...data.rail, acts: act ? [{ label: OPEN_AGENT, ...act }] : [] } }, { opened: true });
+  const forms = (list) => list.filter((n) => n.props.id === "openagent"), chat = (list) => list.find((n) => n.tag === "chat").props.agent;
+  const list = seen(d, { focus }), [form] = forms(list);
+  assert.deepEqual([forms(list).length, form.props.action, hidden(form), forms(pane(list)).length], [1, "/focus", focus, 0]);
+  assert.deepEqual(chat(list), { label: OPEN_AGENT, focus });
+  const off = seen(d, { off: "No Herdr window is open." });
+  assert.deepEqual([forms(off).length, chat(off).off], [0, "No Herdr window is open."]);
+  for (const [data, act] of [[d, { href: "/track?tab=chat" }], [d, null], [d, { off: NOT_IN_HERDR }], [plan, { focus }]]) assert.deepEqual([forms(seen(data, act)).length, chat(seen(data, act))], [0, null]);
 });
 
 test("Track: Open agent in the foot is the yellow button while the agent waits for the person, also beside a Reply box, and never beside a question", async () => {

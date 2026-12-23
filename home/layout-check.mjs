@@ -481,6 +481,22 @@ async function main() {
       await run("sessionStorage.removeItem('forge.herdr')");
       await go(foot9, "[...document.querySelectorAll(\".tft a[href*='tab=chat']\")].some((a) => a.textContent === 'Open agent')");
     }
+    // The Chat tab: inside Herdr Open agent stands right of Send in the chat's own box, also over a phone's keyboard; elsewhere it is not drawn.
+    const chat9 = "/track?repo=/r/forge&path=/w/feat-x&tab=chat", shown9 = "!!document.querySelector('.toagent')?.checkVisibility()";
+    for (const [width, height, mobile] of [[390, 844, true], [390, 500, true], [1280, 844, false]]) {
+      await send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+      await go(chat9 + "&in=herdr", shown9);
+      const wrong = await run("(() => { const s = document.querySelector('.compose .round').getBoundingClientRect(), o = document.querySelector('.toagent').getBoundingClientRect(), c = document.querySelector('.compose').getBoundingClientRect(); return [!" + shown9 + " && 'Open agent is not drawn', o.left < s.right && 'Open agent is not right of Send', o.right > innerWidth + 0.5 && 'Open agent ends outside the window', Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send', Math.abs(c.bottom - innerHeight) > 1 && 'the chat box does not end at the bottom of the window'].filter(Boolean).join(', '); })()");
+      if (wrong) lines.push("chat " + width + "x" + height + ": " + wrong);
+      for (const l of await run("(" + inPage + ")(" + width + ",'track plan chat')")) lines.push("chat " + width + "x" + height + ": " + l);
+      if (shots) writeFileSync(join(shots, "track-chat-herdr-" + width + "x" + height + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      await run("window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') { __posts.push(u); return new Promise(() => {}); } return f(u, o); }; } document.querySelector('.toagent').click()");
+      await sure("a tap on the chat's Open agent is held, " + width + "x" + height, "document.querySelector('.toagent').ariaDisabled === 'true' && __posts.join() === '/focus'");
+      await run("sessionStorage.removeItem('forge.herdr')");
+      await go(chat9, "!!document.querySelector('.chat .user')");
+      if (await run(shown9)) lines.push("chat " + width + "x" + height + ": Open agent is drawn outside Herdr");
+    }
     await send("Emulation.setTouchEmulationEnabled", { enabled: false });
     seeded.run.reply = replied;
     const press1 = async (sel) => { const p = await run("(() => { const b = document.querySelector(" + JSON.stringify(sel) + ").getBoundingClientRect(); return { x: b.left + 4, y: b.top + 4 }; })()"); for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 }); };
