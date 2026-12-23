@@ -40,8 +40,8 @@ async function removeWorktree(core, A, it, folder, on, call) {
   if (kept) return { done: { text: `The worktree was not removed: ${/modified or untracked files/.test(kept) ? "it has changes that are not committed." : kept}`, bad: true } };
   const b = it.run?.branch ?? it.branch;
   if (!b || b === "(detached)") return { done: { text: "Worktree removed.", bad: false } };
-  if (!(await core.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`], folder, on)).ok) return { done: { text: "Worktree removed.", bad: false } }; // the branch is gone already
   const stays = await git("branch", "-d", b);
+  if (/ not found\.?$/.test(stays ?? "")) return { done: { text: "Worktree removed.", bad: false } }; // the branch was gone already
   return { done: { text: stays ? `Worktree removed. Branch ${b} stays: ${stays}` : `Worktree removed. Branch ${b} deleted.`, bad: false } };
 }
 export const engineActions = (A) => ({

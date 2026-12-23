@@ -813,8 +813,8 @@ test("step, Remove worktree: Home runs git itself and starts no agent (#915)", a
   assert.deepEqual(x.r, { done: { text: "Worktree removed. Branch feat/x stays: the branch 'feat/x' is not fully merged", bad: false } });
   x = await tap(merged, git({ "-d": no("warning: not deleting branch 'feat/x' that is not yet merged to\n         'refs/remotes/origin/feat/x', even though it is merged to HEAD\nerror: the branch 'feat/x' is not fully merged") }));
   assert.match(x.r.done.text, /stays: the branch 'feat\/x' is not fully merged$/); // the reason, not the warning before it
-  x = await tap(merged, git({ "show-ref": bad }));
-  assert.deepEqual(x.r, { done: { text: "Worktree removed.", bad: false } }); assert.equal(changes(x.e).length, 1); // its branch was gone already
+  x = await tap(merged, git({ "-d": no("error: branch 'feat/x' not found") }));
+  assert.deepEqual(x.r, { done: { text: "Worktree removed.", bad: false } }); // its branch was gone already
   for (const lost of [ok("abc123\n"), bad]) { // commits that only HEAD holds, or a check that failed: nothing goes
     x = await tap(merged, git({ "rev-list": lost })); assert.match(x.r.refused, /Nothing ran\.$/); assert.deepEqual(changes(x.e), []);
   }
