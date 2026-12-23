@@ -1979,3 +1979,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - One list of keys that a digest leaves out was used for Home's rows and for the track's own data, because `meta` counts time in the first → in the second `meta` is the state of an issue and a pull request, and a close no longer reached the open page. A key is left out per data set, never by name for all.
 - A walk of the layout check asked for a mark (`.cur`) that any redraw takes away → it failed once in some runs. A walk asks for the thing itself (the row, by its key), not for a mark on it.
+- The kept text of an editor was updated only when the answer of its save also closed the editor → a person who typed on and left was merged against their own save. What is saved is recorded for each save that ran, before any question about what the screen does next.
+- A guard against a second save was keyed by the form element → the same document opened again is another element. Key a guard by the thing (track and tab), not by its form.
