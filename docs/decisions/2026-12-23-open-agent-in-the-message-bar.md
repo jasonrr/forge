@@ -45,3 +45,4 @@ None.
 ## Deviations
 
 - T1 commit d2665e70 — deviation: none — not fixed: none
+- T2 commit c330f875 — deviation: home/server.js: a chat with no state counts as a chat (`hasChat`), because the plan's own condition refused it — not fixed: none
