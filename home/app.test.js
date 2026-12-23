@@ -343,7 +343,7 @@ test("answered: what main.js does with a POST's answer, and what it leaves alone
 });
 
 test("main.js does what answered says, and decides nothing itself", () => {
-  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), call = "  const base = baseOf(state.route), next = answered(result, { at, now: placeNow(track), openConfirm: state.confirm, own: confirm, route: track ? { page: \"track\", params: { repo: at.repo } } : state.route, under: track ? toClosed(base, state.under) : listRoute(state.under), start, offScreen: start && !form.isConnected });\n", from = src.indexOf(call);
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), call = "  const base = baseOf(state.route), next = answered(action === \"/refresh\" ? { ...result, location: null } : result, { at, now: placeNow(track), openConfirm: state.confirm, own: confirm, route: track ? { page: \"track\", params: { repo: at.repo } } : state.route, under: track ? toClosed(base, state.under) : listRoute(state.under), start, offScreen: start && !form.isConnected });\n", from = src.indexOf(call);
   assert.ok(from > src.indexOf("taps.end(tap);"));
   const rest = src.slice(from + call.length, src.indexOf("\n};\n", from));
   assert.deepEqual([...rest.matchAll(/\bif \((.*?)\) /g)].map((m) => m[1]), ["next.confirm", "next.closes", "next.stays", "document.activeElement === document.body", "!result.lost", "next.toast", "next.go", "!moves", "next.load"]);

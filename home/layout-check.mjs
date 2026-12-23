@@ -521,6 +521,11 @@ async function main() {
     if (!(await run(lost))) lines.push("walk: a failed read of a track does not say so");
     await minute(); await until(drawn);
     if (!(await run(drawn))) lines.push("walk: the minute did not read a track whose read failed");
+    // The rail beside a track has a Refresh of its own: it reads again and leads nowhere. The answer is the server's own words for it; a real one would read the seeded repositories anew.
+    const spun = "document.querySelector('.hrail form[action=\"/refresh\"] button')";
+    await run("{ const real = window.fetch; window.fetch = (u, o) => (String(u) === '/refresh' ? (window.__spun = true, Promise.resolve(new Response(JSON.stringify({ ok: true, location: '/?repo=%2Fr%2Fforge' }), { headers: { 'content-type': 'application/json' } }))) : real(u, o)); }");
+    await run(spun + ".click()"); await until("window.__spun && !" + spun + "?.disabled"); await settle();
+    if (!(await run("location.pathname === '/track' && " + drawn))) lines.push("walk: Refresh in the rail left the track");
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     // The Backlog: a failed read keeps the rows of the same search, and never the rows of another one.
     await send("Page.navigate", { url: base + "/backlog" });

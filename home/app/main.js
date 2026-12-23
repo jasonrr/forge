@@ -312,7 +312,8 @@ const onSubmit = async (e) => {
     }
     if (request) for (const f of fieldsOf(form.isConnected ? request : drawn.closest(".rq") ?? request)) if (!kept.includes(f)) left.set(f, f.value);
   }
-  const base = baseOf(state.route), next = answered(result, { at, now: placeNow(track), openConfirm: state.confirm, own: confirm, route: track ? { page: "track", params: { repo: at.repo } } : state.route, under: track ? toClosed(base, state.under) : listRoute(state.under), start, offScreen: start && !form.isConnected });
+  // Refresh leads nowhere: the rail beside a track has one too, and its answer names a list.
+  const base = baseOf(state.route), next = answered(action === "/refresh" ? { ...result, location: null } : result, { at, now: placeNow(track), openConfirm: state.confirm, own: confirm, route: track ? { page: "track", params: { repo: at.repo } } : state.route, under: track ? toClosed(base, state.under) : listRoute(state.under), start, offScreen: start && !form.isConnected });
   if (next.confirm) update({ confirm: { ...next.confirm, request, track } });
   else if (next.closes) update({ confirm: null });
   if (next.stays) { // the form stays as it is and says why; its choices are read again, because the refusal can be about one that changed
