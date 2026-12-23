@@ -203,8 +203,12 @@ cli.main(argparse.Namespace(muster_command="tick"))
             pytest.fail("child survived CLI signal")
     finally:
         if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+            proc.terminate()  # the CLI ends its child too; a kill would leave the child running
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
 
 
 def test_track_binding_cli_contract(monkeypatch, capsys):
