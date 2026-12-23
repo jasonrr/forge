@@ -17,7 +17,7 @@ list=$(gh pr list --head "$branch" --state open --json number,body,isCrossReposi
 # --head knows only the branch's name, so a stranger's fork can be in the list. A fork's pull request is this branch's
 # only when its last commit is in this branch (a person who works from their own fork).
 own=$(jq -c --arg mine "$(git rev-list -n 500 HEAD)" 'map(select((.isCrossRepository | not) or (.headRefOid as $o | $mine | contains($o)))) | sort_by(.isCrossRepository)[0] // empty' <<< "$list") || die "jq could not read what gh printed"
-[ -n "$own" ] || die "$branch has no open pull request"
+[ -n "$own" ] || die "$branch has no open pull request here (a fork's counts only when its last commit is in this branch: pull first)"
 pr=$(jq -r .number <<< "$own")
 body=$(jq -r .body <<< "$own")
 [ -n "$body" ] || die "the body of pull request $pr is empty"
