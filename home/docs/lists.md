@@ -10,7 +10,7 @@ Each entry of `repos` in `/api/home` has its `icon` and its `counts` (`working`:
 
 The data holds only what `app/` reads: a lane is its `key` and its `rows`, a row has a `card` only for a problem (`parts`), and what a row says and looks like comes from its `t` (a test in `api.test.js` lists the keys, #871).
 
-`engineDown` is true while the engine's last read failed (not for a list that is cut short, and not on a machine with no engine). `/api/backlog` has `issuesUrl`, the repository's issues on GitHub, or null.
+`engineDown` is true while the engine's last read failed (not for a list that is cut short, and not on a machine with no engine).
 
 The `line` of `t` says only what the agent does: `trackFacts` takes a run's reason without "full access", "sandboxed run", "not locked in", "task n of m" and a bare "blocked", which the columns show; the row of a release with more than one change (`releaseOf`) is the release's and not the run's whose card asks: `trackFacts` gives it no branch, pull request, plan, activity or place, its line names each change, and it leads to no track (`own` gives the run's facts, for its Track page; #915); the card of the Track page has the whole text (`runLine`), but not when the header's line is its end.
 
@@ -38,13 +38,13 @@ A Full access run with `worktree_presence: "unavailable"` stays in Needs you whi
 
 Home's rows and the header of an open track draw loop phase beside activity using the same map in model.js. Sandboxed runs use their current step or role. Full access runs use the optional phase in muster status, which is that of the agent that entered a skill last. Beside an open pull request a Full access phase of design or plan does not count (`phaseAt`): the build opened it, and a Codex that builds from a brief reports no skill. Known phase remains visible while that session waits or is idle.
 
-`statusOf` in `model.js` is the one rule for what a row says: its `group` (needs, stuck, wrap, work, idle, done) and, for needs, its `sub` (answer, review, merge, release, other; the first that holds in the order release, answer, merge, review, other, but an unavailable worktree gives `other` before `answer`; a Merge request that the engine calls stuck is no merge, and a Full access run whose agent stopped and waits is `answer` unless a merge that can be tapped now waits, or a review with no Merge request that is off). `toneOf` is the tone of that group.
+`statusOf` in `model.js` is the one rule for what a row says: its `group` (needs, stuck, wrap, work, idle, done) and, for needs, its `sub` (answer, review, merge, release, other; the first that holds in the order release, answer, merge, review, other, but an unavailable worktree gives `other` before `answer`; a Merge request that the engine calls stuck is no merge, and a Full access run whose agent stopped and waits is `answer` unless a merge that can be tapped now waits, or a review with no Merge request that is off).
 
 `trackFacts` gives a row as facts (the `t` of a row on the wire), and `phaseAt` its place on the way Design, Plan, Build, Review, Merge, Live: the rule table is the comment above it.
 
 The lane is another thing (`group`): a stuck or an idle row stays in the lane it has.
 
-A row of the actor `nobody` is `wrap` ("Wrapping up") when the engine's row is `wrapping`, `ready` or, for a Sandboxed run, `recommended` (its Merge waits for the checks), and for both kinds `merged` (its Release now waits for CI): `wraps` keys on the engine's words and works nothing out. It is `idle` when the engine's row is `idle` (`rests`). Home holds no timer for these.
+A row of the actor `nobody` is `wrap` ("Wrapping up") when the engine's row is `wrapping`, `ready` or, for a Sandboxed run, `recommended` (its Merge waits for the checks), and for both kinds `merged` (its Release now waits for CI): `wraps` keys on the engine's words and works nothing out. Home holds no timer for these.
 
 ## The lists, their address and the Floor
 
@@ -54,11 +54,11 @@ The address holds the place: `repo` (the filter, on each view), `group=status`, 
 
 `drawnOf` in `logic.js` is the one rule of what Home draws at a width (`shownAt` asks it for an address and a window: `main.js` at each draw, and the walk of `states.test.js`): the Floor has room when 1280 px are free beside the narrow rail (56 px) and an open peek (410 px), so from a window of 1336 px, and of 1746 px with a peek; its six columns then have about 185 px each. Without that room Home is the list and the address keeps the choice.
 
-The Floor has the list's own groups by repository (`screenOf`), each split into six columns by `columnOf` (`floorOf`): the same tracks, the same counts. A track whose phase is not known stands in the first column.
+The Floor has the list's own groups by repository (`screenOf`), each split into six columns by `columnOf` (`floorOf`): the same tracks, the same counts.
 
 When List and Floor take each other's place (`swapped`), the row that was drawn as selected is stored first, so it stays the selected one. The address that the switch leaves names the view that it drew (`leftAs`), so one Back leads to it.
 
-A row's title, and Space, open its track beside the list: the list's own address with `peek` (the worktree; empty for a row that has no track) and `tab` (`toPeek`, `toTab`, `toClosed` and `frameOf` in `logic.js`). Under `PEEK_MIN` (1100 px of window) the same address is drawn as the track alone, so a resize, a reload and a shared link keep the track and the tab; `Open full page` leads to `/track`, which a title's link has too for another tab of the browser. The peek is 410 px wide, and under 1280 px the rail beside it has icons only (`SLIM` in `page.js`).
+A row's title, and Space, open its track beside the list: the list's own address with `peek` (the worktree; empty for a row that has no track) and `tab` (`toPeek`, `toTab`, `toClosed` and `frameOf` in `logic.js`). Under `PEEK_MIN` (1100 px of window) the same address is drawn as the track alone, so a resize, a reload and a shared link keep the track and the tab; `Open full page` leads to `/track`, which a title's link has too for another tab of the browser.
 
 A step of j, k or a tab's arrows replaces the address, a tap adds one. The way back brings the list's scroll place again (`keepScroll`).
 
@@ -131,6 +131,6 @@ A change to a status rule, a step of a tap or a view rule changes the table and 
 
 The engine's rows come from `engine/tests/contract/states/rows.json`, which `engine/tests/test_home_rows.py` holds equal to the engine: a new row of the engine changes that file first, then the table. That file covers rows only: `MODIFIERS` is kept by hand, with the code each entry comes from named beside it (the engine's, or `relayWaiting` in `model.js`).
 
-A row that is wrong today is in `DIFFERS` with the status it has `today`, and its test is a `todo`; when you fix it, change its row and take its line out. The list is empty now.
+A row that is wrong today is in `DIFFERS` with the status it has `today`, and its test is a `todo`; when you fix it, change its row and take its line out.
 
 Test: `node --test home/states.test.js`.
