@@ -155,6 +155,8 @@ function inPage(width, label) {
   if (label.startsWith("track")) { // the open track alone: at every size it fits the window under its own header, one part of it scrolls, and no bar of a phone lies over it
     const track = document.querySelector(".track.page"), pane = [...document.querySelectorAll(".track .tpane")].find(visible), body = document.querySelector(".tbd"), scrolls = (e) => !!e && /^(auto|scroll)$/.test(getComputedStyle(e).overflowY);
     if (!track || box(track).bottom > innerHeight + 0.5 || de.scrollHeight > innerHeight + 0.5) out.push("j: the open track ends at " + (track ? Math.round(box(track).bottom) : "none") + ", below the window (" + innerHeight + "): .track");
+    if (track && box(track).bottom < innerHeight - 0.5) out.push("j: the open track ends at " + Math.round(box(track).bottom) + ", above the end of the window (" + innerHeight + "): .track");
+    for (const e of document.querySelectorAll(".track > .tft, .track .compose")) if (visible(e) && Math.abs(box(e).bottom - innerHeight) > 1) out.push("j: the message bar ends at " + Math.round(box(e).bottom) + ", not at the end of the window (" + innerHeight + "): " + name(e));
     if (document.querySelector("#hbar") || document.querySelector(".hmain")) out.push("j: the list or its bars are drawn with a track that is alone");
     if (!label.endsWith("chat") && !(track && track.clientWidth >= 900 ? scrolls(pane) : scrolls(body))) out.push("j: the part that holds the tab does not scroll: " + (track?.clientWidth >= 900 ? ".tpane" : ".tbd"));
     const facts = document.querySelector(".tfx"), over = label === "track overview";
