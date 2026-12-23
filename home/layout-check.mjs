@@ -260,7 +260,7 @@ async function main() {
     const settle = () => run("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))"); // Preact's effects run after the next frame
     const until = async (cond, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms && !(await run(cond))) await new Promise((r) => setTimeout(r, 50)); };
     await send("Page.enable"); await send("Log.enable"); await send("Runtime.enable");
-    await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')))" });
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__es=0;window.EventSource=class extends EventSource{constructor(u){super(u);window.__es++}};window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')))" });
     if (shots) mkdirSync(shots, { recursive: true });
     // The track waits for an answer to a request of its own (rq9), or not.
     const asks = (on) => { const l = seeded.files.requests, i = l.findIndex((r) => r.id === "rq9"); if (i >= 0) l.splice(i, 1); if (on) l.push({ ...l.find((r) => r.id === "rq1"), id: "rq9", run_card: "c9", questions: [{ text: "PR #12 is ready. Merge it?" }] }); Object.assign(seeded.run, { runState: on ? "ready" : undefined, actor: on ? "human" : undefined }); };
@@ -372,7 +372,8 @@ async function main() {
     const theme = await run("[document.documentElement.dataset.theme, localStorage.getItem('forge.theme'), getComputedStyle(document.body).colorScheme || getComputedStyle(document.documentElement).colorScheme].join()");
     if (!/^(dark|light),\1/.test(theme)) lines.push("walk: the theme switch gave " + theme);
     await run("localStorage.removeItem('forge.theme')");
-    await step("the row", ["a.htt[href*='feat-x']"], "!!document.querySelector('.track.page .tabs')");
+    await step("the row", ["a.htt[href*='feat-x']"], "!!document.querySelector('.track.peek .tabs')");
+    await step("the full page", [".track a[aria-label='Open full page']"], "!!document.querySelector('.track.page .tabs') && !document.querySelector('.hmain')");
     await step("Plan", [".tabs a", "Plan"], "!!document.querySelector('.ttk li')");
     await step("Chat", [".tabs a", "Chat"], "!!document.querySelector('.chat .user')");
     await run("window.__chat = document.querySelector('#chat')");
@@ -380,6 +381,150 @@ async function main() {
     await step("Chat again", [".tabs a", "Chat"], "!!document.querySelector('.chat .user')");
     if (!(await run("document.querySelector('#chat') === window.__chat"))) lines.push("walk: the chat was drawn again after a tab");
     await step("the way back", ["a.tbk", "Home"], at("/?repo=%2Fr%2Fforge&group=status", "!!document.querySelector('.hrow.hst')"));
+    if ((await run("window.__same")) !== 1) lines.push("walk: the page loaded again");
+    // The peek at each kind of width: beside the list with nothing over it, or, where the list has no room, alone at the same address.
+    for (const width of [1650, 1280, 1100, 1099, 390]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 900 });
+      await send("Page.navigate", { url: base + "/?peek=/w/feat-x&tab=plan" });
+      await until("!!document.querySelector('.ttk li')");
+      for (const l of await run("(" + ((width) => {
+        const out = [], b = (sel) => document.querySelector(sel)?.getBoundingClientRect(), track = b(".track"), list = b(".hmain"), rail = b(".hrail"), beside = width >= 1100;
+        if (document.documentElement.scrollWidth > innerWidth) out.push("the page scrolls sideways");
+        if (!!list !== beside || !document.querySelector(beside ? ".track.peek" : ".track.page")) out.push("the track is " + document.querySelector(".track")?.className);
+        if (beside && (list.right > track.left + 0.5 || rail.right > list.left + 0.5 || Math.round(track.right) !== innerWidth || Math.round(track.width) !== 410 || track.bottom > innerHeight + 0.5 || list.width < 600)) out.push("the rail, the list and the track are not side by side: " + [rail.right, list.left, list.right, track.left, track.right].map(Math.round));
+        if (beside && !document.querySelector(".cur")?.dataset.row.includes("c9")) out.push("the row of the open track is not the selected one: " + document.querySelector(".cur")?.dataset.row);
+        const tabs = document.querySelector(".tabs"); if (tabs.scrollWidth > tabs.clientWidth) out.push("the tabs do not fit: " + tabs.scrollWidth + " > " + tabs.clientWidth);
+        return out;
+      }) + ")(" + width + ")")) lines.push(width + " peek: " + l);
+      if (width >= 1100) for (const l of await run("(" + overlaps + ")()")) lines.push(width + " peek: " + l);
+      if (shots) writeFileSync(join(shots, "peek-" + width + "x844.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+    }
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await send("Page.navigate", { url: base + "/" });
+    await until("!!document.querySelector('.hrow')");
+    seeded.run.reply = true;
+    // The peek with keys: Space, j and k, a text that waits, Enter in its box, the arrows of the tabs, Escape.
+    const KEYS = { Enter: 13, " ": 32, Escape: 27, End: 35, Home: 36, ArrowLeft: 37, ArrowRight: 39, ArrowDown: 40 }, tap = async (key, text) => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key === " " ? "Space" : key, windowsVirtualKeyCode: KEYS[key] ?? key.toUpperCase().charCodeAt(0), ...(type === "keyDown" && text ? { text } : {}) }); };
+    const sure = async (what, ready) => { await until(ready); if (!(await run(ready))) lines.push("peek: " + what + ": " + (await run("location.search + ' ' + document.querySelector('.cur')?.dataset.row + ' ' + document.querySelector('.ttt')?.textContent"))); };
+    const shows = (path, more = "true") => "new URLSearchParams(location.search).get('peek') === " + JSON.stringify(path) + " && " + more, reply = "document.querySelector('.track .tft input[type=text]')", words = "keep these words j";
+    const toRow = async (id) => { await tap("Home"); for (let i = 0; i < 20 && !(await run("(document.querySelector('.cur')?.dataset.row ?? '').includes('" + id + "')")); i++) { await tap("j", "j"); await new Promise((r) => setTimeout(r, 30)); } };
+    await toRow("c9");
+    await tap(" "); await sure("Space opens the selected row", shows("/w/feat-x", "document.querySelector('.track.peek .ttt')?.textContent === 'Feature x' && !!document.querySelector('.track .tabs')"));
+    await tap(" "); await sure("a second Space closes", "!location.search && !document.querySelector('.track')");
+    await tap(" "); await sure("the tabs", "!!document.querySelector('.track .tabs')");
+    const alt = await run("!!" + reply); if (!alt) lines.push("peek: no Reply box in the foot of the peek");
+    await run(reply + "?.focus()"); await send("Input.insertText", { text: words.slice(0, -1) });
+    await tap("j", "j"); await sure("a letter typed in the box is a letter", shows("/w/feat-x", reply + "?.value === " + JSON.stringify(words)));
+    await tap("Escape"); await sure("Escape leaves the box first", shows("/w/feat-x", "document.activeElement === document.body"));
+    await tap("j", "j"); await sure("j takes the peek along", "new URLSearchParams(location.search).get('peek') !== '/w/feat-x' && !!document.querySelector('.track')");
+    await tap("k", "k"); await sure("k brings it back with its text", shows("/w/feat-x", reply + "?.value === " + JSON.stringify(words)));
+    await send("Page.reload"); await sure("a reload keeps the peek, its row and the text", shows("/w/feat-x", reply + "?.value === " + JSON.stringify(words) + " && document.querySelector('.cur')?.dataset.row.includes('c9')"));
+    await run("window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') { __posts.push(u); return new Promise(() => {}); } return f(u, o); }; } " + reply + ".focus()");
+    await tap("Enter", "\r"); await new Promise((r) => setTimeout(r, 200));
+    if ((await run("__posts.join() + !!document.querySelector('.hopen, .dlg')")) !== "/replyfalse") lines.push("peek: Enter in the Reply box did more than send it: " + (await run("__posts.join()")));
+    await send("Page.reload"); await sure("the text of an answer that never came is there again", shows("/w/feat-x", reply + "?.value === " + JSON.stringify(words)));
+    await run("{ const f = " + reply + "; f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.tabs a').focus(); }");
+    await tap("ArrowRight"); await sure("the right arrow opens the next tab", shows("/w/feat-x", "document.activeElement.textContent === 'Chat' && document.querySelector('.tabs [aria-selected=true]').textContent === 'Chat'"));
+    await tap("End"); await sure("End opens the last tab", "document.querySelector('.tabs [aria-selected=true]').textContent.startsWith('Issues')");
+    await tap("ArrowRight"); await sure("the right arrow goes round", "document.querySelector('.tabs [aria-selected=true]').textContent === 'Overview' && [...document.querySelectorAll('.tabs a')].filter((a) => a.tabIndex === 0).length === 1");
+    // The track goes while it is open: its place says so, and leads back.
+    const all = seeded.repos[0].data.worktrees, kept9 = [...all];
+    all.splice(all.findIndex((w) => w.path === "/w/feat-x"), 1);
+    await seeded.hooks.onChange();
+    await sure("a track that is gone says so", shows("/w/feat-x", "!!document.querySelector('.track [data-empty=gone]') && !document.querySelector('.track .tabs')"));
+    all.splice(0, all.length, ...kept9);
+    await seeded.hooks.onChange(); await send("Page.reload");
+    await sure("and it is drawn again when it is back", "!!document.querySelector('.track .tabs')");
+    await tap("Escape"); await sure("Escape closes the peek", "!location.search && !document.querySelector('.track') && !!document.querySelector('.hrow')");
+    // The person reads in the peek: after a click there the keys that scroll are its own, and the selection stays. j still moves it.
+    const go = async (path, ready = "!!document.querySelector('.track .tabs')") => { await send("Page.navigate", { url: base + path }); await sure("open " + path, ready); }, size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    const press1 = async (sel) => { const p = await run("(() => { const b = document.querySelector(" + JSON.stringify(sel) + ").getBoundingClientRect(); return { x: b.left + 4, y: b.top + 4 }; })()"); for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 }); };
+    await size(1280, 420); await go("/?peek=/w/feat-x");
+    const top9 = "document.querySelector('.track .tbd').scrollTop", same9 = shows("/w/feat-x", "document.querySelector('.cur').dataset.row.includes('c9')");
+    for (const [what, sel] of [["the text", ".track .tpane h3"], ["the header", ".track .ttt"], ["a tab", ".track .tabs .on"]]) {
+      await press1(sel); await tap("ArrowDown"); await sure("ArrowDown after a click on " + what + " scrolls the peek", same9 + " && " + top9 + " > 0");
+      await tap("Home"); if (what !== "a tab") await sure("Home scrolls it back", same9 + " && " + top9 + " === 0"); else await run("document.querySelector('.track .tbd').scrollTop = 0");
+    }
+    await press1(".track .tpane h3"); await tap(" "); await sure("Space scrolls it and does not close it", same9 + " && " + top9 + " > 0");
+    await tap("j", "j"); await sure("j leaves the peek's text and moves the selection", "!(" + same9 + ") && document.activeElement === document.body");
+    // A text that is typed stays when the window crosses the width of the peek, and back: the reply and the chat's box, in the peek and on the page.
+    for (const [path, sel] of [["/?peek=/w/feat-x", ".tft input[type=text]"], ["/?peek=/w/feat-x&tab=chat", ".compose textarea"], ["/track?path=/w/feat-x", ".tft input[type=text]"], ["/track?path=/w/feat-x&tab=chat", ".compose textarea"]]) {
+      const box = "document.querySelector('.track " + sel + "')";
+      await size(1280, 800); await go(path, "!!" + box);
+      await run(box + ".focus()"); await send("Input.insertText", { text: "typed before" });
+      for (const width of [900, 1280, 390, 1280]) { await size(width, 800); await sure("typed text after a resize to " + width + ", " + path, "!!document.querySelector('.track." + (width < 1100 || path[1] === "t" ? "page" : "peek") + "') && " + box + "?.value === 'typed before'"); }
+      await run("{ const f = " + box + "; f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); }");
+    }
+    // One request, drawn in the row and in the card of its open track: one tap turns both off, and sends one POST.
+    asks(true); await seeded.hooks.onChange();
+    const both = "[...document.querySelectorAll('.cur [data-do], .track .tcd button')]", tapped = both + ".length >= 3 && " + both + ".every((b) => b.disabled) && ";
+    for (const [what, first, second] of [["the card, then Enter", ".track .tcd button[value='Merge']", null], ["the row, then the card", ".cur [data-do]", ".track .tcd button[value='Send back']"], ["Send back in the card, then the row", ".track .tcd button[value='Send back']", ".cur [data-do]"]]) {
+      await go("/?peek=/w/feat-x", "!!document.querySelector('.track .tcd button') && document.querySelector('.cur [data-do]')?.textContent === 'Merge'");
+      await run("window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') { __posts.push(u); return new Promise(() => {}); } return f(u, o); }; } document.querySelector(" + JSON.stringify(first) + ").click()");
+      await sure("one request is off in both places: " + what, tapped + (what.startsWith("Send") ? "document.querySelector('.cur [data-do]').textContent === 'Merge'" : both + ".filter((b) => b.textContent === 'Merging…').length === 2"));
+      if (second) await run("document.querySelector(" + JSON.stringify(second) + ").click()"); else await tap("Enter", "\r");
+      await new Promise((r) => setTimeout(r, 100));
+      if ((await run("__posts.join()")) !== "/answer") lines.push("peek: one request was answered twice: " + what + ": " + (await run("__posts.join()")));
+    }
+    // A phone whose keyboard is up: the page ends above it, the log has room, and the question is one line that opens.
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await go("/track?path=/w/feat-x&tab=chat", "!!document.querySelector('.chat .user') && !!document.querySelector('.tcd')");
+    await run("Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - 344 }); visualViewport.dispatchEvent(new Event('resize'))");
+    const over = "document.querySelector('.compose textarea').getBoundingClientRect().bottom <= 500";
+    await sure("the chat over a phone's keyboard", over + " && document.querySelector('.clog').clientHeight >= 120 && !document.querySelector('.tfo').open");
+    await run("document.querySelector('.tfo > summary').click()"); await sure("the question opens over it", over + " && document.querySelector('.tfo').open && document.querySelector('.tcd').checkVisibility()");
+    asks(false); await seeded.hooks.onChange();
+    // j and k pass many tracks with the Chat tab open: the streams open when the steps rest.
+    await size(1280, 800); await go("/?peek=/w/feat-x&tab=chat", "!!document.querySelector('.chat .user')");
+    await run("document.activeElement.blur(); window.__es = 0");
+    for (let i = 0; i < 8; i++) { await tap(i < 6 ? "j" : "k", i < 6 ? "j" : "k"); await new Promise((r) => setTimeout(r, 60)); }
+    await new Promise((r) => setTimeout(r, 600));
+    const opened8 = await run("__es"); if (!(opened8 >= 1 && opened8 <= 2)) lines.push("peek: 8 steps of j and k opened " + opened8 + " streams, not 1 or 2");
+    // The editor is no place of its own: one Back leaves its tab, also with a text that is not saved, and the text is there when the tab opens again.
+    seeded.run.state = "reviewed"; await go("/?peek=/w/feat-x");
+    const editor = "document.querySelector('.docedit textarea')", onTab = (tab) => "new URLSearchParams(location.search).get('tab') === " + JSON.stringify(tab);
+    await step("Design in the peek", [".tabs a", "Design"], "!!document.querySelector('.ted a')"); await step("Edit", [".ted a"], "!!" + editor);
+    await run(editor + ".focus()"); await send("Input.insertText", { text: "EDITED " });
+    await run("history.back()"); await sure("one Back leaves the editor", onTab(null) + " && !document.querySelector('.docedit') && !!document.querySelector('.track.peek')");
+    await step("Design again", [".tabs a", "Design"], editor + "?.value.includes('EDITED ')"); await step("Cancel", [".docedit a", "Cancel"], "!document.querySelector('.docedit') && !!document.querySelector('.ted a')");
+    await run("history.back()"); await sure("one Back after Cancel leaves the tab", onTab(null));
+    // The person leaves the tab while its save runs, comes back and types on: the newer text stays, on the text that was saved.
+    await step("Design once more", [".tabs a", "Design"], "!!document.querySelector('.ted a')"); await step("Edit once more", [".ted a"], "!!" + editor);
+    await run(editor + ".focus()"); await send("Input.insertText", { text: "SENT " });
+    await run("{ const f = window.fetch; window.fetch = (u, o) => (u === '/doc' ? new Promise((done) => { window.__saved = () => done(new Response(JSON.stringify({ ok: true, said: 'Saved.' }))); }) : f(u, o)); }");
+    await step("Save", [".docedit button", "Save"], "!!window.__saved"); await step("Plan while it saves", [".tabs a", "Plan"], "!document.querySelector('.docedit')"); await step("Design while it saves", [".tabs a", "Design"], editor + "?.value.includes('SENT ')");
+    await run(editor + ".focus()"); await send("Input.insertText", { text: "NEWER " }); await run("__saved()");
+    await sure("a save that ends keeps the newer text", "document.querySelector('.docedit [name=base]')?.value.includes('SENT ') && !document.querySelector('.docedit [name=base]').value.includes('NEWER ') && " + editor + ".value.includes('NEWER ')");
+    await step("Plan after the save", [".tabs a", "Plan"], "!document.querySelector('.docedit')"); await step("Design after the save", [".tabs a", "Design"], editor + "?.value.includes('NEWER ')"); await step("Cancel at the end", [".docedit a", "Cancel"], "!document.querySelector('.docedit')");
+    // Typed on in the same editor, then another tab, and only then the answer: opened again it has the newer text, on the text that was saved.
+    await step("Edit again", [".ted a"], "!!" + editor);
+    await run(editor + ".focus()"); await send("Input.insertText", { text: "AGAIN " }); await run("delete window.__saved");
+    await step("Save again", [".docedit button", "Save"], "!!window.__saved");
+    await run(editor + ".focus()"); await send("Input.insertText", { text: "MORE " });
+    await step("Plan before the answer", [".tabs a", "Plan"], "!document.querySelector('.docedit')"); await run("__saved()"); await new Promise((r) => setTimeout(r, 200));
+    await step("Design after the answer", [".tabs a", "Design"], "!!" + editor);
+    await sure("a save that ends on another tab is the base of the newer text", editor + ".value.includes('MORE ') && document.querySelector('.docedit [name=base]').value.includes('AGAIN ') && !document.querySelector('.docedit [name=base]').value.includes('MORE ')");
+    await step("Cancel the second save", [".docedit a", "Cancel"], "!document.querySelector('.docedit')");
+    await tap("Escape"); await sure("Escape closes the toast of that save first", "!document.querySelector('.toast') && !!document.querySelector('.track.peek')");
+    seeded.run.state = "working";
+    // Escape closes the innermost open thing: a menu, the open part of a row, the peek. The focus goes back to the row.
+    await go("/?peek=/w/bare", "!!document.querySelector('.track details.menu') && !!document.querySelector('.cur .hmore')");
+    await run("document.querySelector('.cur .hmore').click()"); await sure("the open part of the row", "!!document.querySelector('.hopen')");
+    await run("document.querySelector('.track details.menu summary').click()");
+    const things = "[document.querySelector('details.menu[open]'), document.querySelector('.hopen'), document.querySelector('.track')].map((x) => +!!x).join('')";
+    await sure("a menu, a row and the peek are open", things + " === '111'");
+    for (const left of ["011", "001", "000"]) { await tap("Escape"); await sure("Escape leaves " + left, things + " === '" + left + "'"); }
+    await sure("the focus is on the row the peek came from", "document.activeElement.matches('[data-row].cur') && document.activeElement.dataset.row.includes('/w/bare')");
+    await size(1280, 800); await send("Page.navigate", { url: base + "/" }); await until("!!document.querySelector('.hrow')");
+    // Where the list has no room for it the same step opens the track alone, and the way back finds the list where it was.
+    await send("Emulation.setDeviceMetricsOverride", { width: 900, height: 420, deviceScaleFactor: 1, mobile: false });
+    await run("document.querySelector('.hlist').scrollTop = 60"); await new Promise((r) => setTimeout(r, 100));
+    const top = await run("document.querySelector('.hlist').scrollTop");
+    await run("document.querySelector(\"a.htt[href*='feat-x']\").click()"); await sure("a title in a narrow window", shows("/w/feat-x", "!!document.querySelector('.track.page .tabs') && !document.querySelector('.hmain')"));
+    await run("document.querySelector('.tbk').click()"); await sure("the way back in a narrow window", "!location.search && !!document.querySelector('.hrow')");
+    const back = await run("document.querySelector('.hlist').scrollTop"); if (!(top > 0) || Math.abs(back - top) > 45) lines.push("peek: the list came back at " + back + ", not at " + top);
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await run("window.__same = 1");
     // What a person types and picks in an open row outlives everything that draws the row anew, and Enter acts only on the row they opened.
     await step("the logo of the rail", ["a.hlogo"], at("/"));
     await run("(() => { const f = window.fetch; window.__posts = []; window.fetch = (u, o) => { if (o?.method === 'POST') __posts.push(u); return f(u, o); }; })()");

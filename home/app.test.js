@@ -456,7 +456,7 @@ test("main.js: an edit that was not saved opens its editor again; a save that wo
 
 test("main.js: a click that opens a row selects it, and the opened part takes the focus, never its text box", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
-  for (const line of ["mark(b.dataset.open, true);", 'inside: !!e.target.closest?.(".hopen")', 'root.querySelector(".hopen")?.focus({ preventScroll: true })', 'row?.querySelector(".htt, .hin").scrollIntoView({ block: "nearest" })', "useEffect(() => typed.draw());", "typed.forget(sentAs, sent);", '"input, textarea, summary, select, [contenteditable]"']) assert.ok(src.includes(line), line);
+  for (const line of ["select(b.dataset.open);", 'inside: !!at(".hopen, .track")', 'root.querySelector(".hopen")?.focus({ preventScroll: true })', 'row?.querySelector(".htt, .hin").scrollIntoView({ block: "nearest" })', "useEffect(() => typed.draw());", "typed.forget(sentAs, sent);", 'if (e.key !== "Escape" && at("summary")) return;']) assert.ok(src.includes(line), line);
 });
 
 test("main.js: Enter and o press what the row marks, n opens Start work, and the wheel is taken only when it scrolls the repositories", () => {
@@ -465,6 +465,13 @@ test("main.js: Enter and o press what the row marks, n opens Start work, and the
   assert.match(src, /addEventListener\("wheel", onWheel, \{ passive: false \}\)/);
   assert.ok(src.indexOf("room >= 1") < src.indexOf("e.preventDefault(); s.scrollLeft += by;"));
   assert.match(src, /under: underOf\(here\(\), hrefOf\(listRoute\(read\(LIST\)\)\)\)/); // the way back from a track, also after a reload
+});
+
+test("main.js: a title, Space, and j and k open and move the peek through logic.js; a tab's arrows replace the address", () => {
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
+  for (const line of ['if (!a.matches(".htt, .hti")) return go(route, onlyEdit(state.route, route));', "go(toPeek(state.route, route.params.path));", "go(toPeek(state.route, rowsNow().find((r) => r.key === key)?.path), true, true);", "mark(selected());", 'go(routeOf(next.getAttribute("href")), true);', 'typing = !!at("input, textarea, select, [contenteditable]")']) assert.ok(src.includes(line), line);
+  assert.equal(src.split("new EventSource(").length, 2); // one stream of the page; the chat's is chat.js's
+  assert.ok(src.indexOf("e.button !== 0 || e.metaKey || e.ctrlKey") > 0 && src.indexOf("e.button !== 0 || e.metaKey || e.ctrlKey") < src.indexOf('a.matches(".htt, .hti")')); // with a modifier key the browser opens the track's own page
 });
 
 test("leftPlace: another page or another repository is a move; the same place is not", () => {
@@ -967,6 +974,8 @@ test("Lists: the open track stands beside the list, or in its place with the rai
   const peek = draw("peek", "/?repo=/r/b&peek=/w/feat-x"), page = draw("page", at("design"));
   assert.deepEqual([peek, page].map((l) => [isClass(l, "hmain").length, isClass(l, "hbar").length, isClass(l, "track").length, l.filter((n) => n.tag === "h1").length, picked(l)]), [[1, 1, 1, 1, ["b"]], [0, 0, 1, 1, ["forge"]]]); // alone: no list, and no bars of a phone over it
   assert.ok(under(one(page, "header", "thd")).some((n) => n.props.href === "/?repo=%2Fr%2Fb")); // back to the filter it came from
+  const keys = (l) => under(one(under(one(l, "nav", "hrail")), "div", "hkeys")).filter((n) => n.tag === "kbd").map(txt);
+  assert.deepEqual([keys(peek), keys(page)], [["j", "k", "Space", "Enter", "r"], ["Esc", "r"]]); // alone, the rail names only the keys that act there
 });
 
 test("the app's root takes no box: the shell is a child of the body", () => assert.ok(CSS.includes("#app,#page{display:contents}")));

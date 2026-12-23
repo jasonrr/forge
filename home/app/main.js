@@ -1,6 +1,6 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, PEEK_MIN, openOf, frameOf, toClosed, rowAt, trackScreen, chatShown, streamOf } from "./logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, PEEK_MIN, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, trackScreen, chatShown, streamOf } from "./logic.js";
 import { Lists, Toasts, Confirm, Start } from "./views.js";
 import { drafts as chatDrafts } from "./chat.js";
 import { tapsOf, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
@@ -218,7 +218,9 @@ const focusBack = () => {
 };
 // An edit that was not saved opens its editor again, whatever way the person comes back to its tab.
 const reopened = (route) => { const o = openOf(route); return o?.path && !o.edit && typed.edits(o.path, o.tab) ? { ...route, params: { ...route.params, edit: "1" } } : route; };
-const show = (to) => {
+const REST = 150; // ms: j and k pass many tracks. One is read, and its streams open, when the steps rest
+let resting = null;
+const show = (to, rest = false) => {
   const route = reopened(to);
   if (route !== to) history.replaceState(null, "", hrefOf(route));
   const prev = state.route, moved = isElsewhere(route), { page } = route;
@@ -226,15 +228,17 @@ const show = (to) => {
   if (dialogStays && (route.params.q ?? "") !== (prev.params.q ?? "")) { const box = root.querySelector(".hsearch [name=q]"); if (box) box.value = route.params.q ?? ""; } // another search: the box says it; typing after this stays
   if (!dialogStays) { askedD++; update({ route, start: null, pick: pickOf(route), dlgFailed: false, said: null }); } // the dialog, or the other one, is closed: no answer for it is drawn
   if (moved) update({ route, confirm: null, track: null, gone: false, lostTrack: false, pendingTrack: null }); else { update({ route, pendingTrack: null }); closeConfirm(); } // the track's held data is the tab's it was read for: the load below brings this tab's
-  loadTrack(); // another track, another tab, or the same one again
+  clearTimeout(resting);
+  if (rest) resting = setTimeout(loadTrack, REST); else loadTrack(); // another track, another tab, or the same one again
   if (failed || !state.home || (moved && !openNow())) loadHome(); // failed: the same address again is a retry
   else if (page === "backlog" && !(prev.page === page && hrefOf({ page, params: findOf(prev) }) === hrefOf({ page, params: findOf(route) }))) loadBacklogs(); // opened, or another search
   if (page === "start") loadStart();
 };
-const go = (route) => {
+// replace: a step of the arrow keys or of j and k: Back does not walk them again. rest: one of j and k.
+const go = (route, replace = false, rest = false) => {
   const href = hrefOf(route);
-  if (href !== hrefOf(state.route)) history.pushState(null, "", href);
-  show(route);
+  if (href !== hrefOf(state.route)) history[replace ? "replaceState" : "pushState"](null, "", href);
+  show(route, rest);
 };
 
 // tap: the id of this tap, which the server's progress events name.
@@ -336,7 +340,7 @@ const onClick = (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const b = e.target.closest("button[data-open], button[data-theme-to]");
   if (b?.dataset.themeTo) return setTheme(b.dataset.themeTo);
-  if (b?.dataset.open) { mark(b.dataset.open, true); return update({ open: state.open === b.dataset.open ? null : b.dataset.open }); } // the row a person opens is the selected one: Enter never acts on another
+  if (b?.dataset.open) { select(b.dataset.open); return update({ open: state.open === b.dataset.open ? null : b.dataset.open }); } // the row a person opens is the selected one: Enter never acts on another
   const made = e.target.closest("button[data-pick]");
   if (made) { pickBy(made); const box = made.dataset.pick === "q" && root.querySelector(".wq"); if (box) { box.value = ""; box.focus(); } return; }
   const a = e.target.closest("a");
@@ -351,7 +355,10 @@ const onClick = (e) => {
   const menu = a.closest("details.menu");
   if (menu) menu.open = false;
   if (route.page === "start" && state.route.page !== "start") opener = a;
-  go(route);
+  if (!a.matches(".htt, .hti")) return go(route, onlyEdit(state.route, route)); // Edit and Cancel: the same place
+  if (e.detail) a.blur(); // a click, no key: the keys stay the list's, so a second Space closes and Enter acts on the row
+  mark(a.closest("[data-row]").dataset.row, true);
+  go(toPeek(state.route, route.params.path)); // its href is the track's own page, for another tab of the browser
 };
 
 // Home's keys. The selection is the row's key in sessionStorage, so a load and new data keep it.
@@ -365,29 +372,54 @@ const mark = (key, moved = false) => { // moved: the person moved the selection;
   store(CUR, el.dataset.row);
   el.scrollIntoView({ block: "nearest" });
 };
+// The rows that are drawn, as homeKey and selectedOf read them. path: the row's worktree, from its title's link, or null.
+const rowsNow = () => rowEls().map((e) => { const href = e.querySelector("a.htt, a.hti")?.getAttribute("href"); return { key: e.dataset.row, lane: e.dataset.lane, path: (href && routeOf(href).params.path) || null }; });
+const selected = () => selectedOf(rowsNow(), baseOf(state.route), read(CUR));
+// The person moved the selection: an open peek goes with it, so the row that Enter acts on is the one that is shown.
+const select = (key) => { mark(key, true); if (isList(state.route.page) && openNow()) go(toPeek(state.route, rowsNow().find((r) => r.key === key)?.path), true, true); };
+// What the keys that scroll move in an open track: the part the person is in, else the log of its chat or the open tab.
+const paneOf = (el) => { const own = el.closest(".clog, .tfx, .tpane"); return own && !own.querySelector(".clog") ? own : root.querySelector(".track .tpane:not([hidden]) .clog") ?? root.querySelector(".track .tpane:not([hidden])"); };
+// The tabs of a track are a tablist: the arrows, Home and End move and open, Space opens.
+const onTabKey = (e, tab) => {
+  const all = [...tab.parentElement.children], i = all.indexOf(tab), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: -1, " ": i }[e.key];
+  if (to === undefined) return false;
+  e.preventDefault();
+  const next = all.at(to % all.length);
+  next.focus();
+  go(routeOf(next.getAttribute("href")), true);
+  return true;
+};
 const onKey = (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (dialogOn(state)) { if (e.key === "Escape") { e.preventDefault(); closeDialog(); } if (e.key === "Enter" && e.target.matches?.(".wq")) e.preventDefault(); return; } // Enter in the issue search would press Start
-  if (!isList(state.route.page)) return;
-  if (isBusy(".hmain", "details.menu[open]")) return;
-  if (e.key !== "Escape" && e.target.closest?.("input, textarea, summary, select, [contenteditable]")) return; // a field or a control that has the focus keeps its own keys, also the Backlog's search box, which isBusy leaves out
-  if (["Enter", " "].includes(e.key) && e.target.closest?.("a, button")) return; // and a link or a button its own Enter
-  const cur = root.querySelector(".cur"), toast = state.toasts.at(-1);
-  const r = homeKey(e.key, rowEls().map((x) => ({ key: x.dataset.row, lane: x.dataset.lane })), cur?.dataset.row ?? null, { held: e.repeat, toast: !!toast, inside: !!e.target.closest?.(".hopen") });
+  const at = (sel) => e.target.closest?.(sel) ?? null, tab = at("[role=tab]"), search = at(".hsearch input");
+  if (tab && onTabKey(e, tab)) return;
+  const menu = root.querySelector("details.menu[open]");
+  if (menu && e.key === "Escape") { e.preventDefault(); menu.open = false; menu.querySelector("summary").focus(); } // the innermost open thing closes first
+  if (menu || (search?.value && e.key === "Escape")) return; // the browser's Escape clears a search box
+  if (e.key !== "Escape" && at("summary")) return; // a control that has the focus keeps its own keys
+  if ((e.key === "Enter" && at("a, button")) || (e.key === " " && at("button"))) return; // and a link or a button its own
+  const cur = root.querySelector(".cur"), toast = state.toasts.at(-1), rows = rowsNow(), reading = !!at(".track") || (!rows.length && !!openNow()), typing = !!at("input, textarea, select, [contenteditable]") && !(search && e.key === "Escape"); // a track that is alone has the keys wherever the focus is. A field keeps its keys, and Escape leaves it, but not the search box
+  const r = homeKey(e.key, rows, cur?.dataset.row ?? null, { held: e.repeat, toast: !!toast, inside: !!at(".hopen, .track"), reading, typing, open: !!root.querySelector(".hopen"), track: !!openNow() });
+  if (!r && reading && !typing && SCROLLS.includes(e.key)) { const pane = paneOf(e.target); if (!pane?.contains(e.target)) pane?.focus({ preventScroll: true }); } // the browser scrolls what has the focus
   if (!r) return;
   e.preventDefault();
-  if (r.cur) { if (document.activeElement?.closest(".hopen")) document.activeElement.blur(); mark(r.cur, true); } // the keys leave the open part
+  if (r.cur) { if (document.activeElement?.closest("[data-row], .track")) document.activeElement.blur(); select(r.cur); } // the keys leave the open part, and a row that had the focus
+  if (r.act === "fold") { const row = root.querySelector(".hopen").closest("[data-row]"); update({ open: null }); row.focus({ preventScroll: true }); }
+  if (r.act === "leave") e.target.blur();
+  if (r.act === "peek" || r.act === "close") { const to = r.act === "close" ? toClosed(state.route, state.under) : toggled(state.route, rows.find((x) => x.key === cur?.dataset.row)?.path); if (to) go(to); }
   if (r.act === "run") cur?.querySelector("[data-do]")?.click();
   if (r.act === "open") cur?.querySelector("[data-out]")?.click();
   if (r.act === "start") root.querySelector("a[data-start]")?.click();
-  if (r.act === "refresh") root.querySelector("form[action='/refresh'] button")?.click();
+  if (r.act === "refresh") (root.querySelector(".track form[action='/refresh'] button") ?? root.querySelector("form[action='/refresh'] button"))?.click();
   if (r.act === "toast") closeToast(toast);
 };
 
-let live = null;
+let live = null, followed = null; // followed: the address of the stream
 // The server says "changed" on each stream once it has its first digest, also after a break: what changed before it is read then.
 const follow = (url) => {
   live?.close();
+  followed = url;
   live = url && new EventSource(url);
   live?.addEventListener("changed", () => load(true));
   live?.addEventListener("progress", (e) => { // every page gets every tap's steps: taps.step knows this page's own
@@ -422,10 +454,16 @@ const watchBar = () => {
   root.addEventListener("focusin", (e) => { if (e.target.matches(".hscroll a:focus-visible")) e.target.scrollIntoView({ inline: "nearest", block: "nearest" }); });
 };
 
+// Where the list was scrolled to, by its address: the track that is alone takes the place of the list, and the way back brings the same place.
+let listed = null, scrolled = { at: null, top: 0 };
+const listAt = () => hrefOf(toClosed(listRoute(state.under)));
+const keepScroll = () => { const el = root.querySelector(".hlist"); if (el && el !== listed && scrolled.at === listAt()) el.scrollTop = scrolled.top; listed = el; };
+
+let closing = null; // the open track, until it is closed
 let chatOpen = null; // chatShown's: the chat that is mounted
 function App() {
   const [{ route, home, under, backlogs, lost, open, track, gone, lostTrack, pending, pendingTrack, start, pick, dlgFailed, said, confirm, toasts }, set] = useState(state);
-  const stream = streamOf({ home, track }), base = route.page === "start" ? listRoute(under) : route, at = openOf(base);
+  const base = route.page === "start" ? listRoute(under) : route, at = openOf(base), screen = at && trackScreen({ path: at.path, data: track, gone, failed: lostTrack }), stream = streamOf({ home, track, loading: screen?.kind === "loading", was: followed });
   chatOpen = chatShown(chatOpen, track);
   useEffect(() => {
     draw = set;
@@ -436,21 +474,31 @@ function App() {
     addEventListener("popstate", () => { const to = here(); if (to) show(to); else location.reload(); });
     root.addEventListener("input", (e) => { typed.note(e.target); if (e.target.matches(".hsearch [name=q]")) filterBacklog(); if (e.target.matches("textarea[data-pick], .wq")) pickBy(e.target); });
     watchBar();
+    root.addEventListener("scroll", (e) => { if (e.target.matches?.(".hlist")) scrolled = { at: listAt(), top: e.target.scrollTop }; }, true);
     for (const m of [systemDark, wide]) m.addEventListener("change", () => update({}));
     root.addEventListener("change", (e) => { typed.note(e.target); if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); });
     setInterval(() => {
       if (failed || state.lostTrack || live?.readyState !== EventSource.OPEN || state.home?.up === false) load(true); // no place is up: one can come up with no "changed"
-      if (live?.readyState === EventSource.CLOSED) follow(streamOf(state)); // one bad answer closes it for good
+      if (live?.readyState === EventSource.CLOSED) follow(followed); // one bad answer closes it for good
       loadBacklogs();
     }, 60000);
     for (const t of state.toasts) if (!t.sticky) setTimeout(() => closeToast(t), 6000);
     load();
     if (state.route.page === "start") loadStart();
   }, []);
-  useEffect(() => follow(stream), [stream]);
+  useEffect(() => { if (stream === followed) return; const t = setTimeout(() => follow(stream), live ? REST : 0); return () => clearTimeout(t); }, [stream]); // the rows with no track are passed too
   useEffect(() => { for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
-  useEffect(() => { if (home) mark(read(CUR)); }); // each draw can bring, drop or repaint the row
-  useEffect(() => { filterBacklog(); edges(); });
+  useEffect(() => { if (home) mark(selected()); }); // each draw can bring, drop or repaint the row
+  useEffect(() => { filterBacklog(); edges(); keepScroll(); });
+  useEffect(() => { root.querySelector(".cur")?.scrollIntoView({ block: "nearest" }); }, [at?.path]); // the list got narrower, or its row was picked by the address
+  useEffect(() => { // the track closed and took the focus with it: its row has it now, and is the selected one, however the track was opened
+    if (at) { closing = at.path; return; }
+    const row = rowsNow().find((r) => r.path && r.path === closing), el = row && rowEls().find((e) => e.dataset.row === row.key);
+    closing = null;
+    if (!el || document.activeElement !== document.body) return;
+    store(CUR, row.key); mark(row.key);
+    el.focus({ preventScroll: true });
+  }, [at?.path, !at, !!home]);
   useEffect(() => { // the part of an opened row takes the focus, never its text box: a phone would raise its keyboard, new data would wait while the person only reads, and a second Enter would press an answer
     if (!open) return;
     root.querySelector(".hopen")?.focus({ preventScroll: true });
@@ -471,7 +519,7 @@ function App() {
   }, [confirm, dialog, route.page, filled, dlgFailed]); // a link that was tapped in a dialog can go with its part
   useEffect(() => { root.querySelector(".wbad")?.scrollIntoView({ block: "nearest" }); }, [said]); // a refusal can be about a question that is not on a phone's screen
   // #page stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
-  const open1 = at && { route: base, frame: frameOf(base, widthNow()), under, screen: trackScreen({ path: at.path, data: track, gone, failed: lostTrack }), data: track, opened: !!chatOpen, low, fold: low && !document.activeElement?.closest(".tcd"), kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
+  const open1 = at && { route: base, frame: frameOf(base, widthNow()), under, screen, data: track, opened: !!chatOpen, low, fold: low && !document.activeElement?.closest(".tcd"), kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
   return html`<div id="page"><${Lists} at=${placeOf(list)} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} track=${open1} /></div>
     <${Toasts} list=${toasts} />${(pending || pendingTrack) && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ ...(pending ? { home: pending, pending: null } : {}), ...(pendingTrack ? { track: pendingTrack, pendingTrack: null } : {}) })}>New data</button>` : null}
     ${route.page === "start" ? html`<${Start} data=${start} pick=${pick} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${startKey(route.params)} draft=${!!route.params.draft} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
