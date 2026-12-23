@@ -1999,6 +1999,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A control that shows only while its parent has the focus is gone when a tap focuses the control: the press ends on the parent and nothing runs → the rule must also hold while the control itself has the focus. Prove it with two emulated taps, not by reading the CSS.
 - A walk that compares `history.length` passes also with the fault: Chrome stops at 50 entries, and a long walk is there already → compare `navigation.currentEntry.key`, and run each new check once against the old code.
 - A copy of an element that is drawn outside its parent loses the size and the colour that rules of the parent gave it → take them from the computed style before the draw, and let the check compare them.
+- A tap that draws the page anew at once puts another button under a pointer that has not moved → the second click of a double click pressed another track's Merge. Where a first click swaps the view, the second one (`detail` over 1) may press only what the first one hit.
+
 ## pr-body-hint (PR #879, 2026-12-22)
 
 - "Read the body with `2>/dev/null`" was written here three times and in the skill's own command, and the hint still got into pull request bodies, because an agent writes such a command again in its own words → when a rule only holds if each agent copies a command exactly, put the command in a script (`hooks/pr-tasks.sh`).
