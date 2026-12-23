@@ -22,3 +22,7 @@ The existing result is the signal. No polling for deploy completion, script, cou
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit d6ea718d — deviation: none — not fixed: none
