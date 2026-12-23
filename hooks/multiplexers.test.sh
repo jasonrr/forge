@@ -59,8 +59,13 @@ for name in herdr orca; do
   grep -qF -- 'git rev-parse --show-toplevel' <<<"$native_track" || fail "$name: missing main return"
 done
 return_root='common=$(git rev-parse --path-format=absolute --git-common-dir) && ROOT=$(dirname "$common") &&'
-grep -qF -- "$return_root "'path="$ROOT"' <<<"$herdr_track" || fail "multiplexers/herdr-app.md: Track return does not resolve the main checkout"
+grep -qF -- "$return_root "'tree="$ROOT"' <<<"$herdr_track" || fail "multiplexers/herdr-app.md: Track return does not resolve the main checkout"
 grep -qF -- "$return_root "'muster relay track "$MUSTER_RELAY" --cwd "$ROOT"' <<<"$relay_track" || fail "multiplexers/relay.md: Track return does not resolve the main checkout"
+# An agent's shell tool may be zsh, where these names are tied or read-only: `path=` empties PATH, `status=` is an error (#889).
+ZSH_TIED='(^|[^A-Za-z0-9_./$-])(path|cdpath|fpath|manpath|mailpath|module_path|fignore|psvar|status|argv|pipestatus)='
+if grep -nE -- "$ZSH_TIED" multiplexers/*.md skills/*/*.md engine/skills/*/*.md; then
+  fail "a line above assigns a variable that is special in zsh: use another name"
+fi
 for name in "${ADAPTERS[@]}"; do
   [ "$(grep -cF -- "From a skill that is already in the track's worktree:" "multiplexers/$name.md" || true)" = 1 ] || fail "multiplexers/$name.md: Checkout needs one paragraph for a worktree that exists"
 done
