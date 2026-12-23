@@ -1,6 +1,6 @@
 # Web Home redesign
 
-> Superseded in part (2026-12-23): a background shell command counts too (part 5, rule (a)): the row said "Needs you" while the agent waited for its own test run. A dev server holds the row for an hour at most after a Stop.
+> Superseded in part (2026-12-23): a background shell command counts too (part 5, rule (a)): the row said "Needs you" while the agent waited for its own test run. It takes the place of "Needs you: the agent waits" only, for an hour at most after a Stop (a dev server never ends), and never holds back a Merge: the command may wait for that merge.
 
 > Superseded in part (2026-12-23): on a track, Open agent stands in the foot and not in the Overview (docs/decisions/2026-12-23-open-agent-in-the-message-bar.md).
 

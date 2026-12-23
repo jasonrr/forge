@@ -261,28 +261,36 @@ WRAP = 3600  # how long helpers or commands that never end hold a run at wrappin
 
 def wrapping(session, now, pr=None):
     """Why a live session whose turn ended (a stop event: hooked keeps its time in stop_at) is not the human's move
-    yet, or None. Its helpers or background commands still run (the counts Claude Code gave at that Stop), for at most
-    WRAP: the end of each wakes the agent. Or, with pr (the saved reading): GitHub was not read or tried since the
-    Stop, so the reading may be of the pull request before this turn; that gives way after QUIET. A session stopped any
-    other way (its end, a denied dialog) has no stop_at."""
+    yet, or None. Its helpers still run (the count Claude Code gave at that Stop), for at most WRAP. Or, with pr (the
+    saved reading): GitHub was not read or tried since the Stop, so the reading may be of the pull request before
+    this turn; that gives way after QUIET. A session stopped any other way (its end, a denied dialog) has no stop_at."""
     from . import decisions  # lazy: decisions imports runs
 
     at = session.get("stop_at")
     if session.get("gone") or session.get("state") != "stopped" or not at:
         return None
-    counts = ((session.get("helpers") or 0, "helper"), (session.get("commands") or 0, "background command"))
-    left = " and ".join(f"{count} {name}{'' if count == 1 else 's'}" for count, name in counts if count)
-    if left and now - at < WRAP:
-        return f"{left} still running"
+    count = session.get("helpers") or 0
+    if count and now - at < WRAP:
+        return f"{count} helper{'' if count == 1 else 's'} still running"
     if (pr is not None and decisions.ASK_GITHUB and now - at < QUIET
             and max(pr.get("at") or 0, pr.get("tried") or 0) < at):
         return "reading the pull request"
     return None
 
 
+def commanding(session, now):
+    """Why a live session whose turn ended is not the human's move yet: its own background commands (a test run, a wait
+    for CI) still ran at that Stop, and the end of each wakes it; for at most WRAP. Else None. Kept out of wrapping and
+    busy: a command may wait for the merge itself, so it never holds back a merge."""
+    count, at = session.get("commands") or 0, session.get("stop_at")
+    if count and at and session.get("state") == "stopped" and not session.get("gone") and now - at < WRAP:
+        return f"{count} background command{'' if count == 1 else 's'} still running"
+    return None
+
+
 def busy(card, now):
     """True while an agent of the run is at work on it: a live session that asks, one that worked within QUIET, or
-    one that stopped with helpers or background commands still running."""
+    one that stopped with helpers still running."""
     return any(s.get("state") == "asking" or (s.get("state") == "working" and now - (s.get("at") or 0) < QUIET)
                or wrapping(s, now) for s in sessions(card) if not s.get("gone"))
 
@@ -346,6 +354,8 @@ def answer(run, now, presence=None, only=None):
         state, why = rest
     else:
         state, why = "waiting", "the agent stopped and waits for your message" + tasks
+    if state in ("waiting", "ended-session") and (held := next((why for why in (commanding(s, now) for s in live) if why), None)):
+        state, why = "wrapping", held
     return {"state": state, "actor": actor or ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}
 
 
