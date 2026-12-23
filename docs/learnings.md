@@ -2072,3 +2072,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A click handler on a whole row also gets the click that ends a drag, so marking text to copy it opened the row, and a mark dragged out of an open part closed it → a tap on something that holds text checks `getSelection().isCollapsed`.
 - A closed row has a chevron only when its button does not open it already (`more` in `buttonOf`) → find what opens a row by `[data-open]`, never by `.hmore`.
+
+## relay-codex-hooks (2026-12-23)
+
+- Codex updates its plugins by itself when it starts, and its hook trust is for one exact copy → a trust saved by a script was gone 7 seconds later, and the hooks ended with an error that an ACP client never sees. Set `APP_SERVER_LOGS` to a folder for codex-acp and read `hook/completed` there.
+- A probe for "do the hooks fire" ran in a scratch repository with no GitHub remote, where `muster track` makes no run and says nothing → it could not pass. Run the step by hand in the scratch first, and only then blame the agent.

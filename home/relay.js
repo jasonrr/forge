@@ -2,9 +2,10 @@
 const STATUS = { working: "working", blocked: "blocked", idle: "idle", starting: "idle" };
 
 // Kinds the relay offers, with the adapter command each needs (omp speaks ACP itself).
-// Codex is left out: engine/tests/contract/relay/gate.json has hooks-fire "fail" for it (its run did not report to muster). Put it back when that entry passes.
+// A kind whose hooks-fire fails in engine/tests/contract/relay/gate.json is not offered: its run does not report to muster.
 const KINDS = [
   { key: "claude", name: "Claude Code", adapter: "claude-agent-acp" },
+  { key: "codex", name: "Codex", adapter: "codex-acp" },
   { key: "pi", name: "Pi", adapter: "pi-acp" },
   { key: "omp", name: "omp", adapter: null },
 ];

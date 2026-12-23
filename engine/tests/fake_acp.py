@@ -116,6 +116,10 @@ def prompt(message):
         chunk(json.dumps(read_until(lambda m: m.get("id") == 0 and "method" not in m)["result"]))
         send({"id": message["id"], "result": {"stopReason": "end_turn"}})
         return
+    if text.startswith("LATE "):  # codex-acp's request_user_input_async: the question stays open after its turn
+        send({"id": 0, "method": "elicitation/create", "params": json.loads(text.removeprefix("LATE "))})
+        send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        return
     if text == "CLIENT":
         chunk(json.dumps(client))
         send({"id": message["id"], "result": {"stopReason": "end_turn"}})
@@ -145,7 +149,7 @@ def prompt(message):
                        ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_USE_BEDROCK")))
     elif "ENV" in text:
         chunk(" ".join(f"{name}={os.environ.get(name)}" for name in
-                       ("MUSTER_RELAY", "HC_TERMINAL_ID", "MUSTER_PANE", "ANTHROPIC_API_KEY", "FORGE_NEVER_ASK")))
+                       ("MUSTER_RELAY", "HC_TERMINAL_ID", "MUSTER_PANE", "ANTHROPIC_API_KEY", "FORGE_NEVER_ASK", "CODEX_CONFIG")))
     else:
         chunk("got: ")
     chunk(text)
@@ -158,6 +162,22 @@ def prompt(message):
     send({"id": message["id"], "result": {"stopReason": stop}})
     if "DEAF" in text:  # stop reading, so a big write to this adapter fills the pipe
         time.sleep(600)
+
+
+def thread_status(kind):
+    update({"sessionUpdate": "session_info_update", "_meta": {"codex": {"threadStatus": {"type": kind}}}})
+
+
+def late(result):
+    """An answer to a LATE question. As codex-acp 2.15.0 (seen live): an accepted one starts a turn that no prompt asked for."""
+    if result["action"] != "accept":
+        chunk(json.dumps(result))
+        return
+    thread_status("active")
+    chunk(json.dumps(result))
+    if result["content"].get("question_0") == "Blue":  # works until it is stopped
+        read_until(lambda m: m.get("method") == "session/cancel")
+    thread_status("idle")
 
 
 def main():
@@ -195,6 +215,8 @@ def main():
                 send({"id": message["id"], "result": {"configOptions": []}})
         elif method == "session/prompt":
             prompt(message)
+        elif method is None and message.get("id") == 0:
+            late(message["result"])
 
 
 main()
