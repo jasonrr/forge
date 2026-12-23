@@ -41,3 +41,7 @@ Followed: `2026-12-12-web-home-track-page.md`, `2026-12-22-home-redesign.md`, `2
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit d2665e70 — deviation: none — not fixed: none
