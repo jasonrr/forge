@@ -2,7 +2,6 @@
 export const RADIUS = { sm: 4, md: 6, lg: 8, xl: 12 };
 export const TEXT = { xs: 11, sm: 12, base: 13, md: 14, lg: 15, xl: 18, xxl: 20 };
 export const SPACE = { 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24 };
-const RAIL = 340;
 // The colours of the list views, [light, dark]. Three surface tones do the grouping (rail, plate, hi); any other colour is a state: you, run, red. cap: a key's top, wall: its side; p*: the yellow key.
 export const COLORS = {
   rail: ["#d7dad5", "#1e201e"], plate: ["#e6e8e4", "#272a27"], hi: ["#f6f7f4", "#323632"], hov: ["#edefeb", "#2d302d"], tone: ["#dee1dc", "#3a3e3a"], tone2: ["#d2d6d0", "#454a45"], line: ["#ced2cc", "#393d39"], edge: ["#777e79", "#8b928c"], off: ["#aab1ab", "#565c57"],
@@ -15,5 +14,5 @@ export const COLORS = {
 export const themed = (css) => css.replace(/light-dark\(((?:var\([^)]*\)|[^,()])+),(?:var\([^)]*\)|[^()])+\)/g, "$1").replace(/color-scheme:[^;}]+/g, "color-scheme:light") + "\n@supports(color:light-dark(#000,#fff)){" + css + "}";
 export const TONES = ["you", "work", "wrap", "stop", "done", "idle"];
 export const TONE_LABEL = { you: "Needs you", work: "Working", wrap: "Wrapping up", stop: "Stuck", done: "Done", idle: "Nobody is working" };
-// The CSS custom properties web Home writes at :root, from the numbers above: --r-sm..--r-xl, --t-xs..--t-xxl, --s-1..--s-6, --rail, and --f-<name> for each colour, which follows color-scheme.
-export const cssVars = () => [...Object.entries(RADIUS).map(([k, v]) => `--r-${k}:${v}px`), ...Object.entries(TEXT).map(([k, v]) => `--t-${k}:${v}px`), ...Object.entries(SPACE).map(([k, v]) => `--s-${k}:${v}px`), `--rail:${RAIL}px`, '--f-body:"Helvetica Neue",Helvetica,Arial,sans-serif', ...Object.entries(COLORS).map(([k, [light, dark]]) => `--f-${k}:light-dark(${light},${dark})`)].join(";");
+// The CSS custom properties web Home writes at :root, from the numbers above: --r-sm..--r-xl, --t-xs..--t-xxl, --s-1..--s-6, and --f-<name> for each colour, which follows color-scheme.
+export const cssVars = () => [...Object.entries(RADIUS).map(([k, v]) => `--r-${k}:${v}px`), ...Object.entries(TEXT).map(([k, v]) => `--t-${k}:${v}px`), ...Object.entries(SPACE).map(([k, v]) => `--s-${k}:${v}px`), '--f-body:"Helvetica Neue",Helvetica,Arial,sans-serif', ...Object.entries(COLORS).map(([k, [light, dark]]) => `--f-${k}:light-dark(${light},${dark})`)].join(";");

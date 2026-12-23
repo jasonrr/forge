@@ -7,7 +7,7 @@ import { CHAT_CSS } from "./chat-page.js";
 
 test("cssVars writes the sizes web Home reads", () => {
   const v = cssVars();
-  for (const s of ["--r-md:6px", "--t-base:13px", "--t-xxl:20px", "--s-4:16px", "--rail:340px"]) assert.ok(v.includes(s), s);
+  for (const s of ["--r-md:6px", "--t-base:13px", "--t-xxl:20px", "--s-4:16px"]) assert.ok(v.includes(s), s);
 });
 
 test("every tone has a label", () => {
@@ -41,4 +41,13 @@ test("the text colours can be read on each surface, in light and in dark (4.5 to
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
   for (const [text, on] of [["ink", ["rail", "plate", "hi", "tone"]], ["mid", ["rail", "plate", "hi", "tone"]], ["mute", ["rail", "plate", "hi"]], ["yout", ["rail", "plate"]], ["runt", ["rail", "plate"]], ["red", ["plate"]], ["pt", ["pcap"]], ["capt", ["cap"]]])
     for (const s of on) for (const i of [0, 1]) assert.ok(ratio(COLORS[text][i], COLORS[s][i]) >= 4.5, `${text} on ${s} ${i ? "dark" : "light"}: ${ratio(COLORS[text][i], COLORS[s][i]).toFixed(2)}`);
+});
+
+test("the CSS has no class that nothing draws", () => {
+  const code = ["app/views.js", "app/chat.js", "app/main.js", "app/taps.js", "app/logic.js", "markdown.js", "page.js", "chat-page.js"]
+    .map((f) => readFileSync(new URL("./" + f, import.meta.url), "utf8").replace(/^(export )?const [A-Z_]*(CSS|SLIM) = `[^]*?`;$/gm, "")).join("\n");
+  const classes = new Set([...(CSS + CHAT_CSS).replace(/url\([^)]*\)/g, "").matchAll(/\.([a-z][\w-]*)/gi)].map((m) => m[1]));
+  // The first letters of a class that the code puts together: a tone or an open tab, a table cell, a word of highlighted code, a status group, a width, a part of the strip.
+  const made = /^(t|al|g|x|p)-|^[wb]\d$/;
+  assert.deepEqual([...classes].filter((c) => !made.test(c) && !new RegExp("(?<![\\w-])" + c + "(?![\\w-])").test(code)), []);
 });
