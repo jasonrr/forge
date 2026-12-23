@@ -55,7 +55,7 @@ def remove_scratch(path):
 def stop_group(proc):
     try:
         os.killpg(proc.pid, signal.SIGTERM)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):  # macOS: EPERM while the group holds only dead, unreaped processes
         pass
     try:
         proc.wait(timeout=5)
@@ -64,7 +64,7 @@ def stop_group(proc):
     # The leader can exit before a descendant that ignores SIGTERM.
     try:
         os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
     try:
         proc.wait(timeout=5)
@@ -76,6 +76,8 @@ def stop_group(proc):
             os.killpg(proc.pid, 0)
         except ProcessLookupError:
             return
+        except PermissionError:  # dead, not reaped yet: look again
+            pass
         time.sleep(.05)
     pytest.fail("Scratch process group still exists", pytrace=False)
 

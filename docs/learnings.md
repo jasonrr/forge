@@ -2024,3 +2024,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - a relay session of Claude has no `AskUserQuestion` (claude-agent-acp 0.117.1) → a text that tells the agent to ask with it must also say what to do without it.
 - the relay's start thread writes a fact from the session answer while its reader thread already takes updates → an older value can replace a newer one; write the answer's value only when no update came first.
 - a start that goes around a multiplexer's own agent start loses that multiplexer's settings for new agents (Orca's permission setting) → name what is lost in the design.
+
+## killpg-eperm (issue #884, 2026-12-23)
+
+- muster: macOS `killpg` gives EPERM (`PermissionError`), not ESRCH, while a group holds only dead processes that nobody has reaped yet (300 of 300 tries) → after a kill, catch both; in a wait loop EPERM means "look again", not "gone".

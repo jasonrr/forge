@@ -291,6 +291,15 @@ def test_a_timed_out_command_whose_grandchild_holds_the_pipes_still_ends(monkeyp
     assert (e.value.stdout, e.value.stderr) == ("", "")
 
 
+def test_a_timed_out_command_that_is_already_dead_still_says_it_timed_out(monkeypatch):
+    """The command ended, but a grandchild that left the group holds the pipes. macOS answers EPERM for the group,
+    which holds only the dead command (issue 884): the error is still the timeout."""
+    monkeypatch.setattr(core, "KILLED_WAIT", 1)
+    script = "import os, time\nif os.fork() == 0:\n    os.setsid()\n    time.sleep(4)\n    os._exit(0)"
+    with pytest.raises(core.CommandError, match="no answer in 1 s"):
+        core.run([sys.executable, "-c", script], timeout=1)
+
+
 def test_a_timed_out_command_killed_inside_a_character_keeps_what_it_printed():
     """Python writes to a pipe in blocks, so the kill can cut a two-byte character in two. The failure printed first
     must stay (issue 364): the cut byte becomes U+FFFD, and the error is still a CommandError."""

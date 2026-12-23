@@ -924,10 +924,30 @@ if os.fork() == 0:
     finally:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):  # macOS: EPERM while only dead, unreaped processes are left
             pass
         proc.wait(timeout=5)
         proc.stdout.close()
+
+
+def test_stop_group_waits_while_only_dead_processes_are_left(monkeypatch):
+    """macOS answers EPERM, not ESRCH, for a group whose processes are all dead and not yet reaped (issue 884)."""
+    import os
+    import signal
+    from types import SimpleNamespace
+
+    from tests.test_messaging_live import stop_group
+
+    answers = [PermissionError, PermissionError, PermissionError, ProcessLookupError]
+    sent = []
+
+    def killpg(group, sig):
+        sent.append(sig)
+        raise answers.pop(0)
+
+    monkeypatch.setattr(os, "killpg", killpg)
+    stop_group(SimpleNamespace(pid=123, wait=lambda timeout: 0))
+    assert sent == [signal.SIGTERM, signal.SIGKILL, 0, 0]
 
 
 def test_malformed_app_server_line_is_reported_without_provider_text():
