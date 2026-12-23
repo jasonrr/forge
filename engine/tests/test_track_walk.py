@@ -386,6 +386,24 @@ def test_the_walk_of_a_release_that_waits_for_ci(ships):
     seen(card, "releasing", "engine")
 
 
+def test_the_walk_of_a_merge_that_the_queue_drops(ships):
+    """#852: GitHub queues the merge, then takes the pull request out of its queue. The head does not change."""
+    s, card = ships, ships["card"]
+    s["gh"].merge = lambda number, title: s["gh"].prs[URL].update(isInMergeQueue=True)
+    assert decisions.result_of(tap(builds(card)[0])) == "queued"
+    passes(s)
+    seen(card, "ready", "nobody")
+    assert len(builds(card)) == 1
+    s["gh"].prs[URL]["isInMergeQueue"] = False
+    passes(s)
+    seen(card, "ready", "human")
+    assert [r["status"] for r in builds(card)] == ["open", "failed"]
+    passes(s)
+    assert len(builds(card)) == 2
+    del s["gh"].merge
+    assert decisions.result_of(tap(builds(card)[0])) == "merged"
+
+
 def remove(s):
     sh("git", "-C", str(s["main"]), "worktree", "remove", "--force", str(s["wt"]))
 

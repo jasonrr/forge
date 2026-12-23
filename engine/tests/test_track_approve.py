@@ -175,6 +175,27 @@ def test_an_answer_that_reached_the_server_ends_the_question(card, server, monke
     assert [line["event"] for line in logged(card)][-1] == "tool"
 
 
+@pytest.mark.parametrize("flag", ["--deny", "--allow"])
+def test_an_answer_ends_only_its_own_ask(card, server, monkeypatch, flag):
+    """#865: the server took the answer and the agent asked for the same command again before the answer was recorded."""
+    from muster import codex_server
+    from tests.test_track_sessions import logged, saved
+
+    asks(monkeypatch, card)
+    first = of(card)["ask_opened"]
+    take = server.approve
+
+    def approve(*args, **kw):
+        got = take(*args, **kw)
+        asks(monkeypatch, card)
+        return got
+
+    monkeypatch.setattr(codex_server, "approve", approve)
+    assert tap(card, flag) == 0
+    assert saved(card)["state"] == "asking" and of(card)["ask_opened"] > first
+    assert "answer" not in [line["event"] for line in logged(card)]
+
+
 def test_an_answer_the_server_refused_leaves_the_question_open(card, server, monkeypatch):
     from tests.test_track_sessions import logged, saved
 

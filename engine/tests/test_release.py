@@ -27,6 +27,7 @@ import muster.states as states
 import muster.status as status
 import muster.track as track
 from tests import steps, stored
+from tests.test_decisions import queue_reply
 
 URL = "https://github.com/o/r/pull/7"
 HEAD = "a" * 40
@@ -162,6 +163,8 @@ class FakeGh:
                 raise core.CommandError("gh pr view: pull request unavailable")
             fields = argv[argv.index("--json") + 1].split(",")
             return json.dumps({k: v for k, v in self.prs[argv[3]].items() if k in fields})
+        if argv[:3] == ["gh", "api", "graphql"]:
+            return queue_reply(self.prs[argv[-1].removeprefix("url=")])
         if argv[:3] == ["gh", "pr", "list"]:
             head, fields = argv[argv.index("--head") + 1], argv[argv.index("--json") + 1].split(",")
             return json.dumps([{k: v for k, v in pr.items() if k in fields} for pr in self.prs.values()

@@ -6,6 +6,7 @@ import time
 import pytest
 
 from muster import cli, config, core, decisions, inbox, runs, states, track
+from tests.test_decisions import queue_reply
 from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_track import sh, tree  # noqa: F401 - fixture
 
@@ -29,6 +30,7 @@ class Gh:
                    "statusCheckRollup": [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
         self.merges = []
         self.views = []
+        self.queues, self.queue_unread = None, False  # queues: what the merge call changes when GitHub queues it
 
     def __call__(self, argv, env=None, **kw):
         if argv[0] == "git":
@@ -39,8 +41,15 @@ class Gh:
             fields = argv[argv.index("--json") + 1].split(",")
             self.views.append(fields)
             return json.dumps({k: self.pr[k] for k in fields})
+        if argv[:3] == ["gh", "api", "graphql"]:
+            if self.queue_unread:
+                raise core.CommandError("gh api graphql: exit 1")
+            return queue_reply(self.pr)
         if argv[:3] == ["gh", "pr", "merge"]:
             self.merges.append(argv)
+            if self.queues:
+                self.pr.update(self.queues)
+                return ""
             self.pr.update(state="MERGED", mergeCommit={"oid": "c" * 40})
             return ""
         raise AssertionError(argv)
@@ -295,6 +304,60 @@ def test_the_tap_merges_and_the_next_sweep_reads_the_merge(gh, capsys, monkeypat
     assert gh.merges == [["gh", "pr", "merge", URL, "--squash", "--match-head-commit", "h1"]]
     sweep(NOW + 1)  # the reading of NOW is young, but the tap marked it old: the release pass after this sweep sees the merge
     assert track.pr_of(CARD)["state"] == "merged"
+
+
+IN_QUEUE = {"isInMergeQueue": True}  # as GitHub has it: a pull request in a merge queue has no autoMergeRequest
+AUTO = {"autoMergeRequest": {"enabledAt": "now"}}
+
+
+@pytest.mark.parametrize("queued", [IN_QUEUE, AUTO], ids=["merge-queue", "auto-merge"])
+def test_a_queued_merge_that_github_drops_is_asked_again(gh, capsys, queued):
+    """#852: the head does not change, and the request that queued it is done."""
+    sweep()
+    (req,) = builds()
+    gh.queues = queued
+    code, done = tap(capsys, req)
+    assert code == 0 and decisions.result_of(done) == "queued"
+    for i in range(2):
+        sweep(NOW + 1000 * (i + 1))
+    assert [r["id"] for r in builds()] == [req["id"]]  # still queued: nothing to ask
+    gh.pr.update(isInMergeQueue=False, autoMergeRequest=None)
+    gh.queue_unread = True
+    sweep(NOW + 3000)
+    assert [r["id"] for r in builds()] == [req["id"]]  # unread is not dropped
+    gh.queue_unread = False
+    for i in range(3):
+        sweep(NOW + 1000 * (i + 4))
+    fresh, old = builds()
+    assert (old["id"], old["status"], old["outcome"]) == (req["id"], "failed", decisions.QUEUE_ENDED)
+    assert decisions.result_of(old) is None and fresh["status"] == "open" and fresh["head"] == "h1"
+    assert "ended with no merge" in fresh["questions"][0]["text"]
+    gh.queues = None
+    assert tap(capsys, fresh)[1]["outcome"] == "Merged PR #3"
+
+
+def test_a_queued_merge_that_merged_after_the_last_reading_is_not_asked_again(gh, capsys):
+    sweep()
+    (req,) = builds()
+    gh.queues = IN_QUEUE
+    tap(capsys, req)
+    sweep(NOW + 1000)
+    gh.pr.update(isInMergeQueue=False, state="MERGED")
+    sweep(NOW + 1001)  # the reading of a second ago is fresh and says ready
+    assert track.pr_of(CARD)["state"] == "ready" and [r["id"] for r in builds()] == [req["id"]]
+
+
+def test_a_push_that_ends_a_queued_merge_is_asked_about_at_the_new_head_only(gh, capsys):
+    sweep()
+    (req,) = builds()
+    gh.queues = IN_QUEUE
+    tap(capsys, req)
+    sweep(NOW + 1000)
+    gh.pr.update(isInMergeQueue=False, headRefOid="h2")
+    sweep(NOW + 1001)  # the reading still says h1
+    assert [r["id"] for r in builds()] == [req["id"]]
+    sweep(NOW + 2000)
+    assert [(r["head"], r["status"]) for r in builds()] == [("h2", "open"), ("h1", "done")]
 
 
 @pytest.mark.parametrize("rollup, words", [

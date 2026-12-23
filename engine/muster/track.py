@@ -455,12 +455,13 @@ def one_line(text):
 def answered(card, target):
     """The agent's own server took Home's answer to this ask, so the question is over now (#855). No hook says so: none
     comes for a declined command, and an allowed one reports only when it ends. The event log gets the line that ends
-    the wait. A session that a hook moved on meanwhile, or that asks for another command, is left as it is."""
+    the wait. A session that a hook moved on meanwhile, or that asks again, is left as it is: each ask has its own
+    stamp, since two asks for one command have one fingerprint (#865)."""
     path = session_dir(card) / f"{session_name({'session_id': target.get('session')})}.json"
     with open(path.with_name(path.name + ".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         saved = json.loads(path.read_text())
-        if saved.get("state") != "asking" or (saved.get("ask") or {}).get("sha") != target["ask"]["sha"]:
+        if saved.get("state") != "asking" or saved.get("ask_opened") != target.get("ask_opened"):
             return
         now = time.time()
         saved.update(state="working", ask=None, at=max(now, saved.get("at") or 0))
@@ -1128,8 +1129,7 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 saved.update(state="working", ask=None, gone=False)
         elif event == "ask":  # a held ask whose request ended (Home's Deny: Claude goes on) is over at the next tool
             opened = ask_of(payload)
-            if opened.get("nowait"):
-                saved["ask_opened"] = max(time.time_ns(), (saved.get("ask_opened") or 0) + 1)
+            saved["ask_opened"] = max(time.time_ns(), (saved.get("ask_opened") or 0) + 1)  # each ask's own stamp
             if bridged:
                 opened["held"] = True
             saved.update(state="asking", ask=opened)
@@ -1581,13 +1581,20 @@ def ended_at(req):
 
 
 def ask_merge(card, run, pr):
-    """The Merge request of a ready pull request, made once per head while one is open, answered, executing or done; the requests of an older head go stale."""
+    """The Merge request of a ready pull request, made once per head while one is open, answered, executing or done; the
+    requests of an older head go stale. One that ended as queued ends as failed once GitHub no longer merges the pull
+    request by itself (a check failed in the merge queue, or auto-merge was turned off), and the next one asks (#852):
+    the same rule as states.queue_ended for a Sandboxed run."""
     from . import decisions, progress  # lazy: both import runs
 
     found = decisions.for_run_card(card, "build")  # newest first
-    if any(r.get("head") == pr.get("head") and r.get("status") in ("open", "answered", "executing", "done")
-           for r in found):  # a failed one is handed back, a stale one is gone: neither blocks
-        return
+    held = next((r for r in found if r.get("head") == pr.get("head")
+                 and r.get("status") in ("open", "answered", "executing", "done")), None)
+    if held:  # a failed one is handed back, a stale one is gone: neither blocks
+        # ponytail: one gh call a sweep while a merge is queued, as states.outside has; a webhook would be the upgrade
+        if decisions.result_of(held) != "queued" or decisions.queue_state(pr["url"], head=pr["head"]) != "OPEN":
+            return
+        decisions.transition(held["id"], ("done",), "failed", **decisions.ended_as(None, decisions.QUEUE_ENDED))
     last = next((r for r in found if r.get("head") == pr.get("head")), None)
     if last and last.get("status") == "stale" and ended_at(last) >= (pr.get("at") or 0):
         return  # the reading is older than this head's dead request: one that could not be saved (#460) asks nothing
@@ -1597,7 +1604,8 @@ def ask_merge(card, run, pr):
         "build", card, run={"repo": run["repo"], "branch": run["branch"], "base": base, "kind": KIND}, head=pr["head"],
         base=base, pr=pr["url"], review="", summary="", feedback=None, activation=None, cycle=1, proposal=None, wait=None,
         actions=["merge"], choices=[[label]], recommended=None, hints=[f"• {label}: puts it into {base} now, as it stands."],
-        **decisions.asked("build", f"{name} is ready. Merge it?", [{"label": label, "description": ""}]))
+        **decisions.asked("build", f"The queued merge of {name} ended with no merge. Merge it again?" if held
+                          else f"{name} is ready. Merge it?", [{"label": label, "description": ""}]))
     decisions.stale_others(card, ("build",), req["id"], "superseded by a newer head")
 
 

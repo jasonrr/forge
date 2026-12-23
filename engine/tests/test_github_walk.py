@@ -36,6 +36,8 @@ One fix to judge against this table: one reader of pull request facts, asked on 
 | recommended, checks cancelled after the recommendation | holds  | #437             |
 | recommended, merge queued and still queued             | holds  | #383             |
 | recommended, merge queued and then the checks fail     | holds  | #383             |
+| recommended, in the merge queue (no auto-merge)        | holds  | #852             |
+| recommended, removed from the merge queue              | holds  | #852             |
 | recommended, merge queued and then merged              | holds  | #383             |
 | recommended, merge queued and then closed unmerged     | holds  | #383             |
 | recommended, merge state UNKNOWN then CLEAN            | holds  | test_merge_unknown.py covers the tap (#150) |
@@ -165,6 +167,21 @@ def queued_then_checks_fail(p):
                       statusCheckRollup=[run_check(conclusion="FAILURE")])
 
 
+def in_the_merge_queue(p):
+    """The human taps Merge in a repository with a merge queue: the pull request is in it, with no auto-merge (as GitHub
+    has it)."""
+    gh = p["gh"]
+    gh.merge = lambda number, title: gh.prs[PR].update(isInMergeQueue=True)
+    tap(p, "merge")
+
+
+def removed_from_the_merge_queue(p):
+    """A check fails in the queue: GitHub takes the pull request out, and it stays open."""
+    in_the_merge_queue(p)
+    flush()
+    p["gh"].prs[PR]["isInMergeQueue"] = False
+
+
 def queued_then_merged(p):
     """The human taps Merge; GitHub queues it. Then the checks pass and GitHub merges it."""
     queue(p)
@@ -232,6 +249,8 @@ PROBES = [
     probe("recommended", checks_cancelled, "recommended", {"human"}, extra=failed_check_is_read),
     probe("recommended", queued_still_on, "merging", {"engine"}),
     probe("recommended", queued_then_checks_fail, "recommended", {"human"}),
+    probe("recommended", in_the_merge_queue, "merging", {"engine"}),
+    probe("recommended", removed_from_the_merge_queue, "recommended", {"human"}),
     probe("recommended", queued_then_merged, "merged", NOBODY),
     probe("recommended", queued_then_closed, "finished", {"coordinator"}),  # as a finished run closed unmerged is
     probe("recommended", unknown_then_clean, "recommended", {"human"}),
