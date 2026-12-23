@@ -6,7 +6,7 @@ import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { EMPTY } from "./model.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, actsHere, OPEN_AGENT, NOT_IN_HERDR, streamOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, actsHere, OPEN_AGENT, NOT_IN_HERDR, streamOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, footOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
@@ -878,19 +878,37 @@ test("Track: the plan's count is the one of the list, also when only the run kno
   assert.doesNotMatch(txt(one(pr, "p", "tpr")), /·\s*(·|$)/);
 });
 
+test("Track: what the foot of an open track holds", () => {
+  const focus = { label: OPEN_AGENT, focus: { key: "k" } }, href = { label: OPEN_AGENT, cls: "btn", href: "/track?tab=chat" }, off = { label: OPEN_AGENT, off: NOT_IN_HERDR }, stop = { label: "Stop", post: "/stop" };
+  const none = { reply: { questions: [] } }, noReply = { noReply: { card: "c", why: "w" } }, questions = { reply: { questions: [{ text: "q" }] } };
+  const foot = (open, ask, chat, more = {}) => footOf({ acts: open ? [stop, open] : [stop], ask, chat, edit: null, talks: false, ...more });
+  assert.deepEqual(foot(focus, none, true), { reply: none, message: false, open: focus });
+  assert.deepEqual(foot(focus, null, true), { reply: null, message: true, open: focus });
+  assert.deepEqual(foot(href, null, true), { reply: null, message: true, open: null });
+  assert.deepEqual(foot(href, none, true), { reply: none, message: false, open: href });
+  assert.deepEqual(foot(focus, noReply, true), { reply: null, message: true, open: focus });
+  assert.deepEqual(foot(focus, noReply, false), { reply: noReply, message: false, open: focus });
+  for (const ask of [{ requests: [{}] }, { approve: {} }, questions]) assert.deepEqual(foot(focus, ask, true), { reply: null, message: true, open: focus });
+  assert.deepEqual(foot(off, null, false), { reply: null, message: false, open: off });
+  assert.equal(foot(null, null, false), null);
+  for (const more of [{ edit: {} }, { talks: true }]) for (const ask of [null, none]) assert.equal(foot(focus, ask, true, more), null);
+});
 test("Track: every form of a track posts its place, each part of it once; what waits for the person is on every tab", async () => {
   const MERGE = { id: "rq9", kind: "build", backend: "files", run_card: "c9", questions: [{ text: "Merge it?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], recommended: "merge" };
   const RUN = { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", worktree: "/w/feat-x" };
   for (const tab of ["overview", "plan"]) for (const [opts, card, foot] of [[{ run: {}, requests: [MERGE] }, ["/answer", "/answer"], []], [{ run: RUN }, [], ["/reply"]], [{ run: { ...RUN, reply: false, runState: "asking", approve: { text: "Bash: ls", id: "s1" } } }, ["/approve"], []], [{}, tab === "plan" ? null : [], []]]) {
     const data = await trackData({ tab }, opts), list = trackTree(data), formsIn = (c) => isClass(list, c).flatMap((n) => under(n)).filter((n) => n.tag === "form"), forms = [...formsIn("tcd"), ...formsIn("tft")];
-    assert.deepEqual(formsIn("tcd").map((n) => n.props.action), card && [...card, ...data.rail.acts.filter((a) => !a.href && !a.done).map((a) => a.post ?? "/focus")] || []);
-    assert.deepEqual(formsIn("tft").map((n) => n.props.action), foot);    for (const f of forms) for (const [k, v] of Object.entries({ ...PLACE, tab })) assert.deepEqual(under(f).filter((n) => n.props.name === k).map((n) => n.props.value), [v], f.props.action + " " + k);
+    assert.deepEqual(formsIn("tcd").map((n) => n.props.action), card && [...card, ...data.rail.acts.filter((a) => a.label !== OPEN_AGENT && !a.href && !a.done).map((a) => a.post ?? "/focus")] || []);
+    assert.deepEqual(formsIn("tft").map((n) => n.props.action), [...foot, ...(data.rail.acts.some((a) => a.label === OPEN_AGENT && a.focus) ? ["/focus"] : [])]);
+    for (const f of forms) for (const [k, v] of Object.entries({ ...PLACE, tab })) assert.deepEqual(under(f).filter((n) => n.props.name === k).map((n) => n.props.value), [v], f.props.action + " " + k);
   }
 });
 
 test("Track: with a chat and no reply that the run takes, the foot leads to the chat, but not from the chat itself nor under an open editor", async () => {
   const foot = (d) => isClass(trackTree(d), "tft").flatMap((n) => under(n)).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href.includes("tab=chat")]), RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 }, d = await trackData({ tab: "plan" }, { relays: [RELAY] });
   assert.deepEqual([foot(d), foot(await trackData({ tab: "chat" }, { relays: [RELAY] })), foot({ ...d, pane: { ...d.pane, edit: { text: "", base: "", file: "x.md", branch: "b" } } }), foot(await trackData({ tab: "plan" }))], [[["Message the agent", true]], [], [], []]);
+  const opened = (act) => { const l = isClass(trackTree({ ...d, rail: { ...d.rail, acts: [{ label: OPEN_AGENT, ...act }] } }), "tft").flatMap((n) => under(n)); return [l.filter((n) => n.tag === "a").map(txt), l.filter((n) => n.tag === "form").map((n) => n.props.action)]; };
+  assert.deepEqual([opened({ focus: { key: "k", repo: "/r/forge", track: "/w/feat-x", tab: "plan" } }), opened({ cls: "btn", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat" })], [[["Message the agent"], ["/focus"]], [["Message the agent"], []]]);
 });
 
 test("Track: an empty tab says what it waits for, with the row's step and no Pause; a file that cannot be read says so", async () => {
