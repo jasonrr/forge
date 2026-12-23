@@ -36,3 +36,4 @@ Forge's hook says no. The setting is not used.
 ## Deviations
 
 - T1 commit 27f03a30 — deviation: none; one more test case (`MUSTER_PANE` set) after the review — not fixed: none
+- T2 commit 4cc747f2 — deviation: `muster relay list` leaves `mode` out, because the contract fixture of web Home fixes its keys; the denial message now also serves an agent with no `AskUserQuestion` (the review read in claude-agent-acp 0.117.1 that a relay session has none) — not fixed: none
