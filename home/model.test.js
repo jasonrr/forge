@@ -1038,16 +1038,16 @@ test("release: a Full access run's merged pull request is drawn by its release, 
   assert.match(runLine({ run: held }).join(" · "), /following the deploy.*Worktree unavailable/);
   const run = { ...held, worktreePresence: "available", worktreeOwn: true };
   assert.deepEqual(runLine({ run }), ["full access", "🚀 PR #12 released to production · following the deploy"]);
-  for (const [runState, actor, lane] of [["merged", "human", "needs"], ["releasing", "engine", "flight"], ["live", "cleanup", "done"], ["not-live", "human", "needs"], ["not-live", null, "done"], ["not-released", null, "done"]]) {
+  for (const [runState, actor, lane] of [["merged", "human", "needs"], ["releasing", "engine", "done"], ["live", "cleanup", "done"], ["not-live", "human", "needs"], ["not-live", null, "done"], ["not-released", null, "done"]]) {
     const muster = { "": { runs: [{ ...run, runState, actor, at: Date.now() / 1000 }], requests: [] } };
     const { items } = homeGroups({ muster }).find((g) => g.key === lane);
     assert.deepEqual(items.map((t) => t.run.card), [run.card], `${runState} ${actor}`);
   }
 });
-test("release: a merged track with an open request needs you, a deploying one is in progress, a live one is done and says so", () => {
+test("release: a merged track with an open request needs you, deploying and live ones stay in Done", () => {
   const tr = (over) => tracks(input({ root: "/r", nwo: "me/r", prs: [{ ...input().prs[0], state: "MERGED" }], ...over })).find((t) => t.branch === "feat/ring");
   assert.equal(tr({ runs: [{ ...RUN, state: "held" }], requests: [{ ...ASK, release: { ask: "waiting" } }] }).group, "needs");
-  assert.equal(tr({ runs: [{ ...RUN, state: "deploying" }] }).group, "flight");
+  assert.equal(tr({ runs: [{ ...RUN, state: "deploying" }] }).group, "done");
   assert.equal(tr({ runs: [{ ...RUN, state: "live" }] }).group, "done");
   assert.equal(tr({ runs: [{ ...RUN, state: "waiting" }] }).group, "done"); // phase 4's rule stands: merged, and nothing is asked
   assert.deepEqual(["held", "deploying", "live", "released", "not-live", "rolled-back", "merged", "x"].map(releaseWord), ["held for later", "deploying", "live", "released", "not live", "rolled back", "waiting for release", null]);
@@ -1066,7 +1066,7 @@ test("release: a Done row says live, held or rolled back, by the run whose pull 
 });
 test("release: a run row links to its deploy while it deploys or is not live, and to its pull request otherwise", () => {
   const it = (state, deploy) => ({ path: null, pr: null, repo: "r", on: null, agents: [], requests: [], run: { ...RUN, state, pr: "https://github.com/me/r/pull/5", release: { branch: "production", state, deploy } } });
-  const row = homeRow("flight", it("deploying", "https://github.com/me/r/actions/runs/55"), 1e12);
+  const row = homeRow("done", it("deploying", "https://github.com/me/r/actions/runs/55"), 1e12);
   assert.equal(row.url, "https://github.com/me/r/actions/runs/55");
   assert.equal(row.urlLabel, "Open deploy");
   assert.equal(homeRow("needs", it("not-live", "https://github.com/me/r/actions/runs/55"), 1e12).urlLabel, "Open deploy");
