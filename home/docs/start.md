@@ -4,7 +4,7 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 ## The adapter and the places an agent opens
 
-`adapter.js` is its adapter for the loader core (`load.js`): commands through `node:child_process`, a cache in memory, one machine (every `on` is null).
+`adapter.js` is web Home's adapter for the loader core (`load.js`): commands through `node:child_process`, a cache in memory, one machine (every `on` is null).
 
 `herdr-app.js` holds every command line of the multiplexer (the Herdr desktop app); another multiplexer is another file with the same five functions (`look`, `kinds`, `open`, `focus`, `events`): `relay.js` is the relay's, and the server loads both, lists the agents of both, and takes the repositories of both.
 
