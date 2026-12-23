@@ -41,10 +41,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A plan that pastes the ask wording into a second module while exporting the command check from the first → review flags the drift anyway; when a rule is exported to keep one copy, export the strings that go with it too.
 - A bug copied from an existing file (`routing.ts` had the same string-only prompt handling on `main`) → "follows the existing pattern" is not evidence the pattern works in a host it was never run in.
 
-## show-local-window (PR #73, 2026-11-29)
-
-- A plan probe that fakes a header window's mirror with `sh -c 'echo …; sleep'` → the header's own kept-window guard (`check(mirror, ["mirror", serve])`) says "no" and closes the window at once, and closing an overlay window removes its terminal; a probe for a view with a self-check must satisfy that check (here argv `sh -c … sh mirror <serve>`).
-
 ## import-muster (PR #80, 2026-11-29)
 
 - The worktree bootstrap only runs when a session starts in the worktree, and a controller that entered it with `EnterWorktree` never triggers it → the per-task reviews saw a clean tree and missed what the branch reviewers (fresh sessions) hit at once.
@@ -62,10 +58,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## muster: clarify-code-organization (2026-10-19)
 
 - Moving functions between modules keyed by bare name → `launch`, `recover`, `relaunch`, `note` and `log` exist in both core and runs, so a name-keyed map rewrites intake's own `launch()` calls to `adhoc.launch`; key every move by (source module, name), and qualify only references that resolve to a module global (symtable), never locals that share the name (`run`, `plan`).
-
-## muster: activation-after-merge (2026-10-21)
-
-- A prompt edit committed straight to main without `MUSTER_REGOLD=1` (1296583, c459877) → main carried two failing tests (`test_brief_keeps_forbidden_list`, the prompt goldens) until the next prompt change; regenerate the goldens and fix the needles in the same commit as any prompt edit.
 
 ## muster: orca-host (PR #73, 2026-11-12)
 
@@ -101,12 +93,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## orchestrator (PR #173, 2026-12-01)
 
-- An implementer brief that only cites the standard's "test first" line → sonnet implementers wrote tests and code in one pass on T2 and T3; an explicit "paste the failing output before production code" line in the brief fixed it from T4 on.
 - Per-task reviews that each read one task's diff passed every task clean, and the branch review still found three p1s, all in crash/replay windows between saves and side effects (build_done, rewait, a shared Stop marker) → a plan that adds a new step with a side effect (a merge, a card completion) should name its replay test per save point, not leave it to review.
-
-## decide-together (PR #188, 2026-12-01)
-
-- `.claude/dev-loop.md` is tracked in this repo, though AGENTS.md and the skills call it gitignored → a rule that reads the level from "the dev-loop file here" lets a branch set its own level; check `git ls-files .claude` before trusting a config file as the operator's (#191).
 
 ## muster: plan-review-recheck (2026-12-01)
 
@@ -115,10 +102,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## multiplexer-adapters (PR #198, 2026-12-02)
 
 - A plan's shared rules section does not reach an implementer who is given one task → each task must say to read that section, or the brief must paste it.
-
-## agent-models (PR #200, 2026-12-02)
-
-- A skill that reads a new line from the gitignored dev-loop file inherits whatever seeding that skill does: build and review-branch copy the file into a fresh worktree, plan does not → a new dev-loop line read by plan is silently absent in a /forge:start worktree (issue #204).
 
 ## dev-loop-main-ref (PR #273, 2026-12-03)
 
@@ -179,7 +162,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## web-home (PR #347, 2026-12-06)
 
 - In Code Mode the Agent tool returns at once with async_launched, so a script that awaits it does not wait for the coder → a build's coder and reviewer ran side by side; wait on a report file that the subagent writes last, with a shell loop (a file-exists poll in the script counts as script time and ran into the 600 s limit).
-- The plan's home/AGENTS.md text names three lock controls, but server.js also checks the Host on the local port (against DNS rebinding) → a later agent that trusts the list could remove that check; the next change to home/AGENTS.md should name it.
 
 ## one-run-state (PR #390, 2026-12-07)
 
@@ -240,9 +222,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## harness-env-and-xdist-loadgroup (PR #708, 2026-12-16)
 
 - Ownership evidence recorded in a first pass can be repointed by the installer before the link is created → re-read it at the moment of the write; the re-read→link window is inherent without a shared lock, the same one `scripts/install-herdr-mod.sh` has between its `readlink` and `ln -s` (PR #708 review).
-## stop-run (PR #715, 2026-12-16)
-
-- muster: a new command also changes the exact dispatch table in `tests/test_cli.py` → include that file in the command's scoped verification.
 
 ## home-harness-model-pickers (PR #730, 2026-12-17)
 

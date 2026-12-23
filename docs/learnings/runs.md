@@ -14,7 +14,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - Removing a worktree without checking the pane's agent state yourself → a live agent loses its checkout; check state before `worktree remove`.
 - Idle judged from a clock or a single sample → false idle; idle is a persisted first-seen time of an unchanged fingerprint.
-- Trusting `kanban show --json` for the block kind → it lacks `block_kind`; read it from the board sqlite read-only.
 - Treating an untrusted-path `agent_not_ready` as a failure → a retry loop on a question only a person can answer; it is a person-wait.
 
 ## muster: issue-run outbox (issue #5, 2026-10-07)
@@ -33,28 +32,10 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - A ✓ label written right after the PermissionRequest hook prints its answer → it confirms the stdout write, not that Claude applied it (the pane can win, or Claude can exit, at the same moment); label what muster knows ("Sent to Claude") and keep ✓ for outcomes muster verified.
 
-## muster: run topics (issue #24, 2026-10-09)
-
-- Hermes's Telegram sends retry a gone thread without it (to General), and `SendResult` does not say which thread a message landed in → muster cannot tell from a send that a topic was deleted; probe the topic itself (`reopen_forum_topic`: TOPIC_NOT_MODIFIED when open, "thread not found" when deleted), and never answer a muster message found outside its topic.
-- A subscription with `--chat-type forum` → the coordinator's wake gets session `…:forum:<chat>:<thread>` while the human's replies in that topic are `…:group:…` (the adapter builds inbound sources with "group"); keep the configured chat_type and add only `--thread-id`.
-- Presenting a request the moment its new topic exists, then running the repair that re-presents the run's open requests → the prompt was sent twice; hold presentation until the repair for that thread has run.
-
 ## muster: labelled buttons (issue #22, 2026-10-09)
 
 - Putting option labels on buttons cut to a phone-safe width → two labels sharing a long prefix (`… us-east-1` / `… us-west-2`) or a blank label give buttons the human cannot tell apart, which Hermes's numbered buttons never did; number the buttons (and their body lines) whenever plain labels would collide or be blank.
-- A topic name built from the readable title alone (`app#24 Fix it`) → two runs with the same title match the same topic-created notice and can adopt each other's topic; end every name with the ledger id and ignore a notice that matches more than one run.
-- Hermes's `create_handoff_thread` returns None for every failure, including a timeout after Telegram made the topic → a retry on None can make a second topic; call create once per destination and, without the notice, fall back rather than retry.
 - A repair that writes "done" after a loop that logs and skips failed card subscriptions → the coordinator's wake stays on the dead topic with no retry; keep the unmoved cards, retry them, and mark done only when notify-list shows each one at the new destination and not the old.
-
-## muster: retired run topics (issue #28, 2026-10-10)
-
-- A topic retired only by the step that removes the worktree (cleanup's `conversation.finish`) → a ledger archived by hand, or a workspace removed by hand, left its topic `open`, and the deleted-topic probe made a new one when the human deleted it; gate every create and reopen on a fresh board read of the ledger (`archived` → delete, never recreate), and write `closed`/`deleted` only after Telegram confirms the call.
-- Treating "no such task" from `hermes kanban show` as archived → a gateway pointed at the wrong board (or HERMES_HOME) would read every run as gone and delete every topic; delete only on an explicit `archived`.
-
-## muster: duplicate error reports (issue #34, 2026-10-16)
-
-- A first design keyed duplicates on arrival time (60 min window) → it holds every unrelated report in the window and still cannot tell one incident from two; the human redirected to a cheap model judgment through Hermes's own `ctx.llm` + `register_auxiliary_task`, with the live run's agent making the final call.
-- Blocking a held card `--kind needs_input`, then unblocking it on release → the run's own later `needs_input` block sends the card to triage (same-kind re-block); hold with a generic block.
 
 ## muster: finished runs with a vanished worktree (issue #33, 2026-10-16)
 
@@ -90,38 +71,13 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - Making a tap act at once (one-tap send-back) → requests already on screen were created under the old rules (their card never showed the feedback), so the new fast path would have sent text the human never saw; gate the new behavior on a field only new requests carry (`hints`) and keep the old confirmation for the rest.
 
-## muster: slack-working-and-review-order (2026-10-20)
-
-- A coordinator review woken by a kanban card in a Slack thread → Hermes posts its tool-activity bubble at the coordinator's first tool call, so Muster's finished review always lands below it (Slack orders replies by post time), and `display.platforms.slack.cleanup_progress` likely never fires for these turns (an authority-admitted wake replies through `session_ingress.deliver_response`, which skips the post-delivery callbacks); lead to the review from the thread parent instead of trying to reorder replies.
-- Adding a field to the Slack thread parent that appears after the status line was edited (the review's permalink) → `gateway.scan` runs `progress_pass` before it presents requests and `progress.due` only re-edits on new text, so the parent would never show it; refresh the parent where the field is saved.
-
-## muster: markdown-decision-attachments (2026-10-20)
-
-- Trusting Hermes's public `adapter.send_document` result → on a failed upload both the Slack and Telegram adapters post a "couldn't send file" notice and return that notice's `success=True`, so a caller would claim a file the human never got; Slack uploads through Bolt's `files_upload_v2` (it raises), Telegram through `hermes_private.send_document` with an `on_error` that returns the failure.
-- Expecting a permalink from `files_upload_v2` → `files.completeUploadExternal` answers only `{id, title}` per file; ask `files_info` for the permalink, and say "the files in this thread" without it.
-- Recording only which files a Telegram card got → a deleted topic remade by the repair re-presents the card in the new topic, which then said "the Markdown files above" over none; record the topic with the files and send them again when the card's topic differs.
-
-## muster: slack-acceptance (2026-10-20)
-
-- The "slack-working-and-review-order" guess that `cleanup_progress` never fires for wake turns → wrong: against a real gateway the coordinator's bubble is posted and deleted within a second of its turn; the stale reply that stays is the notifier's "🔍 … is reviewing" ping, on both the design and the PR path.
-
-## muster: stale-review-notices (2026-10-20)
-
-- A card subscribed `notify+wake` → Hermes's notifier posts its completion as a thread reply that Muster never gets an id for, so it can never be retired. For a notice the status message already carries, subscribe `wake` (Hermes still wakes the coordinator with the summary as handoff), and switch a long-lived card's mode in place with `notify-subscribe` naming only its row key and `--delivery-mode` (last-write-wins).
-
 ## muster: hermes-update-2026-11-01 (PR #72, 2026-11-01)
 
 - muster's cards bypass Hermes's `_ask_human`/`clarify_tool`, so they missed `agent.redact.redact_approval_display` (all secret shapes, hidden characters shown) → `core.display` applies it at render; requests keep raw labels because answers map back by index. `tests/fake_hermes.py` replaces `agent.redact` wholesale, so a new function muster calls there must be added to the fake or the Telegram gateway tests fail silently in a background handler.
-- A card has a second text besides its blocks: `shared.fallback` builds the notification/screen-reader text from the raw question → redacting only `render`/`buttons` left the secret in the push notification; any display rule must cover `fallback` too.
-
-## muster: activate-alert-pr-link (2026-11-14)
-
-- A link saved only in a card's body (the Activate card's "ledger … | <url> | head …") never reaches the human: Hermes's needs-input alert shows just the title and the block reason → anything the human must act on from the alert goes in the block reason.
 
 ## muster: standalone-muster (PR #89, 2026-11-21)
 
 - argparse with `exit_on_error=False` still calls `error()` for missing args but raises `ArgumentError` for a bad `choices=` value → a parser meant to raise one error type needs both the `error()` override and an `ArgumentError` catch.
-- A CLI answer path built on `decisions.answer_part` must skip "duplicate" slots as the channels do, and the channels' "covered Approval" rule lives only in `gateway.S.covered` (memory) → any new decision surface has to re-derive it from `decisions.approval_slot`; a public helper in decisions.py would stop the drift.
 - Standalone `runs.acked` returning True made `runs.flush` mark a run `closed` the moment its card was done, and the plan used "not closed" as "review pending" → under Hermes `closed` meant "the wake was delivered"; when a backend has no notifier, a delivery flag cannot stand in for "reviewed". Key a review queue on the review artifact (a build request), not on delivery state.
 - A file-per-record store keyed by a CLI argument (`ledger.load(card)`) was a path traversal until review → validate ids against the generator's shape at the one load function, the way `inbox.ID` guards request ids.
 
@@ -152,14 +108,12 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## muster: home-stale-runs (2026-12-01)
 
-- muster: cleanup's `settle()` walked only `conversation.every()` (runs with a chat topic) → on a machine with no chat channel no finished run was ever retired, `status --json` kept every old run, and Forge Home showed weeks of merged work as In progress and stale blocked runs as Needs you. It now walks every run record too.
 - muster: `status --json` lists only open decision requests (answered and executing ones vanish) → a surface cannot tell from status alone whether archiving a run is safe (an answered by-itself merge still runs on an archived card); Home offers Archive only on runs the engine itself marked blocked.
 
 ## muster: blocked revision (PR #169, 2026-12-01)
 
 - A send-back leaves the ledger card done, and `adhoc.reconcile` (the idle page) runs only while it is ready → anything a revision needs a human for must open its own wait in `deliver()`'s done branch, or it is only a log line (issue 161).
 - A pipeline run's prompt closes no wait card (the pipeline owns its own), and a finished pipeline keeps its coder pane for send-backs → a wait opened from `deliver()` on such a run needs its own close, or its marker swallows every later wait.
-- A file that remembers which card muster opened is lost by one failed `block` or `archive` between the two writes → ask the board instead: the card's block comment already says what opened it, and a retry reads the same answer.
 
 ## muster: orchestrator (2026-12-01)
 
@@ -379,10 +333,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: a refusal written for a tap (`--choice`) missed the same answer typed as a note, because `decisions.shape` counts a note equal to a label as that choice → a guard on a choice checks every input that `shape` maps to it, in the engine and in Home.
 - muster: a typed note on a Full access run's Merge request went down the Sandboxed send-back path, found no pane, was lost and ended the request → a path written for one kind of run must be checked for the other kind before a new screen leans on it.
 
-## secret-masking (2026-12-16)
-
-- A secret pattern that starts with \b misses a token right after an escape a repr writes (\n, \x0b): the escape ends in a letter, so there is no word break → redact.GITHUB also starts after those escapes.
-- A masked label can match two raw choices (two tokens that differ only in the secret) → decisions.shown numbers a repeat " (2)", so each shown label maps back to one choice.
 ## stop-run (PR #715, 2026-12-16)
 
 - muster: placing a Stop check before merge readback interrupts recovery → read GitHub before deciding whether cancellation permits another action.
@@ -422,7 +372,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A successful status command can omit unreadable run records or failed rows → consumers must not assume its run list proves completeness; the unchanged engine boundary is tracked in #763.
 ## muster: engine-lose-work (PR #764, 2026-12-17)
 
-- tomlkit arrays include standalone comment groups with Null values → collecting comments by value-not-None alone duplicates them on every configure save; distinguish actual value groups and test repeated saves plus shrinking to empty.
 - O_NOFOLLOW protects only the final path component, and opening with O_TRUNC destroys bytes before fstat can refuse a hard link → traverse relative parents by descriptor and validate the opened regular, single-link inode before any write.
 
 ## state-names (PR #761, 2026-12-17)
