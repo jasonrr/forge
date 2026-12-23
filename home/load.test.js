@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -838,7 +838,12 @@ test("the engine actions are in actions.js, and load.js keeps none", () => {
 
 test("the agent files and the glossary say how Home is built", () => {
   const rd = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
-  const home = rd("./AGENTS.md");
+  const map = rd("./AGENTS.md"), dir = new URL("./docs/", import.meta.url);
+  for (const name of ["server-and-safety", "lists", "track-page", "start", "keys", "design"]) {
+    assert.ok(existsSync(new URL(`${name}.md`, dir)), name);
+    assert.ok(map.includes(`](docs/${name}.md) — Read when `), name);
+  }
+  const home = [map, ...readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => rd(`./docs/${f}`))].join("\n");
   assert.match(home, /load\.js/);
   assert.match(rd("../AGENTS.md"), /need not be looking at/);
   assert.match(rd("../GLOSSARY.md"), /^\*\*Adapter\*\*:$/m);

@@ -1,0 +1,155 @@
+# Web Home: the Track page and its chat
+
+Paths are from the repository root. The root `AGENTS.md` applies too.
+
+## The page
+
+The Track page (`GET /track?repo=&path=&tab=` is the shell; the app draws it from `GET /api/track`) shows one track: a row whose item has a worktree links to it (not the row of a release with more than one change, until it is answered).
+
+`tab` is one of `TABS` in `page.js`; none or an unknown one is the Overview (the plan's tasks). Every tab is always there: `tabs` in the JSON gives each its name, its count and `empty`, and `tabEmpty` in `app/logic.js` is the one place that says what an empty tab says and its one way on, so a tab is never blank (a Sandboxed run has a Chat tab that says it has none).
+
+The server compares `path` with its own rows and never opens it. Each form there also sends `track` (the worktree) and `tab`, so every way back leads to that page; a new form does the same.
+
+`Track` in `views.js` draws an open track inside the shell of the lists, with the rail beside it: the header (repository, branch, title, the status with the list's own words and icon, the six phases), the tabs (a tablist of links; the open one is in the address), the tab's content, the facts (what is linked, where it runs, the last change) and a foot.
+
+The foot is on every tab but under an open editor and over a chat, and holds the Reply box, or "Message the agent", which leads to the Chat tab (with a chat and no reply that the run takes, or while a question is answered in the card), and right of it Open agent, unless it and "Message the agent" would both lead to the chat (`footOf` in `logic.js`). In a window under 400 px high it gives its room to a question that waits (CSS).
+
+It has two frames and is one component: `page`, alone in the place of the list (no list and no floating bars; the way back leads to the list the person came from, with its filter and grouping), and `peek`, beside the list.
+
+The card (`Card`) has the state, what is asked and the row's buttons but Open agent, by the list's own `Ask` and `Acts`: it is on the Overview, and on every other tab while the track waits for the person, but not over an open editor.
+
+When the frame is 900 px or wider the facts are a column of their own, else they are the end of the Overview (`TRACK_CSS`, container `track`).
+
+Inside `.track` the older colour names (`--bg`, `--fg`, …) are set to the list's colours once, so the chat, the editor and the markdown need no colours of their own there.
+
+What stands in place of the track while it loads, when its load failed, when it is gone and for a row with no track is `trackScreen` in `logic.js`: never blank, never another track's data; a track that is gone shows the texts that were typed on it (`typed.of`).
+
+While the person sees less than 640 px of height (`low`, from `visualViewport`: a phone held sideways, or its keyboard is up) the card over an open chat is one line, what is asked and its choices, that a tap opens (`foldSays`), the phases go (not in a frame of 900 px or wider, where they stand beside the title) and the chat’s field keeps its full width as it grows; a card that has the focus stays open.
+
+The page ends above a phone's keyboard (`--kb`). The track fills the window at every size, so its foot and the chat's box always end at the bottom of the window; `layout-check.mjs` holds this on every tab.
+
+Design: `docs/decisions/2026-12-12-web-home-track-page.md`.
+
+## Pause and the next step
+
+`POST /pause` and `POST /next` run in the loader core (`pause` and `step` in `actions.js`): it reads the engine first and runs nothing when that read fails (`unread`), refuses a Pause where the engine's run owns the worktree (`pausable` in `model.js`), and runs nothing when git says the worktree is on another branch than the `branch` the page showed (`moved`). The server gives the row and draws the result.
+
+A tap is remembered by the track's worktree (`tapKey`): for a minute it stops Pause and the step, and after that it stops its own button while the agent it opened works.
+
+## Editing a design or a plan
+
+The Track page hides Edit when an engine run owns the worktree. `saveDoc` reads the engine and checks ownership and the branch before each target write and before starting a conflict agent; these checks are bounded and do not lock out a later run acquisition.
+
+`POST /doc` saves a design or a plan through the loader core's `saveDoc`: the form sends `track`, `tab`, the text, `base` (the text as read), the opened branch and filename as identity; the server finds the file from its own row and checks the identity. Each normalized text and base is limited to 1 MiB UTF-8; `/doc` has a 20 MiB transport cap and other POSTs have 64 KiB.
+
+A refusal or completed save needing attention keeps the editor and its original text, base and filename: the app's JSON answer carries only its own message (`said` is left alone, as the other posts do), and transport and network failures keep the current editor, and newer typing during a save stays unsaved, using the confirmed submitted text as its next merge base (`afterSave`).
+
+`docKeep` keeps an open editor (its text and base) through a live update of the track.
+
+A form posted without JSON gets a 303 or a plain 409 text, also when the track is gone. The text says whether the file was written: a save that needs attention (`done.bad`) is a 409 too.
+
+## The Chat tab
+
+The Chat tab: `chat-page.js` draws each relay event as a piece (`pieces`, `chatState`, `chatTab`), every event value through `esc` and the agent’s message text through `chatMarkdown` and supplied reasoning through picture-free `markdown` (`markdown.js`); `app/chat.js` is the Chat tab: `mountChat` runs the markup `chatTab` drew inside `Chat`, the one component outside `main.js` with hooks, and the stream's pieces are set into it as HTML (so `app/chat.js` is a third place that sets HTML, beside `Icon` and `Markdown`; the pieces are not components).
+
+`GET /chat/events` is a `text/event-stream` of pieces: 404 for a path that is not the server's own row or a track with no chat, 403 when `sec-fetch-site` is present and not `same-origin`, at most 4 open streams for one chat.
+
+On the Chat tab Open agent stands right of Send in the chat's own box, only inside Herdr and only for a terminal agent: the button is in the server's markup and names the form `openagent`, which `Track` draws; `Chat` shows it, hides it and turns it off.
+
+The chat log scrolls inside the tab, adjacent tools and thoughts share a `g-N` piece, and the send key is the person's pick in `localStorage["forge.send"]`.
+
+An omp permission is answered in the Chat tab only.
+
+A request is answered on the card of the open track (`rail.ask` in its data).
+
+`vendor/assistant-ui.LICENSE` is the licence of the chat's design.
+
+## A terminal chat
+
+A Full access run with a `chat` key and no relay has the Chat tab too (`termOf` and `chatOf` in `server.js`): a live relay wins over a terminal chat in the same worktree, but an ended relay (state `gone`) does not hide it. Its stream is `muster chat watch <card> --session=<the chat id>`, and its stream place carries `term`, `interrupt` and `reply`. `POST /chat/send` runs the loader core's `reply` and `POST /chat/stop` its `interrupt`; the other chat posts answer 400.
+
+The chat id of a terminal chat is the agent's session id. Its state is the engine's `chat.state` (working, blocked, idle) and its Send follows `chat.reply`: both are of the chat's own session, and Home never works them out from the run's state or the run's `reply`.
+
+`termControls` in `model.js` gives the terminal’s disabled reasons.
+
+Every kind stops by its inbox or, for Codex, its own app-server; nothing is pressed in a terminal.
+
+## The relay's posts and the chat id
+
+For a relay, `POST /chat/send|stop|unqueue|answer|restart|end` run `muster relay <verb>`; they do not go through `act`, and `/chat/end` asks first.
+
+The relay id of a chat POST is `relayOf(row)`, the server's own find from its rows, never the form's. Each chat form (and the End session confirm page) carries `chat`, the id of the relay the page was drawn for, and `GET /chat/events` takes it as `chat` too: it is only compared with that find, and a mismatch runs nothing and says the chat changed (a newer relay in the same worktree is another chat; #603).
+
+A stream whose chat loses ownership or is replaced ends with `gone` and `{"changed":true}`, and the chat reads the track and connects again (the app mounts another chat when the id changed).
+
+Stream identity includes the chat id and whether it is a terminal; ownership is checked before each piece and after a one-second refresh while idle.
+
+## Send and Stop
+
+Send and Stop have separate forms and share one slot in the reply field. Working with no draft shows Stop. With words or pictures it moves to Chat options beside the send key preference and the relay’s End session. Either post holds both actions until it settles. Enter in the field can only send.
+
+The plus opens Choose images, with paste and drop available too.
+
+One `POST /chat/send` runs for a chat at a time (`sending` in `server.js`; `app/chat.js` also holds a form whose post is on its way): a second one is refused and sends nothing.
+
+A sent message shows at once as the last child of `#chat`, marked "Sending…" (the post takes about 2 s, because the server reads the engine first), and `settle` in `logic.js` decides what becomes of it: the stream's copy of it (matched by its words, `norm`, and by its pictures: the `pics` of the piece equal the ids of the pending message's pictures, so a message of only pictures is not taken for another one; a copy in a replay is only remembered, `seen`, and the bubble goes when the post answers) replaces it, a refusal marks it failed with the reason and puts the text back in the box (`giveBack`), a 4xx answer says nothing ran and no answer says (title and text) it "may have been sent", and an answer that was lost leaves the box without the sent text once the stream shows the message (newer typing stays) and closes that toast. A lost one is not matched in a replay: if the stream did not reconnect it is replaced by its new copy, else the failed bubble stays.
+
+Typed chat text is kept for its track (`forge.chat` in `sessionStorage`, `drafts`), so it outlives the chat and a reload of the page.
+
+The text of a message whose POST has no answer yet is kept too (`forge.flying` in `sessionStorage`): after a reload in between it is in the box again.
+
+## The stream and mounting
+
+A piece's id counts from the start of its own stream connection, so `app/chat.js` empties `#chat` and `#queued` when a connection opens: never keep a piece across connections.
+
+Restart keeps the relay's id, so the chat opens its stream again after the app read the track.
+
+The chat opens its stream again by itself: after `gone` with `changed` it reads the track (`onChanged`) and connects again, at once the first time and no sooner than 5 s after the last time; a stream the browser closed for good (a 404 while Home restarts) is tried again after 5 s; one timer at most, cleared on unmount; Restart, a person's tap, is at once.
+
+The chat mounts only when its tab is shown for the first time for this track and chat id (`chatOpen` in `main.js`, `opened` in `Track`) and then stays mounted, hidden, until the person leaves the track: each mounted chat holds a stream open, and a browser gives one address 6.
+
+## Pictures
+
+**Pictures.** A message can carry up to 4 pictures. The picture control (`.attach`, at least 32 px, and 44 px on a phone) is drawn hidden where Send is off, because a terminal chat's Send can come on later.
+
+A picture is uploaded at once, when it is picked, pasted or dropped: `POST /chat/upload?repo&track&chat` takes the raw bytes and answers `{ ok, id }` or `{ ok: false, said }` (`save` in `pictures.js` finds the kind by the file's first bytes, never by its name or the browser's type; a body over `MAX_PICTURE` is a 413 as it arrives).
+
+The folder is Home's own, `forge-chat-pictures` in the real temporary folder, mode 0700 and owned by the user (`uploadsDir`, else Pictures are off with the reason); `sweep` removes files older than 7 days when `serve` starts, and the folder holds at most 200.
+
+The send posts ids (`image`), never paths: `pathOf` turns each id into a file of that folder (a regular file, no symlink) and the path goes to the engine (`muster relay send --image`, `muster reply --image`).
+
+The limit is `MAX_PICTURE` = 7 MiB in `home/pictures.js` (as base64 9.8 MB, under the 10 MB a model takes for one picture, #798); `app/logic.js` holds a copy that a test keeps equal, because a browser cannot import `pictures.js`.
+
+One rule, `sendable` in `logic.js`, says whether a message can be sent, for the button, Enter and the form's submit alike.
+
+`sendable` also refuses more than 4 pictures, and a paste of a picture with words keeps the words in the box (only the file names Finder adds are left out).
+
+Thumbs are not kept when the chat unmounts (typed text is).
+
+`GET /chat/image?repo&path&chat&f=<file>` draws a picture of the log. Its checks, in this order, each answering the same 404 "Not here.": `sec-fetch-site` is absent or `same-origin` (an address typed by hand has `none`, so only a request from Home's own page gets a picture); the track is the server's own row and `chat` is its chat's id; `f` is given; the file (a relative one from the worktree) is, after `realpath`, under the worktree, Home's folder or the relay's own `pictures-<chat id>` folder named in its record; it is a regular file of at most 10 MiB (`MAX_SERVED`, the engine's cap) opened with no symlink; its first bytes are a picture. It runs no command.
+
+`chatMarkdown` is `markdown()` plus a picture for each file the agent names (`![alt](file)` or a bare path) and is used only for the chat: `markdown()` keeps every picture out, because a design, a plan or a pull request's text is written by anyone and a picture is a request to Home.
+
+A picture of the log that fails is asked for once more after 1.5 s: the first picture of a chat can be 404 until Home has read the relay's record; when that fails too (a file name in a sentence that is no file), the picture is replaced by its alt text.
+
+A tool's pictures come in the event field `pictures` and sit in its group; a tool's picture the engine did not keep comes as `dropped: true` on the event (`slim` cuts the content) and draws "Picture (not kept)".
+
+A terminal chat's person message names its pictures in the text, as a run of `Picture: <path>` entries at its end (`unnamed` in `chat-page.js`, for `said` and for chunks alike; one in the middle is the person's own words).
+
+A piece of a person's message carries `pics`, the base names of its pictures (Home's upload ids).
+
+## Chat activity
+
+Chat activity. Each connection starts with empty history and a hidden `#live` after `#chat`. While working, the tail shows the most recent unfinished call of this turn or Working. A turn boundary retires unfinished calls without assuming success. Late results update their original group. Each group snapshot carries numeric row keys in order of first appearance. The browser keeps the disclosures and their focus as the group grows. Home reads the engine’s optional operation and detail, keeps original titles in the disclosures, counts repeated calls and combines only consecutive polls with the same explicit job and helper. Relative links in agent messages resolve against the track branch and its repository’s HTTP(S) URL. Picture paths still use the local chat image route.
+
+## The agent link: Open agent
+
+`look` reads `forge.track` and `forge.track-owner` from `hc get <address> --json`. It uses the label when the proof names the same path and matches the foreground PID and process start time. The relay registry's `track` is the checkout the relay explicitly owns. `cwd` is its adapter launch folder. `relayOf` joins the relay to its track, and Every relay Chat action passes that track back to the engine as a precondition.
+
+`focus` in `herdr-app.js` puts the label `forge.open=<milliseconds>` on the terminal with `hc label` and then runs `agent.focus`; one of the two is enough. Nothing clears the label because more than one window can read it.
+
+In each Herdr window, `herdr/mods/forge-open/` docks an empty 1 px strip and acts on a new label value (`look` in `main.js` and `openMarks` in `marks.js`), so Open agent works on another machine with no Forge tab shown. The mod starts no timer under `herdr-app check`; `open-mark.test.js` holds its listener behavior.
+
+This holds inside Herdr: `scripts/web-home.sh` marks the address with `in=herdr`, `main.js` keeps the mark in `sessionStorage["forge.herdr"]`, and elsewhere `actsHere` in `logic.js` makes the button a link to the Chat tab, or disabled with its reason when the track has no live chat.
+
+Designs: `docs/decisions/2026-12-16-web-home-agent-link.md` and `docs/decisions/2026-12-16-p1-give-web-home-a-reliable-cross-machin.md`.
