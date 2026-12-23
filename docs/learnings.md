@@ -1967,3 +1967,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A walk with one typed text for two repositories could not see a text that went to the wrong one → a value that must not mix gets a different value for each owner.
 - A text box and a tick box with a `defaultValue` were kept as the same element when another repository's text took their place → a box that the person had used kept its own state, so the dialog showed one thing and sent another (three reviewers found it, no unit test could). A field is a new element (a new key) each time its content comes from another owner, and a browser walk reads the POST beside the screen.
 - "The last choices" saved each choice on screen with every tap → a default became the person's choice, and a later change of the repository's file was ignored. Remember only what was picked.
+
+## home-pr-read (#873, 2026-12-23)
+
+- Home read the first 100 open pull requests of a repository to find the few of its own tracks → on a large public repository GitHub answered 502 every time, with any field list, and the warning never ended. Ask GitHub for the rows that are drawn (here: by head branch, in one GraphQL call), not for a page of everything to filter here.
+- A failed gh call said "gh unavailable" whatever gh printed → a 502 of GitHub read as a missing program. A warning says the reason the failed command gave.
+- The by-branch read asked for 20 pull requests of each head name → two popular names (main, patch-1: forks of strangers) brought 40 heavy rows and the same 502. The weight of a GitHub read is the rows it returns with their checks, not the rows it searches: measure with the worst names, and keep the page small.
+- gh api graphql asks github.com unless --hostname is given, and gh pr list asks the host of the folder → a swap of one for the other changes the host. Name the host and the repository in the call.
+- On a changed set of branches the kept list was marked old but kept → a failed read then gave the old list as if read, with no warning. A kept answer for another question is dropped, not aged.
