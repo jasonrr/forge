@@ -195,13 +195,13 @@ export const toShape = (at) => ({ ...at, shape: at.shape === "floor" ? "list" : 
 export const named = (route, saved) => (route?.page === "home" && !SHAPES.includes(route.params.view) && SHAPES.includes(saved) ? { ...route, params: { ...route.params, view: saved } } : route);
 // The address that a switch of the view leaves, with the view that it drew in its name: a bare one would take the new choice, and Back would change nothing. to: where the switch goes.
 export const leftAs = (route, to) => ({ ...route, params: { ...route.params, view: to.params.view === "floor" ? "list" : "floor" } });
-// List and Floor take each other's place with this draw. floor: the Floor is drawn now. next: shownAt's.
-export const swapped = (floor, next) => next.at.view === "home" && next.floor !== floor;
+// List and Floor take each other's place with this draw. was: { view, floor }, what was drawn before it. next: shownAt's. From another view it is no swap: the row that is marked there is not one of Home's.
+export const swapped = (was, next) => was.view === "home" && next.at.view === "home" && next.floor !== was.floor;
 // What Home draws. width: the window's, in px. offered: the Floor has room, so the switch is there: 1280 px beside the narrow rail (56 px) and an open peek (410 px), which gives its six columns about 185 px each.
-// floor: it is drawn. A Floor that was chosen and has no room is the list, and the address keeps the choice. fixed: no Group switch: the Floor is always by repository, and so is the list that stands in its place while the peek is open.
+// floor: it is drawn. A Floor that was chosen and has no room is the list, and the address keeps the choice. fixed: no Group switch: the Floor is always by repository, and so is the list that stands in its place while the peek takes its room.
 export const FLOOR = 1280;
 export function drawnOf(at, width) {
-  const peek = at.peek !== undefined && width >= PEEK_MIN, offered = at.view === "home" && width - 56 - (peek ? 410 : 0) >= FLOOR, floor = offered && at.shape === "floor", fixed = floor || (peek && at.shape === "floor");
+  const peek = at.peek !== undefined && width >= PEEK_MIN, room = (taken) => at.view === "home" && width - 56 - taken >= FLOOR, offered = room(peek ? 410 : 0), floor = offered && at.shape === "floor", fixed = at.shape === "floor" && room(0);
   return { offered, floor, fixed, group: fixed ? "repo" : at.group };
 }
 // The list under a dialog, and the one that a track goes back to: the address of the last list, which main.js keeps for the tab.

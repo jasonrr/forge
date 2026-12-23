@@ -276,10 +276,10 @@ const HOME3 = { loaded: true, countKnown: true, repos: ["/r/a", "/r/b"].map((roo
 // The rows that Home draws at a place, top to bottom, as the list and as the Floor (Lists in views.js makes the same calls).
 const keys3 = (at, floor) => { const s = screenOf(at, { home: HOME3 }), all = !s.groups ? [] : floor ? floorOf(s.groups).flatMap((g) => g.columns.flat()) : s.groups.flatMap((g) => g.rows); return all.map((r) => r.key); };
 const shown3 = (w, href = w.href) => w.shownAt(routeOf(href), w.under, (px) => w.width >= px); // main.js asks the same function at each draw, with the browser's media queries
-const list3 = (w) => { const d = shown3(w), { at } = d; return { at, d, keys: at.view === "home" ? keys3({ ...at, group: d.group }, d.floor) : [] }; };
+const list3 = (w) => { const d = shown3(w), { at } = d; return { at, d, keys: at.view === "home" ? keys3({ ...at, group: d.group }, d.floor) : ["i1"] }; }; // i1: a row of the Backlog or of Done, which main.js marks there as it does on Home
 const sel3 = (w) => { const { keys } = list3(w), key = selectedOf(keys.map((k) => ({ key: k, path: "/w/" + k })), listRoute(w.under), w.cur); return key === null ? keys[0] ?? null : keys.includes(key) ? key : null; };
 // A draw, as update in main.js makes it: when List and Floor take each other's place, the row that was drawn as selected is stored first.
-const draws3 = (w, change) => { const { floor } = shown3(w), sel = sel3(w); change(); if (w.swapped(floor, shown3(w))) w.cur = sel ?? w.cur; };
+const draws3 = (w, change) => { const { at, floor } = shown3(w), sel = sel3(w); change(); if (w.swapped({ view: at.view, floor }, shown3(w))) w.cur = sel ?? w.cur; };
 const form3 = () => { const text = { name: "text", type: "text", value: "" }, form = { closest: (s) => (s === "[data-row]" ? { dataset: { row: "a1" } } : form), getAttribute: () => "/reply", querySelectorAll: (s) => (s === "input[type=hidden]" ? [{ name: "card", value: "c" }] : [text]) }; text.closest = () => form; return { text, form }; };
 const typed3 = (w, f) => typedOf({ querySelectorAll: () => [f.form] }, savedMap("k", () => ({ getItem: (k) => w.disk.get(k) ?? null, setItem: (k, v) => w.disk.set(k, v) })));
 const view3 = (w) => { const { at, d, keys } = list3(w), { view, repo, group, needs, shape = null, peek } = at, f = form3(); typed3(w, f).draw();
@@ -312,6 +312,7 @@ const INVARIANTS3 = [
   { name: "the list and the Floor show the same tracks", holds: (v) => v.same },
   { name: "with only what needs me on, no other track is drawn", holds: (v) => v.needsAll },
   { name: "a Floor that is not offered is not drawn, and one that is offered and chosen is", holds: (v) => (v.drawn === "floor") === (v.offered && v.shape === "floor") },
+  { name: "a row that the person did not select on another view is not stored as the selected one", holds: (v) => v.cur !== "i1" },
   { name: "each column of a drawn Floor has room", holds: (v) => v.drawn === "list" || v.width - 56 - (v.peek ? 410 : 0) >= 1280 },
 ];
 const LIVE3 = WHERE.view.map((v) => ({ name: `${v} can be reached with every repository`, by: STEPS3.map((s) => s.name), from: () => true, to: (x) => x.page === "list" && x.view === v && x.repo === null }));
@@ -336,7 +337,7 @@ test("where: the walk sees a defect: a view that forgets the filter", () => {
   assert.ok(walk({ init: () => place3(), view: view3, actions: steps3(VIEWS3, broken), invariants: INVARIANTS3, liveness: [] }).fails.some((f) => f.name === "postcondition: pick a view" && f.why === "it changed repo"));
 });
 
-test("where: the walk sees a defect: a Floor with no room beside the peek, one that is dropped with its room, a choice that a resize forgets, an address that names no view, a Back that leads to the new view, and a view that goes with the filter", () => {
+test("where: the walk sees a defect: a Floor with no room beside the peek, one that is dropped with its room, a choice that a resize forgets, an address that names no view, a Back that leads to the new view, a row of the Backlog that is stored for Home, and a view that goes with the filter", () => {
   const fails = (name, logic, steps) => assert.ok(walkF(logic, [], steps, name).fails.some((f) => f.name === name), name);
   const drawn = (f) => ({ shownAt(...asked) { const s = shownAt(...asked); return { ...s, ...f.call(this, s) }; } });
   fails("each column of a drawn Floor has room", drawn((s) => drawnOf({ ...s.at, peek: undefined }, s.width)));
@@ -345,12 +346,14 @@ test("where: the walk sees a defect: a Floor with no room beside the peek, one t
   fails("postcondition: another tab switches", drawn(function (s) { return drawnOf({ ...s.at, shape: this.shape ?? s.at.shape }, s.width); }));
   fails("postcondition: switch List or Floor and go Back", { leftAs: (route) => route });
   for (const name of ["switch List or Floor", "resize"]) fails("postcondition: " + name, { swapped: () => false }); // the drawn default is not stored, so another row is the selected one
+  fails("a row that the person did not select on another view is not stored as the selected one", { swapped: (was, next) => next.at.view === "home" && next.floor !== was.floor }); // from the Backlog to the Floor is no swap
   fails("postcondition: pick a repository", {}, STEPS3.map((s) => (s.name === "pick a repository" ? { ...s, apply: moves(({ shape, ...at }, p) => toRepo({ ...at, shape: "list" }, p)) } : s)));
 });
 
 test("drawnOf: the Floor has room from 1336 px of window, and from 1746 px beside the peek; a list that stands in its place is by repository", () => {
   const at = { view: "home", repo: null, group: "status", needs: false, shape: "floor" }, of = (width, over) => { const d = drawnOf({ ...at, ...over }, width); return [d.offered, d.floor, d.fixed, d.group]; }, peek = { peek: "/w/a" };
   assert.deepEqual([of(1335), of(1336), of(1745, peek), of(1746, peek), of(1099, peek)], [[false, false, false, "status"], [true, true, true, "repo"], [false, false, true, "repo"], [true, true, true, "repo"], [false, false, false, "status"]]);
+  assert.deepEqual([of(1200, peek), of(1335, peek), of(1336, peek)], [[false, false, false, "status"], [false, false, false, "status"], [false, false, true, "repo"]]); // with no room for the Floor without the peek either, the list stands in for none and keeps its grouping
   assert.deepEqual([of(2200, { shape: "list" }), of(2200, { view: "backlog" })], [[true, false, false, "status"], [false, false, false, "status"]]);
 });
 
