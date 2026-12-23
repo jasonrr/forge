@@ -6,6 +6,14 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 Verify any `hc`/`herdr`/`herdr-app`/`orca` flag against `--help` or `--skill` before changing a file under `multiplexers/`.
 
+Also read "Agent inbox" in `hooks/AGENTS.md` before you change how `multiplexers/harness.py` sends a message.
+
+## The multiplexer files
+
+- The Detect of `multiplexers/README.md` picks `multiplexers/herdr-app.md` (`$HC_TERMINAL_ID`), then `herdr.md` (`HERDR_ENV=1`), then `orca.md` (`$ORCA_TERMINAL_HANDLE`), then the windowless `relay.md` (`$MUSTER_RELAY`), else none.
+- A multiplexer is one file with the same headings; `bash hooks/multiplexers.test.sh` holds the headings and fails on a multiplexer command in a skill.
+- `bash hooks/multiplexers.test.sh` fails on a typed command in a multiplexer file or the coordinate skill, and on herdr every forge start is `multiplexers/harness.py herdr-start`.
+
 ## Track bindings
 
 The session does the multiplexer file's optional `## Track` heading: in Orca and Herdr TUI it uses `muster track --bind` for an opted-in checkout and `muster track --release` for an opted-out checkout, suppressing the previous binding without creating a run there. In the Herdr desktop app it sets the `forge.track` path and `forge.track-owner` proof together. In the relay it runs `muster relay track <id> --cwd <checkout>`. These bindings persist through shell visits. An explicit return binds the main checkout, releasing ownership of the linked worktree even when the terminal started there.

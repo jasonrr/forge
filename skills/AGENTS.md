@@ -4,7 +4,7 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 ## Multiplexers in a skill
 
-`skills/*/SKILL.md` — the ten skills. They hold no multiplexer's commands: each reads `multiplexers/README.md`, whose Detect picks `multiplexers/herdr-app.md` (`$HC_TERMINAL_ID`), then `herdr.md` (`HERDR_ENV=1`), then `orca.md` (`$ORCA_TERMINAL_HANDLE`), then the windowless `relay.md` (`$MUSTER_RELAY`), else none. A multiplexer is one file with the same headings; `bash hooks/multiplexers.test.sh` holds the headings and fails on a multiplexer command in a skill. Inside the desktop-app branch, `herdr-app status` failing (a connected machine with no Herdr window) means work in-session: no dispatch, no space close.
+`skills/*/SKILL.md` — the ten skills. They hold no multiplexer's commands: each reads `multiplexers/README.md`. The Detect order, and the test that fails on a multiplexer command in a skill: `multiplexers/AGENTS.md`. Inside the desktop-app branch, `herdr-app status` failing (a connected machine with no Herdr window) means work in-session: no dispatch, no space close.
 
 ## Model names
 

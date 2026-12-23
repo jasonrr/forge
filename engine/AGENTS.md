@@ -4,6 +4,18 @@ Paths under `muster/`, `tests/` and `prompts/` are from `engine/`; all other pat
 
 `engine/` is edited here like any other folder. Its history came in through `git subtree`, and the old repository `jasonrr/hermes-muster` is archived.
 
+Also read, before you change one of these files:
+
+- `engine/prompts/standards/*` or `engine/skills/coordinate/*`: "Shared files" in `skills/AGENTS.md` (their copies, and the test that fails until you copy again).
+- `engine/muster/pi_events.ts`: "Pi child activity" and "Agent inbox" in `hooks/AGENTS.md`.
+- `engine/muster/track.py`: "Track hook" in `hooks/AGENTS.md` (`track.helper_hooked` and `helper_asks`: a helper's questions).
+- `engine/muster/status.py`: "Phase of a run" in `hooks/AGENTS.md` (`phase_of`).
+- `engine/muster/relay.py`: "Install script" in `scripts/AGENTS.md` (the pinned versions, `PINNED`) and "A Codex that forge starts" in `multiplexers/AGENTS.md` (`CODEX_CONFIG`, the socket shapes).
+
+## Old words
+
+The engine still uses `activation` (the feature exists; removing it is its own design) and `builder` in the words of messages to a person (`bridge.py`, `decisions.py`, `sendback.py`, the `--deny --message` help) and in comments about the old record: the old builder itself is deleted.
+
 ## Engine suite
 
 Engine suite: `bash scripts/test-engine.sh [pytest arguments]` (a run that names no test file runs in parallel with `-n 6 --dist loadgroup`, so several agents can test at once; CI uses `-n auto` and runs the suite as six jobs, a sixth each (`--part <k>/6`, an option of `engine/tests/conftest.py`); a named file, and `-n 0`, run in one process: use that for `-s` or a debugger). The suite runs pytest inside `engine/` (two tests read paths relative to that folder), with `engine/.venv` (made by `cd engine && uv sync`; the one a shut-in muster role has), and exits 1 when that has no pytest.
@@ -54,7 +66,7 @@ New Orca Codex launches freeze the full startup envelope beside the original ses
 
 ## Live proofs of role startup
 
-Engine terminal launches and delivery follow the Orca ownership rules in `engine/AGENTS.md`. Codex, pi and omp Orca role startup, recovery, hooks and write boundaries passed live probes. Since stage 3b the startup reference is the Codex screen's start argument, and nothing is typed after Orca's start line. An intermittent native tab Unknown remains recorded; it did not recur in the instrumented gate and its cause is unresolved. Plain pi on Orca can stop at project trust before sending. After the operator chose session-only trust, recovery from the saved launch on the original terminal delivered once and reload sent nothing (#104). Unattended startup and an earlier loss of agent visibility remain unproved. Herdr TUI pi and omp wrapped role startup, identity recovery, prompt evidence and read/write boundaries passed; omp native wait can stall despite a completed turn (#105; `engine/tests/contract/launch/gate.json`). The coordinator sends Orca run messages through the engine and uses the recorded raw analysis handle to start an agent; standalone skills still launch and report using native Orca commands.
+Engine terminal launches and delivery follow the rules in "Orca terminal delivery" above. Codex, pi and omp Orca role startup, recovery, hooks and write boundaries passed live probes. Since stage 3b the startup reference is the Codex screen's start argument, and nothing is typed after Orca's start line. An intermittent native tab Unknown remains recorded; it did not recur in the instrumented gate and its cause is unresolved. Plain pi on Orca can stop at project trust before sending. After the operator chose session-only trust, recovery from the saved launch on the original terminal delivered once and reload sent nothing (#104). Unattended startup and an earlier loss of agent visibility remain unproved. Herdr TUI pi and omp wrapped role startup, identity recovery, prompt evidence and read/write boundaries passed; omp native wait can stall despite a completed turn (#105; `engine/tests/contract/launch/gate.json`). The coordinator sends Orca run messages through the engine and uses the recorded raw analysis handle to start an agent; standalone skills still launch and report using native Orca commands.
 
 ## Herdr start (the Herdr app and herdr TUI)
 
