@@ -5,7 +5,7 @@
     "Terminal (hc), env FORGE_NEVER_ASK=1, forge from this branch with --plugin-dir, sonnet: the agent's touch and its helper's touch were denied at once with forge's message, no file was made, and AskUserQuestion then opened its dialog. muster status, read every 3 s, showed the run working all the time, then asking with the text of that question.",
     "Relay, muster relay start --mode yolo on a scratch MUSTER_HOME, hooks/track.sh as the scratch repository's own hook: no request event, the turn went on, and the agent read forge's message (one run).",
     "The same relay with no such hook: no request event, the turn went on, and the agent read the adapter's text: User refused permission to run tool. In both relay runs the agent had no AskUserQuestion tool.",
-    "Herdr desktop app, space.new with the env argv: hc ls shows the agent as claude-code, and the first prompt arrived.",
+    "Herdr desktop app (herdr-app 0.1.21, hc 0.1.23), space.new with the env argv: hc ls shows the agent as claude-code, and the first prompt arrived.",
     "Orca 1.4.316, the start line of multiplexers/orca.md with --model haiku, in the workspace muster-live and not in this branch's worktree, which Orca does not know: Claude started, the first prompt arrived, and FORGE_NEVER_ASK was 1 in its shell."
   ],
   "request": {
