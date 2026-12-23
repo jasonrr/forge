@@ -20,7 +20,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## issue-cleanup (#38, 2026-11-07)
 
 - Telling a reused branch name's old merged PR from the worktree's own (the open question above) → HEAD commit time vs `mergedAt` works for merge-commit, squash and rebase merges (the branch's commits stay older than the merge); it misreads a worktree that pulls main after its own merge, which is the accepted ceiling.
-- A local `exec` rejects on a missing cwd (herdr.d.ts), so a local git call that "failed" is a verdict (the folder is gone) while a remote one is not (the machine may be unreachable) → branch on `machine` before treating a rejected exec as "keep the last data".
 
 ## track-pane-shared-pin (2026-11-20)
 
@@ -34,8 +33,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - The show pane flickers only over Herdr's remote path → the phone app, and the desktop app showing a terminal on a remote machine. A desktop viewing a local terminal never flickers. Over the remote path any new terminal-browser frame can blank the whole pane, even a single added dot (A/B tested via CDP from the phone). An idle page paints nothing; the 1.5 s `.v.js` poll produces no compositor frames. [INFERENCE, untested] terminal-browser's `render.transport` auto likely uses shared memory locally and inline image data remotely, so the gap between dropping the old image and the new one landing exists only remotely.
 - `render.presenter full` (terminal-browser, applies to new windows) is the only setting where an update ever came through clean over the remote path. Tested from the phone: one-dot edit clean 1/1 under full and blanked 1/1 in a new control window under auto; in-place updates under full blanked 5 of 9; reloads blanked 5 of 5 (3 under auto, 2 under full). A spike that redraws the page in place (one frame per update, scroll kept; branch `spike/show-in-place`) only halves the blanks, so the fix belongs in Herdr's remote image relay, not the page.
-- A show pane started while the phone is viewing its space fails terminal-browser's graphics check ("Unsupported terminal", exit 1) → open it while the desktop is viewing that space. Reproduced 3 times, from both the spike and the main checkout.
-- A page pane's `serve` process keeps the `show.mjs` it started with, and rewrites `.html`/`.v.js` on every view change → a newer `open` and an older `serve` race on the same files (the live charter pane still runs the 0.6.0 serve). Any change to the page's file contract has to tolerate an old serve, or restart the pane.
 - "Tiny on the phone" is Herdr's single PTY size per terminal → whichever viewer touched it last owns the size. When the phone owns it the page re-lays out to ~358 CSS px and reads fine. When the desktop owns it (137×63 here, 1086 CSS px), the phone draws that grid scaled down to about a third. The page CSS is already responsive, so forge has nothing to fix here.
 - `hc ls --json` is an object (`{machines, terminals, hidden_finished}`) whose terminals carry no `argv`, and on the Mac it lists no remote terminals → a check for "which terminals run X" has to `hc get` each address (on the remote, via `hc exec --on`); the live check's serve count was done that way (PR #73).
 
@@ -43,7 +40,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - `herdr-app do` prints `{"error": …}` and exits 1, so `herdr()` (execFileSync) throws on every refusal and `!herdr(…).error` never sees one → read a refusal from the thrown `e.stdout`; test fakes for herdr-app refusals must exit 1, or the suite passes on a branch real Herdr never takes.
 - A mirror that treats SIGHUP as "the person closed the window" also gets SIGHUP from the watcher's own `hc kill` (hangup first, no signal choice) → any cleanup kill of a process that owns a park record must hide the record first, and restore holds left by a crash on the next start.
-- `terminal.park` answered without an error but did not take in one of three live opens (manual park right after worked) → a park is not proven by its reply; check the pane is gone (issue #78).
 
 ## muster: base branch (issue #4, 2026-10-07)
 
@@ -86,7 +82,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## muster: orca-host-live (2026-12-02)
 
 - An Orca command that never finishes, or an error reply with `"_meta": {"runtimeId": null}` → the CLI was newer than the running app (CLI 1.4.272, app 1.4.259: the background service `com.stablyai.orca.serve` had not restarted since the upgrade); compare `orca --version` with `orca status --json` (`.result.runtime.appVersion`) before calling it a bug in the command.
-- Replacing a platform's own command because it failed → a two-step removal of our own was built, reviewed and had four findings parked, then the cause was the version mismatch and the human chose the native command back (it may do more in Orca's UI than we can see); check versions and restart before writing a replacement.
 - Running a hanging remove command against the live test's fixed names → Orca kept those workspaces as "still deleting" and refused the names until its service restarted.
 - A design that promises to fix an issue before anyone has read the tool's help → #87 needed a flag Orca does not have; check the native command exists before the design names the fix.
 
@@ -136,7 +131,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## one-rule-for-a-runs-worktree (PR #711, 2026-12-16)
 - muster: a plan said `progress.touch(card, "revision")` makes a revision due → it does not until `progress.touch(card, "launched")` came first (sendback.state compares the two). A plan that makes a revision due in a test names both touches.
-- Home: a comment said `git worktree remove` refuses "unsaved files" → it refuses only tracked edits and untracked files; ignored files (.env, build output) are deleted with the worktree. Say which kind when a rule leans on git refusing.
 ## stop-run (PR #715, 2026-12-16)
 
 - muster: the decision that a pane is empty cannot come from agent display status alone → a booting process can lack status while it owns the foreground.
@@ -220,7 +214,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - tmux -c expands format syntax, including a trailing #, and kill-server can leave a socket file → escape literal hashes in launch paths and establish absence using saved server identity and native errors.
 - Native tmux origin options survive respawn and creation command lists are not transactional → persist intent before launch, verify origin and process incarnation after launch, refuse uncertain adoption rather than launch a duplicate.
 - tmux display-message can emit blank fields after a pane disappears → use a single list-panes sample with server identity and a controlled fixture exit at the observed boundary; an empty response alone is not proof of loss.
-- A native conditional tmux send can prove delivery of literal bytes but cannot establish a provider turn → retain delivery and role gates until native readiness and owning receipt evidence are available.
 - Linux ps can truncate agent argv and lsof can truncate spaced socket paths → request wide process output and use matching Unix socket inodes and the full procfs path. A false native close condition can still exit zero → verify original pane absence before removing ownership records.
 - tmux wait-for signals its waiting client, not an agent process in another pane → a report file and successful signal do not establish automatic dispatcher delivery, even when the approval prompt remains untouched.
 - A shared-server tool address refusal can collapse native context, process ancestry and listener ownership failures into one exit → record allowlisted failing predicates before attempting a credential-backed dispatch, because mocked context cannot prove the actual remote tool environment.
@@ -260,7 +253,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## tmux-harness-parity (PR #815, 2026-12-19)
 
 - A probe that needs a Claude permission or inbound dialog approved → an agent may not approve it, so only the decline path gets evidence; plan the pass condition on a decline, or plan a person for that step.
-- A scratch clone under the temporary folder raises Claude's folder trust dialog → use an empty folder inside a checkout that is already trusted.
 - muster: tmux 3.8a refuses a command over about 16 KB → a brief goes through the private start file and becomes the agent's argument there, never part of the tmux command.
 - Starting omp for a live probe ran the operator's own auto-update (19.7.1 to 19.8.6) → write the version that ran in each row, and turn the update check off in a fixture where the harness has a switch for it.
 - omp `/reload` keeps the session and its extensions, and omp draws a running clock beside an open dialog → a revoke case must use `/new`, and a byte-identical pane check needs that clock hidden.
@@ -309,7 +301,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A live record said "every assertion holds with it `blocked`" while the test printed a wrong key and asserted no status → read a live test's printed values against its record before you take the record.
 - `assert "PATH" in env` prints the whole environment when it fails, though the comparison after it prints names only → reduce every check on an environment to a bool or to names before the assert.
 - After a stop and start of a herdr session, a `layout.apply` pane comes back with its label and with no agent: herdr does not run the pane's command again, and keeps neither its argv nor its env pairs in the session's files → a recovery after a herdr restart finds the pane by its label at a shell and makes it again.
-- While an agent exits, the pane's foreground passes through `stty` and `path_helper` before the login shell settles → wait for the pane's own shell; never judge one reading.
 - A live case passed in one run and failed in the next: after an agent exits, its login shell looks like other work for a second or two (`stty`, `path_helper`, a second `zsh`, an old agent record), and herdr leaves the key `foreground_processes` out for a moment. A fix for the one shape first seen did not hold → repeat a live start-again case many times (24 here), keep each failure's text, and give the whole judgement a settle time instead of naming shapes.
 - `starting` matched one argv element, but herdr may give only a command line, which is then split into words → match a script in the joined line.
 - A skill block that replaces a terminal had no check that the terminal is empty, so a second run would have stopped a live agent → a block that stops something first proves what is in it, and each step runs only after the one before passed.

@@ -85,7 +85,7 @@ test("the working tail preserves the helper label and escapes the target", () =>
 test("a long command is one line when closed and whole when its row is open", () => {
   const title = "python3 - <<'EOF'\nprint(1)\nEOF";
   const h = pieces(chatState(), tool("a", title, "completed"), place)[0].html;
-  assert.ok(h.includes('<summary>python3 - &lt;&lt;&#39;EOF&#39;</summary>'));
+  assert.ok(h.includes('<summary><span class="tool-lead">python3 - &lt;&lt;&#39;EOF&#39;</span></summary>'));
   assert.equal((h.match(/<details/g) || []).length, 1);
   assert.ok(h.includes('<code>python3 - &lt;&lt;&#39;EOF&#39;\nprint(1)\nEOF</code>'));
   assert.ok(!/<details[^>]* open/.test(h));
@@ -93,7 +93,7 @@ test("a long command is one line when closed and whole when its row is open", ()
 
 test("a tool with no title yet is the row \"tool\"", () => {
   const h = pieces(chatState(), tool("a", "", "pending"), place)[0].html;
-  assert.ok(h.includes("<summary>tool</summary>"));
+  assert.ok(h.includes('<summary><span class="tool-lead">tool</span></summary>'));
 });
 
 test("usage, session info and commands between tool calls do not split a group", () => {
@@ -506,7 +506,7 @@ test("only consecutive polls for a known job and helper combine", () => {
   const poll = (i, job, title = "A › Poll") => action(i, "poll", { job, title, status: i === 2 ? "failed" : "completed" });
   const { html } = feed(chatState(), [poll(1,"a"), poll(2,"a"), poll(3,"a","B › Poll"), poll(4,"a"), poll(5), poll(6)]).at(-1);
   assert.equal(html.match(/data-key=/g).length, 5);
-  assert.match(html, /6 actions.*1 failed.*A › Checked for an update.*×2.*Failed.*B › Checked/s);
+  assert.match(html, /6 actions.*1 failed.*A › <\/span>Checked for an update.*×2.*Failed.*B › <\/span>Checked/s);
 });
 test("delayed working status moves just the latest unfinished call to the tail until turn end", () => {
   const s = chatState(), state = state => ({ kind: "state", state }), working = state("working");

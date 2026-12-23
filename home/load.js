@@ -86,7 +86,7 @@ export function createLoader(A) {
       // One exec for all of git (model.js REPO_SCRIPT): the base ref (the clone's default branch, verified — origin/HEAD may dangle after a rename; "main" when nothing verifies), the worktrees, the drafts, and each linked worktree's new docs, HEAD time and commits ahead.
       const sh = await A.exec("sh", ["-c", REPO_SCRIPT], { cwd: root, on, timeout: 120000 }).catch(() => null); // one budget for every worktree, where each git call had 30 s; null: could not run (no folder, machine unreachable)
       if (!sh || sh.code !== 0) return { ok: false, error: (!sh ? (on ? `can't reach ${on}` : "can't run git") : "git worktree list failed") + (prev.worktrees.length ? " — showing the last data" : "") }; // never replace tracks with an empty list
-      const p = parseRepo(sh.stdout), base = p.base, wt = parseWorktrees(p.porcelain);
+      const p = parseRepo(sh.stdout), base = p.base, wt = parseWorktrees(p.porcelain, p.claudeBases);
       const docs = {}, ages = {}, ahead = {};
       for (const w of wt.filter((w) => !w.main)) {
         const x = p.per[w.path];

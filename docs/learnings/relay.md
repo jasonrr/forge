@@ -19,7 +19,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## muster: relay-folder-is-the-worktree (PR #612, 2026-12-14)
 
 - `git rev-parse --is-inside-work-tree` exits 0 inside `.git` and prints `false` → a check on its exit code alone lets a folder through that has no toplevel; read its output.
-- A session that itself runs on a relay has `MUSTER_RELAY` set → `muster relay answer` refuses it, and `test_the_answer_command_sends_a_choice_or_a_boolean` fails there; run the engine suite with `env -u MUSTER_RELAY -u MUSTER_PANE`.
 ## relay-writer-thread (PR #610, 2026-12-14)
 
 - A test that waits for a state that lasts only milliseconds (`wait_state(id, "working")` on a turn that ends at once) fails on a busy machine → wait on the event that ends it (`events(run, turn_done)`), not on a state seen by polling.
@@ -81,7 +80,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## relay-question-tool (issue #898, 2026-12-23)
 
 - muster: claude-agent-acp drops `AskUserQuestion` when the client's `initialize` does not announce `elicitation.form`, and says nothing → the agent asks in plain text, and Home shows only "the agent stopped and waits for your message". With it announced, the question comes as `elicitation/create` beside the `PermissionRequest` hook; an answer to either ends the other (`$/cancel_request`). So when an adapter seems to lack a tool, read what it asks of the client's capabilities first.
-- muster: with `elicitation.form` announced, an MCP server's own form comes by the same method and can use the same field names → it would pass as the agent's question; only the agent's form has a `toolCallId`, so ask for that.
 
 ## relay-codex-hooks (2026-12-23)
 

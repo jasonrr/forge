@@ -13,7 +13,7 @@ flowchart LR
   reader --> session[Agent session]
 ```
 
-The inbox is for Claude Code, pi and omp. Codex receives a message through its own app-server. Neither path types into a terminal. The details are in the "Agent inbox" bullet of [`AGENTS.md`](../AGENTS.md).
+The inbox is for Claude Code, pi and omp. Codex receives a message through its own app-server. Neither path types into a terminal. The details are in "Agent inbox" in [`hooks/AGENTS.md`](AGENTS.md).
 
 ## Files
 
@@ -56,7 +56,7 @@ The last command loads `routing.ts` to check that its path to `routing.md` is ri
 
 ## Links
 
-- [`AGENTS.md`](../AGENTS.md): the rules for `track.sh`, `routing.md` and the agent inbox.
+- [`hooks/AGENTS.md`](AGENTS.md): the rules for `track.sh`, `routing.md` and the agent inbox.
 - [`skills/README.md`](../skills/README.md)
 - [`multiplexers/README.md`](../multiplexers/README.md)
 - [`engine/README.md`](../engine/README.md)

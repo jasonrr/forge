@@ -23,15 +23,10 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## import-muster (PR #80, 2026-11-29)
 
 - Importing a tree with a `pyproject.toml` one level down makes `dev_scripts/setup-worktree.sh` run `uv sync` in it, leaving an untracked lockfile in every new worktree → the install proof's "engine/ is clean" check and the shelve and cleanup gates failed; when a branch adds a manifest, start a second session in the worktree and read `git status` before calling it done.
-- `gh pr view` prints a multi-line hint to stderr when its output is captured → a body read with stderr merged gets the hint pasted into the pull request on the next edit; read it with `2>/dev/null`.
 
 ## muster: muster (PR #1, 2026-10-07)
 
 - The plan inventoried scripts, not the live crontab: the source ran a third every-minute job (`rc_run.py flush`) the plan never named → read `crontab -l` (or the scheduler) when porting cron-driven code; muster-flush.sh was added at Task 7.
-
-## muster: automatic approvers (issue #2, 2026-10-08)
-
-- A rule that requires "both labels" from one dict keyed by label name → an entry whose label equals the main label collapses it to one label event, silently weakening the rule; reject the collision in `config.require()`, and reject unknown entry keys so a typo (`lable`) cannot silently fall back to the default.
 
 ## muster: Project status (issue #3, 2026-10-08)
 
@@ -58,14 +53,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - Moving a plugin's manual out of the folder the plugin installs from leaves its error messages and setting descriptions pointing at files an install does not have → text a running program prints names a URL, not a path relative to the repository.
 - `gh pr create` at the end of a `set -o pipefail` script piped through `tail` failed with no output while the push before it had worked → check the remote state before re-running an outward step.
 
-## agent-models (PR #200, 2026-12-02)
-
-- `gh pr view --json body` read through a tool that merges stderr into stdout picks up gh's "hint: … gh event listen" notice, and writing that back with `gh pr edit --body-file -` stacks the notice into the PR body each tick → read the body with `2>/dev/null` before editing it.
-
-## muster-configure (PR #212, 2026-12-02)
-- A "use your gh login?" confirm that defaults to yes when a value is already set lets Enter replace the approver → default a replacing confirm to no when the file already has a value.
-- tomlkit `doc[key] = list` drops the comments inside the old array → a configure step that promises to keep comments must edit arrays in place (issue #213).
-
 ## dev-loop-main-ref (PR #273, 2026-12-03)
 
 - A remote that is not `origin` or `upstream` can be a contributor's fork or a push target, even when it is the only one → never read a permission from its `main`.
@@ -73,10 +60,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## hand-off-clean-up (2026-12-03)
 
 - `git log --find-object` on a branch also matches the base's old history → use the range `origin/<base>..<branch>` to ask what the branch itself added.
-
-## ci-and-production-releases (PR #279, 2026-12-04)
-
-- A next version committed after each release gives two merged changes one number → let Claude Code use the commit id.
 
 ## release-dont-release (PR #417, 2026-12-08)
 
@@ -95,15 +78,10 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - Removing a "this never changes" early return (a merged pull request) turns a one-time read into polling until archive → bound the new read by the fact that makes it useful (the worktree still exists), not by the archive.
 
-## web-home-track-page (PR #542, 2026-12-12)
-
-- `gh` can print `hint:` lines on stderr → a body read with stderr merged and then written back puts them in the pull request; read with `2>/dev/null`.
-
 ## full-access-release (PR #589, 2026-12-14)
 
 - A plan said that a run "can ask once" for a release that is already out, and its tests had one run → with three runs there were three requests, because GitHub lists no commits for a branch that holds them already and the roll-up reads that list. Test a "one request" rule with three runs.
 - A change that takes the place of an older one was removed from the deploy's card list → the list could be empty, which no code before it met, and a late change read the default "deploying" without end. When a list can now become empty, read each place that takes its first entry.
-- `gh pr view` can print a hint on stderr, and a shell tool that merges stderr into stdout put that hint into the pull request body → read the body with `2>/dev/null` before it is written back.
 
 ## full-access-release-faults (PR #594, 2026-12-14)
 
@@ -197,11 +175,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## forge-restart (PR #787, 2026-12-18)
 
 - muster: a relay's socket answers before its session is loaded → a command that reports a restart must wait for the load (`launch(settle=True)`), or it reports a dead agent as restarted
-- muster: `muster serve` keeps the environment of the shell that started it and gives it to every agent → a new command that starts the server from an agent's shell must not pass on that session's own variables (`SESSION_VARS`)
-
-## web-home-client-app-3 (PR #793, 2026-12-18)
-
-- `gh` prints hint lines on stderr, and a shell helper that merges stderr into stdout put them in the pull request's text → read a body with `2>/dev/null` before you write it back.
 
 ## web-home-client-app-7 (PR #802, 2026-12-18)
 
