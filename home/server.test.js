@@ -1061,7 +1061,7 @@ test("send with pictures: a bad id, a picture that is gone and a fifth one send 
   await term.f.core.loadMuster(null, { changed() {} }, true);
   const good = (await upload(relay.app)).id, missing = "00000000-0000-0000-0000-000000000000.png";
   for (const [{ f, app }, chat] of [[relay, "ab12cd34"], [term, "s1"]]) {
-    for (const id of ["../x.png", missing, ""]) assert.deepEqual(await sendWith(app, "hi", [good, id], chat), refused("A picture is missing. Add it again."));
+    for (const id of ["../x.png", missing, ""]) assert.deepEqual(await sendWith(app, "hi", [good, id], chat), refused("Picture 2 is missing. Remove it and add it again."));
     assert.deepEqual(await sendWith(app, "hi", Array(5).fill(good), chat), refused("At most 4 pictures in one message."));
     assert.deepEqual(mus(f), []);
   }
@@ -1135,4 +1135,34 @@ test("GET /chat/image over HTTP: the bytes as they are, with the page's policy a
     for (const [k, v] of Object.entries({ ...IMAGE_HEAD, "cache-control": "no-store", "content-security-policy": CSP })) assert.equal(r.headers.get(k), v, k);
     assert.ok(PNG.equals(Buffer.from(await r.arrayBuffer())));
   } finally { await up.close(); }
+});
+
+const START_UPLOAD = (body) => rq({ method: "POST", path: "/start/upload", body });
+
+test("upload for a start: saved with no chat to name; text is refused; a folder Home cannot use says why", async (t) => {
+  const { dir, pictures } = await picturesIn(t), { app } = chatSetup({ over: { pictures } });
+  const r = await jsonOf(app(START_UPLOAD(PNG)));
+  assert.equal(r.ok, true);
+  assert.match(r.id, ID);
+  assert.equal((await stat(join(dir, r.id))).mode & 0o777, 0o600);
+  assert.deepEqual(await jsonOf(app(START_UPLOAD(Buffer.from("just text")))), { ok: false, said: "Not a PNG, JPEG, GIF or WebP picture (SVG is not accepted)." });
+  assert.deepEqual(await readdir(dir), [r.id]);
+  const off = chatSetup({ over: { pictures: async () => ({ off: "Pictures are off: test" }) } });
+  assert.deepEqual(await jsonOf(off.app(START_UPLOAD(PNG))), { ok: false, said: "Pictures are off: test" });
+});
+
+test("upload for a start over HTTP: the bytes arrive as they are, over the limit is 413, a wrong origin writes nothing", portless, async (t) => {
+  const { dir, pictures } = await picturesIn(t), { app } = chatSetup({ over: { pictures } });
+  const s = await serve({ port: 0, allow: [], origin: "", app });
+  try {
+    const at = `http://127.0.0.1:${s.servers[0].address().port}`;
+    const send = (body, origin = at) => fetch(`${at}/start/upload`, { method: "POST", headers: { origin, "content-type": "application/octet-stream" }, body });
+    const sized = (n) => { const b = Buffer.alloc(n, 0xff); PNG.copy(b); return b; };
+    assert.equal((await send(PNG, "http://evil.example")).status, 403);
+    assert.equal((await send(sized(MAX_PICTURE + 1))).status, 413);
+    assert.deepEqual(await readdir(dir), []);
+    const full = sized(MAX_PICTURE), r = await (await send(full)).json();
+    assert.equal(r.ok, true);
+    assert.ok(full.equals(await readFile(join(dir, r.id))));
+  } finally { await s.close(); }
 });

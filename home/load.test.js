@@ -476,6 +476,18 @@ test("prepareStart Full access: free branch", async () => {
   assert.deepEqual(SS(f), ["fetch -q origin main", `show-ref --verify --quiet refs/heads/${b}`, `show-ref --verify --quiet refs/heads/${b}`, `worktree add --no-track -b ${b} ${path} origin/main`]);
   assert.equal(r.ok, true); assert.equal(r.path, path);
 });
+test("prepareStart: both ways ask for the issue that was ticked", async () => {
+  const L = () => createLoader(fake((cmd, args) => (args.includes("show-ref") ? bad : ok(""))).A);
+  for (const way of ["sandboxed", "full-access"]) assert.match((await ps(L(), { way, issue: null, alsoIssue: true })).task.args, /Also open a GitHub issue/, way);
+});
+test("prepareStart: both ways name the pictures to the agent", async () => {
+  const pictures = ["/t/a.png"];
+  const boxed = await ps(createLoader(fake().A), { way: "sandboxed", pictures });
+  assert.equal(boxed.task.args, model.startArgs({ issue: issue5, title: "Add ring", mode: "ask", agent: "claude", pictures }));
+  const open = await ps(createLoader(fake((cmd, args) => (args.includes("show-ref") ? bad : ok(""))).A), { pictures });
+  assert.equal(open.task.args, model.startArgs({ issue: issue5, title: "Add ring", mode: "ask", pictures }));
+  assert.match(open.task.args, /Picture: \/t\/a\.png/);
+});
 test("prepareStart Full access: taken branches", async () => {
   const b = model.branchFor(issue5, "Add ring");
   const f = fake((cmd, args) => (args.includes("show-ref") ? (args.at(-1) === `refs/heads/${b}-3` ? bad : ok("")) : args.includes("ls-remote") ? { code: 2, stdout: "", stderr: "" } : ok(""))), L = createLoader(f.A);
@@ -775,31 +787,43 @@ test("step: reads the engine, checks the row, its label and its branch, then sta
   const needed = { needed: { kind: "design-needed", issue: 10, repo: "o/f" }, root: "/r", on: null, path: null, agents: [], issues: [10] };
   assert.equal((await e.L.step(rowOf(needed, "needs"), { ...e.o, label: "Write the design" })).done.folder, "/r");
   assert.equal(openedBy(e)[0][0], "/r"); assert.match(openedBy(e)[0][1], /^\/forge:brainstorm issue #10/); assert.deepEqual(gitCalls(e), []);
-  // the removal of a merged worktree: an agent in the main checkout, or the surface's own way
-  const merged = aTrack({ merged: true });
-  e = engineOf([], [], onBranch("feat/x"));
-  assert.equal((await e.L.step(rowOf(merged, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x" })).done.folder, "/r");
-  assert.equal(openedBy(e)[0][0], "/r"); assert.match(openedBy(e)[0][1], /git worktree remove "\/w\/x"/);
-  e = engineOf([], [], onBranch("feat/x"));
-  assert.equal((await e.L.step(rowOf(merged, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x", root: "/main" })).done.folder, "/main"); // the track pane gives its own root
-  e = engineOf([], [], onBranch("feat/x")); const seen = [];
-  assert.deepEqual(await e.L.step(rowOf(merged, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x", instead: async (s, it) => { seen.push([s.kind, it.path]); return true; } }), { done: { text: null, bad: false, folder: "/r", opened: null } });
-  assert.deepEqual(seen, [["remove", "/w/x"]]); assert.deepEqual(openedBy(e), []); // the surface did it: no agent
-  e = engineOf([], [], onBranch("feat/other")); // the checks come before the surface's own way too
-  assert.ok((await e.L.step(rowOf(merged, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x", instead: async () => { seen.push("late"); return true; } })).refused); assert.equal(seen.length, 1);
-  e = engineOf([], [], onBranch("feat/x"));
-  await e.L.step(rowOf(merged, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x", instead: async () => false }); assert.equal(openedBy(e).length, 1); // false: the agent does it
   e = engineOf([], [], onBranch("feat/x"), { openAgent: () => { throw new Error("no window"); } });
   assert.deepEqual(await e.L.step(rowOf(aTrack()), { ...e.o, label: "Start", branch: "feat/x" }), { done: { text: "The agent did not start: no window", bad: true } });
-  // an empty track: Remove worktree beside Start (#663)
   const empty = aTrack({ ahead: 0, merged: false, pr: null, run: null, agents: [] });
   e = engineOf([], [], onBranch("feat/x"));
-  assert.equal((await e.L.step(rowOf(empty), { ...e.o, label: "Remove worktree", branch: "feat/x" })).done.folder, "/r");
-  assert.match(openedBy(e)[0][1], /git worktree remove "\/w\/x"/);
-  e = engineOf([], [], onBranch("feat/x"));
   await e.L.step(rowOf(empty), { ...e.o, label: "Start", branch: "feat/x" }); assert.equal(openedBy(e)[0][0], "/w/x");
-  e = engineOf([], [], onBranch("feat/x"));
-  assert.match((await e.L.step(rowOf(aTrack({ ahead: 1, merged: false, pr: null, run: null, agents: [] })), { ...e.o, label: "Remove worktree", branch: "feat/x" })).refused, /This row changed/); assert.deepEqual(openedBy(e), []);
+});
+
+test("step, Remove worktree: Home runs git itself and starts no agent (#915)", async () => {
+  // git: what each git command gives, by a word of it. The rest is the branch, no commit of its own, and done.
+  const git = (over = {}, now = "feat/x") => (cmd, args) => (cmd !== "git" ? bad : Object.entries(over).find(([w]) => args.includes(w))?.[1] ?? ok(args.includes("--show-current") ? now + "\n" : ""));
+  const no = (stderr) => ({ code: 128, stdout: "", stderr }), changes = (e) => gitCalls(e).filter((c) => ["remove", "-d"].some((w) => c.args.includes(w))).map((c) => [c.opts.cwd, c.args]);
+  const tap = async (item, run, lane = "done", over = {}) => { const e = engineOf([], [], run, { openAgent: () => { throw new Error("a relay already runs in this folder: 0df551c1"); } }); return { e, r: await e.L.step(rowOf(item, lane), { ...e.o, label: "Remove worktree", branch: "feat/x", ...over }) }; };
+  const merged = aTrack({ merged: true }), empty = aTrack({ ahead: 0 }), both = [["/r", ["-c", "status.showUntrackedFiles=normal", "worktree", "remove", "/w/x"]], ["/r", ["branch", "-d", "feat/x"]]];
+  for (const [item, lane] of [[merged, "done"], [empty, "flight"]]) {
+    const { e, r } = await tap(item, git(), lane);
+    assert.deepEqual(r, { done: { text: "Worktree removed. Branch feat/x deleted.", bad: false } }); assert.deepEqual(changes(e), both);
+  }
+  assert.equal(changes((await tap(merged, git(), "done", { root: "/main" })).e)[0][0], "/main"); // the caller's own main checkout
+  let x = await tap(merged, git({ remove: no("fatal: '/w/x' contains modified or untracked files, use --force to delete it") })); // never --force, and the branch stays
+  assert.deepEqual(x.r, { done: { text: "The worktree was not removed: it has changes that are not committed.", bad: true } }); assert.equal(changes(x.e).length, 1);
+  x = await tap(merged, git({ remove: no("fatal: cannot remove a locked working tree;\nuse 'remove -f -f' to override or unlock first") }));
+  assert.deepEqual(x.r, { done: { text: "The worktree was not removed: cannot remove a locked working tree", bad: true } });
+  x = await tap(merged, git({ "-d": no("error: the branch 'feat/x' is not fully merged\nhint: run 'git branch -D feat/x'") }));
+  assert.deepEqual(x.r, { done: { text: "Worktree removed. Branch feat/x stays: the branch 'feat/x' is not fully merged", bad: false } });
+  x = await tap(merged, git({ "-d": no("warning: not deleting branch 'feat/x' that is not yet merged to\n         'refs/remotes/origin/feat/x', even though it is merged to HEAD\nerror: the branch 'feat/x' is not fully merged") }));
+  assert.match(x.r.done.text, /stays: the branch 'feat\/x' is not fully merged$/); // the reason, not the warning before it
+  x = await tap(merged, git({ "-d": no("error: branch 'feat/x' not found") }));
+  assert.deepEqual(x.r, { done: { text: "Worktree removed.", bad: false } }); // its branch was gone already
+  for (const lost of [ok("abc123\n"), bad]) { // commits that only HEAD holds, or a check that failed: nothing goes
+    x = await tap(merged, git({ "rev-list": lost })); assert.match(x.r.refused, /Nothing ran\.$/); assert.deepEqual(changes(x.e), []);
+  }
+  x = await tap(aTrack({ merged: true, branch: "(detached)", run: { card: "c9", branch: "feat/x", runState: "live", actor: "cleanup" } }), git({}, ""), "done", { branch: "(detached)" }); // HEAD left the run's branch: that branch goes
+  assert.deepEqual(changes(x.e), both);
+  x = await tap(aTrack({ ahead: 0, branch: "(detached)" }), git({}, ""), "flight", { branch: "(detached)" }); // no branch is known
+  assert.deepEqual(x.r, { done: { text: "Worktree removed.", bad: false } });
+  assert.match((await tap(merged, git({}, "feat/other"))).r.refused, /^That worktree is now on feat\/other/);
+  assert.match((await tap(aTrack({ ahead: 1 }), git(), "flight")).r.refused, /This row changed/);
 });
 
 // The human's request of 2026-12-13: a part that stays in a shared file says that it can move out, and when. Do not delete the comment; move it with the code.

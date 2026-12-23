@@ -25,7 +25,7 @@ flowchart LR
 | Browser | The pages are a Preact app (`home/app/`) that needs JavaScript. It reads JSON from `/api/home`, `/api/backlog`, `/api/start` and `/api/track`, and follows `/events` for changes. |
 | `server.js` | Serves the pages and the API, checks the lock (see "Who may use it"), and finds each request's row again in its own data before it acts. |
 | Loader | Reads `muster status --json`, runs `gh` for pull requests and issues (cached for 60 seconds), and runs `git` for worktrees. `adapter.js` runs the commands. |
-| Actions | Build one `muster` command line for each action (table below) or start an agent. |
+| Actions | Build one `muster` command line for each action (table below), start an agent, or remove a worktree with `git`. |
 | `muster` | The engine. Home reads its status every 5 seconds while a page is open. |
 | Multiplexer | The Herdr desktop app (`herdr-app.js`) or the relay (`relay.js`). `--multiplexer` (`herdr-app` or `relay`) picks where Start work opens an agent; both are listed. |
 
@@ -39,7 +39,7 @@ Without `muster` set up on the machine (no `muster` command, or no `config.toml`
 | Done this week | The person's pull requests, and runs, that were merged in the last 7 days. |
 | Backlog | The open issues of one repository or of all, with search and filters. |
 | Repos | A filter for all three lists, in the rail or, on a phone, above the view bar. |
-| Start work | A dialog that starts an agent or a run from a draft, an issue or a brief. It asks the repository, what to do, where it works (Terminal, In Forge or Sandboxed), how much it may decide, and the agent. |
+| Start work | A dialog that starts an agent or a run from a draft, an issue or a brief. It asks the repository, what to do, where it works (Terminal, In Forge or Sandboxed), how much it may decide, and the agent. Pictures can be added to it, by its button, by paste or by drop. |
 | Track page | One track in tabs: Design, Plan, PR, Chat and Issues. A design or plan can be edited and saved. A rail beside the tabs shows the track's state. |
 | Chat | The conversation of a Full access agent that runs under the relay or in a terminal: pieces of its log, Send, Stop, and pictures in a message. |
 
@@ -57,6 +57,7 @@ Without `muster` set up on the machine (no `muster` command, or no `config.toml`
 | Mark an activation done | `muster activated <run> --unverified` |
 | Start a Sandboxed run | `muster launch` with `--design`, `--plan`, `--brief` or `--bug` |
 | Relay chat: send, stop, unqueue, answer, restart, end | `muster relay send`, `cancel`, `unqueue`, `answer`, `restart`, `end` |
+| Remove worktree | `git worktree remove` and `git branch -d`, never with force |
 | Start work, Pause, a row's next step | Opens an agent through the multiplexer with the matching skill |
 | Open agent | Inside Herdr, sets the label `forge.open` on the agent's terminal and runs `agent.focus`. In another browser, opens the track's Chat tab |
 | Save a design or plan | Writes the file in the track's worktree, through `save-document.py` (needs `python3`) |

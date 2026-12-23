@@ -1,8 +1,8 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect, useLayoutEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, actsHere, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, trackScreen, chatShown, streamOf } from "./logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, takeable, pairsOf, withPicture, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, trackScreen, chatShown, streamOf, actsHere } from "./logic.js";
 import { Lists, Toasts, Confirm, Start } from "./views.js";
-import { drafts as chatDrafts } from "./chat.js";
+import { drafts as chatDrafts, pastedFrom, uploadPicture } from "./chat.js";
 import { tapsOf, held, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
 import { look, play } from "./motion.js";
 
@@ -214,6 +214,41 @@ const keyboard = ({ type }) => {
 for (const name of ["resize", "scroll"]) seen?.addEventListener(name, keyboard);
 const pickBy = (el) => choose(el.dataset.pick, el.type === "checkbox" ? el.checked : el.dataset.pick === "issue" ? Number(el.value) : el.value);
 
+// Pictures for a start, from its button, a paste or a drop. None for a draft's start (the server drops them), and none while the form is on its way.
+const addPictures = (files) => {
+  if (!state.pick || state.route.params.draft || startForm()?.inert) return;
+  const { take, refused } = takeable(files, state.pick.pics.length, "start");
+  for (const title of refused) say({ tone: "stop", title, sticky: false });
+  if (!take.length) return;
+  // ponytail: the blob address of a start that ran is not let go, as the same dialog can hold it again when something was added since. Ceiling: it goes with the page.
+  const more = take.map((file) => ({ file, pic: { key: crypto.randomUUID(), name: file.name, url: URL.createObjectURL(file), state: "up" } }));
+  choose("pics", [...state.pick.pics, ...more.map((x) => x.pic)]);
+  for (const { file, pic: { key } } of more) uploadPicture("/start/upload", file).then((r) => {
+    const patch = r.ok ? { state: "ok", id: r.id } : { state: "bad", why: r.said };
+    drafts.uploaded(key, patch); // the dialog can be closed by now, or at another repository
+    if (state.pick?.pics.some((p) => p.key === key)) update({ pick: withPicture(state.pick, key, patch) });
+  });
+};
+const removePicture = (key) => {
+  const gone = state.pick.pics.find((p) => p.key === key);
+  choose("pics", state.pick.pics.filter((p) => p !== gone));
+  URL.revokeObjectURL(gone.url);
+  root.querySelector("input[data-pics]").focus(); // the focus does not go with the button
+};
+// Listened for on document: with nothing in the focus, a paste is the body's.
+const onPaste = (e) => {
+  const paste = startForm() && !state.confirm && pastedFrom(e.clipboardData);
+  if (!paste) return;
+  if (paste.only || !e.target.matches?.("textarea, input:not([type=file], [type=checkbox])")) e.preventDefault();
+  addPictures(paste.files);
+};
+// A file dragged over a Start dialog: not prevented, the browser leaves Home for the file, wherever on the page it falls.
+const onDrag = (e) => {
+  if (!startForm() || !e.dataTransfer.types.includes("Files")) return;
+  e.preventDefault();
+  if (e.type === "drop" && e.target.closest?.(".dlg.wk")) addPictures([...e.dataTransfer.files]);
+};
+
 // Typing hides the rows that miss the words at once; after each draw the box's text applies again.
 const filterBacklog = () => {
   const box = root.querySelector(".hsearch [name=q]"), list = root.querySelector("#bl");
@@ -313,7 +348,7 @@ const onSubmit = async (e) => {
   if (/^\/chat\/(?!end$)/.test(e.target.getAttribute("action"))) return; // chat.js posts the chat's forms; End session asks first, so it and its confirm are posted here
   if (e.target.matches(".docedit")) return saveDoc(e);
   if (e.target.matches(".hsearch")) { e.preventDefault(); return go(routeOf("/backlog?" + new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v)))); } // Enter in the search box: a new route
-  const form = e.target, start = form === startForm(), typing = start && { params: state.route.params, pick: state.pick }, focused = document.activeElement, by = e.submitter, body = new URLSearchParams(start ? startBody(state.start, state.pick) ?? {} : new FormData(form)), action = form.getAttribute("action"); // getAttribute: a field named "action" would hide form.action
+  const form = e.target, start = form === startForm(), typing = start && { params: state.route.params, pick: state.pick }, focused = document.activeElement, by = e.submitter, body = new URLSearchParams(start ? pairsOf(startBody(state.start, state.pick) ?? {}) : new FormData(form)), action = form.getAttribute("action"); // getAttribute: a field named "action" would hide form.action
   e.preventDefault();
   if (start && !body.has("repo")) return; // something is missing: the button says what
   if (by?.name) body.append(by.name, by.value);
@@ -369,6 +404,8 @@ const onClick = (e) => {
   const b = e.target.closest("button[data-open], button[data-theme-to]");
   if (b?.dataset.themeTo) return setTheme(b.dataset.themeTo);
   if (b?.dataset.open) { select(b.dataset.open); return update({ open: state.open === b.dataset.open ? null : b.dataset.open }); } // the row a person opens is the selected one: Enter never acts on another
+  const unpic = e.target.closest("button[data-unpic]");
+  if (unpic) return removePicture(unpic.dataset.unpic);
   const made = e.target.closest("button[data-pick]");
   if (made) { pickBy(made); const box = made.dataset.pick === "q" && root.querySelector(".wq"); if (box) { box.value = ""; box.focus(); } return; }
   const bare = e.detail < 2 && getSelection().isCollapsed && !e.target.closest("a, button, .hopen") && e.target.closest("[data-row]:not(:has(a.htt, a.hti))")?.querySelector("[data-open]"); // a row whose title leads nowhere (a release): a tap on it is one on what opens it, its chevron or its button. The second click of a double click may be on another row by now, and a drag that marked text is no tap
@@ -516,7 +553,9 @@ function App() {
     watchBar();
     root.addEventListener("scroll", (e) => { if (e.target.matches?.(".hlist")) scrolled = { at: listAt(), top: e.target.scrollTop }; }, true);
     for (const m of [systemDark, ...wides.values()]) m.addEventListener("change", () => update({}));
-    root.addEventListener("change", (e) => { if (e.target.matches("[type=radio], [type=checkbox]")) typed.note(e.target); /* a text says each change by input; its last change comes while its form is being taken away, half of it gone, and would be kept under no form's name */ if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); });
+    root.addEventListener("change", (e) => { if (e.target.matches("[type=radio], [type=checkbox]")) typed.note(e.target); /* a text says each change by input; its last change comes while its form is being taken away, half of it gone, and would be kept under no form's name */ if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); if (e.target.matches("input[data-pics]")) { addPictures([...e.target.files]); e.target.value = ""; /* the same file can be picked again */ } });
+    document.addEventListener("paste", onPaste);
+    for (const type of ["dragover", "drop"]) document.addEventListener(type, onDrag);
     setInterval(() => {
       if (failed || state.lostTrack || live?.readyState !== EventSource.OPEN || state.home?.up === false) load(true); // no place is up: one can come up with no "changed"
       if (live?.readyState === EventSource.CLOSED) follow(followed); // one bad answer closes it for good

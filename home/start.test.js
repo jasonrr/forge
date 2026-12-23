@@ -1,16 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createApp, actOf } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { repoIcon, REFUSED, PLACES, NO_KIND, NO_OPENER, noPlace, notHere } from "./model.js";
 import { CSS } from "./page.js";
-import { startDrafts, startFill, startChoose, startSays, startBody, startSaid, unanswered } from "./app/logic.js";
+import { startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, unanswered } from "./app/logic.js";
 
 const here = { root: "/r/forge", on: null };
-const setup = (over = {}, run) => {
+const setup = (over = {}, run, pictures) => {
   const f = fakeCore(over, run);
   seed(f);
-  return { f, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" }) };
+  return { f, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", pictures }) };
 };
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const GET = (path, q = {}) => rq({ path, query: new URLSearchParams(q) });
@@ -357,20 +360,23 @@ test("Remove worktree is a nokey button; Start is not", async () => {
   assert.deepEqual([a.label, a.nokey], ["Remove worktree", true]);
 });
 
-test("Remove worktree starts its agent on haiku; another step names no model", async () => {
-  const { f, app } = setup();
+test("POST /next refuses a Start that is off now, also when the row has a live Remove worktree", async () => {
+  const { f, app } = setup({ up: () => false });
+  f.core.repos[0].data.ahead = { "/w/feat-x": 0 };
+  assert.deepEqual(rowOf(await home(app), "t::/w/feat-x").acts.map((a) => [a.label, !!a.off]), [["Start", true], ["Remove worktree", false]]);
   await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
-  assert.deepEqual(f.opened[0].argv, ["claude"]);
-  const g = setup(), at = new Date().toISOString();
-  g.f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: at, updatedAt: at, body: "" }];
-  await g.app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" }));
-  assert.deepEqual(g.f.opened[0].argv, ["claude", "--model", "haiku"]); assert.equal(g.f.opened[0].folder, "/r/forge");
-  const remove = { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" };
-  for (const [pick, argv] of [["claude:opus:opus", ["claude", "--model", "opus"]], ["claude:", ["claude"]]]) {
-    const h = setup(), t = new Date().toISOString();
-    h.f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: t, updatedAt: t, body: "" }];
-    await h.app(POST("/next", { ...remove, pick }));
-    assert.deepEqual(h.f.opened[0].argv, argv, pick);
+  assert.equal(f.opened.length, 0); assert.ok((await said(app)).includes("That row has no step to start now."));
+});
+
+test("Remove worktree runs git and opens no agent, also with no place that can open one (#915)", async () => {
+  for (const up of [true, false]) for (const merged of [true, false]) {
+    const { f, app } = setup({ up: () => up }, (cmd, args) => ({ code: 0, stdout: cmd === "git" && args.includes("--show-current") ? "feat/x\n" : "" })), at = new Date().toISOString();
+    if (merged) f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: at, updatedAt: at, body: "" }];
+    else f.core.repos[0].data.ahead = { "/w/feat-x": 0 };
+    const a = rowOf(await home(app), "t::/w/feat-x").acts.find((x) => x.label === "Remove worktree");
+    assert.deepEqual([a.post, a.nokey, a.pick], ["/next", true, undefined]);
+    await app(POST("/next", a.fields));
+    assert.ok((await said(app)).includes("Worktree removed. Branch feat/x deleted."), `up ${up}, merged ${merged}`); assert.equal(f.opened.length, 0);
   }
 });
 
@@ -677,6 +683,57 @@ test("a repo that is not there any more is forgotten: none is picked, the text s
   assert.deepEqual([drafts.open({}).repo, drafts.open({}).text, drafts.open(a).text], [null, "Fix it", ""]);
 });
 
+const pic = (key, state = "ok") => ({ key, name: key + ".png", url: "blob:" + key, state, ...(state === "ok" ? { id: "id-" + key } : {}) });
+test("the pictures of a dialog are kept as its text is: there again, along to a repo with nothing kept, and never mixed with another repo's", () => {
+  const a = { repo: "/r/a" }, b = { repo: "/r/b" }, add = (d, params, ...pics) => d.keep(params, { ...d.open(params), pics }), to = (d, params, pick, repo) => d.keep(params, startChoose({ pick }, "repo", repo).pick, pick), keys = (d, params) => d.open(params).pics.map((p) => p.key).join();
+  const one = startDrafts();
+  assert.deepEqual(one.open(a).pics, []);
+  const pick = add(one, a, pic("k1")); // no text
+  assert.deepEqual([keys(one, a), keys(one, {}), keys(one, b)], ["k1", "k1", ""]);
+  assert.deepEqual([to(one, a, pick, "/r/b").pics.map((p) => p.key), keys(one, b), keys(one, a)], [["k1"], "k1", ""]); // it went along
+  for (const own of [{ text: "For b", pics: [] }, { text: "", pics: [pic("k2")] }]) { // its own text or its own pictures
+    const two = startDrafts(); two.keep(b, { ...two.open(b), ...own });
+    const moved = to(two, a, add(two, a, pic("k1")), "/r/b");
+    assert.deepEqual([moved.text, moved.pics, moved.swaps, keys(two, a)], [own.text, own.pics, 1, "k1"]);
+  }
+  const none = startDrafts(); add(none, {}, pic("k1")); none.keep(b, { ...none.open(b), text: "For b" }); none.keep(b, { ...none.open(b), text: "" });
+  assert.deepEqual([none.open({}).repo, keys(none, {})], [null, "k1"]); // added before a repo was picked: the only way back to it
+  const gone = startDrafts(), left = gone.gone(a, add(gone, a, pic("k1")));
+  assert.deepEqual([left.repo, left.pics.length, keys(gone, {}), keys(gone, a)], [null, 1, "k1", ""]);
+});
+
+test("an upload that ends after the repo changed or the dialog closed is in the dialog that has the picture", () => {
+  const drafts = startDrafts(), a = { repo: "/r/a" }, b = { repo: "/r/b" };
+  drafts.keep(b, { ...drafts.open(b), text: "For b" });
+  const pick = drafts.keep(a, { ...drafts.open(a), pics: [pic("k1", "up"), pic("k2", "up")] });
+  drafts.keep(a, startChoose({ pick }, "repo", "/r/b").pick, pick);
+  drafts.uploaded("k1", { state: "ok", id: "id-k1" }); drafts.uploaded("k2", { state: "bad", why: "Too big" }); drafts.uploaded("k9", { state: "ok" }); // k9: removed meanwhile
+  assert.deepEqual(drafts.open(a).pics, [pic("k1"), { ...pic("k2", "up"), state: "bad", why: "Too big" }]);
+  assert.deepEqual([drafts.open(b).pics, pick.pics[0].state, withPicture(pick, "k1", { state: "ok" }).pics.map((p) => p.state)], [[], "up", ["ok", "up"]]); // no list is changed in place
+});
+
+test("a start that ran ends the text and its pictures, and keeps them when a picture was added since", () => {
+  const drafts = startDrafts(), a = { repo: "/r/a" }, sent = drafts.keep(a, { ...drafts.open(a), text: "Fix it", pics: [pic("k1")] });
+  drafts.keep(a, { ...sent, pics: [pic("k1"), pic("k2", "up")] });
+  drafts.ran(a, sent);
+  assert.deepEqual([drafts.open(a).text, drafts.open(a).pics.length], ["Fix it", 2]);
+  drafts.keep(a, { ...sent, pics: [...sent.pics] }); // another list of the same pictures
+  drafts.ran(a, sent);
+  assert.deepEqual([drafts.open(a).text, drafts.open(a).pics], ["", []]);
+});
+
+test("the pictures in what the dialog says and sends: one on its way or failed holds the start, the ids go in order, and a draft's start sends none", async () => {
+  const data = await offer(), at = (d, pics, text = "Fix it") => { const { pick } = chosen(opened(d), ["text", text], ["pics", pics]), s = startSays(d, pick); return [s.need, s.label, startBody(d, pick)?.image]; };
+  assert.deepEqual(at(data, [pic("k1", "bad"), pic("k2", "up")]), ["up", "A picture is still uploading", undefined]);
+  assert.deepEqual(at(data, [pic("k1"), pic("k2", "bad")]), ["bad", "Remove the picture that failed", undefined]);
+  assert.deepEqual(at(data, [pic("k2"), pic("k1")]), [null, "Start", ["id-k2", "id-k1"]]);
+  assert.deepEqual(at(data, [pic("k1", "up")], "")[0], "what"); // every other need comes first, and a picture alone does not say what to do
+  assert.deepEqual(startBody(data, chosen(opened(data), ["issue", 7], ["pics", [pic("k1")]]).pick).image, ["id-k1"]); // an issue does
+  assert.ok(!("image" in startBody(data, chosen(opened(data), ["text", "Fix it"]).pick)));
+  const draft = await offer({ draft: "web-home" });
+  for (const state of ["ok", "up", "bad"]) assert.deepEqual(at(draft, [pic("k1", state)]), [null, "Start", undefined]);
+});
+
 test("startSaid: a refusal is its reason and its question; a lost answer says that it may have run", () => {
   const toast = { title: "That failed", text: "That draft is gone." };
   assert.deepEqual(startSaid({ ok: false, field: "place", toast }), { text: "That draft is gone.", bad: true, lost: false, field: "place" });
@@ -684,4 +741,32 @@ test("startSaid: a refusal is its reason and its question; a lost answer says th
   assert.deepEqual([lost.lost, lost.field, lost.text], [true, null, "Could not reach web Home. It may have run: look at Home before you try again."]);
   const pick = startDrafts().open({});
   assert.deepEqual([startChoose({ pick, said: lost }, "text", "x").said, startChoose({ pick, said: { ...lost, lost: false } }, "text", "x").said], [lost, null]);
+});
+
+test("POST /start names each saved picture to the agent, by a path the server made from its id", async (t) => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "forge-start-")));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const pictures = async () => ({ dir }), ids = ["0", "1", "2", "3", "4"].map((n) => `00000000-0000-0000-0000-00000000000${n}.png`);
+  for (const id of ids) await writeFile(join(dir, id), "x");
+  const start = async (images, over = {}) => {
+    const issue = { number: 7, title: "Seven", body: "", url: "https://github.com/o/forge/issues/7", labels: [], author: { login: "u" }, createdAt: "2026-12-01T00:00:00Z" };
+    const { f, app } = setup({}, (cmd, args) => (cmd === "gh" ? { code: 0, stdout: JSON.stringify([issue]) } : gitOk(cmd, args)), pictures), body = new URLSearchParams({ ...scratch, ...over });
+    for (const id of images) body.append("image", id);
+    const r = await app({ ...POST("/start", body), headers: { accept: "application/json" } });
+    return { f, r: JSON.parse(r.body) };
+  };
+  const named = `\n\nPicture: ${join(dir, ids[0])}\nPicture: ${join(dir, ids[1])}\n\n`;
+  for (const over of [{}, { from: "issue", issue: "7" }, { way: "sandboxed" }]) {
+    const { f, r } = await start(ids.slice(0, 2), over);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.ok(f.opened[0].task.includes(named), f.opened[0].task);
+    assert.ok(f.opened[0].task.indexOf(named) < f.opened[0].task.indexOf("--mode auto"));
+  }
+  for (const no of [ids, ["00000000-0000-0000-0000-000000000009.png"], ["../x"], ["a.png"]]) {
+    const { f, r } = await start(no);
+    assert.deepEqual([r.ok, r.field], [false, "what"], JSON.stringify(no));
+    assert.equal(f.calls.some((c) => c.args?.includes("worktree") && c.args.includes("add")), false);
+    assert.equal(f.opened.length, 0);
+  }
+  assert.equal((await start(ids)).r.toast.text.includes("At most 4 pictures in one start."), true);
 });

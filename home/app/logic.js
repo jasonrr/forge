@@ -123,11 +123,11 @@ export function settle(pending, { piece, open, refused, lost }) {
   return pending.state === "sending" && !pending.seen && same ? { ...pending, seen: true } : pending; // a replay: the bubble stays until the post answers
 }
 
-// The pictures of a chat message. MAX_PICTURE is the page's copy of the limit in pictures.js, which a browser cannot import: app.test.js holds them equal. The server still decides.
+// The pictures of a chat message or of a start. MAX_PICTURE is the page's copy of the limit in pictures.js, which a browser cannot import: app.test.js holds them equal. The server still decides.
 export const MAX_PICTURE = 7 * 1024 * 1024;
 const MAX_PICTURES = 4, PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-// files: { name, type, size }; have: how many the message has already. Gives the files it takes and the reason of each refusal.
-export function takeable(files, have) {
+// files: { name, type, size }; have: how many it has already. one: what they go along with, in the person's words. Gives the files it takes and the reason of each refusal.
+export function takeable(files, have, one = "message") {
   const take = [], refused = [];
   for (const f of files) {
     if (!PICTURE_TYPES.includes(f.type)) refused.push("Not a PNG, JPEG, GIF or WebP picture: " + f.name);
@@ -135,7 +135,7 @@ export function takeable(files, have) {
     else take.push(f);
   }
   const room = Math.max(0, MAX_PICTURES - have);
-  return { take: take.slice(0, room), refused: take.length > room ? [...refused, "At most 4 pictures in one message."] : refused };
+  return { take: take.slice(0, room), refused: take.length > room ? [...refused, `At most 4 pictures in one ${one}.`] : refused };
 }
 
 // The one rule that decides whether a chat message can go. thumbs: its pictures, { state: "up" (it uploads) | "ok" | "bad" }. No why: there is nothing to send yet.
@@ -291,33 +291,37 @@ export const NOWHERE = "No agent can open on this machine now: no Herdr window i
 export const startOff = (home) => (!home ? "Home has not loaded yet" : !home.repos.length ? "No repo to start work in" : home.up ? null : NOWHERE);
 
 // --- Start work: what the person has chosen in the dialog (a pick), and what follows from it. main.js keeps the pick, the dialog draws startSays, and the walk of states.test.js (table 4) calls these and no others. ---
-// pick: { repo, first, text, also, issue, q, filled, place, mode, kind, model }. first: the text box's first state, which only an opened dialog gives: Preact must never write over typing. q: the words that search the issues. swaps: how often another repository's own text took the place of this one's: the text box and its tick box are then new ones, because a field that was used keeps its own state over a new default.
+// pick: { repo, first, text, pics, also, issue, q, filled, place, mode, kind, model }. first: the text box's first state, which only an opened dialog gives: Preact must never write over typing. q: the words that search the issues. swaps: how often another repository's own text took the place of this one's: the text box and its tick box are then new ones, because a field that was used keeps its own state over a new default.
+// pics: its pictures, each { key, name, url, state: "up" (on its way to the server) | "ok" | "bad", id (the server's, when it is ok), why (when it is bad) }. An end of an upload makes a new list, so two lists are compared by their keys.
 // filled: the repository whose own choices place, mode, kind and model are. model: a model's name, or "" for the agent's own default. data: GET /api/start's.
 const modelName = (m) => m.value.split(":")[0];
 // Whose typed text a dialog has. at: the repository that is picked in it. Work on an issue or a draft has its own; every other text is its repository's ("": none is picked yet).
 export const startKey = ({ repo = null, draft, issue }, at = repo) => (draft || (issue && at === repo) ? JSON.stringify([repo, draft, issue]) : at ?? "");
-// The typed texts, kept while the page is open: closing the dialog loses nothing, and only a start that ran with that same text ends it. title and brief in an address are a start that was refused with no app.
+export const withPicture = (pick, key, patch) => ({ ...pick, pics: pick.pics.map((p) => (p.key === key ? { ...p, ...patch } : p)) });
+// The typed texts and their pictures, kept while the page is open: closing the dialog loses nothing, and only a start that ran with that same text and those same pictures ends it. title and brief in an address are a start that was refused with no app.
 export function startDrafts() {
-  const kept = new Map();
-  let last = null; // the repository whose text was kept last: the dialog that names none opens with it, unless nothing is left there and a text waits that was typed with no repository picked: that one has no other way back
+  const kept = new Map(), has = (p) => !!(p?.text || p?.pics.length), keys = (p) => p.pics.map((x) => x.key).join();
+  let last = null; // the repository whose text was kept last: the dialog that names none opens with it, unless nothing is left there and a text or a picture waits that was put in with no repository picked: that one has no other way back
   return {
     open(params) { // the issue of the address was tapped now, so it is the picked one, whatever was picked there before
-      const repo = params.repo ?? (kept.get("")?.text && !kept.get(last)?.text && !kept.get(last)?.issue ? null : last), was = kept.get(startKey(params, repo)), text = was ? was.text : [params.title, params.brief].filter(Boolean).join("\n");
-      return { repo, first: text, text, also: was ? was.also : !!params.also, issue: Number(params.issue) || was?.issue || null, q: "", filled: null, place: null, mode: null, kind: null, model: "", swaps: 0 };
+      const repo = params.repo ?? (has(kept.get("")) && !has(kept.get(last)) && !kept.get(last)?.issue ? null : last), was = kept.get(startKey(params, repo)), text = was ? was.text : [params.title, params.brief].filter(Boolean).join("\n");
+      return { repo, first: text, text, pics: was?.pics ?? [], also: was ? was.also : !!params.also, issue: Number(params.issue) || was?.issue || null, q: "", filled: null, place: null, mode: null, kind: null, model: "", swaps: 0 };
     },
-    // was: the pick before this choice. For another repository the text goes along, unless that one has a text of its own: then that one comes, and this one stays where it was typed.
+    // was: the pick before this choice. For another repository the text and the pictures go along, unless that one has a text or a picture of its own: then its own come, and these stay where they were put in.
     keep(params, pick, was = pick) {
       const key = startKey(params, pick.repo), from = startKey(params, was.repo), own = key === from ? null : kept.get(key);
-      if (own?.text) { kept.set(from, was); pick = { ...pick, first: own.text, text: own.text, also: own.also, issue: own.issue, swaps: (pick.swaps ?? 0) + 1 }; } else if (key !== from) kept.delete(from);
+      if (has(own)) { kept.set(from, was); pick = { ...pick, first: own.text, text: own.text, pics: own.pics, also: own.also, issue: own.issue, swaps: (pick.swaps ?? 0) + 1 }; } else if (key !== from) kept.delete(from);
       kept.set(key, pick);
       if (key === (pick.repo ?? "")) last = pick.repo;
       return pick;
     },
-    // The picked repository is not there any more: none is picked, and what was typed stays on the screen.
+    // An upload ended. The dialog can be closed by then, or be at another repository: so each kept pick that has the picture gets it.
+    uploaded(key, patch) { for (const [k, pick] of kept) if (pick.pics.some((p) => p.key === key)) kept.set(k, withPicture(pick, key, patch)); },
+    // The picked repository is not there any more: none is picked, and what was typed and its pictures stay on the screen.
     gone(params, pick) { return this.keep(params, { ...pick, repo: null, issue: null, q: "" }, pick); },
     ran(params, pick) {
-      const key = startKey(params, pick.repo);
-      if (kept.get(key)?.text !== pick.text) return; // typed since
+      const key = startKey(params, pick.repo), now = kept.get(key);
+      if (now?.text !== pick.text || keys(now) !== keys(pick)) return; // typed since, or a picture came or went
       kept.delete(key);
       if (last === pick.repo) last = null;
     },
@@ -345,24 +349,28 @@ export function startChoose({ pick, said = null, saved = null }, name, value) {
 }
 // What the dialog says: the choice of each question as the server's own entry, the issues to draw (none: no one matches the words), and the button. need: what is missing before it can start, or null. A choice that is off now counts as missing, and is not made for the person.
 // issue: the picked one, always among the issues to draw, also while the list is not read, so what is sent is what is shown. closed: a list that was read does not have it. Only the person's tap lets it go.
-const NEED = { load: "Start", repo: "Pick a repo first", what: "Say what to do first", place: "Pick where it works", kind: "Pick another agent", model: "Pick another model" }, SHOWN = 50;
+const NEED = { load: "Start", repo: "Pick a repo first", what: "Say what to do first", place: "Pick where it works", kind: "Pick another agent", model: "Pick another model", up: "A picture is still uploading", bad: "Remove the picture that failed" }, SHOWN = 50;
 export function startSays(data, pick) {
   const own = !!data?.repo && data.repo.root === pick.repo && pick.filled === pick.repo, find = (list, key) => list.find((x) => x.key === key) ?? null;
   const at = data?.places ? find(data.places, pick.place) : null, place = at?.off ? null : at, kinds = (at ?? data?.places?.[0])?.kinds ?? [], kind = find(kinds, pick.kind);
   const plain = !!data?.draft && place?.key === "sandboxed", model = plain ? null : kind?.models.find((m) => modelName(m) === pick.model) ?? null; // plain: that run takes no model
   const all = own ? data.issues ?? [] : [], issue = pick.issue === null || data?.draft ? null : all.find((i) => i.number === pick.issue) ?? { number: pick.issue, title: "", meta: "", closed: own && !!data.issues };
   const hits = all.filter((i) => matches((i.number + " " + i.title).toLowerCase(), pick.q)), shown = hits.slice(0, SHOWN);
-  const need = !data || (pick.repo && !own) ? "load" : !own ? "repo" : issue?.closed ? "issue" : !data.draft && !issue && !pick.text.trim() ? "what" : !place ? "place" : !kind || kind.off ? "kind" : pick.model && !model && !plain ? "model" : null;
+  const pics = data?.draft ? [] : pick.pics, waits = ["up", "bad"].find((state) => pics.some((p) => p.state === state)) ?? null; // a draft's start sends no picture
+  const need = !data || (pick.repo && !own) ? "load" : !own ? "repo" : issue?.closed ? "issue" : !data.draft && !issue && !pick.text.trim() ? "what" : !place ? "place" : !kind || kind.off ? "kind" : pick.model && !model && !plain ? "model" : waits;
   return { need, label: need === "issue" ? `Pick an open issue, or remove #${issue.number}` : NEED[need] ?? "Start", place, kinds, kind, model, plain, issue, issues: issue && !shown.includes(issue) ? [issue, ...shown] : shown, none: all.length > 0 && !hits.length };
 }
-// The fields of POST /start, or null while something is missing. The first line of the text is the title (it names the branch), the rest the brief; with an issue the whole text goes along with it.
+// The fields of POST /start, or null while something is missing. The first line of the text is the title (it names the branch), the rest the brief; with an issue the whole text goes along with it. image: the pictures' ids in the order they are drawn, a list (pairsOf).
 export function startBody(data, pick) {
   const { need, place, kind, model, issue } = startSays(data, pick);
   if (need) return null;
   const text = pick.text.trim(), [title, ...rest] = text.split("\n");
   return { repo: pick.repo, ...(data.draft ? { draft: data.draft.slug } : issue ? { from: "issue", issue: issue.number, ...(text ? { brief: text } : {}) } : { from: "scratch", title: title.trim(), brief: rest.join("\n").trim(), ...(pick.also ? { also: "on" } : {}) }),
-    ...(place.key === "sandboxed" ? { way: "sandboxed" } : { way: "full-access", how: place.key }), mode: pick.mode, agent: kind.key, ...(model ? { custom: "1", ["model." + kind.key]: model.value } : {}) };
+    ...(place.key === "sandboxed" ? { way: "sandboxed" } : { way: "full-access", how: place.key }), mode: pick.mode, agent: kind.key, ...(model ? { custom: "1", ["model." + kind.key]: model.value } : {}),
+    ...(!data.draft && pick.pics.length ? { image: pick.pics.map((p) => p.id) } : {}) };
 }
+// Fields as the pairs that URLSearchParams takes: a list is one pair for each value, because URLSearchParams would join it with commas.
+export const pairsOf = (fields) => Object.entries(fields).flatMap(([k, v]) => [v].flat().map((x) => [k, x]));
 // What a refused or lost start says. field: the question it is about, whose row says it; null: beside the button.
 export const startSaid = ({ lost = false, field = null, toast: { title, text } }) => ({ text: lost ? title + " " + text : text || title, bad: true, lost, field });
 

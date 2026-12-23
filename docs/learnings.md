@@ -2046,6 +2046,14 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A shell block that an agent runs from a skill or a multiplexer file runs in the person's shell, often zsh → a variable named `path` empties PATH and `status` is read-only there, while the same block passes in bash. `bash hooks/multiplexers.test.sh` refuses these names; prove a changed block with `zsh -f`, because a `.zshenv` can put the real `hc` before a fake one.
 
+## start-work-pictures (PR #902, 2026-12-23)
+
+- A plan with an empty line between `## Task N` and its bold title → `muster plan check` prints the titles and passes, but the checklist of the pull request, which reads the very next line, gets empty titles. Put the title directly under the heading.
+- `:is(textarea,select,.wq)` counts as its strongest part, the class → `.wk select` after it loses. Give the later rule one class more, or take the tag out of the list.
+- A skill that tells an agent to open a file that a line of text names → say whose text counts. An issue on a public repository is written by anyone, and the agent would describe a private file in public.
+- A walk of the state map that never loads slowly and has one repository → its table of steps looks complete and is not. A value that moves between dialogs needs a slow walk and a walk with two repositories.
+- `node --test pi/extensions/track.test.mjs` in a session of the relay → three `forge_ask` tests fail, because the test reads the session's own `MUSTER_RELAY`. Run it with `env -u MUSTER_RELAY`.
+
 ## layout-check-start-step (issue #894, 2026-12-23)
 
 - A page can send a tap before its `EventSource` is open (the Start button is on as soon as `/api/start` answers, the stream opens only after `/api/home`), and an event written then is gone → a check that fails by chance was a real fault of the app. A stream that tells a state sends the present one when it opens. To find such a race, hold the stream in the test until the tap is on its way, not a slower machine.
@@ -2069,3 +2077,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A plan checked a new control of the chat's key row at 390 and 1280 px only, and in the peek (410 px of a 1280 px window) the control was outside the screen: an implicit grid column (`.chatbox` with no `grid-template-columns`) grows to the smallest width of its content → a control added to the chat's box is checked in the peek and at 360 px too, with a terminal chat's long meta, and a grid that holds a flex row names its column `minmax(0,1fr)`.
 - The plan's own snippet took the yellow from Open agent beside a Reply box, because `ask` in `Track` also holds a plain Reply → a rule about "a question waits" reads `asks`, never `ask`.
+## release-row-and-remove-worktree (PR #916, 2026-12-23)
+
+- An agent that Home starts for one small job in the main checkout stays open when the job is done, and the relay lets one agent run in a folder → the first "Remove worktree" worked and each later one failed with "a relay already runs in this folder". A job of fixed commands with no judgement is run by the server itself, not by an agent.
+- A release request sits on the card of the newest change, so a row built from that card said the branch, activity and pull request of one run under the title "Release 4 changes" → a row whose title is about several things takes no fact from one of them.
+- `git worktree remove` without force deletes new files and exits 0 when the config has `status.showUntrackedFiles=no` → pass `-c status.showUntrackedFiles=normal`.

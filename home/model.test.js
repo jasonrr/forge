@@ -889,6 +889,8 @@ test("Start: the modes, the answer picked first, the line under Sandboxed, what 
   assert.equal(startArgs({ issue: bug, mode: "yolo", agent: "codex" }), "#184 --mode yolo --sandboxed --agent codex");
   assert.equal(startArgs({ title: "Fix login", brief: " the brief ", alsoIssue: true, mode: "ask" }), "Fix login\n\nthe brief\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls.\n\n--mode ask --build-with full-access");
   assert.equal(startArgs({ title: "Fix login", mode: "auto", agent: "claude" }), "Fix login\n\n--mode auto --sandboxed --agent claude");
+  assert.equal(startArgs({ title: "Fix it", brief: "Now", alsoIssue: true, mode: "auto", pictures: ["/t/a.png", "/t/b.jpg"] }), "Fix it\n\nNow\n\nPicture: /t/a.png\nPicture: /t/b.jpg\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls.\n\n--mode auto --build-with full-access");
+  assert.equal(startArgs({ issue: { number: 7 }, mode: "ask", pictures: ["/t/a.png"] }), "#7\n\nPicture: /t/a.png\n\n--mode ask --build-with full-access");
   assert.equal(taskFor("claude", "start", startArgs({ issue: bug, mode: "auto", agent: "claude" })), "/forge:start #184 --mode auto --sandboxed --agent claude");
 });
 
@@ -1073,6 +1075,8 @@ test("release: a run row links to its deploy while it deploys or is not live, an
   assert.equal("urlLabel" in plain, false);
 });
 // A merged PR #5 as Home sees it: tracks() read from the repo, with its worktree or without, plus the gh search row and the engine's run.
+// The item of a release row, as homeGroups makes it.
+const homeItem = (row, worktree, run, changes) => ({ path: worktree ? "/w/fast" : null, branch: "feat/fast", group: "needs", merged: true, agents: [], issues: [4], plan: "p.md", progress: { done: 2, total: 2 }, pr: { number: 5, url: "u", state: "MERGED" }, reason: `full access · ${run.text}`, at: 1, run, requests: [{ ...ASK, run_card: "t_5", release: { ask: "release", branch: "production", changes } }] });
 const mergedHome = ({ worktree = false, run = {}, requests = [] }) => {
   const url = "https://github.com/me/r/pull/5", at = new Date(1e12 - 3600e3).toISOString();
   const ts = tracks({ root: "/r", nwo: "me/r", now: 1e12, worktrees: [{ path: "/r", branch: "main", main: true }, ...(worktree ? [{ path: "/w/fast", branch: "feat/fast", main: false }] : [])],
@@ -1117,6 +1121,23 @@ test("release: a release request with several changes names them all", () => {
   assert.deepEqual([one.title, one.meta], [none.title, none.meta]);
   assert.ok(rows[0][1].meta.includes("held for later"));
   assert.equal(rel("release", changes.slice(0, 2))[0][1].title, "Release 2 changes to production");
+});
+test("release: the row of a release with several changes says nothing of the one run that asks (#915)", () => {
+  const changes = [{ number: 3, title: "One", sha: "a".repeat(40) }, { number: null, title: "Two", sha: "b".repeat(40) }, { number: 5, title: "Faster list", sha: "c".repeat(40) }], activity = { end: 1, work: [1] };
+  const run = { kind: "full-access", runState: "merged", actor: "human", why: null, text: "PR #5 merged · the release is your decision", worktree: "/w/fast", worktreeOwn: true, activity, release: { branch: "production", state: "asked", deploy: null } };
+  const row = (cs, worktree = true) => mergedHome({ worktree, run, requests: [{ ...ASK, run_card: "t_5", release: { ask: "release", branch: "production", changes: cs } }] })[0][1];
+  for (const worktree of [true, false]) {
+    const r = row(changes, worktree); r.item = homeItem(r, worktree, run, changes);
+    const t = trackFacts("needs", r);
+    assert.deepEqual([r.title, r.url], ["Release 3 changes to production", null]);
+    assert.deepEqual([t.branch, t.pr, t.issue, t.plan, t.activity, t.runs], [null, null, null, null, null, { where: null, model: null }]);
+    assert.equal(t.line, "#3, bbbbbbb, #5 · the release is your decision"); assert.deepEqual([t.status, t.phase], [{ group: "needs", sub: "release" }, { at: 5, word: "Release" }]);
+    const own = trackFacts("needs", r, { own: true }); // its run's Track page
+    assert.deepEqual([own.branch, own.pr.number, own.activity], ["feat/fast", 5, activity]);
+  }
+  const one = row([changes[2]]); one.item = homeItem(one, true, run, [changes[2]]);
+  const t = trackFacts("needs", one); // one change: the row is that change
+  assert.deepEqual([one.title, t.branch, t.pr.number, t.activity], ["Faster list", "feat/fast", 5, activity]);
 });
 test("release: a not-live run that asks reads waiting, and its row still links to the deploy", () => {
   const deploy = "https://github.com/me/r/actions/runs/55";
@@ -1188,7 +1209,7 @@ test("backlogRow: the meta shows every label", () => {
   assert.equal(backlogRow({ number: 9, title: "t", url: "u", labels: [], createdAt }, now).meta, "5d");
 });
 
-import { draftArgs, removeTask, nextStep, draftStep, designStep, designArgs as designArgs5, nextLabel as nextLabel5 } from "./model.js";
+import { draftArgs, nextStep, draftStep, designStep, designArgs as designArgs5, nextLabel as nextLabel5 } from "./model.js";
 test("draftArgs, draftStep, designStep", () => {
   assert.equal(draftArgs({ design: "docs/decisions/a.md", plan: null }), "docs/decisions/a.md");
   const p = "docs/decisions/a.md — the plan docs/plans/a.md is already written: skip authoring and go straight to the build";
@@ -1199,10 +1220,6 @@ test("draftArgs, draftStep, designStep", () => {
   assert.equal(draftStep({ plan: null, design: "d" }).label, "Plan");
   assert.deepEqual(designStep({ needed: { issue: 7 } }).task, { skill: "brainstorm", args: designArgs5(7) });
 });
-test("removeTask names why the worktree can go", () => {
-  assert.ok(removeTask({ merged: true, path: "/w/x", branch: "b" }).startsWith("This branch is merged."));
-  assert.ok(removeTask({ merged: false, path: "/w/x", branch: "b" }).startsWith("This branch has no commit of its own."));
-});
 test("nextStep: pr, focus, remove, agent", () => {
   assert.deepEqual(nextStep({ path: null, pr: { url: "u" } }), { kind: "pr", label: "Open PR", url: "u" });
   const t = (o) => ({ path: "/w", branch: "feat/x", agents: [], merged: false, pr: null, design: null, plan: null, ...o });
@@ -1210,7 +1227,7 @@ test("nextStep: pr, focus, remove, agent", () => {
   assert.equal(s.kind, "focus"); assert.equal(s.label, "Open agent"); assert.equal(s.address, "t1");
   assert.equal(nextStep(t({ agents: [{ status: "working", address: "t1" }] })).label, "Open agent");
   const m = t({ merged: true }); s = nextStep(m);
-  assert.equal(s.kind, "remove"); assert.equal(s.task, removeTask(m)); assert.equal(s.model, "haiku");
+  assert.deepEqual(s, { kind: "remove", label: "Remove worktree" });
   s = nextStep(t({})); assert.equal(s.kind, "agent"); assert.equal(s.label, nextLabel5(t({}))); assert.deepEqual(s.task, { skill: "start" });
 });
 
@@ -1714,8 +1731,7 @@ test("a worktree whose HEAD left the run's branch is still that run's track: one
   const other = tracks({ worktrees: wts("feat/other"), prs: [pr(5, "feat/x"), pr(7, "feat/other")], runs: [mine], requests: [], agents: [], ages: { [path]: 200 }, ahead: {}, now: 300000, root: "/r", nwo: "o/r" })[0];
   assert.equal(other.run?.card, "t_1"); assert.equal(other.pr.number, 5); // the other branch's own pull request does not take the run away
   const done = tracks({ worktrees: wts(null), prs: [], runs: [{ ...mine, state: "merged", runState: "merged", actor: "cleanup" }], requests: [], agents: [], ages: { [path]: 200 }, ahead: {}, now: 300000, root: "/r", nwo: "o/r" })[0];
-  assert.equal(done.merged, true); assert.match(removeTask(done), /HEAD is not on feat\/x: first run git -C "\/wt\/forge\/feat-x" rev-list HEAD --not --remotes --branches.*git branch -d feat\/x \(never -D; if it refuses, say why and stop\)/);
-  assert.doesNotMatch(removeTask({ path, branch: "feat/x", run: mine }), /HEAD is not on/);
+  assert.equal(done.merged, true);
 });
 
 test("runs keeps each answer delivery phase that needs a line, and drops a delivered answer", () => {

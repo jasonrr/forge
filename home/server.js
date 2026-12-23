@@ -13,7 +13,7 @@ import { relayMux } from "./relay.js";
 import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
-import { age, toastOf, countKnown, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { releaseOf, age, toastOf, countKnown, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, REFUSED, modelsOf, noModels, pickedModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -56,10 +56,10 @@ export function agentOf(row, step, agents) {
   const w = row.item?.run?.worktree;
   return w ? agents.find((a) => (a.track ?? a.cwd) === w) ?? null : null;
 }
-// A button that opens or shows an agent, while the place it needs is down: its label and the reason (why), and nothing to send. The page draws it disabled, so it is never a button that went away.
-const offAct = (a, why) => (why && (a?.post || a?.focus) ? { label: a.label, off: why, ...(a.nokey ? { nokey: true } : {}) } : a);
+// A button that opens or shows an agent, while the place it needs is down: its label and the reason (why), and nothing to send. The page draws it disabled, so it is never a button that went away. "Remove worktree" (nokey) opens no agent and needs no place.
+const offAct = (a, why) => (why && (a?.post || a?.focus) && !a.nokey ? { label: a.label, off: why } : a);
 // The second button of an empty track (rowAction's remove), or null: drawn only while the row's own step is still a live post to /next (not "Started", not a link).
-export const removeAct = (a, o) => (o?.remove && a?.post === "/next" ? { label: o.remove.label, post: "/next", fields: { ...a.fields, step: o.remove.label } } : null);
+export const removeAct = (a, o) => (o?.remove && a?.post === "/next" ? { label: o.remove.label, post: "/next", fields: { ...a.fields, step: o.remove.label }, nokey: true } : null);
 // A row's step on the page: null, a link, a post to /next, "Started", or { label, off: why } while the server's default place can open no agent (up is false; why: its reason).
 // What the row offers is model.js rowAction; this only maps it. A link to Start work or to a chat needs no default place. A row with open requests shows its Answer form, and no step.
 // tab: why no agent's tab can be shown now, or null. A tab is the terminal's also when the default place is Forge.
@@ -79,7 +79,7 @@ function stepOf(lane, row, { here, started = () => false, agents = null }) {
   if (how !== "post") return null;
   // label: the one shown; branch: the one the row's worktree is on. Both are sent back only as a check (POST /next acts when they still hold), never as what runs.
   const it = row.item;
-  return once(tapKey(row), { label: s.label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: s.label } }, s.label);
+  return once(tapKey(row), { label: s.label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: s.label }, ...(s.kind === "remove" ? { nokey: true } : {}) }, s.label);
 }
 
 // Every button of a row as data, in the order Home draws them: the step, "Remove worktree", Stop, Try again, Archive, Done. The pages draw their HTML from this list and GET /api/home sends it.
@@ -90,9 +90,9 @@ export function actsOf(lane, row, { here, up, why = NO_OPENER, tab = up ? null :
   const withChat = (a) => (chat && step?.focus ? { ...a, chat } : a);
   const a = stepOf(lane, row, { here, started, agents }), o = rowAction(lane, row, here), r = removeAct(a, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
   const off = up ? null : why, step = !a ? null : a.done ? a : a.href ? { label: a.label, cls: "btn", href: a.href } : a.post === "/focus" ? { label: a.label, focus: { ...a.fields, ...extra } }
-    : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(o.step?.kind === "remove" ? { nokey: true } : {}), pick: true };
+    : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(a.nokey ? { nokey: true } : { pick: true }) };
   return [withChat(offAct(step, step?.focus ? tab : off)),
-    offAct(r && { label: r.label, post: r.post, fields: { ...r.fields, ...extra }, nokey: true, pick: true }, off),
+    r && { ...r, fields: { ...r.fields, ...extra } },
     o.stop && { label: o.stop, post: "/stop", fields: { ...f, label: o.stop }, nokey: true },
     o.retry && { label: RETRY.label, post: "/retry", fields: f },
     o.archive && { label: "Archive", post: "/archive", fields: f },
@@ -167,6 +167,22 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return pending;
   };
   const fresh = async (here) => { if (core.refreshing) await pending; await refresh(here); };
+  // A person's picture, for a chat or a start: raw bytes in, its id out, or why not.
+  const saved = async (body) => {
+    const { dir, off } = await pictures();
+    if (off) return { ok: false, said: off };
+    const r = await save(dir, body).catch((e) => ({ refused: `The picture was not saved: ${e.message}` })); // a full disk
+    return r.refused ? { ok: false, said: r.refused } : { ok: true, id: r.id };
+  };
+  // The paths of the pictures a form names by id, or why not. A path is never the form's. one: what carries them, for the words.
+  const pathsOf = async (ids, one) => {
+    if (ids.length > 4) return { no: `At most 4 pictures in one ${one}.` };
+    if (!ids.length) return { paths: [] };
+    const { dir, off } = await pictures();
+    if (off) return { no: off };
+    const paths = await Promise.all(ids.map((id) => pathOf(dir, id)));
+    return paths.includes(null) ? { no: `Picture ${paths.indexOf(null) + 1} is missing. Remove it and add it again.` } : { paths }; // its number: the page still draws each one
+  };
   // One at a time, for what makes or changes a checkout, opens an agent or reads everything again (/start, /next, /pause, /doc, /refresh), and for the release origin's answer.
   // refuse(text): the answer to a tap that comes while another action runs.
   const act = async (fn, refuse) => {
@@ -248,14 +264,14 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // The repositories as the rows and the list name them. texts: loopTexts', of the repositories that have a row.
   const reposOf = (texts) => core.repos.map((r) => ({ root: r.root, label: repoLabel(r, core.repos), icon: repoIcon(r.root, texts.has(r.root) ? texts.get(r.root) : keptText(r.root)) }));
   // A row's facts (its `t`). A row whose repository has no folder here names it with root null.
-  const factsOf = (lane, row, repos) => trackFacts(lane.key, row, { relay: row.item?.path ? relayOf(row) : null,
+  const factsOf = (lane, row, repos, own = false) => trackFacts(lane.key, row, { own, relay: row.item?.path ? relayOf(row) : null,
     repo: repos.find((r) => r.root === row.item?.root) ?? (row.item?.repo ? { root: null, label: row.item.repo, icon: repoIcon(row.item.repo) } : null) });
   // The Track page as data (GET /api/track), in the order it is drawn. Markup is only in pane.html, a question's html (in the rail's ask) and chat.html (chatTab's, the same on every tab). picks: the agent menu of a button with pick.
   const trackData = async (here, found, tab, { quiet, edit = null, releaseBase = "" }) => {
     const v = await trackLoad(here, found, tab, edit), { title, sub, tabs, error, pane, state, deliveries } = trackParts(v), { relay, place } = v;
     const toasts = [toastOf(quiet ? null : told())].filter(Boolean);
     if (!quiet) tell(null);
-    return { title, sub, place, t: factsOf(v.lane, v.row, reposOf(await loopTexts(here))), tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
+    return { title, sub, place, t: factsOf(v.lane, v.row, reposOf(await loopTexts(here)), true), tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
       chat: relay && { id: relay.id, html: chatTab({ place: { ...place, chat: relay.id }, relay }) }, picks: pickRows(offered(v.text)),
       rail: { state, deliveries, log: v.detail.log ?? [], ask: askFor(v.lane, v.row, place, releaseBase), acts: v.acts } };
   };
@@ -279,7 +295,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (issues) core.homeIssues(call, () => here);
     const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: HOWS.some((how) => A.up(how)), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
     if (!quiet) tell(null);
-    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub", root: rootOf(row, here),
+    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here && !releaseOf(row.item) ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub", root: rootOf(row, here),
       card: row.item?.problem ? { parts: problemParts(row.item.problem.text) } : null, deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
     const lanes = view.lanes.map((lane) => ({ key: lane.key, rows: lane.rows.map(rowData(lane)) }));
     const facts = lanes.flatMap((l) => l.rows.map((r) => r.t));
@@ -630,11 +646,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       await A.look();
       const found = trackOf(hereOf(query), query.get("track")), chat = found && chatOf(found.row);
       if (!chat || query.get("chat") !== chat.id) return no("That chat is gone.");
-      const { dir, off } = await pictures();
-      if (off) return no(off);
-      const r = await save(dir, req.body).catch((e) => ({ refused: `The picture was not saved: ${e.message}` })); // a full disk
-      return r.refused ? no(r.refused) : answer({ ok: true, id: r.id });
+      return answer(await saved(req.body));
     }
+    // A picture for a start, which has no chat to name. Not through act or guard: four pictures upload at once.
+    if (method === "POST" && path === "/start/upload") return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await saved(req.body)) };
     // The chat's buttons. Not through act (a slow Start work would refuse an Allow tap) and not through guard: a second tap is safe (the relay refuses a token that has ended).
     // The relay is the server's own find (relayOf), never the form's. The form's chat (the relay the page was drawn for) is only compared with it:
     // a newer relay in the same worktree is another chat, and a tap meant for the old one runs nothing (#603).
@@ -656,15 +671,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (send && sending.has(relay.id)) return answer("Not sent: the message before it is still being sent.");
       if (send) sending.add(relay.id);
       try {
-      const ids = send ? form.getAll("image") : [];
-      if (ids.length > 4) return answer("At most 4 pictures in one message.");
-      let pics = [];
-      if (ids.length) {
-        const { dir, off } = await pictures();
-        if (off) return answer(off);
-        pics = await Promise.all(ids.map((id) => pathOf(dir, id)));
-        if (pics.includes(null)) return answer("A picture is missing. Add it again.");
-      }
+      const { no, paths: pics } = await pathsOf(send ? form.getAll("image") : [], "message");
+      if (no) return answer(no);
       if (relay.term) { // a terminal chat: the engine's reply and interrupt, for this session only; the other chat routes are the relay's
         if (!["/chat/send", "/chat/stop"].includes(path)) return answer("This agent runs in a terminal. That action is for a session in Forge.", 400);
         const text = form.get("text") ?? "";
@@ -808,14 +816,15 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       await A.look();
       const here = hereOf(form), key = form.get("key"), label = form.get("step") ?? "";
       const p = await pickedOf(form, rootOf(core.homeLanes(here).lanes.flatMap((l) => l.rows).find((x) => x.key === key), here)); if (p.refused) return gone(p.refused);
-      let at = null; // the row with that key, when web Home still draws a post for it: the multiplexer answers, and no tap is remembered for it
+      let at = null; // the row with that key, when web Home still draws a post for that button, or for another one when the row has this one no more (the step says what changed): the multiplexer answers, and no tap is remembered for it
       const find = () => {
-        for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) })?.post === "/next" ? { lane, row } : null; return at; } }
+        for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { const acts = rowActs(lane, row, here), own = acts.find((a) => a.label === label); at = (own ? own.post === "/next" : acts.some((a) => a.post === "/next")) ? { lane, row } : null; return at; } }
         return null;
       };
       const r = await core.step(find, { label, branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) { tell({ text: r.done.text, bad: true }); return home; }
+      if (r.done.text) { await fresh(here); tell(r.done); return home; } // Home did the step itself (Remove worktree)
       tapped(tapKey(at.row), label, r.done.opened);
       await fresh(here);
       tell(startedText(r.done.folder)); // after the read: a read that failed says so in the same place, and the agent did start
@@ -825,7 +834,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const back = (text, field) => {
       tell({ text, bad: true, field });
       if (json) return { status: 200, body: "" }; // the app keeps its form as it is: asJson sends the reason alone
-      const { brief = "", ...sent } = Object.fromEntries(form);
+      const { brief = "", image, ...sent } = Object.fromEntries(form); // no image in the address: a repeated field would keep only its last value
       return go("/start", encodeURIComponent(brief).length > 8000 ? sent : { ...sent, brief }); // Node refuses an address near 16 KB (431): then the reason shows and the brief is gone
     };
     const no = json ? back : gone; // a refusal that leads the page Home: the app's form gets the reason
@@ -879,8 +888,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         }
         const title = issue ? issue.title : (form.get("title") ?? "").trim();
         if (!title) return back("Pick an issue or type a title.", "what");
+        const kept = await pathsOf(form.getAll("image"), "start");
+        if (kept.no) return back(kept.no, "what");
         const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
-          brief: (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call });
+          brief: (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call, pictures: kept.paths });
         if (!p.ok) return back(p.message, p.field);
         if (!sandboxed) say("Opening the agent…"); // a Sandboxed start said it in prepareStart
         const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop, how, mode });
@@ -892,7 +903,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
 }
 
 const MAX_BODY = 64 * 1024, MAX_DOC_BODY = 20 * 1024 * 1024;
-const maxBody = (path) => (path === "/doc" ? MAX_DOC_BODY : path === "/chat/upload" ? MAX_PICTURE : MAX_BODY);
+const UPLOADS = ["/chat/upload", "/start/upload"]; // their body is a picture's bytes
+const maxBody = (path) => (path === "/doc" ? MAX_DOC_BODY : UPLOADS.includes(path) ? MAX_PICTURE : MAX_BODY);
 
 function handler(app, opts) {
   return async (request, response) => {
@@ -915,7 +927,7 @@ function handler(app, opts) {
         }
       } catch { return; }
       const body = Buffer.concat(chunks);
-      if (req.path === "/chat/upload") req.body = body; // a picture is bytes, not a form
+      if (UPLOADS.includes(req.path)) req.body = body; // a picture is bytes, not a form
       else req.form = new URLSearchParams(body.toString("utf8"));
     }
     try {

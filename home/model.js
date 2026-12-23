@@ -483,9 +483,10 @@ export function sandboxedLine({ issue = null, draft = null } = {}) {
 }
 // What Start sends to /forge:start (taskFor's args): the issue or the brief, then the flags as the last line. agent: the kind a launch takes
 // (kindFor), given only for Sandboxed, which adds --sandboxed; null for Full access, which sends --build-with full-access (a repo with build-with: sandboxed must not undo the pick). alsoIssue: the brief asks for an issue too.
-export function startArgs({ issue = null, title = "", brief = "", alsoIssue = false, mode = "ask", agent = null }) {
+// pictures: paths of saved pictures, each named in the line that the chat uses (`named` in engine/muster/pictures.py).
+export function startArgs({ issue = null, title = "", brief = "", alsoIssue = false, mode = "ask", agent = null, pictures = [] }) {
   const flags = `--mode ${mode}${agent ? ` --sandboxed --agent ${agent}` : " --build-with full-access"}`;
-  const extra = brief.trim();
+  const extra = [brief.trim(), pictures.map((p) => `Picture: ${p}`).join("\n")].filter(Boolean).join("\n\n");
   if (issue) return extra ? `#${issue.number}\n\n${extra}\n\n${flags}` : `#${issue.number} ${flags}`; // extra: what the person typed beside the issue they picked
   return `${title}${extra ? `\n\n${extra}` : ""}${alsoIssue ? "\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls." : ""}\n\n${flags}`;
 }
@@ -511,12 +512,10 @@ export function nextLabel(t) {
 }
 // The args /forge:plan gets for a draft on main. mode: the Start dialog's pick, or null.
 export const draftArgs = (d, mode = null) => `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the build` : d.design}${mode ? ` --mode ${mode} --build-with full-access` : ""}`;
-// What an agent is told to do with a track's worktree that can go: a merged track's, or an empty one's (isEmpty).
-// A track whose HEAD left its run's branch (tracks): the branch to delete is the run's, and commits that only HEAD holds must not go with the worktree.
-export const removeTask = (t) => { const b = t.run?.branch ?? t.branch; return `${t.merged ? "This branch is merged." : "This branch has no commit of its own."} ${b === t.branch ? "" : `The worktree's HEAD is not on ${b}: first run git -C "${t.path}" rev-list HEAD --not --remotes --branches, and if it prints any commit, say so and stop. `}Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${b} (never -D; if it refuses, say why and stop). Then stop.`; };
-const removeStep = (t) => ({ kind: "remove", label: "Remove worktree", task: removeTask(t), model: "haiku" }); // two git commands: the cheapest model does them
+// A track's worktree that can go: a merged track's, or an empty one's (isEmpty). Home removes it itself, with git (step in actions.js): no agent.
+const REMOVE_STEP = { kind: "remove", label: "Remove worktree" };
 // An empty track: a worktree with no commit of its own, no pull request, no agent and no run (an archived run is not listed). Unknown ahead (null) is not empty.
-// Its files may still be unsaved: git worktree remove refuses tracked edits and untracked files, and the agent says so (#663).
+// Its files may still be unsaved: git worktree remove refuses tracked edits and untracked files, and Home says so (#663).
 // Files git ignores (.env, build output) go with the worktree, as cleanup treats them (engine/muster/cleanup.py docstring).
 export const isEmpty = (t) => !!t?.path && !t.merged && t.ahead === 0 && !t.pr && !t.run && !(t.agents ?? []).length;
 export const OPEN_AGENT = "Open agent"; // the one word on a button that goes to an agent, in both Homes
@@ -527,7 +526,7 @@ export function nextStep(t) {
   const a = lead(t);
   if (a?.status === "blocked") return { kind: "focus", label: OPEN_AGENT, address: a.address };
   if (a?.status === "working") return { kind: "focus", label: OPEN_AGENT, address: a.address };
-  if (t.merged) return removeStep(t);
+  if (t.merged) return REMOVE_STEP;
   return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start" } }; // /forge:start is the only begin verb: it reads the branch and routes
 }
 export const draftStep = (d, mode = null) => ({ label: d.plan ? "Dispatch" : "Plan", task: { skill: "plan", args: draftArgs(d, mode) } });
@@ -560,7 +559,7 @@ export function rowAction(lane, row, here = null) {
   if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, remove: null, archive: false, retry: false, activated: false };
   const step = it.run?.stop ? null : rowStep(lane, it);
   const stop = stopLabel(it.run);
-  return { ...(stop ? { stop } : {}), ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && isEmpty(it) ? removeStep(it) : null, archive: archivable(it.run, it.requests ?? []), retry: !unavailable(it.run) && retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
+  return { ...(stop ? { stop } : {}), ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && isEmpty(it) ? REMOVE_STEP : null, archive: archivable(it.run, it.requests ?? []), retry: !unavailable(it.run) && retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
 }
 // --- what each screen shows, in order ---
 // gh's statusCheckRollup as counts, or null for no list or an empty one. An entry is a CheckRun {status, conclusion} or a status context {state}.
@@ -676,11 +675,14 @@ export function phaseAt(t) {
 // line: what the agent does. A run's reason (runLine) goes without the parts that a column of the row shows, or that are the engine's own words; a real reason of a block stays, without its prefix.
 const SHOWN = new Set(["full access", "sandboxed run", "not locked in", "blocked: true", "blocked: blocked"]);
 const doingOf = (text) => text.split(" · ").filter((p) => !SHOWN.has(p) && !/^task \d+ of \d+$/.test(p)).map((p) => p.replace(/^blocked: /, "")).join(" · ");
-export function trackFacts(lane, row, { repo = null, relay = null } = {}) {
+// A release that carries more than one change: its row is about the release, and shows no branch, pull request, activity or place of the one run whose card asks (#915). own: the run's own facts, for its Track page.
+export function trackFacts(lane, row, { repo = null, relay = null, own = false } = {}) {
   const it = row.item, r = it?.run;
   if (!it || it.issue) return null;
   const agents = it.agents ?? [], live = !!relay && relay.state !== "gone", p = it.progress?.total ? it.progress : r?.tasks, c = it.pr?.checks;
-  const said = it.reason ?? row.meta ?? "";
+  const said = it.reason ?? row.meta ?? "", rel = own ? null : releaseOf(it);
+  if (rel) return { repo, branch: null, status: statusOf(it, lane), title: row.title, line: [rel.changes.map((x) => (x.number != null ? `#${x.number}` : String(x.sha).slice(0, 7))).join(", "), ...doingOf(said).split(" · ").filter((p) => p && !/^PR #\d+ merged$/.test(p))].join(" · "),
+    phase: phaseAt(it), plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: lastOf(it), activity: null };
   const where = r?.lockedIn ? "sandbox" : live || agents.some((a) => a.mux === "relay") ? "forge" : agents.length || r?.chat ? "terminal" : null;
   return { repo, branch: it.branch ?? null, status: statusOf(it, lane), title: row.title, line: it.problem?.text ?? (r ? doingOf(said) : said), phase: phaseAt(it), plan: p?.total ? { done: p.done, total: p.total } : null,
     issue: it.closes?.[0] ?? it.issues?.[0] ?? null, runs: { where, model: where === "forge" && live ? relay.model ?? null : null },
@@ -1004,6 +1006,8 @@ export function humanize(slug) {
 // The key of the row whose Answer block is open. A run's row changes its key when its worktree comes or goes (cleanup removes the worktree of a
 // merged run while its release request is still open): the block then follows the run's card to its new row. rows: the rows drawn now.
 export const askKey = (open, card, rows) => (!open || open === "rail" || !card || rows.some((r) => r.key === open) ? open : rows.find((r) => r.run?.card === card)?.key ?? open);
+// The release that a row asks about when it carries more than one change, else null: that row is the release's, not its run's.
+export const releaseOf = (it) => it.requests?.find((q) => q.release && ["waiting", "release"].includes(q.release.ask) && (q.release.changes?.length ?? 0) > 1)?.release ?? null;
 // One homeGroups item as a row. meta: one sentence, which trackFacts gives as the row's `line` when the item has no reason. What a row looks like is statusOf's.
 // key: a track's is its machine + worktree (or PR url), never its lane, so Home's selection stays on a track that changes lane.
 export function homeRow(lane, it, now = Date.now()) {
@@ -1020,10 +1024,10 @@ export function homeRow(lane, it, now = Date.now()) {
   if (lane === "done") return { key, lane, title, meta: meta([covered(it.run) ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release) === it.run?.why ? null : releaseWord(it.release)), url }; // a covered run prints the engine's words
   if (it.run) {
     const deploy = ["deploying", "not-live"].includes(it.run.release?.state) ? it.run.release.deploy : null; // the release's own state: an open request makes the run read "waiting"
-    const rel = it.requests?.find((q) => q.release && ["waiting", "release"].includes(q.release.ask) && (q.release.changes?.length ?? 0) > 1)?.release;
+    const rel = releaseOf(it);
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
     const held = it.run.release?.state === "held" ? releaseWord("held") : null; // a held change still reads undecided in the run's words
-    return { key: `run:${it.on ?? ""}:${it.run.card}${it.root ? ":" + it.root : ""}`, lane, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries, unavailable(it.run) ? WORKTREE_UNAVAILABLE : null) : meta(...runLine(it), held), url: deploy ?? url ?? it.run.pr,
+    return { key: `run:${it.on ?? ""}:${it.run.card}${it.root ? ":" + it.root : ""}`, lane, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries, unavailable(it.run) ? WORKTREE_UNAVAILABLE : null) : meta(...runLine(it), held), url: deploy ?? (rel ? null : url ?? it.run.pr),
       requests: unavailable(it.run) ? (it.requests ?? []).filter(releaseAsk) : it.requests ?? [],
       ...(it.run.ask && !unavailable(it.run) ? { ask: it.run.ask } : {}),
       reply: it.run.reply && !unavailable(it.run) ? it.run.card : null,

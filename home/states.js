@@ -194,28 +194,35 @@ export const START_STATES = {
   "issue-closed": "The picked issue is not in the list that was read (need: issue). Its plate says that it is not open now, and a tap on it lets it go.",
   "place-off": "The place that was picked is off now, or the wanted one was off and none was picked (need: place). It is drawn with its reason.",
   "kind-off": "The picked agent cannot start in the picked place (need: kind). It is drawn with its reason.",
+  "picture-up": "A picture is still on its way to the server (need: up). Nothing else is missing.",
+  "picture-bad": "A picture was not saved (need: bad). It shows why, and the person removes it.",
   starting: "The start is on its way.",
   refused: "Nothing ran. The reason stands beside the question it is about.",
   lost: "No answer came. It may have run.",
 };
-const OPEN = ["open-empty", "open-ready", "issue-closed", "place-off", "kind-off"], SAID = ["refused", "lost"];
+const OPEN = ["open-empty", "open-ready", "issue-closed", "place-off", "kind-off"], PICTURE = ["picture-up", "picture-bad"], SAID = ["refused", "lost"]; // PICTURE is not in OPEN: the walks with pictures pick no issue, place or agent, and no place and no issue changes in them, so those steps do not list these two
 // [step, from, to, the rule]. Each line lists every state the step can start in and every state it can end in. A step that is refused changes nothing.
+const ENDS = ["closed", "loading", "open-empty", "open-ready", ...PICTURE, "starting", ...SAID]; // where an upload can end: it can be a picture of another repo than the one on the screen
 export const START_STEPS = [
-  ["open", ["closed"], ["loading", "open-empty", "open-ready", "place-off"], "From the top button, a repo's + or a Backlog row. That repo's (or issue's) typed text is there again, and never another's. The place is the person's last one, else the repo's; when it is off none is picked, and no other one is chosen for the person."],
-  ["the choices come", ["loading"], ["open-empty", "open-ready", "issue-closed"], "The repo, the text and the issue stay."],
-  ["type", ["loading", ...OPEN, ...SAID], ["loading", ...OPEN, "lost"], "Only the text changes. A refusal goes, a lost answer stays."],
+  ["open", ["closed"], ["loading", "open-empty", "open-ready", "place-off", ...PICTURE], "From the top button, a repo's + or a Backlog row. That repo's (or issue's) typed text and its pictures are there again, and never another's. The place is the person's last one, else the repo's; when it is off none is picked, and no other one is chosen for the person."],
+  ["the choices come", ["loading"], ["open-empty", "open-ready", "issue-closed", ...PICTURE], "The repo, the text, the pictures and the issue stay."],
+  ["type", ["loading", ...OPEN, ...PICTURE, ...SAID], ["loading", ...OPEN, ...PICTURE, "lost"], "Only the text changes. A refusal goes, a lost answer stays."],
   ["pick an issue", ["loading", ...OPEN, ...SAID], ["loading", "open-empty", "open-ready", "place-off", "kind-off", "lost"], "The picked one again lets it go, also one that is closed. The text stays."],
   ["the picked issue closes", ["closed", "loading", "open-ready", "starting", ...SAID], ["closed", "loading", "open-ready", "starting", ...SAID], "GitHub changes. The next read marks the plate, and the issue is still the picked one: it never turns into other work without a tap of the person."],
-  ["pick a repo", ["open-empty", "open-ready", ...SAID], ["open-empty", "open-ready", "lost"], "The text goes along, unless that repo has its own kept text: then that one comes, and this one stays with its repo. The issue goes, and the other choices are the ones the person made last in that repo."],
+  ["pick a repo", ["open-empty", "open-ready", ...PICTURE, ...SAID], ["open-empty", "open-ready", ...PICTURE, "lost"], "The text and the pictures go along, unless that repo has a kept text or picture of its own: then its own come, and these stay with their repo. The issue goes, and the other choices are the ones the person made last in that repo."],
   ["pick a place", ["open-empty", "open-ready", "place-off", "kind-off", ...SAID], ["open-empty", "open-ready", "kind-off", "lost"], "Refused for a place that is off. The agent stays as it was picked, also when it is off there."],
   ["pick an agent", ["open-empty", "open-ready", "place-off", "kind-off", ...SAID], ["open-empty", "open-ready", "place-off", "lost"], "Refused for an agent that is off there. Its model is its own default."],
+  ["add a picture", ["loading", "open-empty", "open-ready", ...SAID], ["loading", "open-empty", "picture-up", "lost"], "It is there at once, on its way to the server, and nothing else changes; a picture alone does not say what to do. A refusal goes, a lost answer stays."],
+  ["a picture is saved", ENDS, ENDS, "The upload ended. Only that picture changes, in the dialog that has it: when that one is closed, or another repo's is open or starting, the picture is saved when it opens again, and what is on the screen stays."],
+  ["a picture is not saved", ENDS, ENDS, "The upload failed. As above, only that picture changes, in the dialog that has it. It stays there with its reason, and holds the start of that dialog until the person removes it."],
+  ["remove a picture", ["loading", "open-empty", "open-ready", ...PICTURE, ...SAID], ["loading", "open-empty", "open-ready", "lost"], "Only that picture goes, also one that is still on its way. A refusal goes, a lost answer stays."],
   ["a place opens or closes", ["closed", "open-empty", "open-ready", "place-off", "kind-off", "starting", ...SAID], ["closed", "open-empty", "open-ready", "place-off", "kind-off", "starting", ...SAID], "The machine changes. The dialog knows it from its next read."],
   ["press Start", ["open-ready", ...SAID], ["starting"], "Refused while something is missing: then nothing is sent. Else it sends what is drawn as chosen."],
-  ["the answer: ran", ["starting", "closed"], ["closed"], "The dialog closes, and the kept text of its repo (or issue) is done with."],
+  ["the answer: ran", ["starting", "closed"], ["closed"], "The dialog closes, and the kept text and pictures of its repo (or issue) are done with."],
   ["the answer: refused", ["starting", "closed"], ["refused", "closed"], "Every typed and picked value is as before. What is offered is read again."],
-  ["close, then open again", ["refused"], ["loading", "open-ready", "place-off"], "Directly after a refusal: the typed text is there."],
+  ["close, then open again", ["refused"], ["loading", "open-ready", "place-off"], "Directly after a refusal: the typed text and its pictures are there."],
   ["the answer: lost", ["starting", "closed"], ["lost", "closed"], "Every typed and picked value is as before."],
-  ["close", ["loading", ...OPEN, ...SAID], ["closed"], "Refused while a start is on its way: it would look like a cancel."],
+  ["close", ["loading", ...OPEN, ...PICTURE, ...SAID], ["closed"], "Refused while a start is on its way: it would look like a cancel."],
   ["go back", ["starting"], ["closed"], "The browser's Back. The start goes on, and its answer is only a toast."],
 ];
 
