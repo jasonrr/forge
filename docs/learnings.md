@@ -1992,3 +1992,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `GET /api/track` took the repository from the address, and the address of a track beside the list may name none → for a moment the forms of a track of another repository had the first repository's name. Take a track's repository from its own row.
 - The layout check drew a phone held sideways with a mouse, so no `pointer:coarse` rule was ever drawn there → tabs of 32 px passed. A size that stands for a phone needs touch emulation too, and the first true draw showed that the chat log no longer had its room.
 - A new design replaced parts of an older one and only the new file said so → a reader of the old file believes it. The task that adds a design also puts the `Superseded in part` line in the old one.
+
+## home-floor (PR #877, 2026-12-22)
+
+- A walk whose model gives no rows to the pages beside the one it studies → it cannot see a row of another page become the selection. Give each page of the model what the real page draws there.
