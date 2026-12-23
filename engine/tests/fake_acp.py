@@ -120,6 +120,11 @@ def prompt(message):
         send({"id": 0, "method": "elicitation/create", "params": json.loads(text.removeprefix("LATE "))})
         send({"id": message["id"], "result": {"stopReason": "end_turn"}})
         return
+    if text.startswith("LATEWORK "):  # the same, and the turn goes on until it is stopped
+        send({"id": 0, "method": "elicitation/create", "params": json.loads(text.removeprefix("LATEWORK "))})
+        read_until(lambda m: m.get("method") == "session/cancel")
+        send({"id": message["id"], "result": {"stopReason": "cancelled"}})
+        return
     if text == "CLIENT":
         chunk(json.dumps(client))
         send({"id": message["id"], "result": {"stopReason": "end_turn"}})
@@ -168,16 +173,17 @@ def thread_status(kind):
     update({"sessionUpdate": "session_info_update", "_meta": {"codex": {"threadStatus": {"type": kind}}}})
 
 
-def late(result):
+def late(message):
     """An answer to a LATE question. As codex-acp 2.15.0 (seen live): an accepted one starts a turn that no prompt asked for."""
-    if result["action"] != "accept":
+    result = message.get("result") or {"error": message.get("error")}
+    if result.get("action") != "accept":
         chunk(json.dumps(result))
         return
     thread_status("active")
     chunk(json.dumps(result))
     if result["content"].get("question_0") == "Blue":  # works until it is stopped
         read_until(lambda m: m.get("method") == "session/cancel")
-    thread_status("idle")
+    thread_status("systemError" if result["content"].get("question_0") == "Crash" else "idle")
 
 
 def main():
@@ -216,7 +222,7 @@ def main():
         elif method == "session/prompt":
             prompt(message)
         elif method is None and message.get("id") == 0:
-            late(message["result"])
+            late(message)
 
 
 main()

@@ -814,8 +814,27 @@ def test_a_turn_that_codex_started_is_working_and_can_be_stopped_and_holds_a_mes
     assert run.ask(op="send", text="next")["state"] == "queued"
     assert run.ask(op="cancel")["ok"]
     seen = events(run, lambda e: e["kind"] == "sent")
-    assert [e["kind"] for e in seen if e["kind"] in ("turn", "sent")] == ["turn", "turn", "sent"]
+    assert [e.get("stop") for e in seen if e["kind"] in ("turn", "sent")] == ["end_turn", "cancelled", None]
     wait_state(run.id, "idle")
+
+
+def test_a_turn_that_codex_started_and_that_failed_says_so(start):
+    run = idle(start, kind="codex")
+    token = late_question(run, [["Which color?", ["Crash"]]])
+    assert run.ask(op="answer", request=token, choice=0)["ok"]
+    seen = events(run, lambda e: turn_done(e) and e["stop"] == "error")
+    assert "turn failed" in next(e["text"] for e in seen if e["kind"] == "notice")
+
+
+def test_codex_works_on_beside_a_late_question_and_a_stop_leaves_the_question_open(start):
+    run = idle(start, kind="codex")
+    run.ask(op="send", text="LATEWORK " + json.dumps(codex_form([["Which color?", ["Red"]]], late=True)))
+    events(run, lambda e: e["kind"] == "request")
+    assert relay.registry(run.id)["state"] == "working"  # so Home shows Stop
+    assert run.ask(op="cancel")["ok"]
+    seen = events(run, lambda e: turn_done(e) and e["stop"] == "cancelled")
+    assert not [e for e in seen if e["kind"] == "request-ended"]
+    wait_state(run.id, "blocked")
 
 
 def test_a_late_question_does_not_hold_a_message_and_skip_says_no(start):
@@ -835,6 +854,44 @@ def test_a_codex_question_with_no_choices_is_declined_in_sight(start):
     seen = events(run, turn_done)
     assert json.loads(texts(seen)) == {"action": "decline"}
     assert "What name?" in next(e["text"] for e in seen if e["kind"] == "notice")
+
+
+def test_a_late_question_with_no_choices_is_closed_with_no_word_in_the_persons_name(start):
+    # codex-acp turns a decline into "The user declined to answer this question."
+    run = idle(start, kind="codex")
+    run.ask(op="send", text="LATE " + json.dumps(codex_form([["What name?", None]], late=True)))
+    seen = events(run, lambda e: e["kind"] == "update")
+    assert "error" in json.loads(texts(seen)) and "action" not in texts(seen)
+    assert "What name?" in next(e["text"] for e in seen if e["kind"] == "notice")
+
+
+def test_a_question_with_no_choices_does_not_take_the_others_with_it(start):
+    run = idle(start, kind="codex")
+    shown, answer = answer_form(run, codex_form([["Which color?", ["Red"]], ["What name?", None]]), ["Red"])
+    assert [e["tool"]["title"] for e in shown] == ["Which color?"]
+    assert answer == {"action": "accept", "content": {"color 0": "Red"}}
+
+
+def test_a_secret_question_never_asks_for_the_secret_in_the_chat(start):
+    form = codex_form([["Your token?", None]])
+    form["requestedSchema"]["properties"]["color 0"]["_meta"]["codex"]["isSecret"] = True
+    run = idle(start, kind="codex")
+    run.ask(op="send", text="FORM " + json.dumps(form))
+    text = next(e["text"] for e in events(run, turn_done) if e["kind"] == "notice")
+    assert "Do not send it as a message" in text
+
+
+def test_a_hook_of_a_new_app_server_owns_the_relay_only_when_the_old_one_is_gone(start, monkeypatch):
+    # codex-acp starts its app-server again after a crash, so the same session reports from a new process
+    run = idle(start, kind="codex")
+    alive = {100: "a", 200: "b"}
+    monkeypatch.setattr(relay.track, "start_time", alive.get)
+    hook = {"op": "route", "session_id": relay.registry(run.id)["session"]}
+    assert run.ask(**hook, pid=100, started="a")["ok"]
+    assert not run.ask(**hook, pid=200, started="b")["ok"]
+    del alive[100]
+    assert not run.ask(op="route", session_id="other", pid=200, started="b")["ok"]
+    assert run.ask(**hook, pid=200, started="b")["ok"]
 
 
 def test_a_form_of_an_mcp_server_of_codex_is_declined(start):

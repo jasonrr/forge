@@ -22,4 +22,4 @@ And a question of Codex got an empty answer (#909), because the relay did not an
 
 - **Saving the trust in `forge update` or `scripts/publish.sh`.** Codex updates the plugin by itself, so the trust can be gone while an agent works.
 - **Saving the trust at each start of a relay Codex.** The same update can come some seconds after the start.
-- **A text answer to a question with no choices.** Home has no such field for a relay question. The question is shown as a notice, and the person sends a message.
+- **A text answer to a question with no choices.** Home has no such field for a relay question. The question is shown as a notice, and the person sends a message. The relay does not decline a late one, because codex-acp words a decline as "The user declined to answer this question."
