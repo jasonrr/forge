@@ -568,7 +568,8 @@ async function main() {
     await tap("Escape"); await tap("Escape"); await sure("Escape closes the open part, and the focus is on its token", "!document.querySelector('.hopen') && !!document.activeElement.closest('.ftok')?.dataset.row.includes('c6')");
     await run("localStorage.removeItem('forge.view')"); await size(1280, 800);
     // Motion: a track that comes to need the person goes to its new place; the end is the same with and without motion, and only transform and opacity move.
-    const seenNow = "(() => { window.__runs = []; const f = Element.prototype.animate; if (!f.__ours) { Element.prototype.animate = function (frames, o) { __runs.push({ id: o.id, ms: o.duration, row: this.dataset?.row ?? null, css: [...new Set(frames.flatMap(Object.keys))].join() }); return f.call(this, frames, o); }; Element.prototype.animate.__ours = true; } window.__first = document.getAnimations().filter((a) => a.id).length; })()";
+    const looked = "((e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join() + ' ' + getComputedStyle(e).color; })";
+    const seenNow = "(() => { window.__runs = []; window.__ghosts = []; const f = Element.prototype.animate; if (!f.__ours) { Element.prototype.animate = function (frames, o) { __runs.push({ id: o.id, ms: o.duration, row: this.dataset?.row ?? null, css: [...new Set(frames.flatMap(Object.keys))].join() }); const a = f.call(this, frames, o); if (o.id === 'ghost') __ghosts.push(" + looked + "(this)); return a; }; Element.prototype.animate.__ours = true; } window.__first = document.getAnimations().filter((a) => a.id).length; })()";
     const spots = "JSON.stringify([...document.querySelectorAll('.hrow, .ftok')].map((e) => { const b = e.getBoundingClientRect(); return [e.dataset.row, Math.round(b.left), Math.round(b.top)]; }))", ends = {};
     for (const view of ["list", "floor"]) for (const reduced of [false, true]) {
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: reduced ? "reduce" : "no-preference" }] });
@@ -589,6 +590,16 @@ async function main() {
       if ((await run(spot)) !== "none" || (await run("!!document.querySelector('.ghost')"))) lines.push("motion: something is left over: " + name);
       ends[view] ??= await run(spots); if (ends[view] !== (await run(spots))) lines.push("motion: another end with reduced motion: " + view);
       await go("/?view=" + view, "!!document.querySelector('[data-row*=c9]')"); if (ends[view] !== (await run(spots))) lines.push("motion: the end is not what a reload draws: " + view);
+      // The ghost of the old icon starts as that icon was: its place, size and colour, which the row's CSS set. On a phone the list's icon has a margin too.
+      if (!reduced) for (const [w, h] of view === "list" ? [[1650, 900], [390, 844]] : [[1650, 900]]) {
+        asks(true); await seeded.hooks.onChange();
+        await size(w, h); await go("/?view=" + view, "!!document.querySelector('[data-row*=c9].g-needs .hgl')"); await run(seenNow);
+        const icon = await run(looked + "(document.querySelector('[data-row*=c9] .hgl'))");
+        asks(false); seeded.run.activity.waiting[23] = 300; await seeded.hooks.onChange();
+        await sure("the old icon is drawn once more, " + view + " at " + w, "__ghosts.length > 0");
+        const ghosts = await run("__ghosts"); if (!ghosts.includes(icon)) lines.push("motion: the ghost of " + view + " at " + w + " is " + ghosts.join(" / ") + ", the icon was " + icon);
+        await until("!document.querySelector('.ghost')");
+      }
       asks(false); seeded.run.activity.waiting[23] = 300; await seeded.hooks.onChange();
     }
     await send("Emulation.setEmulatedMedia", { features: [] });

@@ -19,6 +19,12 @@ test("movesOf: a sort, a new row, a filter and another width draw with no motion
   for (const place of ["/?needs=1 1650", "/ 1280"]) assert.deepEqual(movesOf(was, at(place, { a: ["g-needs", 10, 50] })), [], place);
 });
 
+test("movesOf: while a row still moves, the next draw takes it on from where it is, though no row changed its group", () => {
+  const was = at("/ 1650", { a: ["g-needs", 10, 80], b: ["g-work", 10, 100] }), now = at("/ 1650", { a: ["g-needs", 10, 50], b: ["g-work", 10, 100] });
+  assert.deepEqual(movesOf(was, now, true), [{ key: "a", x: 0, y: 30 }]);
+  assert.deepEqual(movesOf(was, at("/ 1280", { a: ["g-needs", 10, 50] }), true), []); // another width still just draws
+});
+
 test("grownFrom: the newest bar grows from the height it had, a new bucket from nothing, and one that is the same not at all", () => {
   const bar = (n) => { const tools = Array(24).fill(0); tools[3] = 9; tools[23] = n; return Object.fromEntries(traceOf({ step: 300, end: 0, tools, failed: Array(24).fill(0), waiting: Array(24).fill(0), commits: Array(24).fill(0) }).paths).now; };
   assert.equal(bar(0), undefined);
@@ -32,5 +38,5 @@ test("each motion is under 250 ms and changes only transform and opacity; with r
   assert.equal(src.split(".animate(").length, 2); // run() is the one place
   assert.ok(src.includes(".finished.then(gone, gone)")); // a ghost goes also when its motion was cancelled
   for (const [, frame] of src.matchAll(/\{ ((?:transform|opacity)[^}]*(?:\}[^}]*)?) \}/g)) assert.doesNotMatch(frame, /width|height|margin|\btop:|\bleft:/);
-  assert.ok(src.indexOf("prefers-reduced-motion:reduce") > 0 && src.indexOf("prefers-reduced-motion:reduce") < src.indexOf("movesOf(was, now))"));
+  assert.ok(src.indexOf("prefers-reduced-motion:reduce") > 0 && src.indexOf("prefers-reduced-motion:reduce") < src.indexOf("movesOf(was, now, moving))"));
 });
