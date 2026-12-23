@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# The task boxes in the body of this branch's open pull request. Run from inside the repository.
+#   pr-tasks.sh            prints the boxes that are not ticked; nothing when all are
+#   pr-tasks.sh tick <n>   ticks the box of task T<n>
+# Exits 1, with nothing written, when the body cannot be read. An agent must not read the body and write it back
+# itself: `gh pr view` prints a hint for agents on stderr, and many shell tools merge that into the text (issue 878).
+set -euo pipefail
+die() { echo "pr-tasks.sh: $*" >&2; exit 1; }
+case "$#:${1:-}" in
+  0:) n= ;;
+  2:tick) n=$2; case "$n" in ''|*[!0-9]*) die "the task is a number, not '$n'" ;; esac ;;
+  *) die "usage: pr-tasks.sh [tick <n>]" ;;
+esac
+branch=$(git branch --show-current)
+[ -n "$branch" ] || die "no branch is checked out"
+list=$(gh pr list --head "$branch" --state open --json number,body) || die "gh could not read the pull request of $branch"
+pr=$(jq -er '.[0].number' <<< "$list") || die "$branch has no open pull request"
+body=$(jq -r '.[0].body' <<< "$list")
+[ -n "$body" ] || die "the body of pull request $pr is empty"
+if [ -z "$n" ]; then
+  grep '^- \[ \]' <<< "$body" || true
+elif grep -q "^- \[ \] T$n " <<< "$body"; then
+  sed "s/^- \[ \] T$n /- [x] T$n /" <<< "$body" | gh pr edit "$pr" --body-file -
+else
+  grep -q "^- \[[xX]\] T$n " <<< "$body" || die "pull request $pr has no box for T$n"
+fi

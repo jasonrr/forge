@@ -26,6 +26,7 @@ jobs:
       - run: bash hooks/standards.test.sh
       - run: bash hooks/multiplexers.test.sh
       - run: bash hooks/glossary.test.sh
+      - run: bash hooks/pr-tasks.test.sh
       - run: node --test herdr/mods/forge-open/*.test.js
       - run: node --test hooks/inbox.test.mjs
       - run: node --test home/*.test.js
