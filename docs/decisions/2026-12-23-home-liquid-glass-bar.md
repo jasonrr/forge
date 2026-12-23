@@ -40,3 +40,7 @@ Check before merge: `node home/layout-check.mjs`, `node --test home/*.test.js`, 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 03c49f21, 885ab45d — deviation: two additions from the task review. The focus ring of a filter link is drawn 7 px inside the link, because the lower row no longer clips it, and the contrast test also checks that the bars' CSS uses the colours it measures — not fixed: none
