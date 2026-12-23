@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { ICONS } from "./app/icons.js";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODES, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { termControls, TERM_OFF } from "./model.js";
-import { laneSays, NO_ANSWER, samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, statusOf, phaseAt, trackFacts, REPO_ICONS, repoIcon, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
+import { NO_ANSWER, samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, statusOf, phaseAt, trackFacts, REPO_ICONS, repoIcon, trackState, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -262,7 +262,7 @@ test("homeGroups: needs/flight from tracks, hold folds into flight, planned minu
     merged: [{ repository: { name: "forge", nameWithOwner: "o/forge" }, number: 9, title: "dup", url: "u/9", closedAt: "2026-11-06T10:00:00Z" },
              { repository: { name: "forge", nameWithOwner: "o/forge" }, number: 8, title: "new", url: "u/8", closedAt: "2026-11-05T10:00:00Z" },
              { repository: { name: "forge", nameWithOwner: "o/forge" }, number: 7, title: "old", url: "u/7", closedAt: "2026-10-01T10:00:00Z" }] });
-  assert.deepEqual(g.map((x) => x.key), HOME_GROUPS.map(([k]) => k));
+  assert.deepEqual(g.map((x) => x.key), ["needs", "flight", "planned", "done"]);
   const by = Object.fromEntries(g.map((x) => [x.key, x.items]));
   assert.deepEqual(by.needs.map((i) => i.path), ["/w/a"]);
   assert.deepEqual(by.flight.map((i) => i.path), ["/w/b", "/w/c"]); // agent-backed first, then no-agent oldest first
@@ -490,34 +490,34 @@ test("humanize: a slug as a title", () => {
   assert.equal(humanize(null), "");
 });
 
-test("homeRow: one title and one meta sentence per item, tone only from state", () => {
+test("homeRow: one title and one meta sentence per item", () => {
   const now = 1_000_000_000_000, at = now / 1000 - 3600;
   const base = { repo: "forge", root: "/r/forge", on: null, path: "/wt/a", branch: "feat/home-refresh", slug: "home-refresh", issues: [], at, ahead: 4, progress: { done: 0, total: 0 }, pr: null, merged: false };
   assert.deepEqual(homeRow("needs", { ...base, agents: [{ status: "blocked" }], progress: { done: 3, total: 5 } }, now),
-    { key: "t::/wt/a", lane: "needs", dense: false, tone: "blocked", icon: "circle-help", ref: null, title: "Home refresh", meta: "forge · agent is waiting on you · 3 of 5 tasks", url: null });
+    { key: "t::/wt/a", lane: "needs", title: "Home refresh", meta: "forge · agent is waiting on you · 3 of 5 tasks", url: null });
   const pr = { number: 27, title: "Fix YAML parsing", url: "https://x/pull/27", isDraft: false, state: "OPEN" };
   assert.deepEqual(homeRow("needs", { ...base, agents: [], pr }, now),
-    { key: "t::/wt/a", lane: "needs", dense: false, tone: "blocked", icon: "git-pull-request", ref: null, title: "Fix YAML parsing", meta: "forge · PR #27 ready for review · 1h", url: "https://x/pull/27" });
+    { key: "t::/wt/a", lane: "needs", title: "Fix YAML parsing", meta: "forge · PR #27 ready for review · 1h", url: "https://x/pull/27" });
   assert.deepEqual(homeRow("flight", { ...base, on: "mini", agents: [{ status: "working" }], pr: { ...pr, isDraft: true }, progress: { done: 1, total: 4 } }, now),
-    { key: "t:mini:/wt/a", lane: "flight", dense: false, tone: "working", icon: "loader", ref: null, title: "Fix YAML parsing", meta: "forge @ mini · agent working · 1 of 4 tasks · draft PR #27", url: "https://x/pull/27" });
+    { key: "t:mini:/wt/a", lane: "flight", title: "Fix YAML parsing", meta: "forge @ mini · agent working · 1 of 4 tasks · draft PR #27", url: "https://x/pull/27" });
   assert.deepEqual(homeRow("flight", { ...base, agents: [] }, now),
-    { key: "t::/wt/a", lane: "flight", dense: false, tone: "idle", icon: "circle", ref: null, title: "Home refresh", meta: "forge · no agent · 4 commits ahead · 1h", url: null });
+    { key: "t::/wt/a", lane: "flight", title: "Home refresh", meta: "forge · no agent · 4 commits ahead · 1h", url: null });
   assert.equal(homeRow("flight", { ...base, agents: [{ status: "idle" }], ahead: null, at: 0 }, now).meta, "forge · agent idle"); // unknown ahead and age: the segments drop
   assert.equal(homeRow("flight", { ...base, agents: [], ahead: 1 }, now).meta, "forge · no agent · 1 commit ahead · 1h");
   assert.deepEqual(homeRow("flight", { draft: true, path: null, slug: "command-center", design: "docs/decisions/x.md", plan: null, repo: "forge", root: "/r/forge", on: null, agents: [], issues: [], at: 0 }, now),
-    { key: "draft::/r/forge:command-center", lane: "flight", dense: false, tone: "idle", icon: "circle-dashed", ref: null, title: "Command center", meta: "forge · draft on main · design written", url: null });
+    { key: "draft::/r/forge:command-center", lane: "flight", title: "Command center", meta: "forge · draft on main · design written", url: null });
   assert.equal(homeRow("flight", { draft: true, path: null, slug: "x", design: "d.md", plan: "p.md", repo: "forge", root: "/r/forge", on: null, agents: [], issues: [], at: 0 }, now).meta, "forge · draft on main · plan written");
   const issue = { number: 31, title: "Board follows focus", url: "https://x/issues/31", repository: { nameWithOwner: "me/forge", name: "forge" } };
   assert.deepEqual(homeRow("planned", { issue, paused: true, repo: "forge", root: "/r/forge", on: null, at: now / 1000 - 2 * 86400 }, now),
-    { key: "planned:me/forge#31", lane: "planned", dense: true, tone: "idle", icon: "circle-dashed", ref: "#31", title: "Board follows focus", meta: "forge · paused · 2d", url: "https://x/issues/31" });
+    { key: "planned:me/forge#31", lane: "planned", title: "Board follows focus", meta: "forge · paused · 2d", url: "https://x/issues/31" });
   assert.deepEqual(homeRow("done", { ...base, path: null, branch: null, agents: [], pr: { ...pr, state: "MERGED" }, merged: true, at: now / 1000 - 86400 }, now),
-    { key: "t::https://x/pull/27", lane: "done", dense: true, tone: "done", icon: "circle-check", ref: "#27", title: "Fix YAML parsing", meta: "forge · merged 1d", url: "https://x/pull/27" });
+    { key: "t::https://x/pull/27", lane: "done", title: "Fix YAML parsing", meta: "forge · merged 1d", url: "https://x/pull/27" });
 });
 
-test("backlogRow: an open issue as a dense row", () => {
+test("backlogRow: an open issue as a row", () => {
   const now = 1_000_000_000_000;
   assert.deepEqual(backlogRow({ number: 9, title: "Login 500s", url: "https://x/issues/9", labels: [{ name: "bug" }], createdAt: new Date(now - 5 * 86400000).toISOString() }, now),
-    { key: "backlog:#9", lane: "backlog", dense: true, tone: "idle", icon: "circle-dashed", ref: "#9", title: "Login 500s", meta: "bug · 5d", url: "https://x/issues/9" });
+    { key: "backlog:#9", lane: "backlog", title: "Login 500s", meta: "bug · 5d", url: "https://x/issues/9" });
   assert.equal(backlogRow({ number: 9, title: "t", url: "u", labels: [], createdAt: "nonsense" }, now).meta, "");
 });
 
@@ -729,13 +729,9 @@ test("full access: a run that wraps up has its own tone", () => {
   assert.equal(toneOf(tr("ready", "human")), "you");
   assert.equal(toneOf(tr("working", "session")), "work"); assert.equal(toneOf(tr("quiet", "nobody")), "work");
   assert.equal(toneOf(tr("ready", "nobody", { kind: "sandboxed" })), "work");
-  const row = (t) => { const { tone, icon } = homeRow("flight", t); return { tone, icon }; };
-  assert.deepEqual(row(tr("wrapping", "nobody")), { tone: "idle", icon: "circle-dashed" });
-  assert.deepEqual(row(tr("working", "session")), { tone: "working", icon: "loader" });
-  for (const runState of ["recommended", "merged"]) { // a request and a failed delivery keep it in Needs you: no wrap glyph there
+  for (const runState of ["recommended", "merged"]) { // a request and a failed delivery keep it in Needs you: no wrap tone there
     const t = T5({ group: "needs", requests: [{ id: "a", kind: "build", actions: ["send-back"] }], run: { kind: "sandboxed", card: "t_w", runState, actor: "nobody", deliveries: [{ id: "q", phase: "failed" }] } });
-    const { tone, icon } = homeRow("needs", t);
-    assert.deepEqual({ tone, icon }, { tone: "blocked", icon: "circle-help" });
+    assert.equal(toneOf(t, "needs"), "you");
   }
 });
 test("full access: runLive for nobody, and a merged run's worktree may be removed", () => {
@@ -828,9 +824,9 @@ test("homeGroups and homeRow with runs: a run no track shows is a row of its own
   assert.deepEqual(needs.map((i) => [i.path, i.run.card, i.repo, i.root]), [[null, "t_9", "far", null]]);
   assert.deepEqual(flight.filter((i) => i.run || i.draft).map((i) => i.run?.card), ["t_1"]); assert.equal(flight[0].run.card, "t_1");
   const row = homeRow("needs", needs[0], 1e12);
-  assert.deepEqual([row.key, row.tone, row.icon, row.title, row.meta, row.requests.length], ["run::t_9", "blocked", "circle-help", "Far", "far · sandboxed run · Your decision: question", 1]);
+  assert.deepEqual([row.key, row.title, row.meta, row.requests.length], ["run::t_9", "Far", "far · sandboxed run · Your decision: question", 1]);
   const fl = homeRow("flight", flight[0], 1e12);
-  assert.deepEqual([fl.tone, fl.meta], ["working", "r · sandboxed run · task 2 of 2 · coder · Working · last activity 2 min ago"]);
+  assert.equal(fl.meta, "r · sandboxed run · task 2 of 2 · coder · Working · last activity 2 min ago");
 });
 test("homeGroups: a draft with a run is hidden when its plan's header names another branch", () => {
   const plan = "docs/plans/2026-11-01-other.md", t = { ...tracks(input({ root: "/r", nwo: "me/r", runs: [RUN] })).find((x) => x.run), plan };
@@ -948,7 +944,7 @@ test("design needed: only that review kind is kept, and it is a Needs-you row th
   const g = homeGroups({ repos, assigned, muster: { "": { runs: [], requests: [], needed: st.needed } } });
   const [it] = g.find((x) => x.key === "needs").items;
   assert.equal(g.find((x) => x.key === "planned").items.length, 0);
-  assert.deepEqual(homeRow("needs", it), { key: "needed::o/r#12", lane: "needs", dense: false, tone: "blocked", icon: "circle-help", ref: "#12", title: "Add export", meta: "r · needs a design before it can be built", url: "https://github.com/o/r/issues/12" });
+  assert.deepEqual(homeRow("needs", it), { key: "needed::o/r#12", lane: "needs", title: "Add export", meta: "r · needs a design before it can be built", url: "https://github.com/o/r/issues/12" });
   assert.equal(it.root, "/c/r");
 });
 test("start needed: the row says why no Sandboxed run can start, and its button starts the issue with Full access", () => {
@@ -975,7 +971,7 @@ test("cleanup: a kept workspace is a Needs-you row of its own, with the request'
   assert.deepEqual(st.requests.map((q) => [q.id, q.kind, q.run_card, q.repo]), [[KEPT.id, "cleanup", "t_1", "o/forge"]]);
   const g = homeGroups({ repos: [], muster: { "": st } });
   const row = homeRow("needs", g.find((x) => x.key === "needs").items.find((it) => it.cleanup));
-  assert.deepEqual(row, { key: `cleanup::${KEPT.id}`, lane: "needs", dense: false, tone: "blocked", icon: "circle-help", ref: null, title: "Workspace kept in forge", meta: "2 uncommitted or untracked files: a.py, b.py in fix/label", url: null, requests: [st.requests[0]] });
+  assert.deepEqual(row, { key: `cleanup::${KEPT.id}`, lane: "needs", title: "Workspace kept in forge", meta: "2 uncommitted or untracked files: a.py, b.py in fix/label", url: null, requests: [st.requests[0]] });
   const own = g.flatMap((x) => x.items).find((it) => it.run?.card === "t_1");
   assert.deepEqual(own.requests, []); assert.deepEqual(homeRow("flight", own).requests, []); // no run row shows its buttons
   assert.deepEqual(tracks(input({ root: "/r", nwo: "me/r", runs: [RUN], requests: [{ ...st.requests[0] }] })).find((t) => t.branch === "feat/ring").requests, []);
@@ -1363,7 +1359,7 @@ test("engine answer: homeGroups draws a merged covered run from the engine alone
   assert.equal(items.length, 1);
   assert.equal(g(run).find((x) => x.key === "done").items.length, 1);
   const row = homeRow("done", items[0], now);
-  assert.deepEqual([row.ref, row.title, row.url], ["#9", "Fix it", url]);
+  assert.deepEqual([row.title, row.url], ["Fix it", url]);
   assert.ok(row.meta.includes(releaseWord("live")), row.meta);
   assert.equal(g({ ...run, at: now / 1000 - DONE_WINDOW_MS / 1000 - 60 }).flatMap((x) => x.items).length, 0);
   assert.equal(g({ ...run, runState: "gone", actor: null }).flatMap((x) => x.items).length, 0);
@@ -1525,25 +1521,13 @@ test("trackState: since, plan, pull request, agents and the last commit", () => 
   assert.equal(trackState(T5({ merged: true, pr: { number: 1, reviewDecision: "APPROVED" } })).pr.state, "Merged");
   assert.deepEqual(trackState(T5({ pr: { number: 1 } })).pr, { number: 1, state: "Open", ahead: 0, checks: null, review: null });
 });
-test("rowCard: the facts in order, and the three checks facts", () => {
-  const now = 1e12, pr = (checks) => ({ number: 5, isDraft: true, checks });
-  const row = (over) => ({ title: "Ring", meta: "m", item: T5({ repo: "forge", group: "flight", progress: { done: 1, total: 4 }, at: now / 1000 - 30, reason: "working", ...over }) });
-  const c = rowCard({ key: "flight" }, row({ pr: pr({ passed: 3, failed: 1, running: 2 }) }), { now });
-  assert.equal(c.tone, "work"); assert.equal(c.label, "Working"); assert.equal(c.title, "Ring"); assert.equal(c.text, "working");
-  assert.deepEqual(c.facts, [{ text: "forge" }, { text: "PR #5 draft" }, { text: "1 checks failed", tone: "stop" }, { text: "1 of 4 tasks", progress: { done: 1, total: 4 } }, { text: "Last change just now" }]);
-  assert.deepEqual(rowCard({ key: "flight" }, row({ pr: pr({ passed: 3, failed: 0, running: 2 }) }), { now }).facts[2], { text: "2 checks running", tone: "work" });
-  assert.deepEqual(rowCard({ key: "flight" }, row({ pr: pr({ passed: 3, failed: 0, running: 0 }) }), { now }).facts[2], { text: "3 checks passed", tone: "done" });
-  assert.deepEqual(rowCard({ key: "flight" }, row({ repo: null, pr: null, progress: { done: 0, total: 0 }, at: 0 }), { now }).facts, []);
-  assert.equal(rowCard({ key: "flight" }, row({ reason: undefined })).text, "m");
-  assert.equal(rowCard({ key: "backlog" }, { title: "i", issue: { number: 1 } }), null);
-});
-test("rowCard: a cleanup request, a needed issue and a problem in Needs you say Needs you, never Nobody is working", () => {
+test("a cleanup request, a needed issue and a problem in Needs you say Needs you, never Nobody is working", () => {
   const st = runs(fx("status/files.json"), "files");
   const cleanup = { backend: "files", id: "c1", kind: "cleanup", run_card: null, questions: [{ text: "Keep it?", multi: false, hints: [] }], choices: [["Back up and remove"]], repo: "o/r" };
   const needs = homeGroups({ repos: [{ root: "/r", on: null, nwo: "o/r", tracks: [], drafts: [] }], muster: { "": { ...st, requests: [...st.requests, cleanup] } } }).find((g) => g.key === "needs");
-  const rows = needs.items.filter((it) => it.cleanup || it.needed || it.problem).map((it) => ({ ...homeRow("needs", it), item: it }));
-  assert.ok(rows.some((r) => r.item.cleanup) && rows.some((r) => r.item.needed) && rows.some((r) => r.item.problem));
-  for (const r of rows) { const c = rowCard(needs, r); assert.equal(c.tone, "you"); assert.equal(c.label, "Needs you"); assert.deepEqual(c.facts, []); if (r.item.problem) { assert.equal(c.problem, r.item.problem.text); assert.ok(!String(c.text ?? "").includes(r.item.problem.text)); } }
+  const rows = needs.items.filter((it) => it.cleanup || it.needed || it.problem);
+  assert.ok(rows.some((it) => it.cleanup) && rows.some((it) => it.needed) && rows.some((it) => it.problem));
+  for (const it of rows) assert.equal(toneOf(it, "needs"), "you");
 });
 test("phaseAt: every line of its table, and which one wins", () => {
   const at = (over) => { const p = phaseAt(T5({ group: "flight", ...over })); return p && [p.at, p.word]; };
@@ -1805,8 +1789,8 @@ test("Last change includes working agent activity on Home and Track", () => {
   const check = (agents, run, expected) => {
     const item = T5({ at: old, agents, run });
     assert.equal(trackState(item, { now }).since, expected);
-    const facts = rowCard({ key: "flight" }, { title: "x", item }, { now }).facts;
-    assert.equal(facts.find((f) => f.text.startsWith("Last change"))?.text ?? null, expected);
+    const { last } = trackFacts("flight", { title: "x", item });
+    assert.equal(last && `Last change ${age(last / 1000, now)} ago`, expected);
   };
   check([{ status: "working", status_ms: now - 600000 }], null, "Last change 10m ago");
   check([{ status: "working", status_ms: now - 10800000 }], null, "Last change 2h ago");
@@ -1827,7 +1811,7 @@ test("loop phase uses explicit evidence beside activity in Home and Track", () =
   ]) {
     const item = { group: "flight", run: { step, role, kind, phase }, agents: [] };
     assert.equal(trackState(item).phase ?? null, label);
-    assert.equal(rowCard({ key: "flight" }, { item }).phase ?? null, label);
+    assert.equal(trackFacts("flight", { title: "x", item }).phase?.word ?? null, label);
   }
 });
 
@@ -1846,7 +1830,7 @@ test('covered Full access run shows a blocked relay question', () => {
   const t = covTr({ agents }, FA);
   assert.equal(t.group, 'needs');
   const row = homeRow('needs', t);
-  assert.equal(row.tone, 'blocked');
+  assert.equal(toneOf(t), 'you');
   assert.match(row.meta, /agent.*(asked|waiting)/i);
 });
 
@@ -1856,7 +1840,7 @@ test('delivery history does not hide a later relay question', () => {
     const t = covTr({ agents }, { ...FA, deliveries: [{ phase }] });
     assert.equal(t.group, 'needs', phase);
     const row = homeRow(t.group, t);
-    assert.equal(row.tone, 'blocked', phase);
+    assert.equal(toneOf(t), 'you', phase);
     assert.match(row.meta, /agent asked you something/i);
   }
 });
@@ -1875,17 +1859,17 @@ test('relay question presentation follows activity and run lifecycle', () => {
   const agent = { ...AG('blocked')[0], mux: 'relay', track: '/r/.claude/worktrees/ring' };
   const row = (status, run = FA, over = {}) => {
     const t = covTr({ agents: [{ ...agent, status }], ...over }, run);
-    return { group: t.group, row: homeRow(t.group, t) };
+    return { group: t.group, tone: toneOf(t), row: homeRow(t.group, t) };
   };
   for (const status of ['working', 'idle']) {
     const result = row(status);
     assert.equal(result.group, 'flight');
-    assert.equal(result.row.tone, 'working');
+    assert.equal(result.tone, 'work');
     assert.doesNotMatch(result.row.meta, /agent asked you something/i);
   }
   const quiet = row('blocked', { ...FA, runState: 'quiet', state: 'quiet' });
   assert.equal(quiet.group, 'needs');
-  assert.equal(quiet.row.tone, 'blocked');
+  assert.equal(quiet.tone, 'you');
   for (const run of [
     { ...FA, stop: { phase: 'stopped' }, actor: null },
     { ...FA, worktreePresence: 'unavailable' },
@@ -1898,7 +1882,7 @@ test('relay question presentation follows activity and run lifecycle', () => {
   ]) {
     const blocked = row('blocked', run), idle = row('idle', run);
     assert.equal(blocked.group, idle.group, JSON.stringify(run));
-    assert.equal(blocked.row.tone, idle.row.tone, JSON.stringify(run));
+    assert.equal(blocked.tone, idle.tone, JSON.stringify(run));
     assert.equal(blocked.row.meta, idle.row.meta, JSON.stringify(run));
   }
   const merged = { prs: [{ ...OPEN, state: 'MERGED' }] };
@@ -1951,14 +1935,6 @@ test("incomplete run list warns without disabling starts and clears on recovery"
   assert.deepEqual(musterErrors(recovered), []);
 });
 
-test("every icon the model names is in app/icons.js", () => {
-  const src = readFileSync(new URL("./model.js", import.meta.url), "utf8");
-  // Each place that names an icon: icon("x"), row("tone", "x") and icon: <any choice of names>.
-  const places = src.match(/\bicon\("[a-z-]+"|\brow\("[a-z]+", "[a-z-]+"|\bicon: [^,}]*/g);
-  const names = new Set(places.flatMap((p) => [...p.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]).slice(p.startsWith("row") ? 1 : 0)));
-  assert.ok(names.has("git-pull-request") && names.size > 4, "the scan found the names");
-  for (const n of names) assert.ok(n in ICONS, n);
-});
 test("repoIcon: a repository's name picks its icon, always the same one, and the icon line sets another", () => {
   assert.equal(REPO_ICONS.length, 12); assert.equal(new Set(REPO_ICONS).size, 12);
   for (const n of REPO_ICONS) assert.ok(n in ICONS, n);
@@ -2008,13 +1984,4 @@ test("handoffParts: no label is one part; a label inside a sentence or inside co
   assert.deepEqual(handoffParts("Steps: run `echo ok; Rollback: no` now. Rollback: yes"), [{ label: "Steps", text: "run `echo ok; Rollback: no` now." }, { label: "Rollback", text: "yes" }]);
   assert.deepEqual(handoffParts("Verify live: `curl x` Rollback: revert"), [{ label: "Verify live", text: "`curl x`" }, { label: "Rollback", text: "revert" }]);
   assert.deepEqual(handoffParts("**Who**: Jason"), [{ label: "Who", text: "Jason" }]);
-});
-
-test("laneSays: an empty Needs you or In progress lane says Can't tell when the engine's read failed (#867)", () => {
-  const warn = `run start: ${NO_ANSWER}`, view = (over) => ({ loaded: true, errs: [], musterErrs: [], ...over }), needs = { key: "needs", rows: [] }, flight = { key: "flight", rows: [] };
-  assert.deepEqual(laneSays(view({ musterErrs: [warn] }), needs).notes, [`Can't tell: ${warn}`]);
-  assert.deepEqual(laneSays(view({ musterErrs: [warn] }), flight).empty, { title: "Can't tell", text: warn });
-  assert.deepEqual(laneSays(view({ errs: ["gh failed"], musterErrs: [warn] }), needs).notes, ["Can't tell: gh failed"]);
-  assert.equal(laneSays(view(), needs).notes.length, 1); assert.doesNotMatch(laneSays(view(), needs).notes[0], /Can't tell/); assert.notEqual(laneSays(view(), flight).empty.title, "Can't tell"); assert.notEqual(laneSays(view({ errs: ["gh failed"] }), flight).empty.title, "Can't tell"); // another source's failure is not this lane's
-  assert.deepEqual(laneSays(view({ loaded: false, musterErrs: [warn] }), needs).notes, ["Loading…"]);
 });

@@ -47,8 +47,13 @@ export function typedOf(root, kept = savedMap("forge.typed")) {
 // What a form answers: its action and the id, the card or the key that it names, or null for a form with none of them. One thing can be drawn in two places (a row, its open part, the track beside it), and the server runs one answer to it at a time (guard in server.js).
 const thingOf = (form) => { const f = ["id", "card", "key"].map((n) => hiddenOf(form).find((h) => h.name === n)).find(Boolean); return f ? JSON.stringify([form.getAttribute("action"), f.name, f.value]) : null; };
 
+// A tap holds a button with a mark of its own, aria-disabled, and never with `disabled`: that one is Preact's, which writes it when new data turns a button off or on. With one mark for both, the end of a tap could not see what Home wrote meanwhile (#853).
+// The browser still submits a form by a held button, so onSubmit in main.js refuses it. OFF in page.js gives both marks one look.
+const HELD = "aria-disabled";
+export const held = (button) => button?.getAttribute(HELD) === "true";
+
 export function tapsOf(root) {
-  const taps = new Map(); // tap id -> { form, by, name, thing, label, text, held, looks }: label is what the pressed button says without the tap, text what it says now, held each button that the tap turned off, looks each button that has its look -> { label, wrote }
+  const taps = new Map(); // tap id -> { form, by, name, thing, label, text, mine, looks }: label is what the pressed button says without the tap, text what it says now, mine each button that the tap holds, looks each button that has its look -> { label, wrote }
   const buttons = (form) => [...form.querySelectorAll("button")];
   const look = (t, b) => {
     const words = wordsOf(b), was = t.looks.get(b), label = words && (words.data === was?.wrote ? was.label : words.data); // else new, or a draw wrote the label since
@@ -69,14 +74,14 @@ export function tapsOf(root) {
       if (form) { t.form = form; t.by = buttons(form).find(same); }
     }
     for (const form of new Set([t.form, ...(t.thing ? all.filter((f) => thingOf(f) === t.thing) : [])])) {
-      for (const b of form.querySelectorAll("button:not(:disabled)")) { b.disabled = true; t.held.add(b); }
+      for (const b of buttons(form)) if (!held(b)) { b.setAttribute(HELD, "true"); t.mine.add(b); }
       const b = form === t.form ? t.by : buttons(form).find(same);
       if (b) look(t, b);
     }
   };
   return {
     // by: the button that was pressed, or null when the browser names none.
-    begin(id, form, by) { const t = { form, by: by ?? null, name: nameOf(form), thing: thingOf(form), label: null, text: null, held: new Set(), looks: new Map() }; taps.set(id, t); paint(t); },
+    begin(id, form, by) { const t = { form, by: by ?? null, name: nameOf(form), thing: thingOf(form), label: null, text: null, mine: new Set(), looks: new Map() }; taps.set(id, t); paint(t); },
     // The step of a tap. Gives its form, or null for a tap that is not this page's or has its answer.
     step(id, text) { const t = taps.get(id); if (!t) return null; t.text = text; paint(t); return t.form; },
     draw() { for (const t of taps.values()) paint(t); },
@@ -84,7 +89,7 @@ export function tapsOf(root) {
       const t = taps.get(id);
       if (!t) return;
       taps.delete(id);
-      for (const b of t.held) b.disabled = false;
+      for (const b of t.mine) b.removeAttribute(HELD);
       for (const [b, { label, wrote }] of t.looks) {
         const words = wordsOf(b);
         if (words && words.data === wrote) words.data = label;

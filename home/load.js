@@ -34,7 +34,7 @@ export async function localFolders(fs, home, listFile) {
 export function createLoader(A) {
   return {
     force: false, warming: false,
-    repos: [], found: { assigned: [], paused: [], merged: [] }, homeErr: null, hereErr: {}, meBy: {}, loaded: false, askedMuster: false, refreshing: false, issuesFor: {},
+    repos: [], found: { assigned: [], paused: [], merged: [] }, homeErr: null, hereErr: {}, meBy: {}, loaded: false, askedMuster: false, refreshing: false, issuesFor: {}, reads: {},
     // --- data ---
     // failed: exec REJECTED (no cwd, no program, machine unreachable) — not the same as git exiting non-zero ("not a repo").
     async git(args, cwd, on) { try { const r = await A.exec("git", [...GIT, ...args], { cwd, on }); return { ok: r.code === 0, out: (r.stdout ?? "").replace(/\n+$/, "") }; } catch { return { ok: false, out: "", failed: true }; } },
@@ -117,19 +117,23 @@ export function createLoader(A) {
     // One status read per machine per GH_TTL for every forge view (the cachedGh rule). The script always exits 0, so a rejected exec,
     // a timeout or any other code is "unknown": it changes no run, gives false, and the entry gets the error NO_ANSWER, so the warnings and `unread`
     // say that nobody knows (#867). Its `at` is 0, so the next read asks again. No section at all: no engine here, and a stored entry is cleared.
+    // Reads overlap (the 5 s read of an open page, the read of a tap) and end in any order, so what is stored follows the order they STARTED in (#869): reads holds, for each
+    // machine, the number of the last read that started, of the newest one with an answer (good) and of the newest one with none (bad). An answer older than `good` changes
+    // nothing. The runs are those of `good`, marked while `bad` is newer. A read that still waits counts for nothing, so it holds back no older answer.
     async loadMuster(on, call, force = false) {
       const k = MUSTER + (on ?? ""), hit = A.cache.get(k), now = Date.now();
       if (hit && !force && !this.force && now - hit.at < GH_TTL - 1000) return true;
-      const r = await A.exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 20000 }).catch(() => null);
-      if (r?.code !== 0) {
-        if (A.cache.get(k) !== hit) return false; // a newer read stored its answer while this one waited: that answer stays
-        if (hit?.files?.error !== NO_ANSWER) { A.cache.set(k, { ...hit, files: { ...(hit?.files ?? { ok: false }), error: NO_ANSWER }, at: 0 }); call?.changed(); }
-        return false;
-      }
-      const next = musterEntry(r.stdout, hit);
-      if (next) A.cache.set(k, { ...next, at: now }); else if (hit) A.cache.set(k, null); else return true;
-      call.changed();
-      return true;
+      const reads = (this.reads[k] ??= { started: 0, good: 0, bad: 0 }), n = ++reads.started;
+      const r = await A.exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 20000 }).catch(() => null), good = r?.code === 0, was = A.cache.get(k);
+      if (n < reads.good) return good;
+      if (good) reads.good = n; else reads.bad = Math.max(reads.bad, n);
+      const next = good ? musterEntry(r.stdout, was) : was;
+      if (reads.bad > reads.good) {
+        if (!good && was?.files?.error === NO_ANSWER) return false; // it is marked already: nothing new to draw
+        A.cache.set(k, { ...next, files: { ...(next?.files ?? { ok: false }), error: NO_ANSWER }, at: 0 });
+      } else if (next) A.cache.set(k, { ...next, at: now }); else if (was) A.cache.set(k, null); else return true;
+      call?.changed();
+      return good;
     },
     // Each machine's agent-kind list (most picked first) in the cache, so every view and copy draws its launch menus at once. Written only on a change; a failed
     // or unanswered check keeps the last list.
@@ -247,20 +251,18 @@ export function createLoader(A) {
     homeLanes(here, now = Date.now()) {
       const groups = this.homeModel(), BACKLOG_ROWS = 8;
       const lanes = groups.filter((g) => this.loaded || g.key !== "done") // Done needs this.meBy: hidden until the first load ends
-        .map((g) => ({ key: g.key, title: g.title, count: g.items.length, rows: g.items.map((it) => ({ ...homeRow(g.key, it, now), on: it.on ?? null, run: it.run ?? null, item: it })) }));
+        .map((g) => ({ key: g.key, rows: g.items.map((it) => ({ ...homeRow(g.key, it, now), on: it.on ?? null, run: it.run ?? null, item: it })) }));
       if (here) { // the shown repo's backlog, minus what is already a track or listed under Up next
         const cached = A.cache.get(this.issuesKey(here.on, here.root))?.data;
         const skip = new Set(groups.flatMap((g) => g.items).filter((it) => it.root === here.root && (it.on ?? null) === here.on).flatMap((it) => (it.issue ? [it.issue.number] : it.merged ? [] : it.issues ?? [])));
         const open = (cached ?? []).filter((i) => !skip.has(i.number) && pausedBranch(i) === null);
-        const name = here.root.split("/").pop(), lane = { key: "backlog", title: `Backlog · ${here.on ? `${name} @ ${here.on}` : name}`, here, loading: !cached, count: open.length,
-          rows: open.slice(0, BACKLOG_ROWS).map((i) => ({ ...backlogRow(i, now), issue: i })) };
+        const lane = { key: "backlog", rows: open.slice(0, BACKLOG_ROWS).map((i) => ({ ...backlogRow(i, now), issue: i })) };
         const p = lanes.findIndex((l) => l.key === "planned");
         lanes.splice(p < 0 ? lanes.length : p + 1, 0, lane);
       }
       const errs = [this.homeErr, here ? this.hereErr[repoKey(here.on, here.root)] : null, ...this.repos.filter((r) => r.error).map((r) => { const n = r.root.split("/").pop(); return `${r.on ? `${n} @ ${r.on}` : n}: ${r.error}`; })].filter(Boolean); // every source that failed, for the one header indicator (hereErr only while its backlog is shown: a stale one would also freeze the badge)
       const musterErrs = [...new Set(["", ...this.repos.map((r) => r.on ?? "")])].flatMap((m) => musterErrors(A.cache.get(MUSTER + m)).map((e) => (m ? `${e} @ ${m}` : e)));
-      const shown = lanes.filter((l) => l.key === "needs" || l.key === "backlog" || l.rows.length || errs.length); // an empty lane is not drawn, unless a source failed: then empty may only mean "could not load", and the lane says so
-      return { lanes: shown, errs, musterErrs };
+      return { lanes, errs, musterErrs };
     },
     async hasBranch(root, on, b) { return (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`], root, on)).ok; },
     async onOrigin(root, on, b) { // exit 2 = no such branch; anything else non-zero (network, auth) must not pass for "absent"

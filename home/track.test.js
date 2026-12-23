@@ -330,7 +330,7 @@ test("in a narrow frame the facts are the end of the Overview, and the questions
 
 test("Home and Track display the loop phase next to activity", async () => {
   const { app } = setup({ run: { kind: "full-access", state: "working", phase: "plan" } });
-  assert.equal(rowsOf(await home(app)).find((r) => r.title === "Feature x").card.phase, "Planning");
+  assert.equal(rowsOf(await home(app)).find((r) => r.title === "Feature x").t.phase.word, "Planning");
   assert.equal((await tk(app)).rail.state.phase, "Planning");
 });
 

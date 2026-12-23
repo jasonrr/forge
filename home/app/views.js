@@ -71,7 +71,7 @@ export const Ask = ({ ask, repo = "", place = { repo }, unfold = false }) => {
       : html`<input type="text" name=${"q" + i} aria-label=${x.text} required />`}</${Question}>`)}<div class="line"><button class="primary">Send answers</button></div></div></${Post}>`}<${Post} action="/reply" fields=${fields}><${ReplyText} /></${Post}></div></div>`;
 };
 
-// A problem card's text: the parts with no label as lines, then one row per handoff label. Each html is the server's (cardParts in page.js).
+// A problem card's text: the parts with no label as lines, then one row per handoff label. Each html is the server's (problemParts in page.js).
 const Parts = ({ parts }) => { const said = parts.filter((p) => !p.label), named = parts.filter((p) => p.label);
   return html`${said.map((p, i) => html`<${Markdown} key=${i} tag="div" cls="why q" text=${p.html} />`)}${named.length ? html`<dl class="rkv hand">${named.map((p) => html`<dt key=${"t" + p.label}>${p.label}</dt><${Markdown} key=${"d" + p.label} tag="dd" cls="q" text=${p.html} />`)}</dl>` : null}`; };
 

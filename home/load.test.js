@@ -154,13 +154,37 @@ test("loadMuster: reads, stores, skips when fresh; a read with no answer changes
   assert.equal(model.musterView(h.store.get("forge.muster.")).runs.length, runs); assert.equal(model.musterErrors(h.store.get("forge.muster.")).length, 1); // the old runs stay, marked
   h.A.exec = async () => ok("@@files 0\n" + JSON.stringify(fx) + "\n"); assert.equal(await H.loadMuster(null, h.call), true); // not held back by the fresh-read rule
   assert.deepEqual(model.musterErrors(h.store.get("forge.muster.")), []);
-  let late; h.A.exec = () => new Promise((done) => { late = done; }); const slow = H.loadMuster(null, h.call, true); // a read that waits...
-  const newer = { at: Date.now(), files: { ok: true, has: [], runs: [], requests: [] } }; h.store.set("forge.muster.", newer); // ...while a newer one stores its answer
-  late(bad); assert.equal(await slow, false); assert.equal(h.store.get("forge.muster."), newer); // the late failure writes nothing over it
   const lone = fake(() => bad), LL = createLoader(lone.A); await LL.loadMuster(null, lone.call);
   assert.deepEqual(LL.homeLanes(null).musterErrs, [`run start: ${model.NO_ANSWER}`]); // with no repository known yet, this machine's failed read is still said
   assert.equal(await L.loadMuster("box", f.call, true), true);
   assert.equal(await createLoader(fake(() => ok("")).A).loadMuster(null, f.call), true); // no engine on this machine is an answer
+});
+
+test("loadMuster: two reads that overlap leave what the same two reads leave one after the other, whichever ends first (#869)", async () => {
+  const said = (title) => ok("@@files 0\n" + JSON.stringify({ ...fx, runs: [{ ...fx.runs[0], title }] }) + "\n"), KINDS = { good: said, none: () => ok(""), bad: () => bad };
+  // Starts read "older" and then read "newer", and ends them in the order given; overlap false: the older one ends before the newer one starts.
+  const after = async (older, newer, { stored, first = 0, overlap = true }) => {
+    const f = fake(() => said("stored")), L = createLoader(f.A), ends = [], results = [KINDS[older]("older"), KINDS[newer]("newer")];
+    if (stored) await L.loadMuster(null, f.call);
+    f.A.exec = () => new Promise((done) => ends.push(done));
+    const reads = [L.loadMuster(null, f.call, true)];
+    if (!overlap) { ends[0](results[0]); await reads[0]; }
+    reads.push(L.loadMuster(null, f.call, true));
+    if (overlap) { ends[first](results[first]); await reads[first]; }
+    const between = f.store.get("forge.muster.");
+    ends[1 - first](results[1 - first]);
+    const gave = await Promise.all(reads), entry = f.store.get("forge.muster.");
+    return { gave, between: model.musterView(between)?.runs[0]?.title ?? null, left: { runs: model.musterView(entry)?.runs.map((r) => r.title) ?? null, errors: model.musterErrors(entry), fresh: !!entry?.at } };
+  };
+  for (const stored of [false, true]) for (const older of Object.keys(KINDS)) for (const newer of Object.keys(KINDS)) {
+    const want = await after(older, newer, { stored, overlap: false });
+    for (const first of [0, 1]) {
+      const got = await after(older, newer, { stored, first }), name = `${stored ? "a stored entry" : "no entry"}, older ${older}, newer ${newer}, ${first ? "newer" : "older"} ends first`;
+      assert.deepEqual(got.left, want.left, name);
+      assert.deepEqual(got.gave, [older !== "bad", newer !== "bad"], name); // each read says whether it had an answer itself
+    }
+  }
+  assert.equal((await after("good", "bad", { stored: false, first: 0 })).between, "older"); // a newer read that still waits holds back no older answer
 });
 
 test("loadAgentKinds: stores per machine, writes on change only, swallows rejection", async () => {
@@ -339,9 +363,9 @@ test("homeLanes: two local repos with one nwo: the issue is Up next once, not al
   f.A.cache.set(L.issuesKey(here.on, here.root), { at: Date.now(), data: [issue] });
   const v = L.homeLanes(here);
   assert.equal(v.lanes.find((l) => l.key === "planned").rows[0].item.root, "/own/x");
-  assert.equal(v.lanes.find((l) => l.key === "backlog").count, 0);
+  assert.equal(v.lanes.find((l) => l.key === "backlog").rows.length, 0);
 });
-test("homeLanes: rows carry the item and no act; the backlog sits after planned; an error keeps empty lanes", () => {
+test("homeLanes: rows carry the item and no act; the backlog sits after planned; Done waits for the first load", () => {
   const f = fake(), L = createLoader(f.A);
   const row = { repository: { nameWithOwner: "o/r" }, number: 1, title: "t", url: "u", labels: [], createdAt: "2026-01-01T00:00:00Z" };
   L.found = { assigned: [row], paused: [], merged: [{ repository: { nameWithOwner: "o/r" }, number: 2, title: "m", url: "v", closedAt: new Date().toISOString() }] };
@@ -355,10 +379,9 @@ test("homeLanes: rows carry the item and no act; the backlog sits after planned;
   v = L.homeLanes(here);
   const keys = v.lanes.map((l) => l.key), b = v.lanes.find((l) => l.key === "backlog");
   assert.equal(keys.indexOf("backlog"), keys.indexOf("planned") + 1);
-  assert.equal(b.count, 10); assert.equal(b.rows.length, 8);
-  assert.ok(!v.lanes.some((l) => l.key === "flight")); // empty lane hidden
+  assert.equal(b.rows.length, 8);
   L.homeErr = "boom"; v = L.homeLanes(here);
-  assert.deepEqual(v.errs, ["boom"]); assert.ok(v.lanes.some((l) => l.key === "flight"));
+  assert.deepEqual(v.errs, ["boom"]);
 });
 
 const src = (f) => readFileSync(new URL(f, import.meta.url), "utf8");

@@ -2,9 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { runs, tracks, homeRow, statusOf, toneOf, toastOf, trackState } from "./model.js";
+import { runs, tracks, statusOf, toneOf, toastOf, trackState } from "./model.js";
 import { TONES } from "./design.js";
-import { tapsOf, typedOf, nameOf as formName, sentOf, savedMap } from "./app/taps.js";
+import { tapsOf, held as isHeld, typedOf, nameOf as formName, sentOf, savedMap } from "./app/taps.js";
 import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid, homeKey, tabEmpty, toShape, named, leftAs, drawnOf, shownAt, swapped, widthAt, floorOf, PEEK_MIN, openOf, frameOf, toPeek, toTab, toFull, toClosed, toggled, selectedOf, trackScreen, chatShown, streamOf } from "./app/logic.js";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
@@ -76,8 +76,6 @@ test("what a row says is true: over with an open pull request, idle for a day, w
     assert.match(of(kind, "merged", "nobody", { run: { text: "PR #55 merged · it cannot be released yet" } }).reason, / · PR #55 merged · it cannot be released yet$/); // the line says why, in the engine's words
   }
   assert.deepEqual(says("full-access", "idle", "nobody"), ["Nobody is working", "Nobody is working"]);
-  for (const [kind, state] of [["full-access", "idle"], ["full-access", "merged"], ["sandboxed", "merged"], ["sandboxed", "recommended"]]) assert.notEqual(homeRow("flight", of(kind, state, "nobody"), NOW).icon, "loader", kind + " " + state);
-  assert.equal(homeRow("flight", of("full-access", "working", "session"), NOW).icon, "loader");
 });
 
 // --- Table 2: a tap's life ---
@@ -114,9 +112,9 @@ function walk({ init, view, actions, invariants, liveness, until = null }) { // 
 
 // The page of plain objects of app.test.js: what taps.js reads of a form and its buttons.
 const button = (label, { name = "", value = "", off = false } = {}) => { const b = { name, value, disabled: off, isConnected: true, firstChild: { nodeType: 3, data: label }, classes: new Set(), attrs: {},
-  classList: { add: (c) => b.classes.add(c), remove: (c) => b.classes.delete(c) }, setAttribute: (k, v) => { b.attrs[k] = v; }, removeAttribute: (k) => { delete b.attrs[k]; } }; return b; };
+  classList: { add: (c) => b.classes.add(c), remove: (c) => b.classes.delete(c) }, setAttribute: (k, v) => { b.attrs[k] = v; }, getAttribute: (k) => b.attrs[k] ?? null, removeAttribute: (k) => { delete b.attrs[k]; } }; return b; };
 const formOf = ({ row, action, hidden }, buttons) => ({ buttons, closest: () => (row === null ? null : { dataset: { row } }), getAttribute: () => action,
-  querySelectorAll: (sel) => (sel.startsWith("input") ? Object.entries(hidden).map(([name, value]) => ({ name, value })) : sel.includes(":not(:disabled)") ? buttons.filter((b) => !b.disabled) : buttons) });
+  querySelectorAll: (sel) => (sel.startsWith("input") ? Object.entries(hidden).map(([name, value]) => ({ name, value })) : buttons) });
 
 // The same form of two rows, with the same buttons, and the confirm that an answer to one of them opens. The third button is off before any tap.
 const CHOICES = [["Merge", { name: "pick", value: "Merge" }], ["Send back", { name: "pick", value: "Send back" }], ["Later", { name: "pick", value: "Later", off: true }]];
@@ -144,7 +142,7 @@ const make = (w, f, form) => formOf(form, form.buttons.map(([label, more], i) =>
 const draw = (w, f) => { gone(w, f); w.on[f] = make(w, f, f === "confirm" ? { ...FORMS.confirm, hidden: { ...FORMS.confirm.hidden, id: FORMS[w.confirm.of].hidden.id } } : FORMS[f]); if (f === "A") w.on.twin = make(w, f, TWIN); w.taps.draw(); };
 const press = (w, [f, i, where = f]) => { // where: "twin", the other place where form A's request stands
   const form = w.on[where], by = form.buttons[i], me = w.form[f];
-  if (by.disabled) return; // the browser's own rule: a button that is off submits nothing, by a click or by Enter
+  if (by.disabled || isHeld(by)) return; // the browser's own rule for a button that Home drew off, and onSubmit's for one that a tap holds
   const id = "tap" + ++w.n;
   me.taps.push({ id, at: w.place, own: f === "confirm" ? w.confirm : null, by: i, word: WORDS[by.firstChild.data], step: null, left: false });
   w.taps.begin(id, form, by);
@@ -173,7 +171,7 @@ const view = (w) => ({ here: w.place === HERE, confirm: w.confirm?.of ?? null, f
   return [f, { state, toast, anew, label: w.labels[f], taps: taps.map(({ by, word, step, left }) => ({ by, word, step, left })), // left: its form was off the screen, which taps.js can remember and the person cannot see
     buttons: seenOf(w.on[f]), twin: f === "A" ? seenOf(w.on.twin) : null }];
 })) });
-const seenOf = (form) => form?.buttons.map((b) => ({ text: b.firstChild.data, off: b.disabled, going: b.classes.has("going"), busy: b.attrs["aria-busy"] ?? null })) ?? null;
+const seenOf = (form) => form?.buttons.map((b) => ({ text: b.firstChild.data, off: b.disabled || isHeld(b), going: b.classes.has("going"), busy: b.attrs["aria-busy"] ?? null })) ?? null;
 const pending = (v, f) => v.forms[f].taps.length > 0, shown = (v, f) => v.forms[f].buttons !== null;
 const free = (v, f) => (f === "confirm" ? v.confirm !== null : v.confirm === null); // the confirm is modal: under it nothing is pressed
 const drawn = (v, f) => FORMS[f].buttons.map(([label, { off = false }], i) => ({ text: i ? label : v.forms[f].label, off, going: false, busy: null })); // the form with no tap
@@ -256,13 +254,15 @@ test("a tap: the walk sees a defect: a tap that turns off only its own form, so 
   assert.ok(fails.some((x) => x.name === "precondition: press the same answer elsewhere"));
 });
 
-{
-  const w = page();
+test("a tap: what Home wrote on a button while the tap ran holds after the answer, off or on (#853)", () => {
+  const w = page(), [, back, later] = w.on.A.buttons, off = () => [back, later].map((b) => b.disabled || isHeld(b));
   press(w, ["A", 0]);
-  w.on.A.buttons[1].disabled = true; // new data: Preact turns "Send back" off while the tap runs
+  back.disabled = true; later.disabled = false; // new data: Preact turns "Send back" off and "Later" on
+  assert.deepEqual(off(), [true, true]); // at once, before the next draw: the tap still holds both
+  w.taps.draw();
   answer("refused")(w, "A");
-  known("a tap: a button that Home turned off while the tap ran stays off after the answer", "issue #853", () => assert.equal(w.on.A.buttons[1].disabled, true));
-}
+  assert.deepEqual(off(), [true, false]);
+});
 
 // --- Table 3: where the person is ---
 // The world is what main.js keeps: the address, the last list and the selected row (sessionStorage), the saved theme and the last chosen view (localStorage), the texts (disk) and the window. Each step calls the functions that main.js and the components call; a reload makes the world again from what a browser keeps.

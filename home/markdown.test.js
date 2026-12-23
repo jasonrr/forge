@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chatMarkdown, markdown, markdownLines, markdownPlain } from "./markdown.js";
-import { cardParts } from "./page.js";
+import { problemParts } from "./page.js";
 import { CSS } from "./page.js";
 
 test("headings, lists and tables become HTML", () => {
@@ -113,20 +113,17 @@ test("markdownPlain shows a link's address as written and keeps the words of a f
   assert.equal(markdownPlain("```sh\n<b>\n```"), "<pre><code>&lt;b&gt;\n</code></pre>\n");
 });
 
-test("cardParts: only the second line's GitHub pull request address becomes a short link", () => {
-  const html = (problem) => cardParts({ problem }).parts.map((p) => p.html).join("");
+test("problemParts: only the second line's GitHub pull request address becomes a short link", () => {
+  const html = (problem) => problemParts(problem).map((p) => p.html).join("");
   const url = "https://github.com/o/r/pull/7";
   for (const problem of [`Merged.\nx\n${url}`, `${url}`, "Merged.\nhttps://evil.example/o/r/pull/7", `Merged.\n${url}/files`, `Steps:\n\`\`\`\ncurl \\\n${url}\n\`\`\``]) assert.ok(!html(problem).includes("Open PR"), html(problem));
   assert.ok(html(`Merged.\n${url}\nSteps: none.`).includes(">Open PR #7</a>"));
 });
 
-test("cardParts: a problem's text is labelled parts of safe HTML, and the pull request's own line is a short link", () => {
-  const card = cardParts({ tone: "you", text: null, facts: [], problem: "Merged.\nhttps://github.com/o/r/pull/7\nSteps: run `x` <script>alert(1)</script> [a](javascript:alert(1))\nWho: Jason, see https://example.com/doc." });
-  assert.equal(card.problem, undefined);
-  assert.deepEqual(card.parts.map((p) => p.label), [null, "Steps", "Who"]);
-  assert.ok(card.parts[0].html.includes('<a href="https://github.com/o/r/pull/7" target="_blank" rel="noreferrer">Open PR #7</a>'), card.parts[0].html);
-  assert.ok(card.parts[1].html.includes("<code>x</code>") && card.parts[1].html.includes("&lt;script&gt;") && !card.parts[1].html.includes("<script") && !card.parts[1].html.includes('href="javascript:'), card.parts[1].html);
-  assert.ok(card.parts[2].html.includes('<a href="https://example.com/doc"'), card.parts[2].html);
-  assert.equal(cardParts({ tone: "work", text: "t", facts: [] }).parts, undefined);
-  assert.equal(cardParts(null), null);
+test("problemParts: a problem's text is labelled parts of safe HTML, and the pull request's own line is a short link", () => {
+  const parts = problemParts("Merged.\nhttps://github.com/o/r/pull/7\nSteps: run `x` <script>alert(1)</script> [a](javascript:alert(1))\nWho: Jason, see https://example.com/doc.");
+  assert.deepEqual(parts.map((p) => p.label), [null, "Steps", "Who"]);
+  assert.ok(parts[0].html.includes('<a href="https://github.com/o/r/pull/7" target="_blank" rel="noreferrer">Open PR #7</a>'), parts[0].html);
+  assert.ok(parts[1].html.includes("<code>x</code>") && parts[1].html.includes("&lt;script&gt;") && !parts[1].html.includes("<script") && !parts[1].html.includes('href="javascript:'), parts[1].html);
+  assert.ok(parts[2].html.includes('<a href="https://example.com/doc"'), parts[2].html);
 });

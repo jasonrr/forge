@@ -639,7 +639,7 @@ async function main() {
     await send("Emulation.setEmulatedMedia", { features: [] });
     // One request, drawn in the row and in the card of its open track: one tap turns both off, and sends one POST.
     asks(true); await seeded.hooks.onChange();
-    const both = "[...document.querySelectorAll('.cur [data-do], .track .tcd button')]", tapped = both + ".length >= 3 && " + both + ".every((b) => b.disabled) && ";
+    const both = "[...document.querySelectorAll('.cur [data-do], .track .tcd button')]", tapped = both + ".length >= 3 && " + both + ".every((b) => b.ariaDisabled === 'true') && ";
     for (const [what, first, second] of [["the card, then Enter", ".track .tcd button[value='Merge']", null], ["the row, then the card", ".cur [data-do]", ".track .tcd button[value='Send back']"], ["Send back in the card, then the row", ".track .tcd button[value='Send back']", ".cur [data-do]"]]) {
       await go("/?peek=/w/feat-x", "!!document.querySelector('.track .tcd button') && document.querySelector('.cur [data-do]')?.textContent === 'Merge'");
       await run("window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') { __posts.push(u); return new Promise(() => {}); } return f(u, o); }; } document.querySelector(" + JSON.stringify(first) + ").click()");
@@ -791,7 +791,7 @@ async function main() {
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     if ((await run("window.__same")) !== 1) lines.push("walk: the page loaded again");
     // A tap on its way: Merge, its confirm, and Merge again. The button says so at once, follows the step, and keeps the look when the row under it is drawn again.
-    const said = (text) => "(() => { const b = document.querySelector('.dlg.small button.danger'); return b?.textContent === " + JSON.stringify(text) + " && b.disabled && b.classList.contains('going') && b.getAttribute('aria-busy') === 'true'; })()";
+    const said = (text) => "(() => { const b = document.querySelector('.dlg.small button.danger'); return b?.textContent === " + JSON.stringify(text) + " && b.ariaDisabled === 'true' && b.classList.contains('going') && b.getAttribute('aria-busy') === 'true'; })()";
     await step("Merge", [".hrow form[action='/answer'] button", "Merge"], "!!document.querySelector('.dlg.small button.danger')");
     const now = await run("(() => { document.querySelector('.dlg.small button.danger').click(); return " + said("Merging…") + "; })()");
     if (!now) lines.push("walk: a pressed Merge does not say Merging… at once");
@@ -865,7 +865,7 @@ async function main() {
     // The rail beside a track has a Refresh of its own: it reads again and leads nowhere. The answer is the server's own words for it; a real one would read the seeded repositories anew.
     const spun = "document.querySelector('.hrail form[action=\"/refresh\"] button')";
     await run("{ const real = window.fetch; window.fetch = (u, o) => (String(u) === '/refresh' ? (window.__spun = true, Promise.resolve(new Response(JSON.stringify({ ok: true, location: '/?repo=%2Fr%2Fforge' }), { headers: { 'content-type': 'application/json' } }))) : real(u, o)); }");
-    await run(spun + ".click()"); await until("window.__spun && !" + spun + "?.disabled"); await settle();
+    await run(spun + ".click()"); await until("window.__spun && !" + spun + "?.ariaDisabled"); await settle();
     if (!(await run("location.pathname === '/track' && " + drawn))) lines.push("walk: Refresh in the rail left the track");
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     // The Backlog: a failed read keeps the rows of the same search, and never the rows of another one.
@@ -1045,7 +1045,7 @@ async function main() {
     const starts = "(() => { const b = document.querySelector('form.start .wfoot button'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
     await send("Page.navigate", { url: base + "/start?repo=/r/forge&draft=web-home" });
     await until("document.querySelector('form.start .wfoot button')?.disabled === false"); // drawn first, and on once the dialog's data came
-    if (!(await run("(() => { const b = document.querySelector('form.start .wfoot button'); b.click(); return b.textContent === 'Starting…' && b.disabled; })()"))) lines.push("walk: a pressed Start does not say Starting… at once");
+    if (!(await run("(() => { const b = document.querySelector('form.start .wfoot button'); b.click(); return b.textContent === 'Starting…' && b.ariaDisabled === 'true'; })()"))) lines.push("walk: a pressed Start does not say Starting… at once");
     await until(starts);
     if (!(await run(starts))) lines.push("walk: Start work does not show the step of its tap");
     seeded.slow.open?.();
