@@ -393,6 +393,54 @@ def never_asks(kind, mode):
     return kind == "claude" and mode in ("auto", "yolo")
 
 
+FORMS = ("claude", "codex")  # the kinds whose own questions come as a form (questions_of, codex_questions)
+
+
+def codex_config():
+    """CODEX_CONFIG for codex-acp: the person's own, with Codex's hook trust check off (the human's decision of
+    2026-12-23, as multiplexers/codex-start.sh does in a terminal). Codex trusts one exact copy of a plugin and updates
+    plugins by itself when it starts, so after a release forge's hooks stopped in silence and Home lost the agent.
+    It means that hooks checked into the repository (.codex/) run too without Codex asking. Also whether the person's own
+    could be read."""
+    try:
+        own = json.loads(os.environ.get("CODEX_CONFIG") or "{}")
+    except ValueError:
+        own = None
+    good = isinstance(own, dict)
+    return json.dumps({**(own if good else {}), "bypass_hook_trust": True}), good
+
+
+def codex_questions(params):
+    """(questions, late, untold) of a form of Codex's own question tools (codex-acp 2.15.0). Each of its fields says in
+    _meta.codex whether it is a question (isOther) or the note beside one (role); an MCP server's form has neither. late:
+    request_user_input_async, whose question stays open after its turn. untold: what to tell the person of each question
+    with no choices, which Home cannot take an answer to."""
+    def own(field):
+        meta = field.get("_meta") if isinstance(field, dict) else None
+        return meta["codex"] if isinstance(meta, dict) and isinstance(meta.get("codex"), dict) else {}
+
+    schema = params.get("requestedSchema")
+    fields = schema.get("properties") if params.get("mode") == "form" and isinstance(schema, dict) else None
+    fields = {key: field for key, field in fields.items() if own(field).get("role") != "user_note"} if isinstance(fields, dict) else {}
+    if not fields or not all("isOther" in own(field) for field in fields.values()):
+        return [], False, []
+    found, untold = [], []
+    for key, field in fields.items():
+        text = field["title"] if isinstance(field.get("title"), str) else ""
+        options = field.get("oneOf") if isinstance(field.get("oneOf"), list) else []
+        options = [o for o in options if isinstance(o, dict) and isinstance(o.get("const"), str) and o["const"]]
+        if not options:
+            untold.append(f"The agent asked for a secret, and got no answer. Do not send it as a message, because a chat is saved: {text}"
+                          if own(field).get("isSecret") else
+                          f"The agent asked a question with no choices, and got no answer. Send the answer as a message: {text}")
+            continue
+        found.append({"key": key, "text": text, "many": False, "options": [
+            (o["const"], f"{o['const']}: {o['description']}" if isinstance(o.get("description"), str) and o["description"]
+             and o["const"] != "None of the above" else o["const"])  # the adapter's own choice: it names a note field, which Home has not
+            for o in options]})
+    return found, own(params).get("delivery") == "async", untold
+
+
 def questions_of(params):
     """The questions of an AskUserQuestion form (claude-agent-acp 0.117.1: fields question_0, question_1, ..., and the
     tool call's id, which only this form has), or [] for any other form: an MCP server's own form, whatever its fields,
@@ -440,6 +488,7 @@ class Relay:
         self.requests = self.messages = self.turns = 0
         self.state = self.why = self.session = self.agent_info = None
         self.turn = False
+        self.unasked = False  # the turn that runs is Codex's own (own_turn); "stopped" once the person stopped it
         self.ending = False
         self.gone_why = None
         self.done = threading.Event()
@@ -474,7 +523,9 @@ class Relay:
     def refresh(self):
         if self.state == "gone":
             return
-        new = ("blocked" if self.open else "working" if self.turn else "starting" if self.session is None else "idle")
+        # a late question holds nothing while its agent works: Home then shows Stop, and the row's question comes from the hooks
+        waits = [r for r in self.open.values() if not (self.turn and self.late(r))]
+        new = ("blocked" if waits else "working" if self.turn else "starting" if self.session is None else "idle")
         if new != self.state:
             self.state, self.why = new, None
             self.emit("state", state=new, why=None)
@@ -491,6 +542,10 @@ class Relay:
             self.state, self.why = "gone", why
             self.emit("state", state="gone", why=why)
             self.save()
+
+    @staticmethod
+    def late(entry):
+        return bool((entry.get("form") or {}).get("late"))
 
     def end_requests(self, how, only=None):
         for token in [t for t, r in self.open.items() if only is None or only(r)]:
@@ -570,12 +625,17 @@ class Relay:
                 self.permission(message["id"], params)
             elif method == "elicitation/create":
                 with self.lock:
-                    questions = questions_of(params)
+                    questions, late, untold = codex_questions(params) if self.kind == "codex" else (questions_of(params), False, [])
+                    for text in untold:
+                        self.emit("notice", text=text)
                     if questions:
-                        self.ask_form({"rpc": message["id"], "tool": params.get("toolCallId"), "left": questions, "content": {}})
+                        self.ask_form({"rpc": message["id"], "tool": params.get("toolCallId"), "left": questions, "content": {}, "late": late,
+                                       "untold": untold})
                         self.refresh()
                     else:
-                        self.send_rpc({"id": message["id"], "result": {"action": "decline"}})
+                        # codex-acp words a decline of a late question as "The user declined to answer", and tells nothing on an error
+                        self.send_rpc({"id": message["id"], "error": {"code": -32000, "message": "not shown to the user"}}
+                                      if late else {"id": message["id"], "result": {"action": "decline"}})
             else:
                 self.send_rpc({"id": message["id"], "error": {"code": -32601, "message": "method not found"}})
         elif method == "session/update":
@@ -618,6 +678,8 @@ class Relay:
         with self.lock:
             if kind == "current_mode_update":
                 self.permission_mode = update.get("currentModeId")
+            if kind == "session_info_update" and self.kind == "codex":
+                self.own_turn(update)
             if self.pictures != had:
                 try:
                     self.save()  # before the event: who reads its path finds the folder in the record
@@ -628,6 +690,21 @@ class Relay:
             if done and update.get("status") in ("completed", "failed"):
                 self.end_requests("elsewhere", lambda r: r["tool"] == done)
                 self.refresh()
+
+    def own_turn(self, update):  # lock held
+        """A turn that no prompt of the relay asked for: the answer to a late question starts one. codex-acp tells it only
+        by the thread's status. Until the session is open that status is about the past."""
+        meta = update.get("_meta") if isinstance(update.get("_meta"), dict) else {}
+        status = meta["codex"].get("threadStatus") if isinstance(meta.get("codex"), dict) else None
+        active = status.get("type") == "active" if isinstance(status, dict) else None
+        if active and self.session and not self.turn:
+            self.turn = self.unasked = True
+            self.refresh()
+        elif active is False and self.unasked:
+            failed = status.get("type") == "systemError"
+            if failed:
+                self.emit("notice", text="the agent's turn failed")
+            self.close_turn("error" if failed else "cancelled" if self.unasked == "stopped" else "end_turn")
 
     def permission(self, rpc, params):
         tool = params.get("toolCall") or {}
@@ -667,7 +744,10 @@ class Relay:
         options = [o for o in question["options"] if o[0] != pick]
         left = form["left"][1:] if pick is None or not question["many"] or not options else [{**question, "options": options}, *form["left"][1:]]
         if not left:
-            return self.send_rpc({"id": form["rpc"], "result": {"action": "accept", "content": content}})
+            # Codex hears that nothing was picked only from a decline: with an empty accept it is told nothing. A decline is
+            # for the whole form, so not when it held a question that the person could not answer
+            nothing = self.kind == "codex" and not content and not form["untold"]
+            return self.send_rpc({"id": form["rpc"], "result": {"action": "decline"} if nothing else {"action": "accept", "content": content}})
         self.ask_form({**form, "left": left, "content": content})
         return True
 
@@ -701,13 +781,15 @@ class Relay:
         with self.lock:
             if "error" in message:
                 self.emit("notice", text=f"the agent's turn failed: {(message['error'] or {}).get('message')}")
-            stop = "error" if "error" in message else (message.get("result") or {}).get("stopReason", "end_turn")
-            self.emit("turn", stop=stop)
-            self.turn = False
-            self.turns += 1
-            self.end_requests("elsewhere")
-            self.next_queued()
-            self.refresh()
+            self.close_turn("error" if "error" in message else (message.get("result") or {}).get("stopReason", "end_turn"))
+
+    def close_turn(self, stop):  # lock held
+        self.emit("turn", stop=stop)
+        self.turn = self.unasked = False
+        self.turns += 1
+        self.end_requests("elsewhere", lambda r: not self.late(r))
+        self.next_queued()
+        self.refresh()
 
     def next_queued(self):  # lock held
         if self.queue and self.session and not self.turn and self.state != "gone" and not self.branch_refusal():
@@ -762,16 +844,20 @@ class Relay:
             return no("the hook does not own this relay")
         if not isinstance(started, str) or not started or track.start_time(pid) != started:
             return no("the hook's process start could not be verified")
+        replaced = False
         if self.owner is None:
             if not self.report_session:
                 return {**no("the relay is starting"), "starting": True}
             if session != self.report_session:
                 return no("the hook does not own this relay")
         elif (self.owner["pid"], self.owner["started"]) != (pid, started):
-            return no("the hook does not own this relay")
+            # codex-acp starts its app-server again after a crash: the same session then reports from a new process
+            if session != self.owner["session"] or track.start_time(self.owner["pid"]) == self.owner["started"]:
+                return no("the hook does not own this relay")
+            replaced = True
         at = request.get("at")
         at = at if isinstance(at, (float, int)) and 0 < at <= time.time() + 1 else self.owner_at
-        if self.owner is None or at > self.owner_at and session != self.owner["session"]:
+        if self.owner is None or replaced or at > self.owner_at and session != self.owner["session"]:
             previous = self.owner
             self.owner = {"pid": pid, "started": started, "session": session}
             try:
@@ -832,13 +918,19 @@ class Relay:
             if op == "cancel":
                 if not self.turn:
                     return no("no turn is running")
+                if self.unasked == "stopped":  # Codex tells the end of its own turn by a status, which a crashed server never sends
+                    self.close_turn("cancelled")
+                    return {"ok": True}
                 for token, entry in list(self.open.items()):  # ACP: a cancelled turn answers each open request as cancelled
+                    if self.late(entry):  # it outlives its turn, and the person did not cancel it
+                        continue
                     if not self.send_rpc({"id": entry["rpc"], "result": cancelled(entry)}):
                         return no(self.gone_why)
                     self.end_requests("ended" if entry.get("form") else "denied", lambda r: r is entry)
                 self.refresh()
                 if not self.send_rpc({"method": "session/cancel", "params": {"sessionId": self.session}}):
                     return no(self.gone_why)
+                self.unasked = self.unasked and "stopped"
                 return {"ok": True}
             if op == "unqueue":
                 for i, (q, *_) in enumerate(self.queue):
@@ -969,6 +1061,11 @@ class Relay:
         env["MUSTER_RELAY"] = self.id
         if never_asks(self.kind, self.mode):
             env["FORGE_NEVER_ASK"] = "1"
+        if self.kind == "codex":
+            env["CODEX_CONFIG"], good = codex_config()
+            if not good:
+                with self.lock:
+                    self.emit("notice", text="CODEX_CONFIG is not a JSON object, so Codex started without it.")
         if self.kind == "claude" and shutil.which("claude"):
             env["CLAUDE_CODE_EXECUTABLE"] = shutil.which("claude")
         try:
@@ -992,8 +1089,9 @@ class Relay:
         try:
             init = self.call_wait("initialize", {"protocolVersion": 1, "clientCapabilities": {
                 "fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False,
-                # without it claude-agent-acp takes AskUserQuestion away, and a question is only plain text (#898)
-                **({"elicitation": {"form": {}}} if self.kind == "claude" else {})}}, deadline)
+                # without it claude-agent-acp takes AskUserQuestion away, and a question is only plain text (#898);
+                # codex-acp answers Codex's question itself, with nothing (#909)
+                **({"elicitation": {"form": {}}} if self.kind in FORMS else {})}}, deadline)
             if init is None:
                 return
             if "error" in init:

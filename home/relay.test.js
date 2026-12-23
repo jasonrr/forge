@@ -38,8 +38,8 @@ test("kinds: both the agent and its adapter, and no kind the gate failed", async
   const gate = JSON.parse(fixture("gate.json"));
   const t = (out) => relayMux(fx((l) => (l.startsWith("sh -c") ? { stdout: out } : {})).exec).kinds();
   const a = await t("claude\nclaude-agent-acp\npi\nomp\ncodex\ncodex-acp\n");
-  assert.deepEqual(a.map((k) => [k.key, k.run, k.installed]), [["claude", ["claude"], true], ["pi", ["pi"], false], ["omp", ["omp"], true]]);
-  assert.deepEqual(a.map((k) => k.key), Object.keys(gate).filter((k) => !gate[k]["hooks-fire"].startsWith("fail")).sort((x, y) => ["claude", "pi", "omp"].indexOf(x) - ["claude", "pi", "omp"].indexOf(y)));
+  assert.deepEqual(a.map((k) => [k.key, k.run, k.installed]), [["claude", ["claude"], true], ["codex", ["codex"], true], ["pi", ["pi"], false], ["omp", ["omp"], true]]);
+  assert.deepEqual(a.map((k) => k.key), Object.keys(gate).filter((k) => !gate[k]["hooks-fire"].startsWith("fail")));
   assert.equal(await relayMux(fx(() => ({ code: 1 })).exec).kinds(), null);
 });
 

@@ -251,6 +251,11 @@ HCGET='{"labels":{}}' HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$main\",\"agent\":
 HCGET="$moved" none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "label with no terminal"
 HCGET="$moved" HC_TERMINAL_ID=t9 MUSTER_RELAY=r7 none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "relay without owner"
 MUSTER_RELAY=r7 none Stop "{\"cwd\":\"$w\",\"agent\":\"omp\"}" "inherited relay without owner"
+# a Codex on the relay names no process in its payload, and the relay refuses an event with none
+MUSTER_RELAY=r7 RELAY_TRACK="$w" fire Stop "{\"cwd\":\"$w\",\"turn_id\":\"x\"}"
+sed -n 2p "$log" | jq -e '.agent == "codex" and (.pid | type == "number" and . > 1)' >/dev/null || bad "a relay Codex event has no pid: $(cat "$log")"
+MUSTER_RELAY=r7 RELAY_TRACK="$w" fire Stop "{\"cwd\":\"$w\",\"agent\":\"omp\"}"
+sed -n 2p "$log" | jq -e 'has("pid") | not' >/dev/null || bad "another agent's event got a pid"
 wt feat-visit
 MUSTER_RELAY=r7 RELAY_TRACK="$w" fire Stop "{\"cwd\":\"$t/feat-visit\"}"
 [ "$(sed -n 1p "$log")" = "hook stop" ] || bad "a relay visit tried to create a run: $(cat "$log")"
