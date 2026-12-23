@@ -773,7 +773,7 @@ def analysis_start(args):
 
 def interrupt_to(run, now, presence=None, session=None, proven=True):
     """The session whose turn a Stop may end, or None. Only a working session with no dialog open: Esc in a dialog
-    denies it and ends the whole turn (docs/learnings.md, "A denied Claude approval"). Working is the session's own
+    denies it and ends the whole turn (docs/learnings/harnesses.md, "A denied Claude approval"). Working is the session's own
     word (no Stop event came since its last prompt or tool), however long ago and whatever its pull request's
     state: a quiet agent may be stuck in a turn. proven=False: whether a turn runs, even where no Stop is proven
     for the terminal (the chat's state)."""
@@ -883,7 +883,8 @@ def session_name(payload):
 
 def fingerprint(name, spec):
     """A tool and its input as one hash, as `hooked` compares them: an AskUserQuestion by its questions only, since its
-    PostToolUse input gains `answers` (docs/learnings.md), and any other input without its description."""
+    PostToolUse input gains `answers` (docs/learnings/harnesses.md, "muster: actionable decisions"), and any other
+    input without its description."""
     from .bridge import tool_sha  # lazy: bridge imports decisions, which imports runs
 
     if isinstance(spec, dict) and "questions" in spec:

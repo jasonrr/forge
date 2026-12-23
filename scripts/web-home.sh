@@ -22,5 +22,6 @@ esac
 # The mark: this Home is shown inside Herdr, so its Open agent can show the agent's terminal (home/app/main.js keeps it for the tab)
 case "$path" in *\?*) path+="&in=herdr" ;; *) path+="?in=herdr" ;; esac
 tb="$(command -v terminal-browser)" || die "terminal-browser not found on PATH"
-export PIXEL_SKIP_GRAPHICS_CHECK=1 # a new Herdr terminal answers the graphics check "no" at first (docs/learnings.md)
+# A new Herdr terminal answers the graphics check "no" at first (docs/learnings/multiplexers.md, show-pane-graphics-race).
+export PIXEL_SKIP_GRAPHICS_CHECK=1
 exec "$tb" open "$url$path"

@@ -35,7 +35,7 @@ An inbox is two folders: `IN` (commands, written by the sender) and `OUT` (answe
 | start | deliver; `{"ok":true}` | `refused: "a turn runs"` |
 | follow_up | deliver as start does | deliver (Claude Code queues it until the turn ends); `{"ok":true}` |
 | steer | `refused: "no turn runs"` | when `mode` is `auto`: deliver with `wait:false`, `{"ok":true}`; else `refused: "steer: only in auto mode"` |
-| interrupt | `refused: "no turn runs"` | when status is `waiting` with `permission prompt`: `refused: "a permission request waits"` (a stop at a dialog is a denial: learnings :1327); else when `turn` equals the counter: `await $.turn.abort({turnId})`, `{"ok":true}`; else `refused: "not the current turn"` |
+| interrupt | `refused: "no turn runs"` | when status is `waiting` with `permission prompt`: `refused: "a permission request waits"` ([Stop at a dialog is a denial](../../../../docs/learnings/harnesses.md#terminal-chat-pr-739-2026-12-17)); else when `turn` equals the counter: `await $.turn.abort({turnId})`, `{"ok":true}`; else `refused: "not the current turn"` |
 | inspect | `{"ok":true,"session":id,"state":"idle","turn":n,"waiting":null}` | same with `"state":"busy"`; `"waiting":"approval"` when status is `waiting` and `waitingFor` is `permission prompt`; `"waiting":"input"` for any other `waiting` |
 | approve | `refused: "approve: answered by the held permission request"` | same |
 
