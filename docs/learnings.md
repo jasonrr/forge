@@ -2041,3 +2041,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## track-step-zsh-path (PR #890, 2026-12-23)
 
 - A shell block that an agent runs from a skill or a multiplexer file runs in the person's shell, often zsh → a variable named `path` empties PATH and `status` is read-only there, while the same block passes in bash. `bash hooks/multiplexers.test.sh` refuses these names; prove a changed block with `zsh -f`, because a `.zshenv` can put the real `hc` before a fake one.
+## restart-lock-and-off-reason (2026-12-23)
+
+- muster: a relay removes its socket before it frees its lock → a restart that waits only for the socket can start the new relay too early, and it ends at once; wait for the lock, the last thing a process lets go.
+- A reason that stands only in a request's question text is not seen beside a button that is off, whose own line still said what a tap would do → say the reason in the button's own line, in place of what a tap would do.
