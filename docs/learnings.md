@@ -2022,3 +2022,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `permissions.denyInsteadOfPrompting` still calls the `PermissionRequest` hook and waits for it, and takes `AskUserQuestion` out of the session → a held hook then hangs the agent, and the agent cannot ask the person; deny in the hook instead (Claude Code 2.1.357).
 - a live Claude started with `--plugin-dir <worktree>` writes `tsconfig.json` and `.claude-plugin/types/` into that worktree → remove both after the proof, before a commit.
 - a relay session of Claude has no `AskUserQuestion` (claude-agent-acp 0.117.1) → a text that tells the agent to ask with it must also say what to do without it.
+- the relay's start thread writes a fact from the session answer while its reader thread already takes updates → an older value can replace a newer one; write the answer's value only when no update came first.
+- a start that goes around a multiplexer's own agent start loses that multiplexer's settings for new agents (Orca's permission setting) → name what is lost in the design.
