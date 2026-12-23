@@ -149,6 +149,8 @@ def main():
             send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": capabilities,
                                                   "agentInfo": {"name": "fake", "version": "1"}}})
         elif method == "session/new":
+            if "--mode-first" in sys.argv:
+                update({"sessionUpdate": "current_mode_update", "currentModeId": "default"})
             send({"id": message["id"], "result": {"sessionId": "s1", "modes": {"currentModeId": "auto"}}})
         elif method == "session/load":
             if message["params"]["sessionId"] == "bad":

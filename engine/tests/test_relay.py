@@ -334,6 +334,12 @@ def test_the_sessions_permission_mode_decides_whether_it_is_denied(start):
     assert rejected(permit(run, name="Bash"))
 
 
+def test_a_mode_change_the_relay_read_first_is_kept(start):
+    # the reader thread takes an update while the start thread still holds the session answer: the update is the newer fact
+    run = idle(start, kind="claude", mode="yolo", argv=ARGV + ["--mode-first"])
+    assert permit(run, name="Bash")[-1]["kind"] == "request"
+
+
 def test_a_withdrawn_request_ends_elsewhere(start):
     run = idle(start)
     run.ask(op="send", text="WITHDRAW")

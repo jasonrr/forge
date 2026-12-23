@@ -955,7 +955,8 @@ class Relay:
                 raise RuntimeError(f"the agent gave no session: {(reply.get('error') or {}).get('message')}")
             with self.lock:
                 self.report_session = session
-                self.permission_mode = ((reply.get("result") or {}).get("modes") or {}).get("currentModeId")
+                if self.permission_mode is None:  # an update that the reader took first is newer than this answer
+                    self.permission_mode = ((reply.get("result") or {}).get("modes") or {}).get("currentModeId")
             if self.kind in MODE:
                 mode = self.call_wait("session/set_mode", {"sessionId": session, "modeId": MODE[self.kind]}, deadline)
                 if mode and "error" in mode:
