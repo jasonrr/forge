@@ -267,7 +267,7 @@ test("Done: the line of a done track shows on its time", () => {
   assert.ok(page({ view: "done" }, { home: HOME([], { lanes: [{ key: "done", rows: [ROW(T("done", null, { line: "Merged it" }), { key: "d", lane: "done" })] }] }) }).some((n) => has(n, "hc") && n.props.title === "Merged it"));
 });
 
-test("on a phone an idle repository still says that nobody is working", () => {
+test("on a phone an idle repository still says Idle", () => {
   assert.doesNotMatch(CSS, /\.hidle \.hcnt\{display:none\}/);
 });
 
@@ -284,7 +284,7 @@ test("the phone's bars: Needs you stands apart from the repositories, before a h
 
 test("Home by repository: a heading with its counts and a + for that repository; an idle one says so; a row is drawn once, named by its key", () => {
   const list = page(), heads = list.filter((n) => has(n, "hgrp")).map((n) => txt(one(walk(n.kids), "hgh")));
-  assert.deepEqual(heads, ["a1 needs you1 working", "bNobody is workingStart work"]);
+  assert.deepEqual(heads, ["a1 needs you1 working", "bIdleStart work"]);
   assert.deepEqual(part(list, "hlist").filter((n) => n.tag === "a" && /^Start work in/.test(n.props["aria-label"] ?? "")).map((n) => n.props.href), ["/start?repo=%2Fr%2Fa", "/start?repo=%2Fr%2Fb"]);
   assert.deepEqual(list.filter((n) => "data-row" in n.props).map((n) => n.props["data-row"]), ["run::x", "w"]);
   const strip = one(list, "hstrip"), digits = walk(strip.kids).find((n) => n.tag === "svg" && has(n, "hlcd"));
@@ -336,7 +336,7 @@ test("the Floor: a heading for each phase, a line for each repository with the l
   const list = floor();
   assert.deepEqual(one(list, "fcols").kids.slice(1).map((n) => [txt(n).split(" ")[0], n.props.class]), PHASES.map((p) => [p, ["Plan", "Review"].includes(p) ? "off" : null]));
   const lines = list.filter((n) => has(n, "fline")), heads = lines.map((n) => txt(one(walk(n.kids), "fhd")));
-  assert.deepEqual([heads, lines.map((n) => has(n, "fidle"))], [["a3 need you1 working", "bNobody is working"], [false, true]]);
+  assert.deepEqual([heads, lines.map((n) => has(n, "fidle"))], [["a3 need you1 working", "bIdle"], [false, true]]);
   assert.deepEqual(heads, page({}, { home: HOME(FLOOR) }).filter((n) => has(n, "hgh")).map((n) => txt(n).replace("Start work", ""))); // one function counts for both
   assert.deepEqual(walk(lines[1].kids).filter((n) => has(n, "hb")).map((n) => [txt(n), n.props.href]), [["Start work", "/start?repo=%2Fr%2Fb"]]);
   const plus = (line) => one(walk(one(walk(line.kids), "fhd").kids), "hplus").props; // each line has its Start work in its head, also one with tracks in each column
