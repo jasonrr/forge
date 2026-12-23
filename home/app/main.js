@@ -14,7 +14,7 @@ const themeNow = () => { try { return themeOf(localStorage.getItem(THEME), syste
 const setTheme = (theme) => { document.documentElement.dataset.theme = theme; try { localStorage.setItem(THEME, theme); } catch { /* storage refused: it lasts until the next load */ } update({}); };
 const RAIL = "forge.rail"; // localStorage: "slim" when the person made the rail icons only
 let railKept = null; // the choice of this page, only while storage is refused
-const railNow = () => { try { return localStorage.getItem(RAIL) === "slim" ? "slim" : "full"; } catch { return railKept ?? "full"; } };
+const railNow = () => { if (railKept) return railKept; try { return localStorage.getItem(RAIL) === "slim" ? "slim" : "full"; } catch { return "full"; } }; // railKept first: a storage that is full can be read and not written
 const setRail = (to) => { try { localStorage.setItem(RAIL, to); railKept = null; } catch { railKept = to; /* storage refused: it lasts until the next load */ } update({}); };
 const SHAPE = "forge.view"; // localStorage: List or Floor, as the person chose it last
 const shapeNow = () => { try { return localStorage.getItem(SHAPE); } catch { return null; } };
