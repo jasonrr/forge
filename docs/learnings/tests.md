@@ -12,7 +12,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## import-muster (PR #80, 2026-11-29)
 
-- A plan's time budget measured on a machine without Hermes's `.venv` does not hold where the real `hermes` CLI is present: `engine/tests/test_kanban_contract.py` drives it in a fresh home per test (10 to 15 s each) and the suite takes 6 to 7 minutes → budget whole-suite runs at 8 minutes and use single-file runs in task Verify lines.
 - A pipe to `tail` hides a long test run's progress and its exit code → an implementer could not tell slow from hung; write the output to a file and read the file.
 
 ## muster: muster (PR #1, 2026-10-07)
@@ -27,39 +26,14 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - A muster pane runs `--permission-mode auto`, so a harmless command never prompts → to test prompts live, add a `permissions.ask` rule for one exact command to the throwaway worktree's ignored `.claude/settings.local.json` after launch; Claude reloads it live and the ask rule overrides auto mode.
 
-## muster: channels implementation (issue #43, 2026-10-17)
-
-- A test that patches the conversation clock (`shared.now`) for `closed_at` while requests stamp `created_at` with the real `time.time()` → every request looks newer than any close, so an "older than the close never reopens" test passed through the reopen path; set the patched clock from `time.time()` where both timestamps meet.
-
-## muster: clear-decision-messages (2026-10-19)
-
-- A gateway test whose tap now reaches `decisions.run_of` or `obsolete` → it runs the real `hermes kanban` / `gh` CLI, which is slow enough to time out a 2 s wait; stub both in any test that drives a send-back through the gateway.
-
 ## muster: slack-acceptance-design (2026-10-20)
 
-- Muster's tests used `fake_slack` plus `fake_hermes.Subs`, which records subscriptions but posts no ping → Hermes-owned messages (the notify+wake "🔍 is reviewing" ping, the coordinator's tool-progress bubble) existed in no test, so a stale review line and a leftover bubble passed every suite. Test the thread with Hermes's real gateway and Slack adapter against its own stand-in, and assert the exact visible set of messages.
 - An isolation stub for `herdr` or `gh` placed earlier on PATH → `core.prepare_env` prepends `$HOME/.local/bin:/opt/homebrew/bin`, where the real binaries live, and the production `hermes` launcher runs `python3 -I`, which drops `PYTHONPATH` and so any sitecustomize shim. Intercept at `core.run`, and put the wrappers in the test `$HOME/.local/bin`.
-
-## muster: slack-acceptance (2026-10-20)
-
-- Hermes's e2e harness gives the child gateway `HOME=<tmp>` and `HERMES_HOME=<tmp>/.hermes` → Hermes takes that for the native default home, gives it the bare `ai.hermes.gateway` label, finds the real account's plist (it reads `pwd`, not `HOME`) and refuses to start while production's gateway runs; give the child its own `HOME` apart from the gateway home.
-- A dead-port `HTTPS_PROXY` with loopback in `NO_PROXY` → Hermes's Slack adapter sets the proxy on its clients explicitly, even for a 127.0.0.1 stand-in, and skips it only when `NO_PROXY` names `slack.com`; list Slack's hosts there and lean on the stand-in's fake token for Slack egress.
-- A scripted builder that only proposes → Muster's card ends "the builder hasn't asked yet"; a real builder then asks with AskUserQuestion, and its held `PermissionRequest` hook is what receives the approval, so drive both hooks. Likewise set the fake pane idle after a `Stop` hook, or a send-back is refused as "the builder was busy".
-
-## muster: profile-safe-test-setup (2026-10-22)
-
-- A test sandbox that replaced only `HERMES_HOME`/`HERMES_KANBAN_HOME` → run inside a Hermes agent (Bean: `HERMES_PROFILE=bean`), Hermes's `current_profile_name` took the inherited pin over the sandbox home and 72 subscription read-backs failed; a board pin (`HERMES_KANBAN_DB`) could likewise reach the live board once Hermes imports. The sandbox now drops every inherited `HERMES_*`; a test that wants another profile sets its own pin.
-- Hermes's dev `.venv` editable install maps root modules statically, so a root module added after the install (`hermes_yaml`) is unimportable there while production works (its launcher puts the checkout root on `sys.path`) → conftest appends that root. `hermes --run-module pytest` is not a test runner: with a temporary `HERMES_HOME` it builds a ~1 GB dependency environment per data root, which `tests/test_kanban_contract.py`'s real-CLI fixture also triggers on every test.
-
-## muster: hermes-update-2026-11-01 (PR #72, 2026-11-01)
-
-- The acceptance rig called the gateway ready once the Slack socket opened → the local Hermes Slack-health commit (2d7a947838) publishes `retrying` until its first Socket Mode watchdog tick (~15 s), and `decisions.gateway_up` reads the published state, so every lifecycle launch fell back to the channel and the gate failed on both the old and new install. The rig now waits for the published `connected`, as muster does.
 
 ## muster: orca-host (PR #73, 2026-11-12)
 
 - A plan that adds a key to a record, claiming "existing tests pass unchanged" → exact-dict assertions break (test_core links, test_decisions run_of); grep tests for `== {` on that dict before claiming it.
 - A test that inspects lazily-filled state (a target link filled only in check()) passes vacuously; run the test against the pre-fix code before trusting it.
-- A plan's verify command for an opt-in suite (tests/acceptance) copied only the opt-in flag → it fails at import without HERMES_AGENT_DIR; copy the whole invocation from the suite's README.
 - A live check run with the desktop window open does not cover the headless runtime (`orca serve`): pane titles need a renderer → run host live checks in every runtime mode the operator will use.
 - A live test that worked only because Orca happened to be quick (a git-made checkout removed or opened at once) hid a launch bug: Orca finds a checkout git made about 16 s later, with no rescan command → wait for a host's discovery on the shared step (open_tab), and have live tests follow the real flow (open a terminal) rather than shortcut it.
 - A live test on a fresh untrusted repo leaned on Orca reporting Claude's trust dialog, which it does only sometimes → run live agents in a repo Claude already trusts, as real runs do (worktrees inherit the repo's trust), and leave the dialog mapping to the fake.
@@ -68,28 +42,15 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - A mutation check made with macOS `sed -i` (no backup suffix) edits nothing and the "failing" test still passes, so the check looks done and proves nothing → use `sed -i ''` and confirm the edit with `git diff --stat` before reading the test result.
 
-## muster: clarify-attempt-text-response (2026-11-19)
-
-- `tests/test_hermes_private.py` reads the local `~/.hermes/hermes-agent` checkout, so it fails on unchanged main whenever that checkout drifts (here `send_clarify` and `send_document` shapes) → run it on origin/main before blaming your diff.
-
 ## muster: standalone-muster (PR #89, 2026-11-21)
 
 - Three reviewers running pytest at once on one machine starved each other (the hermes-param contract tests never finished for two of them) → tell parallel reviewers to run only the files-scoped tests, and run the slow full suite once in the controller.
-
-## muster: role-contracts (2026-11-28)
-
-- Run inside a muster pane (`MUSTER_PANE` set), `tests/test_standalone_e2e.py` fails ("a builder pane cannot answer its own request"), and in this Herdr desktop session `tests/test_bridge.py`'s two self-SIGTERM tests hang, on unchanged main too → run the suite with `env -u MUSTER_PANE` (and `-u MUSTER_RELAY` in a relay session) and `-k "not sigterm and not pane_answering_as_the_hook"` there, and say so.
-
-## muster: role-pipeline (PR #102, 2026-11-28)
-
-- An expected-failure list made the suite green and hid two tests failing for a real reason (a changed private Hermes shape) → triage such a list by cause before adding to it (issue 103).
 
 ## muster: test-suite-audit (PR #111, 2026-11-29)
 
 - A list of "known failures" marked non-strict xfail hid tests that failed only under the wrong interpreter → the two real alarms on it (Hermes had reshaped a private name muster writes) were muted with them; a test that cannot run in an environment fails or skips with its reason, never joins a list.
 - A drift test read the Hermes source for a string that could appear anywhere in the file → it stayed green through three shape changes that would break the call; check the structure the call depends on (the class's bases, the signature, no override).
 - A helper thread looped until the code under test did something → when that code broke, the test hung for hours and swallowed SIGTERM instead of failing; every wait in a test has a bound.
-- A workaround was updated to a private shape that only newer Hermes has → the declared minimum version silently became wrong; a change to hermes_private.py checks the oldest tag `requires_hermes` allows.
 - Parallel reviewers and mutation agents shared one worktree → one saw another's temporary mutation as a failure; each gets its own checkout.
 
 ## muster: agent-kinds (PR #112, 2026-11-29)
@@ -112,8 +73,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## faster-engine-tests (2026-11-30)
 
 - pytest deletes old `pytest-N` folders under the shared `pytest-of-<user>` root when it starts, and a nested pytest started by a test counts too → a test that spawned pytest took 61 s deleting an old full run's 1.2M files, and the outer run paid the same at start-up where `--durations` never shows it. Give a nested pytest its own `--basetemp`, and keep the files each test writes few.
-- Each real-Hermes kanban contract test made a Hermes home of about 41k files (69% of a full run's files) → those tests are opt-in with `KANBAN_LIVE=1`, and `publish.sh` sets it.
-- conftest's autouse `sandbox` fixture deletes every `HERMES_*` variable → an opt-in switch named `HERMES_…` silently never turns on; name opt-in switches like `KANBAN_LIVE`.
 
 ## fewer-stops (PR #153, 2026-11-30)
 
@@ -128,9 +87,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - `contract.test.js` asserts on skill text (argv tables, a sentence count) → a plan that moves skill text must list those assertions and retarget them in the same task.
 
-## muster-configure (PR #212, 2026-12-02)
-- A helper that runs `config.require()` before `config.load_file()` inherits `standalone = False` and demands the hermes executable → set and restore `config.standalone` too; tests on a machine with Hermes cannot see it, so hide Hermes in the test.
-
 ## ci-and-production-releases (PR #279, 2026-12-04)
 
 - A file's time comes from a coarse clock on Linux, so two writes in one instant tie → set the time from `time.time_ns()` when order matters.
@@ -140,23 +96,17 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - A bulk rename of "host" in tests also caught "the gateway host", a channel's host → only the full engine suite (test_gateway.py is outside the task's Verify list) found it; run the whole suite after a word rename.
 
-## engine-ruff-in-ci (PR #399, 2026-12-07)
-
-- A verify command with `-n auto` assumes pytest-xdist in the interpreter `scripts/test-engine.sh` picks; that is Hermes's venv first, which has no xdist → the run fails with "unrecognized arguments: -n". Write plan verifies without `-n auto`, or set `HERMES_PYTHON=engine/.venv/bin/python`. (Since PR #675 the script adds `-n auto` itself, only when xdist imports and no test file is named.)
-
 ## run-state-five (PR #407, 2026-12-08)
 
 - Reviewers who revert each fix in a scratch copy found branches no test pinned (an unread merge, a failed card post) → ask for a mutation table in every test review.
 
 ## one-answer-who-must-act (PR #440, 2026-12-08)
 
-- A task Verify that names `tests/acceptance/` cannot pass on a machine whose Hermes venv lacks aiohttp, ruamel and dotenv → only CI (pinned Hermes, `uv sync`) runs it; say so in the plan's Verify rather than list it as a local check.
 - A test that reads state other tests filled (a module-level set, "runs last") → passes serially and fails under CI's `pytest -n auto`, where each worker has its own; check a plan's order-dependent test with `-n auto` before it lands.
 
 ## full-access-engine-record (PR #454, 2026-12-09)
 
 - A plan's Verify names a test file from memory (`tests/test_adhoc.py`) → it does not exist and the verify cannot pass; check each Verify path with `ls` when writing the plan.
-- A test checks a module-level set that other tests fill → it passes in the serial `scripts/test-engine.sh` and fails in CI's `pytest -n auto`; run the suite once with `-n auto` before the push, or skip such a test under `PYTEST_XDIST_WORKER`.
 
 ## one-stored-run-state PR 3 (PR #491, 2026-12-10)
 
@@ -197,7 +147,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## faster-test-runs (PR #675, 2026-12-16)
 
-- An agent cut the suite's output with `tail`, could not see the pass count, and ran the whole suite again → three 9-minute runs where one was enough. Run the suite once into a log file and read the file.
 - Checks that read a module's SEEN skipped under xdist, and CI always ran with `-n auto` → the walk completeness checks ran nowhere but a local serial run. `xdist_group` plus `--dist loadgroup` keeps a module on one worker. A worker does not see `--dist` in its config; it reads it from `workerinput["mainargv"]`.
 - Tests that assign into `config.settings` leaked into the next test on the same worker → a change in test order failed 23 tests. The sandbox fixture now resets every key of `config.DEFAULTS` per test.
 

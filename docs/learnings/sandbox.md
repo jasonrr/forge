@@ -31,7 +31,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - A harness that saves its login by rename (Codex `auth.json`) cannot share it through a symlink in a per-run home → the copy goes stale or signs the original out; read how the login is written before designing a per-run home.
 - A value read from the environment at several moments of one run (`CODEX_HOME`) differs between the launch shell, cron and recover → the pane, the wall and the server list disagree; decide it once at launch and save it on the run.
-- Resolving a writable path to its real path turns a folder the agent can replace with a link into a write grant on the link's target → refuse a writable path that is itself a link before resolving anything.
 - A fix for one review finding introduced a worse one (the real-path rule) → a fix to a wall gets its own re-review with a live probe, every time.
 
 ## handoff-fixes (PR #122, 2026-11-29)
@@ -45,9 +44,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## muster: timeout-kills-group (2026-12-01)
 
-- core.run's timeout killed only the program it started → under srt, the sandboxed bash and uv lived on holding the worktree's .venv lock, so every `muster recover` hung on that lock and timed out again. A command now runs in its own process group, and a timeout kills the group.
 - uv inside srt can hang for good in its first network setup (a SystemConfiguration lookup that never answers; intermittent, seen 2026-12-01 with uv 0.13.9, srt 0.0.83) → a role_prepare that downloads can stall at random. A retry with a warm cache passes.
-- After a group kill, waiting on the pipes (communicate) still hangs when a grandchild left the group with setsid and keeps them open → wait on the process (proc.wait()), never on its output.
 - role_prepare runs again on recover, over what the failed run left → a prepare command must be safe to run twice (`uv venv --clear`, not `uv venv`).
 
 ## muster: srt and uv (issue #199, 2026-12-02)
@@ -64,7 +61,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## muster: srt-tmpdir (2026-12-06)
 
-- srt sets the walled command's TMPDIR to $CLAUDE_CODE_TMPDIR, else /tmp/claude, and nothing creates /tmp/claude (Claude Code now uses /tmp/claude-<uid>) → every verify command that makes a temp file fails inside the wall with "mkdtemp ... No such file or directory" while it passes outside; muster/sandbox.py env() and the pi and omp role_env name CLAUDE_CODE_TMPDIR.
 - Inside the srt wall on macOS a bare `mktemp -d` (or `-t x`) ignores TMPDIR and writes to /var/folders/.../T, which the wall does not allow → a verify command must write temp files with `mktemp -d "$TMPDIR/x.XXXXXX"`, Python tempfile or Node mkdtemp.
 
 ## muster: srt-start-folder (2026-12-06)

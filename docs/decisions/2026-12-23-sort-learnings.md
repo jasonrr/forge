@@ -35,3 +35,4 @@ No database, search tool or scheduled job; no rewrites of old decisions. Behavio
 - T2 commit 67f96ae7 — deviation: #917 merged during the build, so the losslessness check used the updated flat file at `7befc0b8` and preserved its three new lessons; also replaced a numeric citation in the inbox contract README — not fixed: none
 - PR 2, T1 commit 91c9edb7 — deviation: the per-task review added three limits to the rule (how much room to make, add nothing when no removal can be proved, the proof goes in a pull request comment); a joined bullet does not count toward the limit of three, in all three skills — not fixed: none
 - PR 2, T2 commit 91374dfc — deviation: none; 13 helpers marked 1,179 lessons, a second check kept 121 of 137 proposed removals — not fixed: none
+- PR 2, T3 — deviation: none; 121 lessons removed after a person approved the list, the second check rejected 16 more — not fixed: none

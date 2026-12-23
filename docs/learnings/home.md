@@ -6,7 +6,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - A gpui-kit mod helper named `close` → Herdr calls `close(cx)` as the View's lifecycle hook when its tab goes away → a helper that runs `tab.close` then closes the *focused* tab, i.e. the agent that opened the check tab, and its space; it killed the build twice. Never name a View method after a lifecycle hook (check AGENTS.md "Cleanup"), and never write an unscoped `tab.close` in a mod or a verify line: close only a captured id.
 - A UI that offers per-stage verbs next to a skill that routes by reading → two routers that disagree (the panel said "Resume build" where the skill said review); when a design names one entry verb, every button should call it and only labels may vary.
-- gpui flex children default to their content width, so `flex_1().truncate()` text without `.min_w(0)` pushes siblings off the pane instead of truncating → every shrinkable row needs `min_w(0)`; a plan for a gpui view should say so and include a narrow-pane screenshot check (split the check tab's own pane, close the tab by id).
 
 ## work-panel-live-state (PR #17, 2026-11-02)
 
@@ -31,36 +30,22 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## forge-show (PR #53, 2026-11-21)
 
-- A mod's `writeTextFile(path, text, expected)` needs the file's current content as `expected`; with two arguments it creates a file once and then rejects every overwrite, silently if the call sits in a `try` → a helper that reads then writes, and a live check that runs the write twice, not once.
 - `herdr-app check` runs a mod's `init()` for real, writes and overlays included → any mod that acts on files at start must return early when `checking()` is true, or `scripts/publish.sh` triggers it.
-- fzf's full-screen interface covers anything printed before it starts → put the question in `--header`; check a picker with a screenshot, not from its exit code.
-- A page pane's `serve` process keeps the code it started with, so a page rewritten by a newer script is overwritten by the old one on the next tick → when testing a page change live, close the pane and open it again; after a release, panes already open show old rendering until reopened.
 - The same rule written in four places (which blocks carry a command: hook, validator, refresh loop, page) had already drifted → validate once at the boundary and reject what the rest does not handle.
-
-## show-in-openmausbot (PR #55, 2026-11-23)
-
-- A live card that reloads on any folder change → every "skip if unchanged" guard, pictures included, is load-bearing; say so in the comment or a reviewer will call it dead code.
 
 ## page-picture-reads (PR #63, 2026-11-28)
 
 - Reading every picture before writing output prevents partial files after a denied read → it does not make disk writes transactional: a failed rename can still leave copied assets and a temporary file; track write-failure cleanup separately (#64).
 - An absolute path can name a FIFO → `readFileSync` can wait forever rather than return a denied read; picture inputs need a separate regular-file check if special paths are supported (#65).
-- A sequence message accepted through its `from`/`to` branch can still carry an invalid `note` → rendering can throw after validation and leave earlier picture copies; validate optional fields on every accepted shape (#66).
-- The approval review required the parked p2s on this branch → finish rendering before output, reject non-regular picture files, validate every supplied sequence note field, and stage changed output with hard-linked originals for rename-failure rollback; #64, #65 and #66 are now included in this PR.
 - Hard-link backups work on APFS but fail on ExFAT → fall back to copying originals with their timestamps on filesystems without hard links; test both publication and rollback through that fallback. Interrupted staging cleanup remains a p3 follow-up (#71).
 
 ## agent-picker (PR #62, 2026-11-28)
 
-- A gpui `Popover` keeps its default `top_left` anchor even at a pane's right edge: the doc says it is "clamped into the window", but a ▾ at the end of a row opened its menu past the pane edge, cut off → set `.anchor("top_right")` for any trigger that sits at the right end of a row.
-- Herdr's `knownAgents()` documents no timeout, unlike `exec` (30 s) → never await it bare inside a `this.refreshing` window; race it against `cx.sleep(...)`, or a machine that stops answering freezes that view's refresh timer for good.
 - Adding a control to a footer row whose message is `flex_1` without `min_w(0)` pushed the new control out of the dialog once the message got long (a long issue title) → any row gaining a control needs its text cell `min_w(0).truncate()`, checked with the longest real data, not the empty state.
-- A controlled gpui Popover's open state lives in the mod (`this.menu`), and an unmounted Popover reports no close → when the row holding an open menu stops rendering, the state sticks (here it kept Home's keys off). Collect the ids a render draws and clear any open id that isn't among them.
-- A gpui Popover takes the keyboard when it opens and does not hand it back to the view's own focus handle when it closes (every Home key went dead until a click on the row) → on every close path (on_open_change false, item click) call the view's handle .focus().
 
 ## show-local-window (PR #73, 2026-11-29)
 
 - `h_flex` lives in `gpui-base`, not `gpui-kit`, and `herdr-app check` fails the import → grep each gpui import against the right `declare module` block in gpui-kit.d.ts before writing it into a plan.
-- `props()` read after an await in a bare promise from `on_click` may not resolve to the clicking copy → capture `props().overlay` inside the click and run async work in `cx.spawn`.
 
 ## show-render-test (2026-11-29)
 
@@ -68,11 +53,8 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## muster: human collaboration UX (2026-10-18)
 
-- Formatting Slack text by running agent text through Hermes's `adapter.format_message` alone → it escapes only broadcast mentions, so a raw `<@U…>` in agent text would still ping; escape with `shared.slack_text` first, then convert: `format_message` keeps existing entities and still turns `**bold**`, headings and `[x](url)` into mrkdwn.
-- Writing Markdown into a Telegram clarify prompt → muster's clarify path (`send_labelled_clarify`, like Hermes's `send_clarify`) HTML-escapes the text, so `**` shows literally; Telegram cards get plain text (`shared.plain`), and only a separate `adapter.send` message (the full review) gets Hermes's MarkdownV2 conversion.
 - Using a stored outcome string as a state marker ("Sent ✓" picked out delivered send-backs) → rewording it for humans would have silently broken re-review; match outcomes through a constant that also accepts the old string (`sendback.SENT`).
 - Telegram's re-presentation after a restart cleared `partial`, so a human's answer to one question of several was lost on every gateway restart; keep the parts and present only the unanswered questions.
-- Giving an early design tap to the version's question only when one was open at scan time → a question asked and answered in the pane between two scans was never seen, so a later ask for the same version got the old tap; reconcile ended questions first, even when none is open.
 
 ## forge-muster-merge-p4-home (PR #127, 2026-11-30)
 
@@ -83,17 +65,12 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - A dialog that reads its defaults in the background can change them between the click and the launch → ignore a read that ends while a launch runs.
 
-## hand-off-clean-up (2026-12-03)
-
-- Herdr cancels a closed dialog's tasks, but its `exec` goes on → work that must follow a long `exec` belongs to Home's refresh, not to the dialog.
-
 ## glossary-hidden (PR #310, 2026-12-05)
 
 - Replacing a verb word for word ("parked" → "hidden") breaks the past tense ("pages it hidden") → a rename plan names the verb forms ("hid", "has hidden"), not only the participle.
 
 ## home-core (PR #342, 2026-12-06)
 
-- An import guard whose lookbehind skips names after "." also skips a spread call (`...name(`) → a removed import passed every test and would have thrown at render; check spread uses by hand until #343 is fixed.
 - A text-match test ("main.js calls this.core.refreshHome(") passed while the call gave a value where the loader wanted a function → Home would crash on every refresh; a step that hands main.js a call shape needs a reviewer who reads the callee, since no test runs main.js.
 
 ## web-home (PR #347, 2026-12-06)
@@ -148,7 +125,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## home-engine-actions-3 (PR #577, 2026-12-13)
 
-- A tap's own `cx` in a Herdr mod ends when the handler returns (`gpui-kit.d.ts`, `Context`) → a plan's `async go(cx) { await …; cx.notify(); }` passed every test, because the fake `cx` never ends, and in Herdr the refusal it must draw is lost. Put all that follows an await in `cx.spawn(async (cx) => …)`, and tap through `tap()` of `herdr/mods/forge/fake-herdr.js`, whose `cx` ends with the handler.
 - A check that reads the engine or git in front of an action on a tap → the screen stands still for seconds, the person taps again, and both taps pass every check. A plan that adds a read in front of a start also names what holds the second tap.
 
 ## home-tap-opens-track (PR #584, 2026-12-13)
@@ -169,7 +145,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## home-clarity-redesign (PR #626, 2026-12-15)
 - A plan that gives a call with units (`age(sec, now / 1000)`) without reading the callee → the coder must check the real signature; `age` takes `now` in ms. And a plan field that needs data the listed options do not carry (`plan.current` needs task titles) → add the input to the interface in the plan.
-- A plan that holds back a reload by removing the `meta[http-equiv=refresh]` element → the browser keeps the reload it already planned; put the tag in `<noscript>` and let the page script run the reload (home/home.js `refreshPlan`).
 - Coders and reviewers that read only strings never see layout → a browser screenshot from a seeded server (createApp + fakeCore, headless Chrome with `--virtual-time-budget`) found a centred chat composer, a doubled empty lane and an off-screen button that every test passed.
 ## design-tab-shows-picture (PR #630, 2026-12-15)
 
@@ -188,7 +163,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## web-home-events-643 (PR #644, 2026-12-15)
 
 - `follow().sync()` in `home/watch.js` runs only when something calls it (a page opens or closes, a change, the 5 s tick in `server.js`) → a retry "at the next sync" with no timed caller never comes, so a Herdr app that starts after the page opened was not followed until the 5 s tick got a `follower?.sync()`.
-- `stream()` in `home/adapter.js` dropped an `onEnd` added after the child ended → a stream handed over through an `await` (watch.js `start`) could look alive forever; `onEnd` now runs at once when the stream already ended.
 
 ## web-home-design-fixes (PR #645, 2026-12-15)
 
@@ -206,7 +180,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## web-home-native-gaps (PR #659, 2026-12-15)
 
 - A page feature gated on "a row exists at load" (`[data-row]`) misses rows a live swap brings later → gate on a page marker (`<main data-home>`), not on content.
-- A new control that holds the live swap (`busy` in live.js) also needs the no-stream 60 s reload (`holdReload` in home.js) → the two holds are separate lists; change both.
 
 ## document-save-races (PR #683, 2026-12-16)
 
@@ -218,13 +191,9 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A track disappearing took the redirect path before the edit refusal renderer → a no-script save discarded the text; retain it in a recovery page even when no trusted track row exists.
 - An early return for concurrent publication ran before the merge-conflict branch → it preserved the bytes but hid unresolved markers; report both the conflict and the concurrent change.
 
-## codex-approve-from-home (2026-12-16)
-
-- A wrap loop that cuts `row[:width]` never ends at a width of 0 or less → check the width before the loop; a width comes from a multiplexer unchecked (review of PR #705).
 ## web-home-agent-link (PR #689, 2026-12-16)
 
 - A plan step that says "after <quoted text>, add one sentence" inside a long paragraph → the coder inserts at the literal spot, even mid-sentence; quote the end of the whole sentence (its period) as the anchor.
-- A callback the Herdr mod gives `cx.timer.every` calls Herdr functions that can throw (a terminal that closed) → wrap its body in try/catch; the plan's code had none and two reviewers found it.
 ## home-reconnect-retry (PR #688, 2026-12-16)
 
 - Detaching recovery releases Home's tap guard while the run still says launch-failed → retain the engine's existing locks in the worker before acknowledging it, and never reacquire the inherited tick lock through intake.recover.
@@ -287,9 +256,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - A checked Chat id does not pin its worktree through transport → carry the server-resolved track into every Chat action and compare after the latest registry read, including End and Restart.
 
-## release-edges (PR #757, 2026-12-17)
-
-- An added status projection changes both engine and Home contract fixtures → update both contract assertions with the projection.
 ## relay-chat-slow-replay (2026-12-18)
 
 - muster: a filter that runs on every stored event at each read (the relay watch redacted 20 MB of events on every connect, at about 1 MB a second, and 17 MB of it was tool output that Home never draws) → each page load and each reconnect emptied the chat and took 20 to 30 s to draw it again, so sent messages looked dropped. Before making slow work faster, check who reads its result: dropping what no reader draws took the replay from 20 s to 2 s. Measure a replay of a long real chat.
@@ -333,7 +299,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## web-home-client-app-6 (PR #800, 2026-12-18)
 
 - the plan said "a new chat id mounts a new chat" after Restart, but a relay that is restarted keeps its id → a plan that hangs a refresh on an id that changes must check, in the engine's own design, that the id does change
-- the old page's stream had no first `changed`, so a change between the page's fetch and the stream's first digest was missed until the next one → a view that fetches and then opens a stream needs one `changed` at the first digest
 - the plan's rules for a sent message had "ok" and "refused" but no "the answer was lost" → a rule set for a POST names three outcomes: it ran, it was refused, nobody knows
 - a view that stays open through a server restart got a 404 from the stream before the data was loaded, and a browser never opens such an `EventSource` again → every stream needs its own try-again for a source that closed for good, and one shared wait so that it cannot loop (818 requests in 3 s without it)
 - a hidden chat held a stream on every tab, and a browser gives `http://127.0.0.1` six connections → count the open streams of a page times three browser tabs before a view keeps one open while hidden
@@ -386,7 +351,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A plan's rule table said "not stuck" and its text said "can be tapped" for the same case → the code followed the table, and a row said "merge" over a button that was off. When a table and its text both give a rule, read them against each other with the third value (here: not ready, but not stuck).
 - A plan gave a new place its reason for being off, and kept the old fallback ("no agent installed: offer Claude") for the default place → the same state was refused in one place and failed after the worktree was made in the other. When a check is new for one of two equal places, run the other one through it too.
 - A plan let a Sandboxed start open "where a place is up" and pinned it with a test → a place that is up can still not start the picked agent (#859). Ask of each place both questions: is it up, and can it start this one.
-- A fix of a false "Claude is offered" went into one of the two callers of the same fallback → the review found the other (Sandboxed) with the same fault. Fix the function that gives the fallback, not the caller that was reported.
 
 ## state-truth (PR #863, 2026-12-22)
 

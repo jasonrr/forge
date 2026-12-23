@@ -23,14 +23,11 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## muster: muster (PR #1, 2026-10-07)
 
-- `hermes plugins validate` uses a RecordingContext whose get_config returns the default, so it never sees Hermes rejecting a plugin setting key whose first segment is reserved (`model`, `plugins`, `security`, `settings`; hermes_cli/plugins_state.py) → every command crashed under real Hermes; only a temp-HERMES_HOME run of the real CLI caught it (setting renamed `agent_model`).
 - Hand-mirroring a host path resolver (board db) missed profiles, the `HERMES_KANBAN_DB` pin and slug normalisation → when code runs inside the host process, import the host's resolver instead of copying it.
 
 ## muster: 2026-10-07 carried from rc-intake docs/learnings.md
 
-- A hermes call without `HERMES_HOME` set → it reads another home's board; set it before any `hermes` call. Do not pin `HERMES_KANBAN_HOME` to it: hermes shares one board root across profiles (`kanban_home()`), so pinning forks the board away from the gateway; ask `hermes_cli.kanban_db.kanban_db_path` for the db path.
 - A hook that can fail the agent → the agent stalls on a hook error; every fallible step goes inside the retry/log net, exit 0 (only `done` with no context exits 1).
-- A Notification hook matcher that includes `idle_prompt` → a wait card for every idle ping; exclude it.
 - A hook that opens a wait card without reading the ledger first → a wait card on a finished or blocked ledger; read the ledger first.
 - Judging a prompt delivered by the call returning → a brief that never arrived looks sent; save "sending" before the prompt call and judge delivery by herdr state + `completion_seq` + the UserPromptSubmit hook's sha256.
 
@@ -56,23 +53,10 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - A herdr prompt to an idle agent with a muster wait card open → the prompt hook takes it as the human's answer and closes the wait; deliver only when no `muster-wait` marker and no queued event exist in that run.
 
-## muster: channels design (issue #40, 2026-10-17)
-
-- The Hermes docs say plugin platform factories run before core handlers, and the 2026-10-08 decision planned a Slack guard on that → in the Slack adapter source, core `hermes_clarify_*`/`hermes_approve_*` listeners are registered first and Bolt runs only the first match, so a plugin cannot narrow who answers Hermes's own Slack prompts; muster's Slack prompts use muster-owned action ids, and claims about precedence are checked in the adapter source, not the docs.
-
 ## muster: human-directed-agent-messages (2026-10-20)
 
 - A blanket "never prompt any agent" in a skill, written to keep review feedback behind the human's tap → the coordinator read it as "no mid-run delivery exists" and refused a message the human asked for; scope a prohibition to the thing it guards (its own feedback, approvals) and name the allowed path.
 - zsh's `echo` turns a JSON `\n` escape back into a newline → check single-line encoded text with `printf '%s'`, not `echo`.
-
-## muster: configurable-operating-profile (2026-10-22)
-
-- Treating "which profile muster runs under" as a value muster could route to → Hermes loads each plugin, its `config.yaml` settings and its `plugin_data_dir` per profile home (`hermes_cli/plugins.py` `_plugin_managers_by_home`), so the only safe setting confirms the loading profile; naming another would split config from state. The plugin settings form also has only static `choices`, so a profile picker is a text field. Name the profile from the home (`get_active_profile_name`), as the gateway names itself to its notifier, not `current_profile_name`, which an env pin can override.
-- `core.hermes_home()` now returns the served profile's home under a multiplexed gateway → anything read from it (the Telegram DM fallback's `TELEGRAM_HOME_CHANNEL` in `.env`) is that profile's, not the host's; a test that overrides the home must give that home its own `.env` or a set `notify_chat_id`.
-
-## muster: clarify-attempt-text-response (2026-11-19)
-
-- A Hermes name with no leading underscore (`resolve_text_response_for_session`) was still deleted without notice, because it was never on Hermes's published plugin list (`website/docs/developer-guide/plugins/public-api.md`) → check a name against that list, not its underscore, before relying on it; the other clarify calls muster makes (`register`, `wait_for_response`, `get_pending_for_session`, `clear_session`, `attempt_text_response`) are unlisted too.
 
 ## muster: role-contracts (2026-11-28)
 
@@ -105,15 +89,12 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## full-access-engine-record-2 (PR #461, 2026-12-09)
 
 - A held Claude `PermissionRequest` hook whose stderr is still an open pipe → Claude 2.1.340 ignores the decision it prints (the dialog stays); `hooks/track.sh` starts with `exec 2>/dev/null`.
-- Claude 2.1.340 sends no SIGTERM to a held hook when the dialog is answered in the terminal (an earlier note says 2.1.295 did) → a request must also end from the agent's own events: a PostToolUse of the same tool and input, or a Stop, of that session (`bridge.settle`).
 - `muster track` makes no run in a repository with no `origin` remote, and `hooks/track.sh` then leaves a 10 minute `forge-no-track-*` marker in `$TMPDIR` → a scratch repo for a live proof needs an `origin` URL, and a retry needs the marker deleted.
 - Text typed into a terminal from Home → strip control characters, not only newlines: ESC can end a bracketed paste and Ctrl-C interrupts the agent.
 
 ## full-access-answer-reply-stale (2026-12-09)
 
-- An approval denied in Claude's terminal fires no hook at all (no PostToolUse, PostToolUseFailure or PermissionDenied; hooks reference), and the running call is not in the transcript yet → the only evidence is a later tool that started after the dialog opened: event time less `duration_ms` (which leaves out the dialog) after the request's `created_at` (`bridge.started_at`).
 - Claude runs a hook command through bash, which execs it → in `hooks/track.sh`, `$PPID` is the claude process (seen live, 2.1.340); pi's `send` goes through `bash -c`, so `pi/extensions/track.ts` sends its own `process.pid`.
-- `hooks/hooks.json` is shared with Codex, and Codex 0.175 knows no `PostToolUseFailure` (not in its binary) → check a Claude-only event against Codex before adding it to that file (PR #466 dropped it).
 
 ## parallel-approvals (2026-12-10)
 
@@ -187,7 +168,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - muster: `hc interrupt` at an open permission dialog (Claude, Herdr app) printed `{"key":"esc","outcome":"stopped"}`, closed the dialog and denied the command → Stop at a dialog is a denial, so the engine refuses it while a dialog is open and Home answers the request instead.
 - muster: a message queued with `hc send` while Claude counted, then `hc interrupt` → the queued text was neither dropped nor left in the input box; it was sent as its own user message after `[Request interrupted by user]` and answered → Stop does not clear the queue, so say so where Stop is drawn.
 - A message sent to Claude mid-turn is written as an `attachment` row (type `queued_command`), not a user row, and the Task 1 samples sent every message between turns → a reader's samples need a message sent mid-turn, since that is how Home's messages usually arrive.
-- A tool title was cut to its display length before `redact` ran, so a cut could split a secret past the finder's pattern → redact the whole text first, then cut.
 
 ## terminal-chat-follow-ups (PR #755, 2026-12-17)
 
@@ -213,7 +193,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A design named a file for a working child from samples of finished children (pi's `_meta.json`) → that file is written only when the child ends; prove a "while it works" fact with a child that sleeps, before the design names the file.
 - A forked Codex child's rollout file starts with a copy of its parent's lines (a second `session_meta`, then the parent's calls up to `spawn_agent`) → a reader of child files shows the parent's old calls under the child's name; drop a child call whose id the main file already gave.
 - `json.loads` on a line of 200 000 `[` raises `RecursionError`, which is not a `ValueError` → a reader of agent-written lines that catches only `ValueError` stops; catch both.
-- A reader of agent-written folders checked only that a file resolves inside the agent's sessions folder → a symlink to another session's file in the same folder passed, and its lines would show in this chat; compare the resolved path with the path itself (`resolve() == real / relative_to(root)`), so no link is followed at all.
 - A child's id came from a file or folder name and went into an event id with no redaction → a name an agent chose is agent text; redact every string that leaves, ids too.
 ## adapter-launch-conformance (PR #799, 2026-12-18)
 
@@ -246,7 +225,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - omp's `sendUserMessage` promise resolves only when the turn ends → the reader never awaits it; it answers `ok` once the call was made without throwing.
 - A Unix socket fails inside a role's wall (`EPERM`), and a file inbox works → a role reads `IN` (read-only, outside the writes) and writes `OUT` in its cache; no socket, no wall exception.
 - A poll loop that rereads `IN` answers the same command twice after a reload or a slow pass → an in-memory taken set (names added before the first `await`), a skip when `OUT/<id>.json` already exists, and a 30 s stale rule that never answers an old command.
-- A reader that keeps its `MUSTER_INBOX` and `MUSTER_OUTBOX` in the environment lets a child pi open a second reader on the same folders → the reader deletes both from `process.env` after it opens.
 - `ready.json` has `"started": null` inside a role, because the wall refuses `ps` → the sender checks only that the pid is alive there; a plain session also checks the start text.
 - `/tmp` is a link to `/private/tmp` on a Mac and the extension reports the real path → compare paths after `realpath`, and keep no `/private/` path in a gate row.
 - A human start whose text is `/skill:<name>` is not expanded by pi or omp → the model sees the raw text and reads the skill itself; a name the harness lacks gets no skill.
@@ -268,7 +246,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - Claude's trust dialog for a scratch git folder under `/tmp` ("Trust this folder?" or "Trust this repository?") has "No, exit" as its first choice → a live test that may trust its own folder moves the selection down before Enter; Enter alone ends the session.
 - A role started with `--setting-sources ""` loads no project skill, so a person's `/skill` there fails → a live proof of a command in a role brings its skill in a plugin folder of the test's own.
 - haiku ran "sleep 20" in the background unless told otherwise, and the finished background command started a turn of its own later → a live test that needs a busy turn says "in the foreground", or a later case meets a turn it did not start.
-- A link planted at `ready.json.tmp` in a fresh Claude role's outbox kept the unwalled reader from opening → a new role session's outbox is emptied before its settings are written, for every kind whose reader writes there.
 - A system prompt section that a hooks module adds after the session's first prompt did not reach the model (it quoted the section only when the reader opened before the first prompt) → decide a section before the first prompt, or expect it only after `/clear` or a compaction.
 - Claude draws a message that waits behind an open permission dialog above that dialog, and the running tool's clock counts → a whole-pane equality check during a Claude dialog fails by the inbox too; compare from the dialog's top rule down, or choose another rule.
 - An inbox reader that answers only after a turn starts keeps its taken set in memory → a plugin reload in that window delivers the prompt again; mark a command taken in OUT before delivering it.
@@ -276,7 +253,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## codex-server-client (PR #829, 2026-12-20)
 
 - muster: under `--remote` the app-server runs the hooks, not the TUI (every hook command's parent pid was the server's) → a check of a hook's parent process expects the server's pid.
-- muster: "Hooks need review" opened at the start of every role session with `--remote`, and not in a Full access one, so the hooks of a role with a server were never seen to run → stage 3b must settle this dialog before a role depends on its hooks.
 - muster: `kill -9` of a Codex app-server left the listen link and the real socket file too (not a dangling link, as the plan said) → a path that exists is no live server; connect and check the pid and start time. The client then answers "no live agent at this inbox".
 - muster: the TUI reconnected by itself to a new server at the same path and loaded its old thread there, about 1 s later → the thread id outlives the server; a check right after a server start sees "not loaded", so wait for the TUI before the first message, and record the new pid and start.
 - muster: Codex 0.179.0 loads two threads after the first prompt of one TUI → `thread/loaded/list` does not say which one the person sees; take the thread id from the session's own hooks or rollout.
@@ -293,7 +269,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - muster: a server killed with SIGKILL stayed in `ps` as `<defunct>` with its start time, because the Codex screen does not reap it → "same pid and same start time" does not prove that a child of a live process still runs; look at its command line too.
 - muster: the plan's live case used `approval_policy="untrusted"`, which Codex 0.179.0 refuses at start → run each config value a plan names once against the installed version.
 - muster: the plan gave `hooks/track.sh` as the hook command of an engine launch, but the engine passes its own event names (`prompt`), and its panes set `MUSTER_PANE`, at which the script leaves → when a rig joins two hook systems, check the event names and the variables each one stops at.
-- muster: macOS's TMPDIR is too long for a Codex socket (104 bytes), so tests that made their socket folder there failed → a test makes its socket folder directly in `/tmp`, as `relay.sockets()` does.
 - muster: a second start of one launch uses the same socket path, and the first server removes the link at that path as it ends, which could be the new server's → end the old server, wait until it is gone, and forget its pid before the new one starts.
 - muster: a person who resumes a session by hand has no server, but the session file still named the old one → an event that names no server drops the saved address, so the message goes by `codex queue`.
 - muster: a sibling launch that is still starting has a prompt receipt before its record names its session, so its thread looked like a newer thread of this launch → compare a receipt's text with the briefs of the other launches too, not only their sessions.
