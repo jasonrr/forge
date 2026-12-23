@@ -2054,3 +2054,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - muster: a relay removes its socket before it frees its lock → a restart that waits only for the socket can start the new relay too early, and it ends at once; wait for the lock, the last thing a process lets go.
 - A reason that stands only in a request's question text is not seen beside a button that is off, whose own line still said what a tap would do → say the reason in the button's own line, in place of what a tap would do.
+
+## tap-on-release-row (PR #905, 2026-12-23)
+
+- A click handler on a whole row also gets the click that ends a drag, so marking text to copy it opened the row, and a mark dragged out of an open part closed it → a tap on something that holds text checks `getSelection().isCollapsed`.
+- A closed row has a chevron only when its button does not open it already (`more` in `buttonOf`) → find what opens a row by `[data-open]`, never by `.hmore`.

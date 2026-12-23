@@ -362,6 +362,8 @@ const onClick = (e) => {
   if (b?.dataset.open) { select(b.dataset.open); return update({ open: state.open === b.dataset.open ? null : b.dataset.open }); } // the row a person opens is the selected one: Enter never acts on another
   const made = e.target.closest("button[data-pick]");
   if (made) { pickBy(made); const box = made.dataset.pick === "q" && root.querySelector(".wq"); if (box) { box.value = ""; box.focus(); } return; }
+  const bare = e.detail < 2 && getSelection().isCollapsed && !e.target.closest("a, button, .hopen") && e.target.closest("[data-row]:not(:has(a.htt, a.hti))")?.querySelector("[data-open]"); // a row whose title leads nowhere (a release): a tap on it is one on what opens it, its chevron or its button. The second click of a double click may be on another row by now, and a drag that marked text is no tap
+  if (bare) return bare.click();
   const a = e.target.closest("a");
   if (!a || a.target || a.origin !== location.origin) return;
   if (a.matches(".toast .x")) { e.preventDefault(); return closeToast(state.toasts.find((t) => t.key === a.closest(".toast").dataset.key)); }
