@@ -185,9 +185,9 @@ cli.main(argparse.Namespace(muster_command="tick"))
     proc = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         deadline = time.monotonic() + 10
-        while not pidfile.exists() and time.monotonic() < deadline:
+        # The child makes the file first and writes its pid after, so wait for the text.
+        while not (pidfile.exists() and pidfile.read_text()) and time.monotonic() < deadline:
             time.sleep(0.01)
-        assert pidfile.exists()
         child = int(pidfile.read_text())
         os.kill(proc.pid, getattr(signal, sig))
         proc.wait(timeout=5)
@@ -203,8 +203,12 @@ cli.main(argparse.Namespace(muster_command="tick"))
             pytest.fail("child survived CLI signal")
     finally:
         if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+            proc.terminate()  # the CLI ends its child too; a kill would leave the child running
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
 
 
 def test_track_binding_cli_contract(monkeypatch, capsys):
