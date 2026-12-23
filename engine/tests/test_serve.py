@@ -306,6 +306,21 @@ def test_restart_server_waits_while_an_idle_restart_holds_the_lock(world, repo, 
     assert answers == [{"ok": True, "id": id}] and done == [0]
 
 
+def test_restart_idle_waits_until_the_old_relay_has_let_go_of_its_lock(world, repo, monkeypatch):
+    id = started(repo)
+    real = Path.unlink
+
+    def slow(path, *args, **kw):  # the old relay removes its socket, then takes a moment to free its lock
+        real(path, *args, **kw)
+        if path == serve.sock(id):
+            time.sleep(0.5)
+
+    monkeypatch.setattr(Path, "unlink", slow)
+    monkeypatch.setattr(serve, "SOCKET_WAIT", 3)
+    monkeypatch.setattr(Stub, "pid", 2**30, raising=False)  # no such process: a start that fails says why
+    assert relay.call({"op": "restart", "id": id, "idle": True}, timeout=30) == {"ok": True, "id": id}
+
+
 def test_restart_idle_refuses_a_relay_in_a_turn_and_leaves_it_running(world, repo):
     id = started(repo)
     assert relay.call({"op": "send", "id": id, "text": "ASK"})["ok"]

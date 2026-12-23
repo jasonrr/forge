@@ -542,3 +542,16 @@ test("Home displays delivery evidence independently from a new question", async 
   setReq(f, { ...req, id: "unrelated" });
   assert.ok((await asks(app)).some((q) => q.id === "unrelated"));
 });
+
+test("a choice that is off says why in its own line, in place of what a tap would do", () => {
+  const q = { id: "r1", kind: "question", questions: [{ text: "Release?", multi: false, hints: ["Moves production.", "Nothing is released."] }], choices: [["Release now", "Don't release"]], actions: null, release: { ask: "release", branch: "production", changes: [] }, unready: { label: "Release now", why: "CI did not pass on f84dede (https://github.com/o/forge/actions/runs/1)", stuck: true } };
+  const offs = (x) => reqOf(x).questions[0].choices.map((c) => c.off);
+  const [off, other] = offs(q);
+  assert.match(off, /CI did not pass on f84dede \(<a [^>]*href="https:\/\/github\.com\/o\/forge\/actions\/runs\/1"[^>]*>.*<\/a>\)\. A release needs a passed CI run on that commit\./);
+  assert.equal(other, undefined);
+  assert.deepEqual(offs({ ...q, unready: null }), [undefined, undefined]);
+  const merge = offs({ ...q, release: null, choices: [["Merge", "Leave it"]], unready: { label: "Merge", why: "its checks still run", stuck: false } });
+  assert.match(merge[0], /its checks still run\./);
+  assert.doesNotMatch(merge[0], /passed CI/);
+  assert.match(offs({ ...q, unready: { ...q.unready, why: "Archive this run." } })[0], /Archive this run\. A release/); // a reason that ends with a period gets no second one
+});
