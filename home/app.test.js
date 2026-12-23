@@ -966,6 +966,15 @@ test("Track: Open agent in the foot is the yellow button while the agent waits f
   assert.deepEqual(yellow({ reply: { ...d.rail.ask.reply, questions: [{ text: "Which?", options: ["A", "B"] }] } }), []);
 });
 
+test("Track: where the foot leaves Open agent out, the card's first button stays the yellow one; the foot's link to the chat stays in the peek", async () => {
+  const RUN = { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", state: "running", worktree: "/w/feat-x" }, d = await trackData({ tab: "plan" }, { run: RUN }), LINK = { label: OPEN_AGENT, cls: "btn", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat" }, RETRY = { label: "Try again", post: "/retry", fields: { card: "f1" } };
+  const draw = (over, ask, props) => trackTree({ ...d, ...over, rail: { ...d.rail, ask, acts: [LINK, RETRY] } }, props);
+  assert.deepEqual(isClass(draw({ chat: { id: "ab12cd34", html: "" } }, null), "you").map(txt), ["Try again"]);
+  assert.deepEqual(isClass(draw({ chat: null }, null), "you").map(txt), [OPEN_AGENT]);
+  const peek = routeOf("/?repo=%2Fr%2Fforge&peek=%2Fw%2Ffeat-x&tab=plan"), foot = isClass(draw({}, { reply: { card: "f1", expectAsk: "", questions: [] } }, { route: peek, frame: "peek" }), "tft").flatMap((n) => under(n)).find((n) => n.tag === "a");
+  assert.deepEqual([txt(foot), foot.props.href.startsWith("/?"), foot.props.href.includes("tab=chat")], [OPEN_AGENT, true, true]);
+});
+
 test("Track: an empty tab says what it waits for, with the row's step and no Pause; a file that cannot be read says so", async () => {
   const data = await trackData({}, { change: (d) => { d.prs = []; d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; } });
   assert.equal(data.pane.step, true);

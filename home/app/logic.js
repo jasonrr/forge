@@ -446,7 +446,7 @@ export const titleOf = (at, home, n = 0) => { const { view, repo } = headOf(at, 
 
 // The word of the button that goes to an agent: the page's copy of the one in model.js, which a browser cannot import (app.test.js holds them equal).
 export const OPEN_AGENT = "Open agent";
-export const NOT_IN_HERDR = "The agent's terminal opens only inside Herdr, and this agent has no chat.";
+export const NOT_IN_HERDR = "The agent's terminal opens only inside Herdr, and this agent has no live chat.";
 // The buttons of a row as this browser can run them. herdr: Home is shown inside Herdr (main.js). Elsewhere nobody sees a terminal open, so Open agent leads to the track's chat.
 export const actsHere = (acts, herdr) => (herdr ? acts : acts.map((a) => (a.label !== OPEN_AGENT || a.href ? a : a.chat ? { label: a.label, cls: "btn", href: a.chat } : { label: a.label, off: NOT_IN_HERDR })));
 

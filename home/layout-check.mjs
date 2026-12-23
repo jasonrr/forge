@@ -524,6 +524,14 @@ async function main() {
     }
     await send("Emulation.setTouchEmulationEnabled", { enabled: false });
     seeded.run.reply = replied;
+    // A very low window (a phone held sideways, under its browser's bars): a question that waits can be answered, and the foot gives it the room. In a higher window the foot stays beside it.
+    asks(true);
+    for (const [height, foot] of [[260, false], [500, true]]) {
+      await size(844, height); await go("/track?repo=/r/forge&path=/w/feat-x&tab=overview", "!!document.querySelector('.tcd button[value=Merge]')");
+      if (!(await run("(() => { const e = document.querySelector('.tcd button[value=Merge]'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)); })()"))) lines.push("foot 844x" + height + ": the question cannot be answered");
+      if ((await run("!!document.querySelector('.tft')?.checkVisibility()")) !== foot) lines.push("foot 844x" + height + ": the foot is " + (foot ? "not " : "") + "drawn beside a question");
+    }
+    asks(false);
     const press1 = async (sel) => { const p = await run("(() => { const b = document.querySelector(" + JSON.stringify(sel) + ").getBoundingClientRect(); return { x: b.left + 4, y: b.top + 4 }; })()"); for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 }); };
     await size(1280, 420); await go("/?peek=/w/feat-x");
     const top9 = "document.querySelector('.track .tbd').scrollTop", same9 = shows("/w/feat-x", "document.querySelector('.cur').dataset.row.includes('c9')");

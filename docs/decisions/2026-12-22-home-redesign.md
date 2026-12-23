@@ -1,5 +1,7 @@
 # Web Home redesign
 
+> Superseded in part (2026-12-23): on a track, Open agent stands in the foot and not in the Overview (docs/decisions/2026-12-23-open-agent-in-the-message-bar.md).
+
 > Superseded in part (2026-12-22): point 5's rule for a helper's events. Every event of a helper is now reported, only to open and end that helper's own question, also beside a working parent (#864; `track.helper_hooked`).
 
 ## Problem
