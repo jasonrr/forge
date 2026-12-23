@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from muster import agent_inbox, cli, config, core, decisions, runs, track
+from muster import agent_inbox, cli, config, core, decisions, runs, status, track
 from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_sessions import QUESTION, hook, saved
@@ -85,6 +85,20 @@ def test_a_quiet_agent_is_stopped(card, fake, monkeypatch, capsys):
     core.save_json(path, saved(card) | {"at": time.time() - track.QUIET - 60})
     assert track.answer(runs.load(card["card"]), time.time())["state"] == "quiet"
     check(capsys, fake, 0, "Stopped.", stop(card), STOPPED)
+
+
+def test_off_its_branch_the_row_and_the_chat_say_working_and_why_nothing_is_sent(card, fake, monkeypatch, capsys):
+    working(monkeypatch, card)
+    track.git(card["cwd"], "checkout", "--detach")
+    [row] = [r for r in status.snapshot()["runs"] if r["card"] == card["card"]]
+    assert (row["state"], row["actor"], row["chat"]["state"]) == ("working", "session", "working")
+    for told in (row, row["chat"]):
+        assert told["reply"] is False and "detached HEAD" in told["reply_why"]
+    assert row["chat"]["interrupt"] is False
+    assert stop(card) == 1 and fake.calls == [] and "detached HEAD" in capsys.readouterr().out
+    hook(monkeypatch, card, "ask", **QUESTION)
+    [row] = [r for r in status.snapshot()["runs"] if r["card"] == card["card"]]
+    assert row["state"] == "asking" and row["reply"] is False and "detached HEAD" in row["reply_why"]
 
 
 NOT = "Not stopped: the agent is not working, has a dialog open, or Stop is not available for its terminal"

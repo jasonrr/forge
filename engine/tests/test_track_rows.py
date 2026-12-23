@@ -44,6 +44,29 @@ def test_merged(run):
     assert track.answer(run, NOW)["text"] == "Merged · PR #7"
 
 
+OFF = "The worktree is on detached HEAD. Expected branch feat/x"
+
+
+@pytest.mark.parametrize("fields, state, actor, why", [
+    ({"state": "working"}, "working", "session", "an agent is working"),
+    ({"state": "asking", "ask": {"kind": "question", "text": "Red?"}}, "asking", "human", "the agent asks you: Red?"),
+    ({"stop_at": NOW - 10, "helpers": 1}, "wrapping", "nobody", "1 helper still running"),
+    ({"state": "working", "age": track.QUIET + 60}, "quiet", "nobody", "quiet for 16 min"),
+    ({"state": "working", "age": 3 * track.IDLE}, "idle", "nobody", "idle for 3 days"),
+    ({}, "waiting", "human", f"the agent stopped. {OFF}"),
+    ({"gone": True}, "waiting", "human", f"the agent stopped. {OFF}"),
+])
+@pytest.mark.parametrize("number", [None, 7])
+def test_off_its_branch_the_agent_still_decides_the_row(run, monkeypatch, fields, state, actor, why, number):
+    """An agent that rebases or works on another pull request detaches HEAD: that alone never needs the person."""
+    monkeypatch.setattr(track, "branch_refusal", lambda _: OFF)
+    session("a", **fields)
+    if number:
+        pr("ready", at=NOW)
+        why = why.replace("an agent is working", "the agent reviews PR #7")
+    assert got(run) == (state, actor, why)
+
+
 def test_ended_when_the_worktree_is_gone(run, tmp_path):
     run["worktree"] = str(tmp_path / "none")
     assert got(run, "removed") == ("ended", None, "ended")
