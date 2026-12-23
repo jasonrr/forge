@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { movesOf, grownFrom, TIME } from "./app/motion.js";
+import { movesOf, grownFrom, look, TIME } from "./app/motion.js";
 import { traceOf } from "./app/logic.js";
 import { CSS } from "./page.js";
 
@@ -42,11 +42,22 @@ test("each motion is under 250 ms and changes only transform and opacity; with r
   assert.ok(src.indexOf("prefers-reduced-motion:reduce") > 0 && src.indexOf("prefers-reduced-motion:reduce") < src.indexOf("movesOf(was, now, moving))"));
 });
 
+test("look: the peek is copied only for a draw that closes it, and not with reduced motion", (t) => {
+  let reduced = false;
+  globalThis.matchMedia = () => ({ matches: reduced });
+  globalThis.getComputedStyle = () => ({ transform: "none" });
+  t.after(() => { delete globalThis.matchMedia; delete globalThis.getComputedStyle; });
+  const peek = { cloneNode: () => "copy", querySelectorAll: () => [] }, root = { querySelector: (s) => (s === ".track.peek" ? peek : null) };
+  assert.deepEqual([look(root, "/", false, true).copy, look(root, "/", false, false).copy], ["copy", null]);
+  reduced = true;
+  assert.equal(look(root, "/", false, true).copy, null);
+});
+
 test("the animations of the CSS change only transform and opacity too, and a lamp glows only while an agent works", () => {
   const frames = [...CSS.matchAll(/@keyframes ([\w-]+)\{((?:[^{}]*\{[^{}]*\})+)\}/g)];
   assert.ok(frames.length >= 4);
   for (const [, name, body] of frames) for (const [, css] of body.matchAll(/\{([^{}]*)\}/g)) for (const part of css.split(";").filter(Boolean)) assert.match(part.trim(), /^(transform|opacity):/, name);
-  const lamps = [...CSS.matchAll(/([^{}]*\.now[^{}]*)\{([^{}]*)\}/g)].filter(([, , css]) => css.includes("animation:")).map(([, sel]) => sel.trim());
-  assert.deepEqual(lamps, [".hph .now.g-work", ".hph .now.g-wrap::before"]);
+  const lamps = [...CSS.matchAll(/([^{}]*\.(?:now|g-)[^{}]*)\{([^{}]*)\}/g)].filter(([, , css]) => css.includes("animation:")).map(([, sel]) => sel.trim());
+  assert.deepEqual(lamps, [".hph .now.g-work", ".hph .now.g-wrap::before", ".tph .g-work::after", ".tph .g-wrap::before"]);
   assert.ok(!CSS.includes("@starting-style{.dlg")); // it ran on the first paint of /start too
 });

@@ -610,11 +610,21 @@ async function main() {
       await go("/?peek=/w/feat-x", "!!document.querySelector('.track.peek .tabs')"); await run(seenNow); if (await run("__first")) lines.push("motion: a peek that the address opens moves on the first draw");
       await tap("Escape"); await sure("Escape closes the peek at once", "!document.querySelector('#app .track')"); if (await run("__runs.some((r) => r.empty)")) lines.push("motion: the peek that slides out is empty"); await runs("the peek that closes", "ghost");
       await tap(" "); await sure("the peek", "!!document.querySelector('#app .track.peek')"); await runs("the peek that opens", "peek"); await tap("Escape"); await runs("the peek that closes again", "ghost");
+      // A peek that turns back goes on from where it is: each motion is held 60 ms in, and the next one starts there.
+      if (!reduced) {
+        await run("window.__at = []; { const f = window.__f = Element.prototype.animate; Element.prototype.animate = function (frames, o) { const a = f.call(this, frames, o); if (o.id === 'peek' || o.id === 'ghost') { a.pause(); const x = () => Math.round(this.getBoundingClientRect().x), from = x(); a.currentTime = 60; __at.push([from, x()]); } return a; }; }");
+        for (const [i, key] of [" ", "Escape", " "].entries()) { await tap(key); await sure("the peek turns back, step " + i, "__at.length > " + i); }
+        const [a, b, c] = await run("__at"); if (Math.abs(b[0] - a[1]) > 1 || Math.abs(c[0] - b[1]) > 1) lines.push("motion: a peek that turns back jumps: " + JSON.stringify([a, b, c]));
+        await run("Element.prototype.animate = window.__f; document.getAnimations().forEach((x) => x.id && x.finish())"); await tap("Escape"); await until("!document.querySelector('#app .track, .ghost')"); await run("__runs.length = 0");
+      }
       await run("document.querySelector(\"[data-row*='c6'] [data-open]\").click()"); await sure("the open part", "!!document.querySelector('.hopen')"); await runs("the open part", "open");
       await run("document.querySelector('.htop a[data-start]').click()"); await sure("the dialog", "!!document.querySelector('.dlg')"); await runs("the dialog", "dialog");
       const mid = await run("(() => { const b = document.querySelector('.dlg').getBoundingClientRect(); return Math.abs(b.left + b.right - innerWidth) < 2 && Math.abs(b.top + b.bottom - innerHeight) < 2; })()"); if (!mid) lines.push("motion: the dialog does not end in the middle");
       await tap("Escape"); await sure("the dialog closes", "!document.querySelector('.dlg')");
       const lamp = await run("getComputedStyle(document.querySelector('.hph .now.g-work')).animationName + ' ' + getComputedStyle(document.querySelector('.hph .now.g-needs')).animationName"); if (lamp !== (reduced ? "none none" : "horb none")) lines.push("motion: the lamps have " + lamp);
+      // The header of a wrapping-up track: its glow is as large as its lamp, and stands still with the rest.
+      await go("/?peek=/w/feat-x", "!!document.querySelector('.tph .now')");
+      const glow = await run("(() => { const li = document.querySelector('.tph .now'), was = li.className; li.className = 'now g-wrap'; const s = (p) => getComputedStyle(li, p), out = [s('::before').animationName, s('::before').position, s('::before').height === s('::after').height, s('::before').width === s('::after').width].join(); li.className = was; return out; })()"); if (glow !== (reduced ? "none" : "hglow") + ",absolute,true,true") lines.push("motion: the wrap-up lamp of the header has " + glow);
     }
     await send("Emulation.setEmulatedMedia", { features: [] });
     // One request, drawn in the row and in the card of its open track: one tap turns both off, and sends one POST.
