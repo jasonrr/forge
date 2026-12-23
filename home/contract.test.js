@@ -208,7 +208,7 @@ test("mode: the ask points of plan, build, review-branch and debug read the mode
   assert.equal(skill("plan").split("the line `mode: <mode>` (always, `mode: ask` too: main's dev-loop file must not win over the mode you were given)").length, 2); // the one Dispatch brief, ask too
   assert.ok(skill("build").includes("when exactly one plan was found, take it"));
   const rb = skill("review-branch"), routing = readFileSync(new URL("../hooks/routing.md", import.meta.url), "utf8");
-  for (const w of ["run `gh pr ready <n>`, then `gh pr merge <n> --squash --match-head-commit \"$(git rev-parse HEAD)\"`", "statusCheckRollup",
+  for (const w of ["run `gh pr ready <n>`, then `gh pr merge <n> --squash --match-head-commit <counted-head-sha>`", "statusCheckRollup",
     "or the merge does not happen for any reason", "do not try another way: do as `auto`"]) assert.ok(rb.includes(w), w);
   assert.ok(skill("debug").includes("or you were started with `--sandboxed`"));
   const order = "A setting (`mode`, `build-with`, `build-model`, a `<kind>-models` or `routing`) is the first of these: what the human said in this conversation; `--<name> <value>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `<name>: <value>` in your brief, which counts as the human's words; the first line `<name>: <value>` that `bash ../../hooks/dev-loop.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the dev-loop file on main, never this branch's own. A mode that is anything else, or nothing, is `ask`.";

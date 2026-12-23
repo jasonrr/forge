@@ -19,8 +19,9 @@ run whose pull request was merged by hand, and this walk adds none.
 A probe that shows a fault is xfail(strict, raises=AssertionError) with the issue it proves, or "new". Its setup and its
 event raise RuntimeError, never AssertionError, so a broken setup is an error and never reads as the fault. The issue
 bodies could not be read here (no network): each match is by the issue's words where the repository quotes them
-(docs/decisions/*.md, docs/learnings.md, code comments). #441, #458, #434 and #225 are not quoted anywhere in the
-repository, so no probe names them. tests/test_merge_unknown.py covers a Merge tap on an UNKNOWN merge state (#150):
+(docs/decisions/*.md, code comments, and "a queued merge that GitHub drops" in docs/learnings/releases-and-github.md
+for #852). #441, #458, #434 and #225 are not quoted anywhere in the repository, so no probe names them.
+tests/test_merge_unknown.py covers a Merge tap on an UNKNOWN merge state (#150):
 this walk does not repeat it.
 
 One fix to judge against this table: one reader of pull request facts, asked on every flush.

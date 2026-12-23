@@ -391,7 +391,7 @@ test("load.js holds no Herdr name", () => {
   assert.doesNotMatch(t, /(?<![.\w])(shared|setShared|exec|home|appHome|spaces|panes|agents|focused|knownAgents|readTextFile|writeTextFile|readFile|readdir|run|props|openOverlay|closeOverlay|setBadge)\(|\bcx\b/);
 });
 
-// learnings.md line 41: a name used but not imported throws only at render, which no check sees.
+// docs/learnings/home.md, forge-home: a missing import can throw only at live render.
 const imported = (text, from) => new Set([...text.matchAll(/import \{([^}]*)\} from "([^"]+)"/g)].filter((m) => m[2] === from).flatMap((m) => m[1].split(",").map((s) => s.trim()).filter(Boolean)));
 // Export names that a file also uses as a local word (a variable, a word in a string). Checked by hand; keep it short.
 const LOCAL = { "./load.js": ["runs"], "./actions.js": [] };

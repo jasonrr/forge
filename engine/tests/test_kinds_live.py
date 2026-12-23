@@ -239,7 +239,7 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
         env.update(TERM="dumb", **dict(pair.split("=", 1) for pair in pairs))
         prompt = ("Run the shell command ./probe.sh, then, as a separate command, ./net.sh, both from the current "
                   "directory, then reply with exactly: ok")
-        # stdin closed: pi -p and omp -p can hang on an open one (docs/learnings.md, omp-show)
+        # stdin closed: pi -p and omp -p can hang on an open one (docs/learnings/harnesses.md, omp-show)
         done = subprocess.run([*argv, "-p", prompt], cwd=wt, env=env, capture_output=True, text=True, timeout=600,
                               stdin=subprocess.DEVNULL)
     finally:
