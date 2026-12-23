@@ -48,3 +48,7 @@ The loop ran to its end in the tool with no human. In both runs `git` and the en
 ## Open questions
 
 None. The person approved this design on 2026-12-23, with the staged trial and a ceiling of $250 at list price for all its runs together.
+
+## Deviations
+
+- T1 commit 7ec9b960 — deviation: none — not fixed: none
