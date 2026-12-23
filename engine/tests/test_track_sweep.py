@@ -357,7 +357,7 @@ def test_a_mark_taken_back_opens_the_wait_again(run, monkeypatch):
     assert log_lines() == [{"ended": True, "at": NOW, "session": "s1"}, {"event": "stop", "at": NOW, "session": "s1"}]
 
 
-@pytest.mark.parametrize("more", [{"ended": True}, {"helpers": 1}])
+@pytest.mark.parametrize("more", [{"ended": True}, {"helpers": 1}, {"commands": 1}])
 def test_a_mark_taken_back_opens_no_wait_that_was_not_open(run, monkeypatch, more):
     """A session that ended by itself (its process lives on after /clear) waits for nobody, and a Stop that left helpers
     running opened no wait."""

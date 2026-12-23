@@ -203,6 +203,10 @@ def test_wrapping_while_helpers_run(run):
     assert got(run) == ("wrapping", "nobody", "3 helpers still running")
     session("s1", helpers=1, stop_at=NOW - 10)
     assert got(run)[2] == "1 helper still running"
+    session("s1", commands=2, stop_at=NOW - 10)
+    assert got(run) == ("wrapping", "nobody", "2 background commands still running")
+    session("s1", helpers=1, commands=1, stop_at=NOW - 10)
+    assert got(run)[2] == "1 helper and 1 background command still running"
     session("s1", helpers=1, age=track.QUIET + 60, stop_at=NOW - track.QUIET - 60)  # reviewers take longer than QUIET
     assert got(run)[0] == "wrapping"
 

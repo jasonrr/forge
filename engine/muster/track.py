@@ -256,22 +256,24 @@ def released(run, pr):
     return {"state": state, "actor": actor, "why": states.why(state, actor) or "not live", "text": text}
 
 
-WRAP = 3600  # how long helpers that never report hold a run at wrapping: longer than a branch review takes
+WRAP = 3600  # how long helpers or commands that never end hold a run at wrapping: longer than a branch review takes
 
 
 def wrapping(session, now, pr=None):
     """Why a live session whose turn ended (a stop event: hooked keeps its time in stop_at) is not the human's move
-    yet, or None. Its helpers still run (the count Claude Code gave at that Stop), for at most WRAP. Or, with pr (the
-    saved reading): GitHub was not read or tried since the Stop, so the reading may be of the pull request before
-    this turn; that gives way after QUIET. A session stopped any other way (its end, a denied dialog) has no stop_at."""
+    yet, or None. Its helpers or background commands still run (the counts Claude Code gave at that Stop), for at most
+    WRAP: the end of each wakes the agent. Or, with pr (the saved reading): GitHub was not read or tried since the
+    Stop, so the reading may be of the pull request before this turn; that gives way after QUIET. A session stopped any
+    other way (its end, a denied dialog) has no stop_at."""
     from . import decisions  # lazy: decisions imports runs
 
     at = session.get("stop_at")
     if session.get("gone") or session.get("state") != "stopped" or not at:
         return None
-    count = session.get("helpers") or 0
-    if count and now - at < WRAP:
-        return f"{count} helper{'' if count == 1 else 's'} still running"
+    counts = ((session.get("helpers") or 0, "helper"), (session.get("commands") or 0, "background command"))
+    left = " and ".join(f"{count} {name}{'' if count == 1 else 's'}" for count, name in counts if count)
+    if left and now - at < WRAP:
+        return f"{left} still running"
     if (pr is not None and decisions.ASK_GITHUB and now - at < QUIET
             and max(pr.get("at") or 0, pr.get("tried") or 0) < at):
         return "reading the pull request"
@@ -280,7 +282,7 @@ def wrapping(session, now, pr=None):
 
 def busy(card, now):
     """True while an agent of the run is at work on it: a live session that asks, one that worked within QUIET, or
-    one that stopped with helpers still running."""
+    one that stopped with helpers or background commands still running."""
     return any(s.get("state") == "asking" or (s.get("state") == "working" and now - (s.get("at") or 0) < QUIET)
                or wrapping(s, now) for s in sessions(card) if not s.get("gone"))
 
@@ -1007,17 +1009,23 @@ def helper_hooked(link, path, saved, event, payload, at):
             launcher.append_receipt(runs.run_dir(link["card"]), {"event": "ask" if event == "ask" else "answer"}, payload, at)
 
 
-def helpers(payload):
-    """How many helpers of the session still run at its Stop: the background subagents among Claude Code's
-    background_tasks whose status is running (tests/contract/hooks/stop-background.json). Any other agent kind sends
-    no such key: 0."""
+def left_running(payload):
+    """What of the session still runs at its Stop, from the running entries of Claude Code's background_tasks
+    (tests/contract/hooks/stop-background.json): {"helpers": n, "commands": n}, the background subagents and the
+    background shell commands, without a key whose count is 0. Any other agent kind sends no such list: {}."""
     tasks = payload.get("background_tasks")
-    if not isinstance(tasks, list):
-        return 0
-    # ponytail: only the type a real payload showed. A background shell is left out on purpose (a dev server never
-    # ends and would hold the row at Wrapping up); add another type when a captured payload shows it wakes the agent.
-    return sum(1 for task in tasks if isinstance(task, dict) and task.get("status") == "running"
-               and task.get("type") == "subagent")
+    types = [task.get("type") for task in tasks if isinstance(task, dict) and task.get("status") == "running"
+             ] if isinstance(tasks, list) else []
+    # ponytail: only the types a real payload showed; add another when a captured payload shows it wakes the agent. A
+    # dev server looks like any other command, so it holds the row at Wrapping up for WRAP after each Stop.
+    counts = {"helpers": types.count("subagent"), "commands": types.count("shell")}
+    return {key: count for key, count in counts.items() if count}
+
+
+def drop_running(saved):
+    """Forget what the last Stop left running."""
+    for key in ("helpers", "commands"):
+        saved.pop(key, None)
 
 
 def hooked(link, event, payload, closed=False, held=False, bridged=False):
@@ -1143,23 +1151,23 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
             if not (saved["state"] == "asking" and ask and ask.get("nowait")):
                 saved["state"] = "stopped"
                 saved["stop_at"] = at
-                saved.pop("helpers", None)
-                if count := helpers(payload):
-                    saved["helpers"] = count
+                drop_running(saved)
+                saved.update(left_running(payload))
         elif event == "session-end":
             saved.update(state="stopped", ask=None)
             saved.pop("stop_at", None)
         if saved["state"] != "stopped" or "stop_at" not in saved:  # both say how the last Stop left the session
-            saved.pop("helpers", None)
+            drop_running(saved)
             saved.pop("stop_at", None)
         core.save_json(path, saved)
         name = payload.get("hook_event_name")
         kind = event if event in ("ask", "stop") else progress.HOOKED.get((event, name))
         open_question = saved["state"] == "asking" and not (saved["ask"] or {}).get("nowait")
-        if ((kind == "tool" and open_question) or (kind == "stop" and saved.get("helpers"))
+        if ((kind == "tool" and open_question) or (kind == "stop" and (saved.get("helpers") or saved.get("commands")))
                 or (kind in ("tool", "prompt") and saved.get("helper_asks"))):
-            # the log says when the person is waited for: a parallel tool answers nothing, helpers still work, and
-            # while a helper asks, the parent's own work does not end that wait (helper_hooked writes its end)
+            # the log says when the person is waited for: a parallel tool answers nothing, helpers or
+            # commands still run, and while a helper asks, the parent's own work does not end that wait (helper_hooked
+            # writes its end)
             kind = None
         if kind and name != "SubagentActivity":  # as progress.hooked does for a Sandboxed run
             with contextlib.suppress(OSError):  # status draws this history (progress.history); it never fails the hook
@@ -1573,9 +1581,9 @@ def gone(card, path, now):
         core.save_json(path, saved)
         # The run's event log follows the mark (#857): a killed session sends no SessionEnd, so its end line is written
         # here, or its wait reads as open for as long as the log holds its Stop. Only a stopped session's mark is
-        # taken back, and that session waits for the person again, unless its Stop left helpers running (that Stop
+        # taken back, and that session waits for the person again, unless its Stop left something running (that Stop
         # opened no wait). A session that ended by itself has its end line, and waits for nobody.
-        line = {"ended": True} if not there else None if saved.get("helpers") else {"event": "stop"}
+        line = {"ended": True} if not there else None if saved.get("helpers") or saved.get("commands") else {"event": "stop"}
         if saved.get("session") and not saved.get("ended") and line:
             with contextlib.suppress(OSError):
                 launcher.append_receipt(runs.run_dir(card), line, {"session_id": saved["session"]}, now)
