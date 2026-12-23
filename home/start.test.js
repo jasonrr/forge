@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createApp, actOf } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { repoIcon, REFUSED, PLACES, NO_KIND, NO_OPENER, noPlace, notHere } from "./model.js";
@@ -7,10 +10,10 @@ import { CSS } from "./page.js";
 import { startDrafts, startFill, startChoose, startSays, startBody, startSaid, unanswered } from "./app/logic.js";
 
 const here = { root: "/r/forge", on: null };
-const setup = (over = {}, run) => {
+const setup = (over = {}, run, pictures) => {
   const f = fakeCore(over, run);
   seed(f);
-  return { f, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" }) };
+  return { f, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", pictures }) };
 };
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const GET = (path, q = {}) => rq({ path, query: new URLSearchParams(q) });
@@ -684,4 +687,32 @@ test("startSaid: a refusal is its reason and its question; a lost answer says th
   assert.deepEqual([lost.lost, lost.field, lost.text], [true, null, "Could not reach web Home. It may have run: look at Home before you try again."]);
   const pick = startDrafts().open({});
   assert.deepEqual([startChoose({ pick, said: lost }, "text", "x").said, startChoose({ pick, said: { ...lost, lost: false } }, "text", "x").said], [lost, null]);
+});
+
+test("POST /start names each saved picture to the agent, by a path the server made from its id", async (t) => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "forge-start-")));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const pictures = async () => ({ dir }), ids = ["0", "1", "2", "3", "4"].map((n) => `00000000-0000-0000-0000-00000000000${n}.png`);
+  for (const id of ids) await writeFile(join(dir, id), "x");
+  const start = async (images, over = {}) => {
+    const issue = { number: 7, title: "Seven", body: "", url: "https://github.com/o/forge/issues/7", labels: [], author: { login: "u" }, createdAt: "2026-12-01T00:00:00Z" };
+    const { f, app } = setup({}, (cmd, args) => (cmd === "gh" ? { code: 0, stdout: JSON.stringify([issue]) } : gitOk(cmd, args)), pictures), body = new URLSearchParams({ ...scratch, ...over });
+    for (const id of images) body.append("image", id);
+    const r = await app({ ...POST("/start", body), headers: { accept: "application/json" } });
+    return { f, r: JSON.parse(r.body) };
+  };
+  const named = `\n\nPicture: ${join(dir, ids[0])}\nPicture: ${join(dir, ids[1])}\n\n`;
+  for (const over of [{}, { from: "issue", issue: "7" }, { way: "sandboxed" }]) {
+    const { f, r } = await start(ids.slice(0, 2), over);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.ok(f.opened[0].task.includes(named), f.opened[0].task);
+    assert.ok(f.opened[0].task.indexOf(named) < f.opened[0].task.indexOf("--mode auto"));
+  }
+  for (const no of [ids, ["00000000-0000-0000-0000-000000000009.png"], ["../x"], ["a.png"]]) {
+    const { f, r } = await start(no);
+    assert.deepEqual([r.ok, r.field], [false, "what"], JSON.stringify(no));
+    assert.equal(f.calls.some((c) => c.args?.includes("worktree") && c.args.includes("add")), false);
+    assert.equal(f.opened.length, 0);
+  }
+  assert.equal((await start(ids)).r.toast.text.includes("At most 4 pictures in one request."), true);
 });

@@ -305,14 +305,14 @@ export function createLoader(A) {
     },
     // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo. Sandboxed makes none: the agent
     // reads the work, then starts a run. Gives { ok, path, task } for the caller to open, or { ok: false, message }; errors are thrown.
-    async prepareStart({ root, on, base, repoName, issue, title, brief, alsoIssue, mode, agent, way, say, call }) {
+    async prepareStart({ root, on, base, repoName, issue, title, brief, alsoIssue, mode, agent, way, say, call, pictures = [] }) {
       const fromPaused = pausedBranch(issue) !== null; let branch = branchFor(issue, title);
       const no = call ? await this.checkWorktree({ root, on, branch }, call) : this.worktreeRefusal({ root, on, branch });
       if (no) return { ok: false, message: no };
       if (way === "sandboxed") { // Sandboxed: an agent tab in the main checkout reads the work, then starts a run for it. /forge:start makes no worktree first, so a run start leaves none behind
         if (fromPaused) return { ok: false, field: "place", message: "This issue was paused with work on its branch. Pick Terminal or In Forge to resume it." }; // the engine would start a fresh branch from the base
         say("Opening the agent…");
-        return { ok: true, path: root, task: { skill: "start", args: startArgs({ issue, title, brief, mode, agent: kindFor(agent.key) }) } };
+        return { ok: true, path: root, task: { skill: "start", args: startArgs({ issue, title, brief, mode, agent: kindFor(agent.key), pictures }) } };
       }
       await this.git(["fetch", "-q", "origin", "main"], root, on);
       const has = (b) => this.hasBranch(root, on, b), onOrigin = (b) => this.onOrigin(root, on, b);
@@ -333,7 +333,7 @@ export function createLoader(A) {
       if (reserved) return { ok: false, message: reserved };
       const r = await A.exec("git", [...GIT, "worktree", "add", ...(exists ? [path, branch] : ["--no-track", "-b", branch, path, base])], { cwd: root, on });
       if (r.code !== 0) return { ok: false, message: (r.stderr || "git worktree add failed").trim() };
-      return { ok: true, path, task: { skill: "start", args: startArgs({ issue, title, brief, alsoIssue, mode }) } };
+      return { ok: true, path, task: { skill: "start", args: startArgs({ issue, title, brief, alsoIssue, mode, pictures }) } };
     },
     async checkDraft({ root, on, draft, call }) {
       const branch = draftBranch(draft.plan ? await A.readText(`${root}/${draft.plan}`, on) : null, draft.slug);

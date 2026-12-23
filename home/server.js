@@ -162,6 +162,22 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return pending;
   };
   const fresh = async (here) => { if (core.refreshing) await pending; await refresh(here); };
+  // A person's picture, for a chat or a start: raw bytes in, its id out, or why not.
+  const saved = async (body) => {
+    const { dir, off } = await pictures();
+    if (off) return { ok: false, said: off };
+    const r = await save(dir, body).catch((e) => ({ refused: `The picture was not saved: ${e.message}` })); // a full disk
+    return r.refused ? { ok: false, said: r.refused } : { ok: true, id: r.id };
+  };
+  // The paths of the pictures a form names by id, or why not. A path is never the form's. one: what carries them, for the words.
+  const pathsOf = async (ids, one) => {
+    if (ids.length > 4) return { no: `At most 4 pictures in one ${one}.` };
+    if (!ids.length) return { paths: [] };
+    const { dir, off } = await pictures();
+    if (off) return { no: off };
+    const paths = await Promise.all(ids.map((id) => pathOf(dir, id)));
+    return paths.includes(null) ? { no: "A picture is missing. Add it again." } : { paths };
+  };
   // One at a time, for what makes or changes a checkout, opens an agent or reads everything again (/start, /next, /pause, /doc, /refresh), and for the release origin's answer.
   // refuse(text): the answer to a tap that comes while another action runs.
   const act = async (fn, refuse) => {
@@ -619,11 +635,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       await A.look();
       const found = trackOf(hereOf(query), query.get("track")), chat = found && chatOf(found.row);
       if (!chat || query.get("chat") !== chat.id) return no("That chat is gone.");
-      const { dir, off } = await pictures();
-      if (off) return no(off);
-      const r = await save(dir, req.body).catch((e) => ({ refused: `The picture was not saved: ${e.message}` })); // a full disk
-      return r.refused ? no(r.refused) : answer({ ok: true, id: r.id });
+      return answer(await saved(req.body));
     }
+    // A picture for a start, which has no chat to name. Not through act or guard: four pictures upload at once.
+    if (method === "POST" && path === "/start/upload") return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await saved(req.body)) };
     // The chat's buttons. Not through act (a slow Start work would refuse an Allow tap) and not through guard: a second tap is safe (the relay refuses a token that has ended).
     // The relay is the server's own find (relayOf), never the form's. The form's chat (the relay the page was drawn for) is only compared with it:
     // a newer relay in the same worktree is another chat, and a tap meant for the old one runs nothing (#603).
@@ -645,15 +660,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (send && sending.has(relay.id)) return answer("Not sent: the message before it is still being sent.");
       if (send) sending.add(relay.id);
       try {
-      const ids = send ? form.getAll("image") : [];
-      if (ids.length > 4) return answer("At most 4 pictures in one message.");
-      let pics = [];
-      if (ids.length) {
-        const { dir, off } = await pictures();
-        if (off) return answer(off);
-        pics = await Promise.all(ids.map((id) => pathOf(dir, id)));
-        if (pics.includes(null)) return answer("A picture is missing. Add it again.");
-      }
+      const { no, paths: pics } = await pathsOf(send ? form.getAll("image") : [], "message");
+      if (no) return answer(no);
       if (relay.term) { // a terminal chat: the engine's reply and interrupt, for this session only; the other chat routes are the relay's
         if (!["/chat/send", "/chat/stop"].includes(path)) return answer("This agent runs in a terminal. That action is for a session in Forge.", 400);
         const text = form.get("text") ?? "";
@@ -814,7 +822,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const back = (text, field) => {
       tell({ text, bad: true, field });
       if (json) return { status: 200, body: "" }; // the app keeps its form as it is: asJson sends the reason alone
-      const { brief = "", ...sent } = Object.fromEntries(form);
+      const { brief = "", image, ...sent } = Object.fromEntries(form); // no image in the address: a repeated field would keep only its last value
       return go("/start", encodeURIComponent(brief).length > 8000 ? sent : { ...sent, brief }); // Node refuses an address near 16 KB (431): then the reason shows and the brief is gone
     };
     const no = json ? back : gone; // a refusal that leads the page Home: the app's form gets the reason
@@ -868,8 +876,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         }
         const title = issue ? issue.title : (form.get("title") ?? "").trim();
         if (!title) return back("Pick an issue or type a title.", "what");
+        const kept = await pathsOf(form.getAll("image"), "request");
+        if (kept.no) return back(kept.no, "what");
         const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
-          brief: (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call });
+          brief: (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call, pictures: kept.paths });
         if (!p.ok) return back(p.message, p.field);
         if (!sandboxed) say("Opening the agent…"); // a Sandboxed start said it in prepareStart
         const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop, how, mode });
@@ -881,7 +891,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
 }
 
 const MAX_BODY = 64 * 1024, MAX_DOC_BODY = 20 * 1024 * 1024;
-const maxBody = (path) => (path === "/doc" ? MAX_DOC_BODY : path === "/chat/upload" ? MAX_PICTURE : MAX_BODY);
+const UPLOADS = ["/chat/upload", "/start/upload"]; // their body is a picture's bytes
+const maxBody = (path) => (path === "/doc" ? MAX_DOC_BODY : UPLOADS.includes(path) ? MAX_PICTURE : MAX_BODY);
 
 function handler(app, opts) {
   return async (request, response) => {
@@ -904,7 +915,7 @@ function handler(app, opts) {
         }
       } catch { return; }
       const body = Buffer.concat(chunks);
-      if (req.path === "/chat/upload") req.body = body; // a picture is bytes, not a form
+      if (UPLOADS.includes(req.path)) req.body = body; // a picture is bytes, not a form
       else req.form = new URLSearchParams(body.toString("utf8"));
     }
     try {
