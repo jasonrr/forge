@@ -13,7 +13,7 @@ payload="$(cat)"
 # So say no at once and report nothing. A question to the person (AskUserQuestion, a plan) is no permission: it goes on.
 # Only in a permission mode that decides by itself: in the others Claude asks for ordinary work, and a no would stop it.
 if [ "$event" = PermissionRequest ] && [ "${FORGE_NEVER_ASK:-}" = 1 ]; then
-  no="$(jq -c --arg m "Denied by forge: this agent runs at mode auto or yolo, so nobody is asked for a permission. The command did not run. Do not retry it, and do not get the same effect another way. Go on with the rest of the work. If the work cannot go on without it, ask the person with AskUserQuestion; a subagent has no such tool and reports the denial to its parent." '
+  no="$(jq -c --arg m "Denied by forge: this agent runs at mode auto or yolo, so nobody is asked for a permission. The command did not run. Do not retry it, and do not get the same effect another way. Go on with the rest of the work. If the work cannot go on without it, ask the person with AskUserQuestion. If you do not have that tool, say in your final message what was denied and why you need it." '
     select((.agent // (if has("turn_id") then "codex" else "claude" end)) == "claude")
     | select(.permission_mode as $p | ["auto", "bypassPermissions", "dontAsk"] | index($p))
     | select((.tool_name // "") as $t | $t != "" and $t != "AskUserQuestion" and $t != "ExitPlanMode")
