@@ -1,7 +1,7 @@
 // The list views: the rules of a row (logic.js) and what the components draw (views.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { doing, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, NOWHERE, screenOf, talliesOf, rowsOf } from "./app/logic.js";
+import { doing, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, NOWHERE, screenOf, talliesOf, rowsOf, floorOf, PHASES } from "./app/logic.js";
 import { ICONS } from "./app/icons.js";
 import { askFor, CSS } from "./page.js";
 import { ListRow, Lists, Icon, Markdown } from "./app/views.js";
@@ -310,6 +310,93 @@ test("Home by status: the groups with their pictures; Needs you and Working say 
   const heads = (home) => page({ group: "status" }, { home }).filter((n) => has(n, "hgrp")).map((n) => txt({ kids: n.kids.filter((k) => !has(k, "hrows")) }));
   assert.deepEqual(heads(HOME(TWO)), ["Merge1", "Working1"]);
   assert.deepEqual(heads(HOME([ROW(T("idle"))])), ["Needs youNothing needs you.", "WorkingNo agent is working.", "Idle1"]);
+});
+
+// --- The Floor ---
+const FLOOR = [ROW(T("needs", "merge", { phase: { at: 4, word: "Merging" }, plan: { done: 3, total: 3 }, pr: { number: 848, draft: false, checks: "passed" }, last: 1e12 - 8 * 60000 }), { url: "https://github.com/o/a/pull/848", ask: { requests: [Q()] } }), ROW(T("work", null, { line: "Writing the guard\nmore" }), { key: "w", title: "W" }),
+  ROW(T("needs", "answer", { phase: { at: 2, word: "Building" } }), { key: "ask", title: "Ask", ask: { requests: [Q({ id: "q2", kind: "question", typed: "or type" })] } }), ROW(T("stuck", null, { phase: { at: 2, word: "Building" } }), { key: "s", title: "S" }), ROW(T("idle", null, { phase: { at: 5, word: "Live" } }), { key: "i", title: "I" })];
+const floor = (over = {}, props = {}) => page({ shape: "floor", ...over }, { home: HOME(FLOOR, props.repos ?? {}), width: 1650, ...props }), tokens = (list) => list.filter((n) => has(n, "ftok"));
+
+test("floorOf: each track stands once, in the column of its phase, in the order of the list; one with no phase stands first", () => {
+  const groups = screenOf(AT, { home: HOME(FLOOR) }).groups, [a, b] = floorOf(groups);
+  assert.deepEqual([a.columns.map((c) => c.map((r) => r.key).join(" ")), b.columns.map((c) => c.length)], [["w", "", "ask s", "", "run::x", "i"], [0, 0, 0, 0, 0, 0]]);
+  assert.deepEqual([a.needs, a.working], [groups[0].needs, groups[0].working]);
+});
+
+test("the switch List or Floor: links on Home, only where the Floor has room; the address keeps the choice in each other link", () => {
+  const flips = (list) => list.filter((n) => has(n, "hflip") && n.props["data-flip"] !== "Theme").map((n) => n.props["data-flip"]), view = (list) => walk(list.find((n) => n.props["data-flip"] === "View").kids).filter((n) => n.tag === "a").map((n) => n.props.href);
+  assert.deepEqual([floor(), floor({}, { width: 1335 }), floor({ view: "backlog" }), page({ shape: "list" }, { width: 1336 }), floor({ peek: "/w/x" }), page({}, {})].map(flips), [["View"], ["Group"], [], ["View", "Group"], [], ["Group"]]);
+  assert.deepEqual([view(floor({ repo: "/r/a", needs: true })), view(page({}, { width: 1650 }))], [[ "/?repo=%2Fr%2Fa&needs=1&view=list", "/?repo=%2Fr%2Fa&needs=1&view=list", null], [null, "/?view=floor", "/?view=floor"]]);
+  assert.ok(floor().filter((n) => has(n, "hnav")).every((n) => /[?&]view=floor$/.test(n.props.href)));
+  assert.deepEqual([floor(), floor({}, { width: 1335 }), floor({ group: "status" }, { width: 1335 })].map((l) => [l.some((n) => has(n, "floor")), l.some((n) => has(n, "hst"))]), [[true, false], [false, false], [false, true]]);
+  assert.ok(floor({ view: "backlog", repo: "/r/a" }).some((n) => n.tag === "input" && n.props.name === "view" && n.props.value === "floor")); // the search form of the Backlog
+});
+
+test("the Floor: a heading for each phase, a line for each repository with the list's counts, and an idle one with its Start work", () => {
+  const list = floor();
+  assert.deepEqual(one(list, "fcols").kids.slice(1).map((n) => [txt(n).split(" ")[0], n.props.class]), PHASES.map((p) => [p, ["Plan", "Review"].includes(p) ? "off" : null]));
+  const lines = list.filter((n) => has(n, "fline")), heads = lines.map((n) => txt(one(walk(n.kids), "fhd")));
+  assert.deepEqual([heads, lines.map((n) => has(n, "fidle"))], [["a3 need you1 working", "bNobody is working"], [false, true]]);
+  assert.deepEqual(heads, page({}, { home: HOME(FLOOR) }).filter((n) => has(n, "hgh")).map((n) => txt(n).replace("Start work", ""))); // one function counts for both
+  assert.deepEqual(walk(lines[1].kids).filter((n) => has(n, "hb")).map((n) => [txt(n), n.props.href]), [["Start work", "/start?repo=%2Fr%2Fb"]]);
+  const plus = (line) => one(walk(one(walk(line.kids), "fhd").kids), "hplus").props; // each line has its Start work in its head, also one with tracks in each column
+  assert.deepEqual(lines.map((n) => [plus(n).href, plus(n)["aria-label"]]), [["/start?repo=%2Fr%2Fa", "Start work in a"], ["/start?repo=%2Fr%2Fb", "Start work in b"]]);
+  assert.deepEqual(lines.map((n) => walk(n.kids).filter((x) => has(x, "hplus")).length), [1, 1]); // and nowhere else
+  assert.deepEqual([lines.map((n) => txt(walk(n.kids).find((x) => x.tag === "h2"))), list.filter((n) => n.tag === "h2").length], [["a", "b"], 2]); // the repositories are the headings, as in the list
+  assert.deepEqual(walk(lines[0].kids).filter((n) => n.tag === "ul").map((n) => n.props["aria-label"]), ["Design", "Build", "Merge", "Live"]);
+  assert.deepEqual([one(walk(lines[0].kids), "fnm").props.href, one(walk(floor({ repo: "/r/a" }).find((n) => has(n, "fline")).kids), "fnm").props.href], ["/?repo=%2Fr%2Fa&view=floor", "/?view=floor"]);
+  assert.deepEqual([floor({ needs: true }).filter((n) => has(n, "fline")).length, tokens(floor({ needs: true })).length], [1, 3]);
+  const off = floor({}, { repos: { up: false } }).find((n) => has(n, "fidle"));
+  assert.deepEqual(walk(off.kids).filter((n) => has(n, "hb")).map((n) => [n.props.disabled, n.props.title]), [[true, NOWHERE]]);
+  assert.deepEqual([one(walk(off.kids), "hplus").props.disabled, one(walk(off.kids), "hplus").props.title], [true, NOWHERE]);
+});
+
+test("the Floor has no Needs you strip above it; one that shows only that says so beside the title, with the way out; its keys are in the foot", () => {
+  const keys = (list) => txt(list.find((n) => has(n, "hkeys"))), all = floor({ needs: true }).find((n) => n.tag === "a" && txt(n) === "Show all tracks");
+  assert.deepEqual([floor(), floor({ needs: true }), page({ shape: "list" }, { width: 1650, home: HOME(FLOOR) })].map((l) => l.filter((n) => has(n, "hstrip")).length), [0, 0, 1]);
+  assert.equal(all.props.href, "/?view=floor");
+  assert.deepEqual([floor(), page({ shape: "list" }, { width: 1650, home: HOME(FLOOR) })].map((l) => /h l left\/right/.test(keys(l))), [true, false]);
+});
+
+test("the Floor with nothing on it is the list's own empty state, with the switch beside it", () => {
+  const list = floor({}, { home: HOME([]) });
+  assert.deepEqual([one(list, "hnil").props["data-empty"], list.some((n) => has(n, "floor")), list.some((n) => n.props["data-flip"] === "View")], ["first", false, true]);
+  assert.equal(one(floor({ repo: "/r/b" }), "hnil").props["data-empty"], "idle");
+});
+
+const token = (list, key) => { const n = tokens(list).find((x) => x.props["data-row"] === key); return [n, ...walk(n.kids)]; }, dos = (l) => l.filter((n) => "data-do" in n.props), formsOf = (l) => l.filter((n) => n.tag === "form").map((f) => [f.props.action, fields(f)]);
+test("a token has three lines: the status and the plan, the title, what goes on or what is asked; no strip and no time", () => {
+  const list = floor(), says = (key) => ["hpn", "htt", "hnt"].map((c) => txt(one(token(list, key), c))), word = (key) => txt(one(token(list, key), "fst").kids.find((n) => n.tag === "b"));
+  assert.deepEqual(tokens(list).map((n) => [n.props["data-row"], n.props["data-lane"], n.props["data-line"], n.props["data-column"]]), [["w", "needs", 0, 0], ["ask", "needs", 0, 2], ["s", "needs", 0, 2], ["run::x", "needs", 0, 4], ["i", "needs", 0, 5]]);
+  assert.deepEqual([says("run::x"), says("w")], [["3/3", "X", "Merge #848"], ["no phase", "W", "Writing the guard"]]);
+  assert.deepEqual([word("run::x"), word("w"), word("i"), one(token(list, "run::x"), "hgl").tag], ["Needs you", "Working", "Idle", "svg"]);
+  assert.ok(!tokens(list).flatMap((n) => walk(n.kids)).some((n) => has(n, "hac") || has(n, "k-la")));
+  assert.ok("data-out" in one(token(list, "run::x"), "hpl").props); // what the key o opens; the token does not draw it (FLOOR_CSS)
+  assert.deepEqual(list.filter((n) => has(n, "fvl")).map((n) => n.kids[0].props.class), ["p-y", "p-r", "p-y"]); // a valve is shut behind what waits for the person, and behind nothing else
+  assert.ok(!list.some((n) => "style" in n.props)); // the CSP
+});
+
+test("a token has the row's own button and form in its first line, where Enter finds it; its open part is the row's, under its line, with the row's key", () => {
+  const merge = token(floor(), "run::x"), row = draw(FLOOR[0]), by = (l) => dos(l).map((n) => [n.props.class, n.props.value]);
+  assert.deepEqual([formsOf(merge), by(merge)], [formsOf(row), by(row)]);
+  assert.ok(dos(walk(one(merge, "fst").kids)).length === 1 && !merge.some((n) => has(n, "fgo")));
+  const open = floor({}, { open: "ask" }), part = one(open, "fopen"), ask = token(open, "ask");
+  assert.deepEqual([part.props["data-row"], one(walk(part.kids), "hopen").props["aria-label"], formsOf(walk(part.kids))], ["ask", "More for Ask", formsOf(draw(FLOOR[2], { open: true }))]);
+  assert.ok(!dos(ask).length && ask.some((n) => n.props["aria-expanded"] === "true"));
+});
+
+test("only a release has its button on the token itself: once, and not while its open part has it", () => {
+  const release = ROW(T("needs", "release", { phase: { at: 5, word: "Live" }, pr: { number: 847, draft: false, checks: "passed" }, line: "" }), { key: "rel", ask: { requests: [Q({ questions: [{ html: "<p>Release?</p>", multi: false, choices: [{ label: "Release now", href: "/release?id=q", hint: "", rec: true, disabled: false }] }] })] } });
+  const of = (open) => token(floor({}, { home: HOME([release]), open }), "rel");
+  assert.deepEqual([txt(one(of(null), "fgo")), dos(of(null)).length, txt(one(of(null), "hnt"))], ["Release now", 1, "#847"]);
+  assert.ok(!of("rel").some((n) => has(n, "fgo")) && !dos(of("rel")).length);
+});
+
+test("a token's link to a review stays while its open part is drawn, as in the row; a greyed button at rest takes no tap from the token", () => {
+  const review = ROW(T("needs", "review", { phase: { at: 3, word: "Review" }, pr: { number: 846, draft: true, checks: "failed" } }), { key: "rev" });
+  const of = (open) => dos(token(floor({}, { home: HOME([review]), open }), "rev")).map((n) => [n.tag, txt(n)]);
+  assert.deepEqual([of(null), of("rev")], [[["a", "Review"]], [["a", "Review"]]]);
+  assert.match(CSS, /\.fst \.hact button:disabled\[title\]\{pointer-events:inherit\}/);
 });
 
 test("Backlog: a row, its Start link, and for one repository the chips; the search box is defaultValue and its form keeps the filters", () => {

@@ -4,7 +4,7 @@ export const TEXT = { xs: 11, sm: 12, base: 13, md: 14, lg: 15, xl: 18, xxl: 20 
 export const SPACE = { 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24 };
 // The colours of the list views, [light, dark]. Three surface tones do the grouping (rail, plate, hi); any other colour is a state: you, run, red. cap: a key's top, wall: its side; p*: the yellow key.
 export const COLORS = {
-  rail: ["#d7dad5", "#1e201e"], plate: ["#e6e8e4", "#272a27"], hi: ["#f6f7f4", "#323632"], hov: ["#edefeb", "#2d302d"], tone: ["#dee1dc", "#3a3e3a"], tone2: ["#d2d6d0", "#454a45"], line: ["#ced2cc", "#393d39"], edge: ["#777e79", "#8b928c"], off: ["#aab1ab", "#565c57"],
+  rail: ["#d7dad5", "#1e201e"], plate: ["#e6e8e4", "#272a27"], hi: ["#f6f7f4", "#323632"], hov: ["#edefeb", "#2d302d"], tone: ["#dee1dc", "#3a3e3a"], tone2: ["#d2d6d0", "#454a45"], line: ["#ced2cc", "#393d39"], edge: ["#777e79", "#8b928c"], off: ["#aab1ab", "#565c57"], pipe: ["#69706b", "#959c96"],
   ink: ["#191b1a", "#eef0eb"], mid: ["#383c39", "#cdd1cb"], mute: ["#525854", "#abb1ab"],
   you: ["#ffc91f", "#ffc91f"], youl: ["#8f6800", "#ffc91f"], yout: ["#6d5000", "#ffd047"], run: ["#1c8657", "#4cc487"], runt: ["#0a5f40", "#74dca7"], red: ["#b3251a", "#ff705c"],
   cap: ["#fdfdfb", "#4e544e"], caph: ["#ffffff", "#5a605a"], wall: ["#949b95", "#101110"], capt: ["#191b1a", "#f4f5f1"], pcap: ["#ffc91f", "#f5c01c"], pcaph: ["#ffd64f", "#ffcf3a"], pwall: ["#a87f00", "#7d5e00"], pt: ["#191b1a", "#17150c"],
