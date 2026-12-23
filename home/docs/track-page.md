@@ -6,7 +6,7 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 The Track page (`GET /track?repo=&path=&tab=` is the shell; the app draws it from `GET /api/track`) shows one track: a row whose item has a worktree links to it (not the row of a release with more than one change, until it is answered).
 
-`tab` is one of `TABS` in `page.js`; none or an unknown one is the Overview (the plan's tasks). Every tab is always there: `tabs` in the JSON gives each its name, its count and `empty`, and `tabEmpty` in `app/logic.js` is the one place that says what an empty tab says and its one way on, so a tab is never blank (a Sandboxed run has a Chat tab that says it has none).
+Every tab is always there: `tabs` in the JSON gives each its name, its count and `empty`, and `tabEmpty` in `app/logic.js` is the one place that says what an empty tab says and its one way on, so a tab is never blank (a Sandboxed run has a Chat tab that says it has none).
 
 The server compares `path` with its own rows and never opens it. Each form there also sends `track` (the worktree) and `tab`, so every way back leads to that page; a new form does the same.
 
@@ -17,8 +17,6 @@ The foot is on every tab but under an open editor and over a chat, and holds the
 It has two frames and is one component: `page`, alone in the place of the list (no list and no floating bars; the way back leads to the list the person came from, with its filter and grouping), and `peek`, beside the list.
 
 The card (`Card`) has the state, what is asked and the row's buttons but Open agent, by the list's own `Ask` and `Acts`: it is on the Overview, and on every other tab while the track waits for the person, but not over an open editor.
-
-When the frame is 900 px or wider the facts are a column of their own, else they are the end of the Overview (`TRACK_CSS`, container `track`).
 
 Inside `.track` the older colour names (`--bg`, `--fg`, …) are set to the list's colours once, so the chat, the editor and the markdown need no colours of their own there.
 
@@ -44,8 +42,6 @@ The Track page hides Edit when an engine run owns the worktree. `saveDoc` reads 
 
 A refusal or completed save needing attention keeps the editor and its original text, base and filename: the app's JSON answer carries only its own message (`said` is left alone, as the other posts do), and transport and network failures keep the current editor, and newer typing during a save stays unsaved, using the confirmed submitted text as its next merge base (`afterSave`).
 
-`docKeep` keeps an open editor (its text and base) through a live update of the track.
-
 A form posted without JSON gets a 303 or a plain 409 text, also when the track is gone. The text says whether the file was written: a save that needs attention (`done.bad`) is a 409 too.
 
 ## The Chat tab
@@ -69,8 +65,6 @@ A request is answered on the card of the open track (`rail.ask` in its data).
 A Full access run with a `chat` key and no relay has the Chat tab too (`termOf` and `chatOf` in `server.js`): a live relay wins over a terminal chat in the same worktree, but an ended relay (state `gone`) does not hide it. Its stream is `muster chat watch <card> --session=<the chat id>`, and its stream place carries `term`, `interrupt` and `reply`. `POST /chat/send` runs the loader core's `reply` and `POST /chat/stop` its `interrupt`; the other chat posts answer 400.
 
 The chat id of a terminal chat is the agent's session id. Its state is the engine's `chat.state` (working, blocked, idle) and its Send follows `chat.reply`: both are of the chat's own session, and Home never works them out from the run's state or the run's `reply`.
-
-`termControls` in `model.js` gives the terminal’s disabled reasons.
 
 Every kind stops by its inbox or, for Codex, its own app-server; nothing is pressed in a terminal.
 
@@ -114,15 +108,13 @@ The chat mounts only when its tab is shown for the first time for this track and
 
 A picture is uploaded at once, when it is picked, pasted or dropped: `POST /chat/upload?repo&track&chat` takes the raw bytes and answers `{ ok, id }` or `{ ok: false, said }` (`save` in `pictures.js` finds the kind by the file's first bytes, never by its name or the browser's type; a body over `MAX_PICTURE` is a 413 as it arrives).
 
-The folder is Home's own, `forge-chat-pictures` in the real temporary folder, mode 0700 and owned by the user (`uploadsDir`, else Pictures are off with the reason); `sweep` removes files older than 7 days when `serve` starts, and the folder holds at most 200.
-
 The send posts ids (`image`), never paths: `pathOf` turns each id into a file of that folder (a regular file, no symlink) and the path goes to the engine (`muster relay send --image`, `muster reply --image`).
 
 The limit is `MAX_PICTURE` = 7 MiB in `home/pictures.js` (as base64 9.8 MB, under the 10 MB a model takes for one picture, #798); `app/logic.js` holds a copy that a test keeps equal, because a browser cannot import `pictures.js`.
 
 One rule, `sendable` in `logic.js`, says whether a message can be sent, for the button, Enter and the form's submit alike.
 
-`sendable` also refuses more than 4 pictures, and a paste of a picture with words keeps the words in the box (only the file names Finder adds are left out).
+A paste of a picture with words keeps the words in the box (only the file names Finder adds are left out).
 
 Thumbs are not kept when the chat unmounts (typed text is).
 
@@ -135,8 +127,6 @@ A picture of the log that fails is asked for once more after 1.5 s: the first pi
 A tool's pictures come in the event field `pictures` and sit in its group; a tool's picture the engine did not keep comes as `dropped: true` on the event (`slim` cuts the content) and draws "Picture (not kept)".
 
 A terminal chat's person message names its pictures in the text, as a run of `Picture: <path>` entries at its end (`unnamed` in `chat-page.js`, for `said` and for chunks alike; one in the middle is the person's own words).
-
-A piece of a person's message carries `pics`, the base names of its pictures (Home's upload ids).
 
 ## Chat activity
 
