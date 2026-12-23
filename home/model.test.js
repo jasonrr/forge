@@ -19,17 +19,6 @@ test("parseWorktrees: first is main, detached has no branch, prunable is dropped
   ]);
 });
 
-test("Home keeps real tracks but drops locked and unlocked Claude subagent worktrees after branch renames", () => {
-  const porcelain = WT + [
-    ["/r/.claude/worktrees/agent-a8fbab79c3994860b", "feat/agents-md-map", "\nlocked claude agent agent-a8fbab79c3994860b (pid 6678)"],
-    ["/r/.claude/worktrees/agent-a7867a99594958e53", "feat/home-agents-md-map", ""],
-    ["/r/.claude/worktrees/agent-notes", "feat/agent-notes", ""],
-    ["/h/.herdr/worktrees/r/agent-a8fbab79c3994860b", "feat/real-track", ""],
-  ].map(([path, branch, lock]) => `\nworktree ${path}\nHEAD eee\nbranch refs/heads/${branch}${lock}\n`).join("");
-  const worktrees = parseWorktrees(porcelain);
-  assert.deepEqual(tracks({ worktrees }).map((t) => t.branch), ["feat/ring", "(detached)", "feat/agent-notes", "feat/real-track"]);
-});
-
 test("progress counts PR checklist boxes", () => {
   assert.deepEqual(progress("Plan: x\n\n- [x] T1 — a\n- [ ] T2 — b\n- [x] T3 — c\n\nAfter merge:\n- [ ] run the installer\n"), { done: 2, total: 3 });
   assert.deepEqual(progress(null), { done: 0, total: 0 });
@@ -451,6 +440,29 @@ test("REPO_SCRIPT: runs against a real repo with a linked worktree (a space in i
     assert.equal(p.ahead, 1); assert.ok(p.age > 1600000000); assert.equal(p.designText, "Closes #12 and #13");
     assert.throws(() => execFileSync("sh", ["-c", REPO_SCRIPT], { cwd: dir, stdio: "pipe" })); // not a repo: non-zero, never an empty success
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("Home drops Claude's marked helper checkouts but keeps ordinary and explicitly named worktrees", () => {
+  const root = realpathSync(mkdtempSync(`${tmpdir()}/forge helper tracks-`));
+  const git = (cwd, ...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...a], { cwd, stdio: "pipe" }).toString().trim();
+  try {
+    git(root, "init", "-q"); git(root, "commit", "--allow-empty", "-qm", "init");
+    for (const [name, branch, marked, locked] of [
+      ["agent-a8fbab79c3994860b", "feat/agents-md-map", true, true],
+      ["agent-a7867a99594958e53", "feat/home-agents-md-map", true, false],
+      ["agent-a1111111111111111", "feat/real-track", false, false],
+      ["agent-notes", "feat/agent-notes", true, false],
+    ]) {
+      const wt = `${root}/.claude/worktrees/${name}`;
+      git(root, "worktree", "add", "-q", "-b", branch, wt);
+      if (marked) writeFileSync(`${git(wt, "rev-parse", "--absolute-git-dir")}/CLAUDE_BASE`, `${git(wt, "rev-parse", "HEAD")}\n`);
+      if (locked) git(root, "worktree", "lock", "--reason", `claude agent ${name} (pid 6678)`, wt);
+    }
+    const r = parseRepo(execFileSync("sh", ["-c", REPO_SCRIPT], { cwd: root }).toString());
+    assert.match(r.porcelain, /branch refs\/heads\/feat\/home-agents-md-map/);
+    const worktrees = parseWorktrees(r.porcelain, r.claudeBases);
+    assert.deepEqual(tracks({ worktrees }).map((t) => t.branch).sort(), ["feat/agent-notes", "feat/real-track"]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test("slimIssue keeps what the views read, with the whole body (search), cut only past the cap", () => {

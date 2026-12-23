@@ -490,4 +490,4 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## claude-subagent-worktrees (2026-12-23)
 
-- Git still lists a Claude subagent checkout after it changes to a normal feature branch or loses its lock → Home identifies those helper checkouts by their native directory name, not branch, lock, or agent status.
+- Git still lists a Claude subagent checkout after it changes to a normal feature branch or loses its lock → check its native directory name and `CLAUDE_BASE` in the linked Git metadata. A name alone can also belong to an ordinary checkout.

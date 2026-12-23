@@ -4,14 +4,14 @@ import { TONE_LABEL } from "./design.js";
 export const DONE_WINDOW_MS = 7 * 86400 * 1000; // merged PRs stay under Done this long after their worktree is gone — gh is the memory, nothing is stored
 
 // `git worktree list --porcelain`: blocks of "worktree <path>\nHEAD <sha>\n(branch refs/heads/x|detached)"; the first block is the main checkout.
-export function parseWorktrees(porcelain) {
+export function parseWorktrees(porcelain, claudeBases) {
   const out = [];
   for (const block of (porcelain ?? "").trim().split(/\n\n+/)) {
     const lines = block.split("\n");
     const path = lines.find((l) => l.startsWith("worktree "))?.slice(9);
     if (!path || lines.some((l) => l.startsWith("prunable"))) continue; // gone from disk: not a track
-    // shortcut: Claude's observed subagent directory survives branch renames and unlocks; revisit if Claude changes its native name format.
-    if (out.length && /\/\.claude\/worktrees\/agent-[0-9a-f]{17}$/.test(path)) continue;
+    // shortcut: Claude's native helper name and Git marker survive rename and unlock; revisit if Claude changes either.
+    if (out.length && claudeBases?.has(path) && /\/\.claude\/worktrees\/agent-[0-9a-f]{17}$/.test(path)) continue;
     const branch = lines.find((l) => l.startsWith("branch "))?.slice(7).replace(/^refs\/heads\//, "") ?? null;
     out.push({ path, branch, main: out.length === 0 });
   }
@@ -1076,6 +1076,11 @@ printf '@@base %s\\n@@worktrees\\n%s\\n@@status\\n' "$b" "$wl"
 g -c core.quotePath=false status --porcelain --untracked-files=all -- docs/decisions docs/plans || echo '@@nostatus'
 printf '%s\\n' "$wl" | sed -n 's/^worktree //p' | sed 1d | while IFS= read -r w; do
   [ -d "$w" ] || continue
+  case "$w" in
+    */.claude/worktrees/agent-*)
+      marker=$(g -C "$w" rev-parse --path-format=absolute --git-path CLAUDE_BASE 2>/dev/null) &&
+        [ -f "$marker" ] && printf '@@claudebase %s\\n' "$w" ;;
+  esac
   printf '@@wt %s\\n' "$w"
   f=$(g -C "$w" -c core.quotePath=false diff --name-only --diff-filter=A "$b...HEAD" -- docs/decisions docs/plans 2>/dev/null; g -C "$w" -c core.quotePath=false ls-files --others --exclude-standard docs/decisions docs/plans 2>/dev/null)
   f=$(printf '%s\\n' "$f" | grep -E '^docs/(decisions|plans)/[^/]*\\.md$') # only the documents: a folder of pictures beside a design sorts before it
@@ -1085,14 +1090,14 @@ printf '%s\\n' "$wl" | sed -n 's/^worktree //p' | sed 1d | while IFS= read -r w;
   [ -n "$d" ] && grep '#[0-9]' "$w/$d"
 done
 exit 0`;
-// -> { base, porcelain, status (null: git status could not run), per: { <worktree path>: { files, age, ahead, designText } } }.
+// -> { base, porcelain, status (null: git status could not run), claudeBases: Set<path>, per: { <worktree path>: { files, age, ahead, designText } } }.
 // age/ahead null = could not read (the caller keeps what it had). designText holds only the design's lines with a #ref: all tracks() reads.
 export function parseRepo(out) {
-  const r = { base: "main", porcelain: "", status: "", per: {} }, wl = [], st = [];
+  const r = { base: "main", porcelain: "", status: "", claudeBases: new Set(), per: {} }, wl = [], st = [];
   let sec = null, cur = null;
   const num = (v) => (/^\d+$/.test(v) ? Number(v) : null);
   for (const line of (out ?? "").split("\n")) {
-    const m = /^@@(base|worktrees|status|nostatus|wt|age|ahead|design)(?: (.*))?$/.exec(line);
+    const m = /^@@(base|worktrees|status|nostatus|claudebase|wt|age|ahead|design)(?: (.*))?$/.exec(line);
     if (!m) {
       if (sec === "worktrees") wl.push(line); else if (sec === "status" && line) st.push(line);
       else if (sec === "wt" && line) cur.files.push(line); else if (sec === "design" && line) cur.design.push(line);
@@ -1101,6 +1106,7 @@ export function parseRepo(out) {
     const [, k, v = ""] = m;
     if (k === "base") r.base = v || "main";
     else if (k === "nostatus") r.status = null;
+    else if (k === "claudebase") r.claudeBases.add(v);
     else if (k === "wt") r.per[v] = cur = { files: [], age: null, ahead: null, design: [] };
     else if (k === "age") cur.age = num(v);
     else if (k === "ahead") cur.ahead = num(v);
