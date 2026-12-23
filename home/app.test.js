@@ -749,6 +749,7 @@ test("a paste of pictures: the files, and whether its text is only their names; 
   const a = { name: "a.png", type: "image/png", size: 1 }, paste = (files, text) => pastedFrom({ files, getData: () => text });
   assert.deepEqual([paste([a], "a.png\n"), paste([a], ""), paste([a], "look at this")], [{ files: [a], only: true }, { files: [a], only: true }, { files: [a], only: false }]);
   assert.deepEqual([paste([], "words"), paste([{ name: "a.txt", type: "text/plain", size: 1 }], "")], [null, null]);
+  for (const f of [{ ...a, size: MAX_PICTURE + 1 }, { name: "a.svg", type: "image/svg+xml", size: 1 }]) assert.equal(takeable(paste([f], "").files, 0).refused.length, 1); // a paste that is refused says why
   const real = globalThis.fetch, up = async (answer) => { globalThis.fetch = answer; return uploadPicture("/start/upload", a); };
   t.after(() => { globalThis.fetch = real; });
   assert.deepEqual(await up(async () => new Response('{"ok":true,"id":"i1"}')), { ok: true, id: "i1" });

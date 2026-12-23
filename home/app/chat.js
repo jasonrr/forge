@@ -21,10 +21,10 @@ export const uploadPicture = async (address, file) => {
     return { said: status === 413 ? "A picture is at most 7 MiB." : status >= 400 ? `Not added: the server refused it (${status}).` : "No answer came from web Home." };
   }
 };
-// What a paste holds for a chat or a start: null when none of its files is a picture that is taken. only: its text is nothing but the names of the files (Finder puts them there), so it does not go into the box.
+// What a paste holds for a chat or a start: null when none of its files is a picture. One that is too big or of another kind is given too, so takeable says why it is refused. only: its text is nothing but the names of the files (Finder puts them there), so it does not go into the box.
 export const pastedFrom = (data) => {
   const files = [...data.files];
-  if (!files.some((f) => takeable([f], 0).take.length)) return null;
+  if (!files.some((f) => f.type.startsWith("image/"))) return null;
   return { files, only: data.getData("text/plain").split("\n").map((l) => l.trim()).filter(Boolean).every((l) => files.some((f) => f.name === l)) };
 };
 
