@@ -1997,4 +1997,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - "Read the body with `2>/dev/null`" was written here three times and in the skill's own command, and the hint still got into pull request bodies, because an agent writes such a command again in its own words → when a rule only holds if each agent copies a command exactly, put the command in a script (`hooks/pr-tasks.sh`).
 - `home/contract.test.js` holds words of the skills, so a changed command in `skills/*/SKILL.md` fails there and not in `hooks/*.test.sh` → run `node --test home/*.test.js` after a change to a skill.
-- `gh pr list --head <branch>` matches the branch's name only and lists a fork's pull request too → put this repository's own first (`isCrossRepository`) before you write to one.
+- `gh pr list --head <branch>` matches the branch's name only and lists a fork's pull request too → before you write to one, check that it is this repository's (`isCrossRepository`) or that its `headRefOid` is in the branch. To sort the own one first is not enough: with no own one open, the fork's is taken.

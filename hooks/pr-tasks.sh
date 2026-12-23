@@ -13,9 +13,10 @@ case "$#:${1:-}" in
 esac
 branch=$(git branch --show-current)
 [ -n "$branch" ] || die "no branch is checked out"
-list=$(gh pr list --head "$branch" --state open --json number,body,isCrossRepository) || die "gh could not read the pull request of $branch"
-# --head knows only the branch's name, so a fork's pull request can be in the list: this repository's own comes first.
-own=$(jq -c 'sort_by(.isCrossRepository)[0] // empty' <<< "$list") || die "jq could not read what gh printed"
+list=$(gh pr list --head "$branch" --state open --json number,body,isCrossRepository,headRefOid) || die "gh could not read the pull request of $branch"
+# --head knows only the branch's name, so a stranger's fork can be in the list. A fork's pull request is this branch's
+# only when its last commit is in this branch (a person who works from their own fork).
+own=$(jq -c --arg mine "$(git rev-list -n 500 HEAD)" 'map(select((.isCrossRepository | not) or (.headRefOid as $o | $mine | contains($o)))) | sort_by(.isCrossRepository)[0] // empty' <<< "$list") || die "jq could not read what gh printed"
 [ -n "$own" ] || die "$branch has no open pull request"
 pr=$(jq -r .number <<< "$own")
 body=$(jq -r .body <<< "$own")
