@@ -1,0 +1,67 @@
+diff --git a/engine/muster/track.py b/engine/muster/track.py
+index 0b0e273..b0e9174 100644
+--- a/engine/muster/track.py
++++ b/engine/muster/track.py
+@@ -1,4 +1,5 @@
+ """A Full access run's record: one run.json of kind full-access for a linked worktree, made by `muster track`."""
++import contextlib
+ import fcntl
+ import hashlib
+ import json
+@@ -400,10 +401,15 @@ def closed_before(pr, made):
+ 
+ 
+ def reread(card):
+-    """Mark the saved pull request reading old, so the next sweep reads GitHub again."""
++    """Mark the saved pull request reading old, so the next sweep reads GitHub again. Never raises OSError: a save that
++    fails (a full disk, an unwritable run folder) is logged, and a log that fails too (the same full disk) is dropped."""
+     path = runs.run_dir(card) / "pr.json"
+     if path.exists():
+-        core.save_json(path, {**pr_of(card), "at": 0, "tried": 0})
++        try:
++            core.save_json(path, {**pr_of(card), "at": 0, "tried": 0})
++        except OSError as error:
++            with contextlib.suppress(OSError):  # the log is on the same disk
++                core.log("track", f"{card}: pull request reread not saved: {error}")
+ 
+ 
+ def read_pr(run, now, force=False):
+diff --git a/engine/tests/test_track_merge.py b/engine/tests/test_track_merge.py
+index e91992e..e6b4072 100644
+--- a/engine/tests/test_track_merge.py
++++ b/engine/tests/test_track_merge.py
+@@ -1,4 +1,5 @@
+ """A ready pull request of a Full access run gets a Merge request, and the tap merges it."""
++import errno
+ import json
+ 
+ import pytest
+@@ -136,6 +137,28 @@ def test_the_tap_on_a_merged_pull_request_makes_the_next_sweep_read_it_again(gh,
+     assert [r["status"] for r in builds()] == ["failed"]
+ 
+ 
++def disk_full_for_pr_json(monkeypatch):
++    """core.save_json fails for runs/<card>/pr.json only, as on a full disk; every other file saves."""
++    real = core.save_json
++
++    def save(path, data):
++        if path.name == "pr.json":
++            raise OSError(errno.ENOSPC, "No space left on device")
++        return real(path, data)
++
++    monkeypatch.setattr(core, "save_json", save)
++
++
++def test_an_unwritable_pr_json_does_not_stop_a_dead_request_from_ending(gh, monkeypatch):
++    sweep()
++    (req,) = builds()
++    gh.pr["state"] = "CLOSED"
++    disk_full_for_pr_json(monkeypatch)
++    assert "CLOSED" in decisions.obsolete(req)
++    assert track.pr_of(CARD)["at"] == NOW  # the old reading stays: the save did not happen
++    assert f"{CARD}: pull request reread not saved" in core.log_path("track").read_text()
++
++
+ def tap(capsys, req):
+     code = cli.standalone(["decisions", "answer", req["id"], "--choice", LABEL])
+     capsys.readouterr()

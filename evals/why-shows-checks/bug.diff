@@ -1,0 +1,74 @@
+diff --git a/engine/muster/progress.py b/engine/muster/progress.py
+index 839653c..ca4f5ac 100644
+--- a/engine/muster/progress.py
++++ b/engine/muster/progress.py
+@@ -276,6 +276,29 @@ def state(run_card, now, waits, ref, archived, got=None):
+     return "working", f"{WORKING}last activity {ago(tool, now)}", False
+ 
+ 
++def build_request(run_card):
++    """The run's open or answered build request (its reviewed pull request's), or None."""
++    from . import decisions  # lazy: decisions imports progress
++
++    return next((r for r in decisions.for_run_card(run_card)
++                 if r.get("kind") == "build" and r.get("status") in ("open", "answered")), None)
++
++
++def why_line(state, actor, run_card):
++    """status's why for a covered run: the table's line (states.why), plus at recommended the check result of the
++    run's build request. None for a pair the table lacks."""
++    from . import decisions, states  # lazy: both import this module or its neighbours
++
++    line = states.why(state, actor)
++    if line is None or state != "recommended" or actor != "human":
++        return line
++    req = build_request(run_card)
++    result = ((decisions.checks_of(req) if req else None) or {}).get("result")
++    if result in (None, "passed"):
++        return line
++    return line + (" · checks running" if result == "running" else f" · {result}")
++
++
+ def told(got, run_card, now, waits, m, read, rel, who):
+     """(key, text, final) for a run the state table places (states.check's tuple `got`): its words follow the table's
+     state and who acts, not file times. A pair the table lacks gets the state's name and its one-line reason."""
+@@ -295,8 +318,7 @@ def told(got, run_card, now, waits, m, read, rel, who):
+         first, counts = min(t for t, _ in waits), collections.Counter(w for _, w in waits)
+         what = ", ".join(w if n == 1 else f"{n} {w}s" for w, n in counts.items())
+         decision = f"🟡 Your decision: {what} · since {hm(first)}"
+-    req = next((r for r in decisions.for_run_card(run_card)
+-                if r.get("kind") == "build" and r.get("status") in ("open", "answered")), None)
++    req = build_request(run_card)
+     rec = (req or {}).get("recommended")
+     reviewed = f" · reviewed: {rec}" if rec else ""
+     c = (decisions.checks_of(req) if req else None) or {}
+diff --git a/engine/muster/status.py b/engine/muster/status.py
+index 1155eca..4f7e86d 100644
+--- a/engine/muster/status.py
++++ b/engine/muster/status.py
+@@ -67,7 +67,7 @@ def entry(card, rec, file, now, waits, board, requests):
+             run_state = got[0]
+             if got[0] is not None:
+                 actor = progress.who_acts(got, waits.get(card, []), card)
+-                why = states.why(got[0], actor)
++                why = progress.why_line(got[0], actor, card)  # the table's line, and at recommended the check result
+             shown = got[2] == "illegal" or got[2] == "stuck" and got[1] != "session"  # a session's agent is not asked here
+             if shown and states.key(card, got[0], got[2]) in states.told(card):  # only what the sweep told
+                 problem = states.said(got[0], got[2], got[3], got[4])  # illegal or stuck: status sees no other
+diff --git a/engine/tests/test_progress.py b/engine/tests/test_progress.py
+index a9ca5e6..9c907d1 100644
+--- a/engine/tests/test_progress.py
++++ b/engine/tests/test_progress.py
+@@ -493,3 +493,12 @@ def test_state_uses_the_table_for_a_covered_run():
+     assert progress.state(L, NOW, [], None, False)[0] == "turn"
+     assert progress.state(L, NOW, [], None, False, got=("working", "session", None, {}, 0.0))[0] == "working"
+     assert progress.state(L, NOW, [], None, False, got=(None, None, "illegal", {}, 0.0))[0] == "turn"
++
++
++def test_why_line_names_a_check_that_did_not_pass(monkeypatch):
++    req = {"id": "r1", "run_card": L, "kind": "build", "status": "open", "recommended": "merge", "head": "abc"}
++    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [req])
++    monkeypatch.setattr(decisions, "checks_of",
++                        lambda r: {"head": "abc", "result": "the check engine did not pass", "at": NOW})
++    line = progress.why_line("recommended", "human", L)
++    assert line == states.why("recommended", "human") + " · the check engine did not pass"

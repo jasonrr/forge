@@ -1,0 +1,74 @@
+diff --git a/engine/muster/adhoc.py b/engine/muster/adhoc.py
+index 927fff7..6d6d6a3 100644
+--- a/engine/muster/adhoc.py
++++ b/engine/muster/adhoc.py
+@@ -230,8 +230,12 @@ def deliver(run, entry):
+     # (muster/states.py); after the pull request ended nothing asks the human and the run still reads asking, issue #397
+     if event == "ended":  # before the archived check: an archived run card's wait card closes too
+         events.close_wait(directory, event)
+-        if events.status(card) == "done":  # the human is asked anew about a reopened pull request's stopped revision
+-            (directory / "idle.json").unlink(missing_ok=True)
++        run_card_status, path = events.status(card), directory / "idle.json"
++        if run_card_status == "done":  # the human is asked anew about a reopened pull request's stopped revision
++            path.unlink(missing_ok=True)
++        elif run_card_status != "archived" and (idle := read_idle(path)):
++            # An ad-hoc run's idle page (end_wait). Its "paged" mark goes with it (issue #225).
++            core.save_json(path, {"seq": idle.get("seq"), "since": int(time.time())})
+         return None
+     run_card_status = events.status(card)
+     if run_card_status == "archived":
+@@ -364,6 +368,9 @@ def reconcile(run):
+         core.save_json(idle_file, {"seq": agent.get("state_change_seq"), "since": int(time.time())})
+         runs.enqueue(card, "stop", "the agent is idle")
+     elif time.time() - idle["since"] >= IDLE_AFTER and not idle.get("paged"):
++        if ended(run) is not None:  # no page while the branch's pull request is merged or closed (issue #225)
++            core.save_json(idle_file, {**idle, "since": int(time.time())})
++            return
+         runs.enqueue(card, "idle", f"{IDLE}{IDLE_AFTER // 60} minutes")
+         core.save_json(idle_file, {**idle, "paged": True})  # after: a crash between the two pages twice, not never
+ 
+diff --git a/engine/tests/test_runs.py b/engine/tests/test_runs.py
+index 5fb29d1..267c14c 100644
+--- a/engine/tests/test_runs.py
++++ b/engine/tests/test_runs.py
+@@ -408,6 +408,40 @@ def test_an_agent_that_moves_restarts_the_idle_clock(board, run1):
+     assert not idle.exists()
+ 
+ 
++def closed_under_the_idle_page(board, run1):
++    """The idle page opened, then its pull request closed: muster closed the page. Returns ten_minutes_on()."""
++    board.update(agent="idle", prs=[PR], dirty=" M a.py\n")
++    idle = run1 / "idle.json"
++
++    def ten_minutes_on():
++        idle.write_text(json.dumps(json.loads(idle.read_text()) | {"since": int(time.time()) - 11 * 60}))
++        runs.flush()
++        runs.flush()
++
++    runs.flush()
++    ten_minutes_on()
++    assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"}
++    closed_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5))  # after the page opened
++    board["prs"] = [PR | {"state": "CLOSED", "closedAt": closed_at}]
++    runs.flush()
++    assert board["cards"]["t_wait1"] == "archived" and not (run1 / "muster-wait").exists()
++    return ten_minutes_on
++
++
++def test_a_reopened_pull_request_is_paged_again(board, run1):
++    """Issue #225: the pull request closed under the idle page and opened again, and the agent never moved."""
++    ten_minutes_on = closed_under_the_idle_page(board, run1)
++    ten_minutes_on()
++    assert board["blocks"] == {"t_wait1": 1}  # nobody is asked while it stays closed
++    board["prs"] = [PR]  # the human reopens it
++    ten_minutes_on()
++    assert board["cards"]["t_wait2"] == "blocked" and board["blocks"] == {"t_wait1": 1, "t_wait2": 1}
++    assert block_text(board, "t_wait2") == ("The agent has been idle for 10 minutes and is not finished: "
++                                            "some changes are not committed.")
++    ten_minutes_on()
++    assert board["blocks"] == {"t_wait1": 1, "t_wait2": 1}  # once per reopen
++
++
+ def test_missed_callback_a_gone_pane_blocks_the_run_card(board, run1):
+     board["agent"] = None
+     runs.flush()
