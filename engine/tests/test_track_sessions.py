@@ -238,10 +238,18 @@ def test_stop_counts_the_helpers_that_still_run(monkeypatch, card):
     assert saved(card)["stop_at"] == saved(card)["at"]
 
 
-def test_a_background_shell_is_no_helper(monkeypatch, card):
-    hook(monkeypatch, card, "prompt", prompt="go")
-    hook(monkeypatch, card, "stop", background_tasks=STOPS["shell"]["background_tasks"])
-    assert "helpers" not in saved(card) and "stop_at" in saved(card)
+def test_a_background_command_holds_the_run_until_it_wakes_the_agent(monkeypatch, card):
+    """The agent ended its turn to wait for its own command (a test run, a wait for CI): the row must not say that the
+    agent waits for the person. The command's end wakes the agent, and the next Stop has none."""
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=100)
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=101, background_tasks=STOPS["shell"]["background_tasks"])
+    assert "helpers" not in saved(card) and saved(card)["commands"] == 1
+    assert state(card, 102) == "wrapping" and state(card, 101 + track.WRAP) == "waiting"  # a server that never ends
+    assert [line["event"] for line in logged(card)] == ["prompt"]  # the log opens no wait
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="<task-notification>done", at=103)
+    assert "commands" not in saved(card)
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=104, background_tasks=[])
+    assert "commands" not in saved(card) and state(card, 105) == "waiting"
 
 
 def test_the_next_prompt_and_the_next_stop_clear_the_helpers(monkeypatch, card):
@@ -356,7 +364,7 @@ def test_a_helper_s_question_and_the_parent_s_own(monkeypatch, card):
     hook(monkeypatch, card, "stop", hook_event_name="Stop", at=132, background_tasks=[{"type": "local_workflow", "status": "running"}])
     assert state(card, 133) == "asking"
     hook(monkeypatch, card, "stop", hook_event_name="Stop", at=134, background_tasks=[{"type": "shell", "status": "running"}])
-    assert state(card, 135) == "waiting"
+    assert state(card, 135) == "wrapping" and "helper_asks" not in saved(card)
     hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", at=140)
     hook(monkeypatch, card, "ask", at=141, **HELPER_ASK)  # after the session ended
     assert "helper_asks" not in saved(card)

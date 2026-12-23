@@ -207,6 +207,23 @@ def test_wrapping_while_helpers_run(run):
     assert got(run)[0] == "wrapping"
 
 
+def test_a_background_command_takes_the_place_of_the_agent_waits_for_you_only(run, monkeypatch):
+    """The command may wait for the merge itself (gh event listen), so it never takes a Merge away (review of PR #936)."""
+    from muster import decisions, progress
+
+    session("s1", commands=2, stop_at=NOW - 10)
+    assert got(run) == ("wrapping", "nobody", "2 background commands still running")
+    assert not track.busy(CARD, NOW)
+    pr("ready", head="h")
+    monkeypatch.setattr(progress, "build_request", lambda card: {"head": "h"})
+    monkeypatch.setattr(decisions, "unready", lambda req, now=None, **kw: None)
+    assert got(run)[:2] == ("ready", "human")
+    monkeypatch.setattr(decisions, "unready", lambda req, now=None, **kw: {"label": "M", "why": "it conflicts with main", "stuck": True})
+    assert got(run) == ("wrapping", "nobody", "2 background commands still running")  # the agent may be at the fix
+    session("s1", commands=2, stop_at=NOW - 10, gone=True)
+    assert got(run)[0] == "waiting"
+
+
 def test_wrapping_wins_over_a_ready_pull_request(run):
     pr("ready")
     session("s1", helpers=2, stop_at=NOW - 10)
