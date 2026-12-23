@@ -1,0 +1,82 @@
+// Update and restart from Home: this checkout's own scripts/forge, one job at a time. Home restarts last, because launchd ends this process and every command it started with it.
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+const at = (path) => fileURLToPath(new URL(path, import.meta.url));
+// Both: an agent or a server that Home started inherits the name, but its parent is not launchd.
+export const startedByLaunchd = (env = process.env, parent = process.ppid) => env.XPC_SERVICE_NAME === "com.forge.home" && parent === 1;
+const BY_HAND = "This Home was not started by launchd, so it cannot restart itself. Stop it, then run its command again.";
+
+// The updater's lines, sorted. A state that is not known here goes to hand with its words, so nothing the updater says gets lost.
+const MOVES = ["available", "pending", "installed"], SAME = ["current"], DONE = ["updated", "restarted"], QUIET = ["observed", "compatible", "not installed", "blocked", "skipped"]; // blocked: a part that waits for the checkout, whose own line says why
+const CHECKOUT = "Forge checkout";
+export function sorted(text) {
+  const out = { moves: [], same: [], done: [], hand: [], checkout: null, any: false };
+  for (const line of text.split("\n")) {
+    if (!line.trim() || /^\s/.test(line)) continue; // indented: a hint about the line above, for a terminal
+    const m = /^([a-z][a-z ]*): ([^(;]+)(.*)$/.exec(line);
+    if (!m) { out.hand.push(line); continue; }
+    const state = m[1], name = m[2].trim(), why = m[3].trim().replace(/^\((.*)\)$/, "$1");
+    out.any = true;
+    if (name === CHECKOUT) out.checkout = { state, why };
+    if (MOVES.includes(state)) out.moves.push({ state, name });
+    else if (SAME.includes(state)) out.same.push(name);
+    else if (DONE.includes(state)) out.done.push(name);
+    else if (!QUIET.includes(state) && name !== CHECKOUT) out.hand.push(why ? `${name}: ${why}` : name);
+  }
+  return out;
+}
+const shas = (why) => (/([0-9a-f]{7,40}) → ([0-9a-f]{7,40})/.exec(why ?? "") ?? []).slice(1).map((s) => s.slice(0, 7));
+
+// What `forge update --check` found. update: the button can update something.
+export function checked(text) {
+  const { moves, same, hand, checkout, any } = sorted(text);
+  if (!any) throw new Error("The check gave no answer that Home can read.");
+  const refused = checkout && !["available", "current"].includes(checkout.state) ? checkout.why || checkout.state : null;
+  const update = !refused && moves.some((m) => m.state === "available"), [from = null, to = null] = checkout?.state === "available" ? shas(checkout.why) : [];
+  return { refused, from, to, now: checkout?.state === "current" ? checkout.why.slice(0, 7) : null, update, will: update ? moves.map((m) => m.name) : [], hand, same };
+}
+
+const updatedTo = (text) => {
+  const { done, hand, checkout } = sorted(text), to = checkout?.state === "updated" ? shas(checkout.why)[1] : null;
+  if (checkout && !["updated", "current"].includes(checkout.state)) return { title: "Forge's own code was not updated. Home restarted.", hand: [checkout.why || checkout.state, ...hand], bad: true };
+  if (!checkout) return { title: "The update did not run. Home restarted.", hand, bad: true }; // another update holds the lock, or the launcher found no Python
+  return { title: to ? `Forge is updated to ${to}.` : done.length ? `Updated: ${done.join(", ")}.` : "Nothing was updated. Home restarted.", hand, bad: false };
+};
+
+// exec: the adapter's run. launchd: true when this process is the launchd agent.
+export function makeUpdate({ exec, launchd = startedByLaunchd(), forge = at("../scripts/forge"), server = at("./server.js"), node = process.execPath, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  const boot = randomUUID(), off = launchd ? null : BY_HAND; // boot: another one tells a page that Home restarted
+  let run = null, checking = null; // run: { step, done, title, hand, bad, result }
+  const job = async (update, gate) => {
+    let result = { title: "Home restarted.", hand: [], bad: false };
+    const step = (text) => { run = { ...run, step: text }; };
+    const stop = (title, more = []) => { run = { step: null, done: true, title, hand: [...more, ...result.hand], bad: true, result: null }; gate.open(); };
+    try {
+      if (update) {
+        step("Updating Forge…");
+        try { result = updatedTo((await exec(forge, ["update"], { timeout: 20 * 60000 })).stdout); } catch { result = { title: "The update did not end. Home restarted.", hand: ["Forge: the update did not end; open this box again to see what is left"], bad: true }; }
+      }
+      step("Waiting for other actions to end…");
+      await gate.shut();
+      step("Restarting muster serve…");
+      try { result.hand.push(...sorted((await exec(forge, ["restart", "relay"], { timeout: 120000 })).stdout).hand); } catch { result.hand.push("muster serve: the restart did not end"); }
+      step("Trying the new Home code…");
+      const tried = await exec(node, ["--input-type=module", "-e", "await import(process.argv[2]);", "--", "try", server], { timeout: 30000 }).catch(() => null);
+      if (tried?.code !== 0) return stop("The new Home code does not start, so Home was not restarted.");
+      run = { ...run, step: "Restarting Home…", result };
+      await wait(3000); // each open page asks once a second: it has the result before Home goes
+      const r = await exec(forge, ["restart", "home"], { timeout: 30000 }).catch(() => null);
+      if (r?.code !== 0) { const out = r?.stdout ?? "", { hand } = sorted(out); return stop("Home did not restart.", hand.length ? hand : out.split("\n").filter((l) => l.trim())); }
+      await wait(30000); // launchd ends this process long before
+      stop("Home did not restart.");
+    } catch (e) { stop("Home did not restart.", [String(e?.message ?? e)]); }
+  };
+  return {
+    state: () => ({ boot, off, run }),
+    check: () => (checking ??= exec(forge, ["update", "--check"], { timeout: 45000 }).then((r) => checked(r.stdout), () => { throw new Error("The check did not end. Try again."); }).finally(() => { checking = null; })),
+    running: () => !!run && !run.done,
+    // gate: shut() refuses new actions and waits for those on their way; open() ends that. The caller has checked off and running().
+    start(update, gate) { run = { step: update ? "Updating Forge…" : "Restarting…", done: false, title: null, hand: [], bad: false, result: null }; return job(update, gate); },
+  };
+}
