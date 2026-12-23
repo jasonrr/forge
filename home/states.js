@@ -20,7 +20,7 @@ export const ROW_STATUS = {
     ["merged", "nobody", "flight/wrap", TO_RELEASE], // its Release now waits for CI: nothing to tap yet, and that ends without a tap
     ["merged", "cleanup", "done/done"],
     ["not-released", null, "done/done"],
-    ["releasing", "engine", "flight/work"],
+    ["releasing", "engine", "done/done"],
     ["live", "cleanup", "done/done"],
     ["not-live", "human", "needs/release", TO_RELEASE],
     ["not-live", "engine", "flight/work"],
@@ -65,7 +65,7 @@ export const ROW_STATUS = {
     ["merged", "human", "needs/release", TO_RELEASE],
     ["merged", "nobody", "flight/wrap", TO_RELEASE],
     ["not-released", null, "done/done"],
-    ["releasing", "engine", "flight/work"],
+    ["releasing", "engine", "done/done"],
     ["live", "cleanup", "done/done"],
     ["not-live", "engine", "flight/work"],
     ["not-live", "human", "needs/release", TO_RELEASE],

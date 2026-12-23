@@ -136,14 +136,17 @@ function group(t) {
   if (t.run?.deliveries?.length && (t.requests?.length || t.run.approve || t.run.blocked
     || t.run.stop?.phase === "failed" || t.run.deliveries.some((d) => d.phase === "uncertain"))) return "needs";
   if (t.run?.deliveries?.some((d) => d.phase === "waiting" || d.phase === "sending")) return "flight";
+  // Following a deploy keeps the worktree busy, but the shipped PR belongs in Done.
+  if (t.run?.runState === "releasing" && t.run.actor === "engine" && !t.run.stop) return "done";
   if (covered(t.run)) return t.run.actor === "human" || relayWaiting(t) ? "needs" : ACTS.has(t.run.actor) ? "flight" : "done"; // null or cleanup: an end state, or live and waiting only for cleanup
   const st = t.agents.map((a) => a.status), merged = t.pr?.state === "MERGED";
   if (st.includes("blocked")) return "needs";
   if (!merged && (t.requests?.length || t.run?.state === "waiting" || t.run?.blocked)) return "needs"; // a run: an open request on the run's card, its own "your decision" state, or a launch the engine blocked
   if (merged && t.requests?.some(releaseAsk)) return "needs"; // a release request on merged work (task 4)
   if (t.pr?.state === "OPEN" && !t.pr.isDraft) return "needs";
+  if (t.run?.state === "deploying") return "done";
   if (st.includes("working")) return "flight";
-  if (merged) return t.run?.state === "deploying" ? "flight" : "done";
+  if (merged) return "done";
   return RUN_FLIGHT.has(t.run?.state) ? "flight" : "hold";
 }
 
@@ -1021,9 +1024,9 @@ export function homeRow(lane, it, now = Date.now()) {
   }
   if (it.draft) return { key: `draft:${it.on ?? ""}:${it.root}:${it.slug}`, lane, title: humanize(it.slug), meta: meta("draft on main", it.plan ? "plan written" : it.design ? "design written" : null), url: null };
   const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url ?? it.run?.card}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
-  if (lane === "done") return { key, lane, title, meta: meta([covered(it.run) ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release) === it.run?.why ? null : releaseWord(it.release)), url }; // a covered run prints the engine's words
+  const deploy = ["deploying", "not-live"].includes(it.run?.release?.state) ? it.run.release.deploy : null;
+  if (lane === "done") return { key, lane, title, meta: meta([covered(it.run) ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release) === it.run?.why ? null : releaseWord(it.release)), url: deploy ?? url, ...(deploy ? { urlLabel: "Open deploy" } : {}) }; // a covered run prints the engine's words
   if (it.run) {
-    const deploy = ["deploying", "not-live"].includes(it.run.release?.state) ? it.run.release.deploy : null; // the release's own state: an open request makes the run read "waiting"
     const rel = releaseOf(it);
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
     const held = it.run.release?.state === "held" ? releaseWord("held") : null; // a held change still reads undecided in the run's words
