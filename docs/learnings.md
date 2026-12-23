@@ -2020,3 +2020,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - a reviewer probed `hooks/track.sh` with edge payloads and no fake `muster` on PATH → a held request reached the live muster of this worktree's run; a review brief for a hook must say to put a fake `muster` first on PATH.
 - a captured payload keeps Claude's key `effort`, whose value `medium` is a retired word → `hooks/glossary.test.sh` fails on the fixture; run that check in the Verify of every task that adds a file.
 - `permissions.denyInsteadOfPrompting` still calls the `PermissionRequest` hook and waits for it, and takes `AskUserQuestion` out of the session → a held hook then hangs the agent, and the agent cannot ask the person; deny in the hook instead (Claude Code 2.1.357).
+- a live Claude started with `--plugin-dir <worktree>` writes `tsconfig.json` and `.claude-plugin/types/` into that worktree → remove both after the proof, before a commit.
+- a relay session of Claude has no `AskUserQuestion` (claude-agent-acp 0.117.1) → a text that tells the agent to ask with it must also say what to do without it.
