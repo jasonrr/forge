@@ -1,6 +1,6 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, PEEK_MIN, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, trackScreen, chatShown, streamOf } from "./logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, trackScreen, chatShown, streamOf } from "./logic.js";
 import { Lists, Toasts, Confirm, Start } from "./views.js";
 import { drafts as chatDrafts } from "./chat.js";
 import { tapsOf, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
@@ -11,20 +11,30 @@ const THEME = "forge.theme"; // localStorage: the theme the person picked. theme
 const systemDark = matchMedia("(prefers-color-scheme:dark)");
 const themeNow = () => { try { return themeOf(localStorage.getItem(THEME), systemDark.matches); } catch { return themeOf(null, systemDark.matches); } };
 const setTheme = (theme) => { document.documentElement.dataset.theme = theme; try { localStorage.setItem(THEME, theme); } catch { /* storage refused: it lasts until the next load */ } update({}); };
+const SHAPE = "forge.view"; // localStorage: List or Floor, as the person chose it last
+const shapeNow = () => { try { return localStorage.getItem(SHAPE); } catch { return null; } };
 const LAST = "forge.start"; // localStorage: what the person chose last in each repository's Start work (startFill)
 const lastStart = () => { try { return localStorage.getItem(LAST); } catch { return null; } };
 const JSON_HEAD = { accept: "application/json" };
 const read = (key) => { try { return sessionStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => { try { sessionStorage.setItem(key, value); } catch { /* storage refused: it lasts until the next load */ } };
 const storedToasts = () => { try { return JSON.parse(read(TOASTS)).filter((t) => typeof t?.title === "string"); } catch { return []; } };
-const here = () => routeOf(location.pathname + location.search);
+const here = () => { const route = routeOf(location.pathname + location.search), to = named(route, shapeNow()); if (to !== route) history.replaceState(history.state, "", hrefOf(to)); return to; }; // the address says what is drawn from the first draw on
 
 const drafts = startDrafts(); // the typed text of each Start dialog, also of one that was closed
 const pickOf = ({ page, params }) => (page === "start" ? drafts.open(params) : null);
 // home: the last data drawn. counted: the last one whose Needs-you count was known, for the title. lost: the last read of Home failed. under: the address of the last list, which a dialog lies over and a track goes back to. backlogs: root -> GET /api/backlog's data or "failed". open: the key of the row whose open part is drawn. track: the open track's data (null: loading, or it is gone). gone: the server said that it is not there. lostTrack: its last read failed. pending, pendingTrack: newer data of Home and of the track, each held while a person types in its own part. start: the dialog's data (null: loading); pick: what is chosen in it; dlgFailed: its last fetch failed.
 // said: what a start says, beside its button or at the question it is about ({ text, bad, field }). The listeners read state; draw is App's setter.
-let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(listRoute(read(LIST)))), backlogs: {}, open: null, track: null, gone: false, lostTrack: false, pending: null, pendingTrack: null, start: null, pick: pickOf(here() ?? {}), dlgFailed: false, said: null, confirm: null, toasts: storedToasts() }, draw = () => {};
-const wide = matchMedia(`(min-width:${PEEK_MIN}px)`), widthNow = () => (wide.matches ? PEEK_MIN : 0); // frameOf's width
+let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(named(listRoute(read(LIST)), shapeNow()))), backlogs: {}, open: null, track: null, gone: false, lostTrack: false, pending: null, pendingTrack: null, start: null, pick: pickOf(here() ?? {}), dlgFailed: false, said: null, confirm: null, toasts: storedToasts() }, draw = () => {};
+const wides = new Map(WIDTHS.map((px) => [px, matchMedia(`(min-width:${px}px)`)])), fits = (px) => wides.get(px).matches, widthNow = () => widthAt(fits); // the width that frameOf takes
+// List and Floor draw every row anew when one takes the other's place. The row that was drawn as selected stays it, also when the person selected none, and the field that a person types in has the focus again, at the same place in its text (an effect of App).
+const FIELDS = ".hopen :is(input, select, textarea)";
+let field = null; // { i, from, to }: which of the FIELDS, and what is selected in it
+const keepPlace = () => {
+  const row = root.querySelector(".cur")?.dataset.row, f = document.activeElement, i = [...root.querySelectorAll(FIELDS)].indexOf(f);
+  if (row) store(CUR, row);
+  if (i >= 0) field = { i, from: f.selectionStart, to: f.selectionEnd };
+};
 const baseOf = (route) => (route.page === "start" ? listRoute(state.under) : route), openNow = () => openOf(baseOf(state.route)); // a dialog lies over the last list, and over the track that is open beside it
 // The tab's title is the title of the page on screen.
 const titleOf = ({ route, home, counted, track, start }) => {
@@ -36,6 +46,7 @@ const titleOf = ({ route, home, counted, track, start }) => {
 const update = (patch) => {
   state = { ...state, ...patch };
   if (patch.route && isList(state.route.page)) store(LIST, state.under = underOf(state.route, state.under));
+  if (swapped({ view: onScreen, floor: !!root.querySelector(".floor") }, shownAt(baseOf(state.route), state.under, fits))) keepPlace();
   document.title = titleOf(state);
   if (patch.toasts) store(TOASTS, JSON.stringify(state.toasts.filter((t) => t.sticky)));
   draw(state);
@@ -221,7 +232,7 @@ const reopened = (route) => { const o = openOf(route); return o?.path && !o.edit
 const REST = 150; // ms: j and k pass many tracks. One is read, and its streams open, when the steps rest
 let resting = null;
 const show = (to, rest = false) => {
-  const route = reopened(to);
+  const route = reopened(named(to, shapeNow()));
   if (route !== to) history.replaceState(null, "", hrefOf(route));
   const prev = state.route, moved = isElsewhere(route), { page } = route;
   const dialogStays = page === prev.page && (page !== "start" || hrefOf(route) === hrefOf(prev));
@@ -354,6 +365,10 @@ const onClick = (e) => {
   if (cancelled) typed.forget(nameOf(cancelled), sentOf(cancelled));
   const menu = a.closest("details.menu");
   if (menu) menu.open = false;
+  if (a.closest("[data-flip=View]")) {
+    history.replaceState(history.state, "", hrefOf(leftAs(state.route, route)));
+    try { localStorage.setItem(SHAPE, route.params.view); } catch { /* storage refused: the address still says it */ }
+  }
   if (route.page === "start" && state.route.page !== "start") opener = a;
   if (!a.matches(".htt, .hti")) return go(route, onlyEdit(state.route, route)); // Edit and Cancel: the same place
   if (e.detail) a.blur(); // a click, no key: the keys stay the list's, so a second Space closes and Enter acts on the row
@@ -362,7 +377,7 @@ const onClick = (e) => {
 };
 
 // Home's keys. The selection is the row's key in sessionStorage, so a load and new data keep it.
-const rowEls = () => [...root.querySelectorAll("[data-row]")].filter((e) => !e.hidden); // a row that the search box hides is not walked
+const rowEls = () => [...root.querySelectorAll("[data-row]:not(.fopen)")].filter((e) => !e.hidden); // a row that the search box hides is not walked; .fopen is the open part of a token of the Floor
 const mark = (key, moved = false) => { // moved: the person moved the selection; only then is it stored and scrolled to, so data that drops the row for a moment does not forget it
   const els = rowEls(), el = els.find((e) => e.dataset.row === key) ?? (key === null ? els[0] : null);
   for (const e of root.querySelectorAll(".cur")) if (e !== el) e.classList.remove("cur");
@@ -372,8 +387,8 @@ const mark = (key, moved = false) => { // moved: the person moved the selection;
   store(CUR, el.dataset.row);
   el.scrollIntoView({ block: "nearest" });
 };
-// The rows that are drawn, as homeKey and selectedOf read them. path: the row's worktree, from its title's link, or null.
-const rowsNow = () => rowEls().map((e) => { const href = e.querySelector("a.htt, a.hti")?.getAttribute("href"); return { key: e.dataset.row, lane: e.dataset.lane, path: (href && routeOf(href).params.path) || null }; });
+// The rows that are drawn, as homeKey and selectedOf read them. line and column: on the Floor. path: the row's worktree, from its title's link, or null.
+const rowsNow = () => rowEls().map((e) => { const href = e.querySelector("a.htt, a.hti")?.getAttribute("href"); return { key: e.dataset.row, lane: e.dataset.lane, ...(e.dataset.column ? { line: +e.dataset.line, column: +e.dataset.column } : {}), path: (href && routeOf(href).params.path) || null }; });
 const selected = () => selectedOf(rowsNow(), baseOf(state.route), read(CUR));
 // The person moved the selection: an open peek goes with it, so the row that Enter acts on is the one that is shown.
 const select = (key) => { mark(key, true); if (isList(state.route.page) && openNow()) go(toPeek(state.route, rowsNow().find((r) => r.key === key)?.path), true, true); };
@@ -405,8 +420,9 @@ const onKey = (e) => {
   if (!r) return;
   e.preventDefault();
   if (r.cur) { if (document.activeElement?.closest("[data-row], .track")) document.activeElement.blur(); select(r.cur); } // the keys leave the open part, and a row that had the focus
-  if (r.act === "fold") { const row = root.querySelector(".hopen").closest("[data-row]"); update({ open: null }); row.focus({ preventScroll: true }); }
+  if (r.act === "fold") { const { row } = root.querySelector(".hopen").closest("[data-row]").dataset; update({ open: null }); rowEls().find((x) => x.dataset.row === row)?.focus({ preventScroll: true }); }
   if (r.act === "leave") e.target.blur();
+  if (r.act === "view") root.querySelector("[data-flip=View] .hsw")?.click();
   if (r.act === "peek" || r.act === "close") { const to = r.act === "close" ? toClosed(state.route, state.under) : toggled(state.route, rows.find((x) => x.key === cur?.dataset.row)?.path); if (to) go(to); }
   if (r.act === "run") cur?.querySelector("[data-do]")?.click();
   if (r.act === "open") cur?.querySelector("[data-out]")?.click();
@@ -461,10 +477,13 @@ const keepScroll = () => { const el = root.querySelector(".hlist"); if (el && el
 
 let closing = null; // the open track, until it is closed
 let chatOpen = null; // chatShown's: the chat that is mounted
+let onScreen = null; // the view of the list that was drawn last, null for a track alone. The state is ahead of the screen: two updates can come before one draw
 function App() {
   const [{ route, home, under, backlogs, lost, open, track, gone, lostTrack, pending, pendingTrack, start, pick, dlgFailed, said, confirm, toasts }, set] = useState(state);
   const base = route.page === "start" ? listRoute(under) : route, at = openOf(base), screen = at && trackScreen({ path: at.path, data: track, gone, failed: lostTrack }), stream = streamOf({ home, track, loading: screen?.kind === "loading", was: followed });
+  const { at: place, width, floor } = shownAt(base, under, fits);
   chatOpen = chatShown(chatOpen, track);
+  onScreen = route.page === "track" ? null : place.view;
   useEffect(() => {
     draw = set;
     root.addEventListener("submit", onSubmit);
@@ -475,7 +494,7 @@ function App() {
     root.addEventListener("input", (e) => { typed.note(e.target); if (e.target.matches(".hsearch [name=q]")) filterBacklog(); if (e.target.matches("textarea[data-pick], .wq")) pickBy(e.target); });
     watchBar();
     root.addEventListener("scroll", (e) => { if (e.target.matches?.(".hlist")) scrolled = { at: listAt(), top: e.target.scrollTop }; }, true);
-    for (const m of [systemDark, wide]) m.addEventListener("change", () => update({}));
+    for (const m of [systemDark, ...wides.values()]) m.addEventListener("change", () => update({}));
     root.addEventListener("change", (e) => { if (e.target.matches("[type=radio], [type=checkbox]")) typed.note(e.target); /* a text says each change by input; its last change comes while its form is being taken away, half of it gone, and would be kept under no form's name */ if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); });
     setInterval(() => {
       if (failed || state.lostTrack || live?.readyState !== EventSource.OPEN || state.home?.up === false) load(true); // no place is up: one can come up with no "changed"
@@ -490,7 +509,7 @@ function App() {
   useEffect(() => { for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
   useEffect(() => { if (home) mark(selected()); }); // each draw can bring, drop or repaint the row
   useEffect(() => { filterBacklog(); edges(); keepScroll(); });
-  useEffect(() => { root.querySelector(".cur")?.scrollIntoView({ block: "nearest" }); }, [at?.path, !!at && !!home]); // the list got narrower, or its row was picked by the address, whose rows come later
+  useEffect(() => { root.querySelector(".cur")?.scrollIntoView({ block: "nearest" }); }, [at?.path, !!at && !!home, floor]); // the list got narrower, its row was picked by the address, whose rows come later, or List or Floor took the other's place
   useEffect(() => { // the track closed: its row is the selected one, however the track was opened, and has the focus when the track took it along
     if (at) { closing = at.path; return; }
     const row = rowsNow().find((r) => r.path && r.path === closing), el = row && rowEls().find((e) => e.dataset.row === row.key);
@@ -502,11 +521,18 @@ function App() {
   useEffect(() => { // the part of an opened row takes the focus, never its text box: a phone would raise its keyboard, new data would wait while the person only reads, and a second Enter would press an answer
     if (!open) return;
     root.querySelector(".hopen")?.focus({ preventScroll: true });
-    const row = root.querySelector(".hopen")?.closest("[data-row]");
-    row?.scrollIntoView({ block: "nearest" });
+    const part = root.querySelector(".hopen")?.closest("[data-row]"), row = part && rowEls().find((e) => e.dataset.row === part.dataset.row); // on the Floor the open part stands beside its token, not in it
+    part?.scrollIntoView({ block: "nearest" });
     row?.querySelector(".htt, .hin").scrollIntoView({ block: "nearest" }); // the title last: when the browser puts the list back past the top of a row taller than the list, "nearest" shows that row's end
   }, [open]);
   useEffect(() => typed.draw());
+  useEffect(() => { // after typed.draw: the text is there again
+    const { i, from, to } = field ?? {}, f = root.querySelectorAll(FIELDS)[i];
+    field = null;
+    if (!f || document.activeElement !== document.body) return;
+    f.focus({ preventScroll: true });
+    if (from != null) f.setSelectionRange(from, to);
+  });
   useEffect(() => taps.draw()); // a draw can repaint a pressed button, or draw its row anew
   const dialog = dialogOn({ confirm, route }), filled = !!start, list = isList(base.page) ? base : listRoute(under);
   useEffect(() => { // behind a dialog nothing takes the focus or a tap; the dialog takes the focus when it opens
@@ -519,8 +545,8 @@ function App() {
   }, [confirm, dialog, route.page, filled, dlgFailed]); // a link that was tapped in a dialog can go with its part
   useEffect(() => { root.querySelector(".wbad")?.scrollIntoView({ block: "nearest" }); }, [said]); // a refusal can be about a question that is not on a phone's screen
   // #page stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
-  const open1 = at && { route: base, frame: frameOf(base, widthNow()), under, screen, data: track, opened: !!chatOpen, low, fold: low && !document.activeElement?.closest(".tcd"), kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
-  return html`<div id="page"><${Lists} at=${placeOf(list)} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} track=${open1} /></div>
+  const open1 = at && { route: base, frame: frameOf(base, width), under, screen, data: track, opened: !!chatOpen, low, fold: low && !document.activeElement?.closest(".tcd"), kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
+  return html`<div id="page"><${Lists} at=${place} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} width=${width} track=${open1} /></div>
     <${Toasts} list=${toasts} />${(pending || pendingTrack) && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ ...(pending ? { home: pending, pending: null } : {}), ...(pendingTrack ? { track: pendingTrack, pendingTrack: null } : {}) })}>New data</button>` : null}
     ${route.page === "start" ? html`<${Start} data=${start} pick=${pick} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${startKey(route.params)} draft=${!!route.params.draft} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
 }

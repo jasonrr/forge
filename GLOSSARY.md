@@ -186,6 +186,9 @@ Home in a browser, served by one machine.
 **Track page**:
 The page of web Home that shows one track.
 
+**Floor**:
+The view of web Home for a wide window: a line for each repository, a column for each phase, and the tracks of the list in it.
+
 **Lane**:
 One group of rows in the data behind Home: Needs you, In progress, Up next or Done this week. Home's lists draw them by repository or by status.
 

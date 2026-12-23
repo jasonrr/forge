@@ -455,7 +455,7 @@ test("typedOf: the texts of a track that is gone are there to read, and only wha
 
 test("main.js: an edit that was not saved opens its editor again; a save that worked and Cancel end it", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
-  for (const line of ["const route = reopened(to);", "if (result?.ok) typed.forget(sentAs, sent);", 'if (cancelled) typed.forget(nameOf(cancelled), sentOf(cancelled));']) assert.ok(src.includes(line), line);
+  for (const line of ["const route = reopened(named(to, shapeNow()));", "if (result?.ok) typed.forget(sentAs, sent);", 'if (cancelled) typed.forget(nameOf(cancelled), sentOf(cancelled));']) assert.ok(src.includes(line), line);
   assert.ok(src.indexOf("if (result?.ok) typed.forget(sentAs, sent);") < src.indexOf("if (!drawn.isConnected || leftPlace(at, placeNow(true))) return;")); // also when the person left while it ran
 });
 
@@ -469,7 +469,7 @@ test("main.js: Enter and o press what the row marks, n opens Start work, and the
   for (const line of ['if (r.act === "run") cur?.querySelector("[data-do]")?.click();', 'if (r.act === "open") cur?.querySelector("[data-out]")?.click();', 'if (r.act === "start") root.querySelector("a[data-start]")?.click();']) assert.ok(src.includes(line), line);
   assert.match(src, /addEventListener\("wheel", onWheel, \{ passive: false \}\)/);
   assert.ok(src.indexOf("room >= 1") < src.indexOf("e.preventDefault(); s.scrollLeft += by;"));
-  assert.match(src, /under: underOf\(here\(\), hrefOf\(listRoute\(read\(LIST\)\)\)\)/); // the way back from a track, also after a reload
+  assert.match(src, /under: underOf\(here\(\), hrefOf\(named\(listRoute\(read\(LIST\)\), shapeNow\(\)\)\)\)/); // the way back from a track, also after a reload
 });
 
 test("main.js: a title, Space, and j and k open and move the peek through logic.js; a tab's arrows replace the address", () => {

@@ -103,8 +103,8 @@ function inPage(width, label) {
     const l = r.getBoundingClientRect().left;
     if (Math.abs(l - 16) > 0.5) out.push("c: chat text starts " + Math.round(l * 10) / 10 + " px from the left, not 16: " + name(n));
   }
-  for (const part of document.querySelectorAll(".hopen")) { // the open part of a row reaches the foot of its row, and nothing in it is empty space
-    const kids = [...part.children].filter(visible), gap = box(part.closest("li")).bottom - Math.max(box(part).top, ...kids.map((k) => box(k).bottom));
+  for (const part of document.querySelectorAll(".hopen")) { // the open part of a row reaches the foot of its row (on the Floor, of its own panel), and nothing in it is empty space
+    const kids = [...part.children].filter(visible), gap = box(part.closest("[data-row]")).bottom - Math.max(box(part).top, ...kids.map((k) => box(k).bottom));
     if (!kids.length || gap > 30) out.push("d: empty gap of " + Math.round(gap) + " px in the open row: " + name(part));
   }
   for (const dl of document.querySelectorAll(".hopen dl.hand")) { // a handoff label is above its value in a narrow list, beside it in a wide one
@@ -136,6 +136,18 @@ function inPage(width, label) {
       let up = 0, down = 0; while (up < 44 && mine(-up - 1)) up++; while (down < 44 && mine(down + 1)) down++;
       if (!mine(0)) out.push("m: something is drawn over " + name(e) + " '" + e.textContent.trim().slice(0, 20) + "'");
       else if (up + down + 1 < 43) out.push("m: a target of " + (up + down + 1) + " px, under 44: " + name(e) + " '" + e.textContent.trim().slice(0, 20) + "'");
+    }
+    for (const row of document.querySelectorAll(".hrow, .hrow2, .ftok, .fhd")) { // u: each control of a row can be seen, and a tap on its middle hits it and nothing that lies over it. A token shows its own while it is the selected one
+      const other = !row.classList.contains("cur"); if (other) row.classList.add("cur");
+      for (const e of row.querySelectorAll("a[href], button")) if (e.checkVisibility() && !e.disabled && !e.closest(".hopen :is(p, dd, li)")) {
+        e.scrollIntoView({ block: "center" });
+        const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        if (!visible(e) || !(hit === e || e.contains(hit))) out.push("u: a tap on " + name(e) + " '" + (e.textContent.trim() || e.ariaLabel) + "' of " + (row.dataset.row ?? "a repository") + " hits " + (hit ? name(hit) : "nothing"));
+      }
+      if (other) row.classList.remove("cur");
+    }
+    if (document.querySelector(".floor") || label === "home") for (const h of document.querySelectorAll(".fhd:has(h2 .i), .hgh:has(> .i)")) { // v: each repository has its Start work at its name, or the reason why it is off
+      const s = h.querySelector("[aria-label^='Start work in ']"); if (!s || !visible(s) || !(s.href || (s.disabled && s.title))) out.push("v: no Start work at " + h.querySelector("h2").textContent);
     }
     list.scrollTop = 0; document.querySelector(".hscroll")?.scrollTo(0, 0);
   }
@@ -188,13 +200,17 @@ function overlaps() {
   const out = [], de = document.documentElement;
   if (de.scrollWidth > de.clientWidth) out.push("a: page scrolls sideways (" + de.scrollWidth + " > " + de.clientWidth + "): html");
   for (const r of document.querySelectorAll(".hrow")) if (r.querySelector(".k-pr[href]") && ![...r.querySelectorAll(".k-pr[href], .hpl")].some((a) => a.checkVisibility())) out.push("p: no link to the pull request is drawn: " + r.dataset.row);
-  for (const line of document.querySelectorAll(".hrow, .hrow2, .hgh, .hcols, .htop, .hstrip, .hnav, .hfilter > a, .hscroll > a")) {
+  for (const t of document.querySelectorAll(".ftok")) { // t: a token stands in its own column, over no other, and its valve is free
+    const b = t.getBoundingClientRect(), c = t.closest(".fcell").getBoundingClientRect(), head = document.querySelectorAll(".fcols b")[+t.dataset.column].getBoundingClientRect(), under = t.parentElement.nextElementSibling?.getBoundingClientRect(), valve = t.parentElement.querySelector(".fvl")?.getBoundingClientRect();
+    if (Math.abs(c.left - head.left) > 1 || b.left < c.left || b.right > c.right || (under && b.bottom > under.top + 0.5) || (valve && (valve.left < b.right - 2 || valve.right > c.right + 0.5))) out.push("t: a token is not in its column: " + t.dataset.row);
+  }
+  for (const line of document.querySelectorAll(".ftok, .fcols, .fhd, .hrow, .hrow2, .hgh, .hcols, .htop, .hstrip, .hnav, .hfilter > a, .hscroll > a")) {
     if (!line.checkVisibility()) continue;
     const boxes = [], walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
     const cut = (r, from) => { let { left, right, top, bottom } = r; for (let a = from; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a); if (s.overflowX !== "visible" || s.overflowY !== "visible") { const c = a.getBoundingClientRect(); left = Math.max(left, c.left); right = Math.min(right, c.right); top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); } if (a === line) break; } return { left, right, top, bottom }; };
     while (walk.nextNode()) { const n = walk.currentNode, e = n.parentElement; if (!n.textContent.trim() || !e.checkVisibility({ visibilityProperty: true }) || e.closest("button, .hb")) continue;
       const r = document.createRange(); r.selectNodeContents(n); for (const q of r.getClientRects()) { const h = Math.max(0, (q.bottom - q.top - parseFloat(getComputedStyle(e).fontSize)) / 2); boxes.push({ ...cut({ left: q.left, right: q.right, top: q.top + h, bottom: q.bottom - h }, e), text: n.textContent.trim().slice(0, 30), n }); } }
-    for (const e of line.querySelectorAll(".hb, .hmore, .hph, .htr, .hgl, .i, .hsw, .hplus")) if (e.checkVisibility() && !line.matches(".hnav") && /* the narrow rail: a count sits on its icon's corner */ !e.parentElement.closest(".hb, .hmore, .hplus")) { const q = e.matches(".hmore") ? e.querySelector("svg").getBoundingClientRect() : e.getBoundingClientRect(); if (q.width) boxes.push({ ...cut(q, e), text: "." + [...e.classList].join("."), n: e }); }
+    for (const e of line.querySelectorAll(".hb, .hmore, .hph, .htr, .hgl, .i, .hsw, .hplus")) if (e.checkVisibility({ opacityProperty: true }) /* a token that is not selected keeps its controls unseen */ && !line.matches(".hnav") && /* the narrow rail: a count sits on its icon's corner */ !e.parentElement.closest(".hb, .hmore, .hplus")) { const q = e.matches(".hmore") ? e.querySelector("svg").getBoundingClientRect() : e.getBoundingClientRect(); if (q.width) boxes.push({ ...cut(q, e), text: "." + [...e.classList].join("."), n: e }); }
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) { const a = boxes[i], b = boxes[j], w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       if (a.n !== b.n && w > 1 && h > 1 && a.right - a.left > 1 && b.right - b.left > 1) out.push("n: '" + a.text + "' lies over '" + b.text + "' (" + Math.round(w) + " x " + Math.round(h) + " px) in " + line.className.split(" ")[0]); }
   }
@@ -459,6 +475,97 @@ async function main() {
       for (const width of [900, 1280, 390, 1280]) { await size(width, 800); await sure("typed text after a resize to " + width + ", " + path, "!!document.querySelector('.track." + (width < 1100 || path[1] === "t" ? "page" : "peek") + "') && " + box + "?.value === 'typed before'"); }
       await run("{ const f = " + box + "; f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); }");
     }
+    // The Floor. Its switch is there only where each of the six columns has 184 px, also beside the peek; the choice stays in the address and in the browser.
+    const floorNow = "[+!!document.querySelector('.floor'), +!!document.querySelector('[data-flip=View]'), +!!document.querySelector('[data-flip=Group]'), +!!document.querySelector('.track')].join('')", keysNow = "[...document.querySelectorAll('[data-row]:not(.fopen)')].map((e) => e.dataset.row).sort().join()";
+    for (const [width, path, want] of [[390, "/?view=floor", "0000"], [1100, "/?view=floor", "0010"], [1280, "/?view=floor", "0010"], [1335, "/?view=floor", "0010"], [1336, "/?view=floor", "1100"], [1650, "/?view=floor", "1100"], [2200, "/?view=floor", "1100"], [1650, "/?view=floor&peek=/w/feat-x", "0001"], [1745, "/?view=floor&peek=/w/feat-x", "0001"], [1746, "/?view=floor&peek=/w/feat-x", "1101"], [2200, "/?view=floor&peek=/w/feat-x", "1101"], [1650, "/?view=list", "0110"]]) {
+      await size(width, 900); await go(path, "!!document.querySelector('.ftok, .hrow, .track')");
+      if (width === 390) { if (await run("!!document.querySelector('.floor, [data-flip=View]')")) lines.push("floor: a phone offers the Floor"); continue; }
+      await sure("the Floor, its switch, the Group switch and the peek at " + width + " " + path, floorNow + " === '" + want + "'");
+      if (want[0] === "0") continue;
+      const narrow = await run("Math.min(...[...document.querySelectorAll('.fcols b')].map((e) => e.getBoundingClientRect().width)) + ((l) => l.offsetWidth - l.clientWidth)(document.querySelector('.hlist')) / 6"); /* a scroll bar that takes room is shared by the six */ if (!(narrow >= 184)) lines.push(width + " floor: a column is " + narrow + " px wide, under 184");
+      for (const l of [...await run("(" + overlaps + ")()"), ...await run("(" + inPage + ")(" + width + ",'floor')")]) lines.push(width + " floor: " + l);
+      if (shots) writeFileSync(join(shots, "floor-" + width + (path.includes("peek") ? "-peek" : "") + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+    }
+    await go("/?view=floor", "!!document.querySelector('.ftok')");
+    for (let width = 1336; width <= 2300; width += 60) { await size(width, 900); for (const l of await run("(" + overlaps + ")()")) lines.push(width + " floor: " + l); }
+    // Every token as the selected one, with its controls: no text over another. And each Start work off, with its reason, while no place can open an agent.
+    for (const width of [1336, 1650]) { await size(width, 900); await run("for (const t of document.querySelectorAll('.ftok')) t.classList.add('cur')"); for (const l of await run("(" + overlaps + ")()")) lines.push(width + " floor, selected: " + l); }
+    for (const how of ["terminal", "forge"]) seeded.down.add(how);
+    await go("/?view=floor", "!!document.querySelector('.fhd .hplus:disabled')"); for (const l of await run("(" + inPage + ")(1650,'floor')")) lines.push("floor, no place: " + l);
+    seeded.down.clear();
+    // The approved mockup's own tracks: its map is 740 px high at 1650 px when no window stretches it. Ours is at most 15% higher, and the five repositories stand in a window of 900 px with no scroll.
+    const mine = [seeded.repos, seeded.files.runs, seeded.files.requests, seeded.files.problems].map((l) => [l, [...l]]), rel1 = seeded.files.requests.find((r) => r.id === "rel1");
+    for (const [l] of mine) l.length = 0;
+    for (const n of ["forge", "RC-Data-Tools", "radicalcandorai", "radicalcandorwebsite", "hermes-rc-engineering-intake"]) seeded.repos.push({ root: "/r/" + n, on: null, error: null, data: { ...emptyData(), nwo: "o/" + n, repoUrl: "https://github.com/o/" + n, worktrees: [{ path: "/r/" + n, branch: "main", main: true }] } });
+    const ASK = { runState: "asking", actor: "human", phase: "build", ask: { id: "a1", questions: [{ text: "Which one?", options: ["One", "Two"] }] } }, SHUT = { kind: "sandboxed", lockedIn: true, actor: "engine" };
+    for (const [i, [n, title, why, over, done, total]] of [["forge", "Home redesign", "Drawing three directions", { phase: "brainstorm" }], ["forge", "tmux pairs", "Writing the close guard", { ...SHUT, step: "coder" }, 4, 7], ["forge", "Agent restart when idle", "3 reviewers still running", { phase: "review", runState: "wrapping", actor: "nobody" }, 5, 5], ["forge", "Stop button says why it is off", "Checks passed, reviewed", { phase: "review", runState: "ready", actor: "human" }, 3, 3], ["forge", "Release 2 changes to production", "", { state: "waiting", runState: "merged", actor: "human" }],
+      ["RC-Data-Tools", "Weekly notes race", "Asks how to handle two saves at once", ASK, 2, 4], ["RC-Data-Tools", "Inbound never engaged", "bq query --dry_run", ASK, 1, 2], ["RC-Data-Tools", "Apollo newest first", "Sorting the import by date", { phase: "build" }, 1, 3], ["radicalcandorai", "December dependency updates", "Sorting 14 updates by risk", { ...SHUT, step: "planner" }], ["radicalcandorai", "Coach memory", "Tests failed 3 times on task 2", { ...SHUT, state: "blocked", blocked: true, actor: "human", step: "coder" }, 2, 6], ["radicalcandorwebsite", "Pricing call to action", "Ready for your review", { phase: "review", runState: "waiting", actor: "human" }, 2, 2]].entries())
+      seeded.files.runs.push({ card: "m" + i, backend: "files", kind: "full-access", state: "working", runState: "working", actor: "session", title, why, repo: "o/" + n, clone: "/r/" + n, branch: "feat/m" + i, base: "main", ...(total ? { tasks: { done, total } } : {}), ...over });
+    seeded.files.requests.push({ ...rel1, run_card: "m4" }, { ...mine[2][1].find((r) => r.id === "rq1"), id: "m3", run_card: "m3" });
+    await size(1650, 300); await go("/?view=floor", "document.querySelectorAll('.ftok').length === 11 && document.querySelectorAll('.fline').length === 5");
+    const high = await run("Math.round(document.querySelector('.floor').getBoundingClientRect().height)"); if (!(high <= 740 * 1.15)) lines.push("floor: the mockup's tracks take " + high + " px, over " + Math.round(740 * 1.15));
+    await size(1650, 900); if (await run("(({ scrollHeight: a, clientHeight: b }) => a > b)(document.querySelector('.hlist'))")) lines.push("floor: five repositories do not fit in 1650 x 900");
+    if (shots) writeFileSync(join(shots, "floor-mockup-1650.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+    // The first switch of the view, from an address that names none and with no row selected: the same row is the selected one, and one Back leads to the list again.
+    await size(1650, 900); await run("sessionStorage.removeItem('forge.cur')"); await go("/", "!!document.querySelector('.hrow.cur')");
+    const first = await run("document.querySelector('.cur').dataset.row"), firstIs = "document.querySelector('.cur')?.dataset.row === " + JSON.stringify(first);
+    await run("document.querySelector('[data-flip=View] a.hfw[href]').click()"); await sure("the first switch keeps the selected row", "!!document.querySelector('.floor') && " + firstIs);
+    if (await run("document.querySelector('.ftok').dataset.row === " + JSON.stringify(first))) lines.push("floor: the first token is the list's first row, so the walk of the selected row proves nothing");
+    await run("history.back()"); await sure("one Back after the first switch leads to the list", "location.search === '?view=list' && !!document.querySelector('.hrow') && !document.querySelector('.floor') && " + firstIs);
+    await run("history.forward()"); await sure("and Forward to the Floor", "location.search === '?view=floor' && !!document.querySelector('.floor') && " + firstIs);
+    for (const [l, was] of mine) l.splice(0, l.length, ...was);
+    await run("localStorage.removeItem('forge.view')"); await go("/", "!!document.querySelector('.hrow')");
+    const listed = await run(keysNow), drawnAs = (view, more = "true") => "new URLSearchParams(location.search).get('view') === '" + view + "' && !!document.querySelector('.floor') === " + (view === "floor") + " && " + more;
+    await step("Floor", ["[data-flip=View] a.hfw", "Floor"], drawnAs("floor", keysNow + " === " + JSON.stringify(listed))); // the same tracks in both
+    await go("/?view=floor&needs=1", "!!document.querySelector('.ftok')"); await sure("only what needs me, on the Floor", drawnAs("floor", "document.querySelectorAll('.ftok').length > 0 && [...document.querySelectorAll('.ftok')].every((t) => t.matches('.g-needs, .g-stuck'))"));
+    await step("all again", [".htop a.hlink"], keysNow + " === " + JSON.stringify(listed));
+    await size(1280, 900); await sure("the Floor with no room is the list", "!!document.querySelector('.hrow') && !document.querySelector('.floor, [data-flip=View]') && location.search === '?view=floor'");
+    await size(1650, 900); await sure("and comes back with its room", drawnAs("floor"));
+    await go("/", drawnAs("floor")); await sure("an address that names no view takes the last choice and says so", drawnAs("floor"));
+    await step("a repo on the Floor", [".floor a.fnm", "forge"], drawnAs("floor", "document.querySelectorAll('.fline').length === 1 && location.search.includes('repo=')"));
+    await step("a repo where nobody works", [".hrail a.hnav", "second-repository"], "!!document.querySelector('[data-empty=idle]') && !!document.querySelector('[data-flip=View]') && !document.querySelector('.floor')");
+    await step("All repos", [".hrail a.hnav", "All repos"], drawnAs("floor", "document.querySelectorAll('.fline').length >= 2 && !!document.querySelector('.fidle .hb')"));
+    // From the Backlog to the Floor no list and Floor take each other's place: with no row selected, the Backlog's marked row is not stored as the selected one.
+    await run("sessionStorage.removeItem('forge.cur')"); await go("/", drawnAs("floor"));
+    await step("the Backlog before any row is selected", [".hrail a.hnav", "Backlog"], "!!document.querySelector('[data-row].cur') && !document.querySelector('.floor')");
+    const bl = await run("document.querySelector('.cur').dataset.row");
+    await step("Home after the Backlog", [".hrail a.hnav", "Home"], drawnAs("floor", "!!document.querySelector('.ftok.cur') && sessionStorage['forge.cur'] !== " + JSON.stringify(bl)));
+    // Its keys are the list's, with h and l between the columns; Space opens the peek, and the Floor is there again after it.
+    const curAt = "(({ line, column, row }) => ({ line: +line, column: +column, row }))(document.querySelector('.cur').dataset)";
+    await tap("Home"); const from = await run(curAt); await tap("l", "l"); const right = await run(curAt); await tap("h", "h"); const again = await run(curAt);
+    if (!(right.column > from.column && again.column < right.column)) lines.push("floor: l and h go " + [from, right, again].map((x) => x.line + "/" + x.column).join(" -> "));
+    await tap("End"); const end = await run(curAt); await tap("k", "k"); const before = await run(curAt); if (before.row === end.row || before.line * 6 + before.column > end.line * 6 + end.column) lines.push("floor: k does not go back in reading order");
+    await toRow("c9"); await tap(" "); await sure("Space on the Floor", floorNow + " === '0001' && new URLSearchParams(location.search).get('peek') === '/w/feat-x' && location.search.includes('view=floor')");
+    await tap(" "); await sure("the Floor after the peek, with its row", drawnAs("floor", "document.querySelector('.ftok.cur')?.dataset.row.includes('c9')"));
+    // A text in the open part of a token is the row's: it is there in the list, on the Floor and after each width.
+    // A finger on a token at rest, where its button would be: it opens the track, and presses nothing that nobody saw.
+    asks(true); await seeded.hooks.onChange(); await send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    for (const dx of [60, 40, 14]) { // from the edge: the button, its end and the chevron
+      await go("/?view=floor", "document.querySelector(\".ftok[data-row*='c9'] [data-do]\")?.textContent === 'Merge'"); await toRow("c6");
+      await run("window.__sent = 0; addEventListener('submit', (e) => { __sent++; e.preventDefault(); e.stopImmediatePropagation(); }, true)");
+      const p = await run("(() => { const b = document.querySelector(\".ftok[data-row*='c9']\").getBoundingClientRect(); return { x: b.right - " + dx + ", y: b.top + 15 }; })()");
+      await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [p] }); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await sure("a finger on a token at rest, " + dx + " px from its edge", "!!document.querySelector('.track') && !document.querySelector('.hopen') && !__sent");
+    }
+    asks(false); await seeded.hooks.onChange(); await send("Emulation.setTouchEmulationEnabled", { enabled: false }); await go("/?view=floor", "!!document.querySelector('.ftok')");
+    // The selected token shows its button, and Enter presses it. A pointer over another one shows its own, and a click there opens it.
+    await toRow("c1"); await sure("the selected token shows its button", "document.querySelector('.ftok.cur [data-do]')?.textContent === 'Merge' && document.querySelector('.ftok.cur [data-do]').checkVisibility({ opacityProperty: true })");
+    await run("window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') { __posts.push(u); return new Promise(() => {}); } return f(u, o); }; }");
+    await tap("Enter", "\r"); await sure("Enter on the selected token", "__posts.join() === '/answer'"); await go("/?view=floor", "!!document.querySelector('.ftok')");
+    const spot6 = (sel) => run("(() => { const e = document.querySelector(\".ftok[data-row*='c6']" + sel + "\"); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 }; })()"), point = async (type, p) => send("Input.dispatchMouseEvent", { type, ...p, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+    if (await run("matchMedia('(hover:hover) and (not (any-pointer:coarse))').matches")) { await point("mouseMoved", await spot6("")); const opener6 = await spot6(" [data-open]"); for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await point(type, opener6); }
+    else await run("document.querySelector(\".ftok[data-row*='c6'] [data-open]\").click()"); // a machine with no mouse
+    await sure("the open part of a token", "!!document.querySelector('.fopen .hopen') && document.querySelector('.ftok.cur')?.dataset.row.includes('c6')");
+    await run("document.querySelector('.hopen [name=q1]').focus()"); await send("Input.insertText", { text: "typed on the floor" }); await tap("Escape");
+    const kept6 = "document.querySelector('.hopen [name=q1]')?.value === 'typed on the floor' && document.querySelector('.cur')?.dataset.row.includes('c6')";
+    await tap("f", "f"); await sure("f is the switch, and the text is in the list's row", drawnAs("list", "!!document.querySelector('.hrow .hopen') && " + kept6));
+    await tap("f", "f"); await sure("and on the Floor again", drawnAs("floor", kept6));
+    // While the person types, the swap at a resize gives the field the focus again, at the same place in the text.
+    await run("{ const f = document.querySelector('.hopen [name=q1]'); f.focus(); f.setSelectionRange(3, 8); }");
+    for (const width of [1280, 1650]) { await size(width, 900); await sure("and at " + width + ", with the focus and the caret", (width === 1650 ? "" : "!") + "document.querySelector('.floor') && " + kept6 + " && ((f) => f.name === 'q1' && f.selectionStart === 3 && f.selectionEnd === 8)(document.activeElement)"); }
+    await run("{ const f = document.querySelector('.hopen [name=q1]'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); f.focus(); }");
+    await tap("Escape"); await tap("Escape"); await sure("Escape closes the open part, and the focus is on its token", "!document.querySelector('.hopen') && !!document.activeElement.closest('.ftok')?.dataset.row.includes('c6')");
+    await run("localStorage.removeItem('forge.view')"); await size(1280, 800);
     // One request, drawn in the row and in the card of its open track: one tap turns both off, and sends one POST.
     asks(true); await seeded.hooks.onChange();
     const both = "[...document.querySelectorAll('.cur [data-do], .track .tcd button')]", tapped = both + ".length >= 3 && " + both + ".every((b) => b.disabled) && ";
