@@ -2072,3 +2072,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A click handler on a whole row also gets the click that ends a drag, so marking text to copy it opened the row, and a mark dragged out of an open part closed it → a tap on something that holds text checks `getSelection().isCollapsed`.
 - A closed row has a chevron only when its button does not open it already (`more` in `buttonOf`) → find what opens a row by `[data-open]`, never by `.hmore`.
+
+## release-row-and-remove-worktree (PR #916, 2026-12-23)
+
+- An agent that Home starts for one small job in the main checkout stays open when the job is done, and the relay lets one agent run in a folder → the first "Remove worktree" worked and each later one failed with "a relay already runs in this folder". A job of fixed commands with no judgement is run by the server itself, not by an agent.
+- A release request sits on the card of the newest change, so a row built from that card said the branch, activity and pull request of one run under the title "Release 4 changes" → a row whose title is about several things takes no fact from one of them.
+- `git worktree remove` without force deletes new files and exits 0 when the config has `status.showUntrackedFiles=no` → pass `-c status.showUntrackedFiles=normal`.

@@ -1,5 +1,7 @@
 # One rule for "does this run still hold its worktree", and a way to remove an empty one (#674, #673, #663)
 
+> Superseded in part (2026-12-23): the agent that removes a worktree. Home runs the two git commands itself and says why git refused (#915). When the button is offered stays.
+
 ## Problem
 
 Three issues, two causes.
