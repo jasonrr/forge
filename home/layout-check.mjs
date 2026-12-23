@@ -633,6 +633,25 @@ async function main() {
       await press("Escape"); await until(closed);
       await run("window.__from.click()");
       await is("a repo's own text, " + width, field + "?.value", "For the second");
+      // Each repository has its own text and its own tick at "Also open an issue": what the dialog shows after a tap on another repo is what is sent, also when both texts are the same and the fields were used.
+      const tick = "document.querySelector('.walso input')", repoPlate = (root) => "document.querySelector('.wk [data-pick=repo][value=\"" + root + "\"]')", loaded = "!!document.querySelector('.wwh')";
+      const roots = seeded.repos.slice(0, 2).map((r) => r.root);
+      await run("window.__sent = null; window.__fetch ??= window.fetch; window.fetch = (u, o) => o?.method === 'POST' ? (window.__sent = String(o.body), Promise.resolve(new Response(JSON.stringify({ ok: false, toast: { title: 'No', text: 'No.' } }), { headers: { 'content-type': 'application/json' } }))) : window.__fetch(u, o)");
+      await until(loaded); await typeIn("Same words"); await run(tick + ".click()"); // the second repository: ticked
+      await press("Escape"); await until(closed);
+      await run("document.querySelector(\"[aria-label='Start work in forge']\").click()"); await until(loaded);
+      await typeIn("Same words"); await run(tick + ".click()"); await run(tick + ".click()"); // the first one: ticked, then not
+      await press("Escape"); await until(closed);
+      await run("document.querySelector(\"[aria-label='Start work in forge']\").click()"); await until(loaded);
+      await typeIn("Same words and more"); await run(tick + ".click()"); await run(tick + ".click()");
+      await run(repoPlate(roots[1]) + ".click()"); await until(loaded);
+      await is("the text and the tick of the other repo, " + width, field + ".value + ' ' + " + tick + ".checked", "Same words true");
+      await is("its button, " + width, say, "Start");
+      await run("document.querySelector('.wfoot button').click()"); await until("window.__sent !== null");
+      await is("what is sent is what is shown, " + width, "(() => { const b = new URLSearchParams(window.__sent); return b.get('repo') + ' ' + b.get('title') + ' ' + b.get('also'); })()", roots[1] + " Same words on");
+      await run("window.fetch = window.__fetch");
+      await press("Escape"); await until(closed);
+      await run("window.__from.click()"); await until(loaded); await typeIn("For the second"); // as it was
       // The repository goes away while its dialog is open, and its button with it: the focus goes to the heading. The next dialog forgets that repository, says so, and stays open.
       const gone = seeded.repos.splice(1, 1);
       await seeded.hooks.onChange();

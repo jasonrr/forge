@@ -498,7 +498,7 @@ const LIVE4 = [
   { name: "the dialog can always be closed", by: ["close", ...STEPS4.map((s) => s.name).filter((n) => n.startsWith("the answer"))], from: () => true, to: (v) => v.state === "closed" },
 ];
 // More than one walk, so that none has too many states: one repository with every place, agent and machine; two repositories with their own last choices; and the picked issue with each shape of the list, while each answer takes its time.
-const ONE = { open: [DOORS[1], DOORS[3]], "pick a repo": [], "the picked issue closes": [] }, TWO = { open: [DOORS[0], DOORS[2]], type: [TEXT, "And that", ""], "pick a place": ["terminal", "sandboxed"], "the picked issue closes": [], "a place opens or closes": [] };
+const ONE = { open: [DOORS[1], DOORS[3]], "pick a repo": [], "the picked issue closes": [] }, TWO = { open: [DOORS[0], DOORS[2]], type: [TEXT, "And that", ""], "pick an agent": [], "pick a place": ["terminal", "sandboxed"], "the picked issue closes": [], "a place opens or closes": [] };
 const LIST = { open: [DOORS[1], DOORS[3]], "pick a repo": [], "pick an issue": [7, 9], "pick a place": [], "pick an agent": [], "a place opens or closes": [] };
 const walk4 = (part, logic, live = LIVE4) => walk({ init: () => world4(logic), view: view4, actions: STEPS4.map((s) => ({ ...s, params: part[s.name] ?? s.params })), invariants: INVARIANTS4, liveness: live });
 const seen4 = [walk4(ONE), walk4(TWO), ...Object.keys(SHAPES).map((issues) => walk4(LIST, { issues, slow: true }))], nodes4 = seen4.flatMap((s) => [...s.nodes.values()]), edges4 = seen4.flatMap((s) => s.edges);

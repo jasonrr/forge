@@ -257,7 +257,7 @@ export const NOWHERE = "No agent can open on this machine now: no Herdr window i
 export const startOff = (home) => (!home ? "Home has not loaded yet" : !home.repos.length ? "No repo to start work in" : home.up ? null : NOWHERE);
 
 // --- Start work: what the person has chosen in the dialog (a pick), and what follows from it. main.js keeps the pick, the dialog draws startSays, and the walk of states.test.js (table 4) calls these and no others. ---
-// pick: { repo, first, text, also, issue, q, filled, place, mode, kind, model }. first: the text box's first state, which only an opened dialog gives: Preact must never write over typing. q: the words that search the issues.
+// pick: { repo, first, text, also, issue, q, filled, place, mode, kind, model }. first: the text box's first state, which only an opened dialog gives: Preact must never write over typing. q: the words that search the issues. swaps: how often another repository's own text took the place of this one's: the text box and its tick box are then new ones, because a field that was used keeps its own state over a new default.
 // filled: the repository whose own choices place, mode, kind and model are. model: a model's name, or "" for the agent's own default. data: GET /api/start's.
 const modelName = (m) => m.value.split(":")[0];
 // Whose typed text a dialog has. at: the repository that is picked in it. Work on an issue or a draft has its own; every other text is its repository's ("": none is picked yet).
@@ -269,12 +269,12 @@ export function startDrafts() {
   return {
     open(params) { // the issue of the address was tapped now, so it is the picked one, whatever was picked there before
       const repo = params.repo ?? (kept.get("")?.text && !kept.get(last)?.text && !kept.get(last)?.issue ? null : last), was = kept.get(startKey(params, repo)), text = was ? was.text : [params.title, params.brief].filter(Boolean).join("\n");
-      return { repo, first: text, text, also: was ? was.also : !!params.also, issue: Number(params.issue) || was?.issue || null, q: "", filled: null, place: null, mode: null, kind: null, model: "" };
+      return { repo, first: text, text, also: was ? was.also : !!params.also, issue: Number(params.issue) || was?.issue || null, q: "", filled: null, place: null, mode: null, kind: null, model: "", swaps: 0 };
     },
     // was: the pick before this choice. For another repository the text goes along, unless that one has a text of its own: then that one comes, and this one stays where it was typed.
     keep(params, pick, was = pick) {
       const key = startKey(params, pick.repo), from = startKey(params, was.repo), own = key === from ? null : kept.get(key);
-      if (own?.text) { kept.set(from, was); pick = { ...pick, first: own.text, text: own.text, also: own.also, issue: own.issue }; } else if (key !== from) kept.delete(from);
+      if (own?.text) { kept.set(from, was); pick = { ...pick, first: own.text, text: own.text, also: own.also, issue: own.issue, swaps: (pick.swaps ?? 0) + 1 }; } else if (key !== from) kept.delete(from);
       kept.set(key, pick);
       if (key === (pick.repo ?? "")) last = pick.repo;
       return pick;
@@ -307,7 +307,7 @@ export function startFill(data, pick, saved = null) {
 export function startChoose({ pick, said = null, saved = null }, name, value) {
   if (LAST.includes(name) && (!pick.repo || pick.filled !== pick.repo)) return { pick, said, saved };
   const next = { ...pick, [name]: name === "issue" && pick.issue === value ? null : value, ...(name === "repo" && value !== pick.repo ? { issue: null, q: "" } : {}), ...(name === "kind" && value !== pick.kind ? { model: "" } : {}) };
-  return { pick: next, said: said?.lost ? said : null, saved: LAST.includes(name) ? JSON.stringify({ ...lasts(saved), [next.repo]: { ...lasts(saved)[next.repo], ...Object.fromEntries(LAST.filter((k) => next[k] !== null).map((k) => [k, next[k]])) } }) : saved }; // a place that is not picked now is still the last one
+  return { pick: next, said: said?.lost ? said : null, saved: LAST.includes(name) ? JSON.stringify({ ...lasts(saved), [next.repo]: { ...lasts(saved)[next.repo], ...(name === "kind" || name === "model" ? { kind: next.kind, model: next.model } : { [name]: value }) } }) : saved }; // only what the person chose: a default is the server's, and can be another one next time. A model is its agent's
 }
 // What the dialog says: the choice of each question as the server's own entry, the issues to draw (none: no one matches the words), and the button. need: what is missing before it can start, or null. A choice that is off now counts as missing, and is not made for the person.
 // issue: the picked one, always among the issues to draw, also while the list is not read, so what is sent is what is shown. closed: a list that was read does not have it. Only the person's tap lets it go.

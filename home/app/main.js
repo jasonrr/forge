@@ -282,7 +282,7 @@ const onSubmit = async (e) => {
   if (e.target.matches(".hsearch")) { e.preventDefault(); return go(routeOf("/backlog?" + new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v)))); } // Enter in the search box: a new route
   const form = e.target, start = form === startForm(), typing = start && { params: state.route.params, pick: state.pick }, focused = document.activeElement, by = e.submitter, body = new URLSearchParams(start ? startBody(state.start, state.pick) ?? {} : new FormData(form)), action = form.getAttribute("action"); // getAttribute: a field named "action" would hide form.action
   e.preventDefault();
-  if (start && !body.size) return; // something is missing: the button says what
+  if (start && !body.has("repo")) return; // something is missing: the button says what
   if (by?.name) body.append(by.name, by.value);
   const at = placeNow(), from = at.repo ?? state.home?.here?.root, confirm = form.closest(".dlg") ? state.confirm : null, request = confirm ? confirm.request : form.closest(".rq");
   if (!body.has("repo") || action === "/refresh") body.set("repo", from ?? ""); // Refresh is for the address's repository, also when its data did not load

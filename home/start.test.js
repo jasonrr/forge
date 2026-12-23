@@ -577,6 +577,15 @@ test("when the wanted place is off the dialog picks none, whichever place it is,
   }
 });
 
+test("only a choice that the person made is remembered: a repo file that changes its mode later is still followed", async () => {
+  const pick = opened(await offer({}, {}, withLoop("mode: yolo\n"))), { saved } = startChoose({ pick }, "place", "sandboxed");
+  assert.equal(pick.mode, "yolo");
+  assert.deepEqual(JSON.parse(saved), { "/r/forge": { place: "sandboxed" } });
+  const later = opened(await offer({}, {}, withLoop("mode: ask\n")), undefined, saved);
+  assert.deepEqual([later.place, later.mode], ["sandboxed", "ask"]);
+  assert.deepEqual(JSON.parse(startChoose({ pick, saved }, "model", "haiku").saved)["/r/forge"], { place: "sandboxed", kind: "claude", model: "haiku" }); // a model is its agent's
+});
+
 test("while another repo's choices load, no choice of the one before is taken or saved as the new one's", async () => {
   const saved = JSON.stringify({ "/r/other": { place: "sandboxed", mode: "ask", kind: "claude", model: "" } }), moved = startChoose({ pick: opened(await offer(), undefined, saved), saved }, "repo", "/r/other");
   for (const [name, value] of [["place", "terminal"], ["mode", "yolo"], ["kind", "codex"], ["model", "opus"]]) assert.deepEqual(startChoose(moved, name, value), moved, name);
