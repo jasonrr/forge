@@ -195,7 +195,9 @@ def guarded_git_status(git, *, ignored=False, known_untracked=None):
         return "unknown", f"git status exited {status}"
     if text and not (known_untracked is not None
                      and text in (f"?? {known_untracked}\n", f"!! {known_untracked}\n")):
-        return "manual", "working tree is not clean"
+        names = [line[3:] for line in text.splitlines()]
+        more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+        return "manual", f"working tree is not clean: {', '.join(names[:3])}{more}"
     return None
 
 

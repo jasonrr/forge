@@ -2969,7 +2969,7 @@ def update_plugins_codex_refuses_mismatched_native_snapshot_sidecar():
         save_json(sidecar, metadata)
         (m.snapshot / "unrelated").touch()
         ok, rows = plugin_rows(u, m, {"production": new})
-        assert not ok and "working tree is not clean" in rows, rows
+        assert not ok and "working tree is not clean: .codex-marketplace-install.json, unrelated)" in rows, rows
         assert CODEX_MARKET_UPGRADE not in m.calls and m.git(m.snapshot, "rev-parse", "HEAD") == old
 
 
