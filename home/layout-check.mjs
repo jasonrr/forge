@@ -955,6 +955,7 @@ async function main() {
       await is("the picture is there when the dialog opens again, " + width, shown, "pasted.png");
       await run("document.querySelector('.wth button').click()");
       await is("its x takes it away, " + width, "document.querySelectorAll('.wth').length", 0);
+      await is("Start after it, " + width, say, "Start"); // the choices of the dialog that opened again have come: until then the button is off, and the next tap would do nothing
       if (keyboard) {
         const covered = (px) => run("Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - " + px + " }); visualViewport.dispatchEvent(new Event('resize'))"), foot = "Math.round(document.querySelector('.wk').getBoundingClientRect().bottom)";
         await covered(keyboard);
