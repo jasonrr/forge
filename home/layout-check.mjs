@@ -441,9 +441,11 @@ async function main() {
     const press1 = async (sel) => { const p = await run("(() => { const b = document.querySelector(" + JSON.stringify(sel) + ").getBoundingClientRect(); return { x: b.left + 4, y: b.top + 4 }; })()"); for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 }); };
     await size(1280, 420); await go("/?peek=/w/feat-x");
     const top9 = "document.querySelector('.track .tbd').scrollTop", same9 = shows("/w/feat-x", "document.querySelector('.cur').dataset.row.includes('c9')");
+    // A key that scrolls, until the scroll has ended (scrollend): scrollTop has its last value some frames before, and Chrome drops a key that comes in between.
+    const scrolls = async (key, what, ready) => { await run("window.__end = new Promise((r) => { addEventListener('scrollend', r, { capture: true, once: true }); setTimeout(r, 3000); }); 0"); await tap(key); await sure(what, ready); await run("window.__end.then(() => 0)"); };
     for (const [what, sel] of [["the text", ".track .tpane h3"], ["the header", ".track .ttt"], ["a tab", ".track .tabs .on"]]) {
-      await press1(sel); await tap("ArrowDown"); await sure("ArrowDown after a click on " + what + " scrolls the peek", same9 + " && " + top9 + " > 0");
-      await tap("Home"); if (what !== "a tab") await sure("Home scrolls it back", same9 + " && " + top9 + " === 0"); else await run("document.querySelector('.track .tbd').scrollTop = 0");
+      await press1(sel); await scrolls("ArrowDown", "ArrowDown after a click on " + what + " scrolls the peek", same9 + " && " + top9 + " > 0");
+      await scrolls("Home", "Home scrolls it back", same9 + " && " + top9 + " === 0");
     }
     await press1(".track .tpane h3"); await tap(" "); await sure("Space scrolls it and does not close it", same9 + " && " + top9 + " > 0");
     await tap("j", "j"); await sure("j leaves the peek's text and moves the selection", "!(" + same9 + ") && document.activeElement === document.body");
