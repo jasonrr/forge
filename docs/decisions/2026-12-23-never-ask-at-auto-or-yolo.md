@@ -1,5 +1,7 @@
 # Never ask for a permission at mode auto or yolo
 
+> Superseded in part (2026-12-23): a relay session of Claude has `AskUserQuestion` now, because the relay announces `elicitation.form` (#898).
+
 Issue #880. The owner approved this on 2026-12-23, in a dialog, after the live test below.
 
 ## Problem

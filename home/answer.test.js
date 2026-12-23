@@ -197,6 +197,15 @@ const relSetup = (verdict) => {
 
 const relAddr = (id, pick, repo = "/r/forge") => `/release?${new URLSearchParams({ id, repo, pick })}`;
 const relGet = (id, pick) => { const [path, q] = relAddr(id, pick).split("?"); return R(rq({ path, query: new URLSearchParams(q) })); };
+const returnsHome = (body, back) => {
+  assert.ok(body.includes(`href="${back}" class="btn secondary">Back to Home</a>`));
+  assert.ok(body.includes("Returning to Home in 2 seconds."));
+  assert.ok(body.includes(`<meta http-equiv="refresh" content="2;url=${back}">`));
+};
+const stays = (body) => {
+  assert.ok(!body.includes("Returning to Home in 2 seconds."));
+  assert.ok(!body.includes('http-equiv="refresh"'));
+};
 
 test("on the app origin a release choice is a link to the release origin, and the other choice stays a button", async () => {
   const { app } = relSetup("ok");
@@ -228,12 +237,13 @@ test("the release page asks for the code, and runs once it is right, with the re
   assert.ok(/<a href="http:\/\/127\.0\.0\.1:8801\/[^"]*" class="btn secondary">Cancel<\/a>/.test(b));
   assert.ok(!b.includes("<script") && !b.includes("<iframe"));
   assert.ok(b.includes('<link rel="stylesheet" href="/home.css">'));
+  stays(b);
   assert.equal(musters(f).length, 0);
   const r = await app(R(POST("/answer", plus(hidden(b, "/answer"), { code: "orchid-7" }))));
   assert.equal(r.status, 200);
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rel1", "--choice=Release now"]]);
   assert.ok(r.body.includes("Released."));
-  assert.ok(/href="http:\/\/127\.0\.0\.1:8801\/[^"]*"[^>]*>Back to Home</.test(r.body));
+  returnsHome(r.body, `${APP}/?repo=%2Fr%2Fforge`);
   assert.ok(!(await said(app)).includes("Released."));
 });
 
@@ -244,6 +254,7 @@ test("a wrong release code runs nothing, says so on the release page and offers 
   assert.equal(r.status, 200);
   assert.equal(musters(f).length, 0);
   assert.ok(r.body.includes("Wrong release code. Nothing ran."));
+  stays(r.body);
   assert.ok(r.body.includes(`href="${relAddr("rel1", "Release now").split("&").join("&amp;")}"`) && r.body.includes("Try again"));
 });
 
@@ -337,7 +348,35 @@ test("a second tap on the release page while the first runs gives the first one'
   const p2 = app(R(POST("/answer", fields))), other = await app(R(POST("/answer", plus(fields, { tab: "pr" }))));
   assert.ok(other.body.includes("Another action is running")); // not the same form
   open();
-  for (const r of await Promise.all([p1, p2])) assert.ok(r.body.includes("The push was refused."));
+  for (const r of await Promise.all([p1, p2])) {
+    assert.ok(r.body.includes("The push was refused."));
+    stays(r.body);
+  }
+  assert.equal(musters(f).length, 1);
+});
+
+test("overlapping successful release answers return each browser to its own track and tab", async () => {
+  let open;
+  const gate = new Promise((r) => { open = r; });
+  const f = fakeCore({ checkCode: async () => "ok" }, async (cmd) => { if (cmd !== "muster") return {}; await gate; return { code: 0, stdout: "Released." }; });
+  seed(f, { release: true });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x" });
+  const get = relGet("rel1", "Release now");
+  get.query.set("track", "/w/feat-x");
+  get.query.set("tab", "pr");
+  const fields = plus(hidden((await app(get)).body, "/answer"), { code: "orchid-7" });
+  const p1 = app(R(POST("/answer", fields)));
+  while (!musters(f).length) await new Promise((r) => setTimeout(r, 1));
+  const tailnet = "https://home.example.ts.net";
+  const p2 = app({ ...R(POST("/answer", fields)), other: tailnet });
+  open();
+  const [local, remote] = await Promise.all([p1, p2]);
+  const back = "/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=pr";
+  for (const [r, origin] of [[local, APP], [remote, tailnet]]) {
+    assert.equal(r.status, 200);
+    assert.ok(r.body.includes("Released."));
+    returnsHome(r.body, origin + back);
+  }
   assert.equal(musters(f).length, 1);
 });
 
@@ -356,6 +395,8 @@ test("Roll back asks and runs on the release origin like Release now", async () 
   const r = await app(R(POST("/answer", hidden(g.body, "/answer"))));
   assert.equal(r.status, 200);
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "nl1", "--choice=Roll back"]]);
+  assert.ok(r.body.includes("Merged.") && r.body.includes("Back to Home"));
+  stays(r.body);
 });
 
 // The release choices are answered from the release origin only: the loader core is told by `release`.
@@ -541,4 +582,17 @@ test("Home displays delivery evidence independently from a new question", async 
   assert.ok(!ids.includes("old") && ids.includes(req.id));
   setReq(f, { ...req, id: "unrelated" });
   assert.ok((await asks(app)).some((q) => q.id === "unrelated"));
+});
+
+test("a choice that is off says why in its own line, in place of what a tap would do", () => {
+  const q = { id: "r1", kind: "question", questions: [{ text: "Release?", multi: false, hints: ["Moves production.", "Nothing is released."] }], choices: [["Release now", "Don't release"]], actions: null, release: { ask: "release", branch: "production", changes: [] }, unready: { label: "Release now", why: "CI did not pass on f84dede (https://github.com/o/forge/actions/runs/1)", stuck: true } };
+  const offs = (x) => reqOf(x).questions[0].choices.map((c) => c.off);
+  const [off, other] = offs(q);
+  assert.match(off, /CI did not pass on f84dede \(<a [^>]*href="https:\/\/github\.com\/o\/forge\/actions\/runs\/1"[^>]*>.*<\/a>\)\. A release needs a passed CI run on that commit\./);
+  assert.equal(other, undefined);
+  assert.deepEqual(offs({ ...q, unready: null }), [undefined, undefined]);
+  const merge = offs({ ...q, release: null, choices: [["Merge", "Leave it"]], unready: { label: "Merge", why: "its checks still run", stuck: false } });
+  assert.match(merge[0], /its checks still run\./);
+  assert.doesNotMatch(merge[0], /passed CI/);
+  assert.match(offs({ ...q, unready: { ...q.unready, why: "Archive this run." } })[0], /Archive this run\. A release/); // a reason that ends with a period gets no second one
 });

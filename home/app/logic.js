@@ -249,7 +249,7 @@ const byRepo = (rows, repos, needs, why) => { // idle: what a heading with no co
   const known = new Set(repos.map((r) => r.root)), other = rows.filter((r) => !known.has(r.t.repo?.root)), names = [...new Set(other.map((r) => r.t.repo?.label ?? "No repo"))];
   return [...repos.map((r) => ({ key: r.root, root: r.root, label: r.label, icon: r.icon, rows: ranked(rows.filter((x) => x.t.repo?.root === r.root)) })),
     ...names.map((label) => ({ key: "other:" + label, root: null, label, icon: null, rows: ranked(other.filter((r) => (r.t.repo?.label ?? "No repo") === label)) }))].filter((g) => g.rows.length || !needs)
-    .map((g) => ({ ...g, needs: g.rows.filter(needsMe).length, working: g.rows.filter(atWork).length, idle: why === null ? "Nobody is working" : "Can't tell" }));
+    .map((g) => ({ ...g, needs: g.rows.filter(needsMe).length, working: g.rows.filter(atWork).length, idle: why === null ? "Idle" : "Can't tell" }));
 };
 
 // What the list of a view shows: { kind: "rows", groups } or one empty state, { kind, title, text?, act? }. The one place that decides it, so a page is never blank.
@@ -277,7 +277,7 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false }) {
   if (!rows.length && why !== null) return { kind: "unknown", title: at.view === "done" ? `Can't tell what was merged${where} this week.` : `Can't tell if an agent is at work${where}.`, text: why, act: again };
   if (at.view === "done") return rows.length ? { kind: "rows", groups: [{ key: "done", rows }] }
     : { kind: "nodone", title: `Nothing was merged${where} this week.`, text: "A track shows here after its change is merged and live.", act: { label: "See what is running now", href: placeHref(toView(at, "home")) } };
-  if (!rows.length) return known ? { kind: "idle", title: `Nobody is working in ${known}.`, text: "A track shows here from its first prompt until it is live.", act: { label: "Start work in " + known, start: repo } }
+  if (!rows.length) return known ? { kind: "idle", title: "Idle", text: "A track shows here from its first prompt until it is live.", act: { label: "Start work in " + known, start: repo } }
     : { kind: "first", title: "No agent is at work.", text: "Home shows each agent’s work in your repos, and what needs you.", act: { label: "Start work", start: null } };
   const shown = at.needs ? rows.filter(needsMe) : rows;
   if (!shown.length) return { kind: "quiet", ...(why === null ? { title: "Nothing needs you." } : { title: "Can't tell what needs you.", text: why }), act: { label: "Show all tracks", href: placeHref(toNeeds(at)) } };

@@ -74,6 +74,10 @@ export function tapsOf(root) {
       if (form) { t.form = form; t.by = buttons(form).find(same); }
     }
     for (const form of new Set([t.form, ...(t.thing ? all.filter((f) => thingOf(f) === t.thing) : [])])) {
+      if (form.getAttribute("action") === "/reply" && hiddenOf(form).some((f) => f.name === "expectAsk" && f.value)) {
+        form.inert = true;
+        t.answers.add(form);
+      }
       for (const b of buttons(form)) if (!held(b)) { b.setAttribute(HELD, "true"); t.mine.add(b); }
       const b = form === t.form ? t.by : buttons(form).find(same);
       if (b) look(t, b);
@@ -81,7 +85,7 @@ export function tapsOf(root) {
   };
   return {
     // by: the button that was pressed, or null when the browser names none.
-    begin(id, form, by) { const t = { form, by: by ?? null, name: nameOf(form), thing: thingOf(form), label: null, text: null, mine: new Set(), looks: new Map() }; taps.set(id, t); paint(t); },
+    begin(id, form, by) { const t = { form, by: by ?? null, name: nameOf(form), thing: thingOf(form), label: null, text: null, mine: new Set(), answers: new Set(), looks: new Map() }; taps.set(id, t); paint(t); },
     // The step of a tap. Gives its form, or null for a tap that is not this page's or has its answer.
     step(id, text) { const t = taps.get(id); if (!t) return null; t.text = text; paint(t); return t.form; },
     draw() { for (const t of taps.values()) paint(t); },
@@ -89,6 +93,7 @@ export function tapsOf(root) {
       const t = taps.get(id);
       if (!t) return;
       taps.delete(id);
+      for (const form of t.answers) form.inert = false;
       for (const b of t.mine) b.removeAttribute(HELD);
       for (const [b, { label, wrote }] of t.looks) {
         const words = wordsOf(b);

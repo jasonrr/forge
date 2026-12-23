@@ -1,5 +1,7 @@
 # Web Home as a client-side app
 
+> Superseded in part (2026-12-23): A successful Release now result returns to Home after two seconds via a timed HTML refresh (`2026-12-23-release-return.md`).
+
 Followed: `2026-12-06-web-home.md`, `2026-12-12-web-home-track-page.md`, `2026-12-14-acp-relay.md`, `2026-12-15-home-clarity-redesign.md`, `2026-12-15-web-home-live-and-edit.md`, `2026-12-17-terminal-chat.md`, `home/AGENTS.md`. This design replaces two of their rules: "no framework" and "every form still works with no script".
 
 ## Problem

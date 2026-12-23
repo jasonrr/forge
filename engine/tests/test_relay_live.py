@@ -47,12 +47,12 @@ def until(check, what, seconds=WAIT):
 class Live:
     """One relay in a thread and a watcher that keeps its events."""
 
-    def __init__(self, id, kind, cwd, load=None, model=None):
+    def __init__(self, id, kind, cwd, load=None, model=None, mode=None):
         self.id = id
         self.events = []
         self.code = None
         argv = relay.adapter_argv(kind, model)
-        self.thread = threading.Thread(target=self.run, args=(kind, cwd, argv, load, model), daemon=True)
+        self.thread = threading.Thread(target=self.run, args=(kind, cwd, argv, load, model, mode), daemon=True)
         self.thread.start()
         self.path = relay.sockets() / (id + ".sock")
         until(lambda: self.path.exists() or not self.thread.is_alive(), "the relay's socket", 30)
@@ -62,8 +62,8 @@ class Live:
             raise AssertionError(f"the relay ended with {self.code}: {log.read_text() if log.exists() else (relay.registry(id) or {})}")
         threading.Thread(target=self.read, daemon=True).start()
 
-    def run(self, kind, cwd, argv, load, model):
-        self.code = relay.serve_one(self.id, kind, cwd, argv, load, relay.STRIP.get(kind, ()), model=model)
+    def run(self, kind, cwd, argv, load, model, mode):
+        self.code = relay.serve_one(self.id, kind, cwd, argv, load, relay.STRIP.get(kind, ()), model=model, mode=mode)
 
     def read(self):
         try:
@@ -173,6 +173,25 @@ def test_the_model_is_set(kind, model, worktree, monkeypatch):
     try:
         until(lambda: live.state() == "idle", "idle", 90)
         assert not model_notices(live), live.events
+    finally:
+        live.end()
+
+
+def test_claude_asks_with_its_question_tool(worktree):
+    """At yolo too, a question of Claude is a request with its choices, and not plain text (#898)."""
+    if shutil.which("claude-agent-acp") is None:
+        pytest.skip("claude-agent-acp is not installed")
+    live = Live("live1", "claude", worktree, model="haiku", mode="yolo")
+    try:
+        until(lambda: live.state() == "idle", "idle", 90)
+        assert relay.ask(live.path, {"op": "send", "text": "Ask me with your question dialog tool: Red or Blue? Then reply with only my answer."}).get("ok")
+        request = until(lambda: next((e for e in live.events if e["kind"] == "request"), None), "the question", 60)
+        blue = next(i for i, o in enumerate(request["options"]) if o["name"].startswith("Blue"))
+        assert relay.ask(live.path, {"op": "answer", "request": request["request"], "choice": blue}).get("ok")
+        until(lambda: any(e["kind"] == "turn" for e in live.events), "the turn's end", 60)
+        said = "".join(e["update"]["content"].get("text", "") for e in live.events
+                       if e["kind"] == "update" and e["update"].get("sessionUpdate") == "agent_message_chunk")
+        assert "Blue" in said, live.events
     finally:
         live.end()
 

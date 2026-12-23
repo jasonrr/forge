@@ -75,7 +75,7 @@ test("what a row says is true: over with an open pull request, idle for a day, w
     assert.deepEqual(says(kind, "merged", "nobody"), ["Wrapping up", "Wrapping up"]);
     assert.match(of(kind, "merged", "nobody", { run: { text: "PR #55 merged · it cannot be released yet" } }).reason, / · PR #55 merged · it cannot be released yet$/); // the line says why, in the engine's words
   }
-  assert.deepEqual(says("full-access", "idle", "nobody"), ["Nobody is working", "Nobody is working"]);
+  assert.deepEqual(says("full-access", "idle", "nobody"), ["Idle", "Idle"]);
 });
 
 // --- Table 2: a tap's life ---
@@ -455,7 +455,7 @@ test("where: a repository whose issues could not be read is drawn with its name,
 
 test("where: the empty states with a filter, and their words", () => {
   const says = (name, over) => { const s = screenOf({ view: "home", repo: null, group: "repo", needs: false, ...over }, DATA3[name]); return [s.kind, s.title, s.text ?? null, s.act?.label ?? null, s.link?.label ?? null]; };
-  assert.deepEqual(says("rows", { repo: "/r/b" }), ["idle", "Nobody is working in b.", "A track shows here from its first prompt until it is live.", "Start work in b", null]);
+  assert.deepEqual(says("rows", { repo: "/r/b" }), ["idle", "Idle", "A track shows here from its first prompt until it is live.", "Start work in b", null]);
   assert.deepEqual(says("nothing to show", {}), ["first", "No agent is at work.", "Home shows each agent’s work in your repos, and what needs you.", "Start work", null]);
   assert.deepEqual(says("rows", { view: "done", repo: "/r/b" }), ["nodone", "Nothing was merged in b this week.", "A track shows here after its change is merged and live.", "See what is running now", null]);
   assert.deepEqual(says("nothing to show", { view: "done" }).slice(0, 2), ["nodone", "Nothing was merged this week."]);

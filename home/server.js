@@ -137,7 +137,7 @@ const APP_FILES = ["theme.js", "icons.js", "logic.js", "taps.js", "chat.js", "vi
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   // The message of a tap belongs to that tap. A POST that asked for JSON runs with a store of its own, so two at once never take each other's message; any other request uses `said`, the one-time line that the next page shows.
-  const tap = new AsyncLocalStorage(); // { said, id }: id is the tap id the app sent, or null
+  const tap = new AsyncLocalStorage(); // { said, id, step }: id is the tap id the app sent, or null; step is the last step that say told, or none
   const told = () => (tap.getStore() ?? { said }).said;
   const tell = (v) => { const own = tap.getStore(); if (own) own.said = v; else said = v; };
   const retrying = new Set(); // cards whose Try again runs now
@@ -149,7 +149,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const atWork = (address) => address !== null && A.agents(null).some((a) => a.address === address && (a.status === "working" || a.status === "blocked"));
   const started = (key, what = "") => [...taps.values()].some((t) => t.key === key && (Date.now() - t.at < 60000 || (t.what === what && atWork(t.address))));
   // The step a tap's work is at now, told to every open page: the app that sent the tap knows it by its id, and any other one ignores it. A tap with no id says nothing.
-  const say = (text) => { const id = tap.getStore()?.id; if (id) for (const s of pageStreams) s.write(`event: progress\ndata: ${JSON.stringify({ tap: id, text })}\n\n`); };
+  // A page can send a tap before its stream is open, or while it opens another one: running holds each tap until its answer, and a stream that opens gets their steps (#894).
+  const running = new Set(); // the stores of tap
+  const tellStep = (s, { id, step }) => s.write(`event: progress\ndata: ${JSON.stringify({ tap: id, text: step })}\n\n`);
+  const say = (text) => { const own = tap.getStore(); if (!own?.id) return; own.step = text; for (const s of pageStreams) tellStep(s, own); };
   const call = { changed() {}, say, spawn(fn) { Promise.resolve().then(() => fn(call)).catch(() => {}); } }; // a page is drawn once: nothing to redraw
   const hereOf = (params) => { const r = core.repos.find((x) => x.root === params.get("repo")) ?? core.repos[0]; return r ? { root: r.root, on: null } : null; };
   const go = (path, params = {}) => { const q = Object.entries(params).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"); return { status: 303, headers: { location: q ? `${path}?${q}` : path } }; };
@@ -421,7 +424,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // An API's answer for what is not there. While the first load still runs nobody knows, so it is not a 404: the app offers Try again.
   const missing = (error, status = 404, more = {}) => { const known = core.loaded; return { status: known ? status : 503, headers: JSON_HEAD, body: JSON.stringify(known ? { error, ...more } : { error: "Home is still loading." }) }; };
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
-  let releasing = null; // the release answer that runs now: { key, page }
+  let releasing = null; // the release answer that runs now: { key, answer }
   // The release origin: the release page and its stylesheet, nothing else. Every outcome is a 200 page of its own and never the server's `said`, so the app origin shows no toast for it.
   // Threat: a release server that served the whole app would let a script in any page reach the release code's page. Controls: RELEASE_CSP, this route list, and core.answer's `release` flag.
   const releaseApp = async ({ method, path, query, form, other = "" }) => {
@@ -444,10 +447,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       // a reload of the result page posts the form again: harmless, the request is gone by then and the answer is "That request is gone…"
       // A second tap while the first runs gets the first one's result: the browser shows only the last answer, and Home shows none.
       const key = form.toString();
-      if (releasing?.key === key) return await releasing.page;
+      if (releasing?.key === key) return show(await releasing.answer);
       return await act(() => guard("/answer", id, async () => {
-        releasing = { key, page: ask(form.get("confirmed"), form.get("code")).then(show) };
-        try { return await releasing.page; } finally { releasing = null; }
+        releasing = { key, answer: ask(form.get("confirmed"), form.get("code")) };
+        try { return show(await releasing.answer); } finally { releasing = null; }
       }, refuse), (text) => refuse(text));
     } catch (e) { return page({ title: "That failed", text: `${e?.message ?? e}. It may have run: look at Home before you try again.` }); }
   };
@@ -461,7 +464,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const toast = toastOf(told()), ok = !told()?.bad, field = told()?.field; // field: what a refused Start is about ("repo", "what", "place", "kind" or "model"), for the app to say the reason there
     return json(r.status === 303 ? { ok, toast, location: r.headers.location } : { ok: false, ...(field ? { field } : {}), toast: toast ?? { tone: "stop", title: "Nothing ran.", text: "", sticky: false } });
   };
-  return (req) => (req.method === "POST" && !req.release && wantsJson(req) ? tap.run({ said: null, id: tapId(req.form.get("tap")) }, async () => asJson(await route(req))) : route(req));
+  return async (req) => {
+    if (req.method !== "POST" || req.release || !wantsJson(req)) return route(req);
+    const own = { said: null, id: tapId(req.form.get("tap")), step: null };
+    running.add(own); try { return await tap.run(own, async () => asJson(await route(req))); } finally { running.delete(own); }
+  };
   async function route(req) {
     const { method, path, query, form } = req, release = req.release === true, other = req.other ?? "";
     if (release) return releaseApp(req);
@@ -523,6 +530,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         if (!pageStreams.size) { follower = watch({ paths, onChange }); startTimers(); }
         pageStreams.add(s);
         write(": ok\n\n");
+        for (const own of running) if (own.step) tellStep(s, own);
         (async () => {
           if (s.path) {
             try { // a commit or a branch change in this worktree appends to its own HEAD log; "logs/HEAD", not "logs": the latter is the main checkout's shared folder

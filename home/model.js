@@ -628,7 +628,7 @@ function headline(t, tone) {
     return t.pr?.state === "OPEN" ? `Ended. PR #${t.pr.number} is still open` : "Done";
   }
   const step = t.path && !rests(t.run) ? nextStep(t) : null; // the engine's run owns the worktree of an idle row: no step is offered there
-  return step ? "Next: " + step.label : "Nobody is working";
+  return step ? "Next: " + step.label : "Idle";
 }
 // When anything last happened on a track, in ms: its run, its last commit or a working agent. null: not known.
 const lastOf = (t) => {

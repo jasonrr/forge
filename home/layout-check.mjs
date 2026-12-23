@@ -34,7 +34,7 @@ const LONG = "A backlog title that runs on and on so that it has to wrap on a ph
 const issue = (number, title, labels) => ({ number, title, url: "https://github.com/o/forge/issues/" + number, createdAt: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })), author: null, body: "" });
 
 function build(png, dir) {
-  const st = fakeStream(chatOf(png)), slow = { open: null }, hooks = {}, down = new Set(); // down: the places that are off (terminal, forge); slow.open: ends the engine command that a tap walk holds; hooks.onChange: what a watched file's change does
+  const st = fakeStream(chatOf(png)), slow = { open: null }, hooks = {}, down = new Set(); // down: the places that are off (terminal, forge); slow.open: ends the engine command that a tap walk holds; hooks.onChange: what a watched file's change does; hooks.hold: a promise that GET /events waits for
   const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream: st.make, up: (how) => !down.has(how), agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
   (cmd, args) => cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? (args[2] === "rq1" ? new Promise((r) => { slow.open = () => r({ code: 0, stdout: "ok" }); }) : { code: 0, stdout: "ok" }) : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
@@ -68,7 +68,8 @@ function build(png, dir) {
   d.prs.push({ id: "P13", number: 13, title: "A change that is merged", body: "", url: "https://github.com/o/forge/pull/13", isDraft: false, state: "MERGED", mergedAt: new Date().toISOString(), headRefName: "feat/done" });
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
-  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) }), run, slow, hooks, files, A: f.A, down, repos: f.core.repos, issues: (data) => { const k = f.core.issuesKey(null, "/r/forge"), was = f.store.get(k); f.store.set(k, { at: Date.now(), data: typeof data === "function" ? data(was.data) : data }); return was.data; } }; // GET /events opens, and nothing changes while a page is drawn
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
+  return { app: async (req) => { if (req.path === "/events") await hooks.hold; return app(req); }, run, slow, hooks, files, A: f.A, down, repos: f.core.repos, issues: (data) => { const k = f.core.issuesKey(null, "/r/forge"), was = f.store.get(k); f.store.set(k, { at: Date.now(), data: typeof data === "function" ? data(was.data) : data }); return was.data; } }; // GET /events opens, and nothing changes while a page is drawn
 }
 
 // A flat-colour PNG of 2400 x 1600 px: wide enough to overflow a phone if the picture's box does not hold it.
@@ -349,7 +350,7 @@ async function main() {
         for (const l of await run("(" + overlaps + ")()")) lines.push(width + " " + label + ": " + l);
       }
     }
-    // A phone: opening a row, by a tap and by Enter, near the top, the middle and the end of the first, a middle and the last group, never hides a row of another group.
+    // A phone: opening a row, by a tap (in the middle on the title, where that is no link) and by Enter, near the top, the middle and the end of the first, a middle and the last group, never hides a row of another group.
     await send("Emulation.setTouchEmulationEnabled", { enabled: false }); // the walks press with a mouse and keys
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await send("Page.navigate", { url: base + "/" });
@@ -366,7 +367,7 @@ async function main() {
         if (!(await run("!!" + rowAt(key) + ".querySelector('button[data-open][data-do]')"))) continue; // Enter would run its step
         await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", text: "\r", windowsVirtualKeyCode: 13 }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", windowsVirtualKeyCode: 13 });
       } else {
-        const p = await run("(() => { const l = document.querySelector('.hlist'), r = " + rowAt(key) + "; l.scrollTop += r.getBoundingClientRect().top - l.getBoundingClientRect().top - " + (how === "middle" ? 300 : 24) + "; const b = r.querySelector('[data-open]').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()");
+        const p = await run("(() => { const l = document.querySelector('.hlist'), r = " + rowAt(key) + "; l.scrollTop += r.getBoundingClientRect().top - l.getBoundingClientRect().top - " + (how === "middle" ? 300 : 24) + "; const b = (" + (how === "middle") + " && r.querySelector('span.htt') || r.querySelector('[data-open]')).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()");
         for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 });
       }
       await until("!!" + rowAt(key) + ".querySelector('.hopen')"); await settle();
@@ -375,6 +376,12 @@ async function main() {
       if (how === "middle") for (const l of await run("(() => { const list = document.querySelector('.hlist'), out = [], hold = " + groupsHold + "; for (let y = 0; y <= list.scrollHeight - list.clientHeight; y += 13) { list.scrollTop = y; out.push(...hold(" + JSON.stringify(counts) + ", null)); } return [...new Map(out.map((l) => [l.split(' (scrolled')[0], l])).values()]; })()")) lines.push("390 " + what + ", scrolled: " + l);
       await run(rowAt(key) + ".querySelector('.hmore').click()"); await until("!document.querySelector('.hopen')");
     }
+    // A drag that marks the text of a title that is no link is no tap: the row stays closed.
+    const text = await run("(() => { const e = document.querySelector(\"[data-row*='t_live'] span.htt\"); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.left + 4, y: b.top + 9 }; })()"), drag = (type, by) => send("Input.dispatchMouseEvent", { type, x: text.x + by, y: text.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await drag("mousePressed", 0); await drag("mouseMoved", 40); await drag("mouseMoved", 90); await drag("mouseReleased", 90); await settle();
+    if (!(await run("getSelection().toString()"))) lines.push("390 a drag over a title marks no text");
+    if (await run("!!document.querySelector('.hopen')")) lines.push("390 a drag that marks the text of a title opens its row");
+    await run("getSelection().removeAllRanges()");
     // The same while the row above it is open with its tall part, which closes: also in a browser that does not hold the scroll place by itself.
     const [above, below] = ["run::harbor6:/r/harbor", "run::quarry1:/r/quarry"], openRow = async (key) => { await run(rowAt(key) + ".querySelector('[data-open]').click()"); await until("!!" + rowAt(key) + ".querySelector('.hopen')"); await settle(); };
     for (const anchor of ["auto", "none"]) {
@@ -1078,9 +1085,13 @@ async function main() {
     const stray = await run("JSON.parse(sessionStorage['forge.typed'] ?? '[]').map(([k]) => JSON.parse(JSON.parse(k)[0])).filter((name) => name.length < 3).length"); if (stray) lines.push("walk: " + stray + " typed texts are kept under a name that no form has");
     // Start work: the button and the line beside it both follow the step. Last: the refresh after it empties the seed.
     const starts = "(() => { const b = document.querySelector('form.start .wfoot button'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
+    // The page's stream opens only after the tap is at its step, as on a slow machine (#894).
+    let letGo; seeded.hooks.hold = new Promise((r) => { letGo = r; }); seeded.slow.open = null;
     await send("Page.navigate", { url: base + "/start?repo=/r/forge&draft=web-home" });
     await until("document.querySelector('form.start .wfoot button')?.disabled === false"); // drawn first, and on once the dialog's data came
     if (!(await run("(() => { const b = document.querySelector('form.start .wfoot button'); b.click(); return b.textContent === 'Starting…' && b.ariaDisabled === 'true'; })()"))) lines.push("walk: a pressed Start does not say Starting… at once");
+    for (let i = 0; i < 60 && !seeded.slow.open; i++) await new Promise((r) => setTimeout(r, 50));
+    letGo();
     await until(starts);
     if (!(await run(starts))) lines.push("walk: Start work does not show the step of its tap");
     seeded.slow.open?.();
