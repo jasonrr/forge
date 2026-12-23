@@ -1085,7 +1085,7 @@ def outside(card):
     and the stored state stays; it is cleared once the pull request is open again. An end state is skipped, except one
     of ENDED_ASKS (a stopped run whose draft a person merged, #499): read every tenth minute, and only a merge acts (its
     draft closed is how it ends)."""
-    from . import core, publish, pulls, release, runs  # lazy: see told_path
+    from . import core, decisions, publish, pulls, release, runs  # lazy: see told_path
 
     state = stored(card)
     if state is None or state.get("name") is None:
@@ -1113,6 +1113,9 @@ def outside(card):
     mine = next((p for p in found if p["number"] == number), None)
     if mine is None:
         return found
+    if queued and mine["state"] == "OPEN" and (
+            mine.get("autoMergeRequest") or decisions.queue_state(mine["url"], publish.bot_env()) != "OPEN"):
+        return found  # still queued, or not read: the next flush asks again
     newest = max(found, key=lambda p: p["number"])
     with lock(card):  # GitHub took seconds: a Merge tap may have moved the run meanwhile
         again = stored(card)
@@ -1141,17 +1144,17 @@ def outside(card):
 def queue_ended(card, pr):
     """A queued merge whose pull request is still not merged: GitHub dropped the queue (open) or the pull request closed.
     The same moves as a refused Merge: merging > recommended with a fresh build request, merging > finished. Caller holds
-    lock(card). A pull request still queued is left."""
+    lock(card), and calls it only for a pull request that is no longer queued (decisions.queue_state)."""
     from . import decisions
 
     req = next((r for r in decisions.for_run_card(card, "build")
                 if r["status"] == "done" and decisions.result_of(r) == "queued"), None)
     if req is None:
         return
-    end = [[req["id"], ["done"], "failed", decisions.ended_as(None, "Merge queued, then GitHub did not merge it")]]
+    end = [[req["id"], ["done"], "failed", decisions.ended_as(None, decisions.QUEUE_ENDED)]]
     if pr["state"] == "CLOSED":
         move(card, "finished-skipped" if decisions.skipped_pipeline(card) else "finished", {"end": end}, ["end_request"])
-    elif not pr.get("autoMergeRequest"):
+    else:
         why = "GitHub dropped the queued merge (its checks failed, or the queue was cancelled)"
         move(card, "recommended", {"end": end, "request": decisions.fresh_request(req, why)},
              ["end_request", "make_request"])

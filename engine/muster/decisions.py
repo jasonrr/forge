@@ -471,6 +471,21 @@ def view(url, fields, env=None, timeout=None):
     return json.loads(core.run(["gh", "pr", "view", url, "--json", fields], env=env, **kw))
 
 
+def queue_state(url, env=None):
+    """"QUEUED" while GitHub is to merge the open pull request by itself (auto-merge is on, or it is in the merge queue),
+    else its state: OPEN, CLOSED or MERGED. None when GitHub could not be read. A pull request in a merge queue has no
+    autoMergeRequest, and `gh pr view` has no field for the queue, so this asks GraphQL."""
+    query = ("query($url:URI!){resource(url:$url){... on PullRequest"
+             "{state isInMergeQueue autoMergeRequest{enabledAt}}}}")
+    try:
+        got = json.loads(core.run(["gh", "api", "graphql", "-f", f"query={query}", "-f", f"url={url}"], env=env,
+                                  timeout=CHECKS_WAIT))["data"]["resource"]
+        return "QUEUED" if got["state"] == "OPEN" and (got["isInMergeQueue"] or got["autoMergeRequest"]) else got["state"]
+    except (OSError, core.CommandError, ValueError, KeyError, TypeError) as error:
+        core.log("decisions", f"{url}: merge queue unreadable: {error}")
+        return None
+
+
 REFUSALS = ("closed", "other")  # refusal's codes: the pull request's state is CLOSED; every other reason
 NOT_OPEN = "{url} is {state}, not OPEN"
 
@@ -1440,14 +1455,19 @@ def _merge_locked(req, boot):
         unconfirmed(req)
     elif error:
         stop(error, refused=True)
-    elif state.get("state") == "OPEN" and state.get("autoMergeRequest"):
-        transition(rid, ("executing",), "done", **ended_as("queued"))
+    elif state.get("state") == "OPEN" and (
+            word := "QUEUED" if state.get("autoMergeRequest") else queue_state(req["pr"], env)) != "OPEN":
+        if word == "QUEUED":
+            transition(rid, ("executing",), "done", **ended_as("queued"))
+        else:  # the queue was not read, or the pull request ended since: the pass reads it back
+            unconfirmed(req)
     else:
         stop(f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping again",
              refused=True)
 
 
 QUEUED = "⏳ Merge queued\nGitHub merges it once its checks pass; not merged yet."
+QUEUE_ENDED = "Merge queued, then GitHub did not merge it"  # the end of a queued request whose queue GitHub dropped
 MERGED_OUTSIDE = "✅ Merged outside muster\n{url} was merged on GitHub, not by muster."  # effects.note_merged's words
 
 
@@ -2079,8 +2099,12 @@ def _recover(req):
             if skipped_pipeline(req["run_card"]):
                 complete_skipped(req)
             return
-        if pr and pr.get("state") == "OPEN" and pr.get("autoMergeRequest"):  # queued on GitHub, as _merge reads it
-            transition(rid, ("executing",), "done", **ended_as("queued"))
+        if pr and pr.get("state") == "OPEN" and (  # queued on GitHub, as _merge reads it
+                word := "QUEUED" if pr.get("autoMergeRequest") else queue_state(req["pr"], human_gh_env())) != "OPEN":
+            if word == "QUEUED":
+                transition(rid, ("executing",), "done", **ended_as("queued"))
+            else:
+                unconfirmed(req)
             return
         if (by_rule or req.get("unconfirmed")) and pr is None:  # it may have merged: read again, not called unmerged
             unconfirmed(req)

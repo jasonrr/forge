@@ -2010,3 +2010,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## Home's three small fixes: #871, #853, #869 (2026-12-23)
 
 - A field that no page draws can still be what makes the page read again → `/events` left `t.last` out of its digest because the text "Last change 5m ago" was in it too. Taking that unread text out of `/api/home` would have stopped every age on Home, with all tests green. The backlog lane's `count` did the same for the open Backlog page (found in review of PR #881). Before you remove a field from the JSON, look at the digest in `home/server.js` as well as at `home/app/`.
+
+## a queued merge that GitHub drops: #852 (2026-12-23)
+
+- A pull request that waits in a GitHub merge queue has `autoMergeRequest: null` (7 of 7 read live in nixpkgs, kibana and servo), and `gh pr view --json` 2.108 has no field for the queue → "open with no auto-merge" does not mean that the queue dropped it. Read `isInMergeQueue` and `autoMergeRequest` together by GraphQL (`decisions.queue_state`).

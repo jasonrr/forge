@@ -149,6 +149,12 @@ RUN = {"repo": "acme/app", "issue": 3, "branch": "muster/3", "base": "main", "wo
        "title": "T", "evidence_dir": None, "kind": "adhoc", "card": "t_1"}
 
 
+def queue_reply(pr):
+    """GitHub's answer to decisions.queue_state for a fake pull request."""
+    return json.dumps({"data": {"resource": {"state": pr["state"], "isInMergeQueue": pr.get("isInMergeQueue", False),
+                                             "autoMergeRequest": pr.get("autoMergeRequest")}}})
+
+
 class World:
     """gh pr view/merge with a mutable pull request, and herdr agent get/prompt, as the real tools answer."""
 
@@ -178,6 +184,8 @@ class World:
                 else:
                     self.lagging -= 1
             return json.dumps({k: self.pr[k] for k in argv[argv.index("--json") + 1].split(",")})
+        if argv[:3] == ["gh", "api", "graphql"]:
+            return queue_reply(self.pr)
         if argv[:3] == ["gh", "pr", "merge"]:
             if self.merge_error:
                 if self.merges_anyway:  # gh timed out, but GitHub merged
@@ -671,17 +679,19 @@ def test_a_merge_still_open_after_three_readbacks_is_failed(world):
     decisions.execute(rid)
     status, outcome = state(rid)
     assert status == "failed" and "Merged" not in outcome
-    assert [a[2] for a, _ in world.calls] == ["view", "merge", "view", "view", "view"]
+    assert [a[2] for a, _ in world.calls] == ["view", "merge", "view", "view", "view", "graphql"]
 
 
-def test_a_queued_merge_is_reported_as_queued(world, monkeypatch):
+@pytest.mark.parametrize("queued", [{"autoMergeRequest": {"enabledAt": "now"}}, {"isInMergeQueue": True}],
+                         ids=["auto-merge", "merge-queue"])
+def test_a_queued_merge_is_reported_as_queued(world, monkeypatch, queued):
     world.merges_on_call = False
     orig = world.run
 
     def queue(argv, env=None, timeout=300):
         out = orig(argv, env)
         if argv[:3] == ["gh", "pr", "merge"]:
-            world.pr["autoMergeRequest"] = {"enabledAt": "now"}
+            world.pr.update(queued)
         return out
 
     monkeypatch.setattr(core, "run", queue)
@@ -689,6 +699,26 @@ def test_a_queued_merge_is_reported_as_queued(world, monkeypatch):
     decisions.execute(rid)
     assert state(rid) == ("done", "⏳ Merge queued\nGitHub merges it once its checks pass; not merged yet.")
     assert decisions.result_of(decisions.load(rid)) == "queued"
+
+
+def test_a_merge_whose_queue_is_unread_is_not_called_unmerged(world, monkeypatch):
+    world.merges_on_call = False
+    orig, blind = world.run, [True]
+
+    def run(argv, env=None, timeout=300):
+        if argv[:3] == ["gh", "api", "graphql"] and blind[0]:
+            raise core.CommandError("gh api graphql: exit 1")
+        return orig(argv, env)
+
+    monkeypatch.setattr(core, "run", run)
+    rid = build(world, {"action": "merge"})
+    decisions.execute(rid)
+    assert state(rid)[0] == "executing" and decisions.load(rid)["unconfirmed"]
+    decisions.recover(decisions.load(rid))
+    assert state(rid)[0] == "executing"
+    blind[0], world.pr["isInMergeQueue"] = False, True
+    decisions.recover(decisions.load(rid))
+    assert state(rid)[0] == "done" and decisions.result_of(decisions.load(rid)) == "queued"
 
 
 def test_two_answer_deliveries_make_one_merge_call(world):
