@@ -164,6 +164,20 @@ const formOf = (row, action, hidden, buttons) => {
 const page = (...forms) => { const p = { forms, querySelectorAll: () => p.forms }; return p; };
 const look = (b) => [b.firstChild.data, b.disabled || held(b), b.classes.has("going"), b.attrs["aria-busy"] ?? null];
 
+test("a pending question freezes both answer forms across redraws and releases them for retry", () => {
+  const answer = () => formOf(null, "/reply", { card: "c", expectAsk: "q" }, [button("Send")]);
+  const choices = answer(), text = answer(), other = formOf(null, "/reply", { card: "d", expectAsk: "" }, [button("Send")]);
+  const root = page(choices, text, other), taps = tapsOf(root);
+  taps.begin("t", choices, null);
+  assert.ok(choices.inert && text.inert && !other.inert);
+  const copy = answer();
+  root.forms.push(copy);
+  taps.draw();
+  assert.ok(copy.inert);
+  taps.end("t");
+  assert.ok(!choices.inert && !text.inert && !copy.inert);
+});
+
 test("taps: the pressed button says what it does at once, then the step, and has its label back at the end", () => {
   const send = button("Send back", { name: "pick", value: "Send back" }), merge = button("Merge", { name: "pick", value: "Merge" }), off = button("Later");
   off.disabled = true;
@@ -267,11 +281,11 @@ test("taps: a pending Start is not painted onto another Start form with the same
 
 test("main.js gives each POST a tap id, begins and ends its look, follows its steps, and draws it again after each draw", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
-  const at = ["taps.begin(tap, form, by);", "await send(action, body, tap);", "taps.end(tap);", "if (result.ok) {"].map((s) => src.indexOf(s));
+  const at = ["taps.begin(tap, form, by);", "await send(action, body, tap);", "if (result.ok) {", "if (!waitForQuestion) taps.end(tap);"].map((s) => src.indexOf(s));
   assert.ok(at.every((n, i) => n > 0 && (!i || n > at[i - 1])), at.join());
-  assert.ok(src.includes("\n  const result = await send(action, body, tap);\n  taps.end(tap);\n")); // directly after the answer, whatever it is: a refused tap ends too
+  assert.ok(src.includes("if (next.load) load().finally(() => taps.end(tap));"));
   assert.doesNotMatch(src.slice(src.indexOf("e.preventDefault();\n  if (start && !body.size)"), at[0]), /await/); // the look comes before the first wait
-  assert.match(src, /const onSubmit = async \(e\) => \{\n  if \(held\(e\.submitter\)\) return e\.preventDefault\(\);/); // the browser submits by a button that a tap holds: this is what refuses it
+  assert.match(src, /const onSubmit = async \(e\) => \{\n  if \(e\.target\.inert \|\| held\(e\.submitter\)\) return e\.preventDefault\(\);/); // the browser submits by a button that a tap holds: this is what refuses it
   assert.match(src, /addEventListener\("progress"/);
   assert.ok(src.includes("  useEffect(() => taps.draw());"));
 });
@@ -350,9 +364,9 @@ test("answered: what main.js does with a POST's answer, and what it leaves alone
 
 test("main.js does what answered says, and decides nothing itself", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), call = "  const base = baseOf(state.route), next = answered(action === \"/refresh\" ? { ...result, location: null } : result, { at, now: placeNow(track), openConfirm: state.confirm, own: confirm, route: track ? { page: \"track\", params: { repo: at.repo } } : state.route, under: track ? toClosed(base, state.under) : listRoute(state.under), start, offScreen: start && !form.isConnected });\n", from = src.indexOf(call);
-  assert.ok(from > src.indexOf("taps.end(tap);"));
+  assert.ok(from > 0 && from < src.indexOf("taps.end(tap);"));
   const rest = src.slice(from + call.length, src.indexOf("\n};\n", from));
-  assert.deepEqual([...rest.matchAll(/\bif \((.*?)\) /g)].map((m) => m[1]), ["next.confirm", "next.closes", "next.stays", "document.activeElement === document.body", "!result.lost", "next.toast", "next.go", "!moves", "next.load"]);
+  assert.deepEqual([...rest.matchAll(/\bif \((.*?)\) /g)].map((m) => m[1]), ["!waitForQuestion", "next.confirm", "next.closes", "next.stays", "document.activeElement === document.body", "!result.lost", "next.toast", "next.go", "!moves", "next.load"]);
   assert.match(rest, /if \(next\.confirm\) update\(\{ confirm: \{ \.\.\.next\.confirm, request, track \} \}\);\n  else if \(next\.closes\) update\(\{ confirm: null \}\);\n/);
   assert.equal(rest.split("confirm: null").length, 2);
 });
