@@ -317,8 +317,9 @@ test("a terminal chat with an open request: the Answer block is in the data of t
   assert.equal(tabEmpty(d), null);
 });
 
-test("the narrow rail puts the question block under the headline, full width", () => {
-  assert.ok(CSS.includes(".rstate>p,.rstate>.rq{display:none}.rstate>.ask{grid-column:1/-1;padding-left:0}"));
+test("in a narrow frame the facts are the end of the Overview, and the questions stay on every tab", () => {
+  assert.ok(CSS.includes(".track:not(.t-overview) .tfx{display:none}"));
+  assert.ok(!/\.tcd[^{}]*\{[^}]*display:none/.test(CSS.replaceAll(".tcd .acts:not(:has(*)){display:none}", "").replaceAll(/\.talks[^{]*:not\(:has\([^{]*\{display:none\}/g, "")));
 });
 
 test("Home and Track display the loop phase next to activity", async () => {

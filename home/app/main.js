@@ -1,7 +1,8 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle } from "./logic.js";
-import { Lists, Toasts, Confirm, Start, Track } from "./views.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, PEEK_MIN, openOf, frameOf, toClosed, rowAt, trackScreen, chatShown, streamOf } from "./logic.js";
+import { Lists, Toasts, Confirm, Start } from "./views.js";
+import { drafts as chatDrafts } from "./chat.js";
 import { tapsOf, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
 
 const root = document.getElementById("app");
@@ -20,12 +21,14 @@ const here = () => routeOf(location.pathname + location.search);
 
 const drafts = startDrafts(); // the typed text of each Start dialog, also of one that was closed
 const pickOf = ({ page, params }) => (page === "start" ? drafts.open(params) : null);
-// home: the last data drawn. counted: the last one whose Needs-you count was known, for the title. lost: the last read of Home failed. under: the address of the last list, which a dialog lies over and a track goes back to. backlogs: root -> GET /api/backlog's data or "failed". open: the key of the row whose open part is drawn. track: the open track's data (null: loading). pending: newer data of the page on screen (Home or the track), held while a person types. start: the dialog's data (null: loading); pick: what is chosen in it; dlgFailed: its last fetch, or the track's, failed.
+// home: the last data drawn. counted: the last one whose Needs-you count was known, for the title. lost: the last read of Home failed. under: the address of the last list, which a dialog lies over and a track goes back to. backlogs: root -> GET /api/backlog's data or "failed". open: the key of the row whose open part is drawn. track: the open track's data (null: loading, or it is gone). gone: the server said that it is not there. lostTrack: its last read failed. pending, pendingTrack: newer data of Home and of the track, each held while a person types in its own part. start: the dialog's data (null: loading); pick: what is chosen in it; dlgFailed: its last fetch failed.
 // said: what a start says, beside its button or at the question it is about ({ text, bad, field }). The listeners read state; draw is App's setter.
-let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(listRoute(read(LIST)))), backlogs: {}, open: null, track: null, pending: null, start: null, pick: pickOf(here() ?? {}), dlgFailed: false, said: null, confirm: null, toasts: storedToasts() }, draw = () => {};
+let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(listRoute(read(LIST)))), backlogs: {}, open: null, track: null, gone: false, lostTrack: false, pending: null, pendingTrack: null, start: null, pick: pickOf(here() ?? {}), dlgFailed: false, said: null, confirm: null, toasts: storedToasts() }, draw = () => {};
+const wide = matchMedia(`(min-width:${PEEK_MIN}px)`), widthNow = () => (wide.matches ? PEEK_MIN : 0); // frameOf's width
+const baseOf = (route) => (route.page === "start" ? listRoute(state.under) : route), openNow = () => openOf(baseOf(state.route)); // a dialog lies over the last list, and over the track that is open beside it
 // The tab's title is the title of the page on screen.
 const titleOf = ({ route, home, counted, track, start }) => {
-  if (route.page === "track") return track?.title ?? "Track";
+  if (frameOf(route, widthNow()) === "page") return track?.title ?? "Track";
   if (route.page === "start") return "Start work" + (start?.repo ? " · " + start.repo.name : "");
   const at = placeOf(route);
   return listTitle(at, home, counted ? talliesOf(counted, filterOf(at, counted)).needs : 0);
@@ -47,23 +50,21 @@ const say = (t) => {
   return () => closeToast(toast); // what the chat calls when the toast is no longer true
 };
 
-const onTrack = () => state.route.page === "track";
-
 // A field of an answered request -> the text left in it, which holds no new data back; the person who goes back into the field takes it up again (focusin).
 const left = new WeakMap();
-// menus: which open menus count. New data waits for an agent menu, on a track also for a Reply (in an open row the Reply box is always there: only its text and its focus count); for the keys, any open menu has the keyboard.
-// A field inside a dialog holds Home's data back no more (Home is inert behind it), and the Backlog's search box never did. On a Track page only the rail's fields count: new data never draws the chat box or the editor again.
-const isBusy = (menus) => busy({
-  fields: [...root.querySelectorAll(onTrack() ? "aside.rail :is(input, textarea)" : "input, textarea")].filter((f) => !f.closest(".dlg, .hsearch")).map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement, left: left.get(f) })),
-  openMenus: root.querySelectorAll(menus).length,
+// part: the list (.hmain) or the open track (.track); new data waits for each alone. menus: which open menus in it count.
+// Only a field that can lose something counts: the Backlog's search box never did, and new data never draws the chat's box or the editor again.
+const isBusy = (part, menus) => busy({
+  fields: [...root.querySelectorAll(part + " :is(input, textarea)")].filter((f) => !f.closest(".hsearch, .chatbox, .docedit")).map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement, left: left.get(f) })),
+  openMenus: root.querySelectorAll(part + " " + menus).length,
 });
 
 // Every fetch takes the next number, and an answer older than the one applied last is dropped. auto: nobody asked for it, so the server keeps its one-time message.
 let asked = 0, applied = 0, failed = false, first; // first: the repository the server shows for an address that names none
-const repoNow = () => state.route.params.repo ?? first;
-const isElsewhere = (route) => elsewhere(route, state.route, first);
-const placeNow = () => ({ page: state.route.page, repo: isList(state.route.page) ? undefined : repoNow(), path: state.route.params.path }); // a list's filter is no place: the data under it is the same
-const load = (auto = false) => (onTrack() ? loadTrack(auto) : loadHome(auto));
+const isElsewhere = (route) => elsewhere(baseOf(route), baseOf(state.route), first);
+// Where a form was sent from (leftPlace). track: it stands in the open track, whose place is its worktree. A list's filter is no place: the data under it is the same.
+const placeNow = (track = false) => (track ? { page: "track", repo: state.track?.place.repo, path: openNow()?.path } : { page: state.route.page, repo: undefined, path: undefined });
+const load = (auto = false) => Promise.all([loadHome(auto), loadTrack(auto)]); // a page that shows a track has the list or the rail beside it
 const loadHome = async (auto) => {
   const n = ++asked, { route: at } = state, { repo, gone, auto: addr } = at.params, q = new URLSearchParams(Object.entries(homeAsk(state.route.params, auto)).filter(([, v]) => v !== undefined));
   let home;
@@ -72,17 +73,17 @@ const loadHome = async (auto) => {
     if (r.status !== 200) throw new Error(r.status);
     home = await r.json();
   } catch {
-    if (n > applied && !isElsewhere(at)) { failed = true; update({ lost: true }); say({ tone: "stop", title: UNREACHED }); }
+    if (n > applied) { failed = true; update({ lost: true }); say({ tone: "stop", title: UNREACHED }); }
     return;
   }
   home.toasts.forEach(say); // also from an answer that is dropped: the server gives each message once
-  if (n < applied || isElsewhere(at)) return;
+  if (n < applied) return;
   applied = n; failed = false;
   if (!repo) first = home.here?.root;
-  const was = state.home?.repos.map((r) => r.root).join("\n"), held = state.home && isBusy("details.menu.pick[open]");
+  const was = state.home?.repos.map((r) => r.root).join("\n"), held = state.home && isBusy(".hmain", "details.menu.pick[open]");
   update({ lost: false, ...(home.countKnown ? { counted: home } : {}), ...(held ? { pending: home, home: { ...state.home, codeChanged: home.codeChanged } } : { home, pending: null }) }); // counted: also while a field holds the data back; an unknown count keeps the last one
   if (!auto || state.route.page === "backlog" || was !== home.repos.map((r) => r.root).join("\n")) loadBacklogs();
-  if ((gone || addr) && !auto) { // its toast shows once, and the address asks no more
+  if ((gone || addr) && !auto && state.route === at) { // its toast shows once, and the address asks no more
     const { gone: _, auto: __, ...params } = state.route.params, route = { ...state.route, params };
     history.replaceState(null, "", hrefOf(route));
     update({ route });
@@ -109,38 +110,30 @@ const loadBacklogs = async () => {
   if (n === askedB) update({ backlogs: Object.fromEntries(got) });
 };
 
-// An answer for a tab the person has left is dropped too: each tap on a tab is a route of its own.
-// The open editor holds text that is not its base: the track going away must not take it.
-const draftKept = () => {
-  const form = state.route.params.edit && root.querySelector("form.docedit");
-  return !!form && form.querySelector("[name=text]").value !== form.querySelector("[name=base]").value;
-};
-let closeGone = null; // closes the toast that says typed text is still here: not true any more when the person leaves the track
-const loadTrack = async (auto) => {
-  const n = ++asked, { route } = state, { repo, path, tab, edit } = route.params;
-  const q = new URLSearchParams(Object.entries({ repo, path, tab, edit, auto: auto ? "1" : undefined }).filter(([, v]) => v !== undefined));
+// The open track has its own numbers. An answer for a track or a tab that the person has left is dropped too.
+let askedT = 0, appliedT = 0;
+const loadTrack = async (auto = false) => {
+  const which = () => { const o = openNow(); return o?.path ? JSON.stringify([o.path, o.tab, o.edit]) : null; }, at = which();
+  if (!at) return;
+  const n = ++askedT, { repo, path, tab, edit } = openNow(), root = state.route.page === "track" ? repo : null;
+  const q = new URLSearchParams(Object.entries({ repo: root ?? rowAt(state.home, path)?.root ?? repo, path, tab, edit, auto: auto ? "1" : undefined }).filter(([, v]) => v != null));
   let r, data;
   try {
     r = await fetch("/api/track?" + q, { headers: JSON_HEAD });
     data = await r.json();
     if (r.status !== 200 && r.status !== 404) throw new Error(r.status);
   } catch {
-    if (n > applied && state.route === route) { failed = true; update({ dlgFailed: true }); say({ tone: "stop", title: data?.error ?? UNREACHED }); }
+    if (n > appliedT && which() === at) { update({ lostTrack: true }); say({ tone: "stop", title: data?.error ?? UNREACHED }); }
     return;
   }
   data.toasts?.forEach(say); // also from an answer that is dropped: the server gives each message once
-  if (n < applied || state.route !== route) return;
-  applied = n; failed = false;
-  if (r.status === 404 && (draftKept() || isBusy("details.reply[open], details.menu.pick[open]"))) return void (closeGone = say({ tone: "stop", title: "That track is gone", text: "Paused, merged or removed. Your text is still here; sending or saving it will be refused.", sticky: true })); // typed text, in the editor or the rail, is never taken away
-  if (r.status === 404) { // the track is gone: Home says so
-    const { gone, auto: addr } = routeOf(data.location).params, list = listRoute(state.under), to = { ...list, params: { ...list.params, gone, auto: addr } };
-    history.replaceState(null, "", hrefOf(to));
-    return show(to);
-  }
-  if (!repo) first = data.place.repo;
+  if (n < appliedT || which() !== at) return;
+  appliedT = n;
+  if (r.status === 404) return update({ gone: true, track: null, pendingTrack: null, lostTrack: false }); // its page says so; what was typed on it is kept, and shown there
+  if (!root) first ??= data.place.repo;
   data = docKeep(state.track, data, edit === "1"); // an open editor keeps its pane: the text and the base it began from stay together
-  const held = state.track && isBusy("details.reply[open], details.menu.pick[open]"); // only the rail waits: its forms and their agent menus stay as they are
-  update({ track: held ? { ...data, rail: state.track.rail, picks: state.track.picks } : data, pending: held ? data : null, dlgFailed: false });
+  const held = state.track && isBusy(".track", "details.menu.pick[open]"); // only its questions and buttons wait: its forms and their agent menus stay as they are
+  update({ track: held ? { ...data, rail: state.track.rail, picks: state.track.picks } : data, pendingTrack: held ? data : null, gone: false, lostTrack: false });
 };
 
 // The open dialog's own fetch: an answer older than the last ask, or for a route the person has left, is dropped.
@@ -185,7 +178,11 @@ const choose = (name, value) => {
   if (name === "repo") loadStart();
 };
 // A phone's keyboard hides the foot of the page: --kb is its height, so the Start dialog ends above it (START_CSS). Only a resize, the keyboard that comes or goes, brings the field back into sight: a person who scrolls away from it stays there. The CSP forbids a style attribute, not this.
-const seen = window.visualViewport, keyboard = ({ type }) => {
+const seen = window.visualViewport, LOW = 640; // px of what the person sees: under it an open chat has no room for an open card and the phases (Track's low)
+const lowNow = () => (seen ? seen.height * seen.scale : innerHeight) < LOW; // a page that is zoomed in shows less of it and is not low
+let low = lowNow();
+const keyboard = ({ type }) => {
+  if (low !== lowNow()) { low = !low; update({}); }
   document.documentElement.style.setProperty("--kb", covered(innerHeight, seen) + "px");
   if (type === "resize" && startForm()?.contains(document.activeElement)) document.activeElement.scrollIntoView({ block: "nearest" });
 };
@@ -220,17 +217,17 @@ const focusBack = () => {
   opener = null;
 };
 // An edit that was not saved opens its editor again, whatever way the person comes back to its tab.
-const reopened = (route) => { const { path, tab, edit } = route.params; return route.page === "track" && !edit && typed.edits(path, tab) ? { ...route, params: { ...route.params, edit: "1" } } : route; };
+const reopened = (route) => { const o = openOf(route); return o?.path && !o.edit && typed.edits(o.path, o.tab) ? { ...route, params: { ...route.params, edit: "1" } } : route; };
 const show = (to) => {
   const route = reopened(to);
   if (route !== to) history.replaceState(null, "", hrefOf(route));
   const prev = state.route, moved = isElsewhere(route), { page } = route;
-  if (moved) { closeGone?.(); closeGone = null; }
   const dialogStays = page === prev.page && (page !== "start" || hrefOf(route) === hrefOf(prev));
   if (dialogStays && (route.params.q ?? "") !== (prev.params.q ?? "")) { const box = root.querySelector(".hsearch [name=q]"); if (box) box.value = route.params.q ?? ""; } // another search: the box says it; typing after this stays
   if (!dialogStays) { askedD++; update({ route, start: null, pick: pickOf(route), dlgFailed: false, said: null }); } // the dialog, or the other one, is closed: no answer for it is drawn
-  if (moved) update({ route, confirm: null, pending: null, track: null, dlgFailed: false }); else { update({ route, ...(page === "track" ? { pending: null } : {}) }); closeConfirm(); } // a track's held data is the tab's it was read for: the load below brings this tab's, and the rail's
-  if (moved || failed || page === "track") load(); // failed: the same repository again is a retry. track: another tab, or the same one again
+  if (moved) update({ route, confirm: null, track: null, gone: false, lostTrack: false, pendingTrack: null }); else { update({ route, pendingTrack: null }); closeConfirm(); } // the track's held data is the tab's it was read for: the load below brings this tab's
+  loadTrack(); // another track, another tab, or the same one again
+  if (failed || !state.home || (moved && !openNow())) loadHome(); // failed: the same address again is a retry
   else if (page === "backlog" && !(prev.page === page && hrefOf({ page, params: findOf(prev) }) === hrefOf({ page, params: findOf(route) }))) loadBacklogs(); // opened, or another search
   if (page === "start") loadStart();
 };
@@ -257,7 +254,7 @@ const saveDoc = async (e) => {
   e.preventDefault();
   const form = e.target, sentAs = nameOf(form);
   if (saving.has(sentAs)) return say({ tone: "stop", title: "The save before still runs", text: "Press Save again when it has ended.", sticky: false }); // sent now, it would be merged against the text before that save
-  const text = form.querySelector("[name=text]"), button = form.querySelector("button.primary"), body = new URLSearchParams(new FormData(form)), before = text.value, sent = sentOf(form), at = placeNow();
+  const text = form.querySelector("[name=text]"), button = form.querySelector("button.primary"), body = new URLSearchParams(new FormData(form)), before = text.value, sent = sentOf(form), at = placeNow(true);
   if (docTooBig(body.get("text"), body.get("base"))) return say({ tone: "stop", title: "Save needs attention", text: "The document and its original version must each be at most 1 MiB UTF-8.", sticky: true });
   saving.add(sentAs); button.disabled = true;
   let result = null;
@@ -270,7 +267,7 @@ const saveDoc = async (e) => {
   const out = afterSave(result, before, now.value);
   say(out.toast);
   if (result?.ok) typed.forget(sentAs, sent); // also when the person left: it is saved, and a newer text is merged against it
-  if (!drawn.isConnected || leftPlace(at, placeNow())) return; // the person left: only the toast
+  if (!drawn.isConnected || leftPlace(at, placeNow(true))) return; // the person left: only the toast
   if (out.base !== undefined) { base.defaultValue = out.base; now.defaultValue = out.base; typed.note(now); } // the typed text stays; the saved text is what it is merged against next
   if (out.go) {
     if (state.track) update({ track: { ...state.track, pane: { ...state.track.pane, edit: null } } }); // nothing typed since: the form goes now, not when the track is read again
@@ -290,7 +287,7 @@ const onSubmit = async (e) => {
   e.preventDefault();
   if (start && !body.has("repo")) return; // something is missing: the button says what
   if (by?.name) body.append(by.name, by.value);
-  const at = placeNow(), from = at.repo ?? state.home?.here?.root, confirm = form.closest(".dlg") ? state.confirm : null, request = confirm ? confirm.request : form.closest(".rq");
+  const confirm = form.closest(".dlg") ? state.confirm : null, track = confirm ? confirm.track : !!form.closest(".track"), at = placeNow(track), from = at.repo ?? state.home?.here?.root, request = confirm ? confirm.request : form.closest(".rq");
   if (!body.has("repo") || action === "/refresh") body.set("repo", from ?? ""); // Refresh is for the address's repository, also when its data did not load
   const sent = sentOf(form), sentAs = nameOf(form), rowKey = (request ?? form).closest("[data-row]")?.dataset.row, tap = crypto.randomUUID();
   taps.begin(tap, form, by); // the look of the tap, before anything is awaited; every button of the form is off
@@ -315,8 +312,8 @@ const onSubmit = async (e) => {
     }
     if (request) for (const f of fieldsOf(form.isConnected ? request : drawn.closest(".rq") ?? request)) if (!kept.includes(f)) left.set(f, f.value);
   }
-  const next = answered(result, { at, now: placeNow(), openConfirm: state.confirm, own: confirm, route: state.route, under: listRoute(state.under), start, offScreen: start && !form.isConnected });
-  if (next.confirm) update({ confirm: { ...next.confirm, request } });
+  const base = baseOf(state.route), next = answered(result, { at, now: placeNow(track), openConfirm: state.confirm, own: confirm, route: track ? { page: "track", params: { repo: at.repo } } : state.route, under: track ? toClosed(base, state.under) : listRoute(state.under), start, offScreen: start && !form.isConnected });
+  if (next.confirm) update({ confirm: { ...next.confirm, request, track } });
   else if (next.closes) update({ confirm: null });
   if (next.stays) { // the form stays as it is and says why; its choices are read again, because the refusal can be about one that changed
     update({ said: startSaid(result) });
@@ -371,7 +368,7 @@ const onKey = (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (dialogOn(state)) { if (e.key === "Escape") { e.preventDefault(); closeDialog(); } if (e.key === "Enter" && e.target.matches?.(".wq")) e.preventDefault(); return; } // Enter in the issue search would press Start
   if (!isList(state.route.page)) return;
-  if (isBusy("details.menu[open]")) return;
+  if (isBusy(".hmain", "details.menu[open]")) return;
   if (e.key !== "Escape" && e.target.closest?.("input, textarea, summary, select, [contenteditable]")) return; // a field or a control that has the focus keeps its own keys, also the Backlog's search box, which isBusy leaves out
   if (["Enter", " "].includes(e.key) && e.target.closest?.("a, button")) return; // and a link or a button its own Enter
   const cur = root.querySelector(".cur"), toast = state.toasts.at(-1);
@@ -386,12 +383,6 @@ const onKey = (e) => {
   if (r.act === "toast") closeToast(toast);
 };
 
-// The address of the stream of the page on screen, or null before its data has loaded once.
-const streamOf = ({ route, home, track }) => {
-  const { repo, track: path, tab } = track?.place ?? {}, root = home?.here?.root;
-  if (route.page === "track") return track && "/events?" + new URLSearchParams({ repo, path, tab, at: "track" });
-  return home && "/events?" + (root ? "repo=" + encodeURIComponent(root) + "&" : "") + "at=home";
-};
 let live = null;
 // The server says "changed" on each stream once it has its first digest, also after a break: what changed before it is read then.
 const follow = (url) => {
@@ -430,13 +421,11 @@ const watchBar = () => {
   root.addEventListener("focusin", (e) => { if (e.target.matches(".hscroll a:focus-visible")) e.target.scrollIntoView({ inline: "nearest", block: "nearest" }); });
 };
 
-let chatOpen = null; // "<track>|<chat id>" of the chat whose tab was shown
+let chatOpen = null; // chatShown's: the chat that is mounted
 function App() {
-  const [{ route, home, under, backlogs, lost, open, track, pending, start, pick, dlgFailed, said, confirm, toasts }, set] = useState(state);
-  const stream = streamOf({ route, home, track });
-  // The chat mounts when its tab is first shown for this track and chat, and stays until the person leaves the track.
-  const chatKey = route.page === "track" && track?.chat ? track.place.track + "|" + track.chat.id : null;
-  if (chatKey && track.pane.kind === "chat") chatOpen = chatKey; else if (chatOpen !== chatKey) chatOpen = null;
+  const [{ route, home, under, backlogs, lost, open, track, gone, lostTrack, pending, pendingTrack, start, pick, dlgFailed, said, confirm, toasts }, set] = useState(state);
+  const stream = streamOf({ home, track }), base = route.page === "start" ? listRoute(under) : route, at = openOf(base);
+  chatOpen = chatShown(chatOpen, track);
   useEffect(() => {
     draw = set;
     root.addEventListener("submit", onSubmit);
@@ -446,19 +435,19 @@ function App() {
     addEventListener("popstate", () => { const to = here(); if (to) show(to); else location.reload(); });
     root.addEventListener("input", (e) => { typed.note(e.target); if (e.target.matches(".hsearch [name=q]")) filterBacklog(); if (e.target.matches("textarea[data-pick], .wq")) pickBy(e.target); });
     watchBar();
-    systemDark.addEventListener("change", () => update({}));
+    for (const m of [systemDark, wide]) m.addEventListener("change", () => update({}));
     root.addEventListener("change", (e) => { typed.note(e.target); if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); });
     setInterval(() => {
-      if (failed || live?.readyState !== EventSource.OPEN || (!onTrack() && state.home?.up === false)) load(true); // no place is up: one can come up with no "changed"
+      if (failed || state.lostTrack || live?.readyState !== EventSource.OPEN || state.home?.up === false) load(true); // no place is up: one can come up with no "changed"
       if (live?.readyState === EventSource.CLOSED) follow(streamOf(state)); // one bad answer closes it for good
-      if (!onTrack()) loadBacklogs();
+      loadBacklogs();
     }, 60000);
     for (const t of state.toasts) if (!t.sticky) setTimeout(() => closeToast(t), 6000);
     load();
     if (state.route.page === "start") loadStart();
   }, []);
   useEffect(() => follow(stream), [stream]);
-  useEffect(() => { for (const e of root.querySelectorAll(".twork, .tpane")) e.scrollTop = 0; }, [track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
+  useEffect(() => { for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
   useEffect(() => { if (home) mark(read(CUR)); }); // each draw can bring, drop or repaint the row
   useEffect(() => { filterBacklog(); edges(); });
   useEffect(() => { // the part of an opened row takes the focus, never its text box: a phone would raise its keyboard, new data would wait while the person only reads, and a second Enter would press an answer
@@ -470,7 +459,7 @@ function App() {
   }, [open]);
   useEffect(() => typed.draw());
   useEffect(() => taps.draw()); // a draw can repaint a pressed button, or draw its row anew
-  const dialog = dialogOn({ confirm, route }), filled = !!start, list = listRoute(under);
+  const dialog = dialogOn({ confirm, route }), filled = !!start, list = isList(base.page) ? base : listRoute(under);
   useEffect(() => { // behind a dialog nothing takes the focus or a tap; the dialog takes the focus when it opens
     root.querySelector("#page").inert = dialog;
     if (startOpen && route.page !== "start") focusBack();
@@ -481,8 +470,9 @@ function App() {
   }, [confirm, dialog, route.page, filled, dlgFailed]); // a link that was tapped in a dialog can go with its part
   useEffect(() => { root.querySelector(".wbad")?.scrollIntoView({ block: "nearest" }); }, [said]); // a refusal can be about a question that is not on a phone's screen
   // #page stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
-  return html`<div id="page">${route.page === "track" ? html`<${Track} data=${track} back=${under} failed=${dlgFailed} retry=${hrefOf(route)} opened=${chatKey !== null && chatOpen === chatKey} onToast=${say} onChanged=${() => load(true)} />` : html`<${Lists} at=${placeOf(list)} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} />`}</div>
-    <${Toasts} list=${toasts} />${pending && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ [onTrack() ? "track" : "home"]: state.pending, pending: null })}>New data</button>` : null}
+  const open1 = at && { route: base, frame: frameOf(base, widthNow()), under, screen: trackScreen({ path: at.path, data: track, gone, failed: lostTrack }), data: track, opened: !!chatOpen, low, fold: low && !document.activeElement?.closest(".tcd"), kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
+  return html`<div id="page"><${Lists} at=${placeOf(list)} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} track=${open1} /></div>
+    <${Toasts} list=${toasts} />${(pending || pendingTrack) && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ ...(pending ? { home: pending, pending: null } : {}), ...(pendingTrack ? { track: pendingTrack, pendingTrack: null } : {}) })}>New data</button>` : null}
     ${route.page === "start" ? html`<${Start} data=${start} pick=${pick} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${startKey(route.params)} draft=${!!route.params.draft} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
 }
 

@@ -69,7 +69,8 @@ export const leftPlace = (at, now) => at.page !== now.page || at.repo !== now.re
 
 // Two routes with other data under them: another track, or one of them is a Track page. The lists share one read of Home, whatever their filter, and Start is a dialog over them; another tab of a track is the same too.
 // first: the repository the server shows for an address that names none.
-export const elsewhere = (a, b, first) => { const place = ({ page, params }) => (page === "track" ? { page: true, repo: params.repo ?? first, path: params.path } : { page: false }); return leftPlace(place(a), place(b)); };
+// A track beside the list is the same place as that track alone: only its worktree says which one it is.
+export const elsewhere = (a, b, first) => { const [x, y] = [a, b].map(openOf); return !!x !== !!y || (!!x && (x.path !== y.path || (a.page === "track" && b.page === "track" && (x.repo ?? first) !== (y.repo ?? first)))); };
 
 // What a POST that got no JSON answer says. The server refuses a text that is too long (413) before it runs anything. Else the network cannot tell a POST that never left from one
 // whose answer was lost (lost). status: undefined when nothing answered.
@@ -351,8 +352,9 @@ export const toPeek = ({ page, params }, path) => ({ page, params: { ...params, 
 export const toTab = ({ page, params }, tab, edit) => ({ page, params: { ...params, tab, edit } });
 // True when the step from a to b only opens or closes the editor of the same tab. That is no new place: it takes the place of a in the history, so one Back leaves the tab, whatever was typed.
 export const onlyEdit = (a, b) => { const bare = ({ page, params }) => hrefOf({ page, params: { ...params, edit: null } }); return a.params.edit !== b.params.edit && bare(a) === bare(b); };
-export const toFull = (route) => { const { repo, path, tab, edit } = openOf(route); return { page: "track", params: { repo, path, tab, edit } }; };
+export const toFull = (route, own) => { const { repo, path, tab, edit } = openOf(route); return { page: "track", params: { repo: own ?? repo, path, tab, edit } }; }; // own: the track's repository; a list's is only its filter
 export const toClosed = (route, under = "/") => { const { page, params: { peek, tab, edit, ...params } } = isList(route.page) ? route : listRoute(under); return { page, params }; };
+export const rowAt = (home, path) => (path && home?.lanes.flatMap((l) => l.rows).find((r) => r.href && routeOf(r.href).params.path === path)) || null; // the track's row of Home
 export const toggled = (route, path) => (openOf(route) ? toClosed(route) : path ? toPeek(route, path) : null); // Space on the selected row; path: its track's, or null
 // The selected row: with a track open the row of that track, so Enter never acts on another one than the person looks at. rows: { key, path }. saved: the last one that the person selected.
 export const selectedOf = (rows, route, saved) => { const { path } = openOf(route) ?? {}; return path ? rows.find((r) => r.path === path)?.key ?? "" : saved; }; // "": the open track has no row here, so no row is selected and Enter does nothing
@@ -372,6 +374,13 @@ export const streamOf = ({ home = null, track = null, loading = false, was = nul
   if (track) { const { repo, track: path, tab } = track.place; return "/events?" + new URLSearchParams({ repo, path, tab, at: "track" }); }
   return home && "/events?" + (home.here ? "repo=" + encodeURIComponent(home.here.root) + "&" : "") + "at=home";
 };
+
+// The six phases of a track, as its header names them, and its status in words: the list's own group, and what is asked of the person.
+export const PHASES = ["Design", "Plan", "Build", "Review", "Merge", "Live"];
+export const statusWords = (row) => { const { group } = row.t.status, [, label] = GROUPS.find(([k]) => k === groupKey(row)); return group === "needs" ? ["Needs you", label === "Other" ? null : label] : [group === "done" ? "Done" : label, null]; };
+// The 24 pieces of an activity as texts: the time, then what happened in it. a: { step, end (seconds), tools, failed, waiting, commits }.
+export const bucketsOf = (a) => a.tools.map((n, i) => { const at = (k) => new Date((a.end - (24 - k) * a.step) * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), some = (k, one) => (k ? `${k} ${one}${k === 1 ? "" : "s"}` : null), waited = Math.round(a.waiting[i] / 60);
+  return at(i) + " to " + at(i + 1) + ": " + ([some(n, "tool"), a.failed[i] ? a.failed[i] + " failed" : null, some(a.commits[i], "commit"), waited ? `waited ${waited} min for you` : null].filter(Boolean).join(", ") || "quiet"); });
 
 // What the open tab of a track says when it has nothing to show, or null when it has something. The one place that decides it, so a tab is never blank. d: GET /api/track's data.
 // Gives { key, title, text, act, step }: act is { label, tab } or { label, href }; step: the row's own step fills the tab, so its button stands there too.

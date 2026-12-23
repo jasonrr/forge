@@ -23,7 +23,7 @@ export function savedMap(key, store = () => sessionStorage) {
 
 // What a person typed or picked in the open part of a row and on a track. The form goes when the row closes, moves to another group or is filtered away, and when another tab or another track is shown. So each value is kept here by its form's name and its own, and put back after each draw.
 // It lasts until its form's POST ran, or Cancel for a document. kept: savedMap's, so a reload keeps it too. The chat's box has its own (chat.js), and the Start dialog too (startDrafts).
-const HOLDS = ".hopen form, main.track form:not(.chatbox form)";
+const HOLDS = ".hopen form, .track form:not(.chatbox form)";
 export function typedOf(root, kept = savedMap("forge.typed")) {
   const box = (f) => f.type === "radio" || f.type === "checkbox", keyIn = (name, f) => JSON.stringify([name, f.name, box(f) ? f.value : null]), keyOf = (form, f) => keyIn(nameOf(form), f);
   return {
@@ -37,6 +37,8 @@ export function typedOf(root, kept = savedMap("forge.typed")) {
     },
     // The form of that name on the screen now: the one that was sent, or the one that took its place. Null when there is none.
     find(name, sent) { const keys = (fields) => fields.map((f) => keyIn(name, f)).join(); return [...root.querySelectorAll(HOLDS)].find((f) => nameOf(f) === name && keys(partsOf(f)) === keys(sent.map(([f]) => f))) ?? null; },
+    // The texts that a person typed on a track, for the page that says it is gone: not the fields that only go with them.
+    of: (track) => kept.keys().filter((k) => { const [form, name, picked] = JSON.parse(k); return picked === null && !["base", "branch", "file"].includes(name) && JSON.parse(form).some((p) => p?.[0] === "track" && p[1] === track); }).map((k) => kept.get(k)).filter((v) => v.trim()),
     // True when an edit of this document that was not saved is kept: its editor then opens again by itself (main.js).
     edits: (track, tab) => kept.has(JSON.stringify([JSON.stringify([null, DOC, ["track", track], ["tab", tab]]), "text", null])),
   };

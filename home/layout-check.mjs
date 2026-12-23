@@ -10,7 +10,7 @@ import { fakeCore, fakeStream, seed } from "./fake.js";
 import { emptyData } from "./load.js";
 
 const argv = process.argv.slice(2), require = argv.includes("--require"), shots = argv.includes("--shots") ? argv[argv.indexOf("--shots") + 1] : null;
-const SIZES = [{ w: 390, h: 844 }, { w: 1280, h: 844 }, { w: 844, h: 390 }, { w: 1280, h: 500 }]; // a phone, a desktop, a phone held sideways, a low desktop window
+const SIZES = [{ w: 390, h: 844 }, { w: 1280, h: 844 }, { w: 844, h: 390 }, { w: 1280, h: 500 }, { w: 390, h: 500, only: "chat" }]; // a phone, a desktop, a phone held sideways, a low desktop window, a phone with its keyboard up (only: the pages whose name ends so)
 
 const findChrome = () => {
   const named = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"];
@@ -63,6 +63,7 @@ function build(png, dir) {
     f.store.set(f.core.issuesKey(null, "/r/" + name), { at: Date.now(), data: [] });
     for (let i = 1; i <= 6; i++) files.runs.push({ card: name + i, backend: "files", kind: "full-access", state: "working", runState: "asking", actor: "human", reply: true, title: "Track " + i + " of " + name, why: i % 3 === 0 ? tall : "Asks one thing", repo: "o/" + name, clone: "/r/" + name, branch: "feat/" + name + i, base: "main" });
   }
+  d.worktrees.push({ path: "/w/bare", branch: "feat/bare", main: false }); d.docs["/w/bare"] = { design: null, plan: null, designText: null };
   d.worktrees.push({ path: "/w/done", branch: "feat/done", main: false }); d.docs["/w/done"] = { design: null, plan: null, designText: null };
   d.prs.push({ id: "P13", number: 13, title: "A change that is merged", body: "", url: "https://github.com/o/forge/pull/13", isDraft: false, state: "MERGED", mergedAt: new Date().toISOString(), headRefName: "feat/done" });
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
@@ -138,10 +139,19 @@ function inPage(width, label) {
     }
     list.scrollTop = 0; document.querySelector(".hscroll")?.scrollTo(0, 0);
   }
-  if (label.includes("track")) { // at every size the Track page fits the window; on a desktop its pane scrolls, never the page
-    const main = document.querySelector("main.track"), pane = document.querySelector(".tpane"), foot = main && box(main).bottom;
-    if (!main || foot > innerHeight + 0.5) out.push("j: the Track page ends at " + (main ? Math.round(foot) : "none") + ", below the window (" + innerHeight + "): main.track");
-    if (width === 1280 && !(pane && pane.scrollHeight >= pane.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(pane).overflowY))) out.push("j: the pane does not scroll: .tpane");
+  if (label.startsWith("track")) { // the open track alone: at every size it fits the window under its own header, one part of it scrolls, and no bar of a phone lies over it
+    const track = document.querySelector(".track.page"), pane = [...document.querySelectorAll(".track .tpane")].find(visible), body = document.querySelector(".tbd"), scrolls = (e) => !!e && /^(auto|scroll)$/.test(getComputedStyle(e).overflowY);
+    if (!track || box(track).bottom > innerHeight + 0.5 || de.scrollHeight > innerHeight + 0.5) out.push("j: the open track ends at " + (track ? Math.round(box(track).bottom) : "none") + ", below the window (" + innerHeight + "): .track");
+    if (document.querySelector("#hbar") || document.querySelector(".hmain")) out.push("j: the list or its bars are drawn with a track that is alone");
+    if (!label.endsWith("chat") && !(track && track.clientWidth >= 900 ? scrolls(pane) : scrolls(body))) out.push("j: the part that holds the tab does not scroll: " + (track?.clientWidth >= 900 ? ".tpane" : ".tbd"));
+    const facts = document.querySelector(".tfx"), over = label === "track overview";
+    if (facts && visible(facts) !== (track.clientWidth >= 900 || over)) out.push("j: the facts are " + (visible(facts) ? "" : "not ") + "drawn: .tfx");
+    if (facts && track.clientWidth >= 900 && visible(pane) && box(facts).left < box(pane).right - 0.5) out.push("j: the facts lie over the tab: .tfx");
+    if (width < 600) for (const e of document.querySelectorAll(".track :is(a,button,summary,select,textarea,.attach,input[type=text])")) if (visible(e) && !e.closest(".doc, .asst p, .asst li") /* a link in a sentence */ && box(e).height < 43.5) out.push("m: a target of " + Math.round(box(e).height) + " px, under 44: " + name(e) + " '" + e.textContent.trim().slice(0, 20) + "'");
+    for (const e of document.querySelectorAll(".tft input[type=text], .compose textarea")) if (visible(e)) { const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); if (hit !== e || b.bottom > innerHeight) out.push("j: the reply box is covered or below the window: " + name(e)); }
+    const log = document.querySelector(".clog"), fold = document.querySelector(".tfo > summary");
+    if (label.endsWith("chat") && log && box(log).height < 120) out.push("j: the chat log is " + Math.round(box(log).height) + " px high, under 120: .clog"); // with the question, a phone's keyboard or both
+    if (label === "track asks chat" && !(visible(fold) ? /Merge \/ Send back$/.test(fold.textContent) : visible(document.querySelector(".tcd button")))) out.push("j: the question of the track cannot be reached over its chat: .tcd");
   }
   if (label.endsWith("start")) { // at every size: the issue list can be used, and nothing is drawn over a control
     const list = document.querySelector(".wis");
@@ -166,7 +176,7 @@ function inPage(width, label) {
     if (!th || !visible(th)) out.push("k: the thumbs are not drawn: .thumbs");
     else if (width < 600 && (box(th).bottom > box(ta).top + 0.5 || box(th).left < 15.5 || box(th).right > cw - 15.5)) out.push("k: the thumbs are not above the box or not inside the 16 px margins: .thumbs");
     const row = document.querySelector(".keyrow");
-    if (width < 600 && row && box(row).height > 34) out.push("k: the key row wraps to " + Math.round(box(row).height) + " px: .keyrow"); // a part squeezed to a narrow column wraps its text, and nothing reaches outside
+    if (width < 600 && row && box(row).height > 46) out.push("k: the key row wraps to " + Math.round(box(row).height) + " px: .keyrow"); // a part squeezed to a narrow column wraps its text, and nothing reaches outside
     if (width < 600) for (const e of document.querySelectorAll(".keyrow, .keyrow *")) if (visible(e) && (box(e).left < box(form).left - 0.5 || box(e).right > box(form).right + 0.5)) out.push("k: a control of the key row reaches outside the form (" + Math.round(box(e).left) + " to " + Math.round(box(e).right) + " of " + Math.round(box(form).left) + " to " + Math.round(box(form).right) + "): " + name(e));
   }
   for (const v of window.__csp ?? []) out.push("csp: " + v);
@@ -219,7 +229,10 @@ const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The desi
 // The lists: Home both ways, a repository where nobody works, the Backlog of one repository and of all, and Done. "open" is Home with the row of a problem open.
 const LISTS = [["home", "/", [".hrow[data-row]", ".hrow form[action='/answer']", ".hidle"]], ["status", "/?group=status", [".hrow.hst", ".hgh .i"]], ["empty", "/?repo=/r/second-repository", ["[data-empty=idle]"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .hrow2", ".hsearch"]], ["backlogs", "/backlog", ["#bl .hgh"]], ["done", "/done", [".hdn"]]];
 const PAGES = [...LISTS, ["open", "/", [".hopen dl.hand"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".hrow"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
-  ...[["design", ".doc"], ["plan", ".tpane .row .ref"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
+  ...[["overview", ".tsp"], ["design", ".doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
+  ["track asks chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".tcd form[action='/answer']"]],
+  // A track that has nothing yet: each tab says so. And one that is not there any more.
+  ...["chat", "plan", "design", "pr", "issues"].map((tab) => ["track no " + tab, "/track?repo=/r/forge&path=/w/bare&tab=" + tab, ["[data-empty=" + tab + "]"]]), ["track gone", "/track?repo=/r/forge&path=/w/nowhere", ["[data-empty=gone]", ".tbk"]],
   // The fifth field "release": drawn from the release server's own port.
   ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger", '[name="code"]'], "working", "release"]];
 
@@ -249,10 +262,13 @@ async function main() {
     await send("Page.enable"); await send("Log.enable"); await send("Runtime.enable");
     await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')))" });
     if (shots) mkdirSync(shots, { recursive: true });
-    for (const { w: width, h: height } of SIZES) {
+    // The track waits for an answer to a request of its own (rq9), or not.
+    const asks = (on) => { const l = seeded.files.requests, i = l.findIndex((r) => r.id === "rq9"); if (i >= 0) l.splice(i, 1); if (on) l.push({ ...l.find((r) => r.id === "rq1"), id: "rq9", run_card: "c9", questions: [{ text: "PR #12 is ready. Merge it?" }] }); Object.assign(seeded.run, { runState: on ? "ready" : undefined, actor: on ? "human" : undefined }); };
+    for (const { w: width, h: height, only = "" } of SIZES) {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 900 });
-      for (const [label, path, must, state = "working", origin] of PAGES) {
+      for (const [label, path, must, state = "working", origin] of PAGES.filter(([l]) => l.endsWith(only))) {
         seeded.run.state = state;
+        asks(label === "track asks chat");
         events.length = 0;
         await send("Page.navigate", { url: (origin === "release" ? releaseBase : base) + path });
         for (let i = 0; i < 200 && !events.some((e) => e.method === "Page.loadEventFired"); i++) await new Promise((r) => setTimeout(r, 50));
@@ -268,7 +284,7 @@ async function main() {
         }
         if (label === "track design") {
           if (await run(present("#chat"))) lines.push(width + " " + label + ": a chat nobody opened is drawn");
-          const tap = (text) => run("[...document.querySelectorAll('nav.tabs a')].find((x) => x.textContent.includes(" + JSON.stringify(text) + "))?.click()");
+          const tap = (text) => run("[...document.querySelectorAll('.tabs a')].find((x) => x.textContent.includes(" + JSON.stringify(text) + "))?.click()");
           await tap("Chat"); // the chat mounts when its tab is first shown, and stays hidden on the tabs after it
           await until(present("#chat"));
           await tap("Design");
@@ -281,7 +297,7 @@ async function main() {
         for (const l of await run("(" + inPage + ")(" + width + "," + JSON.stringify(label) + ")")) lines.push(width + " " + label + ": " + l);
         for (const { method, params: p } of events) {
           if (method === "Runtime.exceptionThrown") lines.push(width + " " + label + ": script: " + [p.exceptionDetails.text, p.exceptionDetails.exception?.description].filter(Boolean).join(" "));
-          if (method === "Log.entryAdded" && p.entry.level === "error" && !p.entry.url?.endsWith("/favicon.ico")) lines.push(width + " " + label + ": script: " + p.entry.text);
+          if (method === "Log.entryAdded" && p.entry.level === "error" && !p.entry.url?.endsWith("/favicon.ico") && !p.entry.url?.includes("nowhere")) lines.push(width + " " + label + ": script: " + p.entry.text);
         }
         if (shots) writeFileSync(join(shots, label.replaceAll(" ", "-") + "-" + width + "x" + height + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       }
@@ -356,14 +372,14 @@ async function main() {
     const theme = await run("[document.documentElement.dataset.theme, localStorage.getItem('forge.theme'), getComputedStyle(document.body).colorScheme || getComputedStyle(document.documentElement).colorScheme].join()");
     if (!/^(dark|light),\1/.test(theme)) lines.push("walk: the theme switch gave " + theme);
     await run("localStorage.removeItem('forge.theme')");
-    await step("the row", ["a.htt[href^='/track']"], "!!document.querySelector('main.track')");
-    await step("Plan", ["nav.tabs a", "Plan"], "!!document.querySelector('.tpane .row .ref')");
-    await step("Chat", ["nav.tabs a", "Chat"], "!!document.querySelector('.chat .user')");
+    await step("the row", ["a.htt[href*='feat-x']"], "!!document.querySelector('.track.page .tabs')");
+    await step("Plan", [".tabs a", "Plan"], "!!document.querySelector('.ttk li')");
+    await step("Chat", [".tabs a", "Chat"], "!!document.querySelector('.chat .user')");
     await run("window.__chat = document.querySelector('#chat')");
-    await step("Plan again", ["nav.tabs a", "Plan"], "!!document.querySelector('.tpane .row .ref')");
-    await step("Chat again", ["nav.tabs a", "Chat"], "!!document.querySelector('.chat .user')");
+    await step("Plan again", [".tabs a", "Plan"], "!!document.querySelector('.ttk li')");
+    await step("Chat again", [".tabs a", "Chat"], "!!document.querySelector('.chat .user')");
     if (!(await run("document.querySelector('#chat') === window.__chat"))) lines.push("walk: the chat was drawn again after a tab");
-    await step("← Home", ["header a.btn", "Home"], at("/?repo=%2Fr%2Fforge&group=status", "!!document.querySelector('.hrow.hst')"));
+    await step("the way back", ["a.tbk", "Home"], at("/?repo=%2Fr%2Fforge&group=status", "!!document.querySelector('.hrow.hst')"));
     // What a person types and picks in an open row outlives everything that draws the row anew, and Enter acts only on the row they opened.
     await step("the logo of the rail", ["a.hlogo"], at("/"));
     await run("(() => { const f = window.fetch; window.__posts = []; window.fetch = (u, o) => { if (o?.method === 'POST') __posts.push(u); return f(u, o); }; })()");
@@ -482,7 +498,7 @@ async function main() {
     await until("!document.querySelector('.going')");
     if (await run("[...document.querySelectorAll('.rq button')].some((b) => b.textContent === 'Send back…')")) lines.push("walk: an answered Send back kept its doing word");
     // No place is up: Home is read again each minute, also with no "changed", so a place that comes up turns Start work on. While the default place is down, a row's button is there, off, with its reason.
-    await send("Page.addScriptToEvaluateOnNewDocument", { source: "const si=window.setInterval;window.setInterval=(f,ms)=>{if(ms===60000)window.__minute=f;return si(f,ms)};const sf=window.fetch;window.fetch=async(u,o)=>{if(window.__fail&&String(u).startsWith('/api/backlog'))throw new Error('down');return sf(u,o)}" });
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "const si=window.setInterval;window.setInterval=(f,ms)=>{if(ms===60000)window.__minute=f;return si(f,ms)};const sf=window.fetch;window.fetch=async(u,o)=>{if(window.__fail&&String(u).startsWith('/api/backlog'))throw new Error('down');if(window.__noTrack&&String(u).startsWith('/api/track')){window.__tries=(window.__tries||0)+1;throw new Error('down')}return sf(u,o)}" });
     const allUp = seeded.A.up, down = () => false, startOn = "!!document.querySelector('.htop a.hb.key')", startsOff = "!!document.querySelector('.htop button.hb.key[disabled]')";
     const minute = async () => { await run("__minute()"); await new Promise((r) => setTimeout(r, 300)); };
     seeded.A.up = down;
@@ -495,6 +511,17 @@ async function main() {
     const stepOff = "!!document.querySelector('[data-row] button[disabled][title=\"No Herdr window is open on this machine.\"]')";
     if (!(await run(stepOff))) lines.push("walk: with the default place down, no row's button is off with its reason");
     seeded.A.up = allUp;
+    // A track whose read failed is read again on the minute, also while the stream is open and says nothing.
+    const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__noTrack=true" });
+    await send("Page.navigate", { url: base + "/track?repo=/r/forge&path=/w/feat-x" });
+    const lost = "!!document.querySelector('.track.page [data-empty=failed]')", drawn = "!!document.querySelector('.track.page .tabs')";
+    await until("window.__tries >= 2"); // the load, then the one "changed" of the new stream: after it only the minute reads again
+    await settle();
+    await run("window.__noTrack = false"); await new Promise((r) => setTimeout(r, 300));
+    if (!(await run(lost))) lines.push("walk: a failed read of a track does not say so");
+    await minute(); await until(drawn);
+    if (!(await run(drawn))) lines.push("walk: the minute did not read a track whose read failed");
+    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     // The Backlog: a failed read keeps the rows of the same search, and never the rows of another one.
     await send("Page.navigate", { url: base + "/backlog" });
     const issues = "document.querySelectorAll('#bl li').length", unread = "!!document.querySelector('.hnil[data-empty=unread]')";
