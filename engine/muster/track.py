@@ -298,6 +298,7 @@ def answer(run, now, presence=None, only=None):
     live = [s for s in found if not s.get("gone")]
     n, age, actor = pr.get("number"), now - seen(last), None
     tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
+    quiet = f"quiet for {int(age // 60)} min" + tasks
     asking = next((s for s in live if s.get("state") == "asking"), None)
     if got := released(run, pr):
         return got
@@ -306,8 +307,6 @@ def answer(run, now, presence=None, only=None):
     presence = presence or worktree_presence(run)
     if presence == "unavailable":
         return {"state": "unavailable", "actor": "human", "why": UNAVAILABLE, "text": UNAVAILABLE}
-    if presence == "available" and (why := branch_refusal(run)):
-        return {"state": "waiting", "actor": "human", "why": why, "text": why}
     if presence == "removed":
         state, why = "ended", "ended"
     elif asking:
@@ -320,6 +319,13 @@ def answer(run, now, presence=None, only=None):
         state, why = "working", (f"the agent reviews PR #{n}" if pr.get("state") == "ready" else "an agent is working") + tasks
     elif held := next((why for why in (wrapping(s, now, pr) for s in live) if why), None):
         state, why = "wrapping", held
+    elif presence == "available" and (off := branch_refusal(run)):
+        # After the agent's own states: a rebase or a look at another pull request detaches HEAD while the agent works.
+        # Before the merge: what is checked out here is not the run's work.
+        if last.get("state") == "working" and not last.get("gone"):
+            state, why = "quiet", quiet
+        else:
+            state, why = "waiting", f"the agent stopped. {off}"
     elif pr.get("state") == "ready":
         # The human's move only while a tap on the Merge request can work, or nothing but a person changes it (stuck).
         req = progress.build_request(card)
@@ -337,7 +343,7 @@ def answer(run, now, presence=None, only=None):
         days = int(age // IDLE)
         state, why = "idle", f"idle for {days} day{'' if days == 1 else 's'}" + tasks
     elif last.get("state") == "working":
-        state, why = "quiet", f"quiet for {int(age // 60)} min" + tasks
+        state, why = "quiet", quiet
     else:
         state, why = "waiting", "the agent stopped and waits for your message" + tasks
     return {"state": state, "actor": actor or ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}
