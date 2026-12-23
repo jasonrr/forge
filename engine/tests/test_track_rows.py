@@ -44,6 +44,29 @@ def test_merged(run):
     assert track.answer(run, NOW)["text"] == "Merged · PR #7"
 
 
+OFF = "The worktree is on detached HEAD. Expected branch feat/x"
+
+
+@pytest.mark.parametrize("fields, state, actor, why", [
+    ({"state": "working"}, "working", "session", "an agent is working"),
+    ({"state": "asking", "ask": {"kind": "question", "text": "Red?"}}, "asking", "human", "the agent asks you: Red?"),
+    ({"stop_at": NOW - 10, "helpers": 1}, "wrapping", "nobody", "1 helper still running"),
+    ({"state": "working", "age": track.QUIET + 60}, "quiet", "nobody", "quiet for 16 min"),
+    ({"state": "working", "age": 3 * track.IDLE}, "idle", "nobody", "idle for 3 days"),
+    ({}, "waiting", "human", f"the agent stopped. {OFF}"),
+    ({"gone": True}, "waiting", "human", f"the agent stopped. {OFF}"),
+])
+@pytest.mark.parametrize("number", [None, 7])
+def test_off_its_branch_the_agent_still_decides_the_row(run, monkeypatch, fields, state, actor, why, number):
+    """An agent that rebases or works on another pull request detaches HEAD: that alone never needs the person."""
+    monkeypatch.setattr(track, "branch_refusal", lambda _: OFF)
+    session("a", **fields)
+    if number:
+        pr("ready", at=NOW)
+        why = why.replace("an agent is working", "the agent reviews PR #7")
+    assert got(run) == (state, actor, why)
+
+
 def test_ended_when_the_worktree_is_gone(run, tmp_path):
     run["worktree"] = str(tmp_path / "none")
     assert got(run, "removed") == ("ended", None, "ended")
@@ -182,6 +205,23 @@ def test_wrapping_while_helpers_run(run):
     assert got(run)[2] == "1 helper still running"
     session("s1", helpers=1, age=track.QUIET + 60, stop_at=NOW - track.QUIET - 60)  # reviewers take longer than QUIET
     assert got(run)[0] == "wrapping"
+
+
+def test_a_background_command_takes_the_place_of_the_agent_waits_for_you_only(run, monkeypatch):
+    """The command may wait for the merge itself (gh event listen), so it never takes a Merge away (review of PR #936)."""
+    from muster import decisions, progress
+
+    session("s1", commands=2, stop_at=NOW - 10)
+    assert got(run) == ("wrapping", "nobody", "2 background commands still running")
+    assert not track.busy(CARD, NOW)
+    pr("ready", head="h")
+    monkeypatch.setattr(progress, "build_request", lambda card: {"head": "h"})
+    monkeypatch.setattr(decisions, "unready", lambda req, now=None, **kw: None)
+    assert got(run)[:2] == ("ready", "human")
+    monkeypatch.setattr(decisions, "unready", lambda req, now=None, **kw: {"label": "M", "why": "it conflicts with main", "stuck": True})
+    assert got(run) == ("wrapping", "nobody", "2 background commands still running")  # the agent may be at the fix
+    session("s1", commands=2, stop_at=NOW - 10, gone=True)
+    assert got(run)[0] == "waiting"
 
 
 def test_wrapping_wins_over_a_ready_pull_request(run):

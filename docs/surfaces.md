@@ -210,7 +210,7 @@ An answer posts an id and a label, and the server finds the request again in its
 
 The app follows `GET /events` and reads its JSON again when the server sends a change. The server follows the multiplexer's events and watches each open track's documents and `HEAD`. The server reads the engine every five seconds while a page is open, and GitHub data keeps a sixty-second cache. Without a stream a page refreshes each minute. A field with text or focus holds new data back and shows New data. An open Start form or confirmation is never replaced, and an open Backlog is read again only after a search, a filter or opening it again. The Refresh button forces a read through `POST /refresh`.
 
-Controls and accepted limits: [home/AGENTS.md](../home/AGENTS.md).
+Controls and accepted limits: [home/docs/server-and-safety.md](../home/docs/server-and-safety.md).
 
 ### Skill pack in a session
 

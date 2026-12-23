@@ -78,5 +78,5 @@ These files are copies of files under `engine/`. Edit the source, copy it again,
 ## Links
 
 - [Root README](../README.md)
-- [`AGENTS.md`](../AGENTS.md): rules for agents that change the skills.
+- [`skills/AGENTS.md`](AGENTS.md): rules for agents that change the skills.
 - [GLOSSARY.md](../GLOSSARY.md)

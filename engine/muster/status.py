@@ -78,6 +78,11 @@ def moved_at(rec):
     return int(state.get("since") or 0) if isinstance(state, dict) else 0
 
 
+def off_branch(rec, presence):
+    """Why a run takes no message, approval or Stop while its worktree is off its branch, or None."""
+    return track.branch_refusal(rec) if presence == "available" else None
+
+
 def chat_of(rec, now, presence, s, no_inbox=track.no_inbox):
     """The chat a Full access run has in a terminal, or None: the session's id and agent, what the multiplexer proved
     for it, its own state (working, blocked or idle: chat.state_of), and whether it takes a message now (reply_why:
@@ -86,7 +91,7 @@ def chat_of(rec, now, presence, s, no_inbox=track.no_inbox):
 
     if s is None:
         return None
-    inbox, why = track.by_inbox(s), no_inbox(s)
+    inbox, why = track.by_inbox(s), no_inbox(s) or off_branch(rec, presence)
     return {"id": s["session"], "agent": s.get("agent"), "lines": inbox,
             "interrupt": inbox and why is None and not track.no_server(s),
             "state": chat.state_of(rec, now, presence, s["session"]),
@@ -164,6 +169,8 @@ def ours(card, rec, file, now, presence=None):
         return seen[key]
 
     why = no_inbox(replying)
+    if replying is None and a["state"] in ("asking", "working", "wrapping", "quiet", "idle", "waiting"):
+        why = off_branch(rec, presence)
     ask = None if why else track.reply_ask(replying)
     if a["state"] == "asking":
         asking = next((s for s in sessions if not s.get("gone") and s.get("state") == "asking"), {})

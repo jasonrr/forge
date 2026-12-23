@@ -582,7 +582,7 @@ export function checksOf(rollup) {
 }
 // A track's tone. An item with no group (a design-needed issue, a kept workspace, a run with a problem) takes its lane's.
 const STATUS_TONE = { needs: "you", stuck: "stop", wrap: "wrap", work: "work", idle: "idle", done: "done" };
-// The engine's rows of a run whose agent has stopped and whose helpers or checks still run: nothing for the person to tap yet, no agent's turn, and it ends without a tap.
+// The engine's rows of a run whose agent has stopped and whose helpers, background commands or checks still run: nothing for the person to tap yet, no agent's turn, and it ends without a tap.
 // `recommended` is a Sandboxed run's: its Merge cannot be tapped before the checks end. `merged`: its Release now waits for CI (who_acts in engine/muster/progress.py, for both).
 const wraps = (r) => covered(r) && r.actor === "nobody" && (r.kind === "full-access" ? ["wrapping", "ready", "merged"] : ["recommended", "merged"]).includes(r.runState);
 // A run that nobody acts on and that nothing will move soon: no agent did anything for a day, and no answer is on its way to it.
