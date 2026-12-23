@@ -53,3 +53,4 @@ None. The person approved this design on 2026-12-23, with the staged trial and a
 
 - T1 commit 7ec9b960 — deviation: none — not fixed: none
 - T2 commit b9c91e2a — deviation: #424 in place of #285, which has no design file; the three easy tasks are controls, because their designs give the right answer — not fixed: none
+- T3 commit cf09163a — deviation: none; first real task duplicate-tests: fixed, 12 min, $2.31 — not fixed: none
