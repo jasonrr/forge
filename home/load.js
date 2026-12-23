@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, NO_ANSWER, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, openPrArgs, openPrsOf, ghWhy, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, NO_ANSWER, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
 import { engineActions } from "./actions.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -38,17 +38,17 @@ export function createLoader(A) {
     // --- data ---
     // failed: exec REJECTED (no cwd, no program, machine unreachable) — not the same as git exiting non-zero ("not a repo").
     async git(args, cwd, on) { try { const r = await A.exec("git", [...GIT, ...args], { cwd, on }); return { ok: r.code === 0, out: (r.stdout ?? "").replace(/\n+$/, "") }; } catch { return { ok: false, out: "", failed: true }; } },
-    async gh(args, cwd, on) { try { const r = await A.exec("gh", args, { cwd, on }); return r.code === 0 ? JSON.parse(r.stdout || "[]") : null; } catch { return null; } },
+    async gh(args, cwd, on, fail) { try { const r = await A.exec("gh", args, { cwd, on }); if (r.code !== 0) fail?.(ghWhy(r.stderr)); return r.code === 0 ? JSON.parse(r.stdout || "[]") : null; } catch { fail?.(ghWhy()); return null; } }, // fail: told why, in words for a person (model.js ghWhy)
     issuesKey(on, root) { return `forge.issues.${A.cache.get(repoKey(on, root))?.nwo ?? `${on ?? ""}:${root}`}`; },
     // One cache for every forge view (shared(): persisted in shared.json; setShared re-renders every mod copy). Fresh → no call.
     // The 1 s slack keeps a timer that fires every ttl from always landing just inside the window (it would double the real interval).
     // Stores map(data) so big payloads are slimmed first. A failed call returns the last good data (stale beats empty), else null.
     // ponytail: two views expiring together both fetch once; harmless at this rate.
     // `since`: when the data last changed (an entry without one yet: its newest item). Data quiet for long stays fresh longer (cacheLife); quiet = false keeps the base ttl.
-    async cachedGh(key, args, cwd, on, ttl = GH_TTL, map = (x) => x, quiet = true) {
+    async cachedGh(key, args, cwd, on, ttl = GH_TTL, map = (x) => x, quiet = true, fail) {
       const k = `forge.gh.${key}`, hit = A.cache.get(k), now = Date.now();
       if (hit && !this.force && now - hit.at < cacheLife(ttl, quiet ? hit.since : null, now) - 1000) return hit.data; // force: Home's Refresh button (#36 option 1)
-      const data = await this.gh(args, cwd, on);
+      const data = await this.gh(args, cwd, on, fail);
       if (data === null) return hit?.data ?? null;
       const v = map(data), same = hit && JSON.stringify(hit.data) === JSON.stringify(v);
       A.cache.set(k, { at: now, data: v, since: hit?.since != null && same ? hit.since : hit?.since != null ? now : newest(v) ?? now }); // no since yet (new or pre-quiet entry): seed from the newest item
@@ -99,12 +99,17 @@ export function createLoader(A) {
       if (p.status !== null) for (const d of dr) if (d.design) d.designText = await A.readText(`${root}/${d.design}`, on).catch(() => prev.drafts?.find((v) => v.design === d.design)?.designText ?? "");
       const key = `${on ?? ""}:${root}`, pl = (state, limit) => ["pr", "list", "--state", state, "--limit", String(limit), "--json", PR_FIELDS];
       const busy = Object.values(ages).some((t) => Date.now() / 1000 - t < 86400); // a commit in a linked worktree today: PRs may open or merge any minute, so no quiet stretch
-      const calls = [() => this.cachedGh(`pr-open:${key}`, pl("open", 100), root, on, GH_TTL, (ps) => ps.map(slimPr), !busy),
-        () => this.cachedGh(`pr-merged:${key}`, [...pl("merged", 30), "--author", "@me"], root, on, GH_TTL, (ps) => ps.map(slimPr), !busy),
+      // Open pull requests: only those of a track's branch (tracks() reads no other), in one call. The first 100 of a large repository get a 502 (#873).
+      const trees = wt.filter((w) => !w.main), owned = (this.musterOf(on)?.runs ?? []).filter((r) => r.worktreeOwn === true && trees.some((w) => w.path === r.worktree)).map((r) => r.branch); // a run's branch when HEAD left it (tracks: wb)
+      const heads = [...new Set([...trees.map((w) => w.branch), ...owned].filter(Boolean))].sort(), hk = `forge.gh.pr-heads:${key}`, ok = `forge.gh.pr-open:${key}`;
+      if (A.cache.get(hk) !== heads.join("\n")) { const h = A.cache.get(ok); if (h) A.cache.set(ok, { ...h, at: 0 }); A.cache.set(hk, heads.join("\n")); } // another set of branches: the kept list was read for the old one, so ask now
+      let why = null; const fail = (w) => { why ??= w; };
+      const calls = [() => heads.length ? this.cachedGh(`pr-open:${key}`, openPrArgs(heads), root, on, GH_TTL, (a) => openPrsOf(a).map(slimPr), !busy, fail) : [],
+        () => this.cachedGh(`pr-merged:${key}`, [...pl("merged", 30), "--author", "@me"], root, on, GH_TTL, (ps) => ps.map(slimPr), !busy, fail),
         () => this.cachedGh(`repo:${key}`, ["repo", "view", "--json", "url,nameWithOwner"], root, on, DAY)];
       const [open, done, id] = on ? await oneByOne(calls) : await Promise.all(calls.map((f) => f())); // sequential on a remote: remote exec rule
       const prs = open && done ? [...open, ...done] : null; // tracks() ignores CLOSED; an OPEN PR on a reused branch still wins (model.js)
-      return { ok: true, base, worktrees: wt, docs, ages, ahead, prs, repoUrl: id?.url ?? prev.repoUrl ?? null, nwo: id?.nameWithOwner ?? prev.nwo ?? null, drafts: dr }; // a failed lookup keeps the previous identity
+      return { ok: true, base, worktrees: wt, docs, ages, ahead, prs, prErr: prs ? null : `${why ?? ghWhy()} — PRs may be stale`, repoUrl: id?.url ?? prev.repoUrl ?? null, nwo: id?.nameWithOwner ?? prev.nwo ?? null, drafts: dr }; // a failed lookup keeps the previous identity
     },
     // One status read per machine per GH_TTL for every forge view (the cachedGh rule). The script always exits 0, so a rejected exec,
     // a timeout or any other code is "unknown": it changes no run, gives false, and the entry gets the error NO_ANSWER, so the warnings and `unread`
@@ -175,7 +180,7 @@ export function createLoader(A) {
           const prev = this.repos.find((r) => r.root === root && r.on === on)?.data ?? emptyData();
           if (stale) { put({ root, on, data: prev, error: `can't reach ${on} — showing the last data` }); return; }
           const r = await this.loadRepo(root, on, prev);
-          put({ root, on, data: r.ok ? { ...r, prs: r.prs ?? prev.prs } : prev, error: r.ok ? (r.prs ? null : "gh unavailable — PRs may be stale") : r.error });
+          put({ root, on, data: r.ok ? { ...r, prs: r.prs ?? prev.prs } : prev, error: r.ok ? r.prErr : r.error });
           if (r.ok) this.saveRepo(root, on, r, r.base);
           if (!this.loaded) { this.repos = [...out]; call.changed(); } // very first load (no snapshot): show each repo as it arrives
         };

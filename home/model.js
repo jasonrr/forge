@@ -787,6 +787,16 @@ export function openMarks(seen, terminals) {
   return { seen: next, go: go.sort((a, b) => a[0] - b[0]).map((x) => x[1]) };
 }
 
+// The open pull requests of these branches, in one call: `gh api graphql` arguments. A list of the first 100 open pull requests gets a 502 from
+// GitHub on a large repository (#873), and Home draws only the ones whose head is a track's branch. Each branch is a raw `-f` variable,
+// never query text and never `-F` (which would read `@file` and turn `true` or `12` into another type). {owner} and {repo} are gh's own: the folder's repository.
+const PR_NODE = "id number title body url isDraft state headRefName mergedAt updatedAt author{login} reviewDecision commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{status conclusion} ...on StatusContext{state}}}}}}}";
+export const openPrArgs = (branches) => ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", ...branches.flatMap((b, i) => ["-f", `b${i}=${b}`]),
+  "-f", `query=query($owner:String!,$name:String!${branches.map((_, i) => `,$b${i}:String!`).join("")}){repository(owner:$owner,name:$name){${branches.map((_, i) => `b${i}:pullRequests(headRefName:$b${i},states:OPEN,first:5,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{${PR_NODE}}}`).join(" ")}}}`];
+// That call's answer as `gh pr list --json` gives a pull request (slimPr and tracks read that shape).
+export const openPrsOf = (answer) => Object.values(answer?.data?.repository ?? {}).flatMap((c) => c?.nodes ?? []).map(({ commits, ...p }) => ({ ...p, statusCheckRollup: commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [] }));
+// Why a gh call failed, for a person: GitHub's own status when it gave one, so a 502 does not read as a missing gh.
+export const ghWhy = (stderr) => { const m = /HTTP (\d{3})/.exec(stderr ?? ""); return m ? `GitHub did not answer (${m[1]})` : "gh unavailable"; };
 export function tracks(input) {
   const now = input.now ?? Date.now();
   const ts = input.worktrees.filter((w) => !w.main).map((w) => {

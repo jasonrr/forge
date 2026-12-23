@@ -72,12 +72,30 @@ test("loadRepo: failures read as errors", async () => {
   assert.ok((await createLoader(fake(() => bad).A).loadRepo("/r", null)).error.startsWith("git worktree list failed"));
 });
 
-test("loadRepo asks gh for each pull request's checks and review", async () => {
-  const f = fake((cmd) => ok(cmd === "sh" ? "@@base main\n@@worktrees\nworktree /r\nHEAD a\nbranch refs/heads/main\n@@status\n" : []));
-  await createLoader(f.A).loadRepo("/r", null);
-  const lists = f.calls.filter((c) => c.args[0] === "pr" && c.args[1] === "list").map((c) => c.args.join(" "));
-  assert.equal(lists.length, 2);
-  for (const a of lists) { assert.match(a, /statusCheckRollup/); assert.match(a, /reviewDecision/); }
+// A repository with the main checkout and one linked worktree on feat/x; gh answers what `gh` gives for (args).
+const SH = "@@base main\n@@worktrees\nworktree /r\nHEAD a\nbranch refs/heads/main\n\nworktree /r/w\nHEAD b\nbranch refs/heads/feat/x\n@@status\n";
+const repoOf = (gh) => fake((cmd, args) => cmd === "sh" ? ok(SH) : gh(args));
+test("loadRepo reads the open pull requests of the tracks' branches only, in one call, with checks and review (#873)", async () => {
+  const node = { id: "P1", number: 7, title: "t", body: "closes #3", url: "u", isDraft: false, state: "OPEN", headRefName: "feat/x", mergedAt: null, updatedAt: "2026-12-01T00:00:00Z", author: { login: "me" }, reviewDecision: "APPROVED",
+    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS" }, { __typename: "StatusContext", state: "FAILURE" }] } } } }] } };
+  const f = repoOf((args) => ok(args[0] === "api" ? { data: { repository: { b0: { nodes: [node] } } } } : []));
+  const r = await createLoader(f.A).loadRepo("/r", null);
+  const gh = f.calls.filter((c) => c.cmd === "gh").map((c) => c.args);
+  assert.ok(!gh.some((a) => a.includes("open")), "no list of every open pull request");
+  const api = gh.filter((a) => a[0] === "api"); assert.equal(api.length, 1);
+  assert.equal(api[0][api[0].indexOf("b0=feat/x") - 1], "-f"); // raw: a branch is never typed or read as a file
+  assert.match(api[0].at(-1), /^query=.*headRefName:\$b0,states:OPEN.*reviewDecision.*statusCheckRollup/s); assert.doesNotMatch(api[0].at(-1), /feat\/x/);
+  assert.equal(gh.filter((a) => a[1] === "list").length, 1); // the person's own merged ones, as before
+  assert.deepEqual(r.prs.map((p) => [p.number, p.headRefName, p.reviewDecision, p.checks, p.commits]), [[7, "feat/x", "APPROVED", { passed: 1, failed: 1, running: 0 }, undefined]]);
+  assert.equal(r.prErr, null);
+});
+test("loadRepo: a failed pull request read says GitHub's reason, and a new branch is asked for at once (#873)", async () => {
+  const f = repoOf(() => ({ code: 1, stdout: "", stderr: "HTTP 502: 502 Bad Gateway (https://api.github.com/graphql)" }));
+  assert.equal((await createLoader(f.A).loadRepo("/r", null)).prErr, "GitHub did not answer (502) — PRs may be stale");
+  assert.equal((await createLoader(repoOf(() => bad).A).loadRepo("/r", null)).prErr, "gh unavailable — PRs may be stale");
+  let sh = SH; const g = fake((cmd, args) => cmd === "sh" ? ok(sh) : ok(args[0] === "api" ? { data: { repository: {} } } : [])), L = createLoader(g.A), asked = () => g.calls.filter((c) => c.args[0] === "api").length;
+  await L.loadRepo("/r", null); await L.loadRepo("/r", null); assert.equal(asked(), 1); // kept while the branches are the same
+  sh = SH.replace("feat/x", "feat/y"); await L.loadRepo("/r", null); assert.equal(asked(), 2);
 });
 
 test("loadRepo on a remote runs its gh calls one at a time", async () => {
@@ -85,6 +103,7 @@ test("loadRepo on a remote runs its gh calls one at a time", async () => {
   const git = (...a) => execFileSync("git", a, { cwd: dir, stdio: "pipe" });
   git("init", "-q"); writeFileSync(join(dir, "f"), "x"); git("add", "f");
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one");
+  git("worktree", "add", "-q", "-b", "feat/x", join(dir, "w")); // a track: its open pull request is the third gh call
   const sh = execFileSync("sh", ["-c", model.REPO_SCRIPT], { cwd: dir }).toString();
   let now = 0, max = 0;
   const f = fake(async (cmd) => {
