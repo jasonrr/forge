@@ -889,6 +889,8 @@ test("Start: the modes, the answer picked first, the line under Sandboxed, what 
   assert.equal(startArgs({ issue: bug, mode: "yolo", agent: "codex" }), "#184 --mode yolo --sandboxed --agent codex");
   assert.equal(startArgs({ title: "Fix login", brief: " the brief ", alsoIssue: true, mode: "ask" }), "Fix login\n\nthe brief\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls.\n\n--mode ask --build-with full-access");
   assert.equal(startArgs({ title: "Fix login", mode: "auto", agent: "claude" }), "Fix login\n\n--mode auto --sandboxed --agent claude");
+  assert.equal(startArgs({ title: "Fix it", brief: "Now", alsoIssue: true, mode: "auto", pictures: ["/t/a.png", "/t/b.jpg"] }), "Fix it\n\nNow\n\nPicture: /t/a.png\nPicture: /t/b.jpg\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls.\n\n--mode auto --build-with full-access");
+  assert.equal(startArgs({ issue: { number: 7 }, mode: "ask", pictures: ["/t/a.png"] }), "#7\n\nPicture: /t/a.png\n\n--mode ask --build-with full-access");
   assert.equal(taskFor("claude", "start", startArgs({ issue: bug, mode: "auto", agent: "claude" })), "/forge:start #184 --mode auto --sandboxed --agent claude");
 });
 

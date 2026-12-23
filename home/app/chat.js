@@ -10,6 +10,24 @@ const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
 const toEnd = (log, latest) => { log.scrollTop = log.scrollHeight; latest.hidden = true; };
 
 // Text a person typed outlives its chat (another agent took the track, the engine did not answer once, the person left) and a reload of the page: what is in the box is always here too, for the track's next one.
+// A person's picture to web Home, for a chat or a start. { ok, id, said }: said is why it was not added.
+export const uploadPicture = async (address, file) => {
+  let status;
+  try {
+    const answer = await fetch(address, { method: "POST", headers: { accept: "application/json", "content-type": "application/octet-stream" }, body: file });
+    status = answer.status;
+    return await answer.json();
+  } catch { // no JSON
+    return { said: status === 413 ? "A picture is at most 7 MiB." : status >= 400 ? `Not added: the server refused it (${status}).` : "No answer came from web Home." };
+  }
+};
+// What a paste holds for a chat or a start: null when none of its files is a picture. One that is too big or of another kind is given too, so takeable says why it is refused. only: its text is nothing but the names of the files (Finder puts them there), so it does not go into the box.
+export const pastedFrom = (data) => {
+  const files = [...data.files];
+  if (!files.some((f) => f.type.startsWith("image/"))) return null;
+  return { files, only: data.getData("text/plain").split("\n").map((l) => l.trim()).filter(Boolean).every((l) => files.some((f) => f.name === l)) };
+};
+
 export const drafts = savedMap("forge.chat"), boxes = new Map(); // the track -> the text; the track -> what puts text back in the box on screen
 const giveBack = (track, text) => { if (!text) return; const put = boxes.get(track); if (put) put(text); else drafts.set(track, text + (drafts.has(track) ? "\n" + drafts.get(track) : "")); };
 
@@ -61,14 +79,7 @@ export function mountChat(root, { onToast, onChanged }) {
     setBtn();
   };
   const upload = async (t) => {
-    let r, status;
-    try {
-      const answer = await fetch("/chat/upload?" + new URLSearchParams({ repo: place("repo"), track, chat: place("chat") }), { method: "POST", headers: { accept: "application/json", "content-type": "application/octet-stream" }, body: t.file });
-      status = answer.status;
-      r = await answer.json();
-    } catch { // no JSON
-      r = { said: status === 413 ? "A picture is at most 7 MiB." : status >= 400 ? `Not added: the server refused it (${status}).` : "No answer came from web Home." };
-    }
+    const r = await uploadPicture("/chat/upload?" + new URLSearchParams({ repo: place("repo"), track, chat: place("chat") }), t.file);
     t.state = r.ok ? "ok" : "bad";
     t.id = r.id;
     t.node.className = "thumb " + t.state;
@@ -250,12 +261,10 @@ export function mountChat(root, { onToast, onChanged }) {
 
   // Pictures come in by paste, drop and the file input.
   root.addEventListener("paste", (e) => {
-    const files = [...e.clipboardData.files];
-    if (e.target !== box || !files.some((f) => takeable([f], 0).take.length)) return;
-    // The words stay in the box, unless they are only the names of the files (Finder puts them in the text).
-    const lines = e.clipboardData.getData("text/plain").split("\n").map((l) => l.trim()).filter(Boolean);
-    if (lines.every((l) => files.some((f) => f.name === l))) e.preventDefault();
-    add(files);
+    const paste = e.target === box && pastedFrom(e.clipboardData);
+    if (!paste) return;
+    if (paste.only) e.preventDefault(); // else the words go into the box
+    add(paste.files);
   }, listen);
   const drags = (e) => [...e.dataTransfer.types].includes("Files") && (e.preventDefault(), true); // not prevented, the browser leaves Home for the file
   root.addEventListener("dragover", (e) => { if (drags(e) && !off) chatbox.classList.add("drag"); }, listen);

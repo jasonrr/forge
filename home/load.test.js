@@ -476,6 +476,18 @@ test("prepareStart Full access: free branch", async () => {
   assert.deepEqual(SS(f), ["fetch -q origin main", `show-ref --verify --quiet refs/heads/${b}`, `show-ref --verify --quiet refs/heads/${b}`, `worktree add --no-track -b ${b} ${path} origin/main`]);
   assert.equal(r.ok, true); assert.equal(r.path, path);
 });
+test("prepareStart: both ways ask for the issue that was ticked", async () => {
+  const L = () => createLoader(fake((cmd, args) => (args.includes("show-ref") ? bad : ok(""))).A);
+  for (const way of ["sandboxed", "full-access"]) assert.match((await ps(L(), { way, issue: null, alsoIssue: true })).task.args, /Also open a GitHub issue/, way);
+});
+test("prepareStart: both ways name the pictures to the agent", async () => {
+  const pictures = ["/t/a.png"];
+  const boxed = await ps(createLoader(fake().A), { way: "sandboxed", pictures });
+  assert.equal(boxed.task.args, model.startArgs({ issue: issue5, title: "Add ring", mode: "ask", agent: "claude", pictures }));
+  const open = await ps(createLoader(fake((cmd, args) => (args.includes("show-ref") ? bad : ok(""))).A), { pictures });
+  assert.equal(open.task.args, model.startArgs({ issue: issue5, title: "Add ring", mode: "ask", pictures }));
+  assert.match(open.task.args, /Picture: \/t\/a\.png/);
+});
 test("prepareStart Full access: taken branches", async () => {
   const b = model.branchFor(issue5, "Add ring");
   const f = fake((cmd, args) => (args.includes("show-ref") ? (args.at(-1) === `refs/heads/${b}-3` ? bad : ok("")) : args.includes("ls-remote") ? { code: 2, stdout: "", stderr: "" } : ok(""))), L = createLoader(f.A);

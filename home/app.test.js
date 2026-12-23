@@ -6,11 +6,11 @@ import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { EMPTY } from "./model.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
-import { Chat } from "./app/chat.js";
+import { Chat, pastedFrom, uploadPicture } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
 import { MAX_PICTURE as KEPT } from "./pictures.js";
 import { html } from "./vendor/htm-preact.mjs";
@@ -746,6 +746,32 @@ test("Start: a draft is shown and not asked about; the address of a form posted 
   assert.deepEqual(state({ title: "T", brief: "B\nC", also: "on" }), ["T\nB\nC", true]);
 });
 
+test("Start: the control for pictures, each picture with its remove button and a failed one's reason; a draft's dialog has no control", async () => {
+  const data = await startData("repo=/r/forge"), pics = [{ key: "k1", name: "a.png", url: "blob:a", state: "ok", id: "i1" }, { key: "k2", name: "b.png", url: "blob:b", state: "bad", why: "A picture is at most 7 MiB: b.png" }];
+  const none = startTree(data, { steps: [["text", "Fix it"]] }), two = startTree(data, { steps: [["text", "Fix it"], ["pics", pics]] }), of = (l, c) => l.filter((n) => String(n.props.class ?? "").split(" ")[0] === c);
+  const input = (l) => l.filter((n) => n.tag === "input" && "data-pics" in n.props), tick = (l) => txt(of(l, "walso")[0]).trim();
+  assert.deepEqual(input(none).map((n) => [n.props.type, n.props.accept, n.props.multiple]), [["file", "image/png,image/jpeg,image/gif,image/webp", true]]);
+  assert.deepEqual([of(none, "wadd").length, of(none, "wths").length, tick(none)], [1, 0, "Also open an issue, so it shows in the backlog if this stalls"]);
+  assert.deepEqual(of(two, "wth").map((n) => [n.props.class, n.props.role, walk(n.kids).find((k) => k.tag === "img").props.alt, walk(n.kids).find((k) => k.tag === "button").props["data-unpic"], walk(n.kids).find((k) => k.tag === "button").props["aria-label"], walk(n.kids).filter((k) => k.tag === "small").map(txt)]),
+    [["wth ok", "listitem", "a.png", "k1", "Remove picture a.png", []], ["wth bad", "listitem", "b.png", "k2", "Remove picture b.png", ["A picture is at most 7 MiB: b.png"]]]);
+  assert.equal(tick(two), "Also open an issue with the pictures, so it shows in the backlog if this stalls");
+  const draft = startTree(await startData("repo=/r/forge&draft=web-home"), { params: { repo: "/r/forge", draft: "web-home" }, steps: [["pics", pics]] });
+  assert.deepEqual([input(draft).length, of(draft, "wths").length], [0, 0]);
+});
+
+test("a paste of pictures: the files, and whether its text is only their names; an upload that fails says why", async (t) => {
+  const a = { name: "a.png", type: "image/png", size: 1 }, paste = (files, text) => pastedFrom({ files, getData: () => text });
+  assert.deepEqual([paste([a], "a.png\n"), paste([a], ""), paste([a], "look at this")], [{ files: [a], only: true }, { files: [a], only: true }, { files: [a], only: false }]);
+  assert.deepEqual([paste([], "words"), paste([{ name: "a.txt", type: "text/plain", size: 1 }], "")], [null, null]);
+  for (const f of [{ ...a, size: MAX_PICTURE + 1 }, { name: "a.svg", type: "image/svg+xml", size: 1 }]) assert.equal(takeable(paste([f], "").files, 0).refused.length, 1); // a paste that is refused says why
+  const real = globalThis.fetch, up = async (answer) => { globalThis.fetch = answer; return uploadPicture("/start/upload", a); };
+  t.after(() => { globalThis.fetch = real; });
+  assert.deepEqual(await up(async () => new Response('{"ok":true,"id":"i1"}')), { ok: true, id: "i1" });
+  assert.deepEqual(await up(async () => new Response("no", { status: 413 })), { said: "A picture is at most 7 MiB." });
+  assert.deepEqual(await up(async () => new Response("no", { status: 403 })), { said: "Not added: the server refused it (403)." });
+  assert.deepEqual(await up(async () => { throw new Error("off"); }), { said: "No answer came from web Home." });
+});
+
 test("Confirm shows its text; homeAsk passes the address's auto=1 on to the first Home call", () => {
   assert.equal(txt(all(html`<${Confirm} confirm=${{ text: "Merge now?", action: "/answer", fields: {}, label: "Merge" }} back="/" />`).find((n) => n.tag === "p")), "Merge now?");
   assert.deepEqual(homeAsk({ repo: "/r", gone: "1", auto: "1" }, false), { repo: "/r", gone: "1", auto: "1" });
@@ -783,7 +809,7 @@ test("main.js: the text of a Start dialog is kept at each change, Enter in its s
   assert.ok(choose.indexOf("drafts.keep(") > 0 && choose.indexOf("drafts.keep(") < choose.indexOf("update(")); // before the draw
   assert.match(src, /e\.key === "Enter" && e\.target\.matches\?\.\("\.wq"\)\) e\.preventDefault\(\)/);
   assert.match(src, /if \(result\.ok\) drafts\.ran\(typing\.params, typing\.pick\)/); // a refusal and a lost answer keep the text
-  assert.match(src, /new URLSearchParams\(start \? startBody\(state\.start, state\.pick\)/); // what is sent is what the rules say, not what the form's fields hold
+  assert.match(src, /new URLSearchParams\(start \? pairsOf\(startBody\(state\.start, state\.pick\) \?\? \{\}\) : new FormData\(form\)\)/); // what is sent is what the rules say, not what the form's fields hold
   assert.match(src, /update\(\{ said: startSaid\(result\) \}\);[\s\S]{0,200}if \(!result\.lost\) loadStart\(\);/);
 });
 
@@ -1061,6 +1087,11 @@ test("Doc: one form to /doc with the identity as hidden fields, the text and the
   assert.equal(drawn.filter((n) => n.props.href?.includes("edit=1")).length, 0); // no Edit link while the form is open
 });
 
+test("pairsOf: a list is one field for each value, so no value is joined with commas", () => {
+  assert.deepEqual(pairsOf({ repo: "/r/a", image: ["1.png", "2.png"], issue: 7 }), [["repo", "/r/a"], ["image", "1.png"], ["image", "2.png"], ["issue", 7]]);
+  assert.deepEqual([pairsOf({}), pairsOf({ image: [] })], [[], []]);
+});
+
 test("takeable: which files become pictures of a message, and why another does not", () => {
   const f = (name, type = "image/png", size = 1) => ({ name, type, size }), [a, b, c, d, e] = "abcde".split("").map((n) => f(n + ".png"));
   assert.equal(MAX_PICTURE, KEPT); // the page's copy of the server's limit
@@ -1069,6 +1100,7 @@ test("takeable: which files become pictures of a message, and why another does n
   assert.deepEqual(takeable([a, b, c, d, e], 0), { take: [a, b, c, d], refused: [four] });
   assert.deepEqual(takeable([a, b], 3), { take: [a], refused: [four] });
   assert.deepEqual(takeable([a, b], 6), { take: [], refused: [four] });
+  assert.deepEqual(takeable([a, b], 3, "start"), { take: [a], refused: ["At most 4 pictures in one start."] }); // Start work's
   assert.deepEqual(takeable([f("x.pdf", "application/pdf"), f("y.png", "image/png", MAX_PICTURE + 1), a], 3), { take: [a], refused: ["Not a PNG, JPEG, GIF or WebP picture: x.pdf", "A picture is at most 7 MiB: y.png"] });
 });
 

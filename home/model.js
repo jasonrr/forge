@@ -483,9 +483,10 @@ export function sandboxedLine({ issue = null, draft = null } = {}) {
 }
 // What Start sends to /forge:start (taskFor's args): the issue or the brief, then the flags as the last line. agent: the kind a launch takes
 // (kindFor), given only for Sandboxed, which adds --sandboxed; null for Full access, which sends --build-with full-access (a repo with build-with: sandboxed must not undo the pick). alsoIssue: the brief asks for an issue too.
-export function startArgs({ issue = null, title = "", brief = "", alsoIssue = false, mode = "ask", agent = null }) {
+// pictures: paths of saved pictures, each named in the line that the chat uses (`named` in engine/muster/pictures.py).
+export function startArgs({ issue = null, title = "", brief = "", alsoIssue = false, mode = "ask", agent = null, pictures = [] }) {
   const flags = `--mode ${mode}${agent ? ` --sandboxed --agent ${agent}` : " --build-with full-access"}`;
-  const extra = brief.trim();
+  const extra = [brief.trim(), pictures.map((p) => `Picture: ${p}`).join("\n")].filter(Boolean).join("\n\n");
   if (issue) return extra ? `#${issue.number}\n\n${extra}\n\n${flags}` : `#${issue.number} ${flags}`; // extra: what the person typed beside the issue they picked
   return `${title}${extra ? `\n\n${extra}` : ""}${alsoIssue ? "\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls." : ""}\n\n${flags}`;
 }
