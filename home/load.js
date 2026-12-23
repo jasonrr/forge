@@ -118,22 +118,23 @@ export function createLoader(A) {
     // a timeout or any other code is "unknown": it changes no run, gives false, and the entry gets the error NO_ANSWER, so the warnings and `unread`
     // say that nobody knows (#867). Its `at` is 0, so the next read asks again. No section at all: no engine here, and a stored entry is cleared.
     // Reads overlap (the 5 s read of an open page, the read of a tap) and end in any order, so what is stored follows the order they STARTED in (#869): reads holds, for each
-    // machine, the number of the last read that started, of the newest one with an answer (good) and of the newest one with none (bad). An answer older than `good` changes
-    // nothing. The runs are those of `good`, marked while `bad` is newer. A read that still waits counts for nothing, so it holds back no older answer.
+    // machine, the number of the last read that started, of the newest one that gave the runs, or that there is no engine (good), and of the newest one that gave no runs (bad: no answer, or the
+    // engine's own error; why holds which). A read older than `good` changes nothing. The runs are those of `good`, marked while `bad` is newer. A read that still waits counts for nothing, so it holds back no older answer.
     async loadMuster(on, call, force = false) {
       const k = MUSTER + (on ?? ""), hit = A.cache.get(k), now = Date.now();
       if (hit && !force && !this.force && now - hit.at < GH_TTL - 1000) return true;
       const reads = (this.reads[k] ??= { started: 0, good: 0, bad: 0 }), n = ++reads.started;
-      const r = await A.exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 20000 }).catch(() => null), good = r?.code === 0, was = A.cache.get(k);
-      if (n < reads.good) return good;
-      if (good) reads.good = n; else reads.bad = Math.max(reads.bad, n);
-      const next = good ? musterEntry(r.stdout, was) : was;
+      const r = await A.exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 20000 }).catch(() => null), answered = r?.code === 0, was = A.cache.get(k);
+      if (n < reads.good) return answered;
+      const next = answered ? musterEntry(r.stdout, was) : was, why = !answered ? { error: NO_ANSWER, at: 0 } : next?.files?.error ? { error: next.files.error, at: now } : null;
+      if (!why) reads.good = n; else if (n > reads.bad) Object.assign(reads, { bad: n, why });
       if (reads.bad > reads.good) {
-        if (!good && was?.files?.error === NO_ANSWER) return false; // it is marked already: nothing new to draw
-        A.cache.set(k, { ...next, files: { ...(next?.files ?? { ok: false }), error: NO_ANSWER }, at: 0 });
+        const { error, at } = reads.why;
+        if (why && was?.files?.error === error && was.at === at) return answered; // it is marked already: nothing new to draw
+        A.cache.set(k, { ...next, files: { ...(next?.files ?? { ok: false }), error }, at });
       } else if (next) A.cache.set(k, { ...next, at: now }); else if (was) A.cache.set(k, null); else return true;
       call?.changed();
-      return good;
+      return answered;
     },
     // Each machine's agent-kind list (most picked first) in the cache, so every view and copy draws its launch menus at once. Written only on a change; a failed
     // or unanswered check keeps the last list.

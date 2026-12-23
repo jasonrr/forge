@@ -293,7 +293,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const steady = (k, v) => (k === "last" ? age(v / 1000) : k === "activity" && v ? [v.tools, v.failed, v.commits].map((list) => list.reduce((a, b) => a + b, 0)) : v);
   const draw = async (s) => {
     const here = hereOf(s.query);
-    const home = async (keep) => JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }), keep), but = (...drop) => (k, v) => (drop.includes(k) ? undefined : steady(k, v));
+    // The Backlog page listens to this stream too, and Home's data holds only the first issues: so the whole kept list is in the digest.
+    const home = async (keep) => JSON.stringify([await homeData(here, s.query, { quiet: true, issues: false }), here && A.cache.get(core.issuesKey(here.on, here.root))?.data], keep), but = (...drop) => (k, v) => (drop.includes(k) ? undefined : steady(k, v));
     if (s.at === "home") return home(steady);
     const found = trackOf(here, s.query.get("path"));
     // what a read changes with no change of the track leaves out: toasts, the refreshing flag, and the texts that count time ("Last change 5m ago", a commit's age)

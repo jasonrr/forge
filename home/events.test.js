@@ -96,6 +96,17 @@ test("a row's last change tells Home's page once a minute, as the text it draws 
   }
 });
 
+test("an issue past the ones that Home's data holds reaches the open Backlog page when it closes or gets a label", async () => {
+  const s = setup(), key = s.f.core.issuesKey(null, "/r/forge"), one = s.f.store.get(key).data[0], list = Array.from({ length: 12 }, (_, i) => ({ ...one, number: 20 + i }));
+  const keep = (data) => s.f.store.set(key, { at: Date.now(), data });
+  keep(list);
+  const c = await open(s.app, HOME()), after = async (data) => { const n = changes(c); keep(data); await s.follows[0].onChange(); return changes(c) - n; };
+  assert.equal(await after(list), 0);
+  assert.equal(await after(list.map((i) => (i.number === 31 ? { ...i, labels: [{ name: "bug" }] } : i))), 1);
+  assert.equal(await after(list.slice(0, 11)), 1);
+  c.close();
+});
+
 test("two reads of a track with nothing changed give one digest: the clock, toasts and the refreshing flag do not move it", async () => {
   const s = setup(), c = await open(s.app), real = Date.now;
   s.f.core.refreshing = true;

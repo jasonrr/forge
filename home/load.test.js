@@ -161,7 +161,7 @@ test("loadMuster: reads, stores, skips when fresh; a read with no answer changes
 });
 
 test("loadMuster: two reads that overlap leave what the same two reads leave one after the other, whichever ends first (#869)", async () => {
-  const said = (title) => ok("@@files 0\n" + JSON.stringify({ ...fx, runs: [{ ...fx.runs[0], title }] }) + "\n"), KINDS = { good: said, none: () => ok(""), bad: () => bad };
+  const said = (title) => ok("@@files 0\n" + JSON.stringify({ ...fx, runs: [{ ...fx.runs[0], title }] }) + "\n"), KINDS = { good: said, none: () => ok(""), error: () => ok("@@files 1\nmuster: boom\n"), bad: () => bad };
   // Starts read "older" and then read "newer", and ends them in the order given; overlap false: the older one ends before the newer one starts.
   const after = async (older, newer, { stored, first = 0, overlap = true }) => {
     const f = fake(() => said("stored")), L = createLoader(f.A), ends = [], results = [KINDS[older]("older"), KINDS[newer]("newer")];

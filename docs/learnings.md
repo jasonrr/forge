@@ -2009,4 +2009,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## Home's three small fixes: #871, #853, #869 (2026-12-23)
 
-- A field that no page draws can still be what makes the page read again → `/events` left `t.last` out of its digest because the text "Last change 5m ago" was in it too. Taking that unread text out of `/api/home` would have stopped every age on Home, with all tests green. Before you remove a field from the JSON, look at the digest in `home/server.js` as well as at `home/app/`.
+- A field that no page draws can still be what makes the page read again → `/events` left `t.last` out of its digest because the text "Last change 5m ago" was in it too. Taking that unread text out of `/api/home` would have stopped every age on Home, with all tests green. The backlog lane's `count` did the same for the open Backlog page (found in review of PR #881). Before you remove a field from the JSON, look at the digest in `home/server.js` as well as at `home/app/`.
