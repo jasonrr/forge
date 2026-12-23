@@ -34,7 +34,7 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
   vm.runInContext(SRC, context);
   const mount = ({ chat = "ab12cd34", track = "/w" } = {}) => {
     byId = new Map(); sc = undefined;
-    for (const id of ["chat", "queued", "latest", "reconnecting", "said", "log", "thumbs"]) byId.set(id, el(id));
+    for (const id of ["chat", "live", "queued", "latest", "reconnecting", "said", "log", "thumbs"]) byId.set(id, el(id));
     const ids = byId, log = sc = Object.assign(byId.get("log"), { scrollTop: top, scrollHeight: height, clientHeight: client });
     byId.get("chat").dataset = { chat };
     const keys = [], listeners = {}, captured = [], box = { tagName: "TEXTAREA", dataset: {}, placeholder: "Message claude…", disabled: false, value: "" }, btn = { disabled: false }, place = { repo: "/r", track, chat }, classes = new Set(), attach = { hidden: false, querySelector: () => ({ focus() {} }) };
@@ -729,4 +729,11 @@ test("a picture of the log that failed is asked for once more after 1.5 s; none 
   p.listeners.error({ target: pic() });
   p.unmount();
   assert.equal(p.clock.timers.length, 0);
+});
+
+test("reconnect clears the current activity as well as its history", () => {
+  const p = page();
+  p.send({ id:"live", html:'<div id="live">Reading</div>' });
+  p.open();
+  assert.equal(p.byId.get("live").hidden, true);
 });

@@ -127,3 +127,10 @@ test("problemParts: a problem's text is labelled parts of safe HTML, and the pul
   assert.ok(parts[1].html.includes("<code>x</code>") && parts[1].html.includes("&lt;script&gt;") && !parts[1].html.includes("<script") && !parts[1].html.includes('href="javascript:'), parts[1].html);
   assert.ok(parts[2].html.includes('<a href="https://example.com/doc"'), parts[2].html);
 });
+
+test("chat resolves safe relative links on the track branch and still draws pictures locally", () => {
+  const render = (target, repoUrl = "https://git.example/o/r") => chatMarkdown(`[doc](${target}) ![p](a.png)`, f => "/pic/" + f, { repoUrl, branch: "feat/a" });
+  assert.match(render("./docs/a.md#test"), /href="https:\/\/git.example\/o\/r\/blob\/feat\/a\/docs\/a.md#test" target="_blank".*src="\/pic\/a.png"/);
+  for (const t of ["..#a", "..?x", "docs/..#x", "../x", "%2e%2E/x", "%252e%252e/x", "/x", "//x", "a/%2f../x", "javascript:x", "file:x", "a\\..\\x"]) assert.doesNotMatch(render(t), /<a href=/, t);
+  assert.doesNotMatch(render("README.md", "javascript:bad"), /<a href=/);
+});

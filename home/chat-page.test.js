@@ -58,13 +58,13 @@ test("tool calls in a row are one folded group; a message ends it; an update goe
   const a = pieces(s, tool("a", "ls"), place)[0], b = pieces(s, tool("b", "cat x"), place)[0];
   assert.equal(a.id, "g-1");
   assert.equal(b.id, "g-1");
-  assert.match(b.html, /^<details class="tools live" id="g-1">/);
+  assert.match(b.html, /^<div class="tools" id="g-1">/);
   assert.ok(!/<details[^>]* open/.test(b.html));
-  assert.ok(b.html.includes('<summary><span class="t1">Running cat x</span>') || b.html.includes('<summary><span class="t1">Running ls</span>'));
+  assert.match(b.html, /2 actions.*ls.*cat x/);
   const done = (id, title) => pieces(s, tool(id, title, "completed", "tool_call_update"), place)[0];
   done("a", "ls");
   const d2 = done("b", "cat x");
-  assert.ok(!d2.html.includes("live") && d2.html.includes('<summary><span class="t1">2 tool calls · cat x</span>') && !d2.html.includes("ls, cat x"));
+  assert.match(d2.html, /<summary>2 actions<\/summary>/);
   assert.equal((d2.html.match(/class="trow/g) || []).length, 2);
   assert.ok(d2.html.includes("completed"));
   pieces(s, chunk("said"), place);
@@ -73,30 +73,27 @@ test("tool calls in a row are one folded group; a message ends it; an update goe
   assert.ok(!feed(chatState(), [tool("z", "t")]).some((p) => /^t-/.test(p.id)));
 });
 
-test("a working group's top line shows the count and the newest call", () => {
+test("the working tail preserves the helper label and escapes the target", () => {
   const s = chatState();
-  pieces(s, tool("p", "Agent Review task 4"), place);
-  pieces(s, tool("c:1", "Review task 4 › Bash ls"), place);
-  const a = pieces(s, tool("c:1", "Review task 4 › Bash ls", "completed", "tool_call_update"), place)[0];
-  assert.ok(a.html.includes('class="tools live"'));
-  assert.ok(a.html.includes("<summary><span class=\"t1\">Running Agent Review task 4 · 2 tool calls · Review task 4 › Bash ls</span>"));
-  const b = pieces(s, tool("c:2", "Review task 4 › Read chat.py"), place)[0];
-  assert.ok(b.html.includes('<summary><span class="t1">Running Review task 4 › Read chat.py</span>'));
+  feed(s, [{kind:"state", state:"working"}, tool("p", "Review task")]);
+  const [group, live] = pieces(s, action("c", "read", { title:"Review › Read", detail:"<x>", status:"pending" }), place);
+  assert.match(group.html, /Review task/);
+  assert.doesNotMatch(group.html, /&lt;x&gt;/);
+  assert.match(live.html, /Review › Reading &lt;x&gt;/);
 });
 
 test("a long command is one line when closed and whole when its row is open", () => {
   const title = "python3 - <<'EOF'\nprint(1)\nEOF";
   const h = pieces(chatState(), tool("a", title, "completed"), place)[0].html;
-  assert.ok(h.includes('<summary><span class="t1">1 tool call · python3 - &lt;&lt;&#39;EOF&#39;</span>'));
-  assert.equal((h.match(/<details class="trow/g) || []).length, 1);
-  assert.ok(h.includes('<summary><span class="tg">python3 - &lt;&lt;&#39;EOF&#39;</span>'));
-  assert.ok(h.includes('<div class="field cmd">python3 - &lt;&lt;&#39;EOF&#39;\nprint(1)\nEOF</div>'));
+  assert.ok(h.includes('<summary>python3 - &lt;&lt;&#39;EOF&#39;</summary>'));
+  assert.equal((h.match(/<details/g) || []).length, 1);
+  assert.ok(h.includes('<code>python3 - &lt;&lt;&#39;EOF&#39;\nprint(1)\nEOF</code>'));
   assert.ok(!/<details[^>]* open/.test(h));
 });
 
 test("a tool with no title yet is the row \"tool\"", () => {
   const h = pieces(chatState(), tool("a", "", "pending"), place)[0].html;
-  assert.ok(h.includes('<span class="tg">tool</span>') && h.includes('<summary><span class="t1">Running tool</span>'));
+  assert.ok(h.includes("<summary>tool</summary>"));
 });
 
 test("usage, session info and commands between tool calls do not split a group", () => {
@@ -107,7 +104,7 @@ test("usage, session info and commands between tool calls do not split a group",
   pieces(s, upd({ sessionUpdate: "available_commands_update", availableCommands: [] }), place);
   const p = pieces(s, tool("b", "pwd", "completed"), place)[0];
   assert.equal(p.id, "g-1");
-  assert.ok(p.html.includes("2 tool calls"));
+  assert.ok(p.html.includes("2 actions"));
 });
 
 const forms = (html) => [...html.matchAll(/<form[^>]*>/g)].map((m) => m[0]);
@@ -306,7 +303,7 @@ test("the tab: Open agent stands right of Send, drawn hidden, names a form outsi
 
 test("the tab: the log scrolls in its own box, with an empty invite, the key switch and a scoped stylesheet", () => {
   const h = chatTab({ place, relay: { id: "a", state: "idle", why: null, kind: "claude", cwd: "/w" } });
-  assert.ok(h.includes('<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>No message yet</h3><p>Tell claude what to do on this track.</p></div><div id="chat" class="chat" data-chat="a"></div></div>'));
+  assert.ok(h.includes('<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>No message yet</h3><p>Tell claude what to do on this track.</p></div><div id="chat" class="chat" data-chat="a"></div><div id="live" role="status" hidden>'));
   assert.ok(h.includes('<button type="button" class="keys" id="keys" data-send-toggle title="Change the key that sends"><span data-k="enter"><kbd>Enter</kbd> sends</span><span data-k="mod" hidden>'), "one toggle, one choice shown");
   assert.ok(h.includes("<kbd>Shift</kbd> <kbd>Enter</kbd> new line") && !h.includes("Enter sends</button>"));
   assert.ok(/<div class="keyrow">.*<span class="mono" id="meta">claude<\/span><button class="round" title="Send">/s.test(h), "hint left, agent and send right in one row");
@@ -465,11 +462,11 @@ test("a tool's pictures are under its own row, stay on a later update, and one n
   t("a", {}, { pictures: ["/p/a.png", 4] });
   const g = t("a", { status: "completed" });
   assert.equal(g.length, 1);
-  assert.match(g[0].html, /shot a<\/div><\/details><span class="pics"><a .*<\/a><\/span><details class="trow/);
+  assert.match(g[0].html, /shot a.*<span class="pics">.*shot b/);
   assert.deepEqual(srcs(g[0].html), ["/p/a.png"]);
   const content = [{ type: "content", content: { type: "image", dropped: true } }], d = t("b", { content }, { dropped: true });
-  assert.ok(d.length === 2 && d[1].html.includes("Picture (not kept)"));
-  assert.equal(t("b", { content }, { dropped: true }).length, 1);
+  assert.ok(d.length === 1 && d[0].html.includes("Picture (not kept)"));
+  assert.equal(t("b", { content }, { dropped: true }).length, 0);
   assert.equal(t("c", { content }).length, 1); // the event says it: the engine cuts a tool's content
 });
 
@@ -486,4 +483,53 @@ test("the box takes pictures: a picker with no name (no form field carries a fil
   for (const a of ['type="file"', 'class="vh"', 'accept="image/png,image/jpeg,image/gif,image/webp"', "multiple", 'aria-label="Add pictures"']) assert.ok(input.includes(a), a);
   assert.ok(!input.includes("name="));
   assert.ok(tab("blocked").includes('<label class="gh attach" title="Add pictures" hidden>')); // a status piece shows it again (app/chat.js)
+});
+
+const action = (id, operation, rest = {}) => upd({ sessionUpdate: "tool_call", toolCallId: id, title: operation, operation, status: "completed", ...rest });
+test("thoughts and repeated reads share a group, with safe markdown, stable rows and explicit failures", () => {
+  const s = chatState(), read = (id) => action(id, "read", { detail: "src/<x>" });
+  const [first, thought, last] = feed(s, [read("a"), chunk("**Checking**\n\n![x](a.png)", "agent_thought_chunk"), read("b")]);
+  assert.equal(first.id, thought.id);
+  assert.match(last.html, /Read 2 files.*data-key="1".*&lt;x&gt;.*<strong>Checking<\/strong>.*data-key="3"/s);
+  assert.doesNotMatch(last.html, /<img|<x>/);
+  const [failure] = pieces(s, action("a", "read", { status: "failed" }), place);
+  assert.match(failure.html, /1 failed.*Failed/s);
+});
+test("only consecutive polls for a known job and helper combine", () => {
+  const poll = (i, job, title = "A › Poll") => action(i, "poll", { job, title, status: i === 2 ? "failed" : "completed" });
+  const { html } = feed(chatState(), [poll(1,"a"), poll(2,"a"), poll(3,"a","B › Poll"), poll(4,"a"), poll(5), poll(6)]).at(-1);
+  assert.equal(html.match(/data-key=/g).length, 5);
+  assert.match(html, /6 actions.*1 failed.*A › Checked for an update.*×2.*Failed.*B › Checked/s);
+});
+test("delayed working status moves just the latest unfinished call to the tail until turn end", () => {
+  const s = chatState(), state = state => ({ kind: "state", state }), working = state("working");
+  feed(s, [tool("a","old"), { kind:"said", q:1, text:"next" }, tool("b","parallel"), action("c","read",{status:"pending"})]);
+  const update = rest => upd({ sessionUpdate:"tool_call_update", toolCallId:"c", ...rest });
+  const active = feed(s, [working, update({detail:"a.js"})]);
+  assert.match(active.find(p => p.id === "g-2").html, /parallel/);
+  assert.match(active.at(-1).html, /Reading a.js/);
+  assert.equal(feed(s, [update({detail:"a.js"})]).length, 0);
+  assert.match(feed(s, [update({status:"completed"})]).at(-1).html, /parallel/);
+  const end = feed(s, [{kind:"turn",stop:"cancelled"}]);
+  assert.match(end.find(p => p.id === "live").html, /hidden/);
+  assert.doesNotMatch(end.find(p => p.id === "g-2").html, /parallel[^<]*completed/);
+  assert.match(feed(s, [update({status:"failed"}), working]).at(-1).html, /Working/);
+  for (const stop of ["blocked","idle","gone"]) assert.match(feed(s, [working,state(stop)]).at(-1).html, /hidden/);
+});
+
+test("an interrupted command is unfinished until a result actually arrives", () => {
+  const s = chatState();
+  const out = feed(s, [action(1, "execute", {status:"pending", detail:"ls"}), {kind:"turn",stop:"cancelled"}]);
+  const history = out.findLast(p => p.id === "g-1").html;
+  assert.match(history, /Unfinished/);
+  assert.doesNotMatch(history, /Running|Ran /);
+  assert.match(pieces(s, action(1, "execute"), place)[0].html, /Ran /);
+});
+
+test("late results do not split reasoning or prose", () => {
+  for (const kind of ["agent_message_chunk", "agent_thought_chunk"]) {
+    const s = chatState();
+    feed(s, [tool("a", "ls"), chunk("hello"), chunk("**think", kind), tool("a","ls","completed","tool_call_update")]);
+    assert.match(pieces(s, chunk("ing**", kind), place)[0].html, /<strong>thinking<\/strong>/);
+  }
 });

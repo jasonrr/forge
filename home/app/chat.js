@@ -44,9 +44,50 @@ export function mountChat(root, { onToast, onChanged }) {
   const thumbRow = el("thumbs"), chatbox = root.querySelector(".chatbox"), attach = root.querySelector(".attach");
   const track = place("track"), over = new AbortController(), listen = { signal: over.signal };
 
+  // Reuse disclosures by first appearance, including when one row gains a parent.
+  // The summary itself keeps keyboard focus while its words change.
+  const activity = (old, next) => {
+    const focus = document.activeElement;
+    const before = new Map([...old.querySelectorAll("[data-key]")].map(row => [row.dataset.key, row]));
+    const parent = next.querySelector(":scope > details:not([data-key])");
+    const was = old.querySelector(":scope > details:not([data-key])");
+    old.hidden = next.hidden;
+    if (parent && was) {
+      was.firstElementChild.innerHTML = parent.firstElementChild.innerHTML;
+    }
+    const switching = !!parent !== !!was;
+    if (parent && !was && old.querySelector("details[open]")) parent.open = true;
+    const dest = parent ? (was || parent).lastElementChild : switching ? next : old;
+    const incoming = [...next.querySelectorAll("[data-key]")];
+    if (switching) dest.replaceChildren();
+    let at = dest.firstElementChild;
+    for (const row of incoming) {
+      const prior = before.get(row.dataset.key);
+      if (prior) {
+        prior.className = row.className;
+        for (const i of [0,1]) {
+          const a = prior.children[i], b = row.children[i];
+          if (!a.isEqualNode(b)) a.innerHTML = b.innerHTML;
+        }
+        before.delete(row.dataset.key);
+      }
+      const node = prior ?? row;
+      if (node !== at) dest.insertBefore(node, at);
+      at = node.nextElementSibling;
+    }
+    if (switching) old.replaceChildren(...next.children);
+    else for (const row of before.values()) row.remove();
+    if (focus?.isConnected && document.activeElement !== focus) focus.focus({ preventScroll:true });
+  };
   // A known id replaces its element, empty html removes it, a new id goes at the end of #chat (a queued message, "q-", at the end of #queued).
   const draw = ({ id, html: text }, old) => {
     if (text === "") { old?.remove(); return; }
+    if (old && old.classList?.contains("tools")) {
+      const div = document.createElement("div");
+      div.innerHTML = text;
+      activity(old, div.firstElementChild);
+      return;
+    }
     if (old) { const open = old.open === true; old.outerHTML = text; if (open) el(id).open = true; return; } // a group the reader opened stays open
     const div = document.createElement("div");
     div.innerHTML = text;
@@ -165,7 +206,7 @@ export function mountChat(root, { onToast, onChanged }) {
     });
     // A piece's id counts from the start of its own connection, and a terminal chat's replay starts at a later event each time (the last 200).
     // So each connection draws from nothing: an id of the stream before is never a box for this one's text (#742).
-    on.addEventListener("open", () => { reconnecting.hidden = true; chat.replaceChildren(); queued.replaceChildren(); move(settle(pending, { open: true })); });
+    on.addEventListener("open", () => { reconnecting.hidden = true; chat.replaceChildren(); queued.replaceChildren(); el("live").hidden = true; move(settle(pending, { open: true })); });
     // The browser reconnects by itself, and a reconnect replays every piece. A source it closed for good (a 403, 404 or 429) does not.
     // After a Home restart the first answer can be a 404 (its data is not loaded): the chat reads the track and tries again after 5 s.
     on.addEventListener("error", () => { reconnecting.textContent = "Reconnecting…"; reconnecting.hidden = false; if (on.readyState === 2) reopen(WAIT); });
@@ -173,6 +214,7 @@ export function mountChat(root, { onToast, onChanged }) {
     // changed: the chat of this track is another one now, and no piece says so: this chat's forms would only be refused (#603).
     on.addEventListener("gone", (e) => {
       on.close();
+      el("live").hidden = true;
       const changed = JSON.parse(e.data || "{}").changed === true;
       reconnecting.textContent = "Reconnecting…";
       reconnecting.hidden = !changed;
