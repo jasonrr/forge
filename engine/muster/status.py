@@ -103,36 +103,38 @@ def phase_of(card, worktree, sessions):
     def order(s):
         return s.get("first") or 0
 
+    def entered(s):  # a session file from before phase_at: its phase counts from the session's start
+        return s.get("phase_at") or (order(s) if s.get("phase") else 0)
+
     if not any(s.get("phase") for s in sessions):
         return None
     panes, found = {}, []  # found: (when a skill was last entered, the session, its phase)
     for s in sessions:
-        address = s.get("address")
-        if not isinstance(address, dict) or not s.get("session"):
-            continue
-        if address.get("multiplexer") != "relay":
-            panes.setdefault((address.get("multiplexer"), address.get("pane")), []).append(s)
-            continue
-        entry = relay.registry(address.get("pane"))
-        if not entry or entry.get("id") != address.get("pane") or entry.get("track_version") != 1:
-            continue
-        proof = entry.get("hook_owner")
-        if (isinstance(proof, dict) and proof.get("session") == s["session"]
-                and proof.get("pid") == s.get("pid") and proof.get("started") and proof["started"] == s.get("started")
-                and relay.binding(entry) == worktree):
-            runs_on = (not s.get("ended") and not s.get("gone") and entry.get("state") != "gone"
-                       and track.alive(entry.get("pid"), entry.get("started")))
-            found.append((s.get("phase_at") or 0, s, s.get("phase") if runs_on else None))
-    for group in panes.values():
-        live = [s for s in group if not s.get("ended") and not s.get("gone") and track.alive(s.get("pid"), s.get("started"))]
-        proven = [s for s in live if s.get("pid")]
-        owner = min(proven or live, key=order, default=None)  # a later one in its pane is its child (chat.session_of)
-        for s in group:
-            if s is owner:
-                # Codex can report several sessions in the same pane without process identity.
-                found.append((s.get("phase_at") or 0, s, s.get("phase") if proven or len(live) == 1 else None))
-            elif s not in live and (owner is None or order(s) <= order(owner)):
-                found.append((s.get("phase_at") or 0, s, None))  # an agent of this pane that is over
+        if isinstance(s.get("address"), dict) and s.get("session"):
+            panes.setdefault((s["address"].get("multiplexer"), s["address"].get("pane")), []).append(s)
+    for (mux, pane), group in panes.items():
+        live = [s for s in group if not s.get("ended") and not s.get("gone")]
+        if mux == "relay":
+            entry = relay.registry(pane) or {}
+            if entry and (entry.get("id") != pane or entry.get("track_version") != 1 or relay.binding(entry) != worktree):
+                continue  # it works on another track now
+            if not entry or entry.get("state") == "gone" or not track.alive(entry.get("pid"), entry.get("started")):
+                live = []
+            proof = entry.get("hook_owner")
+            owner = next((s for s in live if isinstance(proof, dict) and proof.get("started") and all(
+                proof.get(key) == s.get(key) for key in ("session", "pid", "started"))), None)
+        else:
+            live = [s for s in live if track.alive(s.get("pid"), s.get("started"))]
+            proven = [s for s in live if s.get("pid")]
+            owner = min(proven, key=order, default=None)  # a later one in its pane is its child (chat.session_of)
+            if not owner and len(live) == 1:
+                owner = live[0]
+            elif not owner:
+                live = []  # Codex can report several sessions in the same pane without process identity.
+        if owner:
+            found.append((entered(owner), owner, owner.get("phase")))
+        # an agent of this pane that is over
+        found += [(entered(s), s, None) for s in group if s not in live and (not owner or order(s) <= order(owner))]
     _, last, phase = max(found, key=lambda one: one[0], default=(0, None, None))
     return phase if phase and (last["address"].get("multiplexer") == "relay" or track.session_owns_track(card, last)) else None
 

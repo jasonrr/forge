@@ -865,6 +865,57 @@ def test_phase_is_the_last_skill_entered_when_a_build_agent_opens_beside_the_pla
     assert one(FULL)["phase"] == "debug"
 
 
+@pytest.mark.parametrize("over", ["cleared", "relay forgotten", "two Codex sessions in one pane"])
+def test_an_older_agents_phase_does_not_come_back(home, tmp_path, monkeypatch, over):
+    from muster import relay
+    from muster.multiplexers import herdr_core
+
+    monkeypatch.setattr(herdr_core, "track_address", lambda pane: None)
+    _, worktree, _ = recorded_worktree(tmp_path, FULL)
+    pid, started = os.getpid(), track.start_time(os.getpid())
+    registry = relay.folder() / "ab12cd34.json"
+    terminal, codex = {"multiplexer": "herdr-core", "pane": "t1"}, {"multiplexer": "herdr-core", "pane": "t2"}
+    relayed = {"multiplexer": "relay", "pane": "ab12cd34"}
+
+    def bind(session):
+        core.save_json(registry, {"id": "ab12cd34", "session": "r", "pid": pid, "started": started, "track": str(worktree),
+                                  "track_version": 1, "state": "idle",
+                                  "hook_owner": {"session": session, "pid": pid, "started": started}})
+
+    def event(session, address, at, prompt="go on", name="prompt", **who):
+        track.hooked({"card": FULL}, name, {"session_id": session, "at": at, "address": address,
+                     "hook_event_name": "UserPromptSubmit", "prompt": prompt, **(who or {"agent": "claude", "pid": pid})})
+
+    event("planner", terminal, 1, "/forge:plan")
+    if over == "two Codex sessions in one pane":
+        event("c1", codex, 2, agent="codex")
+        event("c2", codex, 3, "$forge:build", agent="codex")
+    else:
+        bind("r1")
+        event("r1", relayed, 2, "/forge:build")
+        assert one(FULL)["phase"] == "build"
+        if over == "cleared":
+            event("r1", relayed, 3, name="session-end")
+            bind("r2")
+            event("r2", relayed, 4)
+        else:
+            registry.unlink()
+    assert "phase" not in one(FULL)
+
+
+def test_a_session_saved_before_phase_at_counts_from_its_start(home, tmp_path, monkeypatch):
+    from muster.multiplexers import herdr_core
+
+    monkeypatch.setattr(herdr_core, "track_address", lambda pane: None)
+    recorded_worktree(tmp_path, FULL)
+    for at, (session, skill) in enumerate([("a-planner", "plan"), ("b-builder", "build")], 1):
+        track.hooked({"card": FULL}, "prompt", {"session_id": session, "agent": "claude", "pid": os.getpid(), "at": at, "address": {
+            "multiplexer": "herdr-core", "pane": session}, "hook_event_name": "UserPromptSubmit", "prompt": "/forge:" + skill})
+        path = track.session_dir(FULL) / f"{track.session_name({'session_id': session})}.json"
+        core.save_json(path, {k: v for k, v in json.loads(path.read_text()).items() if k != "phase_at"})
+    assert one(FULL)["phase"] == "build"
+
+
 def test_phase_stays_unknown_when_terminal_cannot_distinguish_sessions(home, tmp_path, monkeypatch):
     from muster.multiplexers import herdr_core
 
