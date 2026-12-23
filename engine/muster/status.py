@@ -94,13 +94,24 @@ def chat_of(rec, now, presence, s, no_inbox=track.no_inbox):
             **({"reply_why": why} if why else {})}
 
 
-def phase_of(worktree, sessions, terminal):
+def phase_of(card, worktree, sessions):
+    """The loop phase of the run: that of the agent that entered a skill last, or None when it is over or not known.
+    A plan agent stays open beside the build agent it started, so the first agent does not say it. Once the last one
+    has ended or runs another skill the phase is not known: an older agent's phase never comes back by that."""
     from . import relay
 
-    candidates = []
+    def order(s):
+        return s.get("first") or 0
+
+    if not any(s.get("phase") for s in sessions):
+        return None
+    panes, found = {}, []  # found: (when a skill was last entered, the session, its phase)
     for s in sessions:
         address = s.get("address")
-        if not isinstance(address, dict) or address.get("multiplexer") != "relay" or not s.get("session"):
+        if not isinstance(address, dict) or not s.get("session"):
+            continue
+        if address.get("multiplexer") != "relay":
+            panes.setdefault((address.get("multiplexer"), address.get("pane")), []).append(s)
             continue
         entry = relay.registry(address.get("pane"))
         if not entry or entry.get("id") != address.get("pane") or entry.get("track_version") != 1:
@@ -109,19 +120,21 @@ def phase_of(worktree, sessions, terminal):
         if (isinstance(proof, dict) and proof.get("session") == s["session"]
                 and proof.get("pid") == s.get("pid") and proof.get("started") and proof["started"] == s.get("started")
                 and relay.binding(entry) == worktree):
-            candidates.append((entry, s))
-    relay_owner = max(candidates, key=lambda pair: pair[0].get("at") or 0, default=None)
-    owner = terminal
-    if relay_owner:
-        entry, s = relay_owner
-        if entry.get("state") != "gone" and track.alive(entry.get("pid"), entry.get("started")):
-            owner = s
-    if owner is terminal and owner and not owner.get("pid"):
-        if any(s.get("session") and s["session"] != owner["session"] and s.get("address") == owner["address"]
-               and not s.get("ended") and not s.get("gone") and track.alive(s.get("pid"), s.get("started"))
-               for s in sessions):
-            return None  # Codex can report several sessions in the same pane without process identity.
-    return owner.get("phase") if owner and not owner.get("ended") and not owner.get("gone") else None
+            runs_on = (not s.get("ended") and not s.get("gone") and entry.get("state") != "gone"
+                       and track.alive(entry.get("pid"), entry.get("started")))
+            found.append((s.get("phase_at") or 0, s, s.get("phase") if runs_on else None))
+    for group in panes.values():
+        live = [s for s in group if not s.get("ended") and not s.get("gone") and track.alive(s.get("pid"), s.get("started"))]
+        proven = [s for s in live if s.get("pid")]
+        owner = min(proven or live, key=order, default=None)  # a later one in its pane is its child (chat.session_of)
+        for s in group:
+            if s is owner:
+                # Codex can report several sessions in the same pane without process identity.
+                found.append((s.get("phase_at") or 0, s, s.get("phase") if proven or len(live) == 1 else None))
+            elif s not in live and (owner is None or order(s) <= order(owner)):
+                found.append((s.get("phase_at") or 0, s, None))  # an agent of this pane that is over
+    _, last, phase = max(found, key=lambda one: one[0], default=(0, None, None))
+    return phase if phase and (last["address"].get("multiplexer") == "relay" or track.session_owns_track(card, last)) else None
 
 
 def ours(card, rec, file, now, presence=None):
@@ -134,7 +147,7 @@ def ours(card, rec, file, now, presence=None):
     sessions = track.sessions(card)
     last = track.newest(rec, sessions)
     terminal = chat.session_of(card)
-    phase = phase_of(rec.get("worktree") or launch.get("path"), sessions, terminal)
+    phase = phase_of(card, rec.get("worktree") or launch.get("path"), sessions)
     change = track.change_of(rec, pr)
     rel = release.public(card) if change else None
     approving = track.approve_of(rec, now, presence)

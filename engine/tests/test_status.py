@@ -834,6 +834,37 @@ def test_phase_follows_the_terminal_or_relay_owner(home, tmp_path, monkeypatch):
     assert one(other)["phase"] == "build"
 
 
+def test_phase_is_the_last_skill_entered_when_a_build_agent_opens_beside_the_plan_agent(home, tmp_path, monkeypatch):
+    from muster.multiplexers import herdr_core
+
+    monkeypatch.setattr(herdr_core, "track_address", lambda pane: None)
+    recorded_worktree(tmp_path, FULL)
+    pid = os.getpid()
+
+    def event(session, pane, at, name="prompt", prompt="go on", **more):
+        track.hooked({"card": FULL}, name, {"session_id": session, "agent": "claude", "pid": pid, "at": at, "address": {
+            "multiplexer": "herdr-core", "pane": pane}, "hook_event_name": "UserPromptSubmit", "prompt": prompt, **more})
+
+    event("planner", "t1", 1, prompt="/forge:plan")
+    event("builder", "t2", 2)
+    assert one(FULL)["phase"] == "plan"  # the new agent has entered no skill yet
+    event("builder", "t2", 3, prompt="/forge:build")
+    event("reviewer", "t3", 4)
+    event("child", "t2", 5, prompt="/forge:debug")  # a child in the builder's pane, whose process still runs
+    event("planner", "t1", 6)  # the planner's own later events enter no skill
+    assert one(FULL)["phase"] == "build"
+    assert one(FULL)["chat"]["id"] == "planner"  # the chat stays with the first pane (#741)
+    event("builder", "t2", 7, prompt="/other:skill")
+    assert "phase" not in one(FULL)  # not "plan" again
+    event("builder", "t2", 8, prompt="/forge:review-branch")
+    assert one(FULL)["phase"] == "review-branch"
+    event("builder", "t2", 9, name="session-end")
+    event("reviewer", "t2", 10)
+    assert "phase" not in one(FULL)  # the build is over, and the planner that is still open does not plan
+    event("planner", "t1", 11, prompt="/forge:debug")
+    assert one(FULL)["phase"] == "debug"
+
+
 def test_phase_stays_unknown_when_terminal_cannot_distinguish_sessions(home, tmp_path, monkeypatch):
     from muster.multiplexers import herdr_core
 

@@ -2024,3 +2024,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - a relay session of Claude has no `AskUserQuestion` (claude-agent-acp 0.117.1) → a text that tells the agent to ask with it must also say what to do without it.
 - the relay's start thread writes a fact from the session answer while its reader thread already takes updates → an older value can replace a newer one; write the answer's value only when no update came first.
 - a start that goes around a multiplexer's own agent start loses that multiplexer's settings for new agents (Orca's permission setting) → name what is lost in the design.
+
+## phase-from-latest-skill (2026-12-23)
+
+- A track can hold several open agents (the plan agent stays open to get the build agent's report), and the chat's rule "the first agent has it" was used for the phase too → Home said Plan while the build was at task 5 of 5. Before you reuse a pick of "the run's session", ask what the other open sessions say.
+- Two readers of one format, where only one skips blank lines (`pipeline.parse` in the engine, `planTasks` in Home) → a plan that `muster plan check` passed had tasks with no name in Home. Put each form that one reader accepts in the shared fixture (`engine/tests/contract/plan/valid.md`).

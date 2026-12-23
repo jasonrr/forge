@@ -79,7 +79,7 @@ export function planTasks(planText, prBody) {
   lines.forEach((l, i) => {
     const m = /^## Task (\d+)\s*$/.exec(l);
     if (!m) return;
-    const title = (lines[i + 1] ?? "").replace(/^\*\*/, "").replace(/\*\*\s*$/, "").trim();
+    const title = (lines.slice(i + 1).find((x) => x.trim()) ?? "").trim().replace(/^\*\*/, "").replace(/\*\*\s*$/, "").trim();
     out.push({ n: Number(m[1]), title, done: ticked.has(Number(m[1])) });
   });
   return out;
@@ -657,7 +657,7 @@ const LOOP_PHASE = new Map([
 ]);
 const phaseOf = (run) => LOOP_PHASE.get(run?.kind === "full-access" ? run.phase : run?.step ?? run?.role);
 // Where a row is on the way Design, Plan, Build, Review, Merge, Live: { at: 0 to 5, word }, or null when nothing says it. The first line that holds:
-// it merged and a release is known: 5; it merged: 4; its merge is what comes next: 4; the engine's step or the session's phase (LOOP_PHASE); its open pull request (ready, or a draft with every task done: 3, else 2); its plan file: 1; its design file: 0.
+// it merged and a release is known: 5; it merged: 4; its merge is what comes next: 4; the engine's step or the session's phase (LOOP_PHASE; not a Full access session's design or plan beside an open pull request); its open pull request (ready, or a draft with every task done: 3, else 2); its plan file: 1; its design file: 0.
 const PHASE_AT = { Designing: 0, Planning: 1, Building: 2, Debugging: 2, Reviewing: 3 };
 export function phaseAt(t) {
   const r = t.run, qs = t.requests ?? [], release = t.release ?? r?.release?.state, known = phaseOf(r), p = t.progress;
@@ -666,7 +666,8 @@ export function phaseAt(t) {
     return release || covered(r) && r.runState !== "merged" && MERGED_RUN.has(r.runState) || qs.some(releaseAsk) ? { at: 5, word: "Release" } : { at: 4, word: "Merged" };
   }
   if (qs.some((q) => (q.actions ?? []).some((_, j) => isMerge(q, j))) || ["recommended", "deciding-merge", "merging"].includes(r?.runState)) return { at: 4, word: "Merging" };
-  if (known) return { at: PHASE_AT[known], word: known };
+  const old = r?.kind === "full-access" && t.pr?.state === "OPEN" && PHASE_AT[known] < 2; // the build opened the pull request: the session that planned is not the one that works
+  if (known && !old) return { at: PHASE_AT[known], word: known };
   if (t.pr?.state === "OPEN") return !t.pr.isDraft || p?.total && p.done >= p.total ? { at: 3, word: "Reviewing" } : { at: 2, word: "Building" };
   return t.plan ? { at: 1, word: "Planning" } : t.design ? { at: 0, word: "Designing" } : null;
 }

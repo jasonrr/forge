@@ -329,9 +329,9 @@ test("in a narrow frame the facts are the end of the Overview, and the questions
 });
 
 test("Home and Track display the loop phase next to activity", async () => {
-  const { app } = setup({ run: { kind: "full-access", state: "working", phase: "plan" } });
-  assert.equal(rowsOf(await home(app)).find((r) => r.title === "Feature x").t.phase.word, "Planning");
-  assert.equal((await tk(app)).rail.state.phase, "Planning");
+  const { app } = setup({ run: { kind: "full-access", state: "working", phase: "build" } });
+  assert.equal(rowsOf(await home(app)).find((r) => r.title === "Feature x").t.phase.word, "Building");
+  assert.equal((await tk(app)).rail.state.phase, "Building");
 });
 
 // What tabEmpty reads of GET /api/track. has: the tabs that have something.

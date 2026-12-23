@@ -15,7 +15,7 @@ Input: the plan file path from your brief — `docs/plans/YYYY-MM-DD-<slug>.md` 
 ```bash
 BASE=$(gh repo view --json url -q .url); PLAN=docs/plans/<plan-file>; SHA=$(git log -1 --format=%H -- "$PLAN"); BODY=$(mktemp)
 DONE=''  # a resumed paused track's brief carries done: T1 T2 — put those ids here, space-separated; otherwise leave it empty
-{ echo "Plan: $PLAN"; echo; grep -n '^## Task [0-9][0-9]*[[:space:]]*$' "$PLAN" | while IFS=: read -r ln _; do n=$(sed -n "${ln}p" "$PLAN" | sed 's/## Task //; s/[[:space:]]*$//'); title=$(sed -n "$((ln+1))p" "$PLAN" | sed 's/^\*\*//; s/\*\*[[:space:]]*$//'); box=" "; case " $DONE " in *" T$n "*) box=x;; esac; echo "- [$box] T$n — $title ($BASE/blob/$SHA/$PLAN#task-$n)"; done; } > "$BODY"
+{ echo "Plan: $PLAN"; echo; grep -n '^## Task [0-9][0-9]*[[:space:]]*$' "$PLAN" | while IFS=: read -r ln _; do n=$(sed -n "${ln}p" "$PLAN" | sed 's/## Task //; s/[[:space:]]*$//'); title=$(sed -n "$((ln+1)),\$p" "$PLAN" | grep -m1 '[^[:space:]]' | sed 's/^\*\*//; s/\*\*[[:space:]]*$//'); box=" "; case " $DONE " in *" T$n "*) box=x;; esac; echo "- [$box] T$n — $title ($BASE/blob/$SHA/$PLAN#task-$n)"; done; } > "$BODY"
 TITLE='<plan goal, one line — single quotes, no quote characters inside>'
 gh pr create --draft --title "$TITLE" --body-file "$BODY"
 ```

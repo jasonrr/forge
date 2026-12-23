@@ -1555,6 +1555,8 @@ test("phaseAt: every line of its table, and which one wins", () => {
   assert.deepEqual(at({ pr, plan: "p.md" }), [3, "Reviewing"]);
   assert.deepEqual(at({ pr: draft, progress: { done: 3, total: 3 } }), [3, "Reviewing"]);
   for (const progress of [{ done: 1, total: 3 }, { done: 0, total: 0 }]) assert.deepEqual(at({ pr: draft, progress, plan: "p.md" }), [2, "Building"]);
+  // the build opens the pull request, so the session that made the plan says nothing once it is open (a Codex build reports no skill)
+  for (const phase of ["brainstorm", "plan"]) assert.deepEqual(at({ pr: draft, progress: { done: 4, total: 5 }, run: { kind: "full-access", phase } }), [2, "Building"]);
   // 6. the files
   assert.deepEqual(at({ plan: "p.md", design: "d.md" }), [1, "Planning"]);
   assert.deepEqual(at({ design: "d.md" }), [0, "Designing"]);
