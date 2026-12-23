@@ -394,12 +394,12 @@ const onKey = (e) => {
   if (dialogOn(state)) { if (e.key === "Escape") { e.preventDefault(); closeDialog(); } if (e.key === "Enter" && e.target.matches?.(".wq")) e.preventDefault(); return; } // Enter in the issue search would press Start
   const at = (sel) => e.target.closest?.(sel) ?? null, tab = at("[role=tab]"), search = at(".hsearch input");
   if (tab && onTabKey(e, tab)) return;
-  const menu = root.querySelector("details.menu[open]");
-  if (menu && e.key === "Escape") { e.preventDefault(); menu.open = false; menu.querySelector("summary").focus(); } // the innermost open thing closes first
-  if (menu || (search?.value && e.key === "Escape")) return; // the browser's Escape clears a search box
+  const menu = root.querySelector("details.menu[open]"), toast = state.toasts.at(-1), bare = e.key === "Escape" && !!toast; // bare: this Escape is the toast's, which lies over everything
+  if (menu && e.key === "Escape" && !bare) { e.preventDefault(); menu.open = false; menu.querySelector("summary").focus(); } // the innermost open thing closes first
+  if ((menu && !bare) || (search?.value && e.key === "Escape")) return; // the browser's Escape clears a search box
   if (e.key !== "Escape" && at("summary")) return; // a control that has the focus keeps its own keys
-  if ((e.key === "Enter" && at("a, button")) || (e.key === " " && at("button"))) return; // and a link or a button its own
-  const cur = root.querySelector(".cur"), toast = state.toasts.at(-1), rows = rowsNow(), reading = !!at(".track") || (!rows.length && !!openNow()), typing = !!at("input, textarea, select, [contenteditable]") && !(search && e.key === "Escape"); // a track that is alone has the keys wherever the focus is. A field keeps its keys, and Escape leaves it, but not the search box
+  if ((e.key === "Enter" && at("a, button")) || (e.key === " " && (at("button") || (at("a") && !at(".cur"))))) return; // and a link or a button its own; Space on the selected row's title is the row's
+  const cur = root.querySelector(".cur"), rows = rowsNow(), reading = !!at(".track") || (!rows.length && !!openNow()), typing = !!at("input, textarea, select, [contenteditable]") && !(search && e.key === "Escape"); // a track that is alone has the keys wherever the focus is. A field keeps its keys, and Escape leaves it, but not the search box
   const r = homeKey(e.key, rows, cur?.dataset.row ?? null, { held: e.repeat, toast: !!toast, inside: !!at(".hopen, .track"), reading, typing, open: !!root.querySelector(".hopen"), track: !!openNow() });
   if (!r && reading && !typing && SCROLLS.includes(e.key)) { const pane = paneOf(e.target); if (!pane?.contains(e.target)) pane?.focus({ preventScroll: true }); } // the browser scrolls what has the focus
   if (!r) return;
@@ -476,7 +476,7 @@ function App() {
     watchBar();
     root.addEventListener("scroll", (e) => { if (e.target.matches?.(".hlist")) scrolled = { at: listAt(), top: e.target.scrollTop }; }, true);
     for (const m of [systemDark, wide]) m.addEventListener("change", () => update({}));
-    root.addEventListener("change", (e) => { typed.note(e.target); if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); });
+    root.addEventListener("change", (e) => { if (e.target.matches("[type=radio], [type=checkbox]")) typed.note(e.target); /* a text says each change by input; its last change comes while its form is being taken away, half of it gone, and would be kept under no form's name */ if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); });
     setInterval(() => {
       if (failed || state.lostTrack || live?.readyState !== EventSource.OPEN || state.home?.up === false) load(true); // no place is up: one can come up with no "changed"
       if (live?.readyState === EventSource.CLOSED) follow(followed); // one bad answer closes it for good
@@ -490,14 +490,14 @@ function App() {
   useEffect(() => { for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
   useEffect(() => { if (home) mark(selected()); }); // each draw can bring, drop or repaint the row
   useEffect(() => { filterBacklog(); edges(); keepScroll(); });
-  useEffect(() => { root.querySelector(".cur")?.scrollIntoView({ block: "nearest" }); }, [at?.path]); // the list got narrower, or its row was picked by the address
-  useEffect(() => { // the track closed and took the focus with it: its row has it now, and is the selected one, however the track was opened
+  useEffect(() => { root.querySelector(".cur")?.scrollIntoView({ block: "nearest" }); }, [at?.path, !!at && !!home]); // the list got narrower, or its row was picked by the address, whose rows come later
+  useEffect(() => { // the track closed: its row is the selected one, however the track was opened, and has the focus when the track took it along
     if (at) { closing = at.path; return; }
     const row = rowsNow().find((r) => r.path && r.path === closing), el = row && rowEls().find((e) => e.dataset.row === row.key);
     closing = null;
-    if (!el || document.activeElement !== document.body) return;
+    if (!el) return;
     store(CUR, row.key); mark(row.key);
-    el.focus({ preventScroll: true });
+    if (document.activeElement === document.body) el.focus({ preventScroll: true });
   }, [at?.path, !at, !!home]);
   useEffect(() => { // the part of an opened row takes the focus, never its text box: a phone would raise its keyboard, new data would wait while the person only reads, and a second Enter would press an answer
     if (!open) return;

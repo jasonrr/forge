@@ -515,6 +515,20 @@ async function main() {
     await sure("a menu, a row and the peek are open", things + " === '111'");
     for (const left of ["011", "001", "000"]) { await tap("Escape"); await sure("Escape leaves " + left, things + " === '" + left + "'"); }
     await sure("the focus is on the row the peek came from", "document.activeElement.matches('[data-row].cur') && document.activeElement.dataset.row.includes('/w/bare')");
+    // A toast goes before an open menu.
+    await go("/?peek=/w/bare", "!!document.querySelector('.track details.menu')");
+    await run("window.fetch = () => Promise.reject(new Error('no answer'))"); await tap("r", "r"); await sure("a refresh with no answer says so", "!!document.querySelector('.toast')");
+    await run("document.querySelector('.track details.menu summary').click()");
+    const toasts9 = "document.querySelectorAll('.toast').length", many = await run(toasts9);
+    await tap("Escape"); await sure("Escape closes a toast before the menu", toasts9 + " === " + (many - 1) + " && !!document.querySelector('details.menu[open]')");
+    // A row far down, opened by its address, is in sight. Closed while the focus is elsewhere, it is still the selected one. Space on another row's title, or on a link of the rail, opens nothing.
+    await size(1280, 420); await go("/", "!!document.querySelector('.hrow')");
+    const far = await run("new URL([...document.querySelectorAll('a.htt')].at(-1).href).searchParams.get('path')"), inSight = "(() => { const r = document.querySelector('.cur').getBoundingClientRect(), l = document.querySelector('.hlist').getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; })()";
+    await toRow("c9"); await go("/?peek=" + encodeURIComponent(far)); await sure("the row of a peek that was opened by its address is in sight", "document.querySelector('.hlist').scrollTop > 0 && " + inSight);
+    const farKey = await run("document.querySelector('.cur').dataset.row");
+    await run("document.querySelector('.hlogo').focus()"); await tap("Escape"); await sure("a closed peek leaves its row selected", "!document.querySelector('.track') && document.querySelector('.cur')?.dataset.row === " + JSON.stringify(farKey));
+    await run("document.activeElement.blur()"); await toRow("c9");
+    for (const sel of ["a.htt[href*='bare']", ".hrail a.hnav"]) { await run("document.querySelector(" + JSON.stringify(sel) + ").focus()"); await tap(" "); await new Promise((r) => setTimeout(r, 200)); if (await run("!!document.querySelector('.track')")) lines.push("peek: Space on " + sel + " opened the selected row"); }
     await size(1280, 800); await send("Page.navigate", { url: base + "/" }); await until("!!document.querySelector('.hrow')");
     // Where the list has no room for it the same step opens the track alone, and the way back finds the list where it was.
     await send("Emulation.setDeviceMetricsOverride", { width: 900, height: 420, deviceScaleFactor: 1, mobile: false });
@@ -844,10 +858,11 @@ async function main() {
       seeded.repos.splice(1, 0, ...gone);
     }
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    const stray = await run("JSON.parse(sessionStorage['forge.typed'] ?? '[]').map(([k]) => JSON.parse(JSON.parse(k)[0])).filter((name) => name.length < 3).length"); if (stray) lines.push("walk: " + stray + " typed texts are kept under a name that no form has");
     // Start work: the button and the line beside it both follow the step. Last: the refresh after it empties the seed.
     const starts = "(() => { const b = document.querySelector('form.start .wfoot button'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
     await send("Page.navigate", { url: base + "/start?repo=/r/forge&draft=web-home" });
-    await until("!!document.querySelector('form.start .wfoot button')");
+    await until("document.querySelector('form.start .wfoot button')?.disabled === false"); // drawn first, and on once the dialog's data came
     if (!(await run("(() => { const b = document.querySelector('form.start .wfoot button'); b.click(); return b.textContent === 'Starting…' && b.disabled; })()"))) lines.push("walk: a pressed Start does not say Starting… at once");
     await until(starts);
     if (!(await run(starts))) lines.push("walk: Start work does not show the step of its tap");
