@@ -1,5 +1,15 @@
 # muster: agent rules
 
+Paths under `muster/`, `tests/` and `prompts/` are from `engine/`; all other paths are from the repository root. The root `AGENTS.md` applies too.
+
+`engine/` is edited here like any other folder. Its history came in through `git subtree`, and the old repository `jasonrr/hermes-muster` is archived.
+
+## Engine suite
+
+Engine suite: `bash scripts/test-engine.sh [pytest arguments]` (a run that names no test file runs in parallel with `-n 6 --dist loadgroup`, so several agents can test at once; CI uses `-n auto` and runs the suite as six jobs, a sixth each (`--part <k>/6`, an option of `engine/tests/conftest.py`); a named file, and `-n 0`, run in one process: use that for `-s` or a debugger). The suite runs pytest inside `engine/` (two tests read paths relative to that folder), with `engine/.venv` (made by `cd engine && uv sync`; the one a shut-in muster role has), and exits 1 when that has no pytest.
+
+Lint-only commits are listed in `.git-blame-ignore-revs`; GitHub's blame skips them, and `git config blame.ignoreRevsFile .git-blame-ignore-revs` (once per clone) makes `git blame` skip them too.
+
 ## Prefer the host's native feature
 
 - **Prefer the host's native feature everywhere.** That means Claude Code hooks and settings, the multiplexer's own commands (herdr, Orca, `hc`), `gh` and the standard library, before code of our own.
@@ -13,15 +23,24 @@
 
 ## The relay
 
+- The relay is a fourth multiplexer, for Full access sessions only: `muster relay` holds an ACP agent with no terminal, and `muster serve` is the one engine process that stays up and knows every relay (design `docs/decisions/2026-12-14-acp-relay.md`).
 - The socket protocol is private to `muster/relay.py` and `muster/serve.py`. Every other caller uses `relay.call` or a `muster relay` command.
 - Sockets live in `relay.sockets()`, a short folder of its own under `/tmp` (never `TMPDIR`: every shell must find the same folder; its owner, mode and type are checked), because a Unix socket path is at most 104 bytes on macOS and a data dir can be longer. Registry files stay in the data dir.
 - `muster relay watch` prints a tool call with only what Home draws (`slim`: its id, title, kind, status and optional watch fields) and redacts the rest in its own process. Never redact in the relay's process: 1 MB of base64 takes 38 s, Python runs one thread at a time, and a send, a hook and an answer then wait. Home needing more of a tool call is a new key in `TOOL_KEYS`, with a timed replay of a long real chat.
 - Both terminal and relay watch derive optional tool update strings in `chat.tool_detail`. `action` is the tool name, `operation` its canonical verb from `_OPERATIONS` (unknown tools leave it absent for Home to use title or kind), `detail` a redacted target or description up to 120 characters, and `job` a safe explicit Poll job id up to 64 characters. Ignore supplied display fields. Skip candidates over 4096 characters before redaction. For ctx_execute shell code only a recognized literal command label can appear. omp eval can supply a title. Codex custom exec gets a fixed shell or JavaScript label instead of its source. Relay watch remembers the action by toolCallId for the current watch only because pi sends its arguments later. Requests keep their original fields.
 - The session lives in the relay's memory, and on disk only in the agent's own session file. Design: `docs/decisions/2026-12-14-acp-relay.md`.
 
+## Terminal chat
+
+A Full access session in a terminal has a chat in web Home too: `muster chat watch` reads the agent's own session file (`engine/muster/chat.py`, one reader for each file format, samples and live proofs in `engine/tests/contract/chat/`; a chat message in web Home can carry pictures, rules in `home/AGENTS.md`), `muster reply` and `muster interrupt` reach the agent by its inbox (claude, pi, omp) or its own app-server (codex), never by its terminal (design `docs/decisions/2026-12-17-terminal-chat.md`).
+
 ## Tests inside a sandbox
 
 - A test that binds a Unix socket or a local port skips when the bind is refused with a permission error.
+
+## Run states
+
+Sandboxed run states and moves have one table in `engine/muster/states.py`; names and ended-step semantics are in `GLOSSARY.md`. Conflict and deploy-debugger runs use the same check and real answer/crash walks (`bash scripts/test-engine.sh tests/test_state_walk.py`). The state check reports a persistent mismatch through `told` and the `differs` problem; it stops no work. Record it publishes only selected engine check facts through the existing issue helpers and journals; diagnosis, commands and scripts stay local. Dismiss it posts nothing. A Not live fallback saves the selected publication facts on its request before any post. A stored owner records its completed disposition in the state journal before acknowledging the release; a Full access or gone owner completes the request directly. #389 waits for its required two weeks of use without a false alarm. Full access stays outside the stored-state kernel, as chosen in `docs/decisions/2026-12-10-one-stored-run-state.md`; do not add its retry/recovery lifecycle by analogy.
 
 ## Status completeness
 
@@ -32,6 +51,10 @@
 Orca launches replace a verified empty shell with the agent (or known sandbox wrapper), using `exec env` for an inherited environment and `exec env -i` for a clean one. The saved native PTY and incarnation bind recovery to the original terminal. After that start line, no engine text reaches any agent through Orca's terminal: Claude, pi and omp take theirs by their inbox, and Codex by its own server (see Agent inbox). Never replay an uncertain send. The coordinator uses `muster message` for a recorded run and `muster analysis-start` for the raw handle returned by `muster open` (on Orca too; herdr and tmux work as well).
 
 New Orca Codex launches freeze the full startup envelope beside the original session settings (startup.md or startup-N.md, mode 0400). Sandboxed sessions reopen only their own file. The reference to that file is the start argument of the Codex screen (stage 3b). Recovery validates its path and digest, and settles an uncertain delivery only from the exact receipt and original terminal/session identity. Never replay it automatically. Existing inline launches keep their saved text.
+
+## Live proofs of role startup
+
+Engine terminal launches and delivery follow the Orca ownership rules in `engine/AGENTS.md`. Codex, pi and omp Orca role startup, recovery, hooks and write boundaries passed live probes. Since stage 3b the startup reference is the Codex screen's start argument, and nothing is typed after Orca's start line. An intermittent native tab Unknown remains recorded; it did not recur in the instrumented gate and its cause is unresolved. Plain pi on Orca can stop at project trust before sending. After the operator chose session-only trust, recovery from the saved launch on the original terminal delivered once and reload sent nothing (#104). Unattended startup and an earlier loss of agent visibility remain unproved. Herdr TUI pi and omp wrapped role startup, identity recovery, prompt evidence and read/write boundaries passed; omp native wait can stall despite a completed turn (#105; `engine/tests/contract/launch/gate.json`). The coordinator sends Orca run messages through the engine and uses the recorded raw analysis handle to start an agent; standalone skills still launch and report using native Orca commands.
 
 ## Herdr start (the Herdr app and herdr TUI)
 
@@ -57,3 +80,5 @@ Design `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`; wire `tests/co
 ## tmux ownership
 
 The tmux adapter records the native socket, server, pane and process incarnation. Roles open only for the `(kind, mode)` entries of `PROVEN` in `muster/multiplexers/tmux.py`, which `tests/test_tmux_gate.py` holds equal to `tests/contract/launch/gate.json`. The first prompt is the agent's start argument, never typed (for claude, pi and omp too: only their later messages use the inbox on tmux). An uncertain delivery is never replayed, and a brief is never sent again on tmux. A pane has one agent. Two processes with Codex's name do not count. The first is the file helper of a role's Codex (`codex_file_helper` in `muster/multiplexers/__init__.py`: Codex's direct child, that exact command). The second is Codex's own server (`codex_server_child`: `codex app-server … --listen unix://<path>` as the direct child of the Codex screen, which `codex.start` makes; the human's decision of 2026-12-21). The cleanup check (`quiet`) of herdr, herdr-core and orca skips those two and Codex's `codex-code-mode-host` (`codex_idle_child`), and no other Codex child. A tool command under the server is work. Any wider exception is the human's decision. Live proofs run with `TMUX_LIVE=1`. `muster analysis-start` uses the filename-safe terminal from `muster open` and verifies the recorded pane before starting Claude.
+
+Engine starts and roles on tmux open only for the `(kind, mode)` entries of `PROVEN` in `engine/muster/multiplexers/tmux.py` (plain for claude, codex, pi and omp; role for all four), and a message to a running agent goes by its inbox (claude, pi, omp) or its own app-server (codex); nothing is typed.

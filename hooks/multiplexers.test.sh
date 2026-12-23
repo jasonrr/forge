@@ -33,7 +33,7 @@ for name in "${ADAPTERS[@]}"; do
 done
 for f in multiplexers/*.md; do
   name=$(basename "$f" .md)
-  [ "$name" = README ] && continue
+  case "$name" in README|AGENTS|CLAUDE) continue ;; esac
   case " ${ADAPTERS[*]} " in *" $name "*) ;; *) fail "$f is not in ADAPTERS" ;; esac
 done
 for name in "${SKILLS[@]+"${SKILLS[@]}"}"; do

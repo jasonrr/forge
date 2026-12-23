@@ -101,6 +101,6 @@ It asks which agents and multiplexers you use and whether you want web Home and 
 - [docs/muster/design.md](docs/muster/design.md): the reasons for muster's design.
 - [docs/surfaces.md](docs/surfaces.md): the commands a user interface for muster calls.
 - [GLOSSARY.md](GLOSSARY.md): the project's words.
-- [AGENTS.md](AGENTS.md): rules for agents that change this repository.
+- [AGENTS.md](AGENTS.md): rules for agents that change this repository, and which folder's `AGENTS.md` to read before a change.
 
 MIT.
