@@ -173,20 +173,100 @@ def _agent(text):
     return [{"kind": "update", "update": chunk}]
 
 
+_OPERATIONS = {
+    name: operation
+    for operation, names in {
+        "read": "read read_file ls",
+        "write": "write write_file",
+        "edit": "edit multiedit apply_patch",
+        "search": "glob grep find search websearch toolsearch ctx_search",
+        "execute": "bash shell exec_command write_stdin",
+        "code": "exec repl eval ctx_execute",
+        "poll": "poll",
+        "wait": "wait subagent_wait wait_agent",
+        "delegate": "agent task subagent subagent_spawn subagent_start spawn_agent",
+        "steer": "subagent_steer send_input",
+        "resume": "subagent_resume resume_agent",
+        "reply": "subagenthandback subagent_reply sendmessage",
+        "fetch": "fetch webfetch",
+        "check": "subagent_status subagent_list subagent_check list_agents",
+    }.items()
+    for name in names.split()
+}
+
+
+def tool_detail(name, args, title=None, locations=None):
+    """Only watch derives these fields. Never pass through a tool's own display keys."""
+    fields = {}
+    if not isinstance(name, str) or len(name) > 120 or not _ID.fullmatch(name):
+        name = title if isinstance(title, str) and len(title) <= 120 and title.lower() in _OPERATIONS else ""
+    if name and redact.secrets(name) == name:
+        fields["action"] = name
+    action = name.lower()
+    if not isinstance(args, dict):
+        args = {}
+    if action in _OPERATIONS:
+        fields["operation"] = _OPERATIONS[action]
+    if action == "exec" and args.get("description") == "Shell command":
+        fields["operation"] = "execute"
+    if action == "ctx_execute" and args.get("language") in ("shell", "sh", "bash"):
+        fields["operation"] = "execute"
+    if action == "poll":
+        job = args.get("job_id")
+        if type(job) is int and 0 <= job < 10**64:
+            job = str(job)
+        if isinstance(job, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}", job) and redact.secrets(job) == job:
+            fields["job"] = job
+
+    def short(value):
+        return isinstance(value, str) and len(value) <= 4096 and value.strip()
+
+    location = locations[0] if isinstance(locations, list) and locations and isinstance(locations[0], dict) else {}
+    for key in ("description", "summary", "title", "file_path", "path", "pattern", "query", "command", "cmd", "location"):
+        if key == "title" and action != "eval":
+            continue
+        value = location.get("path") if key == "location" else args.get(key)
+        if not short(value) or (key in ("command", "cmd") and len(value.splitlines()) > 1):
+            continue
+        fields["detail"] = " ".join(redact.secrets(value).split())[:120]
+        return fields
+    if action == "ctx_execute":
+        language = args.get("language")
+        if short(language) and re.fullmatch(r"[A-Za-z0-9_+#.-]{1,32}", language):
+            fields["detail"] = redact.secrets(language)
+            code = args.get("code")
+            if language.lower() in ("shell", "sh", "bash") and short(code):
+                # Only literal command labels, never the arguments or the rest of the script.
+                match = re.match(r"\s*(gh pr list|rg|wc -l)(?=\s|$)", code)
+                if match:
+                    fields["detail"] = match[1]
+    if action in ("subagent_wait", "subagent_steer"):
+        helper = args.get("id")
+        if short(helper) and _ID.fullmatch(helper) and redact.secrets(helper) == helper:
+            fields["detail"] = f"helper {helper[:8]}"
+    return fields
+
+
 def _call(call_id, name, args):
     if isinstance(args, str):
         try:
             args = json.loads(args)
-        except ValueError:
-            pass
+        except (ValueError, RecursionError):
+            args = None
     detail = ""
     if isinstance(args, dict):
-        detail = next((args[k] for k in _TITLE_KEYS if isinstance(args.get(k), str) and args[k]), "")
-    elif isinstance(args, str):
-        detail = args
+        for key in _TITLE_KEYS:
+            value = args.get(key)
+            if not isinstance(value, str) or not 0 < len(value) <= 4096:
+                continue
+            if key == "command" and len(value.splitlines()) > 1:
+                continue
+            detail = value
+            break
     # redacted before the cut: a cut can take the end of a secret and the finder would miss the rest
     title = redact.secrets(f"{name} {' '.join(detail.split())}".strip())[:120] if detail.strip() else str(name)
     update = {"sessionUpdate": "tool_call", "toolCallId": call_id, "title": title, "kind": "other", "status": "pending"}
+    update.update(tool_detail(name, args))
     return [{"kind": "update", "update": update}]
 
 
@@ -233,7 +313,12 @@ def _codex(row):
     if t == "function_call":
         return _call(p.get("call_id"), p.get("name"), p.get("arguments"))
     if t == "custom_tool_call":
-        return _call(p.get("call_id"), p.get("name"), p.get("input"))
+        args = p.get("input")
+        if p.get("name") == "exec" and isinstance(args, str):
+            # Codex exec contains JavaScript, even when it only runs a shell command.
+            shell = len(args) <= 4096 and re.search(r"\btools\.exec_command\s*\(", args)
+            args = {"description": "Shell command" if shell else "JavaScript"}
+        return _call(p.get("call_id"), p.get("name"), args)
     if t in ("function_call_output", "custom_tool_call_output"):
         return _result(p.get("call_id"), p.get("status") in ("failed", "error"))
     return []

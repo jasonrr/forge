@@ -28,7 +28,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from . import config, core, pictures, redact, track
+from . import chat, config, core, pictures, redact, track
 
 # omp's --auto-approve: in ACP mode omp asks before each shell command, though in a terminal it never asks
 ADAPTERS = {"claude": ["claude-agent-acp"], "codex": ["codex-acp"], "pi": ["pi-acp"], "omp": ["omp", "--mode", "acp", "--auto-approve"]}
@@ -1231,10 +1231,11 @@ def redacted(value):
     return value
 
 
-TOOL_KEYS = ("sessionUpdate", "toolCallId", "title", "kind", "status")
+REQUEST_TOOL_KEYS = ("sessionUpdate", "toolCallId", "title", "kind", "status")
+TOOL_KEYS = REQUEST_TOOL_KEYS + ("action", "operation", "detail", "job")
 
 
-def slim(event):
+def slim(event, actions=None):
     """A tool call, also the one a request carries, keeps only what Home draws. Its output and input were 17 MB of a 20 MB chat, and redacting them took
     20 s on every connect, while the page drew the chat from nothing: sent messages looked dropped. The whole call is in
     the agent's own session file."""
@@ -1244,10 +1245,26 @@ def slim(event):
         lost = isinstance(content, list) and any(
             isinstance(item, dict) and isinstance(item.get("content"), dict)
             and item["content"].get("type") == "image" and item["content"].get("dropped") is True for item in content)
-        return {**event, "update": {key: update[key] for key in TOOL_KEYS if key in update}, **({"dropped": True} if lost else {})}
+        fields = {key: update[key] for key in REQUEST_TOOL_KEYS if key in update}
+        # pi sends the tool name first and its arguments in a later update.
+        key = update.get("toolCallId")
+        remember = actions is not None and isinstance(key, str) and key
+        previous = actions.get(key) if remember and update["sessionUpdate"] == "tool_call_update" else None
+        name = update.get("name") or previous
+        derived = chat.tool_detail(name, update.get("rawInput"), update.get("title"), update.get("locations"))
+        if previous and name == previous and not update.get("rawInput"):
+            # A status alone cannot refine the operation inferred from the tool's arguments.
+            derived.pop("operation", None)
+        if remember:
+            if "action" in derived:
+                actions[key] = derived["action"]
+            else:
+                actions.pop(key, None)
+        fields.update((key, value) for key, value in derived.items() if key in TOOL_KEYS)
+        return {**event, "update": fields, **({"dropped": True} if lost else {})}
     tool = event.get("tool")
     if event.get("kind") == "request" and isinstance(tool, dict):
-        return {**event, "tool": {key: tool[key] for key in TOOL_KEYS if key in tool}}
+        return {**event, "tool": {key: tool[key] for key in REQUEST_TOOL_KEYS if key in tool}}
     return event
 
 
@@ -1256,11 +1273,12 @@ def watch_command(args):
     request = {"op": "watch", "id": args.id}
     if args.track is not None:
         request["expected_track"] = str(Path(args.track).resolve())
+    actions = {}
     for event in watch(sockets() / "serve.sock", request):
         if event.get("ok") is False:
             print(event.get("why"))
             return 1
-        print(json.dumps(redacted(slim(event))), flush=True)
+        print(json.dumps(redacted(slim(event, actions))), flush=True)
     return 0
 
 

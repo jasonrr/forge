@@ -433,7 +433,7 @@ test("GET /chat/events streams one piece event for each piece, and starts the wa
   await wait(30);
   assert.deepEqual([st.made[0].cmd, st.made[0].args], ["muster", ["relay", "watch", "ab12cd34", "--track", "/w/feat-x"]]);
   const got = dataOf(c.texts());
-  assert.deepEqual(got.map((p) => p.id), ["u-1", "status"]);
+  assert.deepEqual(got.map((p) => p.id), ["u-1", "status", "live"]);
   assert.ok(got[0].html.includes("hi &lt;b&gt;") && !got[0].html.includes("<b>"));
   c.close();
 });
@@ -579,10 +579,10 @@ test("the event stream of a page drawn for another relay is refused, and a watch
 const GET_TRACK = () => rq({ path: "/api/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") });
 
 test("a command that fails puts its first line in the one-time line; a track with no relay runs nothing", async () => {
-  const { app } = chatSetup({ run: () => ({ code: 1, stdout: "That request has ended.\nmore", stderr: "" }) });
+  const { app } = chatSetup({ run: () => ({ code: 1, stdout: "That request has ended.\nSecond line of the error", stderr: "" }) });
   assert.equal((await app(CHAT("/chat/answer", { request: "1-1", answer: "allow" }))).status, 303);
   const page = (await app(GET_TRACK())).body;
-  assert.ok(page.includes("That request has ended.") && !page.includes("more"));
+  assert.ok(page.includes("That request has ended.") && !page.includes("Second line of the error"));
   const none = chatSetup({ relays: [] });
   await none.app(CHAT("/chat/stop", {}));
   assert.equal(none.f.calls.filter((c) => c.cmd === "muster").length, 0);
@@ -1165,4 +1165,13 @@ test("upload for a start over HTTP: the bytes arrive as they are, over the limit
     assert.equal(r.ok, true);
     assert.ok(full.equals(await readFile(join(dir, r.id))));
   } finally { await s.close(); }
+});
+
+test("chat links use the track repository and branch", async () => {
+  const { app, f } = chatSetup({ lines: [ev({ kind:"update", update:{ sessionUpdate:"agent_message_chunk", content:{text:"[doc](docs/a.md)"} } })] });
+  f.core.repos[0].data.repoUrl = "https://git.example/o/r";
+  const c = await open(app);
+  await wait(30);
+  assert.match(dataOf(c.texts())[0].html, /https:\/\/git.example\/o\/r\/blob\/feat\/x\/docs\/a.md/);
+  c.close();
 });

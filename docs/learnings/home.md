@@ -477,3 +477,9 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## release-row-and-remove-worktree (PR #916, 2026-12-23)
 
 - A release request sits on the card of the newest change, so a row built from that card said the branch, activity and pull request of one run under the title "Release 4 changes" → a row whose title is about several things takes no fact from one of them.
+
+## home-chat (PR #919, 2026-12-23)
+
+- pi relay emits a title before the input, and a status update can repeat the name alone → match by call ID inside watch and preserve the more specific classification when only status changes.
+- Codex exec wraps shell calls in JavaScript and omp eval puts its description in title → replay actual sessions from each reader before choosing which fields to show. Treat malformed arguments and multiline scripts as source, never a display title.
+- A late update to an older tool adds no visible row → keep the current text or thought together, or Markdown delimiters can land in separate disclosures.

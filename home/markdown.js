@@ -110,7 +110,37 @@ const mdChat = instance(false);
 // After text_join: pictures are off and validateLink refuses a file's name, so by then ![x](a.png) is plain text in one token.
 mdChat.core.ruler.after("text_join", "pictures", drawPictures);
 
-export const chatMarkdown = (text, urlOf) => mdChat.render(String(text ?? ""), { urlOf });
+// A relative link must stay below the branch. Refuse encoded separators and
+// double escaping as well as traversal so a second URL decoder cannot change it.
+const relative = url => /^(?:\.\/)?[\w.-]/.test(url) && !/(?:^|\/)\.\.(?:[\/?#]|$)|[:\\]|%(?:2e|2f|5c|25|3a)/i.test(url);
+const mdRepo = instance(false);
+const external = mdRepo.validateLink, link = mdRepo.renderer.rules.link_open;
+mdRepo.validateLink = url => external(url) || relative(url);
+mdRepo.renderer.rules.link_open = (tokens, i, options, env, self) => {
+  const href = tokens[i].attrGet("href");
+  if (!external(href)) tokens[i].attrSet("href", env.blob + href.replace(/^\.\//, ""));
+  return link(tokens, i, options, env, self);
+};
+// Keep ![alt](path) in the text consumed by drawPictures, even with relative links enabled.
+mdRepo.inline.ruler.before("link", "local_picture", (state, silent) => {
+  if (state.src[state.pos] !== "[" || state.src[state.pos-1] !== "!") return false;
+  if (!silent) state.pending += "[";
+  state.pos++;
+  return true;
+});
+mdRepo.core.ruler.after("text_join", "pictures", drawPictures);
+
+export function chatMarkdown(text, urlOf, { repoUrl, branch } = {}) {
+  const body = String(text ?? "");
+  if (branch && relative(branch) && /^https?:\/\//i.test(repoUrl) && URL.canParse(repoUrl)) {
+    const url = new URL(repoUrl);
+    if (!url.username && !url.password && !url.search && !url.hash) {
+      const blob = url.href.replace(/\/$/, "") + "/blob/" + branch.split("/").map(encodeURIComponent).join("/") + "/";
+      return mdRepo.render(body, { urlOf, blob });
+    }
+  }
+  return mdChat.render(body, { urlOf });
+}
 export const markdown = (text) => md.render(String(text ?? ""));
 export const markdownLines = (text) => mdLines.render(String(text ?? ""));
 export const markdownPlain = (text) => mdPlain.render(String(text ?? ""));
