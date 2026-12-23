@@ -294,14 +294,21 @@ test("POST /start Sandboxed opens the agent in the main checkout", async () => {
   assert.ok(f.opened[0].task.includes("--sandboxed --agent claude"));
 });
 
+test("POST /start gives the prepared worktree's Claude the picked mode (#880)", async () => {
+  const { f, app } = setup({}, gitOk);
+  await app(POST("/start", { ...scratch, agent: "claude" }));
+  assert.equal(f.opened[0].mode, "auto");
+});
+
 test("a draft: GET /api/start names it, POST /start plans it", async () => {
   const { f, app } = setup();
   const d = (await json(app, "/api/start", { repo: "/r/forge", draft: "web-home" })).draft;
   assert.equal(d.title, "Web home");
   assert.ok(d.line.includes("It starts from the approved design docs/decisions/2026-12-06-web-home.md."));
-  await app(POST("/start", { repo: "/r/forge", draft: "web-home", way: "full-access", mode: "ask", agent: "claude" }));
+  await app(POST("/start", { repo: "/r/forge", draft: "web-home", way: "full-access", mode: "yolo", agent: "claude" }));
   assert.equal(f.opened[0].folder, "/r/forge");
-  assert.equal(f.opened[0].task, "/forge:plan docs/decisions/2026-12-06-web-home.md --mode ask --build-with full-access");
+  assert.equal(f.opened[0].task, "/forge:plan docs/decisions/2026-12-06-web-home.md --mode yolo --build-with full-access");
+  assert.equal(f.opened[0].mode, "yolo"); // the picked mode, not the dev-loop file's (#880)
 });
 
 test("an issue: POST /start reads it from GitHub", async () => {

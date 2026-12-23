@@ -111,6 +111,14 @@ test("a Save with a forged tab is refused with text, not a 500", async () => {
   assert.equal(f.files.get(P), "# d\n");
 });
 
+test("a Save passes the dev-loop script on, for the conflict agent's mode (#880)", async () => {
+  const { f, app } = setup();
+  let opts;
+  f.core.saveDoc = async (...a) => { opts = a[4]; return { done: { text: "Saved.", bad: false } }; };
+  await app(POST());
+  assert.equal(opts.script, "/x/dev-loop.sh");
+});
+
 test("a refused Save when the file is gone now is a refusal, not a redirect", async () => {
   const { f, app } = setup();
   f.core.saveDoc = async () => { f.files.delete(P); return { refused: "x" }; };
