@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Every shared file is a regular copy of its source under engine/. Run from anywhere.
+# Every shared file is a regular copy of its source under engine/, and the root AGENTS.md stays a short map
+# (at most 12000 bytes). Run from anywhere.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # "<the shared path>=<its source under engine/>"
@@ -24,6 +25,11 @@ for pair in "${pairs[@]+"${pairs[@]}"}"; do
   [ -f "$dst" ] && [ ! -L "$dst" ] || { echo "standards.test.sh: $dst must be a regular copy" >&2; exit 1; }
   cmp -s "$dst" "$src" || { echo "standards.test.sh: $dst differs from $src: run cp $src $dst" >&2; exit 1; }
 done
+size=$(($(wc -c < AGENTS.md)))
+if [ "$size" -gt 12000 ]; then
+  echo "standards.test.sh: AGENTS.md is $size bytes, the limit is 12000: move text to the AGENTS.md of the folder it is about (hooks/, multiplexers/, skills/, scripts/, engine/ or home/)" >&2
+  exit 1
+fi
 # Coordinator messages must never bypass the run-addressed guard.
 if grep -q 'orca terminal send' engine/skills/coordinate/SKILL.md; then
   echo "standards.test.sh: coordinator bypasses Orca delivery guard" >&2
