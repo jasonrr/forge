@@ -325,10 +325,10 @@ test("floorOf: each track stands once, in the column of its phase, in the order 
 
 test("the switch List or Floor: links on Home, only where the Floor has room; the address keeps the choice in each other link", () => {
   const flips = (list) => list.filter((n) => has(n, "hflip") && n.props["data-flip"] !== "Theme").map((n) => n.props["data-flip"]), view = (list) => walk(list.find((n) => n.props["data-flip"] === "View").kids).filter((n) => n.tag === "a").map((n) => n.props.href);
-  assert.deepEqual([floor(), floor({}, { width: 1335 }), floor({ view: "backlog" }), page({ shape: "list" }, { width: 1336 }), floor({ peek: "/w/x" }), page({}, {})].map(flips), [["View"], ["Group"], [], ["View", "Group"], [], ["Group"]]);
+  assert.deepEqual([floor(), floor({}, { width: 0 }), floor({ view: "backlog" }), page({ shape: "list" }, { width: 1336 }), floor({ peek: "/w/x" }), page({}, {})].map(flips), [["View"], ["Group"], [], ["View", "Group"], ["View"], ["Group"]]);
   assert.deepEqual([view(floor({ repo: "/r/a", needs: true })), view(page({}, { width: 1650 }))], [[ "/?repo=%2Fr%2Fa&needs=1&view=list", "/?repo=%2Fr%2Fa&needs=1&view=list", null], [null, "/?view=floor", "/?view=floor"]]);
   assert.ok(floor().filter((n) => has(n, "hnav")).every((n) => /[?&]view=floor$/.test(n.props.href)));
-  assert.deepEqual([floor(), floor({}, { width: 1335 }), floor({ group: "status" }, { width: 1335 })].map((l) => [l.some((n) => has(n, "floor")), l.some((n) => has(n, "hst"))]), [[true, false], [false, false], [false, true]]);
+  assert.deepEqual([floor(), floor({}, { width: 0 }), floor({ group: "status" }, { width: 0 })].map((l) => [l.some((n) => has(n, "floor")), l.some((n) => has(n, "hst"))]), [[true, false], [false, false], [false, true]]);
   assert.ok(floor({ view: "backlog", repo: "/r/a" }).some((n) => n.tag === "input" && n.props.name === "view" && n.props.value === "floor")); // the search form of the Backlog
 });
 

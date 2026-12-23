@@ -156,7 +156,7 @@ export const TAP_STEPS = [
 
 // --- Table 3: where the person is ---
 // page: a list, or what covers it (Start work is a dialog over it, a track is a page of its own). view, repo (null: all repositories), group and needs are the address's. width and theme are the window's: they change no list.
-// shape: List or Floor as the address says it (null: it names none). offered: the Floor has room, so its switch is there. drawn: what Home draws. peek: a track is open beside it. width: the window in px: the Floor has room also with a peek, only without one, never; the narrow rail; a phone.
+// shape: List or Floor as the address says it (null: it names none). offered: the Floor has room, so its switch is there. drawn: what Home draws. peek: a track is open beside it. width: the window in px: the full rail beside the Floor, the Floor with the narrow rail, the list alone, a phone.
 export const WHERE = { page: ["list", "start", "track"], view: ["home", "backlog", "done"], repo: [null, "/r/a", "/r/b"], group: ["repo", "status"], needs: [false, true], shape: [null, "list", "floor"], drawn: ["list", "floor"], offered: [true, false], peek: [false, true], width: [2200, 1650, 1280, 820, 390], theme: ["light", "dark"] };
 // [step, what it can change, the rule]. Whatever else changes is a fault. sel stands beside the table: the selected row, the first one drawn while the person selected none. An address that names no view can take the chosen one (shape) at any step that goes somewhere.
 export const WHERE_STEPS = [
@@ -168,7 +168,7 @@ export const WHERE_STEPS = [
   ["switch List or Floor and go Back", ["shape"], "One Back leads to the view that was drawn before, also from an address that named none."],
   ["another tab switches", [], "This page's address names its own view."],
   ["select a row", ["sel"], "The keys or a click."],
-  ["open or close the peek", ["peek", "offered", "drawn"], "The Floor gives way to the list while the peek takes its room, and is there again after it."],
+  ["open or close the peek", ["peek"], "The Floor stays under the peek; the list keeps it beside."],
   ["type in an open row", ["typed"], "The text is the row's, in the list and on the Floor."],
   ["resize", ["width", "offered", "drawn"], "The same list in another layout. A Floor that has no room is the list; its choice stays in the address."],
   ["flip the theme", ["theme"], "Kept for the browser, not in the address."],
