@@ -1,5 +1,7 @@
 # Web Home: pick the agent kind and the model name
 
+> Superseded in part (2026-12-23): Remove worktree starts no agent and has no ▾ menu: Home runs git itself (#915). The menus of the other steps stay.
+
 ## Problem
 
 Web Home starts agents from three places: the Start page, each step button of a row (`POST /next`) and Pause. Two things are wrong.

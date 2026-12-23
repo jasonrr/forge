@@ -799,7 +799,7 @@ test("step, Remove worktree: Home runs git itself and starts no agent (#915)", a
   const git = (over = {}, now = "feat/x") => (cmd, args) => (cmd !== "git" ? bad : Object.entries(over).find(([w]) => args.includes(w))?.[1] ?? ok(args.includes("--show-current") ? now + "\n" : ""));
   const no = (stderr) => ({ code: 128, stdout: "", stderr }), changes = (e) => gitCalls(e).filter((c) => ["remove", "-d"].some((w) => c.args.includes(w))).map((c) => [c.opts.cwd, c.args]);
   const tap = async (item, run, lane = "done", over = {}) => { const e = engineOf([], [], run, { openAgent: () => { throw new Error("a relay already runs in this folder: 0df551c1"); } }); return { e, r: await e.L.step(rowOf(item, lane), { ...e.o, label: "Remove worktree", branch: "feat/x", ...over }) }; };
-  const merged = aTrack({ merged: true }), empty = aTrack({ ahead: 0 }), both = [["/r", ["worktree", "remove", "/w/x"]], ["/r", ["branch", "-d", "feat/x"]]];
+  const merged = aTrack({ merged: true }), empty = aTrack({ ahead: 0 }), both = [["/r", ["-c", "status.showUntrackedFiles=normal", "worktree", "remove", "/w/x"]], ["/r", ["branch", "-d", "feat/x"]]];
   for (const [item, lane] of [[merged, "done"], [empty, "flight"]]) {
     const { e, r } = await tap(item, git(), lane);
     assert.deepEqual(r, { done: { text: "Worktree removed. Branch feat/x deleted.", bad: false } }); assert.deepEqual(changes(e), both);
@@ -807,10 +807,14 @@ test("step, Remove worktree: Home runs git itself and starts no agent (#915)", a
   assert.equal(changes((await tap(merged, git(), "done", { root: "/main" })).e)[0][0], "/main"); // the caller's own main checkout
   let x = await tap(merged, git({ remove: no("fatal: '/w/x' contains modified or untracked files, use --force to delete it") })); // never --force, and the branch stays
   assert.deepEqual(x.r, { done: { text: "The worktree was not removed: it has changes that are not committed.", bad: true } }); assert.equal(changes(x.e).length, 1);
-  x = await tap(merged, git({ remove: no("fatal: '/w/x' is locked") }));
-  assert.deepEqual(x.r, { done: { text: "The worktree was not removed: '/w/x' is locked", bad: true } });
+  x = await tap(merged, git({ remove: no("fatal: cannot remove a locked working tree;\nuse 'remove -f -f' to override or unlock first") }));
+  assert.deepEqual(x.r, { done: { text: "The worktree was not removed: cannot remove a locked working tree", bad: true } });
   x = await tap(merged, git({ "-d": no("error: the branch 'feat/x' is not fully merged\nhint: run 'git branch -D feat/x'") }));
   assert.deepEqual(x.r, { done: { text: "Worktree removed. Branch feat/x stays: the branch 'feat/x' is not fully merged", bad: false } });
+  x = await tap(merged, git({ "-d": no("warning: not deleting branch 'feat/x' that is not yet merged to\n         'refs/remotes/origin/feat/x', even though it is merged to HEAD\nerror: the branch 'feat/x' is not fully merged") }));
+  assert.match(x.r.done.text, /stays: the branch 'feat\/x' is not fully merged$/); // the reason, not the warning before it
+  x = await tap(merged, git({ "show-ref": bad }));
+  assert.deepEqual(x.r, { done: { text: "Worktree removed.", bad: false } }); assert.equal(changes(x.e).length, 1); // its branch was gone already
   for (const lost of [ok("abc123\n"), bad]) { // commits that only HEAD holds, or a check that failed: nothing goes
     x = await tap(merged, git({ "rev-list": lost })); assert.match(x.r.refused, /Nothing ran\.$/); assert.deepEqual(changes(x.e), []);
   }

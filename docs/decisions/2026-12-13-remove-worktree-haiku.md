@@ -1,6 +1,6 @@
 # The agent that removes a worktree runs on haiku
 
-> Superseded (2026-12-23): Home runs the two git commands itself and starts no agent (#915). The model names of the ▾ menus stay.
+> Superseded in part (2026-12-23): Home runs the two git commands itself and starts no agent (#915). The model names of the ▾ menus stay.
 
 ## Problem
 

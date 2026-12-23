@@ -813,9 +813,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       await A.look();
       const here = hereOf(form), key = form.get("key"), label = form.get("step") ?? "";
       const p = await pickedOf(form, rootOf(core.homeLanes(here).lanes.flatMap((l) => l.rows).find((x) => x.key === key), here)); if (p.refused) return gone(p.refused);
-      let at = null; // the row with that key, when web Home still draws a post for it: the multiplexer answers, and no tap is remembered for it
+      let at = null; // the row with that key, when web Home still draws a post for that button, or for another one when the row has this one no more (the step says what changed): the multiplexer answers, and no tap is remembered for it
       const find = () => {
-        for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = rowActs(lane, row, here).some((a) => a.post === "/next") ? { lane, row } : null; return at; } }
+        for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { const acts = rowActs(lane, row, here), own = acts.find((a) => a.label === label); at = (own ? own.post === "/next" : acts.some((a) => a.post === "/next")) ? { lane, row } : null; return at; } }
         return null;
       };
       const r = await core.step(find, { label, branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });

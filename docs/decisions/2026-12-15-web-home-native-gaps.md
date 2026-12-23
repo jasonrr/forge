@@ -1,5 +1,7 @@
 # Web Home gets what only native Home has
 
+> Superseded in part (2026-12-23): web Home starts no agent to remove a worktree: it runs git itself (#915).
+
 First of two changes. This one closes the gaps. The second one (its own design, after a trial) deletes native Home (#633) and moves `load.js`, `model.js`, `actions.js`, `design.js`, the icons and their tests from `herdr/mods/forge/` to `home/`.
 
 ## Problem

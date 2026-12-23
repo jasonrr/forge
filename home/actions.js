@@ -35,11 +35,12 @@ async function removeWorktree(core, A, it, folder, on, call) {
   const held = await core.git(["rev-list", "-n", "1", "HEAD", "--not", "--remotes", "--branches"], it.path, on);
   if (!held.ok || held.out) return { refused: held.ok ? "That worktree holds commits that are on no branch. Nothing ran." : "The commits of that worktree could not be read. Nothing ran." };
   call?.say?.("Removing the worktree…");
-  const git = async (...args) => { try { const r = await A.exec("git", args, { cwd: folder, on, timeout: 120000 }); return r.code === 0 ? null : (r.stderr || `git exited ${r.code}`).trim().split("\n")[0].replace(/^(fatal|error): /, ""); } catch (e) { return String(e?.message ?? e); } }; // null: it worked
-  const kept = await git("worktree", "remove", it.path);
+  const git = async (...args) => { try { const r = await A.exec("git", args, { cwd: folder, on, timeout: 120000 }); const said = (r.stderr ?? "").trim(); return r.code === 0 ? null : /^(?:fatal|error): (.*?);?$/m.exec(said)?.[1] || said.split("\n")[0] || `git exited ${r.code}`; } catch (e) { return String(e?.message ?? e); } }; // null: it worked
+  const kept = await git("-c", "status.showUntrackedFiles=normal", "worktree", "remove", it.path); // with that setting on "no", git would take new files along and say nothing
   if (kept) return { done: { text: `The worktree was not removed: ${/modified or untracked files/.test(kept) ? "it has changes that are not committed." : kept}`, bad: true } };
   const b = it.run?.branch ?? it.branch;
   if (!b || b === "(detached)") return { done: { text: "Worktree removed.", bad: false } };
+  if (!(await core.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`], folder, on)).ok) return { done: { text: "Worktree removed.", bad: false } }; // the branch is gone already
   const stays = await git("branch", "-d", b);
   return { done: { text: stays ? `Worktree removed. Branch ${b} stays: ${stays}` : `Worktree removed. Branch ${b} deleted.`, bad: false } };
 }

@@ -360,6 +360,14 @@ test("Remove worktree is a nokey button; Start is not", async () => {
   assert.deepEqual([a.label, a.nokey], ["Remove worktree", true]);
 });
 
+test("POST /next refuses a Start that is off now, also when the row has a live Remove worktree", async () => {
+  const { f, app } = setup({ up: () => false });
+  f.core.repos[0].data.ahead = { "/w/feat-x": 0 };
+  assert.deepEqual(rowOf(await home(app), "t::/w/feat-x").acts.map((a) => [a.label, !!a.off]), [["Start", true], ["Remove worktree", false]]);
+  await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
+  assert.equal(f.opened.length, 0); assert.ok((await said(app)).includes("That row has no step to start now."));
+});
+
 test("Remove worktree runs git and opens no agent, also with no place that can open one (#915)", async () => {
   for (const up of [true, false]) for (const merged of [true, false]) {
     const { f, app } = setup({ up: () => up }, (cmd, args) => ({ code: 0, stdout: cmd === "git" && args.includes("--show-current") ? "feat/x\n" : "" })), at = new Date().toISOString();
