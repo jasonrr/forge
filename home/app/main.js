@@ -1,9 +1,10 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
-import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
+import { html, render, useState, useEffect, useLayoutEffect } from "../vendor/htm-preact.mjs";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, trackScreen, chatShown, streamOf } from "./logic.js";
 import { Lists, Toasts, Confirm, Start } from "./views.js";
 import { drafts as chatDrafts } from "./chat.js";
 import { tapsOf, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
+import { look, play } from "./motion.js";
 
 const root = document.getElementById("app");
 const CUR = "forge.cur", LIST = "forge.list", TOASTS = "forge.toasts"; // sessionStorage: the selected row, the address of the last list, and the sticky toasts, which survive a load until they are closed
@@ -43,7 +44,10 @@ const titleOf = ({ route, home, counted, track, start }) => {
   const at = placeOf(route);
   return listTitle(at, home, counted ? talliesOf(counted, filterOf(at, counted)).needs : 0);
 };
+let shot = null; // what is on the screen, as motion.js reads it, before the draws that are on their way; its rows only when new data of Home comes
+const placeKey = () => hrefOf(state.route) + " " + widthNow() + " " + innerWidth;
 const update = (patch) => {
+  if (state.home && (!shot || (patch.home && !shot.rows))) shot = look(root, placeKey(), !!patch.home);
   state = { ...state, ...patch };
   if (patch.route && isList(state.route.page)) store(LIST, state.under = underOf(state.route, state.under));
   if (swapped({ view: onScreen, floor: !!root.querySelector(".floor") }, shownAt(baseOf(state.route), state.under, fits))) keepPlace();
@@ -507,6 +511,7 @@ function App() {
   }, []);
   useEffect(() => { if (stream === followed) return; const t = setTimeout(() => follow(stream), live ? REST : 0); return () => clearTimeout(t); }, [stream]); // the rows with no track are passed too
   useEffect(() => { for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
+  useLayoutEffect(() => { const was = shot; shot = null; if (was) play(root, was, placeKey()); });
   useEffect(() => { if (home) mark(selected()); }); // each draw can bring, drop or repaint the row
   useEffect(() => { filterBacklog(); edges(); keepScroll(); });
   useEffect(() => { root.querySelector(".cur")?.scrollIntoView({ block: "nearest" }); }, [at?.path, !!at && !!home, floor]); // the list got narrower, its row was picked by the address, whose rows come later, or List or Floor took the other's place

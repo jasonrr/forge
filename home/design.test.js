@@ -44,7 +44,7 @@ test("the text colours can be read on each surface, in light and in dark (4.5 to
 });
 
 test("the CSS has no class that nothing draws", () => {
-  const code = ["app/views.js", "app/chat.js", "app/main.js", "app/taps.js", "app/logic.js", "markdown.js", "page.js", "chat-page.js"]
+  const code = ["app/views.js", "app/chat.js", "app/main.js", "app/motion.js", "app/taps.js", "app/logic.js", "markdown.js", "page.js", "chat-page.js"]
     .map((f) => readFileSync(new URL("./" + f, import.meta.url), "utf8").replace(/^(export )?const [A-Z_]*(CSS|SLIM) = `[^]*?`;$/gm, "")).join("\n");
   const classes = new Set([...(CSS + CHAT_CSS).replace(/url\([^)]*\)/g, "").matchAll(/\.([a-z][\w-]*)/gi)].map((m) => m[1]));
   // The first letters of a class that the code puts together: a tone or an open tab, a table cell, a word of highlighted code, a status group, a width, a part of the strip.

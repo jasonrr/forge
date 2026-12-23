@@ -76,7 +76,7 @@ test("a row's small texts: the phase in one word, where it runs, and how long ag
 
 test("traceOf: 24 buckets as bars, a cross for a failed tool, a tick for a commit, yellow where the run waited; no activity is a quiet line", () => {
   const zero = () => Array(24).fill(0), a = { step: 300, end: 0, tools: zero(), failed: zero(), waiting: zero(), commits: zero() }, count = (t, k) => (Object.fromEntries(t.paths)[k]?.match(/M/g) ?? []).length;
-  const none = traceOf(null);
+  const none = traceOf(null); // the newest bucket's bars are a path of their own, "now": they grow in (motion.js)
   assert.deepEqual([none.width, none.paths.map(([k]) => k), count(none, "base")], [72, ["base"], 24]);
   a.tools[4] = 9; a.tools[6] = 1; a.failed[4] = 1; a.commits[6] = 2; a.waiting[7] = 300; a.waiting[8] = 300; a.waiting[9] = 20;
   const one = traceOf(a), two = traceOf(a, 2);

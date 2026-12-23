@@ -567,6 +567,31 @@ async function main() {
     await run("{ const f = document.querySelector('.hopen [name=q1]'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); f.focus(); }");
     await tap("Escape"); await tap("Escape"); await sure("Escape closes the open part, and the focus is on its token", "!document.querySelector('.hopen') && !!document.activeElement.closest('.ftok')?.dataset.row.includes('c6')");
     await run("localStorage.removeItem('forge.view')"); await size(1280, 800);
+    // Motion: a track that comes to need the person goes to its new place; the end is the same with and without motion, and only transform and opacity move.
+    const seenNow = "(() => { window.__runs = []; const f = Element.prototype.animate; if (!f.__ours) { Element.prototype.animate = function (frames, o) { __runs.push({ id: o.id, ms: o.duration, row: this.dataset?.row ?? null, css: [...new Set(frames.flatMap(Object.keys))].join() }); return f.call(this, frames, o); }; Element.prototype.animate.__ours = true; } window.__first = document.getAnimations().filter((a) => a.id).length; })()";
+    const spots = "JSON.stringify([...document.querySelectorAll('.hrow, .ftok')].map((e) => { const b = e.getBoundingClientRect(); return [e.dataset.row, Math.round(b.left), Math.round(b.top)]; }))", ends = {};
+    for (const view of ["list", "floor"]) for (const reduced of [false, true]) {
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: reduced ? "reduce" : "no-preference" }] });
+      const name = view + (reduced ? ", reduced motion" : "");
+      await size(1650, 900); await go("/?view=" + view, "!!document.querySelector('[data-row*=c9]')"); await run(seenNow);
+      if (await run("window.__first")) lines.push("motion: something moves on the first draw: " + name);
+      const spot = "getComputedStyle(document.querySelector('[data-row*=c9]')).transform";
+      await run("window.__styles = []; (function t() { window.__styles.push(" + spot + "); if (__styles.length < 60) requestAnimationFrame(t); })()");
+      seeded.run.activity.tools[23] = 0; seeded.run.activity.waiting[23] = 0; await seeded.hooks.onChange(); await new Promise((r) => setTimeout(r, 300));
+      const column = "document.querySelector('[data-row*=c9]').dataset.column", from9 = await run(column);
+      asks(true); seeded.run.activity.tools[23] = 6; await seeded.hooks.onChange();
+      await sure("the track needs the person, " + name, "document.querySelector('[data-row*=c9]').matches('.g-needs')");
+      const to9 = await run(column); if (view === "floor" && (from9 !== "1" || to9 !== "4")) lines.push("motion: the token went from column " + from9 + " to " + to9 + ", not from Plan to Merge");
+      await until("!document.querySelector('.ghost') && document.getAnimations().every((a) => !a.id)"); await until("__styles.length >= 60"); // a ghost goes when its motion is over, a moment after
+      const ran = await run("__runs"), moved = await run("__styles.some((s) => s !== 'none')"), ids = [...new Set(ran.map((r) => r.id))];
+      if (reduced ? ran.length || moved : !moved || !["move", "icon", ...(view === "list" ? ["grow"] : [])] /* a token has no strip */.every((x) => ids.includes(x))) lines.push("motion: " + name + ": " + (moved ? "the row moved" : "the row did not move") + ", ran: " + ids);
+      for (const r of ran) if (r.ms >= 250 || !/^(transform|opacity|transform,opacity)$/.test(r.css)) lines.push("motion: " + r.id + " takes " + r.ms + " ms and changes " + r.css);
+      if ((await run(spot)) !== "none" || (await run("!!document.querySelector('.ghost')"))) lines.push("motion: something is left over: " + name);
+      ends[view] ??= await run(spots); if (ends[view] !== (await run(spots))) lines.push("motion: another end with reduced motion: " + view);
+      await go("/?view=" + view, "!!document.querySelector('[data-row*=c9]')"); if (ends[view] !== (await run(spots))) lines.push("motion: the end is not what a reload draws: " + view);
+      asks(false); seeded.run.activity.waiting[23] = 300; await seeded.hooks.onChange();
+    }
+    await send("Emulation.setEmulatedMedia", { features: [] });
     // One request, drawn in the row and in the card of its open track: one tap turns both off, and sends one POST.
     asks(true); await seeded.hooks.onChange();
     const both = "[...document.querySelectorAll('.cur [data-do], .track .tcd button')]", tapped = both + ".length >= 3 && " + both + ".every((b) => b.disabled) && ";

@@ -66,7 +66,7 @@ test("the shell: the page's head, and an empty app", async () => {
     assert.ok(r.body.endsWith('<body><div id="app"></div></body></html>'));
     assert.ok(!r.body.includes("home.js"));
   }
-  for (const p of ["/app/logic.js", "/app/taps.js", "/app/chat.js", "/app/views.js", "/app/main.js"]) assert.equal((await app()(rq(p))).headers["content-type"], "text/javascript; charset=utf-8", p);
+  for (const p of ["/app/logic.js", "/app/taps.js", "/app/chat.js", "/app/views.js", "/app/motion.js", "/app/main.js"]) assert.equal((await app()(rq(p))).headers["content-type"], "text/javascript; charset=utf-8", p);
 });
 
 test("the theme is set before the first paint: a plain script of Home's own, before the styles, and nothing inline", async () => {

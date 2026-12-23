@@ -465,14 +465,14 @@ export const phaseWord = (phase) => (phase ? SHORT[phase.word] ?? phase.word : "
 const WHERE = { terminal: "Terminal", forge: "Forge", sandbox: "Sandbox" };
 export const whereOf = ({ runs }) => ({ place: WHERE[runs?.where] ?? "", model: runs?.model ?? "" });
 export const ago = (ms, now = Date.now()) => { if (!ms) return ""; const m = Math.max(0, Math.floor((now - ms) / 60000)); return m < 1 ? "now" : m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d"; };
-// The activity strip as SVG path data. a: `t.activity` or null; bars: how many bars one bucket gets. A bar is 2 wide and 1 apart, the strip 20 high: marks in the top 5, bars in the lower 14. Yellow: the run waited for the person most of the bucket.
+// The activity strip as SVG path data. a: `t.activity` or null; bars: how many bars one bucket gets. A bar is 2 wide and 1 apart, the strip 20 high: marks in the top 5, bars in the lower 14. Yellow: the run waited for the person most of the bucket. now: the work bars of the newest bucket, which grow in when they change (motion.js).
 export function traceOf(a, bars = 1) {
-  const n = 24, w = 3 * bars, p = { base: "", quiet: "", work: "", wait: "", commit: "", failed: "" }, top = a ? Math.max(4, ...a.tools) : 1;
+  const n = 24, w = 3 * bars, p = { base: "", quiet: "", work: "", now: "", wait: "", commit: "", failed: "" }, top = a ? Math.max(4, ...a.tools) : 1;
   const seen = a ? a.tools.findIndex((v, i) => v || a.waiting[i] || a.commits[i]) : -1; // before the first sign of life there is only the line
   for (let i = 0; i < n; i++) {
     const x = i * w, wait = !!a && a.waiting[i] >= a.step / 2, h = !a || seen < 0 || i < seen ? 1 : a.tools[i] ? Math.max(4, Math.round(14 * Math.sqrt(a.tools[i] / top))) : 3;
     if (wait) { let j = i + 1; while (a.waiting[j] >= a.step / 2) j++; if (!(a.waiting[i - 1] >= a.step / 2)) p.wait += `M${x} 15h${(j - i) * w - 1}v5H${x}z`; } // one block for a wait of any length
-    else for (let b = 0; b < bars; b++) p[h === 1 ? "base" : a.tools[i] ? "work" : "quiet"] += `M${x + 3 * b} ${20 - h}h2v${h}h-2z`;
+    else for (let b = 0; b < bars; b++) p[h === 1 ? "base" : !a.tools[i] ? "quiet" : i === n - 1 ? "now" : "work"] += `M${x + 3 * b} ${20 - h}h2v${h}h-2z`;
     const c = Math.min(Math.max(x + w / 2, 3), n * w - 3);
     if (a?.failed[i]) p.failed += `M${c - 2} .5l4 4M${c + 2} .5l-4 4`;
     if (a?.commits[i]) p.commit += `M${a.failed[i] ? (c < n * w - 6 ? c + 3 : c - 5) : c - 1} 0h2v5h-2z`; // beside the cross of the same bucket
