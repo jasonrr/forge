@@ -56,3 +56,4 @@ None.
 ## Deviations
 
 - T1 commit ce77037c — deviation: the check that the rule "each column of a drawn Floor has room" can fail uses `drawnOf(s.at, s.width + FLOOR + 56)`, not the plan's `+ 1044` (the width is 0 in a small window, so `+ 1044` drew no Floor) — not fixed: none
+- T2 commits 3f9cef50, 9ed6d708, 69464e66 — deviation: after a picture at 1100 px Jason confirmed 1044 for `FLOOR` and asked that the words "no phase" of a token are not drawn where they do not fit (`.fst .hpn` wraps out of its one line); two walks set the seed's c9 to the merge phase and back, because the seed has no track in a right-hand column; rule u of the layout check scrolls a control to the middle sideways too; the open part of a token is `min(820px, 100cqw - 196px)` wide beside a peek; the peek's shadow is `#0008`; a token's button shrinks with an ellipsis only after its status word has no room left ("Open…" at 145 px) — not fixed: none
