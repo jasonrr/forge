@@ -465,8 +465,9 @@ def verify_dispatcher(pane, kind, address):
         raise ValueError('return address unavailable')
 
 
-def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None):
-    if kind not in ('claude', 'codex', 'pi', 'omp') or not os.path.isabs(socket) or not os.path.isabs(cwd):
+def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, mode=None):
+    if (kind not in ('claude', 'codex', 'pi', 'omp') or not os.path.isabs(socket) or not os.path.isabs(cwd)
+            or mode not in (None, 'ask', 'auto', 'yolo')):
         raise ValueError('invalid launch')
     name = 'forge-' + secrets.token_hex(12)
     args = [kind]
@@ -484,6 +485,10 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None):
         # An app-server of its own; a selected shared server keeps --remote. No --cd: the pane starts in the checkout,
         # and --cd with --remote makes Codex ask for trust of a linked worktree of a trusted repository (2026-12-21).
         args = ['sh', str(START), *args]
+    # Forge's hook denies a never-ask Claude's permission requests (#880). At `ask`, unset it: a tmux server that a
+    # never-ask agent started passes the variable on. `env` execs the agent, so `owned` sees the same process.
+    if kind == 'claude' and mode:
+        args = ['env', *(['-u', 'FORGE_NEVER_ASK'] if mode == 'ask' else ['FORGE_NEVER_ASK=1']), *args]
     stage = 'native create'
     try:
         create = ['new-session', '-d', '-s', name, '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args]
@@ -555,6 +560,11 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None):
         raise LaunchUncertain(f"{name}; {stage}") from None
 
 def main():
+    options = {}
+    # Counted from the command's own length, so a brief that is the text `--mode` stays a brief.
+    own = {'launch': 7, 'launch-selected': 8, 'launch-worker': 9}.get(sys.argv[1] if len(sys.argv) > 1 else None)
+    if own and len(sys.argv) == own + 2 and sys.argv[-2] == '--mode':
+        sys.argv, options = sys.argv[:-2], {'mode': sys.argv[-1]}
     try:
         if len(sys.argv) == 3 and sys.argv[1] == 'select-server':
             print(json.dumps(select_server(sys.argv[2]), separators=(',', ':')))
@@ -579,7 +589,7 @@ def main():
                 raise ValueError('context changed')
             if select_server(selected['socket']) != selected:
                 raise ValueError('server changed')
-            options = {'selected': selected}
+            options['selected'] = selected
             if sys.argv[5] == 'codex':
                 options['remote'] = 'unix://' + address['socket_path']
             print(json.dumps(launch(selected['socket'], *sys.argv[4:], **options), separators=(',', ':')))
@@ -599,9 +609,9 @@ def main():
             verify_dispatcher(pane, dispatcher, address)
             verify_dispatcher(pane, dispatcher, address)
             selected = {key: pane[key] for key in ('socket', 'server_pid', 'server_started')}
-            print(json.dumps(launch(pane['socket'], checkout, worker, model, brief, selected), separators=(',', ':')))
+            print(json.dumps(launch(pane['socket'], checkout, worker, model, brief, selected, **options), separators=(',', ':')))
         elif len(sys.argv) == 7 and sys.argv[1] == 'launch':
-            print(json.dumps(launch(*sys.argv[2:]), separators=(',', ':')))
+            print(json.dumps(launch(*sys.argv[2:], **options), separators=(',', ':')))
         elif len(sys.argv) == 2 and sys.argv[1] == 'codex-address':
             print(json.dumps(codex_address(), separators=(',', ':')))
         elif len(sys.argv) == 4 and sys.argv[1] == 'codex-report':

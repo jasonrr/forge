@@ -24,7 +24,7 @@ From a skill that is already in the track's worktree: the checkout exists, so ma
 
 ### Agent
 
-Your kind is the agent you are: `claude`, `codex`, `pi` or `omp`. It must be an `id` in `orca agent installed --json` (`.result.agents[].id`); any other kind: do not dispatch, say why and offer to work in this session. A `codex` start is the one below, not `orca agent launch`. For claude, pi or omp, write the first prompt (the brief) to `<checkout>/.forge-brief.md`, then:
+Your kind is the agent you are: `claude`, `codex`, `pi` or `omp`. It must be an `id` in `orca agent installed --json` (`.result.agents[].id`); any other kind: do not dispatch, say why and offer to work in this session. A `codex` start is the one below, not `orca agent launch`, and so is a Claude at `auto` or `yolo` (**Claude at auto or yolo** in `README.md`). For pi, omp or a Claude at `ask`, write the first prompt (the brief) to `<checkout>/.forge-brief.md`, then:
 
     orca agent launch --agent <kind> --worktree "path:<checkout>" --surface terminal --prompt "Read .forge-brief.md in this folder, delete it, then follow it." --json
 
@@ -33,6 +33,12 @@ Your kind is the agent you are: `claude`, `codex`, `pi` or `omp`. It must be an 
 If the launch fails after the checkout exists, the checkout stays: tell the human its path and offer to go on there in this session.
 
 From /forge:start: the same command, with the skill's first prompt and no model.
+
+**Claude at `auto` or `yolo`:** `orca agent launch` takes no environment and no agent arguments (`--help`, Orca 1.4.316), so write the brief to `<checkout>/.forge-brief.md`, then:
+
+    orca terminal create --worktree "path:<checkout>" --command 'env FORGE_NEVER_ASK=1 claude -- "Read .forge-brief.md in this folder, delete it, then follow it."' --json
+
+With a resolved model, add `--model <resolved-model>` after `claude`; with none, Claude uses its own default. The child's handle is `.result.terminal.handle`. Orca types this one start line into the new terminal's shell, and nothing else is typed. Orca's setting for new agents does not apply to this start: Claude takes its permission mode from the person's own Claude settings. If the command fails, do not run it again: tell the human what Orca said. From /forge:start: as the codex paragraph below does with `.forge-start.txt`, with no model.
 
 **codex:** write the brief to `<checkout>/.forge-brief.md`, then:
 

@@ -52,3 +52,7 @@ Relay-owned sessions use the relay. Otherwise, if the human explicitly selects a
 6. Otherwise: none. The skill's plain branch applies.
 
 To add a multiplexer: add its file with the same headings, add its line to Detect above, and add its name to `ADAPTERS` in `hooks/multiplexers.test.sh`.
+
+## Claude at auto or yolo
+
+Know the mode before you start an agent: what the human said, else the `--mode` or `mode:` line you were given, else the `mode:` line that `bash <plugin>/hooks/dev-loop.sh` prints, else `ask`. At mode `auto` or `yolo`, start every Claude agent (a build agent, a reviewer, the agent of /forge:start) with `env FORGE_NEVER_ASK=1` in front of `claude`. In an argv JSON these are two elements, `"env","FORGE_NEVER_ASK=1"`, before `"claude"`. Forge's hook then denies each permission at once, so no dialog waits for the person. It does so only while Claude's own permission mode is auto, bypassPermissions or dontAsk: in another mode Claude asks for ordinary work, and those requests stay as they are. The agent can still ask a question with AskUserQuestion. A command that matches one of the person's own `permissions.ask` rules is denied too. At mode `ask`, and for codex, pi and omp, add nothing.
