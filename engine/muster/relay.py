@@ -1249,11 +1249,10 @@ def slim(event, actions=None):
         # pi sends the tool name first and its arguments in a later update.
         key = update.get("toolCallId")
         remember = actions is not None and isinstance(key, str) and key
-        name = update.get("name")
-        if remember and update["sessionUpdate"] == "tool_call_update":
-            name = name or actions.get(key)
+        previous = actions.get(key) if remember and update["sessionUpdate"] == "tool_call_update" else None
+        name = update.get("name") or previous
         derived = chat.tool_detail(name, update.get("rawInput"), update.get("title"), update.get("locations"))
-        if remember and not update.get("name") and not update.get("rawInput") and update["sessionUpdate"] == "tool_call_update":
+        if previous and name == previous and not update.get("rawInput"):
             # A status alone cannot refine the operation inferred from the tool's arguments.
             derived.pop("operation", None)
         if remember:

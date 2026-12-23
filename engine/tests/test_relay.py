@@ -1464,5 +1464,6 @@ def test_status_does_not_reset_shell_operation():
     relay.slim({"update": {**update, "sessionUpdate": "tool_call", "title": "ctx_execute"}}, actions)
     shell = relay.slim({"update": {**update, "rawInput": {"language": "shell"}}}, actions)
     assert shell["update"]["operation"] == "execute"
-    done = relay.slim({"update": {**update, "status": "completed"}}, actions)
-    assert "operation" not in done["update"]
+    for extra in ({}, {"name": "ctx_execute"}):
+        done = relay.slim({"update": {**update, "status": "completed", **extra}}, actions)
+        assert "operation" not in done["update"]
