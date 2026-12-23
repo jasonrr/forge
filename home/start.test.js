@@ -765,5 +765,5 @@ test("POST /start names each saved picture to the agent, by a path the server ma
     assert.equal(f.calls.some((c) => c.args?.includes("worktree") && c.args.includes("add")), false);
     assert.equal(f.opened.length, 0);
   }
-  assert.equal((await start(ids)).r.toast.text.includes("At most 4 pictures in one request."), true);
+  assert.equal((await start(ids)).r.toast.text.includes("At most 4 pictures in one start."), true);
 });

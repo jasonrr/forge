@@ -179,7 +179,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const { dir, off } = await pictures();
     if (off) return { no: off };
     const paths = await Promise.all(ids.map((id) => pathOf(dir, id)));
-    return paths.includes(null) ? { no: "A picture is missing. Add it again." } : { paths };
+    return paths.includes(null) ? { no: `Picture ${paths.indexOf(null) + 1} is missing. Remove it and add it again.` } : { paths }; // its number: the page still draws each one
   };
   // One at a time, for what makes or changes a checkout, opens an agent or reads everything again (/start, /next, /pause, /doc, /refresh), and for the release origin's answer.
   // refuse(text): the answer to a tap that comes while another action runs.
@@ -884,7 +884,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         }
         const title = issue ? issue.title : (form.get("title") ?? "").trim();
         if (!title) return back("Pick an issue or type a title.", "what");
-        const kept = await pathsOf(form.getAll("image"), "request");
+        const kept = await pathsOf(form.getAll("image"), "start");
         if (kept.no) return back(kept.no, "what");
         const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
           brief: (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call, pictures: kept.paths });

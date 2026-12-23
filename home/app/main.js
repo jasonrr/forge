@@ -208,7 +208,7 @@ const pickBy = (el) => choose(el.dataset.pick, el.type === "checkbox" ? el.check
 // Pictures for a start, from its button, a paste or a drop. None for a draft's start (the server drops them), and none while the form is on its way.
 const addPictures = (files) => {
   if (!state.pick || state.route.params.draft || startForm()?.inert) return;
-  const { take, refused } = takeable(files, state.pick.pics.length, "request");
+  const { take, refused } = takeable(files, state.pick.pics.length, "start");
   for (const title of refused) say({ tone: "stop", title, sticky: false });
   if (!take.length) return;
   // ponytail: the blob address of a start that ran is not let go, as the same dialog can hold it again when something was added since. Ceiling: it goes with the page.

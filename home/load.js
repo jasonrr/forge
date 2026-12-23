@@ -312,7 +312,7 @@ export function createLoader(A) {
       if (way === "sandboxed") { // Sandboxed: an agent tab in the main checkout reads the work, then starts a run for it. /forge:start makes no worktree first, so a run start leaves none behind
         if (fromPaused) return { ok: false, field: "place", message: "This issue was paused with work on its branch. Pick Terminal or In Forge to resume it." }; // the engine would start a fresh branch from the base
         say("Opening the agent…");
-        return { ok: true, path: root, task: { skill: "start", args: startArgs({ issue, title, brief, mode, agent: kindFor(agent.key), pictures }) } };
+        return { ok: true, path: root, task: { skill: "start", args: startArgs({ issue, title, brief, alsoIssue, mode, agent: kindFor(agent.key), pictures }) } };
       }
       await this.git(["fetch", "-q", "origin", "main"], root, on);
       const has = (b) => this.hasBranch(root, on, b), onOrigin = (b) => this.onOrigin(root, on, b);

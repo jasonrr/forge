@@ -1061,7 +1061,7 @@ test("send with pictures: a bad id, a picture that is gone and a fifth one send 
   await term.f.core.loadMuster(null, { changed() {} }, true);
   const good = (await upload(relay.app)).id, missing = "00000000-0000-0000-0000-000000000000.png";
   for (const [{ f, app }, chat] of [[relay, "ab12cd34"], [term, "s1"]]) {
-    for (const id of ["../x.png", missing, ""]) assert.deepEqual(await sendWith(app, "hi", [good, id], chat), refused("A picture is missing. Add it again."));
+    for (const id of ["../x.png", missing, ""]) assert.deepEqual(await sendWith(app, "hi", [good, id], chat), refused("Picture 2 is missing. Remove it and add it again."));
     assert.deepEqual(await sendWith(app, "hi", Array(5).fill(good), chat), refused("At most 4 pictures in one message."));
     assert.deepEqual(mus(f), []);
   }

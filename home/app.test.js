@@ -1100,7 +1100,7 @@ test("takeable: which files become pictures of a message, and why another does n
   assert.deepEqual(takeable([a, b, c, d, e], 0), { take: [a, b, c, d], refused: [four] });
   assert.deepEqual(takeable([a, b], 3), { take: [a], refused: [four] });
   assert.deepEqual(takeable([a, b], 6), { take: [], refused: [four] });
-  assert.deepEqual(takeable([a, b], 3, "request"), { take: [a], refused: ["At most 4 pictures in one request."] }); // Start work's
+  assert.deepEqual(takeable([a, b], 3, "start"), { take: [a], refused: ["At most 4 pictures in one start."] }); // Start work's
   assert.deepEqual(takeable([f("x.pdf", "application/pdf"), f("y.png", "image/png", MAX_PICTURE + 1), a], 3), { take: [a], refused: ["Not a PNG, JPEG, GIF or WebP picture: x.pdf", "A picture is at most 7 MiB: y.png"] });
 });
 
