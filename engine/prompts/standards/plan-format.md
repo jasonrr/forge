@@ -2,9 +2,11 @@
 
 Write a plan a fresh agent with no other context can execute. Each task is later given, alone, to a coder
 that sees nothing else of the plan, so every task must stand on its own. Read the code the design touches before
-you write a task about it, and name the existing in-repo pattern each task follows. Read `docs/learnings.md` and the
-files in `docs/decisions/` that touch the same code too, when the repository has them, and name in the plan the ones
-you followed.
+you write a task about it, and name the existing in-repo pattern each task follows. Open `docs/learnings.md` when
+present. If it has a `## Subjects` heading with links into `docs/learnings/`, it is an index: use each line's description
+to read only the linked subjects the work touches. If none apply, read no subject files. Otherwise, if the file is
+present but not an index, read it as a flat file. Read the files in `docs/decisions/` that touch the same code, and
+name in the plan the decisions and lessons you followed.
 
 The file is the one your instructions name under `docs/plans/`.
 
