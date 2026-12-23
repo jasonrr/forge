@@ -259,10 +259,13 @@ const confirmForm = ({ text, action, fields, label, back, code = false }) => {
 // The page that asks before an answer that cannot be taken back. Nothing has run when it is drawn. A click beside the window (the shade) goes back.
 export const confirmPage = (o) => layout("Confirm", `<a class="shade" href="${esc(o.back)}" aria-label="Cancel"></a><div class="dlg small"><header class="bar"><h1>Confirm</h1><span class="grow"></span>${link(o.back, "✕", "btn secondary")}</header>${confirmForm(o)}</div>`);
 
-// The release origin's page: no shade, no script. fields: a confirm; said: { title, text, again } a result or a refusal.
-export const releasePage = ({ title, text, fields, label, back, code = false, said }) => layout(title, `<div class="dlg small"><header class="bar"><h1>${esc(title)}</h1></header>${fields
-  ? confirmForm({ text, action: "/answer", fields, label, back, code })
-  : `<div class="pad confirm">${said.title ? `<p><b>${esc(said.title)}</b></p>` : ""}${said.text ? `<p>${esc(said.text)}</p>` : ""}<div class="line">${said.again ? link(said.again, "Try again", "btn secondary") : ""}${link(back, "Back to Home", "btn secondary")}</div></div>`}</div>`);
+// The release origin's page: no shade, no script. fields: a confirm; said: { title, text, tone, again } a result or a refusal.
+export const releasePage = ({ title, text, fields, label, back, code = false, said }) => {
+  const returning = title === "Release now" && said?.tone === "done";
+  return layout(title, `<div class="dlg small"><header class="bar"><h1>${esc(title)}</h1></header>${fields
+    ? confirmForm({ text, action: "/answer", fields, label, back, code })
+    : `<div class="pad confirm">${said.title ? `<p><b>${esc(said.title)}</b></p>` : ""}${said.text ? `<p>${esc(said.text)}</p>` : ""}${returning ? "<p>Returning to Home in 2 seconds.</p>" : ""}<div class="line">${said.again ? link(said.again, "Try again", "btn secondary") : ""}${link(back, "Back to Home", "btn secondary")}</div></div>`}</div>`, returning ? `<meta http-equiv="refresh" content="2;url=${esc(back)}">` : "");
+};
 
 // What a row asks, as data: its open requests, else the command its agent wants approved, else the Reply box (with the agent's questions, when it named them). null: nothing.
 export const askFor = (lane, row, repo = "", releaseBase = "") => (row.requests?.length ? { requests: row.requests.map((q) => reqOf(q, repo, releaseBase)) }

@@ -408,7 +408,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // An API's answer for what is not there. While the first load still runs nobody knows, so it is not a 404: the app offers Try again.
   const missing = (error, status = 404, more = {}) => { const known = core.loaded; return { status: known ? status : 503, headers: JSON_HEAD, body: JSON.stringify(known ? { error, ...more } : { error: "Home is still loading." }) }; };
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
-  let releasing = null; // the release answer that runs now: { key, page }
+  let releasing = null; // the release answer that runs now: { key, answer }
   // The release origin: the release page and its stylesheet, nothing else. Every outcome is a 200 page of its own and never the server's `said`, so the app origin shows no toast for it.
   // Threat: a release server that served the whole app would let a script in any page reach the release code's page. Controls: RELEASE_CSP, this route list, and core.answer's `release` flag.
   const releaseApp = async ({ method, path, query, form, other = "" }) => {
@@ -431,10 +431,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       // a reload of the result page posts the form again: harmless, the request is gone by then and the answer is "That request is gone…"
       // A second tap while the first runs gets the first one's result: the browser shows only the last answer, and Home shows none.
       const key = form.toString();
-      if (releasing?.key === key) return await releasing.page;
+      if (releasing?.key === key) return show(await releasing.answer);
       return await act(() => guard("/answer", id, async () => {
-        releasing = { key, page: ask(form.get("confirmed"), form.get("code")).then(show) };
-        try { return await releasing.page; } finally { releasing = null; }
+        releasing = { key, answer: ask(form.get("confirmed"), form.get("code")) };
+        try { return show(await releasing.answer); } finally { releasing = null; }
       }, refuse), (text) => refuse(text));
     } catch (e) { return page({ title: "That failed", text: `${e?.message ?? e}. It may have run: look at Home before you try again.` }); }
   };
