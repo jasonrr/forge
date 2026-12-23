@@ -300,7 +300,7 @@ const saveDoc = async (e) => {
 const taps = tapsOf(root); // the pressed buttons whose POST is on its way
 const typed = typedOf(root); // what a person typed or picked in an open row or on a track
 const onSubmit = async (e) => {
-  if (held(e.submitter)) return e.preventDefault(); // a tap that answers the same thing is on its way
+  if (e.target.inert || held(e.submitter)) return e.preventDefault(); // a tap that answers the same thing is on its way
   if (/^\/chat\/(?!end$)/.test(e.target.getAttribute("action"))) return; // chat.js posts the chat's forms; End session asks first, so it and its confirm are posted here
   if (e.target.matches(".docedit")) return saveDoc(e);
   if (e.target.matches(".hsearch")) { e.preventDefault(); return go(routeOf("/backlog?" + new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v)))); } // Enter in the search box: a new route
@@ -315,7 +315,6 @@ const onSubmit = async (e) => {
   if (confirm) running = confirm;
   if (start) { starting = form; form.inert = true; update({ said: { text: "Starting…" } }); } // inert: what is typed now would go with the form
   const result = await send(action, body, tap);
-  taps.end(tap);
   if (confirm && running === confirm) running = null;
   if (start) { form.inert = false; if (starting === form) starting = null; if (result.ok) drafts.ran(typing.params, typing.pick); }
   for (const d of form.querySelectorAll("details[open]")) d.open = false; // the agent menu it was picked from
@@ -335,6 +334,9 @@ const onSubmit = async (e) => {
   }
   // Refresh leads nowhere: the rail beside a track has one too, and its answer names a list.
   const base = baseOf(state.route), next = answered(action === "/refresh" ? { ...result, location: null } : result, { at, now: placeNow(track), openConfirm: state.confirm, own: confirm, route: track ? { page: "track", params: { repo: at.repo } } : state.route, under: track ? toClosed(base, state.under) : listRoute(state.under), start, offScreen: start && !form.isConnected });
+  // Keep the old question off until the refresh replaces it, even after delivery succeeds.
+  const waitForQuestion = result.ok && action === "/reply" && body.get("expectAsk") && next.load && !next.go;
+  if (!waitForQuestion) taps.end(tap);
   if (next.confirm) update({ confirm: { ...next.confirm, request, track } });
   else if (next.closes) update({ confirm: null });
   if (next.stays) { // the form stays as it is and says why; its choices are read again, because the refusal can be about one that changed
@@ -350,7 +352,7 @@ const onSubmit = async (e) => {
     if (!moves) load();
     return;
   }
-  if (next.load) load();
+  if (next.load) load().finally(() => taps.end(tap));
 };
 
 const onClick = (e) => {
@@ -360,6 +362,8 @@ const onClick = (e) => {
   if (b?.dataset.open) { select(b.dataset.open); return update({ open: state.open === b.dataset.open ? null : b.dataset.open }); } // the row a person opens is the selected one: Enter never acts on another
   const made = e.target.closest("button[data-pick]");
   if (made) { pickBy(made); const box = made.dataset.pick === "q" && root.querySelector(".wq"); if (box) { box.value = ""; box.focus(); } return; }
+  const bare = e.detail < 2 && getSelection().isCollapsed && !e.target.closest("a, button, .hopen") && e.target.closest("[data-row]:not(:has(a.htt, a.hti))")?.querySelector("[data-open]"); // a row whose title leads nowhere (a release): a tap on it is one on what opens it, its chevron or its button. The second click of a double click may be on another row by now, and a drag that marked text is no tap
+  if (bare) return bare.click();
   const a = e.target.closest("a");
   if (!a || a.target || a.origin !== location.origin) return;
   if (a.matches(".toast .x")) { e.preventDefault(); return closeToast(state.toasts.find((t) => t.key === a.closest(".toast").dataset.key)); }

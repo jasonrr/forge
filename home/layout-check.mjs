@@ -329,7 +329,7 @@ async function main() {
         for (const l of await run("(" + overlaps + ")()")) lines.push(width + " " + label + ": " + l);
       }
     }
-    // A phone: opening a row, by a tap and by Enter, near the top, the middle and the end of the first, a middle and the last group, never hides a row of another group.
+    // A phone: opening a row, by a tap (in the middle on the title, where that is no link) and by Enter, near the top, the middle and the end of the first, a middle and the last group, never hides a row of another group.
     await send("Emulation.setTouchEmulationEnabled", { enabled: false }); // the walks press with a mouse and keys
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await send("Page.navigate", { url: base + "/" });
@@ -346,7 +346,7 @@ async function main() {
         if (!(await run("!!" + rowAt(key) + ".querySelector('button[data-open][data-do]')"))) continue; // Enter would run its step
         await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", text: "\r", windowsVirtualKeyCode: 13 }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", windowsVirtualKeyCode: 13 });
       } else {
-        const p = await run("(() => { const l = document.querySelector('.hlist'), r = " + rowAt(key) + "; l.scrollTop += r.getBoundingClientRect().top - l.getBoundingClientRect().top - " + (how === "middle" ? 300 : 24) + "; const b = r.querySelector('[data-open]').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()");
+        const p = await run("(() => { const l = document.querySelector('.hlist'), r = " + rowAt(key) + "; l.scrollTop += r.getBoundingClientRect().top - l.getBoundingClientRect().top - " + (how === "middle" ? 300 : 24) + "; const b = (" + (how === "middle") + " && r.querySelector('span.htt') || r.querySelector('[data-open]')).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()");
         for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 });
       }
       await until("!!" + rowAt(key) + ".querySelector('.hopen')"); await settle();
@@ -355,6 +355,12 @@ async function main() {
       if (how === "middle") for (const l of await run("(() => { const list = document.querySelector('.hlist'), out = [], hold = " + groupsHold + "; for (let y = 0; y <= list.scrollHeight - list.clientHeight; y += 13) { list.scrollTop = y; out.push(...hold(" + JSON.stringify(counts) + ", null)); } return [...new Map(out.map((l) => [l.split(' (scrolled')[0], l])).values()]; })()")) lines.push("390 " + what + ", scrolled: " + l);
       await run(rowAt(key) + ".querySelector('.hmore').click()"); await until("!document.querySelector('.hopen')");
     }
+    // A drag that marks the text of a title that is no link is no tap: the row stays closed.
+    const text = await run("(() => { const e = document.querySelector(\"[data-row*='t_live'] span.htt\"); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.left + 4, y: b.top + 9 }; })()"), drag = (type, by) => send("Input.dispatchMouseEvent", { type, x: text.x + by, y: text.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await drag("mousePressed", 0); await drag("mouseMoved", 40); await drag("mouseMoved", 90); await drag("mouseReleased", 90); await settle();
+    if (!(await run("getSelection().toString()"))) lines.push("390 a drag over a title marks no text");
+    if (await run("!!document.querySelector('.hopen')")) lines.push("390 a drag that marks the text of a title opens its row");
+    await run("getSelection().removeAllRanges()");
     // The same while the row above it is open with its tall part, which closes: also in a browser that does not hold the scroll place by itself.
     const [above, below] = ["run::harbor6:/r/harbor", "run::quarry1:/r/quarry"], openRow = async (key) => { await run(rowAt(key) + ".querySelector('[data-open]').click()"); await until("!!" + rowAt(key) + ".querySelector('.hopen')"); await settle(); };
     for (const anchor of ["auto", "none"]) {

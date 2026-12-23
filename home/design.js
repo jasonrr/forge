@@ -14,6 +14,6 @@ export const COLORS = {
 // light-dark() needs Chrome 123, Safari 17.5 or Firefox 120. An older browser would drop every colour that uses such a variable, so the light values stand first and the pairs come in an @supports block.
 export const themed = (css) => css.replace(/light-dark\(((?:var\([^)]*\)|[^,()])+),(?:var\([^)]*\)|[^()])+\)/g, "$1").replace(/color-scheme:[^;}]+/g, "color-scheme:light") + "\n@supports(color:light-dark(#000,#fff)){" + css + "}";
 export const TONES = ["you", "work", "wrap", "stop", "done", "idle"];
-export const TONE_LABEL = { you: "Needs you", work: "Working", wrap: "Wrapping up", stop: "Stuck", done: "Done", idle: "Nobody is working" };
+export const TONE_LABEL = { you: "Needs you", work: "Working", wrap: "Wrapping up", stop: "Stuck", done: "Done", idle: "Idle" };
 // The CSS custom properties web Home writes at :root, from the numbers above: --r-sm..--r-xl, --t-xs..--t-xxl, --s-1..--s-6, and --f-<name> for each colour, which follows color-scheme.
 export const cssVars = () => [...Object.entries(RADIUS).map(([k, v]) => `--r-${k}:${v}px`), ...Object.entries(TEXT).map(([k, v]) => `--t-${k}:${v}px`), ...Object.entries(SPACE).map(([k, v]) => `--s-${k}:${v}px`), '--f-body:"Helvetica Neue",Helvetica,Arial,sans-serif', ...Object.entries(COLORS).map(([k, [light, dark]]) => `--f-${k}:light-dark(${light},${dark})`)].join(";");
