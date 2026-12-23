@@ -1820,8 +1820,14 @@ def show_update(m, check, out):
         out("manual: show (not a git clone; left alone)")
         return True
     if check:
-        out("installed: show (forge update pulls it)")
-        return True
+        (status, head), (asked, tip) = (m.run(["git", "-C", str(path), *args], timeout=30, cwd=path)
+                                        for args in (("rev-parse", "HEAD"), ("ls-remote", "origin", "HEAD")))
+        head, tip = head.strip(), tip[:40]
+        if status or asked or not SHA.fullmatch(head) or not SHA.fullmatch(tip):
+            out("installed: show (forge update pulls it)")  # what is new could not be read
+            return True
+        out(f"current: show ({head[:12]})" if head == tip else f"available: show ({head[:12]} → {tip[:12]})")
+        return head == tip
     for step, argv in (("git pull", ["git", "-C", str(path), "pull", "--ff-only"]), ("install.sh", ["bash", str(path / "install.sh")])):
         status, _ = m.run(argv, timeout=300, cwd=path)
         if status:

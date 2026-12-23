@@ -1,6 +1,7 @@
 // Update and restart from Home. Every command here is a stand-in: nothing updates, restarts or touches launchd.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { run } from "./adapter.js";
 import { checked, makeUpdate, startedByLaunchd } from "./update.js";
 
 const CHECK = `available: Forge checkout (2c6b177ffebc → 6fbf37b5346f; ancestry requires a fetch)
@@ -26,11 +27,12 @@ test("checked says why a checkout is refused", () => {
   assert.equal(got.refused, "working tree is not clean: a.json");
   assert.equal(got.update, false);
   assert.deepEqual(got.will, []);
-  assert.deepEqual(got.hand, []);
+  assert.deepEqual(got.hand, ["Has to wait for the Forge checkout: pi"]);
 });
 
 test("checked with everything current has nothing to update", () => {
   const got = checked("current: Forge checkout (6fbf37b5346f)\ninstalled: show (forge update pulls it)\n");
+  assert.deepEqual(got.hand, ["Could not see if this is new: show"]);
   assert.equal(got.update, false);
   assert.deepEqual(got.will, []);
   assert.equal(got.now, "6fbf37b");
@@ -45,12 +47,14 @@ test("checked refuses text with no state line", () => {
   assert.throws(() => checked("Forge requires uv and Python 3.11 or newer.\n"));
 });
 
+// The restart of muster serve goes through the login shell; the rest runs the command itself.
+const named = (cmd, args) => (args[0] === "-lic" && args[1] === "'forge' restart relay" ? "restart relay" : cmd === "forge" ? args.join(" ") : cmd);
 // answers: a command's name ("update", "restart relay", "node", "restart home") to its stand-in result.
 function rig(answers = {}, shut = async () => {}) {
   const calls = [], opened = [];
   const exec = async (cmd, args) => {
-    const name = cmd === "forge" ? args.join(" ") : cmd;
-    calls.push(`${cmd === "forge" ? "forge " : ""}${name}`);
+    const name = named(cmd, args);
+    calls.push(`${name === "node" ? "" : "forge "}${name}`);
     const answer = answers[name];
     return { code: 0, stdout: "", stderr: "", ...(typeof answer === "function" ? await answer() : answer) };
   };
@@ -147,7 +151,7 @@ test("startedByLaunchd needs both the name and launchd as the parent", () => {
 test("each step ends before the next one begins, and the pages get their time before Home goes", async () => {
   const log = [], slow = async (name, out) => { log.push(name); await new Promise((r) => setTimeout(r, 2)); log.push(name + " ended"); return out; };
   const u = makeUpdate({ launchd: true, forge: "forge", server: "/server.js", node: "node", wait: (ms) => slow("wait " + ms),
-    exec: (cmd, args) => slow(cmd === "forge" ? args.join(" ") : cmd, { code: 0, stdout: "", stderr: "" }) });
+    exec: (cmd, args) => slow(named(cmd, args), { code: 0, stdout: "", stderr: "" }) });
   await u.start(true, { shut: () => slow("shut"), open: () => log.push("open") });
   assert.deepEqual(log, [...["update", "shut", "restart relay", "node", "wait 3000", "restart home", "wait 30000"].flatMap((x) => [x, x + " ended"]), "open"]);
 });
@@ -176,4 +180,31 @@ test("a part that stops with only a trace on stderr is said", async () => {
 test("parentheses that do not hold the whole reason stay", () => {
   const rest = "(refresh exited 2); existing processes keep their imports (add --agents for idle ones)";
   assert.deepEqual(checked("failed: muster " + rest + "\nmanual: Orca (runtime 1.4 (old); check it)\n").hand, ["muster: " + rest, "Orca: runtime 1.4 (old); check it"]);
+});
+
+test("a check that says nothing on stdout gives what stands on stderr", async () => {
+  const r = rig({ "update --check": { code: 1, stderr: "Forge requires uv and Python 3.11 or newer.\n" } });
+  await assert.rejects(r.u.check(), /Forge requires uv/);
+});
+
+test("a failed part, and a failed restart of muster serve, are no success; a shell's greeting is not said", async () => {
+  const of = async (answers) => { let seen; const r = rig({ ...answers, "restart home": () => { seen = r.u.state().run.result; return {}; } }); await r.u.start(true, r.gate); return seen; };
+  assert.deepEqual(await of({ update: { code: 1, stdout: "current: Forge checkout (6fbf37b5346f)\nfailed: Claude Code (claude exited 1)\n" } }), { title: "Nothing was updated. Home restarted.", hand: ["Claude Code: claude exited 1"], bad: true });
+  const relay = await of({ update: { stdout: UPDATED }, "restart relay": { code: 1, stdout: "failed: muster serve (exit 1)\n" } });
+  assert.deepEqual([relay.hand, relay.bad], [["muster serve: exit 1"], true]);
+  const greeted = await of({ update: { stdout: UPDATED }, "restart relay": { stdout: "Welcome!\nrestarted: muster serve (relays keep running)\n" } });
+  assert.deepEqual([greeted.hand, greeted.bad], [[], false]);
+});
+
+test("a node that is gone is not taken for bad code", async () => {
+  const r = rig({ node: () => Promise.reject(new Error("ENOENT")) });
+  await r.u.start(false, r.gate);
+  assert.equal(r.u.state().run.title, "The new Home code could not be tried, so Home was not restarted.");
+});
+
+test("a path with a quote stays one word in the login shell", async () => {
+  const seen = [], u = makeUpdate({ launchd: true, forge: "/a b/it's/forge", server: "/s.js", node: "node", wait: async () => {}, exec: async (cmd, args) => { seen.push(args); return { code: 0, stdout: "", stderr: "" }; } });
+  await u.start(false, { shut: async () => {}, open() {} });
+  const { stdout } = await run("/bin/sh", ["-c", "printf '%s|' " + seen[0][1]]);
+  assert.equal(stdout, "/a b/it's/forge|restart|relay|");
 });

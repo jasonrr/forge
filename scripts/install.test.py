@@ -2194,7 +2194,14 @@ def update_pulls_show_and_runs_its_installer_when_it_is_a_clone():
         (folder / ".git").mkdir()
         rows.clear()
         assert u.show_update(m, True, rows.append) is True
-        assert ran == [] and rows == ["installed: show (forge update pulls it)"], (ran, rows)
+        assert rows == ["installed: show (forge update pulls it)"], (ran, rows)  # its commits could not be read
+        old, new = "a" * 40, "b" * 40
+        for tip, line in ((old, f"current: show ({old[:12]})"), (new, f"available: show ({old[:12]} → {new[:12]})")):
+            rows.clear()
+            m.run = lambda argv, timeout=120, cwd=None: (0, old + "\n" if "rev-parse" in argv else tip + "\tHEAD\n")
+            assert u.show_update(m, True, rows.append) is (tip == old) and rows == [line], rows
+        m.run = run
+        ran.clear()
         rows.clear()
         assert u.show_update(m, False, rows.append) is True
         assert ran == [(("git", "-C", str(folder), "pull", "--ff-only"), folder),

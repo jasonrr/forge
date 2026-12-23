@@ -123,7 +123,7 @@ The app's own rules, each from a fault a review found:
 
 ## Update and restart
 
-Update (`UpdateButton` in `views.js`) is in the rail's foot, at the end of the header on a phone, and in the code warning. Its box (`UpdateBox`) has these phases: `checking`, `ready` (what is new, and Update and restart, or Restart), `running` (the step; Close leaves the work on), `failed` (the reason; a button again where a retry can run) and `reload` (Home runs again, and a Start work text would be lost by a reload, so the person loads the page). `main.js` asks `GET /api/update` each second while a run is on, loads the page again when `boot` changes, and opens the box by itself for `failed` and `reload`, but never over a confirm or an open Start dialog: then it says it in a toast.
+Update (`UpdateButton` in `views.js`) is in the rail's foot, at the end of the header on a phone, and in the code warning. Its box (`UpdateBox`) has these phases: `checking`, `ready` (what is new, and Update and restart, or Restart), `running` (the step; Close leaves the work on), `failed` (the reason; a button again where a retry can run) and `reload` (Home runs again, and a Start work text or a picture in a chat would be lost by a reload, so the person loads the page). `main.js` asks `GET /api/update` each second while a run is on, loads the page again when `boot` changes, and opens the box by itself for `failed` and `reload`, but never over a confirm or an open Start dialog: then it says it in a toast.
 
 ## The state map
 

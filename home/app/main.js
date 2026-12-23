@@ -275,7 +275,7 @@ const closeDialog = () => {
   show(to);
 };
 // The Update box. It asks the server for the step each second, one loop at a time, also while it is closed: a request of minutes would be cut off by a phone's browser, and the server that began the work is not the one that ends it.
-const HOME_LOG = "~/Library/Logs/forge-home.log", SECOND = 1000;
+const HOME_LOG = "~/Library/Logs/forge-home.log", SECOND = 1000, AWAY = "Waiting for Home…";
 let askedU = 0, polling = false;
 const box = (patch) => update({ box: { ...state.box, ...patch } });
 const updateState = async () => { try { const r = await fetch("/api/update", { headers: JSON_HEAD, signal: AbortSignal.timeout(3000) }); return r.status === 200 ? await r.json() : null; } catch { return null; } };
@@ -296,7 +296,7 @@ const runUpdate = async (act) => {
   askedU++;
   box({ phase: "running", step: act === "update" ? "Updating Forge…" : "Restarting…", hand: [] });
   const r = await send("/update", [["act", act]], crypto.randomUUID());
-  if (!r.ok && !r.lost) return box({ phase: "failed", said: r.said ?? r.toast?.title });
+  if (!r.ok && !r.lost) return popUp({ phase: "failed", said: r.said ?? r.toast?.title });
   watchUpdate(r.boot ?? boot, state.box.step); // lost: the answer did not come, so the loop finds out what runs
 };
 const watchUpdate = async (boot, step) => {
@@ -306,6 +306,7 @@ const watchUpdate = async (boot, step) => {
   try {
     let result = null, missed = 0;
     for (;;) {
+      const asked = Date.now();
       const now = await updateState();
       if (now && now.boot !== boot) return restarted(result);
       if (now) {
@@ -314,16 +315,16 @@ const watchUpdate = async (boot, step) => {
         if (now.run.done) return popUp({ phase: "failed", said: now.run.title, hand: now.run.hand });
         result = now.run.result ?? result;
         if (now.run.step !== state.box.step) box({ step: now.run.step });
-      } else if (++missed >= 60) return popUp({ phase: "failed", boot: null, said: "Home does not answer. On its machine, look at " + HOME_LOG + "." });
-      else if (missed === 2) box({ step: "Waiting for Home…" });
+      } else if ((missed += Math.min(Date.now() - asked, 3000) + SECOND) >= 60 * SECOND) return popUp({ phase: "failed", boot: null, said: "Home does not answer. On its machine, look at " + HOME_LOG + "." });
+      else if (missed >= 2 * SECOND && state.box.step !== AWAY) box({ step: AWAY });
       await new Promise((r) => setTimeout(r, SECOND));
     }
   } finally { polling = false; }
 };
-// Another server answers. The page loads again for the new code of the app. Its toast is a sticky one, which a reload keeps, as it keeps what was typed in a row, on a track and in a chat (savedMap); only a Start work text is lost.
+// Another server answers. The page loads again for the new code of the app. Its toast is a sticky one, which a reload keeps, as it keeps what was typed in a row, on a track and in a chat (savedMap); only a Start work text, and pictures that wait in a chat, are lost.
 const restarted = (result) => {
   const { title, hand, bad } = result ?? { title: "Home restarted. Open Update to see what is left.", hand: [], bad: true }; // no result: this page slept while the work ended
-  if (drafts.any()) return popUp({ phase: "reload", said: title, hand });
+  if (drafts.any() || root.querySelector("#thumbs:not([hidden])")) return popUp({ phase: "reload", said: title, hand });
   say({ tone: bad ? "stop" : "done", title, text: hand.length ? "By hand: " + hand.join(" · ") : "", sticky: true });
   location.reload();
 };
@@ -331,7 +332,7 @@ const restarted = (result) => {
 const popUp = (patch) => {
   if (!state.confirm && state.route.page !== "start") return box({ ...patch, open: true });
   box(patch);
-  say({ tone: "stop", title: patch.said, text: [patch.phase === "reload" ? "Load the page again when your text is sent." : "", ...(patch.hand ?? [])].filter(Boolean).join(" · "), sticky: true });
+  say({ tone: "stop", title: patch.said, text: [patch.phase === "reload" ? "Load the page again when you have sent it." : "", ...(patch.hand ?? [])].filter(Boolean).join(" · "), sticky: true });
 };
 let opener = null, startOpen = false, boxOpen = false; // the link that opened Start work (or the button that opened the Update box), and whether each is drawn
 // Start work closed, whatever closed it: the focus goes back to what opened it, else (that is gone, hidden, or it was opened by an address) to the page's heading.
@@ -350,7 +351,7 @@ const show = (to, rest = false) => {
   const prev = state.route, moved = isElsewhere(route), { page } = route;
   const dialogStays = page === prev.page && (page !== "start" || hrefOf(route) === hrefOf(prev));
   if (dialogStays && (route.params.q ?? "") !== (prev.params.q ?? "")) { const box = root.querySelector(".hsearch [name=q]"); if (box) box.value = route.params.q ?? ""; } // another search: the box says it; typing after this stays
-  if (!dialogStays) { askedD++; update({ route, start: null, pick: pickOf(route), dlgFailed: false, said: null }); } // the dialog, or the other one, is closed: no answer for it is drawn
+  if (!dialogStays) { askedD++; update({ route, start: null, pick: pickOf(route), dlgFailed: false, said: null, ...(page === "start" && state.box ? { box: { ...state.box, open: false } } : {}) }); } // the dialog, or the other one, is closed: no answer for it is drawn
   if (moved) update({ route, confirm: null, track: null, gone: false, lostTrack: false, pendingTrack: null }); else { update({ route, pendingTrack: null }); closeConfirm(); } // the track's held data is the tab's it was read for: the load below brings this tab's
   clearTimeout(resting);
   if (rest) resting = setTimeout(loadTrack, REST); else loadTrack(); // another track, another tab, or the same one again
@@ -593,6 +594,7 @@ const watchBar = () => {
   root.addEventListener("pointerdown", (e) => { const s = e.target.closest(".hscroll"); drag = s && e.pointerType === "mouse" && !e.button ? { x: e.clientX, from: s.scrollLeft, on: false } : null; });
   addEventListener("pointermove", (e) => { const s = scroller(); if (!drag || !e.buttons || !s) return; drag.on ||= Math.abs(e.clientX - drag.x) > 5; if (drag.on) s.scrollLeft = drag.from - (e.clientX - drag.x); });
   addEventListener("click", (e) => { if (drag?.on && e.detail) { e.preventDefault(); e.stopPropagation(); } }, true); // the end of a drag is no tap. The next press begins anew, and a click by a key has no press (detail 0)
+  addEventListener("mousedown", (e) => { if (e.target.matches?.(".shade") || (e.detail > 1 && e.target.closest?.(".upd"))) e.preventDefault(); }); // the press beside a dialog, and the second one of a double click that opened or changed the Update box, take the focus out of it
   let hit = null; // the second click of a double click on a title can land on a button that this tap put there: another row's Merge, or a button of the peek that opened there, the shade or ✕ of a box that opened there, or the rail's button moved from under it. It presses nothing and picks nothing: a choice's label and its radio are one thing here
   addEventListener("click", (e) => { const on = e.target.closest("label") ?? e.target.closest("a, button, input"); if (e.detail > 1 && on !== hit && (on?.closest("[data-row], .track, .shade, .upd") || hit?.matches(".hrb"))) { e.preventDefault(); e.stopPropagation(); } else hit = on; }, true);
   root.addEventListener("focusin", (e) => { if (e.target.matches(".hscroll a:focus-visible")) e.target.scrollIntoView({ inline: "nearest", block: "nearest" }); });
