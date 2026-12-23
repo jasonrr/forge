@@ -693,9 +693,10 @@ def test_the_reject_option_of_a_question_is_a_denial(start):
     assert [e["how"] for e in seen if e["kind"] == "request-ended"] == ["denied"]
 
 
-@pytest.mark.parametrize("kind,form", [("claude", True), ("codex", False), ("pi", False)])
-def test_only_claude_is_told_that_a_form_can_be_shown(start, kind, form):
-    # with no elicitation.form, claude-agent-acp takes AskUserQuestion away, and the agent asks in plain text (#898)
+@pytest.mark.parametrize("kind,form", [("claude", True), ("codex", True), ("pi", False)])
+def test_claude_and_codex_are_told_that_a_form_can_be_shown(start, kind, form):
+    # with no elicitation.form, claude-agent-acp takes AskUserQuestion away, and the agent asks in plain text (#898);
+    # codex-acp answers Codex's question itself, with nothing (#909)
     run = idle(start, kind=kind)
     run.ask(op="send", text="CLIENT")
     assert ("elicitation" in json.loads(texts(events(run, turn_done)))) is form
@@ -757,6 +758,175 @@ def test_a_form_that_is_no_question_of_the_agent_is_declined(start, params):
     run.ask(op="send", text="FORM " + json.dumps(params))
     seen = events(run, turn_done)
     assert json.loads(texts(seen)) == {"action": "decline"} and not [e for e in seen if e["kind"] == "request"]
+
+
+OTHER = {"const": "None of the above", "title": "None of the above", "description": "Provide a different answer in the note field."}
+
+
+def codex_form(questions, late=False):
+    """What codex-acp 2.15.0 sends for request_user_input, or with late for request_user_input_async (seen live)."""
+    properties = {}
+    for i, (text, options) in enumerate(questions):
+        key = f"question_{i}" if late else f"color {i}"  # the agent's own ids, or the adapter's
+        properties[key] = {"title": text, "_meta": {"codex": {"isOther": True, "isSecret": False}}, "type": "string",
+                           **({"oneOf": [*({"const": o, "title": o} for o in options), OTHER]} if options else {})}
+        properties[key + "_note"] = {"type": "string", "title": "Additional answer or note",
+                                     "_meta": {"codex": {"questionId": key, "role": "user_note", "isSecret": False}}}
+    schema = {"type": "object", "properties": properties}
+    if late:
+        return {"sessionId": "s1", "mode": "form", "message": questions[0][0], "requestedSchema": schema, "_meta": {"codex": {"delivery": "async"}}}
+    return {"sessionId": "s1", "toolCallId": "t1", "mode": "form", "message": "Codex needs your input to continue.",
+            "requestedSchema": schema, "_meta": {"codex": {"autoResolutionMs": None}}}
+
+
+def test_the_questions_of_codex_are_requests_with_their_options(start):  # (#909)
+    run = idle(start, kind="codex")
+    shown, answer = answer_form(run, codex_form([["Which color?", ["Red", "Blue"]], ["Which size?", ["S", "L"]]]), ["Blue", "Skip"])
+    assert [e["tool"]["title"] for e in shown] == ["Which color?", "Which size?"]
+    assert [o["name"] for o in shown[0]["options"]] == ["Red", "Blue", "None of the above", "Skip"]
+    assert answer == {"action": "accept", "content": {"color 0": "Blue"}}
+    wait_state(run.id, "idle")
+
+
+def late_question(run, questions=(("Which color?", ["Red", "Blue"]),)):
+    run.ask(op="send", text="LATE " + json.dumps(codex_form(questions, late=True)))
+    seen = events(run, turn_done)
+    wait_state(run.id, "blocked")
+    assert not [e for e in seen if e["kind"] == "request-ended"]
+    return next(e for e in seen if e["kind"] == "request")["request"]
+
+
+def test_a_late_question_of_codex_outlives_its_turn_and_its_answer_starts_one(start):
+    run = idle(start, kind="codex")
+    token = late_question(run)
+    assert run.ask(op="answer", request=token, choice=0)["ok"]
+    turns = iter((False, True))
+    seen = events(run, lambda e: turn_done(e) and next(turns))
+    assert json.loads(texts(seen)) == {"action": "accept", "content": {"question_0": "Red"}}
+    wait_state(run.id, "idle")
+    assert relay.registry(run.id)["turns"] == 2
+
+
+def test_a_turn_that_codex_started_is_working_and_can_be_stopped_and_holds_a_message(start):
+    run = idle(start, kind="codex")
+    assert run.ask(op="answer", request=late_question(run), choice=1)["ok"]
+    wait_state(run.id, "working")
+    assert run.ask(op="send", text="next")["state"] == "queued"
+    assert run.ask(op="cancel")["ok"]
+    seen = events(run, lambda e: e["kind"] == "sent")
+    assert [e.get("stop") for e in seen if e["kind"] in ("turn", "sent")] == ["end_turn", "cancelled", None]
+    wait_state(run.id, "idle")
+
+
+def test_a_second_stop_ends_a_turn_whose_end_codex_never_tells(start):
+    run = idle(start, kind="codex")
+    assert run.ask(op="answer", request=late_question(run, [["Which color?", ["Hang"]]]), choice=0)["ok"]
+    wait_state(run.id, "working")
+    assert run.ask(op="cancel")["ok"] and relay.registry(run.id)["state"] == "working"
+    assert run.ask(op="cancel")["ok"]
+    wait_state(run.id, "idle")
+
+
+def test_a_turn_that_codex_started_and_that_failed_says_so(start):
+    run = idle(start, kind="codex")
+    token = late_question(run, [["Which color?", ["Crash"]]])
+    assert run.ask(op="answer", request=token, choice=0)["ok"]
+    seen = events(run, lambda e: turn_done(e) and e["stop"] == "error")
+    assert "turn failed" in next(e["text"] for e in seen if e["kind"] == "notice")
+
+
+def test_codex_works_on_beside_a_late_question_and_a_stop_leaves_the_question_open(start):
+    run = idle(start, kind="codex")
+    run.ask(op="send", text="LATEWORK " + json.dumps(codex_form([["Which color?", ["Red"]]], late=True)))
+    events(run, lambda e: e["kind"] == "request")
+    assert relay.registry(run.id)["state"] == "working"  # so Home shows Stop
+    assert run.ask(op="cancel")["ok"]
+    seen = events(run, lambda e: turn_done(e) and e["stop"] == "cancelled")
+    assert not [e for e in seen if e["kind"] == "request-ended"]
+    wait_state(run.id, "blocked")
+
+
+def test_a_late_question_does_not_hold_a_message_and_skip_says_no(start):
+    run = idle(start, kind="codex")
+    token = late_question(run)
+    assert run.ask(op="send", text="go on")["ok"]
+    events(run, lambda e: e["kind"] == "sent")
+    wait_state(run.id, "blocked")
+    assert run.ask(op="answer", request=token, choice=3)["ok"]
+    assert texts(events(run, lambda e: e["kind"] == "update" and "decline" in json.dumps(e))).endswith('{"action": "decline"}')
+    wait_state(run.id, "idle")
+
+
+def test_a_codex_question_with_no_choices_is_declined_in_sight(start):
+    run = idle(start, kind="codex")
+    run.ask(op="send", text="FORM " + json.dumps(codex_form([["What name?", None]])))
+    seen = events(run, turn_done)
+    assert json.loads(texts(seen)) == {"action": "decline"}
+    assert "What name?" in next(e["text"] for e in seen if e["kind"] == "notice")
+
+
+def test_a_late_question_with_no_choices_is_closed_with_no_word_in_the_persons_name(start):
+    # codex-acp turns a decline into "The user declined to answer this question."
+    run = idle(start, kind="codex")
+    run.ask(op="send", text="LATE " + json.dumps(codex_form([["What name?", None]], late=True)))
+    seen = events(run, lambda e: e["kind"] == "update")
+    assert "error" in json.loads(texts(seen)) and "action" not in texts(seen)
+    assert "What name?" in next(e["text"] for e in seen if e["kind"] == "notice")
+
+
+def test_a_question_with_no_choices_does_not_take_the_others_with_it(start):
+    run = idle(start, kind="codex")
+    shown, answer = answer_form(run, codex_form([["Which color?", ["Red"]], ["What name?", None]]), ["Red"])
+    assert [e["tool"]["title"] for e in shown] == ["Which color?"]
+    assert answer == {"action": "accept", "content": {"color 0": "Red"}}
+
+
+def test_a_secret_question_never_asks_for_the_secret_in_the_chat(start):
+    form = codex_form([["Your token?", None]])
+    form["requestedSchema"]["properties"]["color 0"]["_meta"]["codex"]["isSecret"] = True
+    run = idle(start, kind="codex")
+    run.ask(op="send", text="FORM " + json.dumps(form))
+    text = next(e["text"] for e in events(run, turn_done) if e["kind"] == "notice")
+    assert "Do not send it as a message" in text
+
+
+def test_a_hook_of_a_new_app_server_owns_the_relay_only_when_the_old_one_is_gone(start, monkeypatch):
+    # codex-acp starts its app-server again after a crash, so the same session reports from a new process
+    run = idle(start, kind="codex")
+    alive = {100: "a", 200: "b"}
+    monkeypatch.setattr(relay.track, "start_time", alive.get)
+    hook = {"op": "route", "session_id": relay.registry(run.id)["session"]}
+    assert run.ask(**hook, pid=100, started="a")["ok"]
+    assert not run.ask(**hook, pid=200, started="b")["ok"]
+    del alive[100]
+    assert not run.ask(op="route", session_id="other", pid=200, started="b")["ok"]
+    save = relay.Relay.save
+    monkeypatch.setattr(relay.Relay, "save", lambda self: (_ for _ in ()).throw(OSError("full")))
+    assert "could not be saved" in run.ask(**hook, pid=200, started="b")["why"]  # and the next one is taken
+    monkeypatch.setattr(relay.Relay, "save", save)
+    assert run.ask(**hook, pid=200, started="b")["ok"]
+
+
+def test_a_form_of_an_mcp_server_of_codex_is_declined(start):
+    run = idle(start, kind="codex")
+    form = {"mode": "form", "toolCallId": "t1", "message": "Allow?", "_meta": {"codex": {"delivery": "async"}},
+            "requestedSchema": {"properties": {"question_0": {"type": "string", "title": "Allow?", "oneOf": [{"const": "Yes"}]}}}}
+    run.ask(op="send", text="FORM " + json.dumps(form))
+    seen = events(run, turn_done)
+    assert json.loads(texts(seen)) == {"action": "decline"} and not [e for e in seen if e["kind"] in ("request", "notice")]
+
+
+@pytest.mark.parametrize("own,want", [(None, {}), ('{"model": "x", "bypass_hook_trust": false}', {"model": "x"}), ("no json", {}), ("[]", {})])
+def test_codex_runs_the_forge_hooks_after_an_update_of_the_plugin(start, monkeypatch, own, want):
+    # Codex trusts one exact copy of a plugin and updates plugins by itself, so its hooks stopped in silence
+    monkeypatch.setenv("CODEX_CONFIG", own) if own else monkeypatch.delenv("CODEX_CONFIG", raising=False)
+    run = idle(start, kind="codex")
+    run.ask(op="send", text="ENV")
+    text = texts(events(run, turn_done))
+    assert json.loads(text.partition("CODEX_CONFIG=")[2].removesuffix("ENV")) == {**want, "bypass_hook_trust": True}
+    other = idle(start, kind="claude")
+    other.ask(op="send", text="ENV")
+    assert "bypass_hook_trust\": true" not in texts(events(other, turn_done))
 
 
 def test_an_always_option_cannot_be_picked(start):

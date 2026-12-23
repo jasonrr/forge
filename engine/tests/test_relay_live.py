@@ -163,10 +163,12 @@ def model_notices(live):
     return [e["text"] for e in live.events if e["kind"] == "notice" and e["text"].startswith("model ")]
 
 
-@pytest.mark.parametrize("kind,model", [("claude", "haiku"), ("omp", "openai-codex/gpt-6-luna"), ("pi", None)])
+@pytest.mark.parametrize("kind,model", [("claude", "haiku"), ("codex", "gpt-6.2-sol"), ("omp", "openai-codex/gpt-6-luna"), ("pi", None)])
 def test_the_model_is_set(kind, model, worktree, monkeypatch):
     if shutil.which(relay.ADAPTERS[kind][0]) is None:
         pytest.skip(f"{relay.ADAPTERS[kind][0]} is not installed")
+    if kind == "codex":
+        monkeypatch.setenv("CODEX_HOME", REAL_CODEX_HOME)
     if kind in BAD_KEY:
         monkeypatch.setenv(BAD_KEY[kind], "bad")
     live = Live("live1", kind, worktree, model=model or pi_model())
@@ -192,6 +194,30 @@ def test_claude_asks_with_its_question_tool(worktree):
         said = "".join(e["update"]["content"].get("text", "") for e in live.events
                        if e["kind"] == "update" and e["update"].get("sessionUpdate") == "agent_message_chunk")
         assert "Blue" in said, live.events
+    finally:
+        live.end()
+
+
+def test_codex_asks_with_its_question_tool(worktree, monkeypatch):
+    """A question of Codex is a request with its choices, stays open after its turn, and its answer starts a turn (#909)."""
+    if shutil.which("codex-acp") is None:
+        pytest.skip("codex-acp is not installed")
+    monkeypatch.setenv("CODEX_HOME", REAL_CODEX_HOME)
+    live = Live("live1", "codex", worktree)
+    try:
+        until(lambda: live.state() == "idle", "idle", 90)
+        assert relay.ask(live.path, {"op": "send", "text": "Ask me with your tool request_user_input_async: Red or Blue? "
+                                     "Then end your turn. When my answer comes, reply with only my answer."}).get("ok")
+        request = until(lambda: next((e for e in live.events if e["kind"] == "request"), None), "the question", 60)
+        until(lambda: any(e["kind"] == "turn" for e in live.events), "the turn's end", 60)
+        assert live.state() == "blocked" and not [e for e in live.events if e["kind"] == "request-ended"]
+        blue = next(i for i, o in enumerate(request["options"]) if o["name"].startswith("Blue"))
+        assert relay.ask(live.path, {"op": "answer", "request": request["request"], "choice": blue}).get("ok")
+        until(lambda: sum(e["kind"] == "turn" for e in live.events) == 2, "the end of the turn that the answer started", 60)
+        until(lambda: live.state() == "idle", "idle", 10)
+        said = "".join(e["update"]["content"].get("text", "") for e in live.events
+                       if e["kind"] == "update" and e["update"].get("sessionUpdate") == "agent_message_chunk")
+        assert said.rstrip().endswith("Blue"), live.events
     finally:
         live.end()
 

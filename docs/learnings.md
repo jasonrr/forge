@@ -2073,6 +2073,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A click handler on a whole row also gets the click that ends a drag, so marking text to copy it opened the row, and a mark dragged out of an open part closed it → a tap on something that holds text checks `getSelection().isCollapsed`.
 - A closed row has a chevron only when its button does not open it already (`more` in `buttonOf`) → find what opens a row by `[data-open]`, never by `.hmore`.
 
+## relay-codex-hooks (2026-12-23)
+
+- Codex updates its plugins by itself when it starts, and its hook trust is for one exact copy → a trust saved by a script was gone 7 seconds later, and the hooks ended with an error that an ACP client never sees. Set `APP_SERVER_LOGS` to a folder for codex-acp and read `hook/completed` there.
+- A probe for "do the hooks fire" ran in a scratch repository with no GitHub remote, where `muster track` makes no run and says nothing → it could not pass. Run the step by hand in the scratch first, and only then blame the agent.
+- codex-acp words a decline or a cancel of a late question as "The user declined to answer this question." → a client that cannot show a question must answer with an error, which tells the agent nothing.
 ## open-agent-in-the-message-bar (PR #914, 2026-12-23)
 
 - A plan checked a new control of the chat's key row at 390 and 1280 px only, and in the peek (410 px of a 1280 px window) the control was outside the screen: an implicit grid column (`.chatbox` with no `grid-template-columns`) grows to the smallest width of its content → a control added to the chat's box is checked in the peek and at 360 px too, with a terminal chat's long meta, and a grid that holds a flex row names its column `minmax(0,1fr)`.

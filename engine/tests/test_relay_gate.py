@@ -15,5 +15,5 @@ def test_no_kind_failed_an_order_it_has():
 
 
 def test_every_relay_kind_home_offers_records_its_model_probe():
-    for kind in ("claude", "pi", "omp"):
+    for kind in ("claude", "codex", "pi", "omp"):
         assert GATE[kind].get("model") == "pass", kind

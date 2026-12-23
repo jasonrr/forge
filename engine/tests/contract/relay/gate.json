@@ -19,11 +19,11 @@
     "chat-allows-first": "n/a",
     "chat-denies": "n/a",
     "home-answers-first": "n/a",
-    "hooks-fire": "fail",
-    "model": "n/a",
+    "hooks-fire": "pass",
+    "model": "pass",
     "cancel": null,
     "image": null,
-    "notes": "codex-acp 2.15.0, run with SET_MODE=agent-full-access (the client does not log its set_mode call), plan login (no provider key in the environment). The file was made with no session/request_permission and no muster request. No run showed in `muster status` after the turn, so the hooks did not fire. The cause was not found; the parse warning of issue #599 was looked for in the client's output and ~/.codex/log and not seen."
+    "notes": "codex-acp 2.15.0 (it runs its own Codex, 0.177.4), agent-full-access, plan login. It asks for no permission. Hooks (2026-12-23): they failed on 2026-12-14 for two reasons. Codex trusts one exact copy of a plugin and updates plugins by itself when it starts, so forge's hooks ended with `plugin contents changed; hook approval required` (seen in APP_SERVER_LOGS) and nothing showed in the client: the relay now sets bypass_hook_trust in CODEX_CONFIG. And a Codex payload names no pid, so `muster relay route` refused it: hooks/track.sh now gives the app-server's. With both, and with a wrong trust hash on purpose, the run showed agent codex, two events and reply true. Model (2026-12-23): session/set_config_option configId model value gpt-6.2-sol, no notice. Question (2026-12-23): request_user_input_async came as elicitation/create with no toolCallId and _meta.codex.delivery async; it stayed open after the turn's end, and its answer started a turn that only session_info_update _meta.codex.threadStatus tells."
   },
   "pi": {
     "chat-allows-first": "pass",
