@@ -229,13 +229,18 @@ def _call(call_id, name, args):
     if isinstance(args, str):
         try:
             args = json.loads(args)
-        except ValueError:
-            pass
+        except (ValueError, RecursionError):
+            args = None
     detail = ""
     if isinstance(args, dict):
-        detail = next((args[k] for k in _TITLE_KEYS if isinstance(args.get(k), str) and 0 < len(args[k]) <= 4096), "")
-    elif isinstance(args, str) and len(args) <= 4096:
-        detail = args
+        for key in _TITLE_KEYS:
+            value = args.get(key)
+            if not isinstance(value, str) or not 0 < len(value) <= 4096:
+                continue
+            if key == "command" and len(value.splitlines()) > 1:
+                continue
+            detail = value
+            break
     # redacted before the cut: a cut can take the end of a secret and the finder would miss the rest
     title = redact.secrets(f"{name} {' '.join(detail.split())}".strip())[:120] if detail.strip() else str(name)
     update = {"sessionUpdate": "tool_call", "toolCallId": call_id, "title": title, "kind": "other", "status": "pending"}

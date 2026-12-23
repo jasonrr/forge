@@ -125,7 +125,7 @@ def test_claude_ordinary_tool():
     res = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "out", "is_error": True}]}}
     a = chat.events("claude", use)
     assert kinds_of(a) == ["agent_message_chunk", "tool_call"]
-    assert a[1]["update"]["title"] == "Bash ls -la" and a[1]["update"]["toolCallId"] == "toolu_1"
+    assert a[1]["update"]["title"] == "Bash d" and a[1]["update"]["toolCallId"] == "toolu_1"
     assert chat.events("claude", res)[0]["update"] == {"sessionUpdate": "tool_call_update", "toolCallId": "toolu_1", "status": "failed"}
 
 
@@ -414,7 +414,10 @@ def test_terminal_tool_detail():
     assert (read["action"], read["detail"], read["title"]) == ("read", "a.js", "read a.js")
     assert call("exec_command", '{"cmd":"ls -la"}')["detail"] == "ls -la"
     assert call("REPL", {"code": "private", "description": "Inspect rows"})["detail"] == "Inspect rows"
-    assert "detail" not in call("REPL", "private")
+    for raw in ("private", '{"code": "private"', '"private"'):
+        assert call("REPL", raw)["title"] == "REPL"
+        assert "detail" not in call("REPL", raw)
+    assert call("Bash", {"command": "python\nprivate"})["title"] == "Bash"
     assert "detail" not in call("exec_command", {"cmd": "python\nprivate"})
     assert "detail" not in call("read", {"path": "x" * 4097})
     url = "x" * 102 + " https://u:SuperSecretPassw0rd123@host"
