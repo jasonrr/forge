@@ -54,6 +54,7 @@ details[open]>summary .preview,details:not([open])>summary .why{display:none}
 .thought strong{color:var(--f-mid);font-weight:500}
 .info code{white-space:pre-wrap;background:none;padding:0;font-size:12px}
 .items summary{padding-block:5px}
+.trow>summary{white-space:nowrap;overflow:hidden}
 .target{font:12px/1.55 ui-monospace,Menlo,monospace;color:var(--f-mid)}
 .tools .bad,.tools .bad>summary{color:var(--f-red)}
 #live{max-width:44rem;padding:9px 16px 12px 59px;margin:auto;overflow-wrap:anywhere;color:var(--f-runt);font-weight:500;font-size:13px}
