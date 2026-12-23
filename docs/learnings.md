@@ -2077,3 +2077,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - Codex updates its plugins by itself when it starts, and its hook trust is for one exact copy → a trust saved by a script was gone 7 seconds later, and the hooks ended with an error that an ACP client never sees. Set `APP_SERVER_LOGS` to a folder for codex-acp and read `hook/completed` there.
 - A probe for "do the hooks fire" ran in a scratch repository with no GitHub remote, where `muster track` makes no run and says nothing → it could not pass. Run the step by hand in the scratch first, and only then blame the agent.
+- codex-acp words a decline or a cancel of a late question as "The user declined to answer this question." → a client that cannot show a question must answer with an error, which tells the agent nothing.

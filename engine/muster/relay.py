@@ -844,6 +844,7 @@ class Relay:
             return no("the hook does not own this relay")
         if not isinstance(started, str) or not started or track.start_time(pid) != started:
             return no("the hook's process start could not be verified")
+        replaced = False
         if self.owner is None:
             if not self.report_session:
                 return {**no("the relay is starting"), "starting": True}
@@ -853,10 +854,10 @@ class Relay:
             # codex-acp starts its app-server again after a crash: the same session then reports from a new process
             if session != self.owner["session"] or track.start_time(self.owner["pid"]) == self.owner["started"]:
                 return no("the hook does not own this relay")
-            self.owner = None
+            replaced = True
         at = request.get("at")
         at = at if isinstance(at, (float, int)) and 0 < at <= time.time() + 1 else self.owner_at
-        if self.owner is None or at > self.owner_at and session != self.owner["session"]:
+        if self.owner is None or replaced or at > self.owner_at and session != self.owner["session"]:
             previous = self.owner
             self.owner = {"pid": pid, "started": started, "session": session}
             try:
@@ -917,6 +918,9 @@ class Relay:
             if op == "cancel":
                 if not self.turn:
                     return no("no turn is running")
+                if self.unasked == "stopped":  # Codex tells the end of its own turn by a status, which a crashed server never sends
+                    self.close_turn("cancelled")
+                    return {"ok": True}
                 for token, entry in list(self.open.items()):  # ACP: a cancelled turn answers each open request as cancelled
                     if self.late(entry):  # it outlives its turn, and the person did not cancel it
                         continue

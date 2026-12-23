@@ -181,6 +181,8 @@ def late(message):
         return
     thread_status("active")
     chunk(json.dumps(result))
+    if result["content"].get("question_0") == "Hang":  # an app-server that crashed: no status comes
+        return
     if result["content"].get("question_0") == "Blue":  # works until it is stopped
         read_until(lambda m: m.get("method") == "session/cancel")
     thread_status("systemError" if result["content"].get("question_0") == "Crash" else "idle")

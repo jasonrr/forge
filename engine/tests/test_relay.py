@@ -818,6 +818,15 @@ def test_a_turn_that_codex_started_is_working_and_can_be_stopped_and_holds_a_mes
     wait_state(run.id, "idle")
 
 
+def test_a_second_stop_ends_a_turn_whose_end_codex_never_tells(start):
+    run = idle(start, kind="codex")
+    assert run.ask(op="answer", request=late_question(run, [["Which color?", ["Hang"]]]), choice=0)["ok"]
+    wait_state(run.id, "working")
+    assert run.ask(op="cancel")["ok"] and relay.registry(run.id)["state"] == "working"
+    assert run.ask(op="cancel")["ok"]
+    wait_state(run.id, "idle")
+
+
 def test_a_turn_that_codex_started_and_that_failed_says_so(start):
     run = idle(start, kind="codex")
     token = late_question(run, [["Which color?", ["Crash"]]])
@@ -891,6 +900,10 @@ def test_a_hook_of_a_new_app_server_owns_the_relay_only_when_the_old_one_is_gone
     assert not run.ask(**hook, pid=200, started="b")["ok"]
     del alive[100]
     assert not run.ask(op="route", session_id="other", pid=200, started="b")["ok"]
+    save = relay.Relay.save
+    monkeypatch.setattr(relay.Relay, "save", lambda self: (_ for _ in ()).throw(OSError("full")))
+    assert "could not be saved" in run.ask(**hook, pid=200, started="b")["why"]  # and the next one is taken
+    monkeypatch.setattr(relay.Relay, "save", save)
     assert run.ask(**hook, pid=200, started="b")["ok"]
 
 

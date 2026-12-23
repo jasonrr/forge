@@ -23,3 +23,7 @@ And a question of Codex got an empty answer (#909), because the relay did not an
 - **Saving the trust in `forge update` or `scripts/publish.sh`.** Codex updates the plugin by itself, so the trust can be gone while an agent works.
 - **Saving the trust at each start of a relay Codex.** The same update can come some seconds after the start.
 - **A text answer to a question with no choices.** Home has no such field for a relay question. The question is shown as a notice, and the person sends a message. The relay does not decline a late one, because codex-acp words a decline as "The user declined to answer this question."
+
+## Deviations
+
+- review commit d331b875 and the one after it — deviation: a form that Home cannot show is closed with an error and not declined; the relay is working, not blocked, while Codex works beside a late question; a new app-server of the same session may report once the old one is gone; a second Stop ends a turn whose end Codex never tells — not fixed: none
