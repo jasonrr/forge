@@ -293,7 +293,7 @@ const runUpdate = async (act) => {
   box({ phase: "running", step: act === "update" ? "Updating Forge…" : "Restarting…", hand: [] });
   const r = await send("/update", [["act", act]], crypto.randomUUID());
   if (!r.ok && !r.lost) return box({ phase: "failed", said: r.said ?? r.toast?.title });
-  watchUpdate(boot, state.box.step); // lost: the answer did not come, so the loop finds out what runs
+  watchUpdate(r.boot ?? boot, state.box.step); // lost: the answer did not come, so the loop finds out what runs
 };
 const watchUpdate = async (boot, step) => {
   box({ phase: "running", step, boot });

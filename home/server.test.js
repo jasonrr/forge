@@ -1199,7 +1199,7 @@ test("POST /update: check, update and restart; anything else starts nothing", as
   assert.deepEqual(await updates(mk(fakeCore(), { update: failed }), "act=check"), { ok: false, said: "The check did not end. Try again." });
   for (const [act, what] of [["update", true], ["restart", false]]) {
     const u = updater();
-    assert.deepEqual(await updates(mk(fakeCore(), { update: u }), "act=" + act), { ok: true });
+    assert.deepEqual(await updates(mk(fakeCore(), { update: u }), "act=" + act), { ok: true, boot: "b1" });
     assert.deepEqual(u.starts, [what]);
   }
   const u = updater(), app = mk(fakeCore(), { update: u });
@@ -1214,10 +1214,11 @@ test("an update holds act from its start until the gate opens, and a second tap 
   const f = fakeCore(); seed(f);
   const u = updater(), app = mk(f, { update: u });
   await updates(app, "act=update");
-  assert.deepEqual(await updates(app, "act=update"), { ok: true });
+  assert.deepEqual(await updates(app, "act=update"), { ok: true, boot: "b1" });
   assert.ok(toastText(await app(POSTJ("/refresh", "repo=/r/forge"))).includes(BUSY));
   await u.gate.shut();
-  assert.deepEqual(await updates(app, "act=restart"), { ok: true });
+  assert.deepEqual(await updates(app, "act=restart"), { ok: true, boot: "b1" });
+  assert.equal((await updates(app, "act=check")).said, "Home is restarting. Nothing ran."); // its command would be cut off
   assert.deepEqual(u.starts, [true]);
   u.on = false; u.gate.open();
   assert.ok(!String(toastText(await app(POSTJ("/refresh", "repo=/r/forge")))).includes(BUSY));

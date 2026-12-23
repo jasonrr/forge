@@ -480,10 +480,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const own = { said: null, id: tapId(req.form.get("tap")), step: null };
     running.add(own); try { return await tap.run(own, async () => asJson(await route(req))); } finally { running.delete(own); }
   };
-  // /update passes a shut gate: while a run is on it only answers ok, so a second device follows the same work.
+  // An update or a restart passes a shut gate: while a run is on it only answers ok, so a second device follows the same work. A check would start a command that the restart cuts off.
   return async (req) => {
     if (req.method !== "POST") return answer(req);
-    if (shut && req.path !== "/update") return !req.release && wantsJson(req)
+    if (shut && !(req.path === "/update" && req.form.get("act") !== "check")) return !req.release && wantsJson(req)
       ? { status: 200, headers: JSON_HEAD, body: JSON.stringify({ ok: false, said: RESTARTS, toast: { tone: "stop", title: RESTARTS, text: "Try again when Home is back.", sticky: false } }) }
       : { status: 503, headers: { "content-type": "text/plain; charset=utf-8" }, body: RESTARTS };
     posts++; try { return await answer(req); } finally { posts--; }
@@ -743,11 +743,12 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (what === "check") return update.check().then((check) => says({ ok: true, check }), (e) => no(e.message));
       if (what !== "update" && what !== "restart") return no("Nothing ran.");
       if (update.state().off) return no(update.state().off);
-      if (update.running()) return says({ ok: true }); // a second tap, or another device: the same work
+      const boot = update.state().boot; // the server that does the work: a page may still know an earlier one
+      if (update.running()) return says({ ok: true, boot }); // a second tap, or another device: the same work
       if (busy) return no("Another action is running. Wait, then try again.");
       busy = true;
       update.start(what === "update", restartGate);
-      return says({ ok: true });
+      return says({ ok: true, boot });
     }
     if (method === "POST" && path === "/refresh") return act(async () => {
       const here = hereOf(form);
