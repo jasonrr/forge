@@ -23,13 +23,14 @@ const findChrome = () => {
 // Not drawn: a draft row with a plan, a confirm page, the plan editor. The design editor needs a run that no longer owns the tree: its page sets the run to "reviewed" and back.
 const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
 const upd = (n, update) => JSON.stringify({ n, at: 1, kind: "update", update });
-const tool = (n, id, title, sessionUpdate = "tool_call", status = "completed") => upd(n, { sessionUpdate, toolCallId: id, title, kind: "read", status });
+const command = "tail -15 /tmp/" + "long-directory/".repeat(24) + "run.log";
+const tool = (n, id, sessionUpdate = "tool_call", status = "completed") => upd(n, { sessionUpdate, toolCallId: id, title: id === "a" ? "A long helper name ".repeat(10) + "› " + command : command, kind: "execute", status });
 const chatOf = (png) => [
   JSON.stringify({ n: 1, at: 1, kind: "said", q: 1, text: "Please make the phone layout use one side margin everywhere.", queued: false, images: [png] }),
   upd(2, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "I read the stylesheet first.\n\n- the bar uses 12 px\n- the chat uses 4 px\n\n" + "```js\nconst margin = 16;\n```\nThe picture is " + png + "\n" } }),
-  tool(3, "a", "Read home/page.js"),
+  tool(3, "a"),
   upd(4, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Checking the margins" } }),
-  tool(5, "c", "Edit home/page.js", "tool_call", "pending"),
+  tool(5, "c", "tool_call", "in_progress"),
 ];
 const FILES = { "/w/feat-x/docs/decisions/x.md": "# The design\n\nOne margin on a phone.\n\n- one\n- two\n", "/w/feat-x/docs/plans/x.md": "# Plan\n\n## Task 1\n**First**\n\n## Task 2\n**Second**\n\n## Task 3\n**Third**\n" };
 const LONG = "A backlog title that runs on and on so that it has to wrap on a phone and still keep its margin, and then goes past one hundred and twenty characters";
@@ -103,6 +104,8 @@ function inPage(width, label) {
     if (!t.length) continue;
     const r = document.createRange(); let l = Infinity, rt = -Infinity;
     for (const n of t) { r.selectNodeContents(n); for (const q of r.getClientRects()) { l = Math.min(l, q.left); rt = Math.max(rt, q.right); } }
+    const style = getComputedStyle(e);
+    if (style.textOverflow === "ellipsis" && style.overflowX === "hidden") rt = Math.min(rt, box(e).right);
     if (l < 15.5 || rt > cw - 15.5) out.push("c: text " + Math.round(l) + " px from the left and " + Math.round(cw - rt) + " px from the right: " + name(e));
   }
   if (width < 600) for (const sel of [".chat .asst p", ".chat .tools"]) { // the chat's own text has the same 16 px as every page: rule c alone lets 24 pass
@@ -202,7 +205,19 @@ function inPage(width, label) {
       if (s.appearance !== "base-select" || s.display !== "flex" || Math.abs(box(e).height - parseFloat(s.minHeight)) > 1) out.push("l: the arrow of a menu is not on the line of its words (" + height + " px high): " + name(e));
     }
   }
-  if (label === "track chat") { // pictures: they load, stay inside their message, and every control to add or remove one can be tapped
+  if (label === "track chat") {
+    const summaries = [...document.querySelectorAll(".trow > summary")];
+    for (const status of ["Ran", "Running"]) {
+      const text = summaries.flatMap((s) => [...s.childNodes]).find((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim() === status);
+      if (!text) { out.push("k: tool status not drawn: " + status); continue; }
+      const summary = text.parentElement, range = document.createRange();
+      range.selectNodeContents(text);
+      if (range.getClientRects().length !== 1) out.push("k: tool status wraps: " + status);
+      if (range.getBoundingClientRect().right > box(summary).right + 0.5) out.push("k: tool status is clipped: " + status);
+      const target = summary.querySelector(".target");
+      if (!target.clientWidth || target.scrollWidth <= target.clientWidth || box(target).right > box(summary).right + 0.5) out.push("k: long command does not truncate within the row: " + status);
+    }
+    // Pictures load, stay inside their message, and every control to add or remove one can be tapped.
     for (const i of document.querySelectorAll(".pic img")) {
       const m = i.closest(".user, .asst");
       if (!i.naturalWidth) out.push("k: a picture of the log did not load: " + name(i));
@@ -274,7 +289,7 @@ const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The desi
 // The lists: Home both ways, a repository where nobody works, the Backlog of one repository and of all, and Done. "open" is Home with the row of a problem open.
 const LISTS = [["home", "/", [".hrow[data-row]", ".hrow form[action='/answer']", ".hidle"]], ["status", "/?group=status", [".hrow.hst", ".hgh .i"]], ["empty", "/?repo=/r/second-repository", ["[data-empty=idle]"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .hrow2", ".hsearch"]], ["backlogs", "/backlog", ["#bl .hgh"]], ["done", "/done", [".hdn"]]];
 const PAGES = [...LISTS, ["open", "/", [".hopen dl.hand"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".hrow"]], ["terminal start", "/start?repo=/r/forge", [".dlg", "form.start", ".wtwo select"]], ["pictures start", "/start?repo=/r/forge", [".dlg", "form.start", ".wadd", ".wis button", ".wtwo select"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
-  ...[["overview", ".tsp"], ["design", ".doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
+  ...[["overview", ".tsp"], ["design", ".doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .trow ~ .trow", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
   ["track asks chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".tcd form[action='/answer']"]],
   // A track that has nothing yet: each tab says so. And one that is not there any more.
   ...["chat", "plan", "design", "pr", "issues"].map((tab) => ["track no " + tab, "/track?repo=/r/forge&path=/w/bare&tab=" + tab, ["[data-empty=" + tab + "]"]]), ["track gone", "/track?repo=/r/forge&path=/w/nowhere", ["[data-empty=gone]", ".tbk"]],
@@ -332,6 +347,7 @@ async function main() {
           if (!(await run(drawn))) lines.push(width + " " + label + ": four pictures were not uploaded and drawn");
         }
         if (label === "track chat") {
+          await run("document.querySelector('.tools > details').open = true");
           await run("document.querySelector('#chat').insertAdjacentHTML('beforeend'," + JSON.stringify(BUBBLES) + ")");
           await run("(() => { const t = document.querySelector('#thumbs'); t.insertAdjacentHTML('beforeend'," + JSON.stringify(THUMBS) + "); t.hidden = false; for (const i of t.querySelectorAll('img')) i.src = document.querySelector('.pic img').src; for (const i of document.querySelectorAll('.pic img')) { i.loading = 'eager'; i.scrollIntoView(); } })()");
           await until("(() => { const l = [...document.querySelectorAll('.pic img')]; return l.length >= 2 && l.every((i) => i.complete && i.naturalWidth > 0); })()", 5000);
@@ -537,7 +553,7 @@ async function main() {
     await go(chat9, "!!document.querySelector('.items .thought')");
     await run("document.querySelector('.tools summary').click(); window.focusedRow = document.querySelector('.items summary'); focusedRow.click(); focusedRow.focus(); document.querySelector('#log').scrollTop = 10");
     seeded.emit(JSON.stringify({ n: 6, kind: "state", state: "working" }));
-    seeded.emit(tool(7, "c", "Edit home/page.js", "tool_call_update", "failed"));
+    seeded.emit(tool(7, "c", "tool_call_update", "failed"));
     await sure("live activity keeps the nested focus and reading position", "!!document.querySelector('.items .bad') && document.activeElement === focusedRow && focusedRow.parentElement.open && Math.abs(document.querySelector('#log').scrollTop - 10) < 2");
     await sure("working without a draft", "document.querySelector('#stop:enabled').checkVisibility()");
     await run("document.querySelector('.entry textarea').focus()");
