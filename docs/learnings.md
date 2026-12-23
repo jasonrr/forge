@@ -1988,3 +1988,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Chrome fires `change` on a dirty text field when it is removed, and Preact has taken the form's hidden fields out by then → the kept text got a name with no track in it. Listen to `input` for a text and to `change` only for a radio or a box.
 - A walk waited until a button was drawn, not until it was on → it failed in 1 of 3 runs. Wait for the state that the next step needs.
 - A walk pressed ArrowDown when `scrollTop` had its last value, some frames before Chrome's `scrollend` → Chrome dropped the key and the walk failed in 1 of 180 rounds. After a key that scrolls, wait for `scrollend`, not for the number.
+- The same walk sent Space with no character, which scrolls nothing in Chrome, and passed because the scroll before it still moved → it failed each time once the walk waited. A wait that is made right can show that the next step never proved anything.
