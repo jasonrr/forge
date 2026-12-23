@@ -498,8 +498,8 @@ for (const [machine, up] of [["open", () => true], ["closed", (how) => how === "
 const DOORS = [{}, { repo: "/r/a" }, { repo: "/r/b" }, { repo: "/r/a", issue: "7" }], TEXT = "Fix it";
 const SAYS = { place: "off", kind: "off", what: "That was started already." };
 // The world as main.js keeps it: the address (params, null: closed), the pick, the last read of what is offered, the kept texts, localStorage's text, what the last start said, and the one start on its way.
-// issues: which of SHAPES the list is now. slow: an answer of the server is a step of its own ("the choices come"), else it is there at once. refused: what a refusal does to the kept texts, nothing.
-const world4 = (logic = {}) => ({ fill: startFill, choose: startChoose, refused: () => {}, slow: false, issues: "listed", ...logic, machine: "open", params: null, pick: null, data: null, drafts: startDrafts(), saved: null, said: null, tap: null });
+// issues: which of SHAPES the list is now. slow: an answer of the server is a step of its own ("the choices come"), else it is there at once. refused: what a refusal does to the kept texts, nothing. keeps: makes the kept texts.
+const world4 = (logic = {}) => ({ fill: startFill, choose: startChoose, refused: () => {}, slow: false, issues: "listed", ...logic, machine: "open", params: null, pick: null, data: null, drafts: (logic.keeps ?? startDrafts)(), saved: null, said: null, tap: null });
 const read4 = (w) => { w.data = offers[w.machine + w.issues + (w.pick.repo ?? "")]; w.pick = w.fill(w.data, w.pick, w.saved); };
 const choose4 = (name) => (w, value) => {
   const list = { place: w.data?.places, kind: startSays(w.data, w.pick).kinds }[name];
@@ -520,12 +520,12 @@ const answer4 = (how) => (w, field) => {
   if (next.stays) { w.said = startSaid(result); if (!result.lost) read4(w); }
   if (next.go) close4(w);
 };
-// One picture is enough: a picture is its key and its state, so each rule that compares two views sees one that is lost or that another one took the place of. Its id is made from its key.
-const KEY = "k1", id4 = (key) => "id-" + key, pics4 = (pick) => pick.pics.map((p) => p.key + ":" + p.state);
+// A dialog has one picture at most here. A picture is its key and its state, so each rule that compares two views sees one that is lost or that went to the wrong repository: a new one takes a key that no kept one has. Its id is made from its key.
+const KEYS = ["k1", "k2"], id4 = (key) => "id-" + key, pics4 = (pick) => pick.pics.map((p) => p.key + ":" + p.state);
 const view4 = (w) => {
   const s = w.pick && startSays(w.data, w.pick), at = s && w.data?.places?.find((p) => p.key === w.pick.place), list = w.data?.issues;
   const state = !w.params ? "closed" : w.tap ? "starting" : w.said ? (w.said.lost ? "lost" : "refused") : { load: "loading", issue: "issue-closed", what: "open-empty", place: "place-off", kind: "kind-off", up: "picture-up", bad: "picture-bad" }[s.need] ?? (s.need ? "need: " + s.need : "open-ready");
-  return { state, machine: w.machine, issues: w.issues, loading: !!w.pick && !w.data, door: w.params && startKey(w.params), asks: !!w.pick && w.pick.repo === null, pick: w.pick && { repo: w.pick.repo, text: w.pick.text, issue: w.pick.issue, place: w.pick.place, kind: w.pick.kind, pics: pics4(w.pick) },
+  return { state, machine: w.machine, issues: w.issues, loading: !!w.pick && !w.data, door: w.params && startKey(w.params), key: w.params && startKey(w.params, w.pick.repo), asks: !!w.pick && w.pick.repo === null, pick: w.pick && { repo: w.pick.repo, text: w.pick.text, issue: w.pick.issue, place: w.pick.place, kind: w.pick.kind, pics: pics4(w.pick) },
     // what the data itself says, worked out here and not by startSays
     given: !!w.pick && (w.pick.issue === null ? !!w.pick.text : !list || list.some((i) => i.number === w.pick.issue)), placeOff: at?.off ?? (at ? null : "none"), kindOff: at?.kinds.find((k) => k.key === w.pick.kind)?.off ?? null,
     plates: s?.issues.map((i) => i.number) ?? [], plate: (s?.issues.includes(s.issue) && s.issue?.number) || null, // the issues that are drawn, and the one that is drawn as picked
@@ -540,11 +540,13 @@ const same4 = (keys) => (a, b) => keys.filter((k) => !same(a.pick[k], b.pick[k])
 const place4of = (v) => { const want = JSON.parse(v.saved ?? "{}")[v.pick.repo]?.place ?? "terminal"; return offers[v.machine + v.issues + v.pick.repo].places.find((p) => p.key === want).off ? null : want; };
 const open4 = (w, p) => { w.params = p; w.pick = w.drafts.open(p); if (!w.slow) read4(w); }, close4 = (w) => Object.assign(w, { params: null, pick: null, data: null, said: null });
 const opened4 = (b) => (b.asks || b.loading ? null : b.pick.place !== place4of(b) ? "a place was chosen for the person" : b.pick.place && b.kindOff ? "it opened with a choice that is off" : null);
-// The end of the upload comes from the server, so it can find the dialog closed. to: the state of the picture after it.
-const uploaded4 = (patch) => (w) => { w.drafts.uploaded(KEY, patch); if (w.pick) w.pick = withPicture(w.pick, KEY, patch); };
-const picture4 = (to) => (a, b) => (!same(b.pics, a.pics.map((l) => l.map((p) => (p === KEY + ":up" ? KEY + ":" + to : p)))) ? "the kept picture is not " + to : !same(a.texts, b.texts) ? "a text changed" : !a.pick ? (b.pick ? "it opened" : null) : !same(b.pick.pics, a.pick.pics.map((p) => (p === KEY + ":up" ? KEY + ":" + to : p))) ? "the picture is not " + to : same4(["repo", "text", "issue", "place", "kind"])(a, b));
-// The person adds or removes one. list: the pictures that the dialog then has, also when it opens again.
-const picked4 = (list) => (a, b) => (!same(b.pick.pics, list) ? "it does not have those pictures" : !same(b.pics[DOORS.findIndex((d) => startKey(d) === b.door)], list) ? "the pictures are not kept" : same(a.texts, b.texts) ? same4(["repo", "text", "issue", "place", "kind"])(a, b) : "a text changed");
+// The end of the upload comes from the server, so it can find the dialog closed or at another repository. to: the state of the picture after it.
+const uploaded4 = (patch) => (w, key) => { w.drafts.uploaded(key, patch(key)); if (w.pick) w.pick = withPicture(w.pick, key, patch(key)); };
+const picture4 = (to) => (a, b, key) => { const ended = (list) => list.map((p) => (p === key + ":up" ? key + ":" + to : p));
+  return !same(b.pics, a.pics.map(ended)) ? "the kept picture is not " + to : !same(a.texts, b.texts) ? "a text changed" : !a.pick ? (b.pick ? "it opened" : null) : !same(b.pick.pics, ended(a.pick.pics)) ? "the picture is not " + to : same4(["repo", "text", "issue", "place", "kind"])(a, b); };
+// The person adds or removes one. It is kept for the repository that is picked, which is then the last one too, so the dialog that names none (DOORS[0]) opens with it. Each other door has what it had.
+const picked4 = (right) => (a, b) => { const mine = (d, i) => startKey(d) === b.key || (i === 0 && b.key === b.pick.repo);
+  return !right(a, b.pick.pics) ? "it does not have those pictures" : !same(b.pics, a.pics.map((l, i) => (mine(DOORS[i], i) ? b.pick.pics : l))) ? "the pictures are not kept, or another dialog's changed" : !same(b.texts, a.texts.map((t, i) => (mine(DOORS[i], i) ? b.pick.text : t))) ? "a text changed" : same4(["repo", "text", "issue", "place", "kind"])(a, b); };
 const STEPS4 = [
   { name: "open", params: DOORS, can: (v) => v.state === "closed" && !v.sent, apply: open4,
     post: (a, b, p) => (b.pick.text !== a.texts[DOORS.indexOf(p)] ? "the typed text is not there again" : !same(b.pick.pics, a.pics[DOORS.indexOf(p)]) ? "the pictures are not there again" : !b.asks && ((p.repo && b.pick.repo !== p.repo) || (p.issue && b.pick.issue !== 7)) ? "it is not what was tapped" : opened4(b)) },
@@ -559,15 +561,15 @@ const STEPS4 = [
   } },
   { name: "pick a place", params: ["terminal", "forge", "sandboxed"], can: read, apply: choose4("place"), post: (a, b, p) => (b.pick.place !== p && b.pick.place !== a.pick.place ? "another one is picked" : same4(["repo", "text", "issue", "kind", "pics"])(a, b)) },
   { name: "pick an agent", params: ["claude", "codex"], can: read, apply: choose4("kind"), post: same4(["repo", "text", "issue", "place", "pics"]) },
-  { name: "add a picture", params: [0], can: (v) => on4(v) && !v.pick.pics.length, apply: (w) => choose4("pics")(w, [{ key: KEY, name: "a.png", url: "blob:a", state: "up" }]), post: picked4([KEY + ":up"]) },
-  { name: "a picture is saved", params: [0], can: (v) => v.pics.flat().includes(KEY + ":up"), apply: uploaded4({ state: "ok", id: id4(KEY) }), post: picture4("ok") },
-  { name: "a picture is not saved", params: [0], can: (v) => v.pics.flat().includes(KEY + ":up"), apply: uploaded4({ state: "bad", why: "That is no picture." }), post: picture4("bad") },
-  { name: "remove a picture", params: [0], can: (v) => on4(v) && v.pick.pics.length > 0, apply: (w) => choose4("pics")(w, []), post: picked4([]) },
+  { name: "add a picture", params: [0], can: (v) => on4(v) && !v.pick.pics.length, apply: (w) => { const used = DOORS.flatMap((d) => w.drafts.open(d).pics.map((p) => p.key)); choose4("pics")(w, [{ key: KEYS.find((k) => !used.includes(k)), name: "a.png", url: "blob:a", state: "up" }]); }, post: picked4((a, pics) => pics.length === 1 && KEYS.some((k) => pics[0] === k + ":up" && !a.pics.flat().join().includes(k))) },
+  { name: "a picture is saved", params: KEYS, can: (v, p) => v.pics.flat().includes(p + ":up"), apply: uploaded4((key) => ({ state: "ok", id: id4(key) })), post: picture4("ok") },
+  { name: "a picture is not saved", params: KEYS, can: (v, p) => v.pics.flat().includes(p + ":up"), apply: uploaded4(() => ({ state: "bad", why: "That is no picture." })), post: picture4("bad") },
+  { name: "remove a picture", params: [0], can: (v) => on4(v) && v.pick.pics.length > 0, apply: (w) => choose4("pics")(w, []), post: picked4((a, pics) => !pics.length) },
   { name: "a place opens or closes", params: [0], apply: (w) => { w.machine = w.machine === "open" ? "closed" : "open"; }, post: (a, b) => (same({ ...a, machine: 0 }, { ...b, machine: 0 }) ? null : "it changed the dialog") },
   { name: "the picked issue closes", params: [0], can: (v) => ["listed", "unread"].includes(v.issues) && (v.pick?.issue === 7 || v.sent?.issue === 7), apply: (w) => { w.issues = "closed"; }, post: (a, b) => (same({ ...a, issues: 0 }, { ...b, issues: 0 }) ? null : "it changed the dialog") },
   { name: "press Start", params: [0], can: on4, pre: (v) => v.on, apply: (w) => { const body = startBody(w.data, w.pick); if (body) { w.said = null; w.tap = { body, params: w.params, pick: w.pick, there: true }; } },
     post: (a, b) => (b.state !== "starting" ? "it did not start" : !same(b.sent, a.body) || (b.sent.issue ?? null) !== a.plate ? "it sent something else than it showed" : null) },
-  { name: "the answer: ran", params: [0], can: (v) => v.sent && !offIn(v.machine, v.sent), apply: answer4("ran"), post: (a, b) => (b.state !== "closed" ? "it is still open" : b.texts.includes(a.sent.title || a.sent.brief || null) && b.texts.filter(Boolean).length >= a.texts.filter(Boolean).length ? "its text is still kept" : a.sent.image && b.pics.flat().length ? "its pictures are still kept" : null) },
+  { name: "the answer: ran", params: [0], can: (v) => v.sent && !offIn(v.machine, v.sent), apply: answer4("ran"), post: (a, b) => (b.state !== "closed" ? "it is still open" : b.texts.includes(a.sent.title || a.sent.brief || null) && b.texts.filter(Boolean).length >= a.texts.filter(Boolean).length ? "its text is still kept" : a.sent.image && b.pics[DOORS.findIndex((d) => d.repo === a.sent.repo)].length ? "its pictures are still kept" : null) },
   { name: "the answer: refused", params: ["place", "kind", "what"], can: (v, p) => v.sent && (offIn(v.machine, v.sent) ?? "what") === p, apply: answer4("refused"), // the server refuses what is off on the machine now (start.test.js asks the real one)
     post: (a, b, p) => (!kept4(a, b) ? "a text or a picture is gone" : a.state === "closed" ? null : !same(a.pick, b.pick) ? "a value changed" : b.said !== p ? "it does not say what it is about" : null) },
   { name: "close, then open again", params: [0], can: (v) => v.state === "refused", apply: (w) => { const p = w.params.repo && w.params.repo !== w.pick.repo ? { repo: w.pick.repo } : w.params; close4(w); open4(w, p); }, post: (a, b) => (b.pick.text !== a.pick.text || !same(a.texts, b.texts) ? "the typed text is gone" : !same(b.pick.pics, a.pick.pics) || !kept4(a, b) ? "a picture is gone" : b.said ? "the old reason is still there" : opened4(b)) },
@@ -591,13 +593,13 @@ const LIVE4 = [
   { name: "every open dialog can come to a start", by: ["the choices come", "type", "pick an issue", "pick a repo", "pick a place", "pick an agent", "remove a picture", "press Start"], from: on4, to: (v) => v.state === "starting" },
   { name: "the dialog can always be closed", by: ["close", ...STEPS4.map((s) => s.name).filter((n) => n.startsWith("the answer"))], from: () => true, to: (v) => v.state === "closed" },
 ];
-// More than one walk, so that none has too many states: one repository with every place, agent and machine; two repositories with their own last choices; the picked issue with each shape of the list, while each answer takes its time; and the pictures, in one repository with nothing else that changes.
+// More than one walk, so that none has too many states: one repository with every place, agent and machine; two repositories with their own last choices; the picked issue with each shape of the list, while each answer takes its time; and the pictures, with nothing else that changes: in one repository, there again while the answer takes its time, and in two.
 const NOPICS = { "add a picture": [], "a picture is saved": [], "a picture is not saved": [], "remove a picture": [] };
 const ONE = { ...NOPICS, open: [DOORS[1], DOORS[3]], "pick a repo": [], "the picked issue closes": [] }, TWO = { ...NOPICS, open: [DOORS[0], DOORS[2]], type: [TEXT, "And that", ""], "pick an agent": [], "pick a place": ["terminal", "sandboxed"], "the picked issue closes": [], "a place opens or closes": [] };
 const LIST = { ...NOPICS, open: [DOORS[1], DOORS[3]], "pick a repo": [], "pick an issue": [7, 9], "pick a place": [], "pick an agent": [], "a place opens or closes": [] };
-const PICS = { open: [DOORS[1]], type: [TEXT, ""], "pick a repo": [], "pick an issue": [], "pick a place": [], "pick an agent": [], "a place opens or closes": [], "the picked issue closes": [] };
+const PICS = { open: [DOORS[1]], type: [TEXT, ""], "pick a repo": [], "pick an issue": [], "pick a place": [], "pick an agent": [], "a place opens or closes": [], "the picked issue closes": [] }, PICS2 = { ...PICS, open: [DOORS[1], DOORS[2]], "pick a repo": ["/r/a", "/r/b"] };
 const walk4 = (part, logic, live = LIVE4) => walk({ init: () => world4(logic), view: view4, actions: STEPS4.map((s) => ({ ...s, params: part[s.name] ?? s.params })), invariants: INVARIANTS4, liveness: live });
-const seen4 = [walk4(ONE), walk4(TWO), ...Object.keys(SHAPES).map((issues) => walk4(LIST, { issues, slow: true })), walk4(PICS)], nodes4 = seen4.flatMap((s) => [...s.nodes.values()]), edges4 = seen4.flatMap((s) => s.edges);
+const seen4 = [walk4(ONE), walk4(TWO), ...Object.keys(SHAPES).map((issues) => walk4(LIST, { issues, slow: true })), walk4(PICS), walk4(PICS, { slow: true }), walk4(PICS2)], nodes4 = seen4.flatMap((s) => [...s.nodes.values()]), edges4 = seen4.flatMap((s) => s.edges);
 
 test("start work: no step breaks its rule, and every start that is on its way ends", () => assert.deepEqual(seen4.flatMap((s) => s.fails).slice(0, 5), []));
 
@@ -610,7 +612,7 @@ test("start work: the walk makes each step of the table and no other, from and t
     assert.deepEqual([...new Set(edges.filter((e) => e.action === name).map((e) => e[side].state))].sort(), [...list].sort(), name + ", " + side);
 });
 
-test("start work: the walk sees a defect: a dialog that opens with a last choice that is off, a choice that takes the text, a refusal that forgets it, an issue that closed and is dropped, and typing that drops the pictures", () => {
+test("start work: the walk sees a defect: a dialog that opens with a last choice that is off, a choice that takes the text, a refusal that forgets it, an issue that closed and is dropped, typing that drops the pictures, and another repo whose own pictures do not come", () => {
   const swaps = (data, pick, saved) => { const next = startFill(data, pick, saved); return next === pick || next.place ? next : { ...next, place: data.places.find((p) => !p.off).key }; };
   assert.ok(walk4(ONE, { fill: swaps }, []).fails.some((f) => f.name === "postcondition: open" && f.why === "a place was chosen for the person"));
   const forgets = (at, name, value) => { const next = startChoose(at, name, value); return name === "place" ? { ...next, pick: { ...next.pick, text: "" } } : next; };
@@ -620,6 +622,8 @@ test("start work: the walk sees a defect: a dialog that opens with a last choice
   assert.ok(walk4(LIST, { fill: drops }, []).fails.some((f) => f.name === "postcondition: the answer: refused" && f.why === "a value changed"));
   const loses = (at, name, value) => { const next = startChoose(at, name, value); return name === "text" ? { ...next, pick: { ...next.pick, pics: [] } } : next; };
   assert.ok(walk4(PICS, { choose: loses }, []).fails.some((f) => f.name === "postcondition: type" && f.why === "pics changed"));
+  const mixes = () => { const d = startDrafts(); return { ...d, keep(params, pick, was) { const next = d.keep(params, pick, was); return next === pick ? next : d.keep(params, { ...next, pics: pick.pics }); } }; };
+  assert.ok(walk4(PICS2, { keeps: mixes }, []).fails.some((f) => f.name === "postcondition: pick a repo" && f.why === "a picture is gone"));
 });
 
 // --- Table 5: an open track ---
