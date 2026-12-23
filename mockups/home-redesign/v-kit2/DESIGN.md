@@ -82,13 +82,13 @@ Words on the panel, in line with the content column: what is empty (bold), why (
 | Backlog, repo with no issues | backlog | No open issues in <repo>. You can describe the work instead. | Start work; link Open issues on GitHub |
 | Backlog, issues load | loading | Three skeleton rows. Screen readers hear "Loading issues" | none |
 | Home, no tracks at all | first | No agent is at work. Home shows each agent’s work in your repos, and what needs you. | Start work |
-| Home, idle repo | repo | Nobody is working in <repo>. A track shows here from its first prompt until it is live. | Start work in <repo> |
+| Home, idle repo | repo | **Idle** A track shows here from its first prompt until it is live. | Start work in <repo> |
 | Home by Status, nothing needs you | quiet | Needs you: Nothing needs you. | none, the group stays |
 | Home by Status, none working | quiet | Working: No agent is working. | none, the group stays |
 | Home by Repo, nothing needs you | none | Nothing needs you. (in place of the count) | none |
 | Stuck, Wrapping up with nothing | quiet | The group is hidden | none |
 | Done this week | done | Nothing was merged this week. A track shows here after its change is merged and live. With a repo: Nothing was merged in <repo> this week. | link See what is running now |
-| Floor, idle repo | floor | Nobody is working | Start work, small, in its lane |
+| Floor, idle repo | floor | Idle | Start work, small, in its lane |
 | Plan tab, in Design | plan | No plan. The design comes first. | link Read the design |
 | Plan tab, in Plan | none | No plan. The agent is writing it now. | link Open the chat, or See its steps when Sandboxed |
 | Plan tab, later | none | No plan. This work went straight to the build. | the same |

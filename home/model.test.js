@@ -1489,7 +1489,7 @@ test("trackState: the headline of each tone", () => {
   assert.equal(h({ group: "done", pr: { number: 4, state: "MERGED" }, merged: true }), "Merged as PR #4");
   assert.equal(h({ group: "done" }), "Done");
   assert.equal(h({ group: "hold" }), "Next: Start");
-  assert.equal(h({ group: "hold", path: null }), "Nobody is working");
+  assert.equal(h({ group: "hold", path: null }), "Idle");
 });
 test("checksOf counts failed, running and passed checks; no list or an empty one is null", () => {
   assert.deepEqual(checksOf([{ __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS" }, { __typename: "CheckRun", status: "IN_PROGRESS", conclusion: null }, { context: "ci", state: "FAILURE" }]), { passed: 1, failed: 1, running: 1 });
@@ -1498,7 +1498,7 @@ test("checksOf counts failed, running and passed checks; no list or an empty one
 });
 test("trackState: an empty track says the empty lines", () => {
   const s = trackState(T5(), { now: 1e12, log: [] });
-  assert.equal(s.tone, "idle"); assert.equal(s.label, "Nobody is working"); assert.equal(s.text, "no agent");
+  assert.equal(s.tone, "idle"); assert.equal(s.label, "Idle"); assert.equal(s.text, "no agent");
   assert.deepEqual(s.plan, { empty: EMPTY.plan }); assert.deepEqual(s.pr, { empty: EMPTY.pr }); assert.deepEqual(s.commit, { empty: EMPTY.commit });
   assert.deepEqual(s.agents, []); assert.equal(s.emptyAgents, "No agent is on this track.");
   assert.equal(s.since, null); assert.equal(s.step.kind, "agent");
@@ -1523,7 +1523,7 @@ test("trackState: since, plan, pull request, agents and the last commit", () => 
   assert.equal(trackState(T5({ merged: true, pr: { number: 1, reviewDecision: "APPROVED" } })).pr.state, "Merged");
   assert.deepEqual(trackState(T5({ pr: { number: 1 } })).pr, { number: 1, state: "Open", ahead: 0, checks: null, review: null });
 });
-test("a cleanup request, a needed issue and a problem in Needs you say Needs you, never Nobody is working", () => {
+test("a cleanup request, a needed issue and a problem in Needs you say Needs you, never Idle", () => {
   const st = runs(fx("status/files.json"), "files");
   const cleanup = { backend: "files", id: "c1", kind: "cleanup", run_card: null, questions: [{ text: "Keep it?", multi: false, hints: [] }], choices: [["Back up and remove"]], repo: "o/r" };
   const needs = homeGroups({ repos: [{ root: "/r", on: null, nwo: "o/r", tracks: [], drafts: [] }], muster: { "": { ...st, requests: [...st.requests, cleanup] } } }).find((g) => g.key === "needs");

@@ -125,7 +125,7 @@ The column of a track's state beside its tab on Home's track page.
 A message that comes up over the page. A refusal stays until closed.
 
 **Tone**:
-One of you, work, wrap, stop, done or idle: who a piece of work waits for. Their names are Needs you, Working, Wrapping up, Stuck, Done and Idle. The one-line text of an idle row is "Nobody is working".
+One of you, work, wrap, stop, done or idle: who a piece of work waits for. Their names are Needs you, Working, Wrapping up, Stuck, Done and Idle.
 
 ### Agents
 

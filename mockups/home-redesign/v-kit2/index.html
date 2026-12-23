@@ -249,7 +249,7 @@ function row(t){const b=grp()=='move',is=t.iss?'#'+t.iss[0]:'';return '<li class
 '<span class="dk gx">'+glass(t)+'</span><span class="c dk k-is">'+is+'</span><span class="c st2 ell dk k-ru">'+whr(t)+'</span><span class="c st2 dk k-pr">'+(t.rel?'':prc(t))+'</span><span class="c d dk">'+ago(t.age)+'</span>'+
 '<span class="pm">'+glass(t)+(mine(t)?'<span class="c d ell">'+[whr(t),is,ago(t.age)].filter(Boolean).join(' &nbsp;')+'</span>':'<span class="two2"><span class="ell">'+whr(t)+'</span><span>'+[is,ago(t.age)].filter(Boolean).join(' &nbsp;')+'</span></span>')+'</span><span class="act">'+btn(t)+'</span></li>'}
 const inRepo=r=>S.T.filter(t=>t.repo==r).sort((a,b)=>RANK(a)-RANK(b)),needs=r=>S.T.filter(t=>mine(t)&&(!r||t.repo==r)).length,works=r=>S.T.filter(t=>!mine(t)&&(!r||t.repo==r)).length;
-const cnt=r=>{const n=needs(r),w=works(r);return [n?'<b>'+pl(n,'needs you','need you')+'</b>':'',w?'<span>'+w+' working</span>':''].filter(Boolean).join('')||'Nobody is working'};
+const cnt=r=>{const n=needs(r),w=works(r);return [n?'<b>'+pl(n,'needs you','need you')+'</b>':'',w?'<span>'+w+' working</span>':''].filter(Boolean).join('')||'Idle'};
 const doneN=r=>r?S.dn[r]||0:Object.values(S.dn).reduce((a,b)=>a+b,0),issN=r=>S.loading?'':(r?BACK[r]||[]:Object.values(BACK).flat()).length;
 const repos=()=>S.norepo?[]:Object.keys(REPOS),vr=()=>S.repo?[S.repo]:repos(),down=()=>S.off||S.norepo;
 /* every empty state is one of these */
@@ -260,11 +260,11 @@ const MOVES=[['Answer',t=>t.st=='you'&&(t.k=='ask'||t.k=='allow')],['Review',t=>
 const byRepo=()=>grp()=='repo'||map();
 const groups=()=>(byRepo()?vr().map(r=>[r,inRepo(r)]):MOVES.map(([n,f])=>[n,S.T.filter(t=>f(t)&&(!S.repo||t.repo==S.repo))])).map(([n,ts])=>[n,ts.filter(t=>!S.only||mine(t))]).filter(([n,ts])=>ts.length||(byRepo()?!S.only:n=='Working'&&!S.only));
 const order=()=>groups().flatMap(g=>g[1]);
-function list(){if(S.repo&&!inRepo(S.repo).length)return nil('Nobody is working in '+S.repo+'.','A track shows here from its first prompt until it is live.',key('Start work in '+S.repo,'start','data-r="'+S.repo+'"'));
+function list(){if(S.repo&&!inRepo(S.repo).length)return nil('Idle','A track shows here from its first prompt until it is live.',key('Start work in '+S.repo,'start','data-r="'+S.repo+'"'));
  if(!S.T.length)return nil('No agent is at work.','Home shows each agent’s work in your repos, and what needs you.',key(I.plus+'Start work','start'));
  if(S.only&&!needs(S.repo))return quiet('Nothing needs you.');
  return '<div class="cols" aria-hidden="true"><span></span><span>Track</span><span class="k-ph">Phase</span><span class="k-pl">Plan</span><span class="k-ac">Last 2 hours</span><span class="k-is">Issue</span><span class="k-ru">Runs in</span><span class="k-pr">PR</span><span>Last</span><span></span></div>'+(grp()=='move'&&!needs(S.repo)?'<section class="grp"><div class="gh">'+gl('you').replace('gl','gl off')+'<h2>Needs you</h2></div>'+quiet('Nothing needs you.')+'</section>':'')+groups().map(([n,ts])=>{
- if(grp()=='repo'){if(!ts.length)return '<section class="grp" id="g-'+n+'"><div class="idle">'+mk(n)+'<h2>'+n+'</h2><span class="cnt">Nobody is working</span><span class="sp"></span><button class="btn" data-a="start" data-r="'+n+'">Start work</button></div></section>';
+ if(grp()=='repo'){if(!ts.length)return '<section class="grp" id="g-'+n+'"><div class="idle">'+mk(n)+'<h2>'+n+'</h2><span class="cnt">Idle</span><span class="sp"></span><button class="btn" data-a="start" data-r="'+n+'">Start work</button></div></section>';
  return '<section class="grp" id="g-'+n+'"><div class="gh">'+mk(n)+'<h2>'+n+'</h2><span class="cnt">'+(PHONE.matches&&needs(n)&&works(n)?'<b>'+pl(needs(n),'needs you','need you')+'</b><span>'+works(n)+' working</span>':cnt(n))+'</span><span class="sp"></span><button class="plus press" aria-label="Start work in '+n+'" title="Start work in '+n+'" data-a="start" data-r="'+n+'">'+I.plus+'</button></div><ul>'+ts.map(row).join('')+'</ul></section>'}
  const s={Answer:'ask',Stuck:'stuck','Wrapping up':'wrap',Working:'work'}[n]||n.toLowerCase();if(!ts.length)return '<section class="grp"><div class="gh">'+gl('work').replace('gl','gl off')+'<h2>Working</h2></div>'+quiet('No agent is working.')+'</section>';return '<section class="grp"><div class="gh">'+gl(s)+'<h2>'+n+'</h2><span class="cnt">'+ts.length+'</span></div><ul>'+ts.map(row).join('')+'</ul></section>'}).join('')}
 const VIEWS=[['home','Home','H'],['back','Backlog',''],['done','Done this week','']];
