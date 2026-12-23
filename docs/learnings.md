@@ -2041,3 +2041,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## track-step-zsh-path (PR #890, 2026-12-23)
 
 - A shell block that an agent runs from a skill or a multiplexer file runs in the person's shell, often zsh → a variable named `path` empties PATH and `status` is read-only there, while the same block passes in bash. `bash hooks/multiplexers.test.sh` refuses these names; prove a changed block with `zsh -f`, because a `.zshenv` can put the real `hc` before a fake one.
+
+## start-work-pictures (PR #902, 2026-12-23)
+
+- A plan with an empty line between `## Task N` and its bold title → `muster plan check` prints the titles and passes, but the checklist of the pull request, which reads the very next line, gets empty titles. Put the title directly under the heading.
+- `:is(textarea,select,.wq)` counts as its strongest part, the class → `.wk select` after it loses. Give the later rule one class more, or take the tag out of the list.
