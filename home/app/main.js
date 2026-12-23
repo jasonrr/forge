@@ -12,6 +12,10 @@ const THEME = "forge.theme"; // localStorage: the theme the person picked. theme
 const systemDark = matchMedia("(prefers-color-scheme:dark)");
 const themeNow = () => { try { return themeOf(localStorage.getItem(THEME), systemDark.matches); } catch { return themeOf(null, systemDark.matches); } };
 const setTheme = (theme) => { document.documentElement.dataset.theme = theme; try { localStorage.setItem(THEME, theme); } catch { /* storage refused: it lasts until the next load */ } update({}); };
+const RAIL = "forge.rail"; // localStorage: "slim" when the person made the rail icons only
+let railKept = null; // the choice of this page, only while storage is refused
+const railNow = () => { try { return localStorage.getItem(RAIL) === "slim" ? "slim" : "full"; } catch { return railKept ?? "full"; } };
+const setRail = (to) => { try { localStorage.setItem(RAIL, to); railKept = null; } catch { railKept = to; /* storage refused: it lasts until the next load */ } update({}); };
 const SHAPE = "forge.view"; // localStorage: List or Floor, as the person chose it last
 const shapeNow = () => { try { return localStorage.getItem(SHAPE); } catch { return null; } };
 const LAST = "forge.start"; // localStorage: what the person chose last in each repository's Start work (startFill)
@@ -401,8 +405,9 @@ const onSubmit = async (e) => {
 
 const onClick = (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  const b = e.target.closest("button[data-open], button[data-theme-to]");
+  const b = e.target.closest("button[data-open], button[data-theme-to], button[data-rail-to]");
   if (b?.dataset.themeTo) return setTheme(b.dataset.themeTo);
+  if (b?.dataset.railTo) return setRail(b.dataset.railTo);
   if (b?.dataset.open) { select(b.dataset.open); return update({ open: state.open === b.dataset.open ? null : b.dataset.open }); } // the row a person opens is the selected one: Enter never acts on another
   const unpic = e.target.closest("button[data-unpic]");
   if (unpic) return removePicture(unpic.dataset.unpic);
@@ -523,8 +528,8 @@ const watchBar = () => {
   root.addEventListener("pointerdown", (e) => { const s = e.target.closest(".hscroll"); drag = s && e.pointerType === "mouse" && !e.button ? { x: e.clientX, from: s.scrollLeft, on: false } : null; });
   addEventListener("pointermove", (e) => { const s = scroller(); if (!drag || !e.buttons || !s) return; drag.on ||= Math.abs(e.clientX - drag.x) > 5; if (drag.on) s.scrollLeft = drag.from - (e.clientX - drag.x); });
   addEventListener("click", (e) => { if (drag?.on && e.detail) { e.preventDefault(); e.stopPropagation(); } }, true); // the end of a drag is no tap. The next press begins anew, and a click by a key has no press (detail 0)
-  let hit = null; // the second click of a double click on a title can land on a button that this tap put there: another row's Merge, or a button of the peek that opened there. It presses nothing
-  addEventListener("click", (e) => { const on = e.target.closest("a, button"); if (e.detail > 1 && on !== hit && on?.closest("[data-row], .track")) { e.preventDefault(); e.stopPropagation(); } else hit = on; }, true);
+  let hit = null; // the second click of a double click on a title can land on a button that this tap put there: another row's Merge, or a button of the peek that opened there, or the rail's button moved from under it. It presses nothing
+  addEventListener("click", (e) => { const on = e.target.closest("a, button"); if (e.detail > 1 && on !== hit && (on?.closest("[data-row], .track") || hit?.matches(".hrb"))) { e.preventDefault(); e.stopPropagation(); } else hit = on; }, true);
   root.addEventListener("focusin", (e) => { if (e.target.matches(".hscroll a:focus-visible")) e.target.scrollIntoView({ inline: "nearest", block: "nearest" }); });
 };
 
@@ -607,7 +612,7 @@ function App() {
   useEffect(() => { root.querySelector(".wbad")?.scrollIntoView({ block: "nearest" }); }, [said]); // a refusal can be about a question that is not on a phone's screen
   // #page stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
   const open1 = at && { route: base, frame: frameOf(base, width), under, screen, data: track, opened: !!chatOpen, low, fold: low && !document.activeElement?.closest(".tcd"), kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
-  return html`<div id="page"><${Lists} at=${place} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} width=${width} track=${open1} /></div>
+  return html`<div id="page"><${Lists} at=${place} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} rail=${railNow()} width=${width} track=${open1} /></div>
     <${Toasts} list=${toasts} />${(pending || pendingTrack) && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ ...(pending ? { home: pending, pending: null } : {}), ...(pendingTrack ? { track: pendingTrack, pendingTrack: null } : {}) })}>New data</button>` : null}
     ${route.page === "start" ? html`<${Start} data=${start} pick=${pick} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${startKey(route.params)} draft=${!!route.params.draft} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
 }

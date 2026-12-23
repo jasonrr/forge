@@ -514,7 +514,7 @@ async function main() {
     await sure("and it is drawn again when it is back", "!!document.querySelector('.track .tabs')");
     await tap("Escape"); await sure("Escape closes the peek", "!location.search && !document.querySelector('.track') && !!document.querySelector('.hrow')");
     // The person reads in the peek: after a click there the keys that scroll are its own, and the selection stays. j still moves it.
-    const go = async (path, ready = "!!document.querySelector('.track .tabs')") => { await send("Page.navigate", { url: base + path }); await sure("open " + path, ready); }, size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    const go = async (path, ready = "!!document.querySelector('.track .tabs')") => { await send("Page.navigate", { url: base + path }); await sure("open " + path, ready); }, size = async (width, height) => { await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); await settle(); }; /* the rail's width is drawn by the script, so a check waits for that frame */
     // The foot of a track: inside Herdr the Reply box and Open agent are on one line; elsewhere Open agent is a link to the chat.
     const replied = seeded.run.reply, send9 = ".tft form[action='/reply'] button", open9 = ".tft form[action='/focus'] button", foot9 = "/track?repo=/r/forge&path=/w/feat-x&tab=plan";
     seeded.run.reply = true;
@@ -737,6 +737,29 @@ async function main() {
     await run("{ const f = document.querySelector('.hopen [name=q1]'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); f.focus(); }");
     await tap("Escape"); await tap("Escape"); await sure("Escape closes the open part, and the focus is on its token", "!document.querySelector('.hopen') && !!document.activeElement.closest('.ftok')?.dataset.row.includes('c6')");
     await run("localStorage.removeItem('forge.view')"); await size(1280, 800);
+    // The rail's button: icons only or full. The choice stays in the browser; a track beside the list, or the Floor, with no room for the full rail forces icons.
+    const railIs = (px, more = "true") => "Math.round(document.querySelector('.hrail')?.getBoundingClientRect().width) === " + px + " && " + more, hrb = ".hrail button.hrb", forced = hrb + "[disabled][title='No room for the full rail at this width']";
+    const pressRail = () => run("document.querySelector('.hrail button.hrb').click()"), snapRail = async (name) => { if (shots) writeFileSync(join(shots, name), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64")); };
+    await size(1650, 900); await go("/", "!!document.querySelector('.hrow')"); await sure("the full rail at 1650", railIs(232)); await snapRail("rail-full-1650.png");
+    await pressRail(); await sure("the button makes the rail icons only", railIs(56, "localStorage['forge.rail'] === 'slim' && !!document.querySelector('.hm.slim') && [...document.querySelectorAll('.halso a')].some((a) => a.checkVisibility())"));
+    await go("/", "!!document.querySelector('.hrow')"); await sure("icons only after a load", railIs(56)); await snapRail("rail-slim-1650.png");
+    for (const l of await run("(" + overlaps + ")()")) lines.push("1650 slim rail: " + l);
+    await pressRail(); await go("/backlog", "!!document.querySelector('#bl li')");
+    for (const [from, to] of [[232, 56], [56, 232]]) { // a real double click: the rail changes its width at the first, so a link comes under the second
+      await sure("the rail before a double click", railIs(from)); const b = await mid(hrb);
+      for (const n of [1, 2]) { await clickAt(b, n); await settle(); }
+      await sure("a double click on the rail's button at " + from + " presses it once and nothing else", railIs(to, "location.pathname + location.search === '/backlog'"));
+    }
+    await pressRail(); await go("/track?path=/w/feat-x"); await sure("a track alone with icons only", railIs(56, "!!document.querySelector('" + hrb + "')"));
+    await pressRail(); await sure("and its full rail", railIs(232)); await go("/", "!!document.querySelector('.hrow')");
+    for (const [width, path, ready, px] of [[1280, "/?view=floor", ".ftok", 56], [1512, "/?view=floor", ".ftok", 232], [1100, "/?peek=/w/feat-x", ".track.peek", 56], [1280, "/?peek=/w/feat-x", ".track.peek", 232]]) {
+      await size(width, 900); await go(path, "!!document.querySelector('" + ready + "')");
+      await sure("the rail at " + width + " " + path, railIs(px, px === 56 ? "!!document.querySelector(\"" + forced + "\")" : "!document.querySelector('" + hrb + "').disabled"));
+    }
+    for (const [width, height] of [[820, 900], [390, 844]]) { await size(width, height); await go("/", "!!document.querySelector('.hrow')"); if (await run("!!document.querySelector('.hrb')?.checkVisibility()")) lines.push("walk: the rail's button is drawn at " + width); }
+    await size(1650, 900); await send("Emulation.setTouchEmulationEnabled", { enabled: true }); await go("/", "!!document.querySelector('.hrow')");
+    const finger = await run("Math.round(document.querySelector('.hrail button.hrb').getBoundingClientRect().height)"); if (!(finger >= 36)) lines.push("walk: the rail's button is " + finger + " px high for a finger");
+    await send("Emulation.setTouchEmulationEnabled", { enabled: false }); await run("localStorage.removeItem('forge.rail')"); await size(1280, 800); await go("/?view=list", "!!document.querySelector('.hrow')"); await run("localStorage.removeItem('forge.view')");
     // Motion: a track that comes to need the person goes to its new place; the end is the same with and without motion, and only transform and opacity move.
     const looked = "((e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join() + ' ' + getComputedStyle(e).color; })";
     const seenNow = "(() => { window.__runs = []; window.__ghosts = []; const f = Element.prototype.animate; if (!f.__ours) { Element.prototype.animate = function (frames, o) { __runs.push({ id: o.id, ms: o.duration, row: this.dataset?.row ?? null, empty: this.matches('.ghost.track:not(:has(.tabs))'), css: [...new Set(frames.flatMap(Object.keys))].join() }); const a = f.call(this, frames, o); if (o.id === 'ghost') __ghosts.push(" + looked + "(this)); return a; }; Element.prototype.animate.__ours = true; } window.__first = document.getAnimations().filter((a) => a.id).length; })()";

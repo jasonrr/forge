@@ -317,6 +317,16 @@ const FLOOR = [ROW(T("needs", "merge", { phase: { at: 4, word: "Merging" }, plan
   ROW(T("needs", "answer", { phase: { at: 2, word: "Building" } }), { key: "ask", title: "Ask", ask: { requests: [Q({ id: "q2", kind: "question", typed: "or type" })] } }), ROW(T("stuck", null, { phase: { at: 2, word: "Building" } }), { key: "s", title: "S" }), ROW(T("idle", null, { phase: { at: 5, word: "Live" } }), { key: "i", title: "I" })];
 const floor = (over = {}, props = {}) => page({ shape: "floor", ...over }, { home: HOME(FLOOR, props.repos ?? {}), width: 1650, ...props }), tokens = (list) => list.filter((n) => has(n, "ftok"));
 
+const railed = (list) => [list.find((n) => /^hm( |$)/.test(n.props.class ?? "")).props.class.split(" ").includes("slim"), one(list, "hrb").props];
+const BTN = (slim, forced) => ({ type: "button", class: "hrb", "data-rail-to": slim ? "full" : "slim", "aria-label": slim ? "Show the full rail" : "Show icons only", "aria-expanded": slim ? "false" : "true", disabled: forced, title: forced ? "No room for the full rail at this width" : null });
+
+test("the rail's button: icons only or full as the person chose; the Floor with no room forces icons and the button says why", () => {
+  const of = (list) => { const [slim, { children, ...props }] = railed(list); return [slim, props]; };
+  assert.deepEqual(of(page({}, { rail: "slim", width: 1512 })), [true, BTN(true, false)]);
+  assert.deepEqual(of(page({}, { rail: "full", width: 1512 })), [false, BTN(false, false)]);
+  assert.deepEqual(of(floor({}, { rail: "full", width: 1280 })), [true, BTN(true, true)]);
+});
+
 test("floorOf: each track stands once, in the column of its phase, in the order of the list; one with no phase stands first", () => {
   const groups = screenOf(AT, { home: HOME(FLOOR) }).groups, [a, b] = floorOf(groups);
   assert.deepEqual([a.columns.map((c) => c.map((r) => r.key).join(" ")), b.columns.map((c) => c.length)], [["w", "", "ask s", "", "run::x", "i"], [0, 0, 0, 0, 0, 0]]);
