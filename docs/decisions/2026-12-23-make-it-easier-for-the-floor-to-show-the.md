@@ -1,0 +1,54 @@
+# Make it easier for the Floor to show
+
+Issue #933. Followed: `docs/decisions/2026-12-22-home-redesign.md` (the Floor is a switch on Home, shown only with room; the peek is 410 px), `home/AGENTS.md` (the lists, the keys, the state map), and the `home-floor` lessons in `docs/learnings/home.md` (check a new control in the peek and at each width; a state table ships with its walk).
+
+## Problem
+
+The Floor is rarely on screen.
+
+- Its switch shows only from a window of 1336 px (`FLOOR` 1280 + the 56 px rail).
+- An open peek takes 410 px from it, so below 1746 px the Floor turns into the list while a track is open. In a usual window every peek ends the Floor.
+- The rail goes to icons only by a rule of width. The person cannot make it narrow.
+
+## Chosen approach
+
+Jason chose 1 to 3 in a question round. The numbers in 3 and the rules in 4 are my choices.
+
+1. **The peek lies over the Floor.** While the Floor is drawn, the track (410 px, the same component) is laid over the right edge of the list's area, with a shadow on its left. The Floor stays drawn at its full width under it. The Floor's area scrolls sideways (410 px of clear space at its right end while a peek is open), and the selected token is scrolled into view, clear of the peek, when the peek opens and when j, k, h, l move it. The list keeps the peek beside it as today. Space, Escape, a title's click and `Open full page` do what they do today.
+2. **A button collapses the rail.** A button at the rail's head switches it between full (232 px) and icons only (56 px, the present `SLIM`). The choice is this browser's (`localStorage["forge.rail"]`), not the address's. It is drawn from 900 px up; a phone has no rail. Where a width rule already forces icons (the list with a peek under 1280 px, the Floor under 1512 px), the button is drawn, disabled, with the reason as its title ("No room for the full rail at this width").
+3. **The Floor needs less room.** The Floor is offered from `PEEK_MIN`, a window of 1100 px: `FLOOR` becomes 1044, so each of the six columns has at least 145 px (172 px for the repository's head). A peek takes no room from it any more, so `drawnOf` no longer subtracts 410, and `WIDTHS` has one threshold. If the layout check finds two texts of a token over each other at 145 px, the plan raises `FLOOR` to the least width that is clean and says the number.
+4. **What follows from it.** With the Floor drawn, the Group switch is not there (as today); a peek no longer changes List or Floor or the grouping. `home/states.js` table 3 changes: the step "open or close the peek" changes `peek` only, and `WHERE.width` gets the new thresholds; `states.test.js` walks it. `home/layout-check.mjs` gets the new widths (1099 no Floor, 1100 Floor, 1100 Floor with a peek over it, the token in the last column visible beside the peek, the column floor of 145 px, the rail button in each state). `home/AGENTS.md` says the new rules.
+
+```
+1336 px window, Floor, peek open on "Fix login"
+┌──┬──────────────────────────────────┬─────────────────┐
+│F │ Home   View [List|FLOOR]         │ Fix login     x │
+│» │        Design  Plan  Build  Revi │ Overview Chat   │
+│⌂³│ forge  ▢ a     ▢ b   ▣Fix   ▢ d  │ Needs you:      │
+│☰ │ show          ▢ e           ▢ f  │ Merge?  [Merge] │
+│✓ │ muster ▢ g                       │                 │
+│  │  ← the Floor scrolls under it →  │ [Reply.......]  │
+└──┴──────────────────────────────────┴─────────────────┘
+
+The rail: full (232 px)      icons (56 px)
+┌──────────────┐             ┌──┐
+│ F Forge   «  │             │F │
+│ ⌂ Home     3 │             │» │
+│ ☰ Backlog 12 │             │⌂³│
+│ ✓ Done     5 │             │☰ │
+│ Repos        │             │✓ │
+│  forge       │             └──┘
+└──────────────┘
+```
+
+## Cut and why
+
+- Hiding the rail fully (0 px): gains 56 px and needs a second place for the views. Not chosen.
+- A key for the rail button: nothing breaks without it.
+- The peek over the list too: the list has room beside the peek; only the Floor lost its place.
+- A click outside the peek to close it: Space and Escape do it, and a click on another token must move the peek.
+- The rail choice in the address: it is a taste of the browser, like the theme.
+
+## Open questions
+
+None.
