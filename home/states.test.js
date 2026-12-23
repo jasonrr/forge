@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { runs, tracks, statusOf, toneOf, toastOf, trackState } from "./model.js";
 import { TONES } from "./design.js";
 import { tapsOf, held as isHeld, typedOf, nameOf as formName, sentOf, savedMap } from "./app/taps.js";
-import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, homeKey, tabEmpty, toShape, named, leftAs, drawnOf, shownAt, swapped, widthAt, floorOf, FLOOR, railOf, PEEK_MIN, openOf, frameOf, toPeek, toTab, toFull, toClosed, toggled, selectedOf, trackScreen, chatShown, streamOf } from "./app/logic.js";
+import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, homeKey, tabEmpty, toShape, named, leftAs, drawnOf, shownAt, swapped, widthAt, floorOf, FLOOR, railOf, RAIL_PEEK, RAIL_FLOOR, PEEK_MIN, openOf, frameOf, toPeek, toTab, toFull, toClosed, toggled, selectedOf, trackScreen, chatShown, streamOf } from "./app/logic.js";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { emptyData } from "./load.js";
@@ -275,7 +275,7 @@ test("a tap: what Home wrote on a button while the tap ran holds after the answe
 // --- Table 3: where the person is ---
 // The world is what main.js keeps: the address, the last list and the selected row (sessionStorage), the saved theme and the last chosen view (localStorage), the texts (disk) and the window. Each step calls the functions that main.js and the components call; a reload makes the world again from what a browser keeps.
 // cur: null until the person selects a row: then the first one that is drawn is the selected one, and that is another one on the Floor than in the list.
-const place3 = (width = 1280, logic = {}, cur = "a1") => ({ shownAt, swapped, named, leftAs, ...logic, href: "/", under: "/", saved: null, shape: null, cur, disk: new Map(), width });
+const place3 = (width = 1280, logic = {}, cur = "a1") => ({ shownAt, swapped, named, leftAs, railOf, ...logic, href: "/", under: "/", saved: null, shape: null, rail: "full", cur, disk: new Map(), width });
 const visit = (w, href) => draws3(w, () => { w.href = hrefOf(w.named(routeOf(href), w.shape)); w.under = underOf(routeOf(w.href), w.under); });
 const at3 = (w) => placeOf(listRoute(w.under));
 // Three tracks: two of /r/a, one with no phase yet, and an idle one of /r/b.
@@ -291,10 +291,13 @@ const draws3 = (w, change) => { const { at, floor } = shown3(w), sel = sel3(w); 
 const form3 = () => { const text = { name: "text", type: "text", value: "" }, form = { closest: (s) => (s === "[data-row]" ? { dataset: { row: "a1" } } : form), getAttribute: () => "/reply", querySelectorAll: (s) => (s === "input[type=hidden]" ? [{ name: "card", value: "c" }] : [text]) }; text.closest = () => form; return { text, form }; };
 const typed3 = (w, f) => typedOf({ querySelectorAll: () => [f.form] }, savedMap("k", () => ({ getItem: (k) => w.disk.get(k) ?? null, setItem: (k, v) => w.disk.set(k, v) })));
 const view3 = (w) => { const { at, d, keys } = list3(w), { view, repo, group, needs, shape = null, peek } = at, f = form3(); typed3(w, f).draw();
-  return { page: { start: "start", track: "track" }[routeOf(w.href).page] ?? "list", view, repo, group, needs, shape, peek: peek !== undefined, width: w.width, theme: themeOf(w.saved, false), offered: d.offered, drawn: d.floor ? "floor" : "list",
+  // The drawn rail, with the arguments that Lists in views.js gives railOf: a track alone takes the place of the Floor and of the list.
+  const alone = frameOf(routeOf(w.href).page === "start" ? listRoute(w.under) : routeOf(w.href), w.width) === "page", floor = d.floor && (view !== "home" || screenOf({ ...at, group: d.group }, { home: HOME3 }).kind === "rows") && !alone, beside = peek !== undefined && !alone;
+  const rail = w.railOf({ chosen: w.rail, width: w.width, floor, peek: beside }).slim ? "slim" : "full", forced = floor ? w.width < RAIL_FLOOR : beside && w.width < RAIL_PEEK;
+  return { rail, picked: w.rail, forced, page: { start: "start", track: "track" }[routeOf(w.href).page] ?? "list", view, repo, group, needs, shape, peek: peek !== undefined, width: w.width, theme: themeOf(w.saved, false), offered: d.offered, drawn: d.floor ? "floor" : "list",
     chosen: w.shape, sel: sel3(w), typed: f.text.value, cur: w.cur, open: peek ?? null, same: view !== "home" || same(keys3(at, true).sort(), [...keys].sort()), needsAll: view !== "home" || !needs || keys.every((k) => k === "a1") }; };
 const onList = (v) => v.page === "list", moves = (f) => (w, p) => visit(w, placeHref(f(at3(w), p)));
-const only = (name, also = []) => (a, b) => { const can = WHERE_STEPS.find(([n]) => n === name)[1], free = ["chosen", "cur", "open", ...also, ...(a.shape === null ? ["shape", "drawn"] : [])], bad = Object.keys(a).filter((k) => a[k] !== b[k] && !can.includes(k) && !free.includes(k)); return bad.length ? "it changed " + bad : null; };
+const only = (name, also = []) => (a, b) => { const can = WHERE_STEPS.find(([n]) => n === name)[1], free = ["chosen", "cur", "open", "forced", ...also, ...(a.shape === null ? ["shape", "drawn", "rail"] : [])], bad = Object.keys(a).filter((k) => a[k] !== b[k] && !can.includes(k) && !free.includes(k)); return bad.length ? "it changed " + bad : null; };
 const STEPS3 = [
   { name: "pick a view", params: WHERE.view, can: onList, apply: moves(toView), wants: (a, b, p) => b.view === p && !b.needs },
   { name: "pick a repository", params: WHERE.repo, can: onList, apply: moves(toRepo), wants: (a, b, p) => b.repo === p },
@@ -308,6 +311,7 @@ const STEPS3 = [
   { name: "type in an open row", params: [0], can: (v) => onList(v) && v.sel === "a1", apply: (w) => { const f = form3(); f.text.value = "text"; typed3(w, f).note(f.text); }, wants: (a, b) => b.typed === "text" },
   { name: "resize", params: WHERE.width, apply: (w, p) => draws3(w, () => { w.width = p; }), wants: (a, b, p) => b.width === p },
   { name: "flip the theme", params: [0], apply: (w) => { w.saved = themeOf(w.saved, false) === "dark" ? "light" : "dark"; }, wants: (a, b) => b.theme !== a.theme },
+  { name: "switch the rail", params: [0], can: (v) => v.width >= 900 && !v.forced, apply: (w) => { w.rail = w.rail === "slim" ? "full" : "slim"; }, wants: (a, b) => b.picked !== a.picked, free: ["picked"] }, // the button is drawn from 900 px up
   { name: "open Start work", params: [0], can: onList, apply: (w) => visit(w, hrefOf({ page: "start", params: { repo: "/r/b" } })), wants: (a, b) => b.page === "start" },
   { name: "open a track", params: [0], can: onList, apply: (w) => visit(w, hrefOf({ page: "track", params: { repo: "/r/b", path: "/w/b" } })), wants: (a, b) => b.page === "track" },
   { name: "come back", params: [0], can: (v) => !onList(v), apply: (w) => visit(w, hrefOf(listRoute(w.under))), wants: (a, b) => b.page === "list" },
@@ -321,10 +325,11 @@ const INVARIANTS3 = [
   { name: "with only what needs me on, no other track is drawn", holds: (v) => v.needsAll },
   { name: "a Floor that is not offered is not drawn, and one that is offered and chosen is", holds: (v) => (v.drawn === "floor") === (v.offered && v.shape === "floor") },
   { name: "a row that the person did not select on another view is not stored as the selected one", holds: (v) => v.cur !== "i1" },
+  { name: "the rail is icons only exactly when the person chose it or the width forces it", holds: (v) => (v.rail === "slim") === (v.picked === "slim" || v.forced) },
   { name: "each column of a drawn Floor has room", holds: (v) => v.drawn === "list" || v.width - 56 >= FLOOR },
 ];
 const LIVE3 = WHERE.view.map((v) => ({ name: `${v} can be reached with every repository`, by: STEPS3.map((s) => s.name), from: () => true, to: (x) => x.page === "list" && x.view === v && x.repo === null }));
-// Two walks, as each value beside each other one would be too many states: every view with the theme and the narrow windows; and Home with List or Floor, the peek, the selection and a typed text.
+// Two walks, as each value beside each other one would be too many states: every view with the theme, the rail and the narrow windows; and Home with List or Floor, the peek, the selection and a typed text.
 const steps3 = (part, steps = STEPS3) => steps.filter((s) => part[s.name]?.length !== 0).map((s) => ({ ...s, params: part[s.name] ?? s.params }));
 const VIEWS3 = { "switch List or Floor": [], "switch List or Floor and go Back": [], "another tab switches": [], "select a row": [], "open or close the peek": [], "type in an open row": [], resize: [1280, 820, 390] }, FLOOR3 = { "pick a view": ["home", "backlog"], "flip the theme": [], "open a track": [], "pick a repository": [null, "/r/b"], resize: [2200, 1650, 1280, 820, 390] };
 const walkF = (logic, live = [{ name: "a Floor that was chosen can always be drawn again", by: ["pick a view", "come back", "resize", "open or close the peek"], from: (v) => v.shape === "floor", to: (v) => v.drawn === "floor" }], steps, until) => walk({ init: () => place3(1650, logic, null), view: view3, actions: steps3(FLOOR3, steps), invariants: INVARIANTS3, liveness: live, until });
@@ -337,7 +342,7 @@ test("where: the walk makes each step of the table and no other, and reaches eac
   t.diagnostic(all.map((s) => `${s.nodes.size} states, ${s.edges.length} steps`).join("; "));
   assert.deepEqual([...new Set(all.flatMap((s) => s.edges.map((e) => e.action)))].sort(), WHERE_STEPS.map(([n]) => n).sort());
   for (const [k, list] of Object.entries(WHERE)) assert.deepEqual(list.filter((x) => !all.some((s) => [...s.nodes.values()].some((n) => n.view[k] === x))), [], k);
-  assert.equal(seen3.nodes.size, 3 * (2 + 1 + 1) * 3 * 2 * 3 * 2); // page, view with needs, repo, group, width, theme: every combination
+  assert.equal(seen3.nodes.size, 3 * (2 + 1 + 1) * 3 * 2 * 3 * 2 * 2); // page, view with needs, repo, group, width, theme, the person's rail: every combination
 });
 
 test("where: the walk sees a defect: a view that forgets the filter", () => {
@@ -345,7 +350,7 @@ test("where: the walk sees a defect: a view that forgets the filter", () => {
   assert.ok(walk({ init: () => place3(), view: view3, actions: steps3(VIEWS3, broken), invariants: INVARIANTS3, liveness: [] }).fails.some((f) => f.name === "postcondition: pick a view" && f.why === "it changed repo"));
 });
 
-test("where: the walk sees a defect: a Floor with no room, one that is dropped with its room, a choice that a resize forgets, an address that names no view, a Back that leads to the new view, a row of the Backlog that is stored for Home, and a view that goes with the filter", () => {
+test("where: the walk sees a defect: a Floor with no room, one that is dropped with its room, a choice that a resize forgets, an address that names no view, a rail that the width does not force, a choice of the rail that a resize drops, a Back that leads to the new view, a row of the Backlog that is stored for Home, and a view that goes with the filter", () => {
   const fails = (name, logic, steps) => assert.ok(walkF(logic, [], steps, name).fails.some((f) => f.name === name), name);
   const drawn = (f) => ({ shownAt(...asked) { const s = shownAt(...asked); return { ...s, ...f.call(this, s) }; } });
   fails("each column of a drawn Floor has room", drawn((s) => drawnOf(s.at, s.width + FLOOR + 56)));
@@ -355,6 +360,8 @@ test("where: the walk sees a defect: a Floor with no room, one that is dropped w
   fails("postcondition: switch List or Floor and go Back", { leftAs: (route) => route });
   for (const name of ["switch List or Floor", "resize"]) fails("postcondition: " + name, { swapped: () => false }); // the drawn default is not stored, so another row is the selected one
   fails("a row that the person did not select on another view is not stored as the selected one", { swapped: (was, next) => next.at.view === "home" && next.floor !== was.floor }); // from the Backlog to the Floor is no swap
+  fails("the rail is icons only exactly when the person chose it or the width forces it", { railOf: ({ chosen }) => ({ slim: chosen === "slim" }) }); // the width forces nothing
+  fails("postcondition: resize", {}, STEPS3.map((s) => (s.name === "resize" ? { ...s, apply: (w, p) => { s.apply(w, p); w.rail = "full"; } } : s))); // the person's choice of the rail does not survive another step
   fails("postcondition: pick a repository", {}, STEPS3.map((s) => (s.name === "pick a repository" ? { ...s, apply: moves(({ shape, ...at }, p) => toRepo({ ...at, shape: "list" }, p)) } : s)));
 });
 
