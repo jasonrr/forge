@@ -18,6 +18,8 @@ test('source contents, additions and removals determine whether code changed', (
     mkdirSync(join(root, 'home', 'docs')); writeFileSync(join(root, 'home', 'docs', 'lists.md'), 'rules');
     writeFileSync(join(root, 'home', 'AGENTS.md'), 'map');
     assert.equal(changed(), false);
+    writeFileSync(join(root, 'home', 'docs', 'code.js'), 'code'); assert.equal(changed(), true);
+    rmSync(join(root, 'home', 'docs', 'code.js')); assert.equal(changed(), false);
     writeFileSync(file, 'two'); assert.equal(changed(), true);
     writeFileSync(file, 'one'); assert.equal(changed(), false);
     writeFileSync(join(root, 'home', 'new.js'), 'new'); assert.equal(changed(), true);
