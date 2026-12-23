@@ -352,7 +352,7 @@ def test_a_child_that_appears_sends_its_tool_call(run, monkeypatch):
     got = go(card, path, rounds=1, steps=[_write_child(path, [_child_row("t1")])])
     kinds = [e["kind"] for e in got]
     ev = next(e for e in got if e["kind"] == "update")
-    assert ev["update"] == {"sessionUpdate": "tool_call", "toolCallId": "agent-a1:t1", "title": "Review task 4 › Bash ls",
+    assert ev["update"] == {"sessionUpdate": "tool_call", "toolCallId": "agent-a1:t1", "title": "Review task 4 › Bash ls", "action": "Bash", "detail": "ls",
                             "kind": "other", "status": "pending"}
     assert "n" in ev and "at" in ev
     assert kinds.index("said") < kinds.index("update")

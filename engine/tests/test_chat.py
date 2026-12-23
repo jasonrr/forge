@@ -92,7 +92,10 @@ def test_sample_order(kind):
     msgs = [e for e in evs if e["kind"] == "update" and e["update"]["sessionUpdate"] == "agent_message_chunk"]
     assert "ALPHA" in text_of(msgs[0]) and msgs[0]["update"]["content"]["text"].endswith("\n\n")
     call = next(e for e in evs if e["kind"] == "update" and e["update"]["sessionUpdate"] == "tool_call")
-    assert "echo sample-tool-call" in call["update"]["title"]
+    if kind == "codex":
+        assert call["update"]["title"] == "exec Shell command"
+    else:
+        assert "echo sample-tool-call" in call["update"]["title"]
     upd = next(e for e in evs if e["kind"] == "update" and e["update"]["sessionUpdate"] == "tool_call_update")
     assert upd["update"]["toolCallId"] == call["update"]["toolCallId"] and upd["update"]["status"] == "completed"
     assert any("BETA" in text_of(m) for m in msgs)
@@ -401,3 +404,34 @@ def test_child_samples_hold_only_fields_a_reader_reads():
         text = (DIR / f"{kind}-child.jsonl").read_text()
         for field in ("caller", "textSignature", "annotations", "logprobs", "usage", "timeout"):
             assert f'"{field}"' not in text, (kind, field)
+
+
+def test_terminal_tool_detail():
+    def call(name, args):
+        return chat._call("t", name, args)[0]["update"]
+
+    read = call("read", {"path": "a.js"})
+    assert (read["action"], read["detail"], read["title"]) == ("read", "a.js", "read a.js")
+    assert call("exec_command", '{"cmd":"ls -la"}')["detail"] == "ls -la"
+    assert call("REPL", {"code": "private", "description": "Inspect rows"})["detail"] == "Inspect rows"
+    assert "detail" not in call("REPL", "private")
+    assert "detail" not in call("exec_command", {"cmd": "python\nprivate"})
+    assert "detail" not in call("read", {"path": "x" * 4097})
+    url = "x" * 102 + " https://u:SuperSecretPassw0rd123@host"
+    detail = call("bash", {"command": url})["detail"]
+    assert len(detail) <= 120 and "Super" not in detail
+    assert call("Poll", {"job_id": 0})["job"] == "0"
+    assert "job" not in call("read", {"job_id": 1})
+    for bad in (True, -1, 1.5, "ghp_secret", "x y", "x" * 65, 10**64, {}, None):
+        assert "job" not in call("Poll", {"job_id": bad})
+
+
+def test_omp_eval_and_codex_exec_keep_source_out_of_tool_labels():
+    block = {"type": "toolCall", "id": "t", "name": "eval", "arguments": {"title": "Inspect rows", "language": "python", "code": "private"}}
+    row = {"type": "message", "message": {"role": "assistant", "content": [block]}}
+    update = chat.events("omp", row)[0]["update"]
+    assert update["detail"] == "Inspect rows" and "private" not in str(update)
+    for code, label in (("const x = await tools.exec_command({cmd:'private'})", "Shell command"), ("private()", "JavaScript")):
+        payload = {"type": "custom_tool_call", "name": "exec", "call_id": "t", "input": code}
+        update = chat.events("codex", {"type": "response_item", "payload": payload})[0]["update"]
+        assert update["detail"] == label and "private" not in str(update)

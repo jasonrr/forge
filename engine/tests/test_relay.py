@@ -1308,7 +1308,7 @@ def test_the_watch_command_drops_what_home_does_not_draw_of_a_tool_call_and_reda
     monkeypatch.setattr(relay, "watch", lambda path, request=None: iter(seen))
     assert relay.watch_command(argparse.Namespace(id="test", track=None)) == 0
     out = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert out[0]["update"] == {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "curl -H [redacted]", "kind": "execute", "status": "completed"}
+    assert out[0]["update"] == {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "curl -H [redacted]", "detail": "x", "kind": "execute", "status": "completed"}
     assert out[1]["update"]["content"]["text"] == "token [redacted] here"
     assert out[2] == seen[2]
     assert out[3] == {**ask, "tool": {"toolCallId": "t2", "title": "Write a.txt", "kind": "edit"}}
@@ -1415,3 +1415,42 @@ def test_forgetting_a_relay_also_removes_pictures_that_lost_their_record(start):
     left.mkdir()
     relay.forget("other")
     assert not left.exists() and os.path.exists(relay.registry(run.id)["pictures"])
+
+
+def test_slim_tool_detail():
+    base = {"sessionUpdate": "tool_call_update", "toolCallId": "t"}
+
+    def slim(raw, **fields):
+        return relay.slim({"kind": "update", "update": {**base, "rawInput": raw, **fields}})["update"]
+
+    assert slim({"path": "a.js"}, title="read") == {**base, "title": "read", "action": "read", "detail": "a.js"}
+    assert slim({"cmd": "ls"}, name="exec_command") == {**base, "action": "exec_command", "detail": "ls"}
+    assert slim({"description": "Check schema", "code": "private"}) == {**base, "detail": "Check schema"}
+    assert slim({"job_id": "abc-1"}, title="Poll")["job"] == "abc-1"
+    assert slim({"description": [], "query": "x" * 4097}, locations=[{"path": "a"}]) == {**base, "detail": "a"}
+    assert slim([], locations=[None], action="read", detail="private", job="1") == base
+    assert slim({"job_id": "1"}, title="Poll jobs") == {**base, "title": "Poll jobs"}
+    assert slim({"summary": "Count rows", "language": "python", "code": "private"}, title="ctx_execute")["detail"] == "Count rows"
+    assert slim({"language": "python", "code": "private"}, title="ctx_execute")["detail"] == "python"
+    for command in ("gh pr list", "rg", "wc -l"):
+        assert slim({"language": "shell", "code": command + " private"}, title="ctx_execute")["detail"] == command
+    assert slim({"language": "shell", "code": "echo private | rg"}, title="ctx_execute")["detail"] == "shell"
+    for action in ("subagent_wait", "subagent_steer"):
+        assert slim({"id": "abcdefgh123456789"}, name=action)["detail"] == "helper abcdefgh"
+        assert "detail" not in slim({"id": "ghp_secret"}, name=action)
+    request = {"kind": "request", "tool": {"title": "read", "detail": "private", "rawInput": {"path": "a"}}}
+    assert relay.slim(request)["tool"] == {"title": "read"}
+
+
+def test_watch_matches_late_tool_input_by_id(monkeypatch, capsys):
+    seen = [{"kind": "update", "update": {"sessionUpdate": "tool_call", "toolCallId": key, "title": title}}
+            for key, title in (("a", "ctx_execute"), ("b", "subagent_wait"), ("c", "Poll"))]
+    seen += [{"kind": "update", "update": {"sessionUpdate": "tool_call_update", "toolCallId": key, "rawInput": raw}}
+             for key, raw in (("c", {"job_id": 7}), ("a", {"language": "python"}), ("b", {"id": "abcdefgh1234"}))]
+    monkeypatch.setattr(relay, "call", lambda request: {"ok": True})
+    monkeypatch.setattr(relay, "watch", lambda path, request: iter(seen))
+    assert relay.watch_command(argparse.Namespace(id="test", track=None)) == 0
+    out = [json.loads(line)["update"] for line in capsys.readouterr().out.splitlines()]
+    assert out[3]["job"] == "7"
+    assert out[4]["detail"] == "python"
+    assert out[5]["detail"] == "helper abcdefgh"
