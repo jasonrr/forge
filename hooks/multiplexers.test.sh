@@ -59,8 +59,20 @@ for name in herdr orca; do
   grep -qF -- 'git rev-parse --show-toplevel' <<<"$native_track" || fail "$name: missing main return"
 done
 return_root='common=$(git rev-parse --path-format=absolute --git-common-dir) && ROOT=$(dirname "$common") &&'
-grep -qF -- "$return_root "'path="$ROOT"' <<<"$herdr_track" || fail "multiplexers/herdr-app.md: Track return does not resolve the main checkout"
+grep -qF -- "$return_root "'tree="$ROOT"' <<<"$herdr_track" || fail "multiplexers/herdr-app.md: Track return does not resolve the main checkout"
 grep -qF -- "$return_root "'muster relay track "$MUSTER_RELAY" --cwd "$ROOT"' <<<"$relay_track" || fail "multiplexers/relay.md: Track return does not resolve the main checkout"
+# An agent's shell tool may be zsh, where these names are tied or read-only: `path=` empties PATH, `status=` is an error (#889).
+tied='(path|cdpath|fpath|manpath|mailpath|module_path|fignore|psvar|status|argv|pipestatus)'
+ZSH_TIED="(^|[^A-Za-z0-9_./\$?&-])$tied\\+?=|(^|[^A-Za-z0-9_-])(for|read -r( [a-z_]+)*) $tied( in |;|$)|^ *local ([^;]* )?$tied( |;|$)"
+for bad in 'path=1' 'x && status=$?' 'path+=(x)' 'for path in a b; do' 'read -r a status' '  local a=1 path'; do
+  grep -qE -- "$ZSH_TIED" <<<"$bad" || fail "the zsh name check misses: $bad"
+done
+for good in 'tree=1' '--arg path "$tree"' '"forge.track=$tree"' 'runs?status=success&path=x' 'the local path of it' 'read the status'; do
+  ! grep -qE -- "$ZSH_TIED" <<<"$good" || fail "the zsh name check refuses: $good"
+done
+hits=$(grep -rnE --include='*.md' -- "$ZSH_TIED" multiplexers skills engine/skills) || [ $? = 1 ] || fail "the zsh name check could not read its folders"
+[ -z "$hits" ] || fail "a variable that is special in zsh is assigned: use another name
+$hits"
 for name in "${ADAPTERS[@]}"; do
   [ "$(grep -cF -- "From a skill that is already in the track's worktree:" "multiplexers/$name.md" || true)" = 1 ] || fail "multiplexers/$name.md: Checkout needs one paragraph for a worktree that exists"
 done

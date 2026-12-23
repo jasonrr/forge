@@ -1107,6 +1107,7 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 saved["helper_asks"] = asks
             saved["helper_end"] = at
         if skill is not None and not saved.get("ended"):
+            saved["phase_at"] = at  # stays when the phase goes: status.phase_of asks which session entered a skill last
             if skill:
                 saved["phase"] = skill
             else:

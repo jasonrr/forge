@@ -10,6 +10,7 @@
 - **Verify:** `pytest -q tests/test_parser.py`
 
 ## Task 2
+
 **Wire the flag**
 
 **Model:** opus

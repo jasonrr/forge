@@ -2025,6 +2025,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - the relay's start thread writes a fact from the session answer while its reader thread already takes updates → an older value can replace a newer one; write the answer's value only when no update came first.
 - a start that goes around a multiplexer's own agent start loses that multiplexer's settings for new agents (Orca's permission setting) → name what is lost in the design.
 
+## phase-from-latest-skill (PR #888, 2026-12-23)
+
+- A track can hold several open agents (the plan agent stays open to get the build agent's report), and the chat's rule "the first agent has it" was used for the phase too → Home said Plan while the build was at task 5 of 5. Before you reuse a pick of "the run's session", ask what the other open sessions say.
+- Two readers of one format, where only one skips blank lines (`pipeline.parse` in the engine, `planTasks` in Home) → a plan that `muster plan check` passed had tasks with no name in Home. Put each form that one reader accepts in the shared fixture (`engine/tests/contract/plan/valid.md`).
+- A pick of "the latest" that leaves out what it cannot prove (an ended session, a relay with no record, two sessions with no pid) falls back to the older answer, which is the fault again → keep such a one in the comparison with the answer "not known".
 ## killpg-eperm (issue #884, 2026-12-23)
 
 - muster: macOS `killpg` gives EPERM (`PermissionError`), not ESRCH, while a group holds only dead processes that nobody has reaped yet (300 of 300 tries) → after a kill, catch both; in a wait loop EPERM means "look again", not "gone".
@@ -2036,3 +2041,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## home-liquid-glass-bar (PR #893, 2026-12-23)
 
 - a bar that loses `overflow:hidden` so that its 44 px links can reach past its 36 px height also stops clipping their focus rings → `home/layout-check.mjs` measures targets and no rings; after such a change, draw the page with the focus on a link in the bar.
+## track-step-zsh-path (PR #890, 2026-12-23)
+
+- A shell block that an agent runs from a skill or a multiplexer file runs in the person's shell, often zsh → a variable named `path` empties PATH and `status` is read-only there, while the same block passes in bash. `bash hooks/multiplexers.test.sh` refuses these names; prove a changed block with `zsh -f`, because a `.zshenv` can put the real `hc` before a fake one.
+
+## restart-lock-and-off-reason (PR #891, 2026-12-23)
+
+- muster: a relay removes its socket before it frees its lock → a restart that waits only for the socket can start the new relay too early, and it ends at once; wait for the lock, the last thing a process lets go.
+- A reason that stands only in a request's question text is not seen beside a button that is off, whose own line still said what a tap would do → say the reason in the button's own line, in place of what a tap would do.

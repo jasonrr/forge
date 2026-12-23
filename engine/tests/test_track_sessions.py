@@ -522,7 +522,7 @@ def test_skill_report_keeps_open_question_and_session_end_clears_phase(card, mon
     hook(monkeypatch, card, "ask", agent="pi", **QUESTION)
     prior = saved(card)
     hook(monkeypatch, card, "prompt", agent="pi", hook_event_name="SubagentActivity", skill_entry="plan")
-    assert saved(card) == {**prior, "phase": "plan"}
+    assert saved(card) == {**prior, "phase": "plan", "phase_at": saved(card)["phase_at"]}
     hook(monkeypatch, card, "session-end", agent="pi")
     assert "phase" not in saved(card)
 

@@ -75,16 +75,16 @@ forge_track_owner() {
   done
   [ "$current" = "$foreground" ]
 }
-path=$(git rev-parse --show-toplevel) &&
-path=$(cd "$path" && pwd -P) &&
+tree=$(git rev-parse --show-toplevel) &&
+tree=$(cd "$tree" && pwd -P) &&
 pid=$(hc get "$HC_TERMINAL_ID" --json | jq -er '.foreground.pid | select(type == "number" and . > 1 and . == floor)') &&
 forge_track_owner "$$" "$pid" &&
 started=$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$pid" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//') &&
 [ -n "$started" ] &&
-owner=$(jq -cn --arg path "$path" --argjson pid "$pid" --arg started "$started" '$ARGS.named') &&
-hc label "$HC_TERMINAL_ID" "forge.track=$path" "forge.track-owner=$owner"
+owner=$(jq -cn --arg path "$tree" --argjson pid "$pid" --arg started "$started" '$ARGS.named') &&
+hc label "$HC_TERMINAL_ID" "forge.track=$tree" "forge.track-owner=$owner"
 ```
 
-**Explicit return (the clearing line in the skills).** Run the same block, replacing the first `path` assignment with `common=$(git rev-parse --path-format=absolute --git-common-dir) && ROOT=$(dirname "$common") && path="$ROOT" &&`. The main checkout binding releases the linked worktree, even when Herdr still reports it as the terminal's first folder.
+**Explicit return (the clearing line in the skills).** Run the same block, replacing the first `tree` assignment with `common=$(git rev-parse --path-format=absolute --git-common-dir) && ROOT=$(dirname "$common") && tree="$ROOT" &&`. The main checkout binding releases the linked worktree, even when Herdr still reports it as the terminal's first folder.
 
 Home and the hook require the path, PID and process start time to agree. Run the Track step again for an older label without owner proof. A shell visit leaves the binding in place. Manual label removal restores Herdr's first-folder fallback.
