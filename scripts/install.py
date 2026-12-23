@@ -487,7 +487,8 @@ def signin_check(m, agent):
 PLUGIN_INSTALL = {
     "claude": ([["claude", "plugin", "marketplace", "add", "jasonrr/forge"]],
                [["claude", "plugin", "install", "forge@forge"]]),
-    # upgrade: an old marketplace snapshot would install an old forge (docs/learnings.md:8)
+    # upgrade: an old marketplace snapshot would install an old forge (docs/learnings/releases-and-github.md,
+    # "codex plugin marketplace upgrade only refreshes Git marketplace snapshots")
     "codex": ([["codex", "plugin", "marketplace", "add", "jasonrr/forge@production"],
                ["codex", "plugin", "marketplace", "upgrade", "forge"]],
               [["codex", "plugin", "add", "forge@forge"]]),
@@ -774,7 +775,7 @@ def timers_check(m, a):
 
 
 def timer_plist(m, label, command, every):
-    """The plist of one timer, run from the home folder (docs/learnings.md:721)."""
+    """The plist of one timer, run from the home folder (docs/learnings/sandbox.md, "muster: srt-start-folder")."""
     env = {"PATH": os.environ["PATH"], "HOME": str(m.home)}
     if m.env("MUSTER_HOME"):
         env["MUSTER_HOME"] = m.env("MUSTER_HOME")

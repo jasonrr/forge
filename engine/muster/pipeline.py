@@ -1258,8 +1258,8 @@ def session_seen(run, rec):
 
 def turn_ended(run, state):
     """True when every session is ready and its turn has ended. A multiplexer's status alone has read idle mid-work
-    (docs/learnings.md), so it also takes a Stop hook since the newest prompt, or IDLE_AFTER of readiness with no
-    tool in it for a hook that never ran."""
+    (docs/learnings/multiplexers.md, "Herdr's agent_status is read off the screen"), so it also takes a Stop hook
+    since the newest prompt, or IDLE_AFTER of readiness with no tool in it for a hook that never ran."""
     card, busy, moved = run["card"], False, False
     complete = True
     for rec in state["sessions"]:

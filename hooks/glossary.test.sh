@@ -21,7 +21,7 @@ RETIRED=('(^|[^s.])park' '(^|[^l])\.park' 'ispark' 'shel[fv]' '--decide' 'decide
   'release[ _-]?cards?([^a-z]|$)'
   'kanban' 'files[ _-]backend' '(run|review|wait|notice|issue|activate|warning|cue) cards?([^a-z]|$)'
   '(on|from|of) (the|muster.s) board|board of cards|the board.s|cards/<board>')
-SKIP=(':!docs/decisions' ':!docs/learnings.md' ':!docs/plans' ':!engine/docs/plans' ':!GLOSSARY.md' ':!hooks/glossary.test.sh' ':!scripts/renames' ':!home/vendor' ':!engine/muster/gitleaks.toml')
+SKIP=(':!docs/decisions' ':!docs/learnings.md' ':!docs/learnings/' ':!docs/plans' ':!engine/docs/plans' ':!GLOSSARY.md' ':!hooks/glossary.test.sh' ':!scripts/renames' ':!home/vendor' ':!engine/muster/gitleaks.toml')
 [ $# -gt 0 ] || set -- .
 for p in "$@"; do [ -e "$p" ] || { echo "glossary.test.sh: no such path: $p" >&2; exit 2; }; done
 bad=0
