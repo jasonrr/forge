@@ -1996,3 +1996,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## home-floor (PR #877, 2026-12-22)
 
 - A walk whose model gives no rows to the pages beside the one it studies → it cannot see a row of another page become the selection. Give each page of the model what the real page draws there.
+- A control that shows only while its parent has the focus is gone when a tap focuses the control: the press ends on the parent and nothing runs → the rule must also hold while the control itself has the focus. Prove it with two emulated taps, not by reading the CSS.
