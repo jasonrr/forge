@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp, actsOf } from "./server.js";
-import { EMPTY, RELEASE_ELSEWHERE, repoIcon } from "./model.js";
+import { readFileSync } from "node:fs";
+import { RELEASE_ELSEWHERE, repoIcon } from "./model.js";
 import { fakeCore, seed } from "./fake.js";
 import { emptyData } from "./load.js";
 
@@ -88,12 +89,11 @@ test("up of GET /api/home and /api/backlog is true when any place can open an ag
 test("GET /api/home gives the page's own facts", async () => {
   const { app } = setup();
   const d = await home(app);
-  assert.equal(d.title, "(2) Home · forge");
   assert.deepEqual(d.here, { root: "/r/forge", name: "forge" });
   assert.deepEqual(d.repos, [{ root: "/r/forge", label: "forge", icon: "hammer", counts: { working: 0, needs: 2 } }]);
   assert.deepEqual([d.countKnown, d.loaded, d.refreshing, d.up, d.codeChanged], [true, true, false, true, false]);
   assert.deepEqual([d.warns, d.toasts, d.links], [[], [], [{ name: "mini", url: "https://mini.example" }]]);
-  assert.deepEqual(d.lanes.map((l) => l.key), ["needs", "flight", "backlog", "done"]);
+  assert.deepEqual(d.lanes.map((l) => l.key), ["needs", "flight", "planned", "backlog", "done"]);
   assert.deepEqual(d.picks["/r/forge"].map((p) => [p.key, p.name, p.models[0]]), [["claude", "Claude Code", { value: "claude:", label: "Default" }], ["codex", "Codex", { value: "codex:", label: "Default" }]]);
 });
 
@@ -140,11 +140,10 @@ test("a Full access row gives its reply, its questions or its approval", async (
   assert.deepEqual(await ask({ reply: false, runState: "asking", approve: { text: "Bash: touch <x>", id: "s1" } }), { approve: { card: "f1", id: "s1", text: "Bash: touch <x>" } });
 });
 
-test("a Full access run's why is plain text in its card: its markup stays as typed", async () => {
+test("a Full access run's why is plain text in its facts: its markup stays as typed", async () => {
   const why = "the agent asks you: <b>x</b> & [a](http://b)";
   const row = (await home(setup({ full: { runState: "asking", why } }).app)).lanes.flatMap((l) => l.rows).find((r) => r.key.startsWith("run::f1"));
-  assert.ok(row.meta.includes("full access"));
-  assert.ok(row.card.text.includes("<b>x</b> & [a](http://b)"), row.card.text);
+  assert.ok(row.t.line.includes("<b>x</b> & [a](http://b)"), row.t.line);
 });
 
 test("rows carry their place, their card and their buttons", async () => {
@@ -153,9 +152,9 @@ test("rows carry their place, their card and their buttons", async () => {
   files.problems = [ACTIVATE];
   const d = await home(app), track = rowOf(d, "t::/w/feat-x"), issue = rowOf(d, "backlog:#7"), repo = "/r/forge";
   assert.equal(track.href, "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x");
-  assert.equal(track.lane, "flight"); assert.equal(track.root, repo); assert.equal(track.card.title, track.title);
+  assert.equal(track.lane, "flight"); assert.equal(track.root, repo); assert.equal(track.card, null);
   assert.deepEqual(track.acts, [{ label: "Start", post: "/next", fields: { key: "t::/w/feat-x", repo, branch: "feat/x", step: "Start" }, pick: true }]);
-  assert.deepEqual([issue.card, issue.dense, issue.ref, issue.url, issue.urlLabel, issue.ask], [null, true, "#7", "https://github.com/o/forge/issues/7", "Open on GitHub", null]);
+  assert.deepEqual([issue.card, issue.t, issue.url, issue.urlLabel, issue.ask], [null, null, "https://github.com/o/forge/issues/7", "Open on GitHub", null]);
   assert.deepEqual(issue.acts, [{ label: "Start", cls: "btn", href: "/start?repo=%2Fr%2Fforge&issue=7" }]);
   assert.deepEqual(rowOf(d, "run::c2:/r/forge").acts, [{ label: "Try again", post: "/retry", fields: { card: "c2", repo } }, { label: "Archive", post: "/archive", fields: { card: "c2", repo } }]);
   const activate = d.lanes.flatMap((l) => l.rows).find((r) => r.key.includes("t_m:activation"));
@@ -169,31 +168,33 @@ test("a link that is not https is not in the data", async () => {
   assert.equal(rowOf(await home(app), "backlog:#7").url, null);
 });
 
-test("the lanes say what is empty, loading and left out", async () => {
-  const { f, app } = setup(), key = f.core.issuesKey(null, "/r/forge"), one = f.store.get(key).data[0];
-  f.store.set(key, { at: Date.now(), data: Array.from({ length: 11 }, (_, i) => ({ ...one, number: 20 + i })) });
-  let b = lane(await home(app), "backlog");
-  assert.deepEqual([b.title, b.count, b.rows.length, b.more, b.loading, b.notes], ["Backlog · forge", 11, 8, 3, false, []]);
-  f.store.set(key, { at: Date.now(), data: [] });
-  assert.deepEqual(lane(await home(app), "backlog").notes, ["No open issues."]);
-  f.store.set(key, null);
-  b = lane(await home(app), "backlog");
-  assert.deepEqual([b.loading, b.notes, b.more], [true, ["Loading…"], 0]);
+// What app/ reads of Home's data. A text that no page draws goes stale unseen, and a later change is made in it (#871): a new field needs its reader in app/ first.
+test("GET /api/home sends only what a page reads", async () => {
+  const { files, app } = setup();
+  files.problems = [ACTIVATE];
+  const d = await home(app);
+  assert.deepEqual(Object.keys(d).sort(), ["codeChanged", "countKnown", "engineDown", "here", "lanes", "links", "loaded", "picks", "refreshing", "repos", "toasts", "up", "warns"]);
+  for (const l of d.lanes) assert.deepEqual(Object.keys(l), ["key", "rows"], l.key);
+  for (const r of d.lanes.flatMap((l) => l.rows)) {
+    assert.deepEqual(Object.keys(r).sort(), ["acts", "ask", "card", "deliveries", "href", "key", "lane", "root", "t", "title", "url", "urlLabel"], r.key);
+    if (r.card) assert.deepEqual(Object.keys(r.card), ["parts"], r.key);
+  }
+  const src = ["logic", "main", "views"].map((n) => readFileSync(new URL(`./app/${n}.js`, import.meta.url), "utf8")).join("\n");
+  for (const k of Object.keys(d)) assert.match(src, new RegExp(`\\bhome\\??\\.${k}\\b`), k);
 });
 
-test("an empty Needs you, In progress and Done say so; a failed source is named", async () => {
+test("with no work the lanes are empty; a failed source is named, and its count is not known", async () => {
   const { f, files, app } = setup();
   Object.assign(files, { runs: [], requests: [] });
   Object.assign(f.core.repos[0].data, { drafts: [], worktrees: [] });
   const d = await home(app);
-  assert.deepEqual([lane(d, "needs").notes, lane(d, "needs").empty], [[EMPTY.needs], null]);
-  assert.deepEqual(lane(d, "flight").empty, { title: EMPTY.flightTitle, text: EMPTY.flightText });
-  assert.deepEqual(lane(d, "done").notes, [EMPTY.done]);
+  assert.deepEqual(["needs", "flight", "done"].map((k) => lane(d, k).rows.length), [0, 0, 0]);
+  assert.deepEqual([d.warns, d.countKnown], [[], true]);
   f.core.homeErr = "gh failed";
   const e = await home(app);
-  assert.deepEqual([lane(e, "needs").notes, e.warns[0], e.countKnown], [["Can't tell: gh failed"], "gh failed", false]);
+  assert.deepEqual([e.warns[0], e.countKnown], ["gh failed", false]);
   f.core.loaded = false;
-  assert.deepEqual(lane(await home(app), "needs").notes, ["Loading…"]);
+  assert.equal((await home(app)).loaded, false);
 });
 
 test("a tap's message shows once, and auto=1 leaves it unread", async () => {

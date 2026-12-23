@@ -81,6 +81,32 @@ test("a run's activity moves the digest when something happened, and not when on
   }
 });
 
+test("a row's last change tells Home's page once a minute, as the text it draws does, and a page that shows a track not at all", async () => {
+  for (const [req, want] of [[HOME(), [0, 1, 0, 1]], [Q(), [0, 0, 0, 0]]]) {
+    const s = setup(), real = Date.now, t0 = real();
+    s.f.store.get("forge.muster.").files.runs.push({ card: "f1", backend: "files", kind: "full-access", runState: "working", actor: "session", why: "working", state: "running", repo: "o/forge", clone: "/r/forge", worktree: "/w/feat-x", branch: "feat/x", base: "main", at: t0 / 1000 - 90 });
+    let at = 0;
+    Date.now = () => t0 + at;
+    try {
+      const c = await open(s.app, req), got = [];
+      for (at of [10000, 40000, 50000, 100000]) { const n = changes(c); await s.follows[0].onChange(); got.push(changes(c) - n); } // 1m, 2m, 2m, 3m
+      assert.deepEqual(got, want);
+      c.close();
+    } finally { Date.now = real; }
+  }
+});
+
+test("an issue past the ones that Home's data holds reaches the open Backlog page when it closes or gets a label", async () => {
+  const s = setup(), key = s.f.core.issuesKey(null, "/r/forge"), one = s.f.store.get(key).data[0], list = Array.from({ length: 12 }, (_, i) => ({ ...one, number: 20 + i }));
+  const keep = (data) => s.f.store.set(key, { at: Date.now(), data });
+  keep(list);
+  const c = await open(s.app, HOME()), after = async (data) => { const n = changes(c); keep(data); await s.follows[0].onChange(); return changes(c) - n; };
+  assert.equal(await after(list), 0);
+  assert.equal(await after(list.map((i) => (i.number === 31 ? { ...i, labels: [{ name: "bug" }] } : i))), 1);
+  assert.equal(await after(list.slice(0, 11)), 1);
+  c.close();
+});
+
 test("two reads of a track with nothing changed give one digest: the clock, toasts and the refreshing flag do not move it", async () => {
   const s = setup(), c = await open(s.app), real = Date.now;
   s.f.core.refreshing = true;

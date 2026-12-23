@@ -8,7 +8,7 @@ import { ICONS } from "./app/icons.js";
 import { EMPTY } from "./model.js";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
-import { tapsOf, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
+import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc } from "./app/views.js";
 import { Chat } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
@@ -155,14 +155,14 @@ test("doing: a pressed button's own label in its doing form, and never an outcom
 
 // A page of plain objects: what taps.js reads of a form and its buttons.
 const button = (label, { name = "", value = "", icon = false } = {}) => ({ name, value, disabled: false, isConnected: true, firstChild: icon ? { nodeType: 1 } : { nodeType: 3, data: label }, classes: new Set(), attrs: {},
-  classList: { add(c) { this.of.classes.add(c); }, remove(c) { this.of.classes.delete(c); } }, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } });
+  classList: { add(c) { this.of.classes.add(c); }, remove(c) { this.of.classes.delete(c); } }, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] ?? null; }, removeAttribute(k) { delete this.attrs[k]; } });
 const formOf = (row, action, hidden, buttons) => {
   for (const b of buttons) b.classList.of = b;
   return { closest: () => (row === null ? null : { dataset: { row } }), getAttribute: () => action,
-    querySelectorAll: (sel) => (sel.startsWith("input") ? Object.entries(hidden).map(([name, value]) => ({ name, value })) : sel.includes(":not(:disabled)") ? buttons.filter((b) => !b.disabled) : buttons) };
+    querySelectorAll: (sel) => (sel.startsWith("input") ? Object.entries(hidden).map(([name, value]) => ({ name, value })) : buttons) };
 };
 const page = (...forms) => { const p = { forms, querySelectorAll: () => p.forms }; return p; };
-const look = (b) => [b.firstChild.data, b.disabled, b.classes.has("going"), b.attrs["aria-busy"] ?? null];
+const look = (b) => [b.firstChild.data, b.disabled || held(b), b.classes.has("going"), b.attrs["aria-busy"] ?? null];
 
 test("taps: the pressed button says what it does at once, then the step, and has its label back at the end", () => {
   const send = button("Send back", { name: "pick", value: "Send back" }), merge = button("Merge", { name: "pick", value: "Merge" }), off = button("Later");
@@ -241,7 +241,7 @@ test("taps: a tap turns off every form that answers the same thing, wherever it 
   assert.deepEqual(look(row), ["Merge", true, false, null]);
   const late = merge(); root.forms.push(formOf("r1", "/answer", { id: "q1" }, [late])); // the row is opened, or the peek, while it runs
   taps.draw();
-  assert.equal(late.disabled, true);
+  assert.equal(held(late), true);
   taps.end("t2");
   assert.deepEqual([...now(), look(late)], [...free, free[0]]);
 });
@@ -271,6 +271,7 @@ test("main.js gives each POST a tap id, begins and ends its look, follows its st
   assert.ok(at.every((n, i) => n > 0 && (!i || n > at[i - 1])), at.join());
   assert.ok(src.includes("\n  const result = await send(action, body, tap);\n  taps.end(tap);\n")); // directly after the answer, whatever it is: a refused tap ends too
   assert.doesNotMatch(src.slice(src.indexOf("e.preventDefault();\n  if (start && !body.size)"), at[0]), /await/); // the look comes before the first wait
+  assert.match(src, /const onSubmit = async \(e\) => \{\n  if \(held\(e\.submitter\)\) return e\.preventDefault\(\);/); // the browser submits by a button that a tap holds: this is what refuses it
   assert.match(src, /addEventListener\("progress"/);
   assert.ok(src.includes("  useEffect(() => taps.draw());"));
 });

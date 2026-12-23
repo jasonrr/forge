@@ -2006,3 +2006,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - "Read the body with `2>/dev/null`" was written here three times and in the skill's own command, and the hint still got into pull request bodies, because an agent writes such a command again in its own words → when a rule only holds if each agent copies a command exactly, put the command in a script (`hooks/pr-tasks.sh`).
 - `home/contract.test.js` holds words of the skills, so a changed command in `skills/*/SKILL.md` fails there and not in `hooks/*.test.sh` → run `node --test home/*.test.js` after a change to a skill.
 - `gh pr list --head <branch>` matches the branch's name only and lists a fork's pull request too → before you write to one, check that it is this repository's (`isCrossRepository`) or that its `headRefOid` is in the branch. To sort the own one first is not enough: with no own one open, the fork's is taken.
+
+## Home's three small fixes: #871, #853, #869 (2026-12-23)
+
+- A field that no page draws can still be what makes the page read again → `/events` left `t.last` out of its digest because the text "Last change 5m ago" was in it too. Taking that unread text out of `/api/home` would have stopped every age on Home, with all tests green. The backlog lane's `count` did the same for the open Backlog page (found in review of PR #881). Before you remove a field from the JSON, look at the digest in `home/server.js` as well as at `home/app/`.

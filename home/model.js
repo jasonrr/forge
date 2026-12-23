@@ -642,8 +642,7 @@ const sinceOf = (t, now) => {
 const AGENT_TONE = { blocked: "you", working: "work", done: "done" };
 const REVIEW = { APPROVED: "Approved", CHANGES_REQUESTED: "Changes asked", REVIEW_REQUIRED: "Review asked" };
 // The words of every empty place.
-export const EMPTY = { needs: "Nothing waits on you.", done: "Nothing merged this week yet.", flightTitle: "No work is running", flightText: "Start an agent on an issue from the backlog, or give it a brief.",
-  chatTitle: "No message yet", chatText: (kind) => `Tell ${kind} what to do on this track.`, chatTextTerm: "What the agent says in its terminal shows here.", plan: "No plan yet. The agent writes one after the design.", pr: "None yet. The build step opens it.", commit: "No commit on this branch yet.",
+export const EMPTY = { chatTitle: "No message yet", chatText: (kind) => `Tell ${kind} what to do on this track.`, chatTextTerm: "What the agent says in its terminal shows here.", plan: "No plan yet. The agent writes one after the design.", pr: "None yet. The build step opens it.", commit: "No commit on this branch yet.",
   backlog: (q, label) => `No issue matches${q ? ` "${q}"` : ""}${label ? ` with ${label}` : ""}` };
 // What a track's pane shows. log: [{hash, subject, when}] newest first, or null when it could not be read. tasks: planTasks(), for the current task.
 // step: undefined gives nextStep (a track with a worktree), null none, anything else is drawn as given (rowAction's step).
@@ -726,26 +725,6 @@ export function handoffParts(text) {
   for (const m of hideCode(src).matchAll(HANDOFF)) { const label = m[0].match(/[A-Z][a-z ]+/)[0]; if (!seen.has(label)) { seen.add(label); cuts.push({ label, from: m.index, to: m.index + m[0].length }); } }
   const parts = [{ label: null, text: src.slice(0, cuts[0]?.from ?? src.length).trim() }, ...cuts.map((c, i) => ({ label: c.label, text: src.slice(c.to, cuts[i + 1]?.from ?? src.length).trim() }))];
   return parts.filter((p) => p.label || p.text);
-}
-// A Home row as a card. An item with no group (a kept workspace, a needed issue, a problem) shows its tone, title and text only; a problem
-// carries its text in `problem`, for cardParts in page.js, and its `text` is the repository label. null: a row with no item (backlog).
-export function rowCard(lane, row, { now = Date.now() } = {}) {
-  const it = row.item;
-  if (!it) return null;
-  const tone = toneOf(it, lane.key), card = { tone, label: TONE_LABEL[tone], title: row.title, text: it.reason ?? row.meta, facts: [] };
-  const phase = phaseOf(it.run);
-  if (phase) card.phase = phase;
-  if (it.problem) { card.text = row.where || null; card.problem = it.problem.text; }
-  if (!it.group) return card;
-  const c = it.pr?.checks, p = it.progress, since = sinceOf(it, now);
-  if (it.repo) card.facts.push({ text: it.repo });
-  if (it.pr?.number) card.facts.push({ text: `PR #${it.pr.number}${it.pr.isDraft ? " draft" : ""}` });
-  if (c?.failed > 0) card.facts.push({ text: `${c.failed} checks failed`, tone: "stop" });
-  else if (c?.running > 0) card.facts.push({ text: `${c.running} checks running`, tone: "work" });
-  else if (c?.passed > 0) card.facts.push({ text: `${c.passed} checks passed`, tone: "done" });
-  if (p?.total) card.facts.push({ text: `${p.done} of ${p.total} tasks`, progress: { done: p.done, total: p.total } });
-  if (since) card.facts.push({ text: since });
-  return card;
 }
 // A core result as a toast: {refused}, {done: {text, bad}} or the server's plain {text, bad}. A confirm, or anything else, is no toast.
 export function toastOf(result) {
@@ -902,7 +881,6 @@ export function trackFor(worktrees, cwd) {
   return hits[0]?.path ?? null;
 }
 
-export const HOME_GROUPS = [["needs", "Needs you"], ["flight", "In progress"], ["planned", "Up next"], ["done", "Done this week"]];
 // New, uncommitted design/plan files in a checkout (`git status --porcelain --untracked-files=all -- docs/decisions docs/plans`):
 // the work brainstorm/plan are writing before a worktree exists. Only new files (?? or A); an edit to a committed doc is not a draft.
 export function drafts(porcelain) {
@@ -1005,7 +983,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
   items.needs.sort((a, b) => b.at - a.at);
   items.planned.sort((a, b) => (b.paused - a.paused) || b.at - a.at); // paused first, then newest
   items.done.sort((a, b) => b.at - a.at);
-  return HOME_GROUPS.map(([key, title]) => ({ key, title, items: items[key] }));
+  return Object.entries(items).map(([key, list]) => ({ key, items: list }));
 }
 
 // --- Home rows: what a row says, as data (main.js draws it and attaches the action) ---
@@ -1023,30 +1001,26 @@ export function humanize(slug) {
 // The key of the row whose Answer block is open. A run's row changes its key when its worktree comes or goes (cleanup removes the worktree of a
 // merged run while its release request is still open): the block then follows the run's card to its new row. rows: the rows drawn now.
 export const askKey = (open, card, rows) => (!open || open === "rail" || !card || rows.some((r) => r.key === open) ? open : rows.find((r) => r.run?.card === card)?.key ?? open);
-// One homeGroups item as a row. tone: blocked | working | idle | done (the glyph's color — the only color on a row).
-// dense: a one-line row (Up next, Done); otherwise title over one meta sentence. ref: the mono identifier of a dense row.
+// One homeGroups item as a row. meta: one sentence, which trackFacts gives as the row's `line` when the item has no reason. What a row looks like is statusOf's.
 // key: a track's is its machine + worktree (or PR url), never its lane, so Home's selection stays on a track that changes lane.
 export function homeRow(lane, it, now = Date.now()) {
   const meta = (...parts) => [it.on ? `${it.repo} @ ${it.on}` : it.repo, ...parts].filter(Boolean).join(" · ");
-  if (it.needed) return { key: `needed:${it.on ?? ""}:${it.needed.repo}#${it.needed.issue}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: `#${it.needed.issue}`, title: it.needed.title || `Issue #${it.needed.issue}`, meta: meta(it.needed.kind === "start-needed" ? (it.needed.reason || "no Sandboxed run can start") : "needs a design before it can be built"), url: `https://github.com/${it.needed.repo}/issues/${it.needed.issue}` };
-  if (it.cleanup) return { key: `cleanup:${it.on ?? ""}:${it.cleanup.id}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: null, title: `Workspace kept${it.repo ? ` in ${it.repo}` : ""}${it.on ? ` @ ${it.on}` : ""}`, meta: it.cleanup.questions[0]?.text ?? "", url: null, requests: [it.cleanup] }; // its buttons are the request's choices (the Answer block)
-  if (it.problem) return { key: `problem:${it.on ?? ""}:${it.problem.card}:${it.problem.kind}:${it.problem.at}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: null, title: it.title || it.problem.card, meta: meta(it.problem.text), where: meta(), url: null };
+  if (it.needed) return { key: `needed:${it.on ?? ""}:${it.needed.repo}#${it.needed.issue}`, lane, title: it.needed.title || `Issue #${it.needed.issue}`, meta: meta(it.needed.kind === "start-needed" ? (it.needed.reason || "no Sandboxed run can start") : "needs a design before it can be built"), url: `https://github.com/${it.needed.repo}/issues/${it.needed.issue}` };
+  if (it.cleanup) return { key: `cleanup:${it.on ?? ""}:${it.cleanup.id}`, lane, title: `Workspace kept${it.repo ? ` in ${it.repo}` : ""}${it.on ? ` @ ${it.on}` : ""}`, meta: it.cleanup.questions[0]?.text ?? "", url: null, requests: [it.cleanup] }; // its buttons are the request's choices (the Answer block)
+  if (it.problem) return { key: `problem:${it.on ?? ""}:${it.problem.card}:${it.problem.kind}:${it.problem.at}`, lane, title: it.title || it.problem.card, meta: meta(it.problem.text), url: null };
   if (lane === "planned") {
     const i = it.issue;
-    return { key: `planned:${i.repository?.nameWithOwner ?? it.repo}#${i.number}`, lane, dense: true, tone: "idle", icon: "circle-dashed", ref: `#${i.number}`, title: i.title, meta: meta(it.paused ? "paused" : null, age(it.at, now)), url: i.url ?? null };
+    return { key: `planned:${i.repository?.nameWithOwner ?? it.repo}#${i.number}`, lane, title: i.title, meta: meta(it.paused ? "paused" : null, age(it.at, now)), url: i.url ?? null };
   }
-  if (it.draft) return { key: `draft:${it.on ?? ""}:${it.root}:${it.slug}`, lane, dense: false, tone: "idle", icon: "circle-dashed", ref: null, title: humanize(it.slug), meta: meta("draft on main", it.plan ? "plan written" : it.design ? "design written" : null), url: null };
+  if (it.draft) return { key: `draft:${it.on ?? ""}:${it.root}:${it.slug}`, lane, title: humanize(it.slug), meta: meta("draft on main", it.plan ? "plan written" : it.design ? "design written" : null), url: null };
   const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url ?? it.run?.card}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
-  if (lane === "done") return { key, lane, dense: true, tone: "done", icon: "circle-check", ref: it.pr ? `#${it.pr.number}` : null, title, meta: meta([covered(it.run) ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release) === it.run?.why ? null : releaseWord(it.release)), url }; // a covered run prints the engine's words
+  if (lane === "done") return { key, lane, title, meta: meta([covered(it.run) ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release) === it.run?.why ? null : releaseWord(it.release)), url }; // a covered run prints the engine's words
   if (it.run) {
-    const cov = covered(it.run), ask = statusOf(it, lane).group === "needs" || (cov ? it.run.actor === "human" || relayWaiting(it) : it.requests?.length || it.run.state === "waiting" || it.run.blocked), busy = cov ? ACTS.has(it.run.actor) && !rests(it.run) : RUN_FLIGHT.has(it.run.state);
     const deploy = ["deploying", "not-live"].includes(it.run.release?.state) ? it.run.release.deploy : null; // the release's own state: an open request makes the run read "waiting"
     const rel = it.requests?.find((q) => q.release && ["waiting", "release"].includes(q.release.ask) && (q.release.changes?.length ?? 0) > 1)?.release;
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
     const held = it.run.release?.state === "held" ? releaseWord("held") : null; // a held change still reads undecided in the run's words
-    const wrap = !ask && wraps(it.run);
-    return { key: `run:${it.on ?? ""}:${it.run.card}${it.root ? ":" + it.root : ""}`, lane, dense: false, tone: ask ? "blocked" : wrap ? "idle" : busy ? "working" : "idle", icon: ask ? "circle-help" : wrap ? "circle-dashed" : busy ? "loader" : "circle",
-      ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries, unavailable(it.run) ? WORKTREE_UNAVAILABLE : null) : meta(...runLine(it), held), url: deploy ?? url ?? it.run.pr,
+    return { key: `run:${it.on ?? ""}:${it.run.card}${it.root ? ":" + it.root : ""}`, lane, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries, unavailable(it.run) ? WORKTREE_UNAVAILABLE : null) : meta(...runLine(it), held), url: deploy ?? url ?? it.run.pr,
       requests: unavailable(it.run) ? (it.requests ?? []).filter(releaseAsk) : it.requests ?? [],
       ...(it.run.ask && !unavailable(it.run) ? { ask: it.run.ask } : {}),
       reply: it.run.reply && !unavailable(it.run) ? it.run.card : null,
@@ -1055,16 +1029,16 @@ export function homeRow(lane, it, now = Date.now()) {
   }
   const a = lead(it), tasks = it.progress?.total ? `${it.progress.done} of ${it.progress.total} tasks` : null;
   const pr = it.pr ? `${it.pr.isDraft ? "draft " : ""}PR #${it.pr.number}` : null;
-  const row = (tone, icon, ...parts) => ({ key, lane, dense: false, tone, icon, ref: null, title, meta: meta(...parts), url });
-  if (a?.status === "blocked") return row("blocked", "circle-help", "agent is waiting on you", tasks);
-  if (lane === "needs" && it.pr) return row("blocked", "git-pull-request", `PR #${it.pr.number} ready for review`, age(it.at, now));
-  if (a?.status === "working") return row("working", "loader", "agent working", tasks, pr);
-  return row("idle", "circle", a ? `agent ${a.status}` : "no agent", it.ahead ? `${it.ahead} commit${it.ahead === 1 ? "" : "s"} ahead` : null, pr, age(it.at, now));
+  const row = (...parts) => ({ key, lane, title, meta: meta(...parts), url });
+  if (a?.status === "blocked") return row("agent is waiting on you", tasks);
+  if (lane === "needs" && it.pr) return row(`PR #${it.pr.number} ready for review`, age(it.at, now));
+  if (a?.status === "working") return row("agent working", tasks, pr);
+  return row(a ? `agent ${a.status}` : "no agent", it.ahead ? `${it.ahead} commit${it.ahead === 1 ? "" : "s"} ahead` : null, pr, age(it.at, now));
 }
-// An open issue of the shown repo's backlog as a dense row.
+// An open issue of the shown repo's backlog as a row.
 export function backlogRow(i, now = Date.now()) {
   const k = labelNames(i).join(" · ") || (isAgentIssue(i) ? "agent" : null);
-  return { key: `backlog:#${i.number}`, lane: "backlog", dense: true, tone: "idle", icon: "circle-dashed", ref: `#${i.number}`, title: i.title, meta: [k, age(Date.parse(i.createdAt) / 1000, now)].filter(Boolean).join(" · "), url: i.url ?? null };
+  return { key: `backlog:#${i.number}`, lane: "backlog", title: i.title, meta: [k, age(Date.parse(i.createdAt) / 1000, now)].filter(Boolean).join(" · "), url: i.url ?? null };
 }
 
 // How long a gh cache entry counts as fresh: its base ttl, stretched to 1/20 of how long its data has gone unchanged, up to QUIET_CAP.
@@ -1161,36 +1135,11 @@ export function repoFor(repos, cwd, on) {
   return best;
 }
 
-// Home as the server's JSON gives it (GET /api/home, /api/backlog, /api/start): the lanes with their words, the title, and the names of the repositories.
-// The loader core leaves an empty In progress or Done lane out; Home draws it, to say what to do (EMPTY).
-const ORDER = ["needs", "flight", "planned", "backlog", "done"];
-export const withEmpty = (view) => {
-  const lanes = [...view.lanes];
-  if (view.loaded) for (const [key, title] of HOME_GROUPS) if ((key === "flight" || key === "done") && !lanes.some((l) => l.key === key)) {
-    const at = lanes.findIndex((l) => ORDER.indexOf(l.key) > ORDER.indexOf(key));
-    lanes.splice(at < 0 ? lanes.length : at, 0, { key, title, count: 0, rows: [] });
-  }
-  return lanes;
-};
-
 // The short name of a repository: two folders with one name get as many of their last segments as tell them apart.
 export const repoLabel = (r, repos) => { const last = (x, n) => x.root.split("/").slice(-n).join("/"); let n = 1; while (n < r.root.split("/").length && repos.some((o) => o !== r && last(o, n) === last(r, n))) n++; return last(r, n); };
 
-// What a lane says besides its rows: lines (notes), the block of an empty In progress lane (empty: { title, text } or null), and how many rows it leaves out (more: a number).
-export const laneSays = (view, lane) => {
-  const none = !lane.rows.length, notes = [], warn = [...view.errs, ...(view.musterErrs ?? [])][0]; // requests and runs come from the engine's read: a failed one is "can't tell" too (#867)
-  if (lane.key === "needs" && none) notes.push(!view.loaded ? "Loading…" : warn ? `Can't tell: ${warn}` : EMPTY.needs);
-  if (lane.key === "done" && none) notes.push(EMPTY.done);
-  if (lane.key === "backlog" && (lane.loading || none)) notes.push(lane.loading ? "Loading…" : "No open issues.");
-  return { notes, empty: lane.key === "flight" && none ? (view.loaded && view.musterErrs?.length ? { title: "Can't tell", text: view.musterErrs[0] } : { title: EMPTY.flightTitle, text: EMPTY.flightText }) : null, more: lane.key === "backlog" ? Math.max(0, lane.count - lane.rows.length) : 0 };
-};
-
-// Home's title: the Needs-you count, then the repository. No count when it is zero or not known (a failed source, or nothing loaded yet).
+// False while a source failed or nothing is loaded yet: a count of what needs the person is then not known.
 export const countKnown = (view) => !!view.loaded && !view.errs.length && !view.musterErrs.length; // requests come from the engine's read: a failed one hides Needs-you rows
-export const homeTitle = (view) => {
-  const n = countKnown(view) ? view.lanes.find((l) => l.key === "needs")?.rows.length ?? 0 : 0, name = view.here ? view.here.root.split("/").pop() : "";
-  return `${n ? `(${n}) ` : ""}Home${name ? ` · ${name}` : ""}`;
-};
 
 // The search of GET /api/backlog and /api/start: a part of the title, or the issue's number.
 export const matchQ = (issue, q) => {

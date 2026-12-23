@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { createApp, gate, serve, muxes, linksOf, agentOf, otherOrigin, CSP, RELEASE_CSP } from "./server.js";
 import { esc, link, post, reqOf, confirmPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
-import { matchQ, homeTitle, EMPTY } from "./model.js";
+import { matchQ } from "./model.js";
 import { ID, MAX_PICTURE } from "./pictures.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
@@ -87,42 +87,28 @@ test("a Home row carries its link out and its label", async () => {
   assert.deepEqual([row.url, row.urlLabel], ["https://github.com/o/forge/issues/7", "Open on GitHub"]);
 });
 
-test("an empty loaded Home is all clear", async () => {
-  const f = fakeCore(); f.core.loaded = true;
-  assert.ok((await homeOf(mk(f), "")).lanes.find((l) => l.key === "needs").notes.includes(EMPTY.needs));
-});
-
-test("an empty In progress lane says what to do and links to Start; an empty Done lane says so", async () => {
+test("a Home with no work has its lanes, empty, and says whether an agent can start", async () => {
   const f = fakeCore(); seed(f);
   Object.assign(f.store.get("forge.muster.").files, { runs: [], requests: [] });
   Object.assign(f.core.repos[0].data, { drafts: [], worktrees: [{ path: "/r/forge", branch: "main", main: true }], docs: {}, ages: {}, ahead: {} });
   const d = await homeOf(mk(f));
-  assert.deepEqual(d.lanes.find((l) => l.key === "needs").notes, [EMPTY.needs]);
-  assert.deepEqual(d.lanes.find((l) => l.key === "flight").empty, { title: EMPTY.flightTitle, text: EMPTY.flightText });
-  assert.deepEqual(d.lanes.find((l) => l.key === "done").notes, [EMPTY.done]);
-  assert.equal(d.lanes.filter((l) => l.empty).length, 1, "the empty text shows once: Up next stays bare");
+  assert.deepEqual(d.lanes.filter((l) => l.key !== "backlog").map((l) => [l.key, l.rows.length]), [["needs", 0], ["flight", 0], ["planned", 0], ["done", 0]]);
   assert.deepEqual([d.up, d.here.root], [true, "/r/forge"]); // the app draws "+ Start work" to /start?repo=… from these
   f.A.up = () => false;
   assert.equal((await homeOf(mk(f))).up, false);
 });
 
-test("a row in Needs you and In progress is a card with its tone, title, reason and facts; backlog and done rows stay dense", async () => {
+test("a row that is work has its facts; an issue has none, and only a problem has a card", async () => {
   const f = fakeCore(); seed(f);
   const d = await homeOf(mk(f)), all = rowsOf(d), by = (key) => all.find((r) => r.key === key);
-  assert.equal(all.filter((r) => r.card).length, 4); // two run rows, the draft and the track
-  assert.deepEqual(all.filter((r) => r.card).map((r) => r.title), ["Backlog shows every label", "Stuck run", "Web home", "X"]);
-  assert.equal(by("run::c1:/r/forge").card.label, "Needs you");
+  assert.deepEqual(all.filter((r) => r.t).map((r) => r.title), ["Backlog shows every label", "Stuck run", "Web home", "X"]); // two run rows, the draft and the track
+  assert.ok(all.every((r) => r.card === null));
+  assert.equal(by("run::c1:/r/forge").t.status.group, "needs");
   assert.equal(by("t::/w/feat-x").href, "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x");
-  assert.deepEqual([by("backlog:#7").title, by("backlog:#7").dense, by("backlog:#7").card], ["Seven", true, null]);
+  assert.deepEqual([by("backlog:#7").title, by("backlog:#7").t], ["Seven", null]);
 });
 
-test("homeTitle puts the Needs-you count first, and none when it is zero or not known", () => {
-  const v = (o) => ({ lanes: [{ key: "needs", rows: [{}, {}] }], errs: [], musterErrs: [], loaded: true, here: { root: "/r/forge" }, ...o });
-  assert.equal(homeTitle(v()), "(2) Home · forge");
-  assert.equal(homeTitle(v({ lanes: [{ key: "needs", rows: [] }] })), "Home · forge");
-  assert.equal(homeTitle(v({ here: null })), "(2) Home");
-  for (const o of [{ errs: ["gh failed"] }, { musterErrs: ["status exited 1"] }, { loaded: false }]) assert.equal(homeTitle(v(o)), "Home · forge");
-});
+
 
 test("Home's data gives a Full access row its Reply", async () => {
   const f = fakeCore(); seed(f);
@@ -748,17 +734,17 @@ test("Home displays a failed Stop as escaped text and a confirmed Stop without a
   const app = mk(f);
   const stop = async () => rowsOf(await homeOf(app, "")).find((r) => r.key.includes("c_stop"));
   let row = await stop();
-  assert.equal(row.card.text, "Stopping failed — <pane>");
+  assert.equal(row.t.line, "Stopping failed — <pane>");
   assert.deepEqual(row.acts.map((a) => a.label), ["Retry stop"]);
   for (const phase of ["requested", "stopping"]) {
     Object.assign(run, { actor: "engine", stop: { phase }, text: "Stop requested — Waiting for the current operation to settle" });
     row = await stop();
-    assert.equal(row.card.text, "Stop requested — Waiting for the current operation to settle");
+    assert.equal(row.t.line, "Stop requested — Waiting for the current operation to settle");
     assert.ok(!row.acts.some((a) => a.post === "/stop"));
   }
-  Object.assign(run, { runState: "stopped", actor: null, stop: { phase: "stopped" }, why: "Stopped — Sessions closed · Questions ended · Worktree retained" });
+  Object.assign(run, { runState: "stopped", actor: null, stop: { phase: "stopped" }, why: "Stopped — Sessions closed · Questions ended · Worktree retained", text: "Stopped — Sessions closed · Questions ended · Worktree retained" });
   row = await stop();
-  assert.match(row.meta, /Stopped — Sessions closed/);
+  assert.match(row.t.line, /Stopped — Sessions closed/);
   assert.ok(!row.acts.some((a) => a.label === "Retry stop"));
   const archive = await app(rq({ method: "POST", path: "/archive", form: new URLSearchParams({ card: run.card }) }));
   assert.match(archive.body, /Archive this run\?/);
@@ -773,8 +759,8 @@ test("unavailable Full access run stays visible and refuses stale local actions,
   const get = (path = "/", query = "") => app(rq({ path, query: new URLSearchParams(query) }));
   const submit = (path, form) => app(rq({ method: "POST", path, form: new URLSearchParams(form) }));
   const homeD = await homeOf(app, ""), unavailable = rowsOf(homeD).find((r) => r.key === "run::c1:/r/forge");
-  assert.equal(rowsOf(homeD).filter((r) => r.card?.text.includes("Worktree unavailable")).length, 1);
-  assert.ok(unavailable.card.text.includes("mount <here>."));
+  assert.equal(rowsOf(homeD).filter((r) => r.t?.line.includes("Worktree unavailable")).length, 1);
+  assert.ok(unavailable.t.line.includes("mount <here>."));
   assert.equal(unavailable.ask, null); // no reply form, no approve button and no request to merge
   assert.ok(!rowsOf(homeD).some((r) => r.ask));
   const track = JSON.parse((await get("/api/track", "repo=/r/forge&path=/w/feat-x")).body);

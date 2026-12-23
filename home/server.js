@@ -12,8 +12,8 @@ import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
-import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, cardParts, trackParts, trackHref, TABS } from "./page.js";
-import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
+import { age, toastOf, countKnown, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, REFUSED, modelsOf, noModels, pickedModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -273,13 +273,12 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (issues) core.homeIssues(call, () => here);
     const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: HOWS.some((how) => A.up(how)), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
     if (!quiet) tell(null);
-    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub",
-      dense: !!row.dense, ref: row.ref ?? "", meta: row.meta ?? "", icon: row.icon ?? "circle", tone: row.tone ?? null, root: rootOf(row, here),
-      card: lane.key === "backlog" || lane.key === "done" ? null : cardParts(rowCard(lane, row)), deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
-    const lanes = withEmpty(view).map((lane) => ({ key: lane.key, title: lane.title, count: lane.count, loading: !!lane.loading, ...laneSays(view, lane), rows: lane.rows.map(rowData(lane)) }));
+    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub", root: rootOf(row, here),
+      card: row.item?.problem ? { parts: problemParts(row.item.problem.text) } : null, deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
+    const lanes = view.lanes.map((lane) => ({ key: lane.key, rows: lane.rows.map(rowData(lane)) }));
     const facts = lanes.flatMap((l) => l.rows.map((r) => r.t));
     return {
-      title: homeTitle(view), countKnown: countKnown(view), here: here && { root: here.root, name: here.root.split("/").pop() }, repos: repos.map((r) => ({ ...r, counts: repoCounts(r.root, facts) })),
+      countKnown: countKnown(view), here: here && { root: here.root, name: here.root.split("/").pop() }, repos: repos.map((r) => ({ ...r, counts: repoCounts(r.root, facts) })),
       loaded: !!view.loaded, refreshing: !!view.refreshing, up: !!view.up, codeChanged: !!view.codeChanged, warns: [...view.errs, ...view.musterErrs], engineDown: !!A.cache.get(MUSTER)?.files?.error, links: view.links,
       toasts: [toastOf(view.said)].filter(Boolean), picks: Object.fromEntries([...texts].map(([root, text]) => [root, pickRows(offered(text))])),
       lanes,
@@ -290,17 +289,17 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   let follower = null, timers = [], checking = false, again = false;
   const tabOf = (query) => (TABS.includes(query.get("tab")) ? query.get("tab") : TABS[0]);
   // What the clock alone moves in a row's facts stays out of the digest. A run's activity is 24 buckets that end now, so at each read the same work can stand in an older bucket: its sums stand for it, without the seconds of waiting.
-  // last goes out too: the row's "Last change 5m ago" says it, once a minute.
-  const steady = (k, v) => (k === "last" ? undefined : k === "activity" && v ? [v.tools, v.failed, v.commits].map((list) => list.reduce((a, b) => a + b, 0)) : v);
+  // last is the text that the page draws from it ("5m"), so a row's last change tells the page once a minute at most.
+  const steady = (k, v) => (k === "last" ? age(v / 1000) : k === "activity" && v ? [v.tools, v.failed, v.commits].map((list) => list.reduce((a, b) => a + b, 0)) : v);
   const draw = async (s) => {
     const here = hereOf(s.query);
-    const home = async (keep) => JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }), keep), but = (...drop) => (k, v) => (drop.includes(k) ? undefined : steady(k, v));
+    // The Backlog page listens to this stream too, and Home's data holds only the first issues: so the whole kept list is in the digest.
+    const home = async (keep) => JSON.stringify([await homeData(here, s.query, { quiet: true, issues: false }), here && A.cache.get(core.issuesKey(here.on, here.root))?.data], keep), but = (...drop) => (k, v) => (drop.includes(k) ? undefined : steady(k, v));
     if (s.at === "home") return home(steady);
     const found = trackOf(here, s.query.get("path"));
     // what a read changes with no change of the track leaves out: toasts, the refreshing flag, and the texts that count time ("Last change 5m ago", a commit's age)
-    const still = ["toasts", "refreshing", "since", "when"];
-    // meta and facts of Home's rows count time and no page draws them; the track's own meta is the state of its pull request and its issues, and stays in
-    return found ? await home(but(...still, "meta", "facts")) + JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), but(...still)) : "gone"; // a page that shows a track shows Home's list or its rail beside it: one stream is for both
+    const still = ["toasts", "refreshing", "since", "when", "last"];
+    return found ? await home(but(...still)) + JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), but(...still)) : "gone"; // a page that shows a track shows Home's list or its rail beside it: one stream is for both
   };
   const check = async () => {
     if (checking) { again = true; return; }

@@ -3,7 +3,7 @@ import { html, render, useState, useEffect, useLayoutEffect } from "../vendor/ht
 import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, trackScreen, chatShown, streamOf } from "./logic.js";
 import { Lists, Toasts, Confirm, Start } from "./views.js";
 import { drafts as chatDrafts } from "./chat.js";
-import { tapsOf, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
+import { tapsOf, held, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
 import { look, play } from "./motion.js";
 
 const root = document.getElementById("app");
@@ -300,6 +300,7 @@ const saveDoc = async (e) => {
 const taps = tapsOf(root); // the pressed buttons whose POST is on its way
 const typed = typedOf(root); // what a person typed or picked in an open row or on a track
 const onSubmit = async (e) => {
+  if (held(e.submitter)) return e.preventDefault(); // a tap that answers the same thing is on its way
   if (/^\/chat\/(?!end$)/.test(e.target.getAttribute("action"))) return; // chat.js posts the chat's forms; End session asks first, so it and its confirm are posted here
   if (e.target.matches(".docedit")) return saveDoc(e);
   if (e.target.matches(".hsearch")) { e.preventDefault(); return go(routeOf("/backlog?" + new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v)))); } // Enter in the search box: a new route

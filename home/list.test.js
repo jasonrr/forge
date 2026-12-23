@@ -8,7 +8,7 @@ import { ListRow, Lists, Icon, Markdown } from "./app/views.js";
 import { html } from "./vendor/htm-preact.mjs";
 
 const T = (group, sub = null, over = {}) => ({ repo: { root: "/r/a", label: "a", icon: "hammer" }, branch: "feat/x", status: { group, sub }, title: "X", line: "it waits", phase: null, plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: null, activity: null, ...over });
-const ROW = (t, over = {}) => ({ key: "run::x", lane: "needs", root: "/r/a", title: "X", href: "/track?repo=%2Fr%2Fa&path=%2Fw%2Fx", url: null, urlLabel: "Open on GitHub", dense: false, ref: "", meta: "", icon: "circle", tone: null, card: { tone: "you", label: "Needs you", text: "", facts: [] }, deliveries: [], acts: [], ask: null, t, ...over });
+const ROW = (t, over = {}) => ({ key: "run::x", lane: "needs", root: "/r/a", title: "X", href: "/track?repo=%2Fr%2Fa&path=%2Fw%2Fx", url: null, urlLabel: "Open on GitHub", card: null, deliveries: [], acts: [], ask: null, t, ...over });
 const Q = (over = {}) => ({ id: "q1", kind: "build", caption: "Review", tool: null, note: null, permission: null, typed: null, cleanup: null, questions: [{ html: "<p>Go?</p>", multi: false, choices: [{ label: "Merge", hint: "", rec: true, disabled: false, ...((over.kind ?? "build") === "build" ? { merge: true } : {}) }, { label: "Send back", hint: "", rec: false, disabled: false }] }], ...over });
 const NEXT = { label: "Start", post: "/next", fields: { key: "k", repo: "/r/a", step: "Start" }, pick: true }, STOP = { label: "Stop", post: "/stop", fields: { card: "c" }, nokey: true };
 
@@ -209,7 +209,7 @@ test("ListRow: Answer… opens the row and posts nothing; a Reply that cannot ru
 });
 
 test("ListRow: a problem's open part has its text and its steps, and its line only once", () => {
-  const card = { tone: "you", label: "Needs you", text: null, facts: [], parts: [{ label: null, html: "<p>Merged.</p>" }, { label: "Steps", html: "<p>restart</p>" }] };
+  const card = { parts: [{ label: null, html: "<p>Merged.</p>" }, { label: "Steps", html: "<p>restart</p>" }] };
   const list = draw(ROW(T("needs", "other"), { card, acts: [{ label: "Done", post: "/activated", fields: { card: "p" }, nokey: true }] }), { open: true });
   assert.ok(list.some((n) => has(n, "hand")) && !list.some((n) => n.tag === "p" && n.props.class === "why"));
   assert.deepEqual(list.filter((n) => n.tag === "form").map((f) => f.props.action), ["/activated"]);
@@ -259,7 +259,7 @@ test("the top: the title names the repository, Group is a switch of links on Hom
     assert.ok(buttons.length > 2 && buttons.every((n) => n.props["aria-describedby"] === "nowhere"), view);
   }
   assert.ok(off.some((n) => has(n, "hplus") && n.props.disabled && n.props["aria-describedby"] === "nowhere"));
-  assert.match(CSS, /\.hm button:disabled\[title\]\{pointer-events:auto\}/); // the reason shows on a greyed button too
+  assert.ok(CSS.includes(".hm button:is(:disabled,[aria-disabled=true])[title]{pointer-events:auto}")); // the reason shows on a greyed button too
 });
 
 test("Done: the line of a done track shows on its time", () => {
@@ -397,7 +397,7 @@ test("a token's link to a review stays while its open part is drawn, as in the r
   const review = ROW(T("needs", "review", { phase: { at: 3, word: "Review" }, pr: { number: 846, draft: true, checks: "failed" } }), { key: "rev" });
   const of = (open) => dos(token(floor({}, { home: HOME([review]), open }), "rev")).map((n) => [n.tag, txt(n)]);
   assert.deepEqual([of(null), of("rev")], [[["a", "Review"]], [["a", "Review"]]]);
-  assert.match(CSS, /\.fst \.hact button:disabled\[title\]\{pointer-events:inherit\}/);
+  assert.ok(CSS.includes(".fst .hact button:is(:disabled,[aria-disabled=true])[title]{pointer-events:inherit}"));
 });
 
 test("a token's button shows while the token has the focus itself, as a tap gives it, and while a press is on its way", () => {
