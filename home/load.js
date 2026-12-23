@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, openPrArgs, openPrsOf, ghWhy, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, NO_ANSWER, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, openPrArgs, openPrsOf, ghWhy, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, NO_ANSWER, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, neverAsks, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
 import { engineActions } from "./actions.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -293,12 +293,15 @@ export function createLoader(A) {
     // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
     // agent: the entry the person picked; else the one on track, else the most-picked installed one (model.js pickAgent), else claude (also when the check fails).
     // how: the place it opens in, "terminal" or "forge"; null: the adapter's default.
-    // model: a model name (haiku), or null for the agent's own model. script: the path of hooks/dev-loop.sh, read only for a kind whose models the dev-loop file names.
-    async openAgent(path, task, { agent = null, on = null, track = null, model = null, script = null, loop = null, how = null } = {}) {
+    // model: a model name (haiku), or null for the agent's own model. script: the path of hooks/dev-loop.sh, read for a Claude's mode and for a kind whose models the dev-loop file names.
+    // mode: the mode the person picked; null: the dev-loop file's.
+    async openAgent(path, task, { agent = null, on = null, track = null, model = null, script = null, loop = null, how = null, mode = null } = {}) {
       agent ??= pickAgent(this.agentList(on) ?? await A.agentKinds(on).catch(() => null), track?.agents) ?? CLAUDE;
       const text = typeof task === "string" ? task : taskFor(agent.key, task.skill, task.args);
-      const lines = loop ?? (model && script && MAPPED.includes(agent.key) ? await this.devLoopText(path, on, script) : null); // loop: the text the caller checked the pick against, so no second read can map the name to another model
-      return A.openAgent({ folder: path, on, argv: withModel(launchArgv(agent), model && modelFor(agent.key, model, lines)), task: text, ...(how ? { how } : {}) });
+      const reads = agent.key === "claude" ? mode === null : model && MAPPED.includes(agent.key);
+      const lines = loop ?? (reads && script ? await this.devLoopText(path, on, script) : null); // loop: the text the caller checked the pick against, so no second read can map the name to another model
+      const at = mode ?? modeOf(lines ?? "");
+      return A.openAgent({ folder: path, on, argv: withModel(launchArgv(agent), model && modelFor(agent.key, model, lines)), task: text, ...(how ? { how } : {}), ...(neverAsks(agent.key, at) ? { mode: at } : {}) });
     },
     // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo. Sandboxed makes none: the agent
     // reads the work, then starts a run. Gives { ok, path, task } for the caller to open, or { ok: false, message }; errors are thrown.
@@ -402,7 +405,7 @@ export function createLoader(A) {
     // Saves the text of a track's design or plan: write when the file is still what the person started from, else
     // 3-way merge (git merge-file) and, on a conflict, an agent resolves the markers. it: the track's item. tab: "design" | "plan". text: what the person wrote.
     // base: the file's text when they started. Gives exactly one of { done: { text, bad } } or { refused: text }.
-    async saveDoc(it, tab, text, base, { agent = null, on = null, file = it?.[tab] } = {}) {
+    async saveDoc(it, tab, text, base, { agent = null, on = null, file = it?.[tab], script = null } = {}) {
       if (file !== it?.[tab] || (tab !== "design" && tab !== "plan") || !it?.path || !it?.[tab]) return { refused: "That file is not on this track now. Nothing was saved." };
       const check = async () => {
         const no = await this.checkWorktree({ root: it.root, on, path: it.path, branch: it.branch });
@@ -434,7 +437,7 @@ export function createLoader(A) {
         if (write?.concurrent || r.code === 0) return result(write, "Merged with the agent's edit and saved.");
         try {
           const start = await check(); if (start) return result(write, `Saved with conflict markers. No agent started: ${start}`, true);
-          await this.openAgent(it.path, `Resolve the conflict markers in ${it[tab]} (yours = the person's edit, agent = your earlier write); keep both intents, then stop.`, { agent, on, track: it });
+          await this.openAgent(it.path, `Resolve the conflict markers in ${it[tab]} (yours = the person's edit, agent = your earlier write); keep both intents, then stop.`, { agent, on, track: it, script });
           return result(write, "Saved with conflict markers. An agent is resolving them.");
         } catch (e) { return result(write, `Saved with conflict markers, and no agent started: ${e?.message ?? e}`, true); }
       } catch (e) { return { refused: `The save failed: ${e?.message ?? e}. Your text is still in the box.` }; }

@@ -109,7 +109,7 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     agentKinds: (on) => (on ? Promise.resolve(null) : mux.kinds()),
     first: place, // the place of a start that names none
     kindsOf: async (how) => (await muxOf(how)?.kinds()) ?? null, // the agent kinds that place can start; null: not known
-    openAgent: ({ folder, on, argv, task, how }) => on ? Promise.reject(new Error("web Home starts agents on its own machine only")) : muxOf(how)?.open({ folder, argv, task }) ?? Promise.reject(new Error("No program opens an agent there.")),
+    openAgent: ({ folder, on, argv, task, how, mode }) => on ? Promise.reject(new Error("web Home starts agents on its own machine only")) : muxOf(how)?.open({ folder, argv, task, ...(mode ? { mode } : {}) }) ?? Promise.reject(new Error("No program opens an agent there.")),
     focus: (address) => (mux.tabs ? mux : also ?? mux).focus(address), // a tab is the Herdr app's, also when the relay opens agents
     stream: (cmd, args) => stream(cmd, args, env),
     // The agents' event stream (watch.js): the first multiplexer's, else the other's, else null.

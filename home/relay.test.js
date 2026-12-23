@@ -56,6 +56,12 @@ test("open: start, then send the task as one argument", async () => {
   assert.equal(g.calls.length, 1);
 });
 
+test("open: an agent that never asks gets --mode (#880)", async () => {
+  const f = fx(() => ({ stdout: "ab12cd34\n" }));
+  await relayMux(f.exec).open({ folder: "/w", argv: ["claude", "--model", "opus"], task: "", mode: "auto" });
+  assert.deepEqual(f.calls, [["muster", "relay", "start", "--kind", "claude", "--cwd", "/w", "--model", "opus", "--mode", "auto"]]);
+});
+
 test("open throws with the output of a command that fails", async () => {
   await assert.rejects(relayMux(fx(() => ({ code: 1, stdout: "a relay is live here" })).exec).open({ folder: "/w", argv: ["claude"], task: "x" }), /a relay is live here/);
   const f = fx((l) => (l.startsWith("muster relay send") ? { code: 1, stdout: "refused" } : { stdout: "id1\n" }));

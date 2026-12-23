@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { ICONS } from "./app/icons.js";
-import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODES, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
+import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODES, buildWith, modeOf, neverAsks, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { termControls, TERM_OFF } from "./model.js";
 import { NO_ANSWER, samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, statusOf, phaseAt, trackFacts, REPO_ICONS, repoIcon, trackState, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
 
@@ -921,6 +921,8 @@ test("a run start's launch arguments: one shape per start", () => {
   assert.equal(runArgv({ ...base, from: "job", file: "/tmp/b.md", verify: "t", mode: "yolo" }).includes("--mode"), false);
   assert.equal(runArgv({ ...base, from: "plan", file: "docs/plans/x.md", mode: "ask" }).includes("--mode"), false);
   assert.equal(modeOf("routing: on\nmode: yolo\n"), "yolo"); assert.equal(modeOf("mode: auto"), "auto");
+  for (const m of ["auto", "yolo"]) assert.equal(neverAsks("claude", m), true);
+  for (const [k, m] of [["claude", "ask"], ["claude", null], ["pi", "yolo"], ["codex", "auto"]]) assert.equal(neverAsks(k, m), false); // #880
   for (const t of ["mode: yolo please", "mode: always", "mode: always\nmode: yolo", null]) assert.equal(modeOf(t), null); // the first line decides, as in the skills and the hook
 });
 

@@ -692,7 +692,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = hereOf(form), found = trackOf(here, form.get("track"));
       if (!found) return no("That track is gone (paused, merged or removed). Nothing was saved.");
       const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
-      const r = !form.get("branch") || form.get("branch") !== found.row.item.branch ? { refused: "The branch changed or was not recorded. Nothing was saved. Copy your text and reopen the editor." } : Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "The document and its original version must each be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
+      const r = !form.get("branch") || form.get("branch") !== found.row.item.branch ? { refused: "The branch changed or was not recorded. Nothing was saved. Copy your text and reopen the editor." } : Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "The document and its original version must each be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "", script });
       const problem = r.refused ?? (r.done?.bad ? r.done.text : null);
       if (problem) return no(problem);
       core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
@@ -855,7 +855,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           if (!draft) return no("That draft is gone.");
           const bad = await core.checkDraft({ root: repo.root, on: null, draft, call });
           if (bad) return back(bad);
-          if (!sandboxed) { say("Opening the agent…"); const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script, loop, how }); return done(startedText(repo.root, how).text, opened); }
+          if (!sandboxed) { say("Opening the agent…"); const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script, loop, how, mode }); return done(startedText(repo.root, how).text, opened); }
           const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say, call });
           if (r.ok === false) return back(r.message);
           return done(r.message ?? `The run started on the branch ${r.branch}. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.`);
@@ -872,7 +872,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           brief: (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call });
         if (!p.ok) return back(p.message, p.field);
         if (!sandboxed) say("Opening the agent…"); // a Sandboxed start said it in prepareStart
-        const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop, how });
+        const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop, how, mode });
         return done(startedText(p.path, how).text, opened);
       } catch (e) { return back(String(e?.message ?? e)); }
     }, back);

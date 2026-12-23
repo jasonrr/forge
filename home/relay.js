@@ -34,9 +34,9 @@ export function relayMux(exec) {
       return KINDS.map((k) => ({ key: k.key, name: k.name, run: [k.key], installed: have.has(k.key) && (!k.adapter || have.has(k.adapter)) }));
     },
     // The model of argv (withModel wrote it as --model X) goes to the relay; every other flag of argv is dropped.
-    async open({ folder, argv, task }) {
+    async open({ folder, argv, task, mode }) {
       const i = argv.indexOf("--model"), model = i > 0 ? argv[i + 1] : null;
-      const s = await exec("muster", ["relay", "start", "--kind", argv[0], "--cwd", folder, ...(model ? ["--model", model] : [])]);
+      const s = await exec("muster", ["relay", "start", "--kind", argv[0], "--cwd", folder, ...(model ? ["--model", model] : []), ...(mode ? ["--mode", mode] : [])]);
       if (s.code !== 0) throw new Error(text(s));
       const id = s.stdout.trim();
       if (task) {
