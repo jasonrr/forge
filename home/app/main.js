@@ -424,7 +424,7 @@ const onSubmit = async (e) => {
   const sent = sentOf(form), sentAs = nameOf(form), rowKey = (request ?? form).closest("[data-row]")?.dataset.row, tap = crypto.randomUUID();
   taps.begin(tap, form, by); // the look of the tap, before anything is awaited; every button of the form is off
   if (confirm) running = confirm;
-  if (start) { starting = form; form.inert = true; update({ said: { text: "Starting…" } }); } // inert: what is typed now would go with the form
+  if (start) { starting = form; form.inert = true; update({ said: null }); } // inert: what is typed now would go with the form. said: the last refusal goes, and the button alone says the step
   const result = await send(action, body, tap);
   taps.end(tap, result.ok); // directly after the answer, whatever it is; a question that was answered stays off
   if (confirm && running === confirm) running = null;
@@ -586,8 +586,8 @@ const follow = (url) => {
   live = url && new EventSource(url);
   live?.addEventListener("changed", () => load(true));
   live?.addEventListener("progress", (e) => { // every page gets every tap's steps: taps.step knows this page's own
-    const { tap, text } = JSON.parse(e.data), form = taps.step(tap, text);
-    if (form && form === startForm()) update({ said: { text } });
+    const { tap, text } = JSON.parse(e.data);
+    taps.step(tap, text); // the button says the step, in the Start dialog too: one place
   });
 };
 
