@@ -1,5 +1,7 @@
 # Web Home redesign
 
+> Superseded in part (2026-12-24): The rail lists views. Repository and Needs you filters moved to the toolbar. See [Filter the current view in Home](2026-12-24-home-filter-toolbar.md).
+
 > Superseded in part (2026-12-23): a background shell command counts too (part 5, rule (a)): the row said "Needs you" while the agent waited for its own test run. It takes the place of a row that says the agent stopped or its session ended (`waiting`, `ended-session`), for an hour at most after a Stop (a dev server never ends), and never holds back a Merge: the command may wait for that merge.
 
 > Superseded in part (2026-12-23): on a track, Open agent stands in the foot and not in the Overview (docs/decisions/2026-12-23-open-agent-in-the-message-bar.md).

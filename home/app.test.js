@@ -98,7 +98,7 @@ test("routeOf leaves any other address to the browser", () => {
 });
 
 test("homeKey: direct shortcuts respect typing and held keys", () => {
-  for (const [key, act] of [["?", "help"], ["1", "home"], ["2", "backlog"], ["3", "done"], ["[", "previousTab"], ["]", "nextTab"], ["x", "full"], ["g", "group"], ["t", "theme"], ["\\", "rail"]]) {
+  for (const [key, act] of [["/", "search"], ["?", "help"], ["1", "home"], ["2", "backlog"], ["3", "done"], ["[", "previousTab"], ["]", "nextTab"], ["x", "full"], ["g", "group"], ["t", "theme"], ["\\", "rail"]]) {
     assert.deepEqual(homeKey(key, [], null), { act }, key);
     assert.deepEqual(homeKey(key, [], null, { held: true }), {}, key);
     assert.equal(homeKey(key, [], null, { typing: true }), null, key);
@@ -521,11 +521,9 @@ test("main.js: a click that opens a row selects it, and the opened part takes th
   for (const line of ["select(b.dataset.open);", 'inside: !!at(".hopen, .track")', 'root.querySelector(".hopen")?.focus({ preventScroll: true })', 'row?.querySelector(".htt, .hin").scrollIntoView({ block: "nearest" })', "useEffect(() => typed.draw());", "typed.forget(sentAs, sent);", 'if (e.key !== "Escape" && at("summary")) return;']) assert.ok(src.includes(line), line);
 });
 
-test("main.js: Enter and o press what the row marks, n opens Start work, and the wheel is taken only when it scrolls the repositories", () => {
+test("main.js: Enter and o press what the row marks and n opens Start work", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
   for (const line of ['if (r.act === "run") cur?.querySelector("[data-do]")?.click();', 'if (r.act === "open") cur?.querySelector("[data-out]")?.click();', 'if (r.act === "start") root.querySelector("a[data-start]")?.click();']) assert.ok(src.includes(line), line);
-  assert.match(src, /addEventListener\("wheel", onWheel, \{ passive: false \}\)/);
-  assert.ok(src.indexOf("room >= 1") < src.indexOf("e.preventDefault(); s.scrollLeft += by;"));
   assert.match(src, /under: underOf\(here\(\), hrefOf\(named\(listRoute\(read\(LIST\)\), shapeNow\(\)\)\)\)/); // the way back from a track, also after a reload
 });
 
@@ -825,12 +823,12 @@ test("startDrafts says whether a Start work text is kept", () => {
 
 test("Shortcuts: shows only available controls", () => {
   const draw = (available) => txt(all(html`<${Shortcuts} available=${available} back="/" />`).find((n) => n.props?.role === "dialog"));
-  const list = draw({ list: true, peek: true, tabs: true, full: true, group: true, view: true, theme: true, rail: true });
-  for (const word of ["Home", "Next / previous row", "track tab", "full page", "Group", "Light / dark", "rail"]) assert.ok(list.includes(word), word);
+  const list = draw({ list: true, search: true, peek: true, tabs: true, full: true, group: true, view: true, theme: true, rail: true });
+  for (const word of ["Home", "Search", "Next / previous row", "track tab", "full page", "Group", "Light / dark", "rail"]) assert.ok(list.includes(word), word);
   const backlog = draw({ list: true, theme: true });
   assert.ok(!backlog.includes("Toggle peek"));
   const alone = draw({ tabs: true, theme: true });
-  for (const word of ["Next / previous row", "full page", "Group", "rail"]) assert.ok(!alone.includes(word), word);
+  for (const word of ["Search", "Next / previous row", "full page", "Group", "rail"]) assert.ok(!alone.includes(word), word);
 });
 
 test("UpdateBox: what each phase says, and which one button it has", () => {
@@ -1171,9 +1169,9 @@ test("Track: while it loads, when it failed, when it is gone and for a row with 
 
 test("Lists: the open track stands beside the list, or in its place with the rail on its repository", async () => {
   const data = await trackData(), home = JSON.parse(JSON.stringify({ lanes: [], repos: [{ root: "/r/forge", label: "forge", icon: "hammer" }, { root: "/r/b", label: "b", icon: "box" }], loaded: true, countKnown: true, warns: [], links: [], picks: {}, up: true, here: { root: "/r/b" } }));
-  const draw = (frame, route) => all(html`<${Lists} at=${placeOf(routeOf("/?repo=/r/b"))} home=${home} track=${{ frame, route: routeOf(route), under: "/?repo=/r/b", screen: { kind: "track" }, data }} />`), picked = (l) => under(one(l, "nav", "hrail")).filter((n) => /pick/.test(n.props.class ?? "")).map((n) => n.props.title);
+  const draw = (frame, route) => all(html`<${Lists} at=${placeOf(routeOf("/?repo=/r/b"))} home=${home} track=${{ frame, route: routeOf(route), under: "/?repo=/r/b", screen: { kind: "track" }, data }} />`), picked = (l) => under(one(l, "nav", "hrail")).filter((n) => n.props["data-view"] === "home").map((n) => n.props.href);
   const peek = draw("peek", "/?repo=/r/b&peek=/w/feat-x"), page = draw("page", at("design"));
-  assert.deepEqual([peek, page].map((l) => [isClass(l, "hmain").length, isClass(l, "hbar").length, isClass(l, "track").length, l.filter((n) => n.tag === "h1").length, picked(l)]), [[1, 1, 1, 1, ["b"]], [0, 0, 1, 1, ["forge"]]]); // alone: no list, and no bars of a phone over it
+  assert.deepEqual([peek, page].map((l) => [isClass(l, "hmain").length, isClass(l, "hbar").length, isClass(l, "track").length, l.filter((n) => n.tag === "h1").length, picked(l)]), [[1, 1, 1, 1, ["/?repo=%2Fr%2Fb"]], [0, 0, 1, 1, ["/?repo=%2Fr%2Fforge"]]]); // alone: no list, and no bars of a phone over it
   assert.ok(under(one(page, "header", "thd")).some((n) => n.props.href === "/?repo=%2Fr%2Fb")); // back to the filter it came from
   const keys = (l) => under(one(under(one(l, "nav", "hrail")), "div", "hkeys")).filter((n) => n.tag === "kbd").map(txt);
   assert.deepEqual([keys(peek), keys(page)], [["j", "k", "Space", "Enter", "r"], ["Esc", "r"]]); // alone, the rail names only the keys that act there

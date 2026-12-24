@@ -82,7 +82,7 @@ const left = new WeakMap();
 // part: the list (.hmain) or the open track (.track); new data waits for each alone. menus: which open menus in it count.
 // Only a field that can lose something counts: the Backlog's search box never did, and new data never draws the chat's box or the editor again.
 const isBusy = (part, menus) => busy({
-  fields: [...root.querySelectorAll(part + " :is(input, textarea)")].filter((f) => !f.closest(".hsearch, .chatbox, .docedit")).map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement, left: left.get(f) })),
+  fields: [...root.querySelectorAll(part + " :is(input, textarea)")].filter((f) => !f.closest(".hsearch, .hlookup, .chatbox, .docedit")).map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement, left: left.get(f) })),
   openMenus: root.querySelectorAll(part + " " + menus).length,
 });
 
@@ -255,10 +255,16 @@ const onDrag = (e) => {
 
 // Typing hides the rows that miss the words at once; after each draw the box's text applies again.
 const filterBacklog = () => {
-  const box = root.querySelector(".hsearch [name=q]"), list = root.querySelector("#bl");
+  const box = searchInput(), list = root.querySelector("#bl");
   if (!box || !list) return;
   let left = 0;
   for (const row of list.querySelectorAll("[data-text]")) { row.hidden = !matches(row.dataset.text, box.value); if (!row.hidden) left++; }
+  const active = !!(box.value || state.route.params.repo || state.route.params.by || state.route.params.label);
+  for (const count of root.querySelectorAll(".hresult>span")) {
+    count.hidden = !active;
+    count.querySelector("span").firstChild.nodeValue = String(left);
+  }
+  root.querySelector(".hclear").hidden = !active;
   list.querySelector("#nomatch").hidden = left > 0 || !box.value;
 };
 
@@ -347,12 +353,14 @@ const reopened = (route) => { const o = openOf(route); return o?.path && !o.edit
 const REST = 150; // ms: j and k pass many tracks. One is read, and its streams open, when the steps rest
 let resting = null;
 const show = (to, rest = false) => {
+  root.querySelector(".hpicker[open]")?.close();
+  if (root.querySelector(".hbar.editing")) finishSearch();
   const route = reopened(named(to, shapeNow()));
   if (route !== to) history.replaceState(null, "", hrefOf(route));
   const prev = state.route, moved = isElsewhere(route), { page } = route;
   if (state.shortcuts) update({ shortcuts: null });
   const dialogStays = page === prev.page && (page !== "start" || hrefOf(route) === hrefOf(prev));
-  if (dialogStays && (route.params.q ?? "") !== (prev.params.q ?? "")) { const box = root.querySelector(".hsearch [name=q]"); if (box) box.value = route.params.q ?? ""; } // another search: the box says it; typing after this stays
+  if (dialogStays && (route.params.q ?? "") !== (prev.params.q ?? "")) { const box = searchInput(); if (box) box.value = route.params.q ?? ""; } // another search: the box says it; typing after this stays
   if (!dialogStays) { askedD++; update({ route, start: null, pick: pickOf(route), dlgFailed: false, said: null, ...(page === "start" && state.box ? { box: { ...state.box, open: false } } : {}) }); } // the dialog, or the other one, is closed: no answer for it is drawn
   if (moved) update({ route, confirm: null, track: null, gone: false, lostTrack: false, pendingTrack: null }); else { update({ route, pendingTrack: null }); closeConfirm(); } // the track's held data is the tab's it was read for: the load below brings this tab's
   clearTimeout(resting);
@@ -414,7 +422,7 @@ const onSubmit = async (e) => {
   if (e.target.inert || held(e.submitter)) return e.preventDefault(); // a tap that answers the same thing is on its way
   if (/^\/chat\/(?!end$)/.test(e.target.getAttribute("action"))) return; // chat.js posts the chat's forms; End session asks first, so it and its confirm are posted here
   if (e.target.matches(".docedit")) return saveDoc(e);
-  if (e.target.matches(".hsearch")) { e.preventDefault(); return go(routeOf("/backlog?" + new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v)))); } // Enter in the search box: a new route
+  if (e.target.matches(".hsearch")) { e.preventDefault(); finishSearch(); if (state.route.page !== "backlog") return; return go(routeOf("/backlog?" + new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v)))); } // Enter in the search box: a new route
   const form = e.target, start = form === startForm(), typing = start && { params: state.route.params, pick: state.pick }, focused = document.activeElement, by = e.submitter, body = new URLSearchParams(start ? pairsOf(startBody(state.start, state.pick) ?? {}) : new FormData(form)), action = form.getAttribute("action"); // getAttribute: a field named "action" would hide form.action
   e.preventDefault();
   if (start && !body.has("repo")) return; // something is missing: the button says what
@@ -466,6 +474,25 @@ const onSubmit = async (e) => {
 
 const onClick = (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const picker = e.target.closest(".hpicker");
+  if (picker && e.target.closest("[data-dismiss]")) return picker.close();
+  if (e.target === picker) {
+    const b = picker.getBoundingClientRect();
+    if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) picker.close();
+    return;
+  }
+  const pick = e.target.closest("[data-picker]");
+  if (pick) return openPicker(pick);
+  if (e.target.closest(".hglass")) return focusSearch();
+  if (e.target.closest(".herase")) {
+    const box = searchInput();
+    box.value = "";
+    if (state.route.page !== "backlog") searchTracks(box);
+    else if (state.route.params.q) go({ ...state.route, params: { ...state.route.params, q: null } });
+    else filterBacklog();
+    if (box.checkVisibility()) box.focus();
+    return;
+  }
   const help = e.target.closest("button[data-shortcuts]");
   if (help) return openShortcuts(help);
   const b = e.target.closest("button[data-open], button[data-theme-to], button[data-rail-to]");
@@ -490,6 +517,7 @@ const onClick = (e) => {
   const route = routeOf(a.pathname + a.search);
   if (!route) return;
   e.preventDefault();
+  if (a.matches(".hclear, .hreset")) searchInput().value = "";
   const cancelled = a.closest("form.docedit");
   if (cancelled) typed.forget(nameOf(cancelled), sentOf(cancelled));
   const menu = a.closest("details.menu");
@@ -506,7 +534,7 @@ const onClick = (e) => {
 };
 
 const visible = (selector) => [...root.querySelectorAll(selector)].find((el) => el.checkVisibility());
-const shortcutActions = () => ({ list: !!visible(".hmain") && !!rowEls().length, peek: !!visible(".hmain") && rowEls().some((row) => row.querySelector("a.htt, a.hti")), tabs: !!visible('[role=tab][aria-selected=true]'), full: !!visible('.track a[title="Open full page"]'), view: !!visible('[data-flip=View] .hsw'), group: !!visible('[data-flip=Group] .hsw'), theme: true, rail: !!visible('[data-rail-to]:not(:disabled)') });
+const shortcutActions = () => ({ search: !!searchInput(), list: !!visible(".hmain") && !!rowEls().length, peek: !!visible(".hmain") && rowEls().some((row) => row.querySelector("a.htt, a.hti")), tabs: !!visible('[role=tab][aria-selected=true]'), full: !!visible('.track a[title="Open full page"]'), view: !!visible('[data-flip=View] .hsw'), group: !!visible('[data-flip=Group] .hsw'), theme: true, rail: !!visible('[data-rail-to]:not(:disabled)') });
 const openShortcuts = (from) => {
   if (dialogOn(state)) return;
   opener = from;
@@ -546,15 +574,20 @@ const onTabKey = (e, tab) => {
 };
 const onKey = (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  if (root.querySelector(".hpicker[open]")) return;
   if (dialogOn(state)) { if (e.key === "Escape") { e.preventDefault(); closeDialog(); } if (e.key === "Enter" && e.target.matches?.(".wq")) e.preventDefault(); return; } // Enter in the issue search would press Start
   const at = (sel) => e.target.closest?.(sel) ?? null, tab = at("[role=tab]"), search = at(".hsearch input");
+  if (search && e.key === "Escape") {
+    if (!search.value) { e.preventDefault(); finishSearch(); }
+    return;
+  }
   if (tab && onTabKey(e, tab)) return;
   const menu = root.querySelector("details.menu[open]"), toast = state.toasts.at(-1), bare = e.key === "Escape" && !!toast; // bare: this Escape is the toast's, which lies over everything
   if (menu && e.key === "Escape" && !bare) { e.preventDefault(); menu.open = false; menu.querySelector("summary").focus(); } // the innermost open thing closes first
-  if ((menu && !bare) || (search?.value && e.key === "Escape")) return; // the browser's Escape clears a search box
+  if (menu && !bare) return;
   if (e.key !== "Escape" && at("summary")) return; // a control that has the focus keeps its own keys
   if ((e.key === "Enter" && at("a, button")) || (e.key === " " && (at("button") || (at("a") && !at(".cur"))))) return; // and a link or a button its own; Space on the selected row's title is the row's
-  const cur = root.querySelector(".cur"), rows = rowsNow(), reading = !!at(".track") || (!rows.length && !!openNow()), typing = !!at("input, textarea, select, [contenteditable]") && !(search && e.key === "Escape"); // a track that is alone has the keys wherever the focus is. A field keeps its keys, and Escape leaves it, but not the search box
+  const cur = root.querySelector(".cur"), rows = rowsNow(), reading = !!at(".track") || (!rows.length && !!openNow()), typing = !!at("input, textarea, select, [contenteditable]"); // a track that is alone has the keys wherever the focus is. A field keeps its keys, and Escape leaves it, but not the search box
   const r = homeKey(e.key, rows, cur?.dataset.row ?? null, { held: e.repeat, toast: !!toast, inside: !!at(".hopen, .track"), reading, typing, open: !!root.querySelector(".hopen"), track: !!openNow() });
   if (!r && reading && !typing && SCROLLS.includes(e.key)) { const pane = paneOf(e.target); if (!pane?.contains(e.target)) pane?.focus({ preventScroll: true }); } // the browser scrolls what has the focus
   if (!r) return;
@@ -562,6 +595,7 @@ const onKey = (e) => {
   if (r.cur) { if (document.activeElement?.closest("[data-row], .track")) document.activeElement.blur(); select(r.cur); } // the keys leave the open part, and a row that had the focus
   if (r.act === "fold") { const { row } = root.querySelector(".hopen").closest("[data-row]").dataset; update({ open: null }); rowEls().find((x) => x.dataset.row === row)?.focus({ preventScroll: true }); }
   if (r.act === "leave") e.target.blur();
+  if (r.act === "search") focusSearch();
   if (r.act === "help") openShortcuts(document.activeElement);
   if (["home", "backlog", "done"].includes(r.act)) (visible(`[data-view=${r.act}]`) ?? root.querySelector(`[data-view=${r.act}]`))?.click();
   if (r.act === "previousTab" || r.act === "nextTab") { const tab = root.querySelector('[role=tab][aria-selected=true]'); if (tab) moveTab(tab, r.act === "previousTab" ? -1 : 1); }
@@ -591,33 +625,46 @@ const follow = (url) => {
   });
 };
 
-// The phone's filter row, for a mouse in a narrow window too: the wheel and a drag scroll the repositories, an edge fades only while it hides some, and a repository that is picked or reached by Tab comes into view.
-const scroller = () => root.querySelector(".hscroll");
-let picked = null, drag = null;
-const edges = () => {
-  const s = scroller(), bar = root.querySelector("#hbar"), me = s?.querySelector(".pick");
-  if (!s?.clientWidth) return;
-  if (me && picked !== me.getAttribute("href")) { picked = me.getAttribute("href"); const a = me.getBoundingClientRect(), b = s.getBoundingClientRect(); if (a.left < b.left || a.right > b.right - 44) me.scrollIntoView({ inline: "start", block: "nearest" }); }
-  bar.classList.toggle("fl0", s.scrollLeft > 2);
-  bar.classList.toggle("fl1", s.scrollLeft + s.clientWidth < s.scrollWidth - 2);
+const searchInput = () => root.querySelector(".hsearch [name=q]");
+const focusSearch = () => {
+  const box = searchInput();
+  if (!box) return;
+  box.closest(".hbar").classList.add("editing");
+  box.focus();
 };
-const onWheel = (e) => {
-  const s = scroller();
-  if (!s || !e.target.closest(".hfilter") || e.deltaX || e.ctrlKey) return;
-  const by = e.deltaY * (e.deltaMode ? 16 : 1), room = by > 0 ? s.scrollWidth - s.clientWidth - s.scrollLeft : s.scrollLeft;
-  if (room >= 1) { e.preventDefault(); s.scrollLeft += by; }
+const finishSearch = () => {
+  const form = root.querySelector(".hsearch");
+  form.closest(".hbar").classList.remove("editing");
+  if (form.contains(document.activeElement)) document.activeElement.blur();
 };
-const watchBar = () => {
-  addEventListener("wheel", onWheel, { passive: false }); // on the window: with it on #app, Chrome on Linux sends no wheel event from the bar
-  root.addEventListener("scroll", edges, true);
-  addEventListener("resize", edges);
-  root.addEventListener("pointerdown", (e) => { const s = e.target.closest(".hscroll"); drag = s && e.pointerType === "mouse" && !e.button ? { x: e.clientX, from: s.scrollLeft, on: false } : null; });
-  addEventListener("pointermove", (e) => { const s = scroller(); if (!drag || !e.buttons || !s) return; drag.on ||= Math.abs(e.clientX - drag.x) > 5; if (drag.on) s.scrollLeft = drag.from - (e.clientX - drag.x); });
-  addEventListener("click", (e) => { if (drag?.on && e.detail) { e.preventDefault(); e.stopPropagation(); } }, true); // the end of a drag is no tap. The next press begins anew, and a click by a key has no press (detail 0)
+// A live track search has one Back step and does not reload an open peek on each keystroke.
+const searchTracks = (box) => {
+  const { page, params } = state.route, route = { page, params: { ...params, q: box.value || null } };
+  if (hrefOf(route) === hrefOf(state.route)) return;
+  history[box.dataset.typing ? "replaceState" : "pushState"](null, "", hrefOf(route));
+  box.dataset.typing = "1";
+  update({ route });
+};
+const findRepo = (box) => {
+  const picker = box.closest("dialog");
+  for (const a of picker.querySelectorAll("a")) a.hidden = !matches(a.dataset.repo.toLowerCase(), box.value);
+  picker.querySelector("p").hidden = !!picker.querySelector("a:not([hidden])");
+};
+const openPicker = (button) => {
+  const picker = document.getElementById(button.dataset.picker);
+  picker.style.setProperty("--left", button.getBoundingClientRect().left + "px");
+  for (const d of picker.querySelectorAll("details")) d.open = false;
+  const box = picker.querySelector("input");
+  if (box) { box.value = ""; findRepo(box); }
+  button.focus();
+  picker.showModal();
+  picker.scrollTop = 0;
+};
+
+const watchClicks = () => {
   addEventListener("mousedown", (e) => { if (e.target.matches?.(".shade") || (e.detail > 1 && e.target.closest?.(".upd"))) e.preventDefault(); }); // the press beside a dialog, and the second one of a double click that opened or changed the Update box, take the focus out of it
   let hit = null; // the second click of a double click on a title can land on a button that this tap put there: another row's Merge, or a button of the peek that opened there, the shade or ✕ of a box that opened there, or the rail's button moved from under it. It presses nothing and picks nothing: a choice's label and its radio are one thing here
   addEventListener("click", (e) => { const on = e.target.closest("label") ?? e.target.closest("a, button, input"); if (e.detail > 1 && on !== hit && (on?.closest("[data-row], .track, .shade, .upd") || hit?.matches(".hrb"))) { e.preventDefault(); e.stopPropagation(); } else hit = on; }, true);
-  root.addEventListener("focusin", (e) => { if (e.target.matches(".hscroll a:focus-visible")) e.target.scrollIntoView({ inline: "nearest", block: "nearest" }); });
 };
 
 // Where the list was scrolled to, by its address: the track that is alone takes the place of the list, and the way back brings the same place.
@@ -638,12 +685,26 @@ function App() {
     draw = set;
     root.addEventListener("submit", onSubmit);
     root.addEventListener("click", onClick);
-    root.addEventListener("focusin", (e) => left.delete(e.target));
+    root.addEventListener("focusin", (e) => {
+      left.delete(e.target);
+      if (e.target.closest(".hsearch")) e.target.closest(".hbar").classList.add("editing");
+      else root.querySelector(".hbar.editing")?.classList.remove("editing");
+    });
     document.addEventListener("keydown", onKey);
     addEventListener("popstate", () => { const to = here(); if (to) show(to); else location.reload(); });
-    root.addEventListener("input", (e) => { typed.note(e.target); if (e.target.matches(".hsearch [name=q]")) filterBacklog(); if (e.target.matches("textarea[data-pick], .wq")) pickBy(e.target); });
-    watchBar();
-    addEventListener("resize", () => requestAnimationFrame(() => { if (state.shortcuts) update({ shortcuts: shortcutActions() }); }));
+    root.addEventListener("input", ({ target }) => {
+      if (target.matches(".hsearch [name=q]")) return state.route.page === "backlog" ? filterBacklog() : searchTracks(target);
+      if (target.matches(".hlookup input")) return findRepo(target);
+      typed.note(target);
+      if (target.matches("textarea[data-pick], .wq")) pickBy(target);
+    });
+    watchClicks();
+    root.addEventListener("focusout", (e) => { if (e.target.matches(".hsearch [name=q]")) delete e.target.dataset.typing; });
+    addEventListener("resize", () => requestAnimationFrame(() => {
+      if (state.shortcuts) update({ shortcuts: shortcutActions() });
+      const picker = root.querySelector(".hpicker[open]");
+      if (picker && (!picker.contains(document.activeElement) || !document.activeElement.checkVisibility())) visible(".hpicker[open] :is(button,input,a,summary)")?.focus();
+    }));
     root.addEventListener("scroll", (e) => { if (e.target.matches?.(".hlist")) scrolled = { at: listAt(), top: e.target.scrollTop }; }, true);
     for (const m of [systemDark, ...wides.values()]) m.addEventListener("change", () => update({}));
     root.addEventListener("change", (e) => { if (e.target.matches("[type=radio], [type=checkbox]")) typed.note(e.target); /* a text says each change by input; its last change comes while its form is being taken away, half of it gone, and would be kept under no form's name */ if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); if (e.target.matches("input[data-pics]")) { addPictures([...e.target.files]); e.target.value = ""; /* the same file can be picked again */ } });
@@ -662,7 +723,10 @@ function App() {
   useEffect(() => { for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
   useLayoutEffect(() => { const was = shot; shot = null; if (was) play(root, was, placeKey()); });
   useEffect(() => { if (home) mark(selected()); }); // each draw can bring, drop or repaint the row
-  useEffect(() => { filterBacklog(); edges(); keepScroll(); });
+  useEffect(() => {
+    if (dialogOn(state)) root.querySelector(".hpicker[open]")?.close();
+    filterBacklog(); keepScroll();
+  });
   useEffect(() => { root.querySelector(".cur")?.scrollIntoView({ block: "nearest" }); }, [at?.path, !!at && !!home, floor]); // the list got narrower, its row was picked by the address, whose rows come later, or List or Floor took the other's place
   useEffect(() => { // the track closed: its row is the selected one, however the track was opened, and has the focus when the track took it along
     if (at) { closing = at.path; return; }

@@ -45,7 +45,7 @@ export function homeKey(key, rows, cur, { held = false, toast = false, inside = 
   if (typing) return key === "Escape" ? { act: "leave" } : null;
   if (reading && SCROLLS.includes(key)) return null;
   if (key === "Escape") return toast ? { act: "toast" } : open ? { act: "fold" } : track ? { act: "close" } : null;
-  const direct = { "?": "help", "1": "home", "2": "backlog", "3": "done", "[": "previousTab", "]": "nextTab", x: "full", g: "group", t: "theme", "\\": "rail" }[key];
+  const direct = { "/": "search", "?": "help", "1": "home", "2": "backlog", "3": "done", "[": "previousTab", "]": "nextTab", x: "full", g: "group", t: "theme", "\\": "rail" }[key];
   if (direct) return held ? {} : { act: direct };
   if (key === "r") return held ? {} : { act: "refresh" };
   if (key === "n") return held ? {} : { act: "start" };
@@ -283,7 +283,7 @@ const byRepo = (rows, repos, needs, why) => { // idle: what a heading with no co
 // failed: the last read of Home's own data failed. act: { label, start } (Start work; start is a repository or null), { label, href } or { label, again }.
 const GONE = { kind: "engine", title: "Home cannot reach the engine.", text: "It is not running on your Mac, so Home cannot show what your agents are doing.", act: { label: "Try again", again: true } };
 const UNREAD = { kind: "unreached", title: "Web Home does not answer.", text: "Home cannot read its data, so it cannot show what your agents are doing.", act: GONE.act };
-export function screenOf(at, { home = null, backlogs = {}, failed = false }) {
+export function screenOf(at, { home = null, backlogs = {}, failed = false, find = {} }) {
   if (!home) return failed ? UNREAD : { kind: "loading", title: "Loading" };
   const repo = filterOf(at, home), known = repo && nameOf(repo, home);
   if (!home.repos.length) return !home.loaded ? { kind: "loading", title: "Loading" } : home.engineDown ? GONE : { kind: "norepos", title: "No repos found.", text: "Home shows the repos in your forge-repos file, and that file lists none.", act: { label: "Try again", again: true } };
@@ -295,7 +295,7 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false }) {
     const groups = all.filter((r) => lost(r) || r.b.rows.length).map((r) => ({ key: r.root, root: r.root, label: r.label, icon: r.icon, failed: !!lost(r), rows: lost(r) ? [] : r.b.rows }));
     if (groups.length) return { kind: "rows", groups };
     const invite = all.find((r) => r.b.total)?.b.invite;
-    if (invite) return { kind: "nomatch", title: invite + ".", act: { label: "Clear the search", href: placeHref(at) } };
+    if (invite) return { kind: "nomatch", title: invite + ".", act: { label: "Clear the search", href: placeHref(at, find.q ? { ...find, q: null } : {}) } };
     return { kind: "noissues", title: `No open issues in ${known ?? "any repo"}.`, text: "You can describe the work instead.", act: { label: "Start work", start: repo }, link: all.length === 1 && all[0].b.issuesUrl ? { label: "Open issues on GitHub", href: all[0].b.issuesUrl } : null };
   }
   const all = rowsOf(home, at.view, repo), why = unsure(home), where = known ? ` in ${known}` : "", again = { label: "Try again", again: true };
@@ -309,7 +309,7 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false }) {
   if (!rows.length && !home.loaded) return { kind: "loading", title: "Loading" };
   if (!rows.length && home.engineDown) return GONE;
   if (!rows.length && why !== null) return { kind: "unknown", title: at.view === "done" ? `Can't tell what was merged${where} this week.` : `Can't tell if an agent is at work${where}.`, text: why, act: again };
-  if (narrowed && !rows.length) return { kind: "nomatch", title: "No track matches.", act: at.q
+  if (narrowed && !rows.length) return { kind: "nomatch", title: at.q ? `No tracks match “${at.q}”` : "No track matches.", ...(known ? { text: "Searching in " + known } : {}), act: at.q
     ? { label: "Clear the search", href: placeHref({ ...at, q: "" }) }
     : { label: "Clear filters", href: placeHref(clearFilters(at)) } };
   if (at.view === "done") return rows.length ? { kind: "rows", groups: [{ key: "done", rows }] }

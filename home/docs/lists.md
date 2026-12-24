@@ -50,9 +50,9 @@ A row of the actor `nobody` is `wrap` ("Wrapping up") when the engine's row is `
 
 ## The lists, their address and the Floor
 
-The lists. `Lists` in `views.js` draws Home (`/`), Backlog (`/backlog`) and Done this week (`/done`) in one shell: the rail (the logo goes Home, the views, then Repos), the top, and on a phone two floating bars of tinted glass (`.hfilter`, `.hviews` and the round Start work; design `docs/decisions/2026-12-23-home-liquid-glass-bar.md`): the list shows through, so words on them use `ink`, a count badge has a solid `tone`, and a test in `design.test.js` holds the filter row's words and counts to 4.5 to 1 over a yellow button; the glass stands on the element itself, never on a pseudo-element in an isolated or clipped box, which lets sharp text through.
+The lists. `Lists` in `views.js` draws Home (`/`), Backlog (`/backlog`) and Done this week (`/done`) in one shell: the rail (the logo goes Home, then the three views), the top, and on a phone two floating bars of tinted glass (`.hfilter`, `.hviews` and the round Start work; design `docs/decisions/2026-12-23-home-liquid-glass-bar.md`): the list shows through, so words on them use `ink`, a count badge has a solid `tone`, and a test in `design.test.js` holds the filter row's words and counts to 4.5 to 1 over a yellow button; the glass stands on the element itself, never on a pseudo-element in an isolated or clipped box, which lets sharp text through.
 
-The address holds the place: `repo` (the filter, on each view), `group=status`, `needs=1` and `view=list|floor`; the theme is the browser's (`localStorage["forge.theme"]`). The rail's choice is the browser's too (`localStorage["forge.rail"]`, `railNow` and `setRail` in `main.js`). An address that names no `view` takes the one this browser chose last (`named` in `logic.js`), so an address of Home always says what is drawn.
+The address holds `repo` on each view, `group=status`, `needs=1`, `view=list|floor`, the search `q` and on Home the choices `phase`, `status`, `runsIn` and `pr`. The theme is the browser's (`localStorage["forge.theme"]`). The rail's choice is the browser's too (`localStorage["forge.rail"]`, `railNow` and `setRail` in `main.js`). An address that names no `view` takes the one this browser chose last (`named` in `logic.js`), so an address of Home always says what is drawn.
 
 `drawnOf` in `logic.js` is the one rule of what Home draws at a width (`shownAt` asks it for an address and a window: `main.js` at each draw, and the walk of `states.test.js`): the Floor has room when `FLOOR` (1044 px) is free beside the narrow rail (56 px), so from a window of 1100 px. Its six columns then have about 145 px each. An open peek takes no room from it: the Floor keeps its width, the peek's column hides its right 410 px, the list's box scrolls sideways (`.flr.pk .floor` in `page.js`), and the selected token is scrolled into view. Beside a peek, the open part of a token is as wide as the part of the list in sight allows (`.flr.pk .fopen`). Without that room Home is the list and the address keeps the choice.
 
@@ -98,17 +98,23 @@ A button that needs the server's default place (a row's next step, Pause; not Re
 
 The pictures of the states are in `icons.js` and take their colours from classes, because the CSP refuses a `style`.
 
-The wheel and a drag scroll the phone's filter row (`watchBar` in `main.js`); its wheel listener is not passive, and it takes the wheel only while there is something left to scroll.
+## Filters
+
+`ViewBar` in `views.js` puts the same filters above the results on a wide screen and above the views on a phone. The views count all repositories (`countOf` with a null repository). The result count follows the visible rows. Needs you counts the chosen repository and uses `needsSay` even when a read failed. On a phone it can also take a person back to Home from another view.
+
+All repos opens a searchable list with repository icons and counts for Working and Needs you. Filter offers the choices present in the rows (`filtersOf`). On a phone both pickers are bottom sheets. The filter sheet has grouping separate from filters. A tap on a selected filter's × removes it. Clear all keeps the grouping, List or Floor and an open peek.
+
+On Home and Done, typing searches the title, branch, repository and issue or pull request number. `screenOf` applies every filter before making groups. List, Floor and the keys use the same rows. `searchTracks` adds a history entry for the first edit and replaces it while typing. On a phone the search box takes the place of both bars above the keyboard. Done leaves the query in the filter row.
 
 ## Backlog and repositories
 
 The Backlog of every repository is read by the app, one `/api/backlog` call for each (`loadBacklogs` in `main.js`): on the first load, when the Backlog is opened, on another search or filter, after an action, on `changed` while the Backlog is open or when the list of repositories changed, and on the minute timer (the rail shows the count, beside a track too). A repository that did not answer keeps the rows it has for the same search, else it shows as `failed`.
 
-Typing in the Backlog's search box hides rows by their `data-text` at once (`matches` in `logic.js`); Enter makes it a new address.
+Typing in the Backlog's search box hides rows by their `data-text` at once (`matches` in `logic.js`). Enter makes it a new address. Clearing the query keeps the author and labels. Changing the repository clears its labels.
 
 The `by` filter (`all|agent|yours`) is applied on the server with `backlogPass`; Yours needs the GitHub login (`core.snap(...).data.me`) and is not drawn without it.
 
-The repositories are the filter `Repos` of the rail, and the filter row on a phone (`ViewRail` and `ViewBar` in `views.js`); Home also learns repositories from the `repos` key of `muster status --json` (each configured repository with a clone on the host). Each of those repositories is loaded on every refresh like any other (worktrees, pull requests, issues), its tracks show in the three lists, and Start can open an agent in that clone. Repositories that the multiplexer or the folder lists name stay first, so Home still opens on one of them; with more than one repository, Start with no `repo` asks which.
+Home also learns repositories from the `repos` key of `muster status --json` (each configured repository with a clone on the host). Each of those repositories is loaded on every refresh like any other (worktrees, pull requests, issues), its tracks show in the three lists, and Start can open an agent in that clone. Repositories that the multiplexer or the folder lists name stay first, so Home still opens on one of them; with more than one repository, Start with no `repo` asks which.
 
 ## The app's own rules
 
@@ -123,7 +129,7 @@ The app's own rules, each from a fault a review found:
 
 ## Update and restart
 
-Update (`UpdateButton` in `views.js`) is in the rail's foot, at the end of the header on a phone, and in the code warning. Its box (`UpdateBox`) has these phases: `checking`, `ready` (what is new, and Update and restart, or Restart), `running` (the step; Close leaves the work on), `failed` (the reason; a button again where a retry can run) and `reload` (Home runs again, and a Start work text or a picture in a chat would be lost by a reload, so the person loads the page). `main.js` asks `GET /api/update` each second while a run is on, loads the page again when `boot` changes, and opens the box by itself for `failed` and `reload`, but never over a confirm or an open Start dialog: then it says it in a toast.
+Update (`UpdateButton` in `views.js`) is in the rail's foot, in the list footer on a phone, and in the code warning. Its box (`UpdateBox`) has these phases: `checking`, `ready` (what is new, and Update and restart, or Restart), `running` (the step; Close leaves the work on), `failed` (the reason; a button again where a retry can run) and `reload` (Home runs again, and a Start work text or a picture in a chat would be lost by a reload, so the person loads the page). `main.js` asks `GET /api/update` each second while a run is on, loads the page again when `boot` changes, and opens the box by itself for `failed` and `reload`, but never over a confirm or an open Start dialog: then it says it in a toast.
 
 ## The state map
 

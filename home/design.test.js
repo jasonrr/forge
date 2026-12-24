@@ -50,7 +50,7 @@ test("words on the phone's glass bars can be read over a yellow button and over 
   const over = (top, under) => { const a = parseInt(top.slice(7, 9), 16) / 255; return rgb(top).map((v, i) => v * a + under[i] * (1 - a)); }; // a colour with an alpha, on what is under it
   const strong = (c, s = 1.8) => { const grey = 0.213 * c[0] + 0.715 * c[1] + 0.072 * c[2]; return c.map((v) => Math.min(255, Math.max(0, grey + (v - grey) * s))); }; // saturate(180%), as in page.js
   assert.ok(CSS.includes("backdrop-filter:blur(8px) saturate(180%)") && CSS.includes("background:var(--f-glass)"));
-  for (const [rule, text] of [[".hfilter a{", "ink"], [".hfilter .pick{", "ink"], [".hfilter .z{", "ink"], [".hfilter b{", "yout"], [".hviews a{", "ink"]]) { // the colours measured below are the ones drawn
+  for (const [rule, text] of [[".hfilter .phone{", "ink"], [".hfilter .z{", "ink"], [".hfilter b{", "yout"], [".hviews a{", "ink"]]) { // the colours measured below are the ones drawn
     const at = CSS.indexOf(rule);
     assert.ok(at >= 0 && CSS.slice(at, CSS.indexOf("}", at)).includes(`color:var(--f-${text})`), rule);
   }
