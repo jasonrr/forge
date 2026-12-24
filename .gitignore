@@ -2,6 +2,7 @@
 node_modules/
 .claude/worktrees/
 .claude/dispatch-log.md
+evals/results/
 herdr/mods/forge-open/jsconfig.json
 herdr/mods/forge-open/gpui-kit.d.ts
 herdr/mods/forge-open/herdr.d.ts

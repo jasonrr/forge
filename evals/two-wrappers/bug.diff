@@ -1,0 +1,60 @@
+diff --git a/engine/muster/launcher.py b/engine/muster/launcher.py
+index efbb1df..1190046 100644
+--- a/engine/muster/launcher.py
++++ b/engine/muster/launcher.py
+@@ -166,21 +166,21 @@ PASTED = re.compile(r'\n\n<pasted_content id="([0-9a-f]+)">\n(?P<inner>.*)\n</pa
+ # How `hc send` types a prompt sent from inside an hc terminal (seen 2026-11-29 in a Codex pane).
+ HC_SENT = re.compile(r'<hc from="[^"]*">(?P<inner>.*)</hc>', re.S)
+ 
+ 
+ def prompt_seen(directory, payload):
+     """A UserPromptSubmit hook's evidence that a prompt reached Claude: its sha256, kept beside the record,
+     and for a prompt Claude wrapped as a paste, or hc wrapped as sent from a terminal, the sha256 of the text inside the wrapper as `inner`."""
+     if not isinstance(payload, dict) or not isinstance(payload.get("prompt"), str):
+         return
+     record = {"sha256": hashlib.sha256(payload["prompt"].encode()).hexdigest()}
+-    wrapped = PASTED.fullmatch(payload["prompt"]) or HC_SENT.fullmatch(payload["prompt"])
++    wrapped = HC_SENT.fullmatch(payload["prompt"]) or PASTED.fullmatch(payload["prompt"])
+     if wrapped:
+         record["inner"] = hashlib.sha256(wrapped.group("inner").encode()).hexdigest()
+     path = Path(directory) / "prompt-seen.jsonl"
+     path.parent.mkdir(parents=True, exist_ok=True)
+     with open(path, "ab+") as out:
+         out.seek(0, os.SEEK_END)
+         if out.tell():
+             out.seek(-1, os.SEEK_END)
+             torn = out.read(1) != b"\n"  # a crash mid-append: start a fresh line, never glue onto it
+         else:
+diff --git a/engine/tests/test_runs.py b/engine/tests/test_runs.py
+index 2a4162a..3228809 100644
+--- a/engine/tests/test_runs.py
++++ b/engine/tests/test_runs.py
+@@ -931,20 +931,28 @@ def pasted(text, open_id="ef30", close_id="ef30"):
+ 
+ def test_a_prompt_claude_wrapped_as_a_paste_is_seen_as_the_exact_text_sent(run1):
+     sha = lambda text: __import__("hashlib").sha256(text.encode()).hexdigest()  # noqa: E731
+     brief = "the brief\nwith a second line"
+     launcher.prompt_seen(run1, {"prompt": pasted(brief)})
+     assert launcher.seen(run1, sha(brief)) and launcher.seen(run1, sha(pasted(brief)))
+     assert not launcher.seen(run1, sha(brief + " "))
+     assert not launcher.seen(run1, None) and not launcher.seen(run1, "")
+ 
+ 
++def test_a_prompt_hc_wrapped_is_seen_as_the_exact_text_sent(run1):
++    sha = lambda text: __import__("hashlib").sha256(text.encode()).hexdigest()  # noqa: E731
++    brief = "the brief\nwith a second line"
++    launcher.prompt_seen(run1, {"prompt": f'<hc from="t48">{brief}</hc>'})
++    assert launcher.seen(run1, sha(brief))
++    assert not launcher.seen(run1, sha(brief + " "))
++
++
+ @pytest.mark.parametrize("prompt", [pasted("the brief", close_id="ab12"), "note " + pasted("the brief"),
+                                     pasted("the brief") + "more", pasted("the brief")[2:]])
+ def test_anything_but_the_exact_paste_wrapper_is_not_the_text_inside_it(run1, prompt):
+     launcher.prompt_seen(run1, {"prompt": prompt})
+     assert not launcher.seen(run1, __import__("hashlib").sha256(b"the brief").hexdigest())
+ 
+ 
+ def test_save_json_syncs_before_it_replaces(tmp_path, monkeypatch):
+     synced = []
+     monkeypatch.setattr(core.os, "fsync", lambda fd: synced.append(fd))

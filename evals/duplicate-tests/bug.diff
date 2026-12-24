@@ -1,0 +1,46 @@
+diff --git a/engine/tests/test_no_duplicate_tests.py b/engine/tests/test_no_duplicate_tests.py
+new file mode 100644
+index 0000000..376c4b0
+--- /dev/null
++++ b/engine/tests/test_no_duplicate_tests.py
+@@ -0,0 +1,40 @@
++"""No engine test file defines a test twice: Python keeps only the last, so the first stops running.
++
++ruff's F811 would catch it, but it is off for tests/** (engine/pyproject.toml,
++docs/decisions/2026-12-07-duplicate-test-names-check.md).
++"""
++import ast
++from pathlib import Path
++
++TESTS = Path(__file__).parent
++
++
++def duplicate_tests(source):
++    """(line, name, first line) for each test_ function defined again in the file."""
++    first, found = {}, []
++    for node in ast.walk(ast.parse(source)):
++        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
++            if node.name in first:
++                found.append((node.lineno, node.name, first[node.name]))
++            else:
++                first[node.name] = node.lineno
++    return found
++
++
++def test_finds_a_test_defined_twice():
++    source = (
++        "def test_a():\n"  # 1
++        "    pass\n"
++        "def test_a():\n"  # 3
++        "    pass\n"
++    )
++    assert duplicate_tests(source) == [(3, "test_a", 1)]
++
++
++def test_no_test_file_defines_a_test_twice():
++    found = [
++        f"{path.relative_to(TESTS)}:{line} {name} (first defined at line {first})"
++        for path in sorted(TESTS.rglob("*.py"))
++        for line, name, first in duplicate_tests(path.read_text(encoding="utf-8"))
++    ]
++    assert not found, "a test defined twice; Python runs only the last one:\n" + "\n".join(found)

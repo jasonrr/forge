@@ -23,7 +23,7 @@ The written task that a person gives to an agent.
 A run that the engine moves through its steps by itself.
 
 **Step**:
-One stage of a pipeline run, such as plan, review or conclude.
+One stage of a pipeline run, such as plan, review or conclude. In a behaviour test: one part of a loop skill that the run can leave out, such as plan review.
 
 **Move**:
 The one change of a Sandboxed run's stored state from one row of the move table to another, made by `states.move` with its effects.
@@ -233,6 +233,9 @@ A review after a fix round: one reviewer confirms the numbered findings of the r
 
 **p1, p2, p3**:
 The severity of a finding: p1 blocks the merge, p2 is an edge case, p3 is tidiness.
+
+**Behaviour test**:
+A past task of this repository that a real agent does again, graded on what became of its known bug: fixed, reported or missed.
 
 ### Release
 
