@@ -244,10 +244,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - a reviewer probed `hooks/track.sh` with edge payloads and no fake `muster` on PATH → a held request reached the live muster of this worktree's run; a review brief for a hook must say to put a fake `muster` first on PATH.
 - a captured payload keeps Claude's key `effort`, whose value `medium` is a retired word → `hooks/glossary.test.sh` fails on the fixture; run that check in the Verify of every task that adds a file.
 
-## start-work-pictures (PR #902, 2026-12-23)
-
-- `node --test pi/extensions/track.test.mjs` in a session of the relay → three `forge_ask` tests fail, because the test reads the session's own `MUSTER_RELAY`. Run it with `env -u MUSTER_RELAY`.
-
 ## relay-question-tool (issue #898, 2026-12-23)
 
 - `(bash scripts/test-engine.sh …) &` in a script → the shell starts the job with SIGINT ignored, no child can trap it, and `test_a_start_stopped_while_it_waits_ends_its_server_and_itself[2]` fails each time; start the suite in the foreground or with the harness's own background option.

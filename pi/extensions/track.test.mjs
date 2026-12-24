@@ -8,6 +8,9 @@ import { dirname, join } from 'node:path'
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 
+// an agent's own session sets these, and the extension then acts on them; a test that needs one sets it itself
+for (const name of ['MUSTER_AGENT', 'MUSTER_RELAY']) delete process.env[name]
+
 const mod = await import(new URL('./track.ts', import.meta.url))
 const factory = mod.default
 const sender = mod.sender
