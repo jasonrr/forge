@@ -29,6 +29,7 @@ from . import (
     pi,
     progress,
     publish,
+    redact,
     roles,
     runs,
     sandbox,
@@ -364,16 +365,23 @@ def document_text(path, what, root=None, optional=False):
 
 BLOCKED_LABELS = ("Doing", "Stuck on", "Need", "Tried")
 _LABELLED = re.compile(r"\s*(?:[-*]\s*)?\**(Doing|Stuck on|Need|Tried)\**\s*:\s*\**\s*(.*)", re.I)
-NOTE_MAX = 64 * 1024  # bytes of a role's BLOCKED.md muster will open; the first 4 KB are read, as blocked_reason reads
+NOTE_MAX = 64 * 1024  # bytes of a role's BLOCKED.md muster will open
+
+
+def blocked_text(contract):
+    """The complete redacted blocked note, or the reason it could not be read."""
+    raw, code, why = _read_file(contract["blocked"], NOTE_MAX, "blocked note")
+    if why:
+        return None if code == "missing" else why
+    return redact.secrets(raw.decode(errors="replace"))
 
 
 def blocked_note(contract):
-    """The role's whole blocked note for a person: its labelled lines (Doing, Stuck on, Need, Tried), in that order,
-    when it has any, else every line of the note. None without a note, as adhoc.blocked_reason."""
-    raw, code, why = _read_file(contract["blocked"], NOTE_MAX, "blocked note")
-    if why:
-        return None if code == "missing" else why  # no file, a link or a FIFO: no note; too big: says so
-    text = decisions.redact(raw[:4096].decode(errors="replace"))  # issue 181: this text reaches a chat
+    """The role's blocked note for a person, with labelled lines first when present."""
+    text = blocked_text(contract)
+    if text is None:
+        return None
+    text = text.encode()[:4096].decode(errors="replace")
     found = {}
     for line in text.splitlines():
         if (m := _LABELLED.match(line)) and m.group(2).strip():
@@ -434,9 +442,9 @@ def read_findings(path):
             return bad
         finding = {"severity": str(entry["severity"]).strip().lower()}
         for key in ("verdict", "where", "summary", "scenario"):
-            text = " ".join(str(entry.get(key, "")).replace("\0", "").split())
+            text = " ".join(redact.secrets(str(entry.get(key, "")).replace("\0", "")).split())
             text = text.encode("utf-8", "replace").decode("utf-8")  # lone surrogates: not encodable as they are
-            finding[key] = core.SECRET.sub("[redacted]", text)[:500]
+            finding[key] = text[:500]
         raw = entry.get("of")  # the number of a recheck's finding that is not fixed; one that cannot be read is 0
         if raw is not None:
             if type(raw) is int and raw >= 1:
@@ -490,15 +498,20 @@ def read_answer(path, choices):
     if not isinstance(data, dict):
         return None, "the answer file is not in the asked shape"
     got = {}
+    choice_input = ""
     for key, cap in ANSWER_KEYS.items():
         value = "" if data.get(key) is None else data[key]
         if not isinstance(value, str):
             return None, f"the answer's {key} is not text"
         value = _data(value, None)  # no cap here: redaction can lengthen it, and _words says where it cuts
+        if key == "choice":
+            choice_input = value
+        else:
+            value = redact.secrets(value)
         got[key] = _words(value.strip() if key == "note" else " ".join(value.split()), cap)
     choice = _choice(got["choice"], [*choices, "ask"])
     if choice is None:
-        return None, f"the answer's choice {got['choice']!r} is not one of the choices"
+        return None, f"the answer's choice {_words(' '.join(redact.secrets(choice_input).split()), ANSWER_KEYS['choice'])!r} is not one of the choices"
     got["choice"] = choice
     return got, None
 
@@ -777,7 +790,7 @@ def checklist(tasks, link=None):
     head = "A sandboxed run. Each task was written by a coder that is shut in, tested and committed, then checked by a reviewer that is shut in."
     lines = []
     for t in tasks:  # a title an agent wrote: a code span, so it neither mentions a person nor links anywhere
-        title = "`" + " ".join(t["title"].replace("`", "").split())[:120] + "`"
+        title = "`" + " ".join(redact.secrets(t["title"]).replace("`", "").split())[:120] + "`"
         at = f" ({link}#task-{t['n']})" if link else ""
         if t["state"] == "done":
             lines.append(f"- [x] T{t['n']} — {title}{at}")
@@ -1565,7 +1578,7 @@ def coder_step(run, state):
         return fix(run, state, brief)
     publish.exclude_untracked(run)
     try:
-        publish.publish(run, message=f"Task {task['n']}: {task['title']}"[:72], draft=True,
+        publish.publish(run, message=redact.secrets(f"Task {task['n']}: {task['title']}")[:72], draft=True,
                         pr_body=checklist(state["tasks"], state.get("plan_link")))
     except (core.LaunchError, core.CommandError) as error:  # nothing to publish, or a refused push
         return stop(run, state, publish_code(error), adhoc.last_line(error))
@@ -1970,7 +1983,9 @@ def debug_step(run, state):
     texts = []
     for out in walls["outputs"]:  # root-cause.md, then repro.sh (roles.ROLES)
         raw, _, why = _read_file(out, FINDINGS_MAX, Path(out).name)
-        text = _data(raw.decode("utf-8", "replace"), FINDINGS_MAX) if raw is not None else ""
+        text = _data(raw.decode("utf-8", "replace"), None if not texts else FINDINGS_MAX) if raw is not None else ""
+        if not texts:
+            text = redact.secrets(text)
         if why or not text.strip():
             return stop(run, state, "report", f"the debugger did not finish: {why or Path(out).name + ' is empty'}")
         texts.append(text)
@@ -2288,7 +2303,7 @@ def still_open(state):
     if not (feedback := state.get("feedback")):
         return ""
     short = state.get("short") or {}  # coder_step's cut of a failed check, used only while that check is what is open
-    return f"\n\nWhat is still wrong:\n{short['text'] if short.get('of') == feedback else feedback[:1500]}"
+    return f"\n\nWhat is still wrong:\n{short['text'] if short.get('of') == feedback else redact.secrets(feedback)[:1500]}"
 
 
 def reason(run, why):

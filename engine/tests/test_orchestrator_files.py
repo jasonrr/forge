@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import adhoc, pipeline
+from muster import adhoc, core, pipeline
 from tests.test_pipeline_loop import (
     pipe,  # noqa: F401 - fixture
     run,
@@ -146,3 +146,38 @@ def test_a_secret_in_a_blocked_note_is_redacted(walls):
     assert "[redacted]" in note(walls, f"Need: {token}\n")
     assert "[redacted]" in note(walls, f"plain {token}\n")
     assert token not in adhoc.blocked_reason(walls)
+
+@pytest.mark.parametrize("inside", range(7))
+def test_blocked_note_redacts_before_cuts(walls, inside):
+    url = "postgres://bob:ZZZZZ@db.example/x"
+    for limit, prefix, reader in ((507, "Doing: ", pipeline.blocked_note), (500, "", pipeline.blocked_note),
+                                  (300, "", adhoc.blocked_reason), (4096, " " * 3900, pipeline.blocked_note),
+                                  (4096, " " * 3900, adhoc.blocked_reason)):
+        text = prefix + "a" * (limit - inside - len(prefix) - len("postgres://bob:")) + url
+        note(walls, text)
+        result = reader(walls)
+        assert "postgres://bob:" in result and "Z" not in result and "Z" not in core.display(result)
+
+
+
+def test_answer_redacts_prose_and_invalid_choice_before_cuts(tmp_path):
+    url = "postgres://bob:ZZZZZ@db.example/x"
+    for key, cap in pipeline.ANSWER_KEYS.items():
+        value = "a" * (cap - len("postgres://bob:") - 3) + url
+        data = {"choice": "Retry", key: value}
+        got, why = pipeline.read_answer(put(tmp_path, data), CHOICES)
+        shown = why if key == "choice" else got[key]
+        assert "Z" not in shown and "Z" not in core.display(shown)
+
+
+def test_oversized_note_still_blocks(walls):
+    note(walls, "a" * (pipeline.NOTE_MAX + 1))
+    assert "over" in adhoc.blocked_reason(walls)
+
+
+@pytest.mark.parametrize("inside", range(7))
+def test_blocked_note_redacts_before_total_cut(walls, inside):
+    url = "postgres://bob:ZZZZZ@db.example/x"
+    text = "a" * 500 + "\n" + "b" * 500 + "\n" + "c" * (1500 - 1002 - inside - len("postgres://bob:")) + url
+    shown = note(walls, text)
+    assert "postgres://bob:" in shown and "Z" not in shown and "Z" not in core.display(shown)

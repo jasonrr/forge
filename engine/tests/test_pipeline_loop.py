@@ -917,3 +917,13 @@ def test_carried_quotes_the_most_severe_first():
              for n in range(25)]
     text = pipeline._carried("Notes", "Rule.", found)
     assert all(f"finding {n}" in text for n in range(20, 25)) and "finding 19" not in text
+
+
+def test_task_commit_redacts_title_before_cut(pipe):
+    s = state(pipe)
+    s["tasks"][0]["title"] = "useful " + "a" * (72 - len("Task 1: useful postgres://bob:") - 3) + "postgres://bob:ZZZZZ@db.example/x"
+    with launcher.launch_lock(runs.run_dir(pipe["card"])):
+        pipeline.save(pipe["card"], s)
+    settle(pipe)
+    shown = pipe["commits"][0]["message"]
+    assert "useful" in shown and "Z" not in shown and "Z" not in core.display(shown)

@@ -354,3 +354,30 @@ def test_an_issue_cut_short_says_which_part():
     assert "Cut short" not in out(title="t" * 300, body="x" * 8000, comments=["y" * 2000])
     both = out(body="x" * 9000, comments=["y" * 2001] * 30)  # a comment that is left out is not also named as cut
     assert note.format("the issue body, comment 1, comment 2, comment 3, comment 4") + "\n\n(26 later" in both
+
+@pytest.mark.parametrize("inside", range(7))
+def test_redacts_before_finding_and_said_caps(tmp_path, inside):
+    from muster import adhoc
+
+    url = "postgres://bob:ZZZZZ@db.example/x"
+    text = "useful " + "a" * (500 - inside - len("useful postgres://bob:")) + url
+    [finding], why = pipeline.read_findings(write_findings(tmp_path, {"findings": [{"severity": "p2", "summary": text}]}))
+    assert why is None
+    for result in (finding["summary"], adhoc.said(text, 500)):
+        assert "useful" in result and "Z" not in result and "Z" not in core.display(result)
+
+
+def test_redacts_full_error_before_last_line(monkeypatch):
+    from muster import adhoc
+
+    monkeypatch.setattr(adhoc.redact, "secrets", lambda text: text.replace("first\nsecret", "first\n[redacted]"))
+    assert adhoc.last_line("first\nsecret") == "[redacted]"
+
+
+def test_redacts_feedback_and_checklist_before_caps():
+    url = "postgres://bob:ZZZZZ@db.example/x"
+    for cap, render in ((1500, lambda t: pipeline.still_open({"feedback": t})),
+                        (120, lambda t: pipeline.checklist([{"n": 1, "title": t, "state": "pending"}]))):
+        text = "useful " + "a" * (cap - len("useful postgres://bob:") - 3) + url
+        shown = render(text)
+        assert "useful" in shown and "Z" not in shown and "Z" not in core.display(shown)
