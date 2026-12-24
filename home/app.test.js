@@ -1323,6 +1323,7 @@ const openApp = async (t, address, home, tracks) => {
   const at = new URL(address, "http://home"), location = { origin: at.origin, reload() {}, replace() {} };
   for (const k of ["href", "pathname", "search", "hash"]) Object.defineProperty(location, k, { get: () => at[k] });
   const move = (state, _title, to) => { at.href = new URL(to, at).href; }, listeners = {}, scrolled = [];
+  let changed;
   const part = { inert: false, contains: () => false, focus() {} }, root = { querySelector: (s) => (s === "#page" ? part : null), querySelectorAll: () => [], addEventListener: (type, fn) => { listeners[type] ??= fn; } };
   let view, App, effects = [], i = 0, queued = false;
   const draw = () => {
@@ -1346,7 +1347,7 @@ const openApp = async (t, address, home, tracks) => {
   set("addEventListener", (type, fn) => { listeners["window " + type] ??= fn; });
   set("getSelection", () => ({ isCollapsed: true })); set("innerHeight", 800); set("innerWidth", 1200);
   set("setInterval", () => 0);
-  set("EventSource", class { static OPEN = 1; static CLOSED = 2; readyState = 1; addEventListener() {} close() {} });
+  set("EventSource", class { static OPEN = 1; static CLOSED = 2; readyState = 1; addEventListener(type, fn) { if (type === "changed") changed = fn; } close() {} });
   set("fetch", async (url) => {
     const u = new URL(url, at), body = u.pathname === "/api/home" ? home : u.pathname === "/api/track" ? tracks[u.searchParams.get("path")]?.[u.searchParams.get("tab")] : null;
     return { status: body ? 200 : 404, json: async () => structuredClone(body ?? {}) };
@@ -1360,7 +1361,7 @@ const openApp = async (t, address, home, tracks) => {
     listeners.click({ button: 0, detail: 1, target: a, defaultPrevented: false, preventDefault() {} });
     await settle();
   };
-  return { click, scrolled, address: () => at.pathname + at.search + at.hash, redraw: async () => { redraw(); await settle(); }, popstate: async () => { listeners["window popstate"](); await settle(); } };
+  return { click, scrolled, address: () => at.pathname + at.search + at.hash, changed: async () => { changed(); await settle(); }, redraw: async () => { redraw(); await settle(); }, popstate: async () => { listeners["window popstate"](); await settle(); } };
 };
 
 test("main.js: a mockup's link in the chat opens the Design tab of the same frame and scrolls there once", async (t) => {
@@ -1407,4 +1408,11 @@ test("main.js: a mockup's link in the chat opens the Design tab of the same fram
   design.pane.mockups = [{ id: ID, name: "page.html", kind: "html", src: "/mockup" }];
   await none.redraw(); await none.click("/?peek=%2Fw%2Ffeat-x&tab=design");
   assert.deepEqual(none.scrolled, []);
+
+  const late = await openApp(t, PEEK, home, tracks);
+  design.pane.mockups = [];
+  await late.click(LINK); // the Design tab's data is drawn without it
+  design.pane.mockups = [{ id: ID, name: "page.html", kind: "html", src: "/mockup" }];
+  await late.changed(); // a later read brings it: the reader is not pulled
+  assert.deepEqual(late.scrolled, []);
 });

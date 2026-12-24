@@ -140,6 +140,14 @@ const mockupHref = (id) => "/track?repo=%2Fr&path=%2Fw%2Ffeat-x&tab=design#m-" +
 const HREF = 'href="' + mockupHref(ID).replaceAll("&", "&amp;") + '"';
 const INSTANCES = [{ repoUrl: "https://git.example/o/r", branch: "feat/a" }, {}];
 const chat = (text, more) => chatMarkdown(text, urlOf, { ...more, track: "/w/feat-x", mockupHref });
+test("chatMarkdown lets markdown-it read a [label](mockup path) link, in each of its forms", () => {
+  for (const more of INSTANCES) {
+    for (const [text, words] of [
+      [`[x](${P} "title")`, "x"], [`[x](<${P}>)`, "x"], [`[see \`code\`](${P})`, "see <code>code</code>"], [`[l](${P}#frag)`, "l"], [`[**bold** label](${P})`, "<strong>bold</strong> label"],
+    ]) assert.equal(chat(text, more), `<p><a ${HREF}>${words}</a></p>\n`, text);
+  }
+});
+
 test("chatMarkdown links a mockup's path to the Design tab, and only that shape", () => {
   for (const more of INSTANCES) {
     for (const [text, words] of [
@@ -163,5 +171,6 @@ test("chatMarkdown links a mockup's path to the Design tab, and only that shape"
     }
   }
   assert.doesNotMatch(chatMarkdown(P, urlOf, {}), /<a /); // no mockupHref: as before
+  assert.doesNotMatch(chatMarkdown(`[a](${P})`, urlOf, {}), /<a /);
   for (const draw of [markdown, markdownLines, markdownPlain]) for (const text of [P, `[a](${P})`, `\`${P}\``]) assert.doesNotMatch(draw(text), /<a /, text);
 });

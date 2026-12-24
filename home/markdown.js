@@ -18,7 +18,6 @@ const instance = (breaks, plain = false) => {
   }
   m.validateLink = (url) => /^https?:\/\//i.test(url);
   m.renderer.rules.link_open = (tokens, i, options, _env, self) => {
-    if (tokens[i].meta?.mock) return self.renderToken(tokens, i, options);
     tokens[i].attrSet("target", "_blank"); tokens[i].attrSet("rel", "noreferrer");
     return self.renderToken(tokens, i, options);
   };
@@ -61,8 +60,13 @@ const mockAt = (text, { track, mockupHref }) => {
   const m = mockupHref && new RegExp(`^${mockShape(track)}$`).exec(text);
   return m ? mockupHref(words(m[1]) + "/" + m[2]) : null;
 };
-// In a sentence, or as the target of [label](path), which a chat with no repository leaves as text.
-const mockPaths = (track) => new RegExp(`\\[([^\\[\\]${CUT}]*)\\]\\(${mockShape(track)}\\)|(?<![\\w/.:-])${mockShape(track)}(?![\\w/-]|\\.\\w)`, "g");
+// In a sentence.
+const mockPaths = (track) => new RegExp(`(?<![\\w/.:-])${mockShape(track)}(?![\\w/-]|\\.\\w)`, "g");
+// The target of [label](path) that a chat with no repository lets through: the relative form, whose #fragment is dropped. validateLink cannot know the
+// track, so a [label](<track>/…) target stays text, with a repository too (the bare absolute path in it still links).
+const MOCK_TARGET = new RegExp(`^${mockShape()}(?:#.*)?$`);
+// A link's target as the mockup's address, with no #fragment.
+const mockTarget = (href, env) => mockAt(href.replace(/#.*$/, ""), env);
 // meta: link_open leaves this link as it is, with no new tab and no branch prefix.
 const mockLink = (state, href, inner) => [Object.assign(new state.Token("link_open", "a", 1), { attrs: [["href", href]], meta: { mock: true } }), inner, new state.Token("link_close", "a", -1)];
 const textToken = (state, content) => Object.assign(new state.Token("text", "", 0), { content });
@@ -102,8 +106,7 @@ const drawPictures = (state) => {
     if (mockupHref) for (const m of src.matchAll(mockPaths(track))) {
       const end = m.index + m[0].length;
       if (taken.some(([a, b]) => m.index < b && end > a)) continue;
-      const [, label, folder, file, bare, name] = m, href = mockupHref(words(folder ?? bare) + "/" + (file ?? name));
-      found.push({ at: m.index, end, add: mockLink(state, href, textToken(state, words(label ?? m[0]))) });
+      found.push({ at: m.index, end, add: mockLink(state, mockupHref(words(m[1]) + "/" + m[2]), textToken(state, words(m[0]))) });
     }
     found.sort((a, b) => a.at - b.at);
     if (!found.length && !parts.some((p) => p.code)) continue;
@@ -138,25 +141,40 @@ const mdChat = instance(false);
 // After text_join: pictures are off and validateLink refuses a file's name, so by then ![x](a.png) is plain text in one token.
 mdChat.core.ruler.after("text_join", "pictures", drawPictures);
 
+// A [label](mockup path) link and a mockup link of drawPictures: only an href, no new tab. Any other link is left to `other`.
+const mockOpen = (other) => (tokens, i, options, env, self) => {
+  const href = tokens[i].attrGet("href"), mock = tokens[i].meta?.mock ? href : mockTarget(href, env);
+  if (!mock) return other(tokens, i, options, env, self);
+  tokens[i].attrs = [["href", mock]];
+  return self.renderToken(tokens, i, options);
+};
+// Keep ![alt](path) in the text consumed by drawPictures, even where a relative link is let through.
+const localPicture = (state, silent) => {
+  if (state.src[state.pos] !== "[" || state.src[state.pos-1] !== "!") return false;
+  if (!silent) state.pending += "[";
+  state.pos++;
+  return true;
+};
+// A chat with no repository, when it can link mockups: mdChat, which also lets markdown-it read a link to one. Without mockupHref mdChat leaves it as text.
+const mdMock = instance(false);
+const web = mdMock.validateLink;
+mdMock.validateLink = url => web(url) || MOCK_TARGET.test(url);
+mdMock.renderer.rules.link_open = mockOpen(mdMock.renderer.rules.link_open);
+mdMock.inline.ruler.before("link", "local_picture", localPicture);
+mdMock.core.ruler.after("text_join", "pictures", drawPictures);
+
 // A relative link must stay below the branch. Refuse encoded separators and
 // double escaping as well as traversal so a second URL decoder cannot change it.
 const relative = url => /^(?:\.\/)?[\w.-]/.test(url) && !/(?:^|\/)\.\.(?:[\/?#]|$)|[:\\]|%(?:2e|2f|5c|25|3a)/i.test(url);
 const mdRepo = instance(false);
 const external = mdRepo.validateLink, link = mdRepo.renderer.rules.link_open;
 mdRepo.validateLink = url => external(url) || relative(url);
-mdRepo.renderer.rules.link_open = (tokens, i, options, env, self) => {
-  const href = tokens[i].attrGet("href"), mock = tokens[i].meta?.mock ? href : mockAt(href, env);
-  if (mock) { tokens[i].attrSet("href", mock); tokens[i].meta = { mock: true }; }
-  else if (!external(href)) tokens[i].attrSet("href", env.blob + href.replace(/^\.\//, ""));
+mdRepo.renderer.rules.link_open = mockOpen((tokens, i, options, env, self) => {
+  const href = tokens[i].attrGet("href");
+  if (!external(href)) tokens[i].attrSet("href", env.blob + href.replace(/^\.\//, ""));
   return link(tokens, i, options, env, self);
-};
-// Keep ![alt](path) in the text consumed by drawPictures, even with relative links enabled.
-mdRepo.inline.ruler.before("link", "local_picture", (state, silent) => {
-  if (state.src[state.pos] !== "[" || state.src[state.pos-1] !== "!") return false;
-  if (!silent) state.pending += "[";
-  state.pos++;
-  return true;
 });
+mdRepo.inline.ruler.before("link", "local_picture", localPicture);
 mdRepo.core.ruler.after("text_join", "pictures", drawPictures);
 
 export function chatMarkdown(text, urlOf, { repoUrl, branch, track, mockupHref } = {}) {
@@ -168,7 +186,7 @@ export function chatMarkdown(text, urlOf, { repoUrl, branch, track, mockupHref }
       return mdRepo.render(body, { urlOf, blob, track, mockupHref });
     }
   }
-  return mdChat.render(body, { urlOf, track, mockupHref });
+  return (mockupHref ? mdMock : mdChat).render(body, { urlOf, track, mockupHref });
 }
 export const markdown = (text) => md.render(String(text ?? ""));
 export const markdownLines = (text) => mdLines.render(String(text ?? ""));

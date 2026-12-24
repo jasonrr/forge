@@ -27,7 +27,7 @@ const storedToasts = () => { try { return JSON.parse(read(TOASTS)).filter((t) =>
 // The mockup that a link asked for, as the address's hash (#m-<folder>/<file>): scrolled to once, after the draw that has it (an effect of App).
 // Read before the address is rewritten below.
 const MOCK_HASH = "#m-";
-let wantMock = location.hash.startsWith(MOCK_HASH) ? location.hash : "";
+let wantMock = location.hash.startsWith(MOCK_HASH) ? location.hash : "", wantFrom = 0; // wantFrom: the read that the click or the load started
 const here = () => { const route = routeOf(location.pathname + location.search), to = named(route, shapeNow()); if (to !== route) history.replaceState(history.state, "", hrefOf(to)); return to; }; // the address says what is drawn from the first draw on
 
 const drafts = startDrafts(); // the typed text of each Start dialog, also of one that was closed
@@ -508,6 +508,7 @@ const onClick = (e) => {
     go(toTab(state.route, "design"));
     history.replaceState(history.state, "", location.pathname + location.search + a.hash);
     wantMock = a.hash;
+    wantFrom = askedT; // go has just asked
     return;
   }
   if (!a.matches(".htt, .hti")) return go(route, onlyEdit(state.route, route)); // Edit and Cancel: the same place
@@ -673,7 +674,10 @@ function App() {
   useEffect(() => { for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
   useEffect(() => { // after it: the mockup that a link asked for comes into view, once
     const el = wantMock && document.getElementById(wantMock.slice(1)); // an id is A-Za-z0-9._-/ and so is not encoded
-    if (!el) return;
+    if (!el) {
+      if (track?.place.tab === "design" && appliedT >= wantFrom) wantMock = ""; // that read is drawn without it: a later one does not pull the reader
+      return;
+    }
     wantMock = "";
     el.scrollIntoView({ block: "start" });
   });
