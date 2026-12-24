@@ -1,0 +1,54 @@
+# Mockups as HTML and markdown files, shown in the session and in Home
+
+Followed: `docs/decisions/2026-12-12-web-home-track-page.md` (tabs, the document pane), `docs/decisions/2026-12-21-split-show.md` (forge does not detect show), `home/docs/server-and-safety.md` (no HTML, picture or working control from a document in Home's page), and the lesson in `docs/learnings/home.md` that a plan which copies a mockup lists which of its pieces ship. No search online: a frame with `sandbox` and a `Content-Security-Policy: sandbox` response are documented web platform behaviour; the layout check proves them here in a real browser.
+
+## Problem
+
+The design rule (step 6 of `engine/prompts/standards/design.md` and its copies) permits only ASCII mockups. Four designs already made HTML pages and pictures in a folder of their own name (`docs/decisions/<design>-mockup/`), with no rule for them. Home shows a design's text only: it drops every file in a subfolder and lets no HTML through. So the human cannot see a real mockup where they approve the work, and a Sandboxed run does not get the mockup folder at all.
+
+## Chosen approach
+
+Jason chose in a question round: mockups show in the agent session and in Home; a mockup is a file, and show is only a viewer; the agent picks the kind by rule. The rest are my choices.
+
+1. **The rule** (source `engine/prompts/standards/design.md`, then copied; `bash hooks/standards.test.sh` holds the copies). Step 6 becomes: for a change to a web screen, an HTML page: one file, its CSS inside, no script, realistic data. For a terminal UI or a text, a markdown file (a drawing in a code block is fine). A small change may stay an ASCII drawing in the design. Files go in `docs/decisions/<design file name without .md>-mockup/`, named `[a-z0-9-]+\.(html|md)`, and the design names each one and says which pieces ship. A launch refuses a design that names a mockup file the run would not carry. Put the mockup in front of the human with the tool the harness has (the show tool: a picture of the page, a before and after, or the markdown; else a browser pane; else the path). Sign-off is on a mockup, as today.
+2. **The folder travels with the design.** Each place that moves, commits or places the design does the same with its mockup folder: /forge:brainstorm's move to the main checkout, /forge:plan's bring-in, /forge:build's first commit, and the engine's `place_design` and `place_docs` (`engine/muster/pipeline.py`) with the copy the run keeps (`engine/muster/adhoc.py`). Found while planning, same rule: /forge:build's own move, the coordinate skill's "the one file you write", and in the engine `accept_plan` (it refuses any other staged file), `commit_plan` and `take_drafts`. The engine carries only files of the name rule, at most 12, each through its safe document reader.
+3. **Home: a Mockups tab.** `REPO_SCRIPT` in `home/model.js` also lists the files, of the name rule, of each `docs/decisions/*-mockup/` folder that is new on the branch (found while planning: not only the design's own folder, because the mockup is made for sign-off before the design file exists); the row gets `mockups` (at most 12). A track with at least one gets the tab `mockups` after `design`; a track with none shows the tab only while it is the open one, with a line that says there are none. The tab draws every mockup, one under the other, under its file name: a `.md` through `markdown()`, as a design is drawn; a `.html` in `<iframe sandbox="" loading="lazy" title="<name>">`, 70 % of the window high, at the pane's width (so the peek shows it narrow and the full page wide).
+4. **The route** `GET /mockup?repo&path&f=<name>`. Checks, each the same 404 "Not here.": the gate; `sec-fetch-site` absent or `same-origin`; the track is the server's own row and `f` is in its `mockups`; the file is read as the Design tab reads its file (the loader's `readText`) and is at most 256 KiB (found while planning: the engine's reader refuses more, and Home must not show a mockup that a launch refuses; the rule of step 1 says the limit). `REPO_SCRIPT` lists only regular files that are not links, so `mockups` holds no link (found while planning: the loader has no `realpath`, and the Design tab has the same reader; a link swapped in after the list is read shows a file of this machine to its owner in the locked frame, no more). It answers `text/html`, `nosniff`, `cross-origin-resource-policy: same-origin` and its own policy `sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:`. The app's policy gains `frame-src 'self'`; `send` lets this one route set its policy. Threat this stops: an agent writes the page, and a script, form or link of it on Home's origin could tap Release now. In the frame the page has no origin of Home, no script, no form and no way out of the frame.
+5. **The chat.** Jason chose this in a second round. In `chatMarkdown` (`home/markdown.js`), a link or a bare path in the agent's message that has the shape of a mockup's path (`docs/decisions/<folder>-mockup/<name>`, also with the worktree's path in front, also alone in backticks) becomes a link to this track's Mockups tab at that mockup (`tab=mockups#m-<folder>/<name>`, each mockup's head has the id `m-<folder>/<name>`; `home/app/main.js` keeps the `#` part of such a link and scrolls to it after the tab is drawn), in the same window. It is not a GitHub link and draws no frame in the message. Any other path is treated as today. Found while planning: the link comes from the shape, not from the row's list, because the row is read once in 60 s and an agent names a file seconds after it wrote it. For the same reason the tab reads the folder when it is opened, its address is valid for every track, and a frame's address changes with the file's text, so a changed mockup is drawn again. The rule of step 1 tells the agent to name the file's path in its message.
+6. **Held by tests:** `home/server.test.js` (the route's refusals, both policies), `home/app.test.js` and `home/api.test.js` (the tab list, a frame only in this tab), `home/markdown.test.js` (a mockup's path in a chat message links to the tab; `markdown()` is unchanged), `home/layout-check.mjs` (a seed mockup of each kind in the peek, the full page and a phone; a script in the seed page does not run), an engine test that a placed design has its folder. `home/docs/track-page.md`, `home/docs/server-and-safety.md`, `skills/AGENTS.md` and `GLOSSARY.md` (the word Mockup) say the rule.
+
+```
+Track page, Design has two mockups (peek, 410 px)
+┌───────────────────────────────────────────────┐
+│ Mockups in Home                             x │
+│ Overview  Chat  Plan  Design  MOCKUPS  PR     │
+├───────────────────────────────────────────────┤
+│ track-tab.html                                │
+│ ┌───────────────────────────────────────────┐ │
+│ │  (the HTML page, drawn in a locked frame, │ │
+│ │   at the width of this pane; no script,   │ │
+│ │   no working button)                      │ │
+│ └───────────────────────────────────────────┘ │
+│ picker.md                                     │
+│   Pick an agent                               │
+│   > claude   fable                            │
+│     codex    gpt                              │
+├───────────────────────────────────────────────┤
+│ [Reply.....................................]  │
+└───────────────────────────────────────────────┘
+No mockup folder: no Mockups tab, as today.
+```
+
+## Cut and why
+
+- Pictures (`.png`) of a mockup in Home: the frame shows the real page, and the agent session has show for pictures. Nothing breaks without them.
+- A mockup drawn in the chat message itself: Jason chose the link; a frame in each message needs a height rule for a narrow chat.
+- A show view saved as a mockup file: Jason chose show as the viewer only.
+- A width switch (phone or desk) on the frame, and a link that opens a mockup alone: the peek and the full page give two widths already.
+- Scripts, linked CSS or linked pictures in a mockup: each is a request to Home or a way to act in it. One file with its CSS inside is enough to judge a look.
+- Mockups for a draft in the main checkout: a draft has no Track page today.
+- Run-time detection of show in forge: the rule says "the tool the harness has".
+
+## Open questions
+
+None.
