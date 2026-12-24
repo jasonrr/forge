@@ -517,6 +517,48 @@ test("a replay that stalls before the relay's own count is not ready after 1 s",
   c.close();
 });
 
+const manual = async (a) => { // a watch that the test feeds line by line
+  const feed = {};
+  a.f.A.stream = () => ({ onLine: (fn) => { feed.line = fn; }, onEnd: (fn) => { feed.end = fn; }, stop() {} });
+  return { feed, c: await open(a.app) };
+};
+const later = (e) => ev({ at: Date.now() / 1000 + 60, ...e });
+const state = (s) => later({ kind: "state", state: s, why: null });
+
+test("a restarted relay's history, sent as new events while it is starting, comes before ready", async () => {
+  const { feed, c } = await manual(chatSetup());
+  // an earlier starting…idle pair of an old replay, then the restart
+  for (const s of ["starting", "idle"]) feed.line(ev({ kind: "state", state: s, why: null }));
+  feed.line(state("starting"));
+  feed.line(later({ kind: "said", q: 1, text: "old", queued: false }));
+  await wait(1300);
+  assert.equal(readyAt(c)[0], 0);
+  feed.line(later({ kind: "said", q: 2, text: "old too", queued: false }));
+  feed.line(state("idle"));
+  await wait(150);
+  const [n, before] = readyAt(c);
+  assert.equal(n, 1);
+  assert.ok(before.includes("u-1") && before.includes("u-2"), before.join());
+  c.close();
+});
+
+test("a restart that fails while the relay is starting is never ready", async () => {
+  const c = await open(chatSetup({ relays: [{ ...RELAY, state: "gone" }], lines: [state("starting"), later({ kind: "said", q: 1, text: "x", queued: false }), state("gone")], end: true }).app);
+  await wait(30);
+  assert.deepEqual([readyAt(c)[0], c.out.at(-1)[0]], [0, "event: gone\ndata: {}\n\n"]);
+  c.close();
+});
+
+test("the quiet timer does not fire while the end of a watch is looked at", async () => {
+  const a = chatSetup(), { feed, c } = await manual(a);
+  feed.line(said(1, "x"));
+  a.f.A.look = () => wait(1300);
+  feed.end();
+  await wait(1400);
+  assert.equal(readyAt(c)[0], 0);
+  c.close();
+});
+
 test("a reader that left before the stream started starts no watch and keeps no place", async () => {
   const { st, app } = chatSetup();
   for (let i = 0; i < 6; i++) {
@@ -887,6 +929,19 @@ test("a terminal chat is ready once, after the pieces of its first state", async
   assert.equal(n, 1);
   assert.ok(before.includes("u-1") && before.includes("status"), before.join());
   c.close();
+});
+
+test("a terminal watch that only says gone is never ready; one that printed real lines first is", async () => {
+  const gone = ev({ kind: "state", state: "gone", why: null });
+  const stream = async (lines) => {
+    const a = termSetup({ lines, over: {} });
+    await a.f.core.loadMuster(null, { changed() {} }, true);
+    const c = await open(a.app, TEQ());
+    await wait(1300);
+    c.close();
+    return readyAt(c)[0];
+  };
+  assert.deepEqual([await stream([gone]), await stream([said(1, "a"), gone])], [0, 1]);
 });
 
 test("a terminal chat: a status piece reads the run's reply fresh, not as it was when the stream opened", async () => {
