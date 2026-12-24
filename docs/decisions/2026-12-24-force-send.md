@@ -32,3 +32,4 @@ None.
 ## Deviations
 
 - T1 commit f79a78a2, af2fe710 — deviation: review added a check that a second Stop answers a new request before Codex recovery — not fixed: none
+- T2 commit 3d192449 — deviation: the browser check introduces and removes a queued message during the phone walk so the other screens keep their existing content — not fixed: none
