@@ -73,7 +73,7 @@ echo "back-out.test.sh: OK"
 
 # A design's mockup folder travels with it: plan brings both in, build commits both, start lists only the design.
 bring=$(grep -oE -- '`ROOT=[^`]*mkdir -p docs/decisions docs/plans;[^`]*`' skills/plan/SKILL.md | head -1)
-list=$(grep -oE -- '`git diff --name-only[^`]*git ls-files[^`]*`' skills/start/SKILL.md | head -1)
+list=$(grep -oE -- '`git -c core.quotePath=false diff --name-only[^`]*git -c core.quotePath=false ls-files[^`]*`' skills/start/SKILL.md | head -1)
 [ -n "$bring" ] && [ -n "$list" ] || fail "mockup: a command is missing from plan or start"
 fill() { local c=${1#\`}; c=${c%\`}; c=${c//<design-file>/d.md}; c=${c//<plan-file>/d.md}; printf '%s' "${c//<design-stem>/d}"; }
 mkdir -p "$tmp/main/docs/decisions/d-mockup"
@@ -87,6 +87,10 @@ git -C "$tmp/main" worktree add -q --no-track -b feat/mock "$tmp/wt-mock" origin
 (cd "$tmp/wt-mock" && git add docs/decisions/d.md && git add docs/decisions/d-mockup && git commit -qm plan)
 [ "$(git -C "$tmp/wt-mock" show --name-only --format= HEAD | sort | tr '\n' ' ')" = "docs/decisions/d-mockup/a.html docs/decisions/d-mockup/b.md docs/decisions/d.md " ] || fail "mockup: the commit lacks a file"
 [ "$(cd "$tmp/wt-mock" && bash -c "$(fill "$list")")" = docs/decisions/d.md ] || fail "mockup: start's listing is not just the design"
+# git quotes a non-ASCII name unless told not to, and the filter would then drop the design.
+git -C "$tmp/wt-mock" config core.quotePath true
+echo '# é' > "$tmp/wt-mock/docs/decisions/é.md"
+(cd "$tmp/wt-mock" && bash -c "$(fill "$list")") | grep -qx 'docs/decisions/é.md' || fail "mockup: start's listing drops a non-ASCII design"
 echo "back-out.test.sh: mockup OK"
 
 # Every finished-track check must reject an explicitly partial engine response in its first projection.

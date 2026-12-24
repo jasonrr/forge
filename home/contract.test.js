@@ -141,16 +141,18 @@ test("the skills carry the mockup folder with the design", () => {
   assert.match(readFileSync(new URL("../engine/skills/coordinate/SKILL.md", import.meta.url), "utf8"), /-mockup\//);
   const out = '[ ! -d docs/decisions/<design-stem>-mockup ] || mv -n docs/decisions/<design-stem>-mockup "$ROOT/docs/decisions/"';
   const bringIn = '[ ! -d "$ROOT/docs/decisions/<design-stem>-mockup" ] || mv -n "$ROOT/docs/decisions/<design-stem>-mockup" docs/decisions/';
-  assert.ok(skill("brainstorm").includes(out), "brainstorm");
+  // One command: a second tool call has no ROOT, and mv would target /docs/decisions/.
+  assert.ok(skill("brainstorm").includes(`mv -n docs/decisions/<design-file> "$ROOT/docs/decisions/" && { ${out}; }\``), "brainstorm");
+  assert.match(skill("build"), /`ROOT=[^`]*; WT=[^`]*"\$WT\/docs\/decisions\/"; \[ ! -d "\$ROOT\/docs\/decisions\/<design-stem>-mockup"[^`]*`/, "build one command");
   assert.ok(skill("plan").includes(out) && skill("plan").includes(bringIn), "plan");
   assert.ok(skill("build").includes('[ ! -d "$ROOT/docs/decisions/<design-stem>-mockup" ] || mv "$ROOT/docs/decisions/<design-stem>-mockup" "$WT/docs/decisions/"'), "build");
   assert.ok(skill("build").includes("git add docs/decisions/<design-stem>-mockup"), "build commit");
   const filter = " | grep -E '^docs/(decisions|plans)/[^/]*\\.md$'";
   for (const [name, command] of [
-    ["start", "git diff --name-only --diff-filter=A origin/main...HEAD -- docs/decisions docs/plans"],
-    ["start", "git ls-files --others --exclude-standard docs/decisions docs/plans"],
-    ["review-branch", "git diff --name-only --diff-filter=A origin/main...HEAD -- docs/decisions"],
-    ["pause", "git diff --name-only --diff-filter=A origin/main...HEAD -- docs/decisions"],
+    ["start", "git -c core.quotePath=false diff --name-only --diff-filter=A origin/main...HEAD -- docs/decisions docs/plans"],
+    ["start", "git -c core.quotePath=false ls-files --others --exclude-standard docs/decisions docs/plans"],
+    ["review-branch", "git -c core.quotePath=false diff --name-only --diff-filter=A origin/main...HEAD -- docs/decisions"],
+    ["pause", "git -c core.quotePath=false diff --name-only --diff-filter=A origin/main...HEAD -- docs/decisions"],
   ]) assert.ok(skill(name).includes(command + filter), `${name}: ${command}`);
   assert.ok(skill("plan").includes("a path inside a `-mockup` folder is not a design"), "plan list");
 });
