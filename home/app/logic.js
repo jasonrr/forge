@@ -45,6 +45,8 @@ export function homeKey(key, rows, cur, { held = false, toast = false, inside = 
   if (typing) return key === "Escape" ? { act: "leave" } : null;
   if (reading && SCROLLS.includes(key)) return null;
   if (key === "Escape") return toast ? { act: "toast" } : open ? { act: "fold" } : track ? { act: "close" } : null;
+  const direct = { "?": "help", "1": "home", "2": "backlog", "3": "done", "[": "previousTab", "]": "nextTab", x: "full", g: "group", t: "theme", "\\": "rail" }[key];
+  if (direct) return held ? {} : { act: direct };
   if (key === "r") return held ? {} : { act: "refresh" };
   if (key === "n") return held ? {} : { act: "start" };
   if (key === "f") return held ? {} : { act: "view" }; // List or Floor, where the switch is drawn

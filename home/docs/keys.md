@@ -4,7 +4,7 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 ## The keys
 
-Keys: `homeKey` in `app/logic.js` is the rule (pure, tested in `app.test.js`), and `onKey` in `app/main.js` listens. It works on the three lists, also with no rows, and not under a dialog; with a track that is alone only Escape and r do something.
+Keys: `homeKey` in `app/logic.js` is the rule (pure, tested in `app.test.js`), and `onKey` in `app/main.js` listens. It works on the three lists, also with no rows, and not under a dialog; a track that is alone also has the direct view, tab, theme, rail and guide keys where available.
 
 Space opens the selected row's track beside the list (on the Floor, over its right end) and closes it again; j and k take an open peek along; Escape closes a toast first, then the innermost open thing: an agent menu, the open part of a row, the track. When a track closes, its row has the focus and is the selected one.
 
@@ -17,6 +17,8 @@ A text field has every key but Escape, which leaves it (`typing`; the Backlog's 
 Enter and o do nothing without a selected row. Enter never runs in the Done lane and never presses Archive, Try again or a `nokey` button ("Remove worktree", and Done on a Make it live row); a focused link or button keeps its own Enter and Space (but Space on the title of the selected row is the row's: it opens and closes the peek), and a focused summary, select or text field all its keys but Escape (the Backlog's search box too, which holds no new data back).
 
 Escape closes the Update box, and the focus goes back to the button that opened it; when the box opened by itself, to the page's heading. The second click of a double click does not close it (`hit` in `main.js`).
+
+The guide opens with `?` or Shortcuts in the rail, and Escape restores focus. Its hints follow the controls available in the current view. `1`, `2`, and `3` open Home, Backlog, and Done this week; `[` and `]` move between loaded track tabs; `x` expands a peek; `g`, `t`, and `\` switch grouping, theme, and rail when their controls are available. Fields, menus, dialogs, browser modifiers, composition, and held action keys keep their usual behavior.
 
 ## The selection
 

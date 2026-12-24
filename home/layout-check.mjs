@@ -1044,6 +1044,53 @@ async function main() {
     if ((await run("document.querySelector('.hfilter > a').getBoundingClientRect().left")) !== spot.needs) lines.push("walk: Needs you moved with the repositories");
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     if ((await run("window.__same")) !== 1) lines.push("walk: the page loaded again");
+    // Direct keys use the controls drawn at each width, and the guide owns focus until Escape.
+    await size(1280, 800); await go("/", "!!document.querySelector('.hrow')");
+    await run("(() => { const f = window.fetch; window.fetch = (u, o) => String(u).startsWith('/api/track?') ? new Promise((resolve) => { window.__track = () => resolve(f(u, o)); }) : f(u, o); })()");
+    await run("document.querySelector(\"a.htt[href*='feat-x']\").click()"); await until("!!window.__track");
+    await press("?", "?"); await sure("guide while track loads", "!!document.querySelector('.shortcuts')"); await run("window.__track()");
+    await sure("guide gains tabs when track loads", "document.querySelector('.shortcuts')?.textContent.includes('track tab')");
+    await press("Escape"); await sure("guide closes after load", "!document.querySelector('.dlg')");
+    await size(1280, 800); await go("/", "!!document.querySelector('.hrow')");
+    await run("(() => { const f = window.fetch; window.fetch = (u, o) => o?.method === 'POST' && u === '/answer' ? new Promise((resolve) => { window.__confirm = () => resolve(new Response(JSON.stringify({ ok: false, confirm: { text: 'Delayed question', action: '/answer', fields: {}, label: 'Continue' } }), { headers: { 'Content-Type': 'application/json' } })); }) : f(u, o); })()");
+    await run("document.querySelector(\".hrow form[action='/answer'] button\").click()"); await until("!!window.__confirm");
+    await press("?", "?"); await sure("guide before confirm", "!!document.querySelector('.shortcuts')"); await run("window.__confirm()");
+    await sure("confirm replaces guide and takes focus", "document.querySelectorAll('[role=dialog]').length === 1 && !!document.querySelector('.dlg button.danger') && document.querySelector('.dlg').contains(document.activeElement)");
+    await press("Escape"); await sure("Escape closes confirm", "!document.querySelector('.dlg')");
+    await go("/", "!!document.querySelector('.hrow')");
+    await run("(() => { const f = window.fetch; let n = 0; window.fetch = (u, o) => u === '/api/update' ? (++n === 1 ? Promise.resolve(new Response(JSON.stringify({ boot: 'a', run: { done: false, step: 'Waiting' } }))) : new Promise((resolve) => { window.__update = () => resolve(new Response(JSON.stringify({ boot: 'a', run: { done: true, title: 'Finished', hand: [] } }))); })) : f(u, o); })()");
+    await run("document.querySelector('button[data-update=open]').click()"); await until("!!window.__update"); await press("Escape"); await sure("Update closed", "!document.querySelector('.dlg')");
+    await press("?", "?"); await sure("guide before Update popup", "!!document.querySelector('.shortcuts')"); await run("window.__update()");
+    await sure("Update replaces guide and takes focus", "document.querySelectorAll('[role=dialog]').length === 1 && !!document.querySelector('.dlg.upd') && document.querySelector('.dlg.upd').contains(document.activeElement)");
+    await press("Escape"); await sure("Escape closes Update", "!document.querySelector('.dlg')");
+    for (const width of [1280, 900, 390]) {
+      await size(width, 800); await go("/", "!!document.querySelector('.hrow')");
+      await press("?", "?"); await sure("guide takes focus", "!!document.querySelector('.shortcuts') && document.querySelector('.shortcuts').contains(document.activeElement)");
+      if (!(await run("document.querySelectorAll('[role=dialog]').length === 1 && document.querySelector('.shortcuts').contains(document.activeElement) && document.querySelector('#page').inert"))) lines.push("keys: guide focus at " + width);
+      await press("Escape"); await sure("guide closes with Escape", "!document.querySelector('.shortcuts')");
+      for (const [key, path] of [["2", "/backlog"], ["3", "/done"], ["1", "/"]]) { await press(key, key); await until("location.pathname === " + JSON.stringify(path)); if (!(await run("location.pathname === " + JSON.stringify(path)))) lines.push("keys: " + key + " at " + width); }
+    }
+    await size(1280, 800); await go("/", "!!document.querySelector('.hrow')");
+    await press("g", "g"); await sure("group switches", "location.search.includes('group=status')");
+    await press("t", "t"); if (!(await run("!!localStorage.getItem('forge.theme')"))) lines.push("keys: theme");
+    await press("\\", "\\"); if (!(await run("localStorage.getItem('forge.rail') === 'slim'"))) lines.push("keys: rail");
+    await run("localStorage.removeItem('forge.theme'); localStorage.removeItem('forge.rail')");
+    await go("/", "!!document.querySelector('.hrow')");
+    await run("document.querySelector(\"a.htt[href*='feat-x']\").click()"); await until("!!document.querySelector('.track.peek [role=tab]')");
+    await press("]", "]"); await until("document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Chat')");
+    if (!(await run("document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Chat')"))) lines.push("keys: next tab");
+    await run("document.querySelector('.compose textarea').focus()");
+    for (const key of "123[]xgt?") await press(key, key);
+    await sure("chat owns shortcuts", "document.querySelector('.compose textarea')?.value.includes('123[]xgt?') && !document.querySelector('.dlg') && location.search.includes('tab=chat')");
+    await run("document.activeElement.blur()");
+    await press("[", "["); await sure("previous tab", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Overview')");
+    await press("[", "["); await sure("previous tab wraps", "document.querySelector('[role=tab][aria-selected=true]') === document.querySelector('[role=tab]:last-child')");
+    await press("]", "]"); await sure("next tab wraps", "document.querySelector('[role=tab][aria-selected=true]') === document.querySelector('[role=tab]:first-child')");
+    await press("]", "]"); await sure("Chat before expansion", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Chat')");
+    await press("x", "x"); await sure("expansion preserves tab", "!!document.querySelector('.track.page') && location.search.includes('tab=chat')");
+    if (!(await run("!!document.querySelector('.track.page')"))) lines.push("keys: full page");
+    await go("/", "!!document.querySelector('.hrow')");
+    await run("(() => { const f = window.fetch; window.__posts = []; window.fetch = (u, o) => { if (o?.method === 'POST') __posts.push(u); return f(u, o); }; })()");
     // A tap on its way: Merge, its confirm, and Merge again. The button says so at once, follows the step, and keeps the look when the row under it is drawn again.
     const said = (text) => "(() => { const b = document.querySelector('.dlg.small button.danger'); return b?.textContent === " + JSON.stringify(text) + " && b.ariaDisabled === 'true' && b.classList.contains('going') && b.getAttribute('aria-busy') === 'true'; })()";
     await step("Merge", [".hrow form[action='/answer'] button", "Merge"], "!!document.querySelector('.dlg.small button.danger')");
