@@ -44,3 +44,4 @@ None.
 
 - T1 commits 451fdc34, a8d1e521 — deviation: `ready` has two more rules, both from the review. A terminal watch that says only that its session is gone gives none. A restarted relay gives none while its state is `starting`, because it sends its history as new events then; a restart that fails gives none at all. In each case the saved copy would give way to an almost empty chat. — not fixed: none
 - T2 commits 28ebaa90, 5833f70a — deviation: at `ready`, a chat that another tab hides also gets the jump button, for a reader who had scrolled up (found in the review) — not fixed: none
+- T3 commits b661cb7c, 47f619c6 — deviation: none — not fixed: none. Measured on relay 13933854 (7,246 events), three runs: the last piece of the replay at 3.8 to 3.9 s, `ready` at 4.8 s (this relay is idle, so `ready` waits 1 s). The saved copy of the small chat of the layout check shows 58 to 65 ms after navigation.
