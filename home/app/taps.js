@@ -62,12 +62,16 @@ export function typedOf(root, kept = savedMap("forge.typed")) {
 // What a form answers: its action and the id, the card or the key that it names, or null for a form with none of them. One thing can be drawn in two places (a row, its open part, the track beside it), and the server runs one answer to it at a time (guard in server.js).
 const thingOf = (form) => { const f = ["id", "card", "key"].map((n) => hiddenOf(form).find((h) => h.name === n)).find(Boolean); return f ? JSON.stringify([form.getAttribute("action"), f.name, f.value]) : null; };
 
+// The question that a Reply form answers: its run and the id of the question, or null for another form and for a Reply to no question.
+const questionOf = (form) => { if (form.getAttribute("action") !== "/reply") return null; const [card, ask] = ["card", "expectAsk"].map((n) => hiddenOf(form).find((f) => f.name === n)?.value); return ask ? JSON.stringify([card, ask]) : null; };
+
 // A tap holds a button with a mark of its own, aria-disabled, and never with `disabled`: that one is Preact's, which writes it when new data turns a button off or on. With one mark for both, the end of a tap could not see what Home wrote meanwhile (#853).
 // The browser still submits a form by a held button, so onSubmit in main.js refuses it. OFF in page.js gives both marks one look.
 const HELD = "aria-disabled";
 export const held = (button) => button?.getAttribute(HELD) === "true";
 
 export function tapsOf(root) {
+  const delivered = new Set(); // the questions (questionOf) whose answer was delivered: the page can show one on old data for as long as no new data is drawn. An id is of one occurrence, so a question that is asked again is another one
   const taps = new Map(); // tap id -> { form, by, name, thing, label, text, mine, looks }: label is what the pressed button says without the tap, text what it says now, mine each button that the tap holds, looks each button that has its look -> { label, wrote }
   const buttons = (form) => (form.elements ? [...form.elements].filter((e) => e.tagName === "BUTTON") : [...form.querySelectorAll("button")]); // elements: also a button that names the form from outside it (Open agent in the chat's box)
   const look = (t, b) => {
@@ -82,6 +86,7 @@ export function tapsOf(root) {
     b.setAttribute("aria-busy", "true");
   };
   // Every form that answers the same thing is off, and the same button in each of them has the tap's look: also one that was drawn since.
+  const settle = () => { if (delivered.size) for (const form of root.querySelectorAll("form")) if (delivered.has(questionOf(form))) form.inert = true; };
   const paint = (t) => {
     const all = [...root.querySelectorAll("form")], same = (b) => !!t.by && b.name === t.by.name && b.value === t.by.value && (!!b.name || (t.looks.get(b)?.label ?? wordsOf(b)?.data ?? null) === t.label); // a button with no name is known by its label: one row can have two forms with the same fields
     if (t.by && !t.by.isConnected && t.form.getAttribute("action") !== "/start") { // a Start form drawn anew is a new one, maybe for other work: it takes no tap's look
@@ -89,7 +94,7 @@ export function tapsOf(root) {
       if (form) { t.form = form; t.by = buttons(form).find(same); }
     }
     for (const form of new Set([t.form, ...(t.thing ? all.filter((f) => thingOf(f) === t.thing) : [])])) {
-      if (form.getAttribute("action") === "/reply" && hiddenOf(form).some((f) => f.name === "expectAsk" && f.value)) {
+      if (questionOf(form)) {
         form.inert = true;
         t.answers.add(form);
       }
@@ -100,15 +105,18 @@ export function tapsOf(root) {
   };
   return {
     // by: the button that was pressed, or null when the browser names none.
-    begin(id, form, by) { const t = { form, by: by ?? null, name: nameOf(form), thing: thingOf(form), label: null, text: null, mine: new Set(), answers: new Set(), looks: new Map() }; taps.set(id, t); paint(t); },
+    begin(id, form, by) { const t = { form, by: by ?? null, name: nameOf(form), thing: thingOf(form), question: questionOf(form), label: null, text: null, mine: new Set(), answers: new Set(), looks: new Map() }; taps.set(id, t); paint(t); },
     // The step of a tap. Gives its form, or null for a tap that is not this page's or has its answer.
     step(id, text) { const t = taps.get(id); if (!t) return null; t.text = text; paint(t); return t.form; },
-    draw() { for (const t of taps.values()) paint(t); },
-    end(id) {
+    draw() { for (const t of taps.values()) paint(t); settle(); },
+    // ok: the POST ran. A question that it answered stays off, with no look of a tap, wherever the page still draws it.
+    end(id, ok = false) {
       const t = taps.get(id);
       if (!t) return;
       taps.delete(id);
+      if (ok && t.question) delivered.add(t.question);
       for (const form of t.answers) form.inert = false;
+      settle();
       for (const b of t.mine) b.removeAttribute(HELD);
       for (const [b, { label, wrote }] of t.looks) {
         const words = wordsOf(b);
