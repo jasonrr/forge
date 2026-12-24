@@ -614,7 +614,7 @@ function App() {
   const { at: place, width, floor } = shownAt(base, under, fits);
   chatOpen = chatShown(chatOpen, track);
   onScreen = route.page === "track" ? null : place.view;
-  useEffect(() => {
+  useLayoutEffect(() => { // in the same step as the first draw: a tap or a key before the next frame is heard too (#948)
     draw = set;
     root.addEventListener("submit", onSubmit);
     root.addEventListener("click", onClick);
