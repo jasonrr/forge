@@ -1079,7 +1079,9 @@ async function main() {
     await run("document.querySelector(\"a.htt[href*='feat-x']\").click()"); await until("!!document.querySelector('.track.peek [role=tab]')");
     await press("]", "]"); await until("document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Chat')");
     if (!(await run("document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Chat')"))) lines.push("keys: next tab");
+    await sure("chat is ready to type", "!!document.querySelector('.compose textarea') && document.querySelector('.compose textarea').checkVisibility()");
     await run("document.querySelector('.compose textarea').focus()");
+    await sure("chat takes focus", "document.activeElement === document.querySelector('.compose textarea')");
     for (const key of "123[]xgt?") await press(key, key);
     await sure("chat owns shortcuts", "document.querySelector('.compose textarea')?.value.includes('123[]xgt?') && !document.querySelector('.dlg') && location.search.includes('tab=chat')");
     await run("document.activeElement.blur()");
