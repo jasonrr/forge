@@ -1,7 +1,7 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect, useLayoutEffect } from "../vendor/htm-preact.mjs";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, takeable, pairsOf, withPicture, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, trackScreen, chatShown, streamOf, actsHere } from "./logic.js";
-import { Lists, Toasts, Confirm, Start, UpdateBox } from "./views.js";
+import { Lists, Toasts, Confirm, Start, UpdateBox, Shortcuts } from "./views.js";
 import { drafts as chatDrafts, pastedFrom, uploadPicture } from "./chat.js";
 import { tapsOf, held, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
 import { look, play } from "./motion.js";
@@ -37,7 +37,7 @@ const inHerdr = (() => {
 })();
 // home: the last data drawn. counted: the last one whose Needs-you count was known, for the title. lost: the last read of Home failed. under: the address of the last list, which a dialog lies over and a track goes back to. backlogs: root -> GET /api/backlog's data or "failed". open: the key of the row whose open part is drawn. track: the open track's data (null: loading, or it is gone). gone: the server said that it is not there. lostTrack: its last read failed. pending, pendingTrack: newer data of Home and of the track, each held while a person types in its own part. start: the dialog's data (null: loading); pick: what is chosen in it; dlgFailed: its last fetch failed.
 // box: the Update box (open, phase and what UpdateBox draws), or null before it was asked for. said: what a start says, beside its button or at the question it is about ({ text, bad, field }). The listeners read state; draw is App's setter.
-let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(named(listRoute(read(LIST)), shapeNow()))), backlogs: {}, open: null, track: null, gone: false, lostTrack: false, pending: null, pendingTrack: null, start: null, pick: pickOf(here() ?? {}), dlgFailed: false, said: null, confirm: null, box: null, toasts: storedToasts() }, draw = () => {};
+let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(named(listRoute(read(LIST)), shapeNow()))), backlogs: {}, open: null, track: null, gone: false, lostTrack: false, pending: null, pendingTrack: null, start: null, pick: pickOf(here() ?? {}), dlgFailed: false, said: null, confirm: null, box: null, shortcuts: null, toasts: storedToasts() }, draw = () => {};
 const wides = new Map(WIDTHS.map((px) => [px, matchMedia(`(min-width:${px}px)`)])), fits = (px) => wides.get(px).matches, widthNow = () => widthAt(fits); // the width that frameOf takes
 // List and Floor draw every row anew when one takes the other's place. The row that was drawn as selected stays it, also when the person selected none, and the field that a person types in has the focus again, at the same place in its text (an effect of App).
 const FIELDS = ".hopen :is(input, select, textarea)";
@@ -264,11 +264,12 @@ const filterBacklog = () => {
 
 let running = null, starting = null; // the confirm, and the Start form, whose POST is on its way: closing it would look like a cancel
 const closeConfirm = () => { if (state.confirm !== running) update({ confirm: null }); };
-const dialogOn = ({ confirm, box, route }) => !!confirm || !!box?.open || route.page === "start";
+const dialogOn = ({ confirm, box, shortcuts, route }) => !!confirm || !!box?.open || !!shortcuts || route.page === "start";
 // ✕, the shade and Escape: a confirm closes, else Start goes back to the list under it. What was typed in Start is there when it opens again.
 const closeDialog = () => {
   if (state.confirm) return closeConfirm();
   if (state.box?.open) return update({ box: { ...state.box, open: false } });
+  if (state.shortcuts) return update({ shortcuts: null });
   if (!dialogOn(state) || (starting && starting === startForm())) return;
   const to = listRoute(state.under);
   history.pushState(null, "", hrefOf(to));
@@ -330,11 +331,11 @@ const restarted = (result) => {
 };
 // The box opens by itself, but never over a confirm or an open Start dialog.
 const popUp = (patch) => {
-  if (!state.confirm && state.route.page !== "start") return box({ ...patch, open: true });
+  if (!state.confirm && state.route.page !== "start") return update({ shortcuts: null, box: { ...state.box, ...patch, open: true } });
   box(patch);
   say({ tone: "stop", title: patch.said, text: [patch.phase === "reload" ? "Load the page again when you have sent it." : "", ...(patch.hand ?? [])].filter(Boolean).join(" · "), sticky: true });
 };
-let opener = null, startOpen = false, boxOpen = false; // the link that opened Start work (or the button that opened the Update box), and whether each is drawn
+let opener = null, startOpen = false, boxOpen = false, shortcutsOpen = false; // the link that opened Start work (or the button that opened the Update box), and whether each is drawn
 // Start work closed, whatever closed it: the focus goes back to what opened it, else (that is gone, hidden, or it was opened by an address) to the page's heading.
 const focusBack = () => {
   if (opener?.isConnected) opener.focus();
@@ -349,6 +350,7 @@ const show = (to, rest = false) => {
   const route = reopened(named(to, shapeNow()));
   if (route !== to) history.replaceState(null, "", hrefOf(route));
   const prev = state.route, moved = isElsewhere(route), { page } = route;
+  if (state.shortcuts) update({ shortcuts: null });
   const dialogStays = page === prev.page && (page !== "start" || hrefOf(route) === hrefOf(prev));
   if (dialogStays && (route.params.q ?? "") !== (prev.params.q ?? "")) { const box = root.querySelector(".hsearch [name=q]"); if (box) box.value = route.params.q ?? ""; } // another search: the box says it; typing after this stays
   if (!dialogStays) { askedD++; update({ route, start: null, pick: pickOf(route), dlgFailed: false, said: null, ...(page === "start" && state.box ? { box: { ...state.box, open: false } } : {}) }); } // the dialog, or the other one, is closed: no answer for it is drawn
@@ -444,7 +446,7 @@ const onSubmit = async (e) => {
   }
   // Refresh leads nowhere: the rail beside a track has one too, and its answer names a list.
   const base = baseOf(state.route), next = answered(action === "/refresh" ? { ...result, location: null } : result, { at, now: placeNow(track), openConfirm: state.confirm, own: confirm, route: track ? { page: "track", params: { repo: at.repo } } : state.route, under: track ? toClosed(base, state.under) : listRoute(state.under), start, offScreen: start && !form.isConnected });
-  if (next.confirm) update({ confirm: { ...next.confirm, request, track } });
+  if (next.confirm) update({ confirm: { ...next.confirm, request, track }, shortcuts: null });
   else if (next.closes) update({ confirm: null });
   if (next.stays) { // the form stays as it is and says why; its choices are read again, because the refusal can be about one that changed
     update({ said: startSaid(result) });
@@ -464,6 +466,8 @@ const onSubmit = async (e) => {
 
 const onClick = (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const help = e.target.closest("button[data-shortcuts]");
+  if (help) return openShortcuts(help);
   const b = e.target.closest("button[data-open], button[data-theme-to], button[data-rail-to]");
   if (b?.dataset.themeTo) return setTheme(b.dataset.themeTo);
   if (b?.dataset.railTo) return setRail(b.dataset.railTo);
@@ -501,6 +505,14 @@ const onClick = (e) => {
   go(toPeek(state.route, route.params.path)); // its href is the track's own page, for another tab of the browser
 };
 
+const visible = (selector) => [...root.querySelectorAll(selector)].find((el) => el.checkVisibility());
+const shortcutActions = () => ({ list: !!visible(".hmain") && !!rowEls().length, peek: !!visible(".hmain") && rowEls().some((row) => row.querySelector("a.htt, a.hti")), tabs: !!visible('[role=tab][aria-selected=true]'), full: !!visible('.track a[title="Open full page"]'), view: !!visible('[data-flip=View] .hsw'), group: !!visible('[data-flip=Group] .hsw'), theme: true, rail: !!visible('[data-rail-to]:not(:disabled)') });
+const openShortcuts = (from) => {
+  if (dialogOn(state)) return;
+  opener = from;
+  update({ shortcuts: shortcutActions() });
+};
+
 // Home's keys. The selection is the row's key in sessionStorage, so a load and new data keep it.
 const rowEls = () => [...root.querySelectorAll("[data-row]:not(.fopen)")].filter((e) => !e.hidden); // a row that the search box hides is not walked; .fopen is the open part of a token of the Floor
 const mark = (key, moved = false) => { // moved: the person moved the selection; only then is it stored and scrolled to, so data that drops the row for a moment does not forget it
@@ -520,17 +532,20 @@ const select = (key) => { mark(key, true); if (isList(state.route.page) && openN
 // What the keys that scroll move in an open track: the part the person is in, else the log of its chat or the open tab.
 const paneOf = (el) => { const own = el.closest(".clog, .tfx, .tpane"); return own && !own.querySelector(".clog") ? own : root.querySelector(".track .tpane:not([hidden]) .clog") ?? root.querySelector(".track .tpane:not([hidden])"); };
 // The tabs of a track are a tablist: the arrows, Home and End move and open, Space opens.
-const onTabKey = (e, tab) => {
-  const all = [...tab.parentElement.children], i = all.indexOf(tab), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: -1, " ": i }[e.key];
-  if (to === undefined) return false;
-  e.preventDefault();
-  const next = all.at(to % all.length);
+const moveTab = (tab, to) => {
+  const all = [...tab.parentElement.children], i = all.indexOf(tab), next = all.at((to === "first" ? 0 : to === "last" ? -1 : i + to) % all.length);
   next.focus();
   go(routeOf(next.getAttribute("href")), true);
+};
+const onTabKey = (e, tab) => {
+  const to = { ArrowRight: 1, ArrowLeft: -1, Home: "first", End: "last", " ": 0 }[e.key];
+  if (to === undefined) return false;
+  e.preventDefault();
+  moveTab(tab, to);
   return true;
 };
 const onKey = (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
   if (dialogOn(state)) { if (e.key === "Escape") { e.preventDefault(); closeDialog(); } if (e.key === "Enter" && e.target.matches?.(".wq")) e.preventDefault(); return; } // Enter in the issue search would press Start
   const at = (sel) => e.target.closest?.(sel) ?? null, tab = at("[role=tab]"), search = at(".hsearch input");
   if (tab && onTabKey(e, tab)) return;
@@ -547,6 +562,13 @@ const onKey = (e) => {
   if (r.cur) { if (document.activeElement?.closest("[data-row], .track")) document.activeElement.blur(); select(r.cur); } // the keys leave the open part, and a row that had the focus
   if (r.act === "fold") { const { row } = root.querySelector(".hopen").closest("[data-row]").dataset; update({ open: null }); rowEls().find((x) => x.dataset.row === row)?.focus({ preventScroll: true }); }
   if (r.act === "leave") e.target.blur();
+  if (r.act === "help") openShortcuts(document.activeElement);
+  if (["home", "backlog", "done"].includes(r.act)) (visible(`[data-view=${r.act}]`) ?? root.querySelector(`[data-view=${r.act}]`))?.click();
+  if (r.act === "previousTab" || r.act === "nextTab") { const tab = root.querySelector('[role=tab][aria-selected=true]'); if (tab) moveTab(tab, r.act === "previousTab" ? -1 : 1); }
+  if (r.act === "full") visible('.track a[title="Open full page"]')?.click();
+  if (r.act === "group") visible('[data-flip=Group] .hsw')?.click();
+  if (r.act === "theme") setTheme(themeNow() === "dark" ? "light" : "dark");
+  if (r.act === "rail") visible('[data-rail-to]:not(:disabled)')?.click();
   if (r.act === "view") root.querySelector("[data-flip=View] .hsw")?.click();
   if (r.act === "peek" || r.act === "close") { const to = r.act === "close" ? toClosed(state.route, state.under) : toggled(state.route, rows.find((x) => x.key === cur?.dataset.row)?.path); if (to) go(to); }
   if (r.act === "run") cur?.querySelector("[data-do]")?.click();
@@ -607,7 +629,7 @@ let closing = null; // the open track, until it is closed
 let chatOpen = null; // chatShown's: the chat that is mounted
 let onScreen = null; // the view of the list that was drawn last, null for a track alone. The state is ahead of the screen: two updates can come before one draw
 function App() {
-  const [{ route, home, under, backlogs, lost, open, track, gone, lostTrack, pending, pendingTrack, start, pick, dlgFailed, said, confirm, box, toasts }, set] = useState(state);
+  const [{ route, home, under, backlogs, lost, open, track, gone, lostTrack, pending, pendingTrack, start, pick, dlgFailed, said, confirm, box, shortcuts, toasts }, set] = useState(state);
   const base = route.page === "start" ? listRoute(under) : route, at = openOf(base), screen = at && trackScreen({ path: at.path, data: track, gone, failed: lostTrack }), stream = streamOf({ home, track, loading: screen?.kind === "loading", was: followed });
   const { at: place, width, floor } = shownAt(base, under, fits);
   chatOpen = chatShown(chatOpen, track);
@@ -621,6 +643,7 @@ function App() {
     addEventListener("popstate", () => { const to = here(); if (to) show(to); else location.reload(); });
     root.addEventListener("input", (e) => { typed.note(e.target); if (e.target.matches(".hsearch [name=q]")) filterBacklog(); if (e.target.matches("textarea[data-pick], .wq")) pickBy(e.target); });
     watchBar();
+    addEventListener("resize", () => requestAnimationFrame(() => { if (state.shortcuts) update({ shortcuts: shortcutActions() }); }));
     root.addEventListener("scroll", (e) => { if (e.target.matches?.(".hlist")) scrolled = { at: listAt(), top: e.target.scrollTop }; }, true);
     for (const m of [systemDark, ...wides.values()]) m.addEventListener("change", () => update({}));
     root.addEventListener("change", (e) => { if (e.target.matches("[type=radio], [type=checkbox]")) typed.note(e.target); /* a text says each change by input; its last change comes while its form is being taken away, half of it gone, and would be kept under no form's name */ if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); if (e.target.matches("input[data-pics]")) { addPictures([...e.target.files]); e.target.value = ""; /* the same file can be picked again */ } });
@@ -665,23 +688,26 @@ function App() {
     if (from != null) f.setSelectionRange(from, to);
   });
   useEffect(() => taps.draw()); // a draw can repaint a pressed button, or draw its row anew
-  const dialog = dialogOn({ confirm, box, route }), filled = !!start, list = isList(base.page) ? base : listRoute(under);
+  useLayoutEffect(() => { if (shortcuts) { const available = shortcutActions(); if (JSON.stringify(available) !== JSON.stringify(shortcuts)) update({ shortcuts: available }); } }, [shortcuts, home, track, backlogs, width, route, open, gone, lostTrack]);
+  const dialog = dialogOn({ confirm, box, shortcuts, route }), filled = !!start, list = isList(base.page) ? base : listRoute(under);
   useEffect(() => { // behind a dialog nothing takes the focus or a tap; the dialog takes the focus when it opens
     root.querySelector("#page").inert = dialog;
     if (startOpen && route.page !== "start") focusBack();
     startOpen = route.page === "start";
-    if (boxOpen && !box?.open) focusBack();
+    if (boxOpen && !box?.open && !dialog) focusBack();
     boxOpen = !!box?.open;
+    if (shortcutsOpen && !shortcuts && !dialog) focusBack();
+    shortcutsOpen = !!shortcuts;
     if (confirm) root.querySelector(".dlg:not(.upd) .line [data-close]").focus(); // the Update box is drawn before it
     else if (dialog && !root.querySelector(".dlg").contains(document.activeElement)) (root.querySelector(".dlg [data-first]") ?? root.querySelector(".dlg [data-close]")).focus(); // Start's text box, else what closes the dialog
     if (dialog && filled) root.querySelector(".wis [aria-pressed=true]")?.scrollIntoView({ block: "nearest" }); // the issue it was opened for
-  }, [confirm, dialog, route.page, filled, dlgFailed, box?.open, box?.phase]); // a link that was tapped in a dialog can go with its part
+  }, [confirm, dialog, route.page, filled, dlgFailed, box?.open, box?.phase, shortcuts]); // a link that was tapped in a dialog can go with its part
   useEffect(() => { root.querySelector(".wbad")?.scrollIntoView({ block: "nearest" }); }, [said]); // a refusal can be about a question that is not on a phone's screen
   // #page stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
   const open1 = at && { route: base, frame: frameOf(base, width), under, screen, data: track, opened: !!chatOpen, low, fold: low && !document.activeElement?.closest(".tcd"), kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
   return html`<div id="page"><${Lists} at=${place} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} rail=${railNow()} width=${width} track=${open1} /></div>
     <${Toasts} list=${toasts} />${(pending || pendingTrack) && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ ...(pending ? { home: pending, pending: null } : {}), ...(pendingTrack ? { track: pendingTrack, pendingTrack: null } : {}) })}>New data</button>` : null}
-    ${route.page === "start" ? html`<${Start} data=${start} pick=${pick} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${startKey(route.params)} draft=${!!route.params.draft} />` : null}${box?.open ? html`<${UpdateBox} box=${box} back=${hrefOf(route)} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
+    ${route.page === "start" ? html`<${Start} data=${start} pick=${pick} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${startKey(route.params)} draft=${!!route.params.draft} />` : null}${box?.open ? html`<${UpdateBox} box=${box} back=${hrefOf(route)} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}${shortcuts ? html`<${Shortcuts} available=${shortcuts} back=${hrefOf(route)} />` : null}`;
 }
 
 if (state.route) { update({}); render(html`<${App} />`, root); } // update: the title

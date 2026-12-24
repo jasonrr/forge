@@ -9,7 +9,7 @@ import { EMPTY } from "./model.js";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
-import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc, UpdateBox } from "./app/views.js";
+import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc, UpdateBox, Shortcuts } from "./app/views.js";
 import { Chat, pastedFrom, uploadPicture } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
 import { MAX_PICTURE as KEPT } from "./pictures.js";
@@ -97,6 +97,14 @@ test("routeOf leaves any other address to the browser", () => {
   for (const u of ["/release", "/api/home", "/app", "/toString", "https://evil.example/", "//evil.example/", "/\\evil.example/", "http://"]) assert.equal(routeOf(u), null, u);
 });
 
+test("homeKey: direct shortcuts respect typing and held keys", () => {
+  for (const [key, act] of [["?", "help"], ["1", "home"], ["2", "backlog"], ["3", "done"], ["[", "previousTab"], ["]", "nextTab"], ["x", "full"], ["g", "group"], ["t", "theme"], ["\\", "rail"]]) {
+    assert.deepEqual(homeKey(key, [], null), { act }, key);
+    assert.deepEqual(homeKey(key, [], null, { held: true }), {}, key);
+    assert.equal(homeKey(key, [], null, { typing: true }), null, key);
+  }
+});
+
 test("homeKey: moves, acts, and keys that are not Home's", () => {
   const rows = [{ key: "a", lane: "needs" }, { key: "b", lane: "flight" }, { key: "c", lane: "done" }];
   const k = (key, cur, o) => homeKey(key, rows, cur, o);
@@ -113,8 +121,7 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
   assert.equal(k("Escape", "a", { toast: false }), null);
   assert.deepEqual(k("j", "a", { held: true }), { cur: "b" });
   for (const key of ["Enter", "o", "r", "Home"]) assert.deepEqual(k(key, "a", { held: true }), {}, key);
-  assert.equal(k("x", "a"), null);
-  for (const key of ["j", "k", "Enter", "o", "Home", "End", "ArrowDown", "x"]) assert.equal(homeKey(key, [], null), null, key);
+  for (const key of ["j", "k", "Enter", "o", "Home", "End", "ArrowDown"]) assert.equal(homeKey(key, [], null), null, key);
   assert.deepEqual(homeKey("r", [], null), { act: "refresh" });
   assert.deepEqual(homeKey("Escape", [], null, { toast: true }), { act: "toast" });
   assert.deepEqual([homeKey("Escape", rows, "a", { track: true }), homeKey("Escape", rows, "a", { track: true, toast: true }), homeKey("Escape", rows, "a")], [{ act: "close" }, { act: "toast" }, null]);
@@ -402,7 +409,7 @@ test("main.js does what answered says, and decides nothing itself", () => {
   assert.ok(from > src.indexOf("taps.end(tap, result.ok);"));
   const rest = src.slice(from + call.length, src.indexOf("\n};\n", from));
   assert.deepEqual([...rest.matchAll(/\bif \((.*?)\) /g)].map((m) => m[1]), ["next.confirm", "next.closes", "next.stays", "document.activeElement === document.body", "!result.lost", "next.toast", "next.go", "!moves", "next.load"]);
-  assert.match(rest, /if \(next\.confirm\) update\(\{ confirm: \{ \.\.\.next\.confirm, request, track \} \}\);\n  else if \(next\.closes\) update\(\{ confirm: null \}\);\n/);
+  assert.match(rest, /if \(next\.confirm\) update\(\{ confirm: \{ \.\.\.next\.confirm, request, track \}, shortcuts: null \}\);\n  else if \(next\.closes\) update\(\{ confirm: null \}\);\n/);
   assert.equal(rest.split("confirm: null").length, 2);
 });
 
@@ -814,6 +821,16 @@ test("startDrafts says whether a Start work text is kept", () => {
   assert.equal(d.any(), true);
   d.ran(params, pick);
   assert.equal(d.any(), false);
+});
+
+test("Shortcuts: shows only available controls", () => {
+  const draw = (available) => txt(all(html`<${Shortcuts} available=${available} back="/" />`).find((n) => n.props?.role === "dialog"));
+  const list = draw({ list: true, peek: true, tabs: true, full: true, group: true, view: true, theme: true, rail: true });
+  for (const word of ["Home", "Next / previous row", "track tab", "full page", "Group", "Light / dark", "rail"]) assert.ok(list.includes(word), word);
+  const backlog = draw({ list: true, theme: true });
+  assert.ok(!backlog.includes("Toggle peek"));
+  const alone = draw({ tabs: true, theme: true });
+  for (const word of ["Next / previous row", "full page", "Group", "rail"]) assert.ok(!alone.includes(word), word);
 });
 
 test("UpdateBox: what each phase says, and which one button it has", () => {
