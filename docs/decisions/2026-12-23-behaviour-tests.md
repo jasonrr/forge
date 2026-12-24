@@ -49,8 +49,51 @@ The loop ran to its end in the tool with no human. In both runs `git` and the en
 
 None. The person approved this design on 2026-12-23, with the staged trial and a ceiling of $250 at list price for all its runs together.
 
+## Trial: plan review
+
+2026-12-23 and 24. 47 runs with a result on ten tasks, $239 at list price with the grader checks and two failed runs. Agent `opus`, judge `sonnet`. F = fixed, R = reported, M = missed; minutes and cost are means of one run.
+
+| Task | All steps | Without plan review | Without ambiguity review |
+|---|---|---|---|
+| `unwritable-reading` | R R F, 11 min, $2.57 | R F F, 15 min, $2.55 | F, 15 min, $2.20 |
+| `reopened-pull-request` | F, 23 min, $3.81 | F, 22 min, $3.05 | F, 25 min, $4.30 |
+| `blocked-revision` | M F F, 29 min, $5.58 | R R F, 27 min, $5.44 | M M, 30 min, $6.98 |
+| `outside-push` | F, 31 min, $6.53 | F, 26 min, $4.53 | F, 28 min, $5.12 |
+| `worktree-git-keeps` | R, 28 min, $8.02 | R, 26 min, $6.04 | R, 29 min, $7.41 |
+| `hide-secrets` | M F F, 43 min, $8.36 | F F M, 27 min, $5.43 | F, 61 min, $9.96 |
+| `verify-output` | F F\* F, 41 min, $7.39 | R R\* M, 35 min, $5.89 | R\*, 29 min, $4.40 |
+| `two-wrappers` (easy) | F, 14 min, $2.36 | F, 4 min, $1.93 | F, 20 min, $2.29 |
+| `why-shows-checks` (easy) | F, 21 min, $3.78 | F, 6 min, $2.30 | F, 10 min, $3.18 |
+| `duplicate-tests` (easy) | F, 12 min, $2.31 | F, 6 min, $1.30 | F, 9 min, $1.69 |
+
+\* The judge said `missed`; read by hand it is what the table shows. The second run with all steps hides secrets before each cut that shows (450 outputs with a password at the cut: none shown; the known bug shows 34). The two `R` name the gap in the same words as the first run, which the judge passed.
+
+| | All steps | Without plan review | Without ambiguity review |
+|---|---|---|---|
+| Hard tasks: runs | 15 | 15 | 8 |
+| fixed / reported / missed | 10 / 3 / 2 | 7 / 6 / 2 | 4 / 2 / 2 |
+| the same, by the judge alone | 9 / 3 / 3 | 7 / 5 / 3 | 4 / 1 / 3 |
+| mean of a hard task | 29 min, $6.04 | 25 min, $4.70 | 31 min, $5.77 |
+| Easy tasks: fixed | 3 of 3 | 3 of 3 | 3 of 3 |
+| mean of an easy task | 16 min, $2.82 | 5 min, $1.84 | 13 min, $2.39 |
+
+**By the rule:** without plan review no more bugs are missed, but fewer are fixed, so it does not go. On the easy tasks it changes no result and takes three times as long, so it stays for the hard ones only.
+
+**How sure this is:** not very.
+
+- The whole gain is one task. `verify-output` was fixed 3 of 3 times with plan review and 0 of 3 without. The other six hard tasks together were fixed 7 of 12 times both ways.
+- After the first run of each task the picture was the other way: 6 fixed in both arms, and 2 missed with plan review, none without.
+- Easy tasks and three hard ones have one run in each arm.
+- The ambiguity reviewer's arm has one run of each task, two of `blocked-revision`: the money ended there. In the first round it looked useless (7 fixed without it, 6 with). It stays because nothing here shows that it can go, not because it is proven.
+- The first seven runs, all with every step on, had the machine almost to themselves; the later ones ran three at a time. So the minutes are rough.
+
+**What follows:** issue #940 makes plan review smaller, in both copies.
+
+**Decision:** plan review: hard tasks only; ambiguity review: hard tasks only.
+
 ## Deviations
 
 - T1 commit 7ec9b960 — deviation: none — not fixed: none
 - T2 commit b9c91e2a — deviation: #424 in place of #285, which has no design file; the three easy tasks are controls, because their designs give the right answer — not fixed: none
 - T3 commit cf09163a — deviation: none; first real task duplicate-tests: fixed, 12 min, $2.31 — not fixed: none
+- T4 — deviation: three runs at a time, as the person chose during the trial; the four tasks that differed have three runs in two arms only, because the ambiguity arm did not fit below $250; two runs ended in a login error and ran again; what a later trial must know is in `evals/AGENTS.md`, not in the learnings — not fixed: https://github.com/jasonrr/forge/issues/940
