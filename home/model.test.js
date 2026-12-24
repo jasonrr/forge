@@ -1043,6 +1043,7 @@ test("design needed: only an unmerged track that closes the issue replaces the r
 });
 test("design needed: the design is asked to name its issue, in the form that later replaces the row", () => {
   const args = designArgs(12);
+  assert.match(args, / --build-in current-session$/);
   assert.match(args, /^issue #12\b/);
   assert.deepEqual(closed(/"([^"]+)"/.exec(args)[1]), [12]);
 });

@@ -39,7 +39,7 @@ export function closed(text) {
 }
 // What Home's "Write the design" gives brainstorm. It asks for the line closed() reads: without it the work built from the design is not
 // tied to its issue, and Home goes on offering a second design.
-export const designArgs = (n) => `issue #${n} (give the design file this line on its own: "Issue: #${n}")`;
+export const designArgs = (n) => `issue #${n} (give the design file this line on its own: "Issue: #${n}") ${INLINE}`;
 
 // #n references, once each, in order of first appearance; not inside words (abc#9).
 export function linked(text) {
