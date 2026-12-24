@@ -858,3 +858,11 @@ def test_root_record_with_invalid_saved_issue_finishes(bug, monkeypatch, issue):
     advance(bug)
     assert states.name_of(bug["card"]) == "recorded"
     assert posts == [{"repo": "o/r"}]
+
+
+def test_redacts_root_cause_before_display_cut(bug):
+    url = "postgres://bob:ZZZZZ@db.example/x"
+    report(bug, cause="useful " + "a" * (pipeline.ROOT_SHOWN - len("useful postgres://bob:") - 3) + url)
+    settle(bug)
+    shown = (runs.run_dir(bug["card"]) / "root-cause.md").read_text()
+    assert "useful" in shown and "Z" not in shown and "Z" not in core.display(shown)

@@ -56,6 +56,7 @@ from . import (
     progress,
     publish,
     pulls,
+    redact,
     roles,
     runs,
     sandbox,
@@ -598,11 +599,11 @@ def role_footer(run, contract):
 
 def said(text, limit=300):
     """Agent-written text on its way to a person: one line, whitespace collapsed, capped."""
-    return " ".join(str(text).split())[:limit]
+    return " ".join(redact.secrets(str(text)).split())[:limit]
 
 
 def last_line(error):
-    return said((str(error).strip().splitlines() or ["no output"])[-1])
+    return said((redact.secrets(str(error)).strip().splitlines() or ["no output"])[-1])
 
 
 def whole_output(run):
@@ -622,12 +623,14 @@ def verify_failure(run, error):
 def blocked_reason(contract):
     """The first line of the role's blocked note ("(no reason given)" when empty), or None without one. Never
     through a symlink: muster can read what the role cannot, and this text reaches a chat."""
-    blocked = Path(contract["blocked"])
-    if not blocked.is_file() or blocked.is_symlink():
+    from . import pipeline  # lazy: pipeline imports this module at the top
+
+    text = pipeline.blocked_text(contract)
+    if text is None:
         return None
-    with open(blocked, errors="replace") as note:
-        lines = note.read(4096).strip().splitlines()
-    return said(decisions.redact(lines[0])) if lines else "(no reason given)"  # an empty note is still a block
+    lines = text[:4096].strip().splitlines()
+    return said(lines[0]) if lines else "(no reason given)"
+
 
 
 STOP = "Stop the run"
