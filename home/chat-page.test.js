@@ -214,7 +214,6 @@ test("state draws the status piece, and gone ends every open request", () => {
 test("usage and session info change only meta, and the command list draws nothing", () => {
   const s = chatState();
   assert.deepEqual(pieces(s, upd({ sessionUpdate: "usage_update", used: 50, size: 200 }), place).map((p) => p.id), ["meta"]);
-  assert.match(pieces(s, upd({ sessionUpdate: "usage_update", used: 50, size: 200 }), place)[0].html, /data-usage/);
   const m = pieces(s, upd({ sessionUpdate: "session_info_update", model: "Opus <5>" }), place);
   assert.deepEqual(m.map((p) => p.id), ["meta"]);
   assert.ok(m[0].html.includes("Opus &lt;5&gt;") && m[0].html.includes("25%"));
@@ -539,4 +538,14 @@ test("late results do not split reasoning or prose", () => {
     feed(s, [tool("a", "ls"), chunk("hello"), chunk("**think", kind), tool("a","ls","completed","tool_call_update")]);
     assert.match(pieces(s, chunk("ing**", kind), place)[0].html, /<strong>thinking<\/strong>/);
   }
+});
+
+test("model and usage keep the agent and terminal labels", () => {
+  const relay = { id: "s", kind: "claude", model: "claude-sonnet-5-6", term: true, state: "idle" };
+  assert.match(chatTab({ place, relay }), /claude · Sonnet 5\.6 · terminal/);
+  const s = chatState(relay);
+  assert.match(pieces(s, upd({ sessionUpdate: "usage_update", used: 1, size: 2 }), place)[0].html, /claude · Sonnet 5\.6 · terminal · 50%/);
+  assert.match(pieces(s, upd({ sessionUpdate: "session_info_update", model: "<new>" }), place)[0].html, /claude · &lt;new&gt; · terminal · 50%/);
+  assert.deepEqual(pieces(s, upd({ sessionUpdate: "session_info_update" }), place), []);
+  assert.deepEqual(pieces(s, upd({ sessionUpdate: "usage_update" }), place), []);
 });

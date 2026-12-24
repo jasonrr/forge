@@ -45,7 +45,6 @@ export function mountChat(root, { onToast, onChanged }) {
   const log = el("log"), chat = el("chat"), queued = el("queued"), latest = el("latest"), reconnecting = el("reconnecting"), said = el("said");
   const form = root.querySelector('form[action="/chat/send"]'), box = form.querySelector("textarea"), btn = form.querySelector("button.round"), place = (name) => form.querySelector(`[name=${name}]`).value;
   const thumbRow = el("thumbs"), chatbox = root.querySelector(".chatbox"), attach = root.querySelector(".attach");
-  const agent = el("meta")?.textContent;
   const track = place("track"), over = new AbortController(), listen = { signal: over.signal };
 
   // Reuse disclosures by first appearance, including when one row gains a parent.
@@ -243,10 +242,6 @@ export function mountChat(root, { onToast, onChanged }) {
       if (!copy) reconnecting.hidden = true;
       const stay = log.clientHeight > 0 && atEnd(log), p = JSON.parse(e.data), old = el(p.id); // no height: another tab shows, and Chat puts the place back
       draw(p, old);
-      if (p.id === "meta" && el("meta").hasAttribute("data-usage")) {
-        const meta = el("meta");
-        meta.textContent = [agent, meta.textContent].filter(Boolean).join(" · ");
-      }
       const was = pending;
       move(settle(was, { piece: { ...p, known: !!old } }));
       if (was?.lost && !pending) { // the answer was lost, but the message was sent: its text must not go twice. Anything typed since stays.

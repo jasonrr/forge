@@ -60,6 +60,8 @@ A request is answered on the card of the open track (`rail.ask` in its data).
 
 `vendor/assistant-ui.LICENSE` is the licence of the chat's design.
 
+The Chat metadata line shows the agent, its latest reported model, `terminal` for a terminal chat, and context usage when known. Claude family and version IDs are formatted for reading.
+
 ## A terminal chat
 
 A Full access run with a `chat` key and no relay has the Chat tab too (`termOf` and `chatOf` in `server.js`): a live relay wins over a terminal chat in the same worktree, but an ended relay (state `gone`) does not hide it. Its stream is `muster chat watch <card> --session=<the chat id>`, and its stream place carries `term`, `interrupt` and `reply`. `POST /chat/send` runs the loader core's `reply` and `POST /chat/stop` its `interrupt`; the other chat posts answer 400.

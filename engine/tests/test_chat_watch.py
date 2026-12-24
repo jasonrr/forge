@@ -521,3 +521,37 @@ def test_a_child_id_with_a_colon_or_a_long_one_cannot_pass_for_another(run, monk
     assert len(ids) == 4 and len(set(ids)) == 4
     assert "agent-a:b:c" in ids  # the plain child keeps its plain id
     assert all(len(i) < 100 for i in ids)
+
+
+@pytest.mark.parametrize(("kind", "row"), [
+    ("claude", {"type": "assistant", "message": {"model": "claude-sonnet-5-6"}}),
+    ("pi", {"type": "message", "message": {"role": "assistant", "model": "pi-model"}}),
+    ("omp", {"type": "model_change", "modelId": "omp-model"}),
+    ("codex", {"type": "turn_context", "payload": {"model": "codex-model"}}),
+])
+def test_tail_reports_parent_model(kind, row, tmp_path):
+    path = tmp_path / "session.jsonl"
+    path.write_text(json.dumps(row) + "\n" + "".join(user(str(i)) for i in range(250)))
+    tail = chat._Tail(kind)
+    def models():
+        return [e["update"]["model"] for e in tail.read(path) if e.get("update", {}).get("sessionUpdate") == "session_info_update"]
+    assert models() == [row.get("message", row.get("payload", row)).get("model", row.get("modelId"))]
+    assert models() == []
+    assert not [e for e in chat._Tail(kind, child=True).read(path) if e.get("update", {}).get("sessionUpdate") == "session_info_update"]
+
+
+def test_tail_model_switches_and_ignores_bad_rows(tmp_path, monkeypatch):
+    path = tmp_path / "session.jsonl"
+    def row(model, **extra):
+        return json.dumps({"type": "assistant", "message": {"model": model}, **extra}) + "\n"
+    path.write_text(row("old") + user("x" * 300))
+    monkeypatch.setattr(chat, "TAIL", 200)
+    tail = chat._Tail("claude")
+    assert not any(e.get("update", {}).get("model") for e in tail.read(path))
+    with path.open("a") as f:
+        f.write(row("new") + row("<synthetic>") + row("child", isSidechain=True) + row("meta", isMeta=True)
+                + row("compact", isCompactSummary=True) + row(None) + row("x" * 257) + '{}\n[]\n')
+    assert [e["update"]["model"] for e in tail.read(path) if e.get("update", {}).get("model")] == ["new"]
+    with path.open("a") as f:
+        f.write(row("new") + row("next"))
+    assert [e["update"]["model"] for e in tail.read(path) if e.get("update", {}).get("model")] == ["next"]

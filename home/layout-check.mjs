@@ -567,7 +567,7 @@ async function main() {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
       const path9 = beside ? "/?peek=/w/feat-x&tab=chat" : chat9, size9 = width + "x" + height + (beside ? "-peek" : "");
       await go(path9 + "&in=herdr", shown9);
-      await run("document.querySelector('#meta').textContent = 'claude · terminal · 42% of context'");
+      await run("document.querySelector('#meta').textContent = 'claude · Sonnet 5.6 · terminal · 42% of context'");
       if (mobile) for (const fault of await run("(" + (() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect(), label = document.querySelector("#reconnecting");
         const height = box("#log").height, faults = [];
