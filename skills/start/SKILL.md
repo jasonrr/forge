@@ -14,6 +14,7 @@ What you were given may end with flags: `--mode ask|auto|yolo`, `--sandboxed` an
 
 - `--mode <mode>` is the mode for this work in this session. It wins over the dev-loop file's `mode:` line, and every skill you route to uses it (**The mode** under **Starting a run** below). When a skill dispatches a build session into its own space, the brief always carries the line `mode: <mode>`, `ask` too, and a line `<name>: <value>` for each other setting the human gave. When a skill starts a run, it passes `--mode <mode>` to the launch.
 - `--sandboxed` means the human already answered "Where does it work?" with **Sandboxed**. No skill asks it again in this work. When it cannot hold (a paused track, or no run can start on this machine), say so in one line and drop it: it no longer counts, and you never send it on.
+- `--build-in current-session` means Home already opened the agent for this work. For Full access, keep this session through /forge:plan and /forge:build in every mode. This flag alone leaves the Sandboxed choice open. Reuse the unfinished track's worktree. If **Where you are** requires a new worktree, follow **Create** and **No multiplexer, or no window** even with a window. Open no second space.
 - `--agent <kind>` is the agent kind a run's launch takes.
 
 When you send the work on with `/forge:start` (the **In a multiplexer with a window** sub-bullet below), send the flags you still hold, never a dropped `--sandboxed`.

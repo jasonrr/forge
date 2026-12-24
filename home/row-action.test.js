@@ -57,11 +57,11 @@ test("the walk, model.js: rowAction says what each kind of row offers", () => {
   const step = (name) => { const c = CASES.find((x) => x.name === name); return rowAction(c.lane, c.row, here).step; };
   assert.deepEqual(step("an issue of the backlog"), { kind: "issue", label: "Start", issue: 7, root: "/r/forge", on: null });
   assert.deepEqual(step("a paused issue in Up next"), { kind: "issue", label: "Resume", issue: 8, root: "/r/forge", on: null });
-  assert.deepEqual(step("design needed").task.skill, "brainstorm"); assert.deepEqual(step("start needed").task, { skill: "start", args: "#12 --build-with full-access" });
+  assert.deepEqual(step("design needed").task.skill, "brainstorm"); assert.deepEqual(step("start needed").task, { skill: "start", args: "#12 --build-with full-access --build-in current-session" });
   assert.deepEqual(step("a draft"), { kind: "draft", label: "Plan", slug: "ring", root: "/r/forge" });
   assert.deepEqual(step("a track whose agent asks"), { kind: "focus", label: "Open agent", address: "t3" });
   assert.deepEqual(step("a merged track"), { kind: "remove", label: "Remove worktree" });
-  assert.deepEqual(step("a track with no agent"), { kind: "agent", label: "Start", path: "/w/x", task: { skill: "start" } });
+  assert.deepEqual(step("a track with no agent"), { kind: "agent", label: "Start", path: "/w/x", task: { skill: "start", args: "--build-in current-session" } });
 });
 
 test("a Make it live row offers Done and no step; another problem row offers nothing", () => {

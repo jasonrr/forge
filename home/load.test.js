@@ -781,7 +781,7 @@ test("pause: reads the engine, checks the track and its branch, then starts the 
 test("step: reads the engine, checks the row, its label and its branch, then starts the step's agent", async () => {
   let e = engineOf([], [], onBranch("feat/x"));
   assert.deepEqual(await e.L.step(rowOf(aTrack()), { ...e.o, label: "Start", branch: "feat/x" }), { done: { text: null, bad: false, folder: "/w/x", opened: undefined } });
-  assert.equal(e.reads(), 1); assert.deepEqual(openedBy(e), [["/w/x", "/forge:start"]]);
+  assert.equal(e.reads(), 1); assert.deepEqual(openedBy(e), [["/w/x", "/forge:start --build-in current-session"]]);
   assert.deepEqual(await e.L.step(rowOf(aTrack()), { ...e.o, label: "Build", branch: "feat/x" }), { refused: "This row changed. It now shows “Start”. Nothing ran." });
   for (const find of [() => null, rowOf(aTrack({ run: { card: "c9", state: "working" } })), rowOf(aTrack({ agents: [{ address: "t1", status: "working" }] })), rowOf(aTrack({ path: null, pr: { url: "u" } }))]) {
     e = engineOf([], [], onBranch("feat/x"));

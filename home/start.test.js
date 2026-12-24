@@ -58,7 +58,7 @@ test("POST /next starts the track's agent once", async () => {
   assert.equal(f.opened.length, 1);
   assert.equal(f.opened[0].folder, "/w/feat-x");
   assert.deepEqual(f.opened[0].argv, ["claude"]);
-  assert.equal(f.opened[0].task, "/forge:start");
+  assert.equal(f.opened[0].task, "/forge:start --build-in current-session");
   assert.ok((await said(app)).includes("Agent started in /w/feat-x"));
   seed(f);
   await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
@@ -109,15 +109,15 @@ test("GET /api/start asks which repository", async () => {
   assert.equal(JSON.parse(r.body).error, "No such repository.");
 });
 
-test("POST /start from scratch makes a worktree and opens the agent", async () => {
+test("POST /start from scratch makes one worktree and keeps the build in the terminal session", async () => {
   const { f, app } = setup({}, gitOk);
-  const r = await app(POST("/start", scratch));
+  const r = await app(POST("/start", { ...scratch, how: "terminal" }));
   assert.equal(r.status, 303);
-  assert.ok(f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree") && c.args.includes("add")));
+  assert.equal(f.calls.filter((c) => c.cmd === "git" && c.args.includes("worktree") && c.args.includes("add")).length, 1);
   assert.equal(f.opened.length, 1);
   assert.equal(f.opened[0].folder, "/home/u/.forge/worktrees/forge/feat-fix-the-thing");
   assert.deepEqual(f.opened[0].argv, ["codex", "--no-daemon", "--dangerously-bypass-approvals-and-sandbox"]);
-  assert.equal(f.opened[0].task, "$forge:start Fix the thing\n\n--mode auto --build-with full-access");
+  assert.equal(f.opened[0].task, "$forge:start Fix the thing\n\n--mode auto --build-with full-access --build-in current-session");
   assert.ok((await said(app)).includes("Agent started in /home/u/.forge/worktrees/forge/feat-fix-the-thing"));
 });
 
@@ -310,7 +310,7 @@ test("a draft: GET /api/start names it, POST /start plans it", async () => {
   assert.ok(d.line.includes("It starts from the approved design docs/decisions/2026-12-06-web-home.md."));
   await app(POST("/start", { repo: "/r/forge", draft: "web-home", way: "full-access", mode: "yolo", agent: "claude" }));
   assert.equal(f.opened[0].folder, "/r/forge");
-  assert.equal(f.opened[0].task, "/forge:plan docs/decisions/2026-12-06-web-home.md --mode yolo --build-with full-access");
+  assert.equal(f.opened[0].task, "/forge:plan docs/decisions/2026-12-06-web-home.md --mode yolo --build-with full-access --build-in current-session");
   assert.equal(f.opened[0].mode, "yolo"); // the picked mode, not the dev-loop file's (#880)
 });
 
