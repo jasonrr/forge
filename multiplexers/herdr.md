@@ -8,7 +8,7 @@
 
 ### Checkout
 
-herdr makes the checkout, at the path the command names.
+herdr makes the checkout, at the path the command names. `<repo-root>` is the main checkout, never a linked worktree: `$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`.
 
 Run `herdr worktree create --cwd <repo-root> --branch <type>/<slug> --path "$HOME/.forge/worktrees/$(basename "<repo-root>")/<type>-<slug>" --label "<title>" --no-focus`; read `.result.root_pane.pane_id` (workspace at `.result.workspace.workspace_id`, checkout at `.result.workspace.worktree.checkout_path`).
 
