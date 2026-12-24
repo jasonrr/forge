@@ -463,6 +463,12 @@ async function main() {
     await step("the way back", ["a.tbk", "Home"], at("/?repo=%2Fr%2Fforge&group=status", "!!document.querySelector('.hrow.hst')"));
     if ((await run("window.__same")) !== 1) lines.push("walk: the page loaded again");
     // The peek at each kind of width: beside the list with nothing over it, or, where the list has no room, alone at the same address.
+    // A tap at the moment the first draw is in the page, before a frame: the app hears it (#948).
+    const { identifier: early } = await send("Page.addScriptToEvaluateOnNewDocument", { source: "new MutationObserver((_, o) => { const b = document.querySelector('button[data-update=open]'); if (b) { o.disconnect(); window.__early = 1; b.click(); } }).observe(document, { childList: true, subtree: true })" });
+    await send("Page.navigate", { url: base + "/" });
+    await until("!!document.querySelector('.dlg.upd')");
+    if (!(await run("window.__early === 1 && !!document.querySelector('.dlg.upd')"))) lines.push("walk: a tap on Update right after the first draw is lost");
+    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: early });
     // The Update box, from the button that is drawn at each width; Escape closes it and the focus goes back.
     for (const width of [1280, 390]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 900 });
