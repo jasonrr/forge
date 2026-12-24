@@ -60,7 +60,7 @@ A Full access run has a shorter path. The hook in a person's own session runs `m
 | Step | What happens |
 |---|---|
 | `debug`, `root-cause` | A bug run only. A debugger finds the root cause; then a request asks what to do with it. |
-| `plan`, `plan-review` | A design run, or a bug run with a fix. A planner writes the plan. Two reviewers read it; after a fix round, one reviewer checks the findings. |
+| `plan`, `plan-review` | A design run, or a bug run with a fix. A planner writes the plan. One reviewer reads it; after a fix round, one reviewer checks the findings. |
 | `coder`, `review` | Once for each task: a coder writes it, a reviewer reads it. |
 | `branch-review`, `branch-fix`, `branch-rereview` | Up to three reviewers read the whole branch. A coder fixes blocking findings, and a reviewer checks the fix. |
 | `conclude` | muster removes the plan file from the branch and marks the pull request ready. |

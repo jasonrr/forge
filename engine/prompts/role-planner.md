@@ -23,5 +23,6 @@ $standard_plan_format
 
 You are finished when the plan file your brief names exists and every part of what your brief asks for (of a
 design, each part of its Chosen approach) is in a task of that shape. A part you cannot plan is a reason for
-BLOCKED.md, never a reason to leave it out or to move it under `## Not in this plan`. Muster reads the file each time you end a turn; reviewers then attack
-it, and their findings come back to you.
+BLOCKED.md, never a reason to leave it out or to move it under `## Not in this plan`. Muster reads the file each time you end a turn; a reviewer then attacks
+it, and findings come back to you. Put a requested check in the relevant task steps and verification.
+If that needs a scope change, write why in `$scratch/BLOCKED.md`.
