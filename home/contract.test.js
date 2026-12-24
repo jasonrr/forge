@@ -378,3 +378,14 @@ test("Sandboxed questions and finished work appear in Home; coordinators check w
   assert.ok(skill("coordinate").includes("Nothing wakes you."));
   assert.doesNotMatch(skill("coordinate"), /the human is paged|the run reports itself|nobody hears when it ends/);
 });
+
+test("start: the skill and Home make a worktree in the same folder", () => {
+  assert.ok(skill("start").includes('P="$HOME/.forge/worktrees/$(basename "$ROOT")/<branch with / replaced by ->"'));
+  assert.ok(readFileSync(new URL("./load.js", import.meta.url), "utf8").includes('/.forge/worktrees/${repoName}/${branch.replace('));
+});
+test("herdr: each worktree create names forge's folder", () => {
+  const made = adapter("herdr").match(/`herdr worktree create --cwd [^`]*`/g);
+  assert.equal(made.length, 2);
+  assert.ok(made[0].includes('--path "$HOME/.forge/worktrees/$(basename "<repo-root>")/<type>-<slug>"'));
+  assert.ok(made[1].includes('--path "$P"')); // the Path step of skills/start/SKILL.md
+});

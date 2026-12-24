@@ -79,7 +79,7 @@ or malformed.
 | `auto_approvers` | `[]` | Bots allowed to start work on their own issues. See [automatic approvals](#automatic-approvals). |
 | `repos` | (required) | A list of `owner/name` (cloned at `clone_root/<name>`) or `owner/name=/abs/clone/path`. Add `@base` to name the base branch (`you/app@develop`, `you/site=/srv/site@master`). See [base branch](#base-branch). |
 | `clone_root` | `~/Code` | Where clones live when an entry gives no path. |
-| `worktrees` | `~/.herdr/worktrees` | herdr's worktree directory, which herdr-core shares. Orca uses its own, `~/orca/workspaces`. |
+| `worktrees` | `~/.forge/worktrees` | Where runs' worktrees go, on every multiplexer except Orca, which uses its own `~/orca/workspaces`. A change applies to new worktrees; a run keeps the checkout it has. |
 | `branch_prefix` | `muster/` | Issue branches are named `<prefix><issue number>`. Must be non-empty and used only by Muster, because cleanup treats worktrees on those branches as its own. |
 
 With an agent kind that has roles on your multiplexer (Claude Code or Codex; pi and omp on herdr, herdr-core or Orca), a labelled bug starts a debugger run and any
@@ -190,7 +190,7 @@ The herdr TUI stays the default. Set `multiplexer: orca` to run new work in Orca
 
 The Herdr desktop app's core (`hc`) is a third multiplexer. Set `multiplexer: herdr-core` to run new work there.
 
-- Worktrees go where the `worktrees` setting says (default `~/.herdr/worktrees`, the app's own layout).
+- Worktrees go where the `worktrees` setting says (default `~/.forge/worktrees`).
 - With no window open, Muster opens Herdr in the background. A run that still finds no window runs hidden.
 - Find a hidden run with `hc ls --label muster.path=<path>`. Give it a tab with
   `herdr-app do terminal.keep --terminal <name>`, or watch it with `hc attach <name>` (Ctrl+\ detaches).

@@ -115,10 +115,10 @@ test("POST /start from scratch makes a worktree and opens the agent", async () =
   assert.equal(r.status, 303);
   assert.ok(f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree") && c.args.includes("add")));
   assert.equal(f.opened.length, 1);
-  assert.equal(f.opened[0].folder, "/home/u/.herdr/worktrees/forge/feat-fix-the-thing");
+  assert.equal(f.opened[0].folder, "/home/u/.forge/worktrees/forge/feat-fix-the-thing");
   assert.deepEqual(f.opened[0].argv, ["codex", "--no-daemon", "--dangerously-bypass-approvals-and-sandbox"]);
   assert.equal(f.opened[0].task, "$forge:start Fix the thing\n\n--mode auto --build-with full-access");
-  assert.ok((await said(app)).includes("Agent started in /home/u/.herdr/worktrees/forge/feat-fix-the-thing"));
+  assert.ok((await said(app)).includes("Agent started in /home/u/.forge/worktrees/forge/feat-fix-the-thing"));
 });
 
 const JSONS = { headers: { accept: "application/json" } };

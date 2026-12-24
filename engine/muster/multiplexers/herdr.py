@@ -78,8 +78,8 @@ def api(method, params):
 
 
 def worktree_path(clone, branch):
-    """herdr's own worktree layout (<worktrees.directory>/<repo>/<branch-slug>); passed as --path so a launch
-    knows its checkout before it exists."""
+    """<worktrees setting>/<repo>/<branch with / as ->; passed as --path so a launch knows its checkout before it
+    exists."""
     return str(core.worktrees_dir() / Path(clone).name / branch.replace("/", "-"))
 
 

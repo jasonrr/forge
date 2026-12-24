@@ -221,7 +221,7 @@ test("snap: null without a snapshot; prs only when both lists exist", () => {
 const entry = (name) => ({ name, isDirectory: () => true });
 test("localFolders: the list file, then each worktrees entry with its sub-directories", async () => {
   const dirs = { "/home/u/.herdr/worktrees": [entry("forge"), entry("other")], "/home/u/.herdr/worktrees/forge": [entry("feat-x"), entry("fix-y")], "/home/u/.herdr/worktrees/other": [] };
-  const fs = { readText: async () => "# c\n~/a\n\n/b # x\n", readdir: async (p) => dirs[p] };
+  const fs = { readText: async () => "# c\n~/a\n\n/b # x\n", readdir: async (p) => dirs[p] ?? [] };
   const w = "/home/u/.herdr/worktrees";
   assert.deepEqual(await load.localFolders(fs, "/home/u", "/list"), [{ on: null, paths: ["/home/u/a"] }, { on: null, paths: ["/b"] },
     { on: null, paths: [w + "/forge", w + "/forge/feat-x", w + "/forge/fix-y"] }, { on: null, paths: [w + "/other"] }]);
@@ -234,6 +234,15 @@ const gitAt = (roots) => (cmd, args, opts) => {
   if (cmd === "true") { if (opts.on === "dead") throw new Error("down"); return ok(""); }
   return bad;
 };
+test("localFolders: forge's folder first, then Herdr's, each repository a group", async () => {
+  const f = "/home/u/.forge/worktrees", h = "/home/u/.herdr/worktrees";
+  const dirs = { [f]: [entry("forge")], [f + "/forge"]: [entry("feat-new")], [h]: [entry("forge")], [h + "/forge"]: [entry("feat-old")] };
+  const fs = { readText: async () => "", readdir: async (p) => { if (!dirs[p]) throw new Error("no such folder"); return dirs[p]; } };
+  assert.deepEqual(await load.localFolders(fs, "/home/u", "/list"), [{ on: null, paths: [f + "/forge", f + "/forge/feat-new"] }, { on: null, paths: [h + "/forge", h + "/forge/feat-old"] }]);
+  delete dirs[f];
+  assert.deepEqual(await load.localFolders(fs, "/home/u", "/list"), [{ on: null, paths: [h + "/forge", h + "/forge/feat-old"] }]);
+});
+
 test("discoverRepos: dedupes by root, tries a group's paths in order, sorts by folder name", async () => {
   const f = fake(gitAt({ "/z/b": "/z/b", "/y/b": "/z/b", "/a/c": "/a/c", "/q": "/q" }), {
     folders: async () => ({ groups: [{ on: null, paths: ["/z/b"] }, { on: null, paths: ["/y/b"] }, { on: null, paths: ["/nope", "/a/c", "/q"] }], machines: [], ready: true }) });
@@ -472,7 +481,7 @@ test("prepareStart Sandboxed: no command; a paused issue is refused", async () =
 });
 test("prepareStart Full access: free branch", async () => {
   const f = fake((cmd, args) => (args.includes("show-ref") ? bad : ok(""))), L = createLoader(f.A), b = model.branchFor(issue5, "Add ring");
-  const r = await ps(L), path = "/home/u/.herdr/worktrees/forge/" + b.replace(/\//g, "-");
+  const r = await ps(L), path = "/home/u/.forge/worktrees/forge/" + b.replace(/\//g, "-");
   assert.deepEqual(SS(f), ["fetch -q origin main", `show-ref --verify --quiet refs/heads/${b}`, `show-ref --verify --quiet refs/heads/${b}`, `worktree add --no-track -b ${b} ${path} origin/main`]);
   assert.equal(r.ok, true); assert.equal(r.path, path);
 });

@@ -49,7 +49,7 @@ def own_shell(t):
     argv = fg.get("argv") or []
     return bool(argv) and program(argv[0]) in SHELLS and fg.get("pid") == (t or {}).get("pid")
 
-# The app's own worktree layout is herdr's: <worktrees setting>/<repo>/<branch with / as ->.
+# The same layout as herdr's: <worktrees setting>/<repo>/<branch with / as ->.
 worktree_path = herdr.worktree_path
 
 

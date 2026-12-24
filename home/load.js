@@ -18,15 +18,16 @@ export const AGENTS = "forge.agents"; // shared.json: each machine's knownAgents
 export const MUSTER = "forge.muster."; // shared.json, per machine ("" = this computer): { at, files? } (model.js musterEntry)
 export const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }; // the last resort when no list names an installed agent
 
-// The local part of discovery: the paths listed in the forge-repos file (one per line, # comments, ~ allowed), then each entry of ~/.herdr/worktrees with its sub-directories.
+// The local part of discovery: the paths listed in the forge-repos file (one per line, # comments, ~ allowed), then each entry of ~/.forge/worktrees and of ~/.herdr/worktrees (Herdr's own worktree menu, and forge before 2026-12-24) with its sub-directories.
 // fs: { readText(path), readdir(path, { withFileTypes: true }) }, both Promises. Unreadable is no lines or no entries.
 export async function localFolders(fs, home, listFile) {
   const groups = [], listed = (await fs.readText(listFile).catch(() => null)) ?? "";
   for (const line of listed.split("\n")) { const p = line.replace(/#.*/, "").trim(); if (p) groups.push({ on: null, paths: [p.replace(/^~(?=\/|$)/, home)] }); }
-  const base = `${home}/.herdr/worktrees`;
-  for (const e of await fs.readdir(base, { withFileTypes: true }).catch(() => [])) {
-    const p = `${base}/${e.name}`;
-    groups.push({ on: null, paths: [p, ...(await fs.readdir(p, { withFileTypes: true }).catch(() => [])).filter((k) => k.isDirectory()).map((k) => `${p}/${k.name}`)] });
+  for (const base of [`${home}/.forge/worktrees`, `${home}/.herdr/worktrees`]) {
+    for (const e of await fs.readdir(base, { withFileTypes: true }).catch(() => [])) {
+      const p = `${base}/${e.name}`;
+      groups.push({ on: null, paths: [p, ...(await fs.readdir(p, { withFileTypes: true }).catch(() => [])).filter((k) => k.isDirectory()).map((k) => `${p}/${k.name}`)] });
+    }
   }
   return groups;
 }
@@ -272,7 +273,7 @@ export function createLoader(A) {
       if (r.code !== 0) throw new Error(`can't check origin for ${b}: ${(r.stderr || "git ls-remote failed").trim()}`);
       return true;
     },
-    // That machine's home: Herdr's worktree path rule is ~/.herdr/worktrees/<repo>/<branch-with-dashes> on the space's machine. Pattern: mods/worktree/main.js:136.
+    // That machine's home: a worktree goes in ~/.forge/worktrees/<repo>/<branch-with-dashes> on the space's machine.
     async homeOf(on) {
       if (!on) return A.home();
       const r = await A.exec("sh", ["-c", 'printf %s "$HOME"'], { on }); // rejects if unreachable: start()'s catch shows it
@@ -303,7 +304,7 @@ export function createLoader(A) {
       const at = mode ?? modeOf(lines ?? "");
       return A.openAgent({ folder: path, on, argv: withModel(launchArgv(agent), model && modelFor(agent.key, model, lines)), task: text, ...(how ? { how } : {}), ...(neverAsks(agent.key, at) ? { mode: at } : {}) });
     },
-    // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo. Sandboxed makes none: the agent
+    // Always a worktree (the design: a track is a worktree), in forge's own folder (Herdr's sidebar groups spaces by git repository, not by path). Sandboxed makes none: the agent
     // reads the work, then starts a run. Gives { ok, path, task } for the caller to open, or { ok: false, message }; errors are thrown.
     async prepareStart({ root, on, base, repoName, issue, title, brief, alsoIssue, mode, agent, way, say, call, pictures = [] }) {
       const fromPaused = pausedBranch(issue) !== null; let branch = branchFor(issue, title);
@@ -328,7 +329,7 @@ export function createLoader(A) {
         if (!f.ok) throw new Error(`could not fetch ${branch} from origin`);
         exists = true;
       } else if (fromPaused && exists && await onOrigin(branch)) await this.git(["fetch", "-q", "origin", `${branch}:${branch}`], root, on); // fast-forward a stale local paused branch; a non-ff or checked-out branch is left as is
-      const path = `${await this.homeOf(on)}/.herdr/worktrees/${repoName}/${branch.replace(/\//g, "-")}`; // Herdr's worktree path rule: branch with / as -
+      const path = `${await this.homeOf(on)}/.forge/worktrees/${repoName}/${branch.replace(/\//g, "-")}`; // branch with / as -, the same path skills/start/SKILL.md makes
       const reserved = this.worktreeRefusal({ root, on, branch, path });
       if (reserved) return { ok: false, message: reserved };
       const r = await A.exec("git", [...GIT, "worktree", "add", ...(exists ? [path, branch] : ["--no-track", "-b", branch, path, base])], { cwd: root, on });

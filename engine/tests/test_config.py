@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import config
+from muster import config, core
 
 real_muster_bin = config.muster_bin
 
@@ -250,6 +250,10 @@ def test_no_rule_is_set_by_default():
         assert config.repo_value(key, "o/a") is None
     assert config.merge_paths("o/a") == []
     config.require()
+
+
+def test_worktrees_go_in_forges_own_folder_by_default():
+    assert core.worktrees_dir() == Path("~/.forge/worktrees").expanduser().resolve()
 
 
 def test_a_whole_set_of_rules_passes():

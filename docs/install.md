@@ -117,7 +117,7 @@ It installs web Home as a launchd agent that starts at login, at `http://127.0.0
 
 A run of the script replaces the earlier options, so give all of them each time.
 
-Web Home finds repositories from the multiplexer on its own machine and in `~/.herdr/worktrees`. To add another, write its path in `~/.config/herdr-app/forge-repos`, one on each line. `#` comments and `~` are allowed.
+Web Home finds repositories from the multiplexer on its own machine and in `~/.forge/worktrees` and `~/.herdr/worktrees`. To add another, write its path in `~/.config/herdr-app/forge-repos`, one on each line. `#` comments and `~` are allowed.
 
 It shows runs when `muster` is set up on the same machine.
 
