@@ -594,7 +594,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return { stream: (write, onClose, closed = () => false) => {
         let timer = null, poll = null, child = null, ended = false, quiet = null, caught = false, heard = false, starting = false;
         const opened = Date.now();
-        const state = chatState(), sent = new Map(), held = new Map();
+        const state = chatState(relay), sent = new Map(), held = new Map();
         const cleanup = () => { ended = true; clearTimeout(timer); clearTimeout(poll); clearTimeout(quiet); held.clear(); child?.stop(); };
         onClose(() => { cleanup(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place
         streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1); // counted here, after the handler: a reader that left while Home looked never runs its handlers

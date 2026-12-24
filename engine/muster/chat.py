@@ -416,6 +416,7 @@ class _Tail:
 
     def __init__(self, kind, child=False):
         self.kind, self.offset, self.rest, self.q, self.first, self.child = kind, 0, b"", 0, True, child
+        self.model = None
 
     def read(self, path):
         """The events of the new complete lines, numbered, with the notice of the first read when it cut."""
@@ -438,11 +439,27 @@ class _Tail:
         lines = (self.rest + data).split(b"\n")
         self.rest = lines.pop()
         found = []
+        model = None
         for line in lines:
             try:
                 row = json.loads(line)
             except (ValueError, RecursionError):  # RecursionError: a line of 200 000 "[" is not a ValueError
                 continue
+            if not self.child and isinstance(row, dict):
+                msg = row.get("message") if isinstance(row.get("message"), dict) else {}
+                payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+                candidate = None
+                if self.kind == "claude" and row.get("type") == "assistant" and not any(row.get(k) for k in ("isSidechain", "isMeta", "isCompactSummary")):
+                    candidate = msg.get("model")
+                elif self.kind in ("pi", "omp"):
+                    if row.get("type") == "message" and msg.get("role") == "assistant":
+                        candidate = msg.get("model")
+                    elif row.get("type") == "model_change":
+                        candidate = row.get("modelId")
+                elif self.kind == "codex" and row.get("type") == "turn_context":
+                    candidate = payload.get("model")
+                if isinstance(candidate, str) and candidate.strip() and len(candidate) <= 256 and candidate != "<synthetic>":
+                    model = candidate
             if self.child and isinstance(row, dict):
                 row = {**row, "isSidechain": False}  # Claude marks every line of a child's file
             found += events(self.kind, row)
@@ -451,6 +468,9 @@ class _Tail:
             # ponytail: the tail of the file only; an index of the file if a person needs older messages in Home
             found, notice = found[-FIRST:], [{"kind": "notice", "text": "Earlier messages are in the terminal."}]
         self.first = False
+        if model and model != self.model:
+            self.model = model
+            found.append({"kind": "update", "update": {"sessionUpdate": "session_info_update", "model": model}})
         for e in found:
             if e["kind"] == "said":
                 self.q += 1
