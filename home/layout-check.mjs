@@ -1083,7 +1083,13 @@ async function main() {
       await go("/backlog?repo=%2Fr%2Fforge&by=agent&label=bug&q=unmatched", "location.pathname === '/backlog' && " + noMatch);
       await hitFilter(clear, at("/backlog?repo=%2Fr%2Fforge&by=agent&label=bug"));
     }
-    await size(390, 600); await go("/backlog?repo=/r/forge&label=bug", "!!document.querySelector('#bl li')");
+    await size(390, 600); await go("/backlog?repo=/r/forge", "document.querySelectorAll('#bl li').length === 12");
+    await sure("Done counts across repos", "document.querySelector('.hviews [data-view=done] .num')?.textContent === '1'");
+    await hitFilter(".hglass", editing); await send("Input.insertText", { text: "number 2" });
+    await hitFilter(".htop h1", "document.querySelector('.hviews').checkVisibility() && !document.querySelector('.hsearch [name=q]').value && document.querySelectorAll('#bl li:not([hidden])').length === 12");
+    await hitFilter(".hrepos", "document.querySelector('#repos').open");
+    await hitFilter("#repos a", "document.querySelectorAll('#bl li:not([hidden])').length === 13");
+    await go("/backlog?repo=/r/forge&label=bug", "!!document.querySelector('#bl li')");
     await hitFilter(".hglass", editing); await send("Input.insertText", { text: "Issue number 2" });
     await sure("live issue count", "document.querySelector('.htop .hresult').textContent.startsWith('1 of ')");
     await hitFilter(".hsearch .herase", "document.querySelector('.htop .hresult').textContent.startsWith('8 of ')");

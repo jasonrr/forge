@@ -178,7 +178,7 @@ const ViewBar = ({ at, repo, home, backlogs, off, find, name, result, active }) 
       ${!choices.length ? "None available" : null}</details>`)}
       <div class="hgroup">Group by${["repo", "status"].map((g) => html`<a aria-current=${at.group === g ? "true" : null} href=${placeHref({ ...at, group: g })}>${g === "repo" ? "Repo" : "Status"}${at.group === g ? " ✓" : ""}</a>`)}</div>
       <a class="hreset" href=${clear}>Clear all filters</a></${Picker}>` : null}
-  </div>` : null}<nav class="hviews" aria-label="Views">${VIEWS.map(([v, name]) => { const n = v === "done" ? null : countOf(v, null, home, backlogs);
+  </div>` : null}<nav class="hviews" aria-label="Views">${VIEWS.map(([v, name]) => { const n = countOf(v, null, home, backlogs);
     return html`<a key=${v} class=${at.view === v ? "on" : null} data-view=${v} href=${placeHref(toView(at, v))} aria-current=${at.view === v ? "page" : null} aria-label=${name + (n === null ? "" : ", " + plural(n, v === "backlog" ? "open issue" : "track", v === "backlog" ? "open issues" : "tracks"))}><${Icon} name=${"v-" + v} />${n === null ? null : html`<span class="num">${n}</span>`}</a>`; })}</nav><${StartLink} off=${off} repo=${repo} cls=" round"><${Icon} name="plus" /></${StartLink}></div>`; };
 
 // One empty state (screenOf in logic.js): what is empty, why, and one next action.

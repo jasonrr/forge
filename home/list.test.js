@@ -275,7 +275,7 @@ test("the toolbar scopes Needs you and Start while the view counts stay global",
   assert.ok(!page({}, { home: HOME([], { repos: [], here: null }) }).some((n) => has(n, "hfilter")));
   assert.deepEqual([txt(one(filter, "hneeds")), one(filter, "hneeds").props.href], ["Needs you 1", "/?repo=%2Fr%2Fa&needs=1"]);
   assert.equal(one(filter, "hsearch").kids.find((n) => n.props.name === "q").props.placeholder, "Search tracks");
-  assert.deepEqual(one(walk(bar.kids), "hviews").kids.map((n) => [n.props["aria-label"], n.props["aria-current"]]), [["Home, 2 tracks", "page"], ["Backlog, 3 open issues", null], ["Done this week", null]]);
+  assert.deepEqual(one(walk(bar.kids), "hviews").kids.map((n) => [n.props["aria-label"], n.props["aria-current"]]), [["Home, 2 tracks", "page"], ["Backlog, 3 open issues", null], ["Done this week, 0 tracks", null]]);
   assert.deepEqual([one(walk(bar.kids), "round").props.href, one(walk(bar.kids), "round").props["aria-label"]], ["/start?repo=%2Fr%2Fa", "Start work"]);
   assert.equal(one(page({ view: "done", repo: "/r/a" }), "hneeds").props.href, "/?repo=%2Fr%2Fa&needs=1");
   const picked = page({ group: "status", status: "work", needs: true });

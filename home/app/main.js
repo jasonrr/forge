@@ -422,7 +422,7 @@ const onSubmit = async (e) => {
   if (e.target.inert || held(e.submitter)) return e.preventDefault(); // a tap that answers the same thing is on its way
   if (/^\/chat\/(?!end$)/.test(e.target.getAttribute("action"))) return; // chat.js posts the chat's forms; End session asks first, so it and its confirm are posted here
   if (e.target.matches(".docedit")) return saveDoc(e);
-  if (e.target.matches(".hsearch")) { e.preventDefault(); finishSearch(); if (state.route.page !== "backlog") return; return go(routeOf("/backlog?" + new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v)))); } // Enter in the search box: a new route
+  if (e.target.matches(".hsearch")) { e.preventDefault(); finishSearch(true); if (state.route.page !== "backlog") return; return go(routeOf("/backlog?" + new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v)))); } // Enter in the search box: a new route
   const form = e.target, start = form === startForm(), typing = start && { params: state.route.params, pick: state.pick }, focused = document.activeElement, by = e.submitter, body = new URLSearchParams(start ? pairsOf(startBody(state.start, state.pick) ?? {}) : new FormData(form)), action = form.getAttribute("action"); // getAttribute: a field named "action" would hide form.action
   e.preventDefault();
   if (start && !body.has("repo")) return; // something is missing: the button says what
@@ -632,10 +632,15 @@ const focusSearch = () => {
   box.closest(".hbar").classList.add("editing");
   box.focus();
 };
-const finishSearch = () => {
+const finishSearch = (submitted = false) => {
   const form = root.querySelector(".hsearch");
   form.closest(".hbar").classList.remove("editing");
   if (form.contains(document.activeElement)) document.activeElement.blur();
+  // A dismissed phone search must not leave a hidden issue query filtering the rows.
+  if (!submitted && state.route.page === "backlog" && !form.checkVisibility()) {
+    searchInput().value = state.route.params.q ?? "";
+    filterBacklog();
+  }
 };
 // A live track search has one Back step and does not reload an open peek on each keystroke.
 const searchTracks = (box) => {
@@ -688,7 +693,7 @@ function App() {
     root.addEventListener("focusin", (e) => {
       left.delete(e.target);
       if (e.target.closest(".hsearch")) e.target.closest(".hbar").classList.add("editing");
-      else root.querySelector(".hbar.editing")?.classList.remove("editing");
+      else if (root.querySelector(".hbar.editing")) finishSearch();
     });
     document.addEventListener("keydown", onKey);
     addEventListener("popstate", () => { const to = here(); if (to) show(to); else location.reload(); });
