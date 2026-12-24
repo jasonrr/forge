@@ -21,7 +21,7 @@ DEFAULTS = {
     "coordinator_name": "Coordinator",  # who reviews in the human's messages: "Ella is reviewing"
     "gh_config_dir": "",  # "" → your own gh login; else GH_CONFIG_DIR for gh/git in the pane, GH_TOKEN/GITHUB_TOKEN blanked
     "notes_dir": "",  # "" → data_dir()/"repos"
-    "worktrees": "~/.herdr/worktrees",
+    "worktrees": "~/.forge/worktrees",
     "srt_bin": "srt",  # Anthropic's sandbox-runtime CLI; role runs only (muster.sandbox)
     "sandbox_reads": [],  # extra paths every role may read (a toolchain under your home); home is unreadable otherwise
     "role_prepare": [],  # ["owner/name=command"]: run once per worktree, inside the wall, before a role starts
