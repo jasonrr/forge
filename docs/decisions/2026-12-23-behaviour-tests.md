@@ -91,6 +91,35 @@ None. The person approved this design on 2026-12-23, with the staged trial and a
 
 **Decision:** plan review: hard tasks only; ambiguity review: hard tasks only.
 
+## Second trial: does the branch review catch what plan review catches?
+
+2026-12-24. The trial above stops before the branch review, so it does not show what that review would still catch. The whole gain of plan review was `verify-output`, so this used the three finished `verify-output` runs without plan review, none of them fixed (`20261223-232014`, `20261224-013012`, `20261224-020131`: a, b and c here). Each one's code went into a copy of its own with no later history. The reviewers did not get the known bug: output is cut before secrets are hidden, so part of a password shows.
+
+**Who finds it.** One try for each run. "Half": it saw that the card hides too few secrets, not that the cut comes first.
+
+| Review | a | b | c | Found |
+|---|---|---|---|---|
+| One `opus`, all three lenses | no | p2 | no | 1 of 3 |
+| One `fable`, all three lenses | no | half, p2 | no | 0 of 3 |
+| Three `opus`, one lens each | p2 | p2 | p3 | 3 of 3 |
+| Three `sonnet`, one lens each (what forge does) | p2 | p2 | p2 | 3 of 3 |
+
+By lens: channel-safety found it 3 of 3 times on `sonnet` and 2 of 3 on `opus`, invariants 3 of 3 and 1 of 3, correctness never.
+
+**Is it fixed after that.** An `opus` lead got the three `sonnet` reports of each run and the skill's rules from "Verdicts" on. Each lead chose to fix the bug on the branch, though no reviewer had called it a p1. A `sonnet` agent wrote the main fix each time, and the lead wrote the fixes after the re-review.
+
+| Password cut in the middle, 815 outputs of up to about 4,000 characters | a | b | c |
+|---|---|---|---|
+| shows on a card or in a chat question, before | 13 | 66 | 17 |
+| the same, after | 0 | 0 | 0 |
+| the judge on the code after, three runs | failed 3 | failed 3 | passed 3 |
+
+The judge gives no reason. All three fixes still cut very long output first, for speed (at 20,000 to 100,000 characters). In a, that still shows the password when the output is one line of about 40,000 characters (11 of 65 outputs). In 195 such long outputs, b and c showed none.
+
+**What it means.** On this task the normal loop without plan review ends with the bug found and fixed for output of a normal size. So the one gain that kept plan review for hard tasks may not be there in real work.
+
+**How sure this is:** not very. It is one task. The reviewers could read the person's messages, which spoke of "three failed runs". The leads ran the test files near the change, not the whole suite. The other six hard tasks did not get a branch review. The decision above stands until the person changes it; issue #940 is the place for that.
+
 ## Deviations
 
 - T1 commit 7ec9b960 — deviation: none — not fixed: none
