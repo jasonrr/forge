@@ -24,3 +24,4 @@ None.
 
 - T1 commit d8ea2630 + 237ed08d — deviation: none — not fixed: none
 - T2 commit 25e9b734 + 60fd5fbd + afa6cce4 — deviation: wait for the Update animation to finish before measuring its final position because a timed check caught it mid-motion — not fixed: none
+- review commit ef896c3c — deviation: none — not fixed: none
