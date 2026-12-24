@@ -87,9 +87,9 @@ None. The person approved this design on 2026-12-23, with the staged trial and a
 - The ambiguity reviewer's arm has one run of each task, two of `blocked-revision`: the money ended there. In the first round it looked useless (7 fixed without it, 6 with). It stays because nothing here shows that it can go, not because it is proven.
 - The first seven runs, all with every step on, had the machine almost to themselves; the later ones ran three at a time. So the minutes are rough.
 
-**What follows:** issue #940 makes plan review smaller, in both copies.
+**What followed:** on 2026-12-23 this kept both reviewers for hard tasks only. The second trial below changed that.
 
-**Decision:** plan review: hard tasks only; ambiguity review: hard tasks only.
+**Decision:** plan review: off for all tasks; ambiguity review: off for all tasks. The person chose this on 2026-12-24, after the second trial. Issue #940 takes the step out, in both copies.
 
 ## Second trial: does the branch review catch what plan review catches?
 
@@ -118,7 +118,7 @@ The judge gives no reason. All three fixes still cut very long output first, for
 
 **What it means.** On this task the normal loop without plan review ends with the bug found and fixed for output of a normal size. So the one gain that kept plan review for hard tasks may not be there in real work.
 
-**How sure this is:** not very. It is one task. The reviewers could read the person's messages, which spoke of "three failed runs". The leads ran the test files near the change, not the whole suite. The other six hard tasks did not get a branch review. The decision above stands until the person changes it; issue #940 is the place for that.
+**How sure this is:** not very. It is one task. The reviewers could read the person's messages, which spoke of "three failed runs". The leads ran the test files near the change, not the whole suite. The other six hard tasks did not get a branch review. The person knew this and chose to turn plan review off: easy tasks took 5 minutes without it and 16 with it, and the branch review is the safety net. The price is that a bad plan is found late, and the leads needed 10 to 16 minutes for the late fix here.
 
 ## Deviations
 
