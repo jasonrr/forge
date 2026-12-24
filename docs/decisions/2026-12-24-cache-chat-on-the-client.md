@@ -39,3 +39,7 @@ Opens at once                      About 4 seconds later
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commits 451fdc34, a8d1e521 — deviation: `ready` has two more rules, both from the review. A terminal watch that says only that its session is gone gives none. A restarted relay gives none while its state is `starting`, because it sends its history as new events then; a restart that fails gives none at all. In each case the saved copy would give way to an almost empty chat. — not fixed: none
