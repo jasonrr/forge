@@ -52,3 +52,6 @@ No mockup folder: no Mockups tab, as today.
 ## Open questions
 
 None.
+
+## Deviations
+- T1 commits 6c9c381b, 54dd875b — deviation: the folder move of plan's Sandboxed step and of brainstorm is inside the one command that sets `ROOT` (`&& { …; }`), and build's move is one command (review p2: a second command had no `ROOT`); the listings of start, pause and review-branch use `-c core.quotePath=false`; review-branch step 3 lists only `docs/plans` and has no filter; the fix had no second review, /forge:review-branch reads it — not fixed: none
