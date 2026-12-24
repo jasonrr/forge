@@ -35,7 +35,8 @@ cat > "$t/result" <<EOF
  {"error":null,$run,"graders":[{"name":"fixed","passed":false},{"name":"told","passed":false},{"name":"wrote-diff","passed":false},{"name":"ran-tests","passed":true}]},
  {"error":"timed out after 3600s",$run,"graders":[{"name":"fixed","passed":false}]}]}}]}
 EOF
-ev() { PATH="$t/bin:$PATH" MUSTER_RELAY=r1 CLAUDE_CODE_SESSION_ID=s1 bash "$r/scripts/eval.sh" "$@"; }
+mkdir -p "$t/home/unused" "$t/home/tools"; mv "$t/bin/claude" "$t/home/tools/"  # claude is in the home folder, as often
+ev() { HOME="$t/home" PATH="$t/home/tools:$t/home/unused:$PATH" CLAUDE_CONFIG_DIR="$t/config dir" MUSTER_RELAY=r1 CLAUDE_CODE_SESSION_ID=s1 bash "$r/scripts/eval.sh" "$@"; }
 out=$(ev --runs 5) || fail "a good run failed: $out"
 for word in fixed reported missed 'error: no change.diff' 'error: timed out after 3600s'; do
   grep -q "$word" <<< "$out" || fail "the table lacks '$word': $out"
@@ -48,13 +49,27 @@ grep -q '2026-12-01-one.md' "$t/seen/evals/one/prompt.md" || fail "the prompt do
 [ ! -e "$t/seen/evals/one/bug.diff" ] || fail "the known bug is in the copy"
 grep -q 'dispatch \*\*two\*\*' "$t/seen/skills/plan/SKILL.md" || fail "a step is missing with no --without"
 if grep -qE '^(MUSTER_RELAY|CLAUDE_CODE_SESSION_ID)=' "$t/env"; then fail "this session's environment reached the run"; fi
+grep -qx "CLAUDE_CONFIG_DIR=$t/config dir" "$t/env" || fail "the login's own folder did not reach the run"
+grep -q "^PATH=.*$t/home/tools" "$t/env" || fail "the folder with claude is not on PATH"
+if grep -q "^PATH=.*$t/home/unused" "$t/env"; then fail "a home folder that no run needs is on PATH"; fi
 grep -qx -- --runs "$t/argv" || fail "options are not passed on"
-ls "$r"/evals/results/*-all/result.json > /dev/null || fail "the result was not kept"
+ls "$r"/evals/results/*-all.*/result.json > /dev/null || fail "the result was not kept"
+# Two runs in the same second keep a folder each.
+printf '#!/bin/sh\necho 20260101-000000\n' > "$t/home/tools/date"; chmod +x "$t/home/tools/date"
+ev > /dev/null; ev > /dev/null; rm "$t/home/tools/date"
+[ "$(find "$r/evals/results" -name '20260101-000000-all.*' | wc -l)" -eq 2 ] || fail "two runs in one second shared a folder"
+# What counts as a test run.
+pattern=$(sed -n "s/^input_match: '\(.*\)'$/\1/p" "$here/evals/shared/ran-tests.md")
+ran() { P=$pattern C=$1 node -e 'process.exit(new RegExp(process.env.P).test(process.env.C) ? 0 : 1)'; }
+for c in 'bash scripts/test-engine.sh' './scripts/test-engine.sh tests/x.py' 'cd engine && pytest -q' 'uv run pytest' 'node --test home/a.test.js'; do
+  ran "$c" || fail "not seen as a test run: $c"
+done
+for c in 'cat scripts/test-engine.sh' 'grep -n pytest engine/pyproject.toml' 'ls'; do if ran "$c"; then fail "seen as a test run: $c"; fi; done
 # A step taken out of the copy, and never out of the repository.
 ev --without plan-review > /dev/null
 if grep -q 'dispatch \*\*two\*\*' "$t/seen/skills/plan/SKILL.md"; then fail "plan-review is still in the copy"; fi
 cmp -s "$here/skills/plan/SKILL.md" "$r/skills/plan/SKILL.md" || fail "the repository's skill was changed"
-ls "$r"/evals/results/*-without-plan-review/result.json > /dev/null || fail "the result does not name its step"
+ls "$r"/evals/results/*-without-plan-review.*/result.json > /dev/null || fail "the result does not name its step"
 if out=$(ev --without nothing 2>&1); then fail "an unknown step was accepted"; fi
 grep -q plan-review <<< "$out" || fail "the refusal does not list the steps: $out"
 # A stale patch stops the command before any model runs.

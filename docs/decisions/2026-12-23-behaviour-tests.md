@@ -95,5 +95,5 @@ None. The person approved this design on 2026-12-23, with the staged trial and a
 
 - T1 commit 7ec9b960 — deviation: none — not fixed: none
 - T2 commit b9c91e2a — deviation: #424 in place of #285, which has no design file; the three easy tasks are controls, because their designs give the right answer — not fixed: none
-- T3 commit cf09163a — deviation: none; first real task duplicate-tests: fixed, 12 min, $2.31 — not fixed: none
+- T3 commit cf09163a — deviation: none; the graders passed each of the ten real fixes and failed each known bug, twice; first real task duplicate-tests: fixed, 12 min, $2.31 — not fixed: none
 - T4 commit 5f75af19 — deviation: three runs at a time, as the person chose during the trial; the four tasks that differed have three runs in two arms only, because the ambiguity arm did not fit below $250; two runs ended in a login error and ran again; what a later trial must know is in `evals/AGENTS.md`, not in the learnings — not fixed: https://github.com/jasonrr/forge/issues/940

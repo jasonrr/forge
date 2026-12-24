@@ -51,15 +51,25 @@ done
 if [ "$(command -v git)" = /usr/bin/git ] && command -v xcrun >/dev/null; then
   for g in git git-upload-pack git-receive-pack git-upload-archive; do
     # shellcheck disable=SC2016  # the wrapper expands it, not this script
-    printf '#!/bin/sh\nexec %s "$@"\n' "$(xcrun -f "$g")" > "$p/bin/$g"; chmod +x "$p/bin/$g"
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$(xcrun -f "$g")" > "$p/bin/$g"; chmod +x "$p/bin/$g"
   done
 fi
-out="$root/evals/results/$(date +%Y%m%d-%H%M%S)-$arm"; mkdir -p "$out"
+# mktemp: two runs that start in the same second must not share a folder.
+mkdir -p evals/results; out=$(mktemp -d "$root/evals/results/$(date +%Y%m%d-%H%M%S)-$arm.XXXXXX")
 model=opus; [ -z "$check" ] || model=haiku  # haiku only says "done"; sonnet judges
 [ -n "$check" ] || echo "eval.sh: $arm. A task takes 5 to 60 minutes and prints nothing until all end. Result: $out" >&2
-# env -i: this session's own variables (MUSTER_RELAY, CLAUDE_CODE_*) must not reach the runs.
+# The runs' sandbox lets the agent read each PATH folder. Of those in the home folder, keep only the ones a run needs.
+path=""; IFS=: read -ra dirs <<< "$PATH"
+for d in "${dirs[@]}"; do
+  case "$d" in "$HOME"/*)
+    need=""; for tool in claude uv node python3.14 jq; do [ "$(command -v "$tool" || true)" != "$d/$tool" ] || need=1; done
+    [ -n "$need" ] || continue ;;
+  esac
+  path="$path:$d"
+done
+# env -i: this session's own variables (MUSTER_RELAY, CLAUDE_CODE_*) and any API key must not reach the runs.
 rc=0
-env -i PATH="$p/bin:$PATH" HOME="$HOME" USER="${USER-}" TERM=dumb nice -n 10 \
+env -i PATH="$p/bin$path" HOME="$HOME" USER="${USER-}" ${CLAUDE_CONFIG_DIR:+"CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR"} TERM=dumb nice -n 10 \
   claude plugin eval "$p" --trust-plugin --scaffold --ablation none --threshold 0 --no-publish --model "$model" \
   --judge-model sonnet --output-dir "$out" --json "$out/result.json" --allow-tools Bash Write Edit ${1+"$@"} || rc=$?
 [ -s "$out/result.json" ] || { echo "eval.sh: claude plugin eval wrote no result (exit $rc)" >&2; exit "$((rc ? rc : 1))"; }
