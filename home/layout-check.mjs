@@ -480,7 +480,7 @@ async function main() {
       await run(open + "?.click()");
       await until("!!document.querySelector('.dlg [data-update=update]')");
       if (!(await run("!!document.querySelector('.dlg [data-update=update]')"))) lines.push(width + " update: the box is not drawn");
-      await new Promise((r) => setTimeout(r, 300)); // the box eases in
+      await until("document.querySelector('.dlg.upd')?.getAnimations().length === 0"); // measure after the box eases in
       for (const l of await run("(" + inPage + ")(" + width + ",'update')")) lines.push(width + " update: " + l);
       if (shots) writeFileSync(join(shots, "update-" + width + "x844.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
