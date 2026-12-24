@@ -19,3 +19,7 @@ No new destinations, saved searches or query language. Ordinary text and field c
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit d8ea2630 + 237ed08d — deviation: none — not fixed: none
