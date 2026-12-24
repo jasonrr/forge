@@ -1,5 +1,7 @@
 # Update and restart Forge from Home
 
+> Superseded in part (2026-12-24): On a phone Update moved to the list footer. See [Filter the current view in Home](2026-12-24-home-filter-toolbar.md).
+
 Date: 2026-12-23. Status: approved (Jason picked "One smart button", "Leave them running" and "No, only when I open it").
 
 ## Problem
