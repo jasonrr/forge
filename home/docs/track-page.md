@@ -28,6 +28,10 @@ The page ends above a phone's keyboard (`--kb`). The track fills the window at e
 
 Design: `docs/decisions/2026-12-12-web-home-track-page.md`.
 
+## The Design tab
+
+The Design tab draws the design's mockups (`trackDetail(t, "design")` reads them beside the design's text) first, under the Edit button, then the text; while the editor is open it draws no mockups. An HTML mockup is a frame with `sandbox=""` of `GET /mockup` ([Server and safety](server-and-safety.md)), and the frame's address changes with the file's text, so a changed file loads again. A `.md` mockup is drawn by `markdown`. The tab is not empty when there are mockups and no design.
+
 ## Pause and the next step
 
 `POST /pause` and `POST /next` run in the loader core (`pause` and `step` in `actions.js`): it reads the engine first and runs nothing when that read fails (`unread`), refuses a Pause where the engine's run owns the worktree (`pausable` in `model.js`), and runs nothing when git says the worktree is on another branch than the `branch` the page showed (`moved`). The server gives the row and draws the result.

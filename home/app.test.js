@@ -951,6 +951,27 @@ test("Track: one component in two frames: beside the list it is no main, its lin
   assert.deepEqual(one(list, "div", "tabs").kids.map((n) => routeOf(n.props.href).params), ["overview", "chat", "plan", "design", "pr", "issues"].map((tab) => ({ group: "status", peek: "/w/feat-x", tab })));
 });
 
+test("Track: the Design tab draws the Edit button, then each mockup (a locked frame for HTML, the markdown, or why it cannot be read), then the design", async () => {
+  const data = await trackData(), item = (id, more) => ({ id, name: id.split("/")[1], kind: id.split(".")[1], ...more });
+  const items = [item("x-mockup/page.html", { src: "/mockup?f=page&v=1" }), item("y-mockup/note.md", { html: "<h1>Note</h1>" }), item("y-mockup/gone.html", { error: "can't read gone.html: no file" })];
+  const draw = (mockups, more = {}) => pane(trackTree({ ...data, pane: { ...data.pane, mockups, ...more } }));
+  const drawn = (list) => list.filter((n) => ["ted", "tmk", "tmf", "doc", "tno"].includes(n.props.class));
+  const list = drawn(draw(items));
+  assert.deepEqual(list.map((n) => [n.tag, n.props.class]), [["p", "ted"], ["h3", "tmk"], ["iframe", "tmf"], ["h3", "tmk"], ["div", "doc"], ["h3", "tmk"], ["p", "tno"], ["div", "doc"]]);
+  assert.deepEqual(list.filter((n) => n.tag === "h3").map((n) => [n.props.id, n.kids.map((k) => [k.tag ?? null, txt(k)])]), items.map((m) => ["m-" + m.id, [[null, m.name], ["small", m.id.split("/")[0]]]]));
+  const frame = list[2];
+  assert.deepEqual([frame.props.sandbox, frame.props.loading, frame.props.title, frame.props.src, frame.key], ["", "lazy", "page.html", items[0].src, items[0].src]);
+  assert.equal(list[4].props.dangerouslySetInnerHTML.__html, "<h1>Note</h1>");
+  assert.equal(txt(list[6]), items[2].error);
+  assert.match(list[7].props.dangerouslySetInnerHTML.__html, /<h1>The design<\/h1>/);
+  assert.deepEqual(drawn(draw(items.slice(0, 1))).filter((n) => n.tag === "h3").map(txt), ["page.html"]); // one folder: no folder name
+  assert.deepEqual(drawn(draw([])).map((n) => n.props.class), ["ted", "doc"]);
+  const editing = draw(items, { edit: { text: "t", base: "t", file: "d.md", branch: "feat/x" }, html: null });
+  assert.ok(!editing.some((n) => ["tmk", "tmf"].includes(n.props.class) || n.tag === "iframe"));
+  const bare = { ...data, pane: { ...data.pane, mockups: items, html: null, editable: false } };
+  assert.equal(tabEmpty(bare), null);
+});
+
 test("Track: the plan's tasks, the pull request and the issues with their links out", async () => {
   const draw = async (tab) => pane(trackTree(await trackData({ tab }))), rows = (l) => byClass(l, "row dense").map((n) => [txt(byClass(under(n), "ref")[0]), txt(byClass(under(n), "t")[0]), txt(byClass(under(n), "meta")[0]), under(n).find((x) => x.tag === "a")?.props.href ?? null]);
   const [plan, pr, issues] = [await draw("plan"), await draw("pr"), await draw("issues")];

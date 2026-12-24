@@ -36,7 +36,7 @@ export function gate(req, { tailnet, allow, origins, names }) {
 
 // Every answer's policy. default-src 'none' blocks anything not named below; script-src and style-src 'self' let only Home's own scripts and styles run (no inline script or style anywhere);
 // img-src 'self' blob: loads only Home's own pictures; connect-src and form-action 'self' let a script fetch and post only to Home; base-uri 'none' stops an injected <base>;
-// frame-ancestors 'self' stops every other site framing Home. frame-src 'self' is for the one frame Home draws: the Mockups tab's, of GET /mockup, with an empty sandbox attribute.
+// frame-ancestors 'self' stops every other site framing Home. frame-src 'self' is for the one frame Home draws: the Design tab's, of GET /mockup, with an empty sandbox attribute.
 export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'";
 // The policy of an HTML mockup (GET /mockup), which an agent writes. sandbox takes away its origin, scripts and forms; default-src 'none' lets it load nothing but its own style and data: pictures.
 const MOCKUP_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:";
@@ -678,7 +678,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!picture) return notHere;
       return { status: 200, headers: { "content-type": picture.mime, "x-content-type-options": "nosniff", "content-disposition": "inline", "cross-origin-resource-policy": "same-origin" }, body: picture.data };
     }
-    // An HTML mockup of a track, for the Mockups tab's frame. Threat: the agent that wrote it runs a script, a form or a link with Home's origin, which could tap Release now.
+    // An HTML mockup of a track, for the Design tab's frame. Threat: the agent that wrote it runs a script, a form or a link with Home's origin, which could tap Release now.
     // MOCKUP_CSP takes that away; the id must be one of a fresh list of the track's own worktree, so no path of the address is opened. Every refusal is the same answer.
     if (method === "GET" && path === "/mockup") {
       const refused = { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Not here." };

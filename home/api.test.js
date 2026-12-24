@@ -538,7 +538,7 @@ test("GET /api/track: the bar, the tabs, the design and the rail", async () => {
   const { app } = trackSetup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }), d = await track(app);
   assert.deepEqual([d.title, d.sub, d.place, d.error, d.toasts, d.refreshing, d.codeChanged, d.chat], ["Feature x", "forge · feat/x", { ...PLACE, tab: "design" }, null, [], false, false, null]);
   assert.deepEqual(d.tabs.map((t) => [t.key, t.label, t.count, t.on, t.empty]), [["overview", "Overview", "", false, false], ["chat", "Chat", "", false, true], ["plan", "Plan", "1/2", false, false], ["design", "Design", "", true, false], ["pr", "PR", "#12", false, false], ["issues", "Issues", "1", false, false]]);
-  assert.deepEqual({ ...d.pane, html: "" }, { kind: "doc", html: "", editable: true, edit: null, tasks: [], step: false });
+  assert.deepEqual({ ...d.pane, html: "" }, { kind: "doc", html: "", editable: true, edit: null, tasks: [], mockups: [], step: false });
   assert.ok(d.pane.html.includes("<h1>The design</h1>") && d.pane.html.includes("<strong>bold</strong>"));
   const s = d.rail.state;
   assert.deepEqual([s.plan, s.pr.number, s.agents, s.commit], [{ done: 1, total: 2, current: null }, 12, [{ address: "t3", status: "idle", tone: "idle" }], { subject: "Add it", when: "2 hours ago", hash: "a1b2c3d", more: 1 }]);
@@ -549,23 +549,33 @@ test("GET /api/track: the bar, the tabs, the design and the rail", async () => {
   assert.deepEqual([over.place.tab, over.tabs.find((t) => t.on).key, over.pane, over.rail.state.plan.current], ["overview", "overview", { kind: "overview", tasks: [{ n: 1, title: "First thing", done: true }, { n: 2, title: "Second thing", done: false }] }, "Second thing"]);
 });
 
-test("GET /api/track: the Mockups tab is there only for a row with mockups, or when it is open", async () => {
-  const six = ["overview", "chat", "plan", "design", "pr", "issues"], seven = ["overview", "chat", "plan", "design", "mockups", "pr", "issues"];
-  const { app } = trackSetup();
+test("GET /api/track: six tabs on every track, the mockups are in the Design tab's pane, and tab=mockups is no tab", async () => {
+  const six = ["overview", "chat", "plan", "design", "pr", "issues"], ids = ["x-mockup/n.md", "x-mockup/a.html"];
+  const texts = { "/w/feat-x/docs/decisions/x-mockup/n.md": "# n", "/w/feat-x/docs/decisions/x-mockup/a.html": "<b>one</b>" };
+  const { app } = trackSetup({ texts, mockups: ids });
   for (const tab of six) assert.deepEqual((await track(app, { tab })).tabs.map((t) => t.key), six, tab);
-  const open = await track(app, { tab: "mockups" });
-  assert.deepEqual([open.tabs.map((t) => t.key), open.tabs[4], open.pane], [seven, { key: "mockups", label: "Mockups", count: "", on: true, empty: false }, { kind: "mockups", items: [] }]);
+  const design = await track(app);
+  assert.deepEqual([design.pane.mockups.map((m) => m.id), design.tabs[3].count, design.tabs[3].empty], [ids, "", false]);
+  assert.ok(design.pane.html.includes("<h1>The design</h1>"));
+  assert.deepEqual((await track(app, { tab: "plan" })).pane.mockups, []);
+  const gone = await track(app, { tab: "mockups" });
+  assert.deepEqual([gone.place.tab, gone.pane.kind], ["overview", "overview"]);
 });
 
-test("GET /api/track: the Mockups tab has markdown as locked HTML, an HTML file as an address that changes with its text, and the reason for one that cannot be read", async () => {
+test("GET /api/track: mockups with no design: the Design tab is not empty, from every tab", async () => {
+  const docs = { design: null, plan: null, designText: "" }, id = "x-mockup/n.md", texts = { ["/w/feat-x/docs/decisions/" + id]: "# n" };
+  const { app } = trackSetup({ texts, docs, mockups: [id] });
+  for (const tab of ["overview", "design"]) assert.equal((await track(app, { tab })).tabs[3].empty, false, tab);
+  const d = await track(app);
+  assert.deepEqual([d.error, d.pane.html, d.pane.editable, d.pane.mockups.map((m) => m.id)], [null, null, false, [id]]);
+  const bare = await track(trackSetup({ docs }).app);
+  assert.deepEqual([bare.tabs[3].empty, bare.pane.mockups], [true, []]);
+});
+
+test("GET /api/track: a mockup is markdown as locked HTML, an HTML file as an address that changes with its text, or the reason it cannot be read", async () => {
   const ids = ["x-mockup/n.md", "x-mockup/a.html", "x-mockup/gone.html"];
   const texts = { "/w/feat-x/docs/decisions/x-mockup/n.md": "<script>x</script>\n\n![p](a.png)\n\n**bold**", "/w/feat-x/docs/decisions/x-mockup/a.html": "<b>one</b>" };
-  const { app } = trackSetup({ texts, mockups: ids.slice(0, 2) });
-  for (const tab of ["overview", "design"]) {
-    const d = await track(app, { tab });
-    assert.deepEqual(d.tabs.map((t) => [t.key, t.count])[4], ["mockups", "2"], tab);
-  }
-  const read = async (t) => (await track(trackSetup({ texts: t, mockups: ids }).app, { tab: "mockups" })).pane.items;
+  const read = async (t) => (await track(trackSetup({ texts: t, mockups: ids }).app)).pane.mockups;
   const [md, html, gone] = await read(texts);
   assert.deepEqual([md.id, md.name, md.kind, Object.keys(md)], ["x-mockup/n.md", "n.md", "md", ["id", "name", "kind", "html"]]);
   assert.ok(md.html.includes("<strong>bold</strong>") && !md.html.includes("<script") && !md.html.includes("<img"), md.html);
@@ -589,7 +599,7 @@ test("GET /api/track: the plan, the pull request and the issues", async () => {
 test("GET /api/track: an empty tab is marked as empty, and only the one the step fills has the step", async () => {
   const { d, app } = trackSetup({ docs: { design: null, plan: null, designText: "" } });
   d.prs = [];
-  assert.deepEqual((await track(app)).pane, { kind: "doc", html: null, editable: false, edit: null, tasks: [], step: true });
+  assert.deepEqual((await track(app)).pane, { kind: "doc", html: null, editable: false, edit: null, tasks: [], mockups: [], step: true });
   for (const tab of ["chat", "plan", "pr", "issues"]) { const t = await track(app, { tab }); assert.deepEqual([t.tabs.find((x) => x.on).empty, !!t.pane.step], [true, false], tab); }
   assert.equal((await track(app, { tab: "pr" })).pane.row, null);
 });

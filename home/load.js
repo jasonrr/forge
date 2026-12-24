@@ -368,7 +368,7 @@ export function createLoader(A) {
       const r = await A.exec("sh", mockListArgs(t.path, this.snap(t.root, on)?.base ?? "origin/main"), { on, timeout: 20000 }).catch(() => null);
       return r?.code === 0 ? r.stdout.split("\n").filter((l) => MOCK_ID.test(l)).slice(0, 12) : [];
     },
-    // What web Home's Track page shows of one track beside its row. t: a track row's item (with root and on). tab: design, mockups, plan, pr or issues; only that one is read.
+    // What web Home's Track page shows of one track beside its row. t: a track row's item (with root and on). tab: design (with its mockups), plan, pr or issues; only that one is read.
     // error: what could not be read. log: the last commits, or null when git failed. Native Home's track pane reads its own (loadDoc in main.js), for its editor.
     async trackDetail(t, tab) {
       const on = t.on ?? null, out = { text: null, issues: [], log: null, error: null };
@@ -376,8 +376,7 @@ export function createLoader(A) {
       if (tab === "overview") tab = "plan"; // the Overview lists the plan's tasks
       if (tab === "design" || tab === "plan") {
         if (!held && t[tab]) try { out.text = await A.readText(`${t.path}/${t[tab]}`, on); } catch (e) { out.error = `can't read ${t[tab]}: ${e?.message ?? e}`; }
-      } else if (tab === "mockups") {
-        out.mockups = await oneByOne((await this.mockupList(t, on)).map((id) => async () => {
+        if (tab === "design") out.mockups = await oneByOne((await this.mockupList(t, on)).map((id) => async () => {
           const name = id.slice(id.indexOf("/") + 1), m = { id, name, kind: name.slice(name.lastIndexOf(".") + 1), text: null };
           try {
             const text = await A.readText(`${t.path}/docs/decisions/${id}`, on);
