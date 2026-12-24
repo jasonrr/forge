@@ -13,12 +13,13 @@ export const CHAT_CSS = themed(":root{--ok:light-dark(#10b981,#34d399);--fail:li
 .entry,.chatmeta{display:flex;align-items:end;gap:4px}
 .compose .shell .entry textarea{field-sizing:content;min-width:0;flex:1;padding:8px 3px;min-height:38px;max-height:min(24dvh,168px);overflow:auto;border:0;background:transparent;font-size:16px;line-height:22px;resize:none;outline:0}
 .entry textarea::placeholder{color:var(--f-mute)}
-#entry button,#more{background:transparent}
-.entry button,#more{display:grid;place-items:center;width:38px;height:38px;padding:0;border-radius:50%;color:var(--f-mid)}
+#entry button{background:transparent}
+.entry button{display:grid;place-items:center;width:38px;height:38px;padding:0;border-radius:50%;color:var(--f-mid)}
 #entry .round{border:3px solid transparent;background:var(--f-ink);background-clip:padding-box;color:var(--f-rail)}
 #stop:before{content:"";width:12px;height:12px;background:currentColor;border-radius:2px}
 .entry .toagent{width:auto;padding:0 8px;border-radius:8px;color:var(--f-ink)}
-.chatmeta{align-items:center;padding:3px 7px 0 10px}
+.chatmeta{align-items:center;padding:0 7px 3px 10px}
+#reconnecting{white-space:nowrap;color:var(--f-mute)}
 #meta{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--f-mute)}
 .whyoff{margin:0;padding:0 8px}
 .compose [popover]{inset:auto auto calc(var(--kb,0px) + 60px) 50%;transform:translateX(-50%);margin:0;max-height:calc(100dvh - var(--kb,0px) - 72px);overflow:auto;padding:5px;background:var(--f-hi);color:var(--f-ink);border:1px solid var(--f-line);border-radius:10px;box-shadow:0 4px 24px var(--f-drop);font-size:13px}
@@ -26,8 +27,8 @@ export const CHAT_CSS = themed(":root{--ok:light-dark(#10b981,#34d399);--fail:li
 .compose [popover] button{width:100%;justify-content:start;height:38px}
 .compose small{display:block;color:var(--f-mute);padding:4px 10px}
 @container track (max-width:520px){.chat{padding:12px 16px 8px}.entry .toagent{padding:0 4px}}
-@media(max-width:639px),(pointer:coarse){.entry button,#more{width:44px;height:44px}#entry .round{border-width:5px}#entry textarea{min-height:44px;padding-block:11px}}
-@media(max-height:420px){.compose{padding-block:2px max(2px,env(safe-area-inset-bottom))}.chatmeta{padding-top:0}.thumbs{max-height:46px}.thumb img{height:32px}}
+@media(max-width:639px),(pointer:coarse){.entry button{width:44px;height:44px}#entry .round{border-width:5px}#entry textarea{min-height:44px;padding-block:11px}}
+@media(max-height:420px){.compose{padding-block:2px max(2px,env(safe-area-inset-bottom))}.chatmeta{padding-bottom:0}.thumbs{max-height:46px}.thumb img{height:32px}}
 
 .chat>:is(.asst,.tools){min-width:0}
 .chat :is(.asst,.thought)>:first-child{margin-top:0}
@@ -373,15 +374,16 @@ export const chatTab = ({ place, relay }) => {
   const stopOff = working && !c?.stop ? "" : " disabled";
   return `<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>${esc(EMPTY.chatTitle)}</h3><p>${esc(term ? EMPTY.chatTextTerm : EMPTY.chatText(relay.kind))}</p></div><div id="chat" class="chat" data-chat="${esc(relay.id)}"></div>${liveHtml("")}</div>
 <button type="button" id="latest" class="jump" hidden>Jump to latest</button>
-<div class="compose"><span class="mono" id="reconnecting" hidden>Reconnecting…</span><p class="said bad" id="said" hidden></p><div id="queued" class="qlist"></div>${statusHtml(relay.state, relay.why, term ? tp : place)}
+<div class="compose"><p class="said bad" id="said" hidden></p><div id="queued" class="qlist"></div>${statusHtml(relay.state, relay.why, term ? tp : place)}
 <form id="interrupt" hidden method="post" action="/chat/stop">${hidden(place)}</form>
+<div class="chatmeta"><span class="mono" id="meta">${esc(relay.kind)}${term ? " · terminal" : ""}</span><span class="mono" id="reconnecting" role="status" hidden>Reconnecting…</span></div>
 <div class="shell"><form method="post" action="/chat/send">${hidden(place)}<div id="thumbs" class="thumbs" role="list" hidden></div><div class="entry" id="entry">
 <button type="button" class="attach" aria-label="Add pictures"${off === null ? "" : " hidden"} popovertarget="images">${svg('<path d="M12 5v14M5 12h14"/>', "", 20)}</button>
 <textarea name="text" rows="1" aria-label="Message" data-ph="${esc(normal)}" placeholder="${esc(ph)}"${dis}></textarea>
+<button type="button" id="more" aria-label="Chat options" popovertarget="options">${svg('<path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3"/>', "", 18)}</button>
 <button class="round" title="Send" aria-label="Send" disabled${working ? " hidden" : ""}>${I.up}</button>
 <button id="stop" class="round" form="interrupt" aria-label="Stop"${stopOff}${working ? "" : " hidden"}></button>
 <button form="openagent" class="toagent" hidden>${OPEN_AGENT}</button></div></form><p class="hints whyoff" hidden></p></div>
-<div class="chatmeta"><span class="mono" id="meta">${esc(relay.kind)}${term ? " · terminal" : ""}</span><button type="button" id="more" aria-label="Chat options" popovertarget="options">${svg('<path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3"/>', "", 18)}</button></div>
 <input type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Add pictures" id="files">
 <div id="images" popover><button type="button" id="choose" autofocus>${I.image} Choose images</button><small>Or paste or drop images here</small></div>
 <div id="options" popover><button type="button" class="keys" id="keys" data-send-toggle title="Change the key that sends"><span data-k="enter"><kbd>Enter</kbd> sends</span><span data-k="mod" hidden><kbd>⌘</kbd> <kbd>Enter</kbd> sends</span></button><small><kbd>Shift</kbd> <kbd>Enter</kbd> new line</small>
