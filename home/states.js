@@ -180,7 +180,7 @@ export const WHERE_STEPS = [
   ["filter tracks", ["q", "phase", "status", "runsIn", "pr", "sel", "rail"], "Search on Home and Done. Other track filters belong to Home. The open tab stays."],
   ["clear filters", ["repo", "needs", "q", "phase", "status", "runsIn", "pr", "sel", "rail"], "Keep the grouping, List or Floor and the open tab."],
   ["switch the grouping", ["group"], "Repo or Status."],
-  ["switch what needs me", ["view", "needs", "q", "offered", "drawn", "sel", "rail"], "From Backlog or Done it goes to Home with it on."],
+  ["switch what needs me", ["view", "needs", "q", "offered", "drawn", "peek", "sel", "rail"], "From Backlog or Done it closes the peek and goes to Home with it on."],
   ["switch List or Floor", ["shape", "drawn", "rail"], "Only where the switch is drawn. The same tracks, the same selected row, the same typed text. This browser remembers it."],
   ["switch List or Floor and go Back", ["shape"], "One Back leads to the view that was drawn before, also from an address that named none."],
   ["another tab switches", [], "This page's address names its own view."],

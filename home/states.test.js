@@ -336,7 +336,7 @@ const STEPS3 = [
   { name: "pick a view", params: WHERE.view, can: onList, apply: moves(toView), wants: (a, b, p) => b.view === p && !b.needs },
   { name: "pick a repository", params: WHERE.repo, can: onList, apply: moves(toRepo), wants: (a, b, p) => b.repo === p },
   { name: "switch the grouping", params: [0], can: onList, apply: moves(toGroup), wants: (a, b) => b.group !== a.group },
-  { name: "switch what needs me", params: [0], can: onList, apply: moves(toNeeds), wants: (a, b) => b.view === "home" && b.needs !== a.needs },
+  { name: "switch what needs me", params: [0], can: onList, apply: moves(toNeeds), wants: (a, b) => b.view === "home" && b.needs !== a.needs && b.peek === (a.view === "home" && a.peek) },
   { name: "switch List or Floor", params: [0], can: (v) => onList(v) && v.offered, apply: (w) => { visit(w, placeHref(toShape(at3(w)))); w.shape = at3(w).shape; }, wants: (a, b) => b.drawn !== a.drawn },
   { name: "switch List or Floor and go Back", params: [0], can: (v) => onList(v) && v.offered, apply: (w) => { const to = routeOf(placeHref(toShape(at3(w)))), left = hrefOf(w.leftAs(routeOf(w.href), to)); visit(w, hrefOf(to)); w.shape = at3(w).shape; visit(w, left); }, wants: (a, b) => b.drawn === a.drawn },
   { name: "another tab switches", params: ["list", "floor"], apply: (w, p) => { w.shape = p; }, wants: (a, b, p) => b.chosen === p },
@@ -368,6 +368,15 @@ const steps3 = (part, steps = STEPS3) => steps.filter((s) => part[s.name]?.lengt
 const VIEWS3 = { "switch List or Floor": [], "switch List or Floor and go Back": [], "another tab switches": [], "select a row": [], "open or close the peek": [], "type in an open row": [], resize: [1280, 820, 390] }, FLOOR3 = { "pick a view": ["home", "backlog"], "flip the theme": [], "open a track": [], "pick a repository": [null, "/r/b"], resize: [2200, 1650, 1280, 820, 390] };
 const walkF = (logic, live = [{ name: "a Floor that was chosen can always be drawn again", by: ["pick a view", "come back", "resize", "open or close the peek"], from: (v) => v.shape === "floor", to: (v) => v.drawn === "floor" }], steps, until) => walk({ init: () => place3(1650, logic, null), view: view3, actions: steps3(FLOOR3, steps), invariants: INVARIANTS3, liveness: live, until });
 const seen3 = walk({ init: () => place3(), view: view3, actions: steps3(VIEWS3), invariants: INVARIANTS3, liveness: LIVE3 }), seenF = walkF();
+
+test("where: Needs you leaves Done and closes its peek", () => {
+  const w = place3(), step = STEPS3.find((s) => s.name === "switch what needs me");
+  visit(w, "/done?peek=/w/i1&tab=plan&q=fix");
+  const before = view3(w);
+  step.apply(w);
+  assert.deepEqual([before.peek, view3(w).peek], [true, false]);
+  assert.equal(step.post(before, view3(w)), null);
+});
 
 test("where: no step breaks its rule, and the filter, the grouping and List or Floor survive each other step", () => assert.deepEqual([...seen3.fails, ...seenF.fails].slice(0, 5), []));
 
