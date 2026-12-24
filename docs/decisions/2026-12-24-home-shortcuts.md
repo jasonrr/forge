@@ -33,3 +33,7 @@ A command menu adds a step. Changing Chat's send key accidentally could send a d
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commits fff196a9, bdd113ef — deviation: none — not fixed: none
