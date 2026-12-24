@@ -72,7 +72,7 @@ Every kind stops by its inbox or, for Codex, its own app-server; nothing is pres
 
 ## The relay's posts and the chat id
 
-For a relay, `POST /chat/send|stop|unqueue|answer|restart|end` run `muster relay <verb>`; they do not go through `act`, and `/chat/end` asks first.
+For a relay, `POST /chat/send|stop|force|unqueue|answer|restart|end` run `muster relay <verb>`; they do not go through `act`, and `/chat/end` asks first.
 
 The relay id of a chat POST is `relayOf(row)`, the server's own find from its rows, never the form's. Each chat form (and the End session confirm page) carries `chat`, the id of the relay the page was drawn for, and `GET /chat/events` takes it as `chat` too: it is only compared with that find, and a mismatch runs nothing and says the chat changed (a newer relay in the same worktree is another chat; #603).
 
@@ -81,6 +81,8 @@ A stream whose chat loses ownership or is replaced ends with `gone` and `{"chang
 Stream identity includes the chat id and whether it is a terminal; ownership is checked before each piece and after a one-second refresh while idle.
 
 ## Send and Stop
+
+Queued relay messages offer Force send during active work when the chat is caught up and no answer is pending. It interrupts the current turn and sends that message next.
 
 Send and Stop have separate forms and share one slot in the reply field. Working with no draft shows Stop. With words or pictures it moves to Chat options beside the send key preference and the relay’s End session. Either post holds both actions until it settles. Enter in the field can only send.
 

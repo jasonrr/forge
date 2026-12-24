@@ -177,6 +177,8 @@ test("said is a user bubble, queued is a form to remove it, sent moves it, unque
   const u = pieces(s, { kind: "said", q: 1, text: "<b>hi</b> **no**", queued: false }, place)[0].html;
   assert.ok(u.includes("&lt;b&gt;hi") && u.includes("**no**") && !u.includes("<strong>"));
   const q = pieces(s, { kind: "said", q: "741-2", text: "later", queued: true }, place)[0];
+  assert.ok(q.html.includes('action="/chat/force"') && q.html.includes("Force send") && q.html.includes("<button disabled"));
+  assert.ok(!pieces(chatState(), { kind: "said", q: "741-2", text: "later", queued: true }, { ...place, term: true })[0].html.includes("/chat/force"));
   assert.ok(q.html.includes('action="/chat/unqueue"') && q.html.includes('name="q" value="741-2"') && q.html.includes("later"));
   const sent = pieces(s, { kind: "sent", q: "741-2" }, place);
   assert.equal(sent.find((p) => p.id === q.id).html, "");

@@ -209,6 +209,7 @@ export function mountChat(root, { onToast, onChanged }) {
     if (!post.held && !post.guard && !post.refresh) posting.delete(id);
   };
   let off;
+  const forceDisabled = () => !caught || el("status")?.dataset.working === undefined || post.held || !!post.guard || !!el("status")?.dataset.stopOff || !!chat.querySelector('form[action="/chat/answer"]');
   const setBtn = () => {
     const status = el("status")?.dataset;
     const working = status?.working !== undefined, draft = !!box.value.trim() || thumbs.length > 0;
@@ -220,6 +221,7 @@ export function mountChat(root, { onToast, onChanged }) {
     stop.hidden = !working || draft;
     stopDraft.hidden = !working || !draft;
     stop.disabled = stopDraft.disabled = noStop;
+    for (const button of queued.querySelectorAll('form[action="/chat/force"] button')) button.disabled = forceDisabled();
     stop.title = stopDraft.title = status?.stopOff || "Stop";
     btn.hidden = !stop.hidden;
     btn.disabled = post.held || !!off || !sendable(box.value, thumbs).ok;
@@ -254,6 +256,7 @@ export function mountChat(root, { onToast, onChanged }) {
         lostToast = null;
       }
       if (p.id === "status") sendOff();
+      else if (p.id.startsWith("q-") || p.id.startsWith("r-")) setBtn();
       if (stay) toEnd(log, latest); else if (!copy) latest.hidden = false;
       if (caught) saving ??= setTimeout(keepChat, SAVE);
     });
@@ -263,6 +266,7 @@ export function mountChat(root, { onToast, onChanged }) {
     on.addEventListener("open", () => {
       if (saving) keepChat(); // the change that waits: the rows are still here
       caught = false;
+      setBtn();
       reconnecting.hidden = true;
       if (!copy && rows().length) hold((c) => c.append(...chat.children)); // a sent message goes with it: the replay has it
       chat.replaceChildren();
@@ -273,6 +277,7 @@ export function mountChat(root, { onToast, onChanged }) {
     });
     on.addEventListener("ready", () => {
       caught = true;
+      setBtn();
       if (copy) {
         const seen = log.clientHeight > 0, stay = atEnd(log), at = log.scrollTop, old = copy; // read before the log changes
         copy = null;
@@ -288,11 +293,12 @@ export function mountChat(root, { onToast, onChanged }) {
     });
     // The browser reconnects by itself, and a reconnect replays every piece. A source it closed for good (a 403, 404 or 429) does not.
     // After a Home restart the first answer can be a 404 (its data is not loaded): the chat reads the track and tries again after 5 s.
-    on.addEventListener("error", () => { reconnecting.textContent = "Reconnecting…"; reconnecting.hidden = false; if (on.readyState === 2) reopen(WAIT); });
+    on.addEventListener("error", () => { caught = false; setBtn(); reconnecting.textContent = "Reconnecting…"; reconnecting.hidden = false; if (on.readyState === 2) reopen(WAIT); });
     // The relay ended: the status piece says so; asking again would only start a watch that ends at once.
     // changed: the chat of this track is another one now, and no piece says so: this chat's forms would only be refused (#603).
     on.addEventListener("gone", (e) => {
       on.close();
+      caught = false; setBtn();
       el("live").hidden = true;
       const changed = JSON.parse(e.data || "{}").changed === true;
       reconnecting.textContent = "Reconnecting…";
@@ -318,18 +324,18 @@ export function mountChat(root, { onToast, onChanged }) {
   const sending = new Set(); // the forms with a post on its way: Enter again sends nothing (#743)
   root.addEventListener("submit", async (e) => {
     const f = e.target, send = f === form, text = send ? box.value : "";
-    const stopping = f.action.endsWith("/chat/stop"), end = f.action.endsWith("/chat/end");
+    const forcing = f.action.endsWith("/chat/force"), stopping = f.action.endsWith("/chat/stop"), end = f.action.endsWith("/chat/end");
     if ((stopping || end) && options.matches(":popover-open")) options.hidePopover();
     if (end) return; // main.js posts it: it asks first, in the app's dialog
     e.preventDefault();
-    if (sending.has(f) || (send && (post.held || off)) || (stopping && stop.disabled)) return;
+    if (sending.has(f) || (send && (post.held || off)) || (stopping && stop.disabled) || (forcing && forceDisabled())) return;
     const may = send ? sendable(text, thumbs) : { ok: true }, pics = send ? thumbs : [], flight = JSON.stringify([track, ++flights]);
     if (!may.ok) { if (may.why) refuse(may.why); return; }
     const body = new URLSearchParams(new FormData(f));
     for (const t of pics) body.append("image", t.id);
     sending.add(f);
     said.hidden = true; // the refusal of the send before is not this one's
-    if (stopping || send) { post.held = true; setBtn(); }
+    if (stopping || forcing || send) { post.held = true; setBtn(); }
     if (send) {
       // A quick second tap in the same slot must not interrupt the new turn.
       clearTimeout(post.guard);
@@ -353,7 +359,7 @@ export function mountChat(root, { onToast, onChanged }) {
     sending.delete(f);
     flying.delete(flight); // the answer came: it ran, or the text goes back into the box below
     const echoed = send && !pending; // the stream has shown the message already
-    if (send || stopping) { post.held = false; update(); }
+    if (send || stopping || forcing) { post.held = false; update(); }
     if (r.ok || (r.lost && echoed)) {
       if (send) move(settle(pending, { ok: true }));
       if (f.action.endsWith("/chat/restart") && !over.signal.aborted) await again();
