@@ -73,7 +73,7 @@ STALLED = "The revision is not finished and its agent has stopped: "  # the text
 IDLE = "The agent has been idle for "  # opens the idle page's text (reconcile)
 DESIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
 MOCKUP_NAME = re.compile(r"[a-z0-9-]+\.(?:html|md)")
-MOCKUP_PATH = re.compile(rf"docs/decisions/(?:[A-Za-z0-9][A-Za-z0-9._-]*-mockup)/{MOCKUP_NAME.pattern}")
+MOCKUP_PATH = re.compile(rf"(?<![\w/.-])docs/decisions/(?:[A-Za-z0-9][A-Za-z0-9._-]*-mockup)/{MOCKUP_NAME.pattern}")
 
 
 WAITS = ("draft", "behind")  # GitHub can be late to show a push or a ready mark
@@ -899,11 +899,11 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         named = pipeline.design_of(plan_text)
         if named:
             design_name, design_text = read_design(source_clone, f"docs/decisions/{named}")
-            mockups = read_mockups(source_clone, design_name, design_text)
+            mockups = read_mockups(source_clone, design_name)
         role, verify, model = "coder", tasks[0]["verify"], tasks[0]["model"]
     elif design:
         design_name, design_text = read_design(source_clone, design)
-        mockups = read_mockups(source_clone, design_name, design_text)
+        mockups = read_mockups(source_clone, design_name)
         tasks, role, verify, model = [], "coder", "true", pipeline.PLANNER_MODEL  # verify: unused until the plan names one
     elif bug is not None:
         if not bug.strip():
@@ -989,6 +989,16 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         if published is not None and published != mockup:
             raise core.LaunchError(f"{path} on origin/{base} differs from the file given: "
                                    f"push the approved version first")
+    if design_name:  # a mockup the design names is carried or already on the base: none signed off is left behind
+        carried = {f"{mockup_folder(design_name)}/{name}" for name in mockups}
+        for path in MOCKUP_PATH.findall(design_text):
+            if path in carried:
+                continue
+            try:
+                core.run(["git", "-C", str(clone), "show", f"origin/{base}:{path}"])
+            except core.CommandError:
+                raise core.LaunchError(f"the design names {path}, which the run would not carry: "
+                                       f"put it in {mockup_folder(design_name)}/") from None
     if plan:  # the same for the plan: a --plan launch would overwrite a newer one on the base, and merging reverts it
         try:
             published = core.run(["git", "-C", str(clone), "show", f"origin/{base}:docs/plans/{plan_name}"])
@@ -1175,15 +1185,18 @@ def mockup_folder(design_name):
     return f"docs/decisions/{design_name.removesuffix('.md')}-mockup"
 
 
-def read_mockups(clone, design_name, design_text):
-    """{file name: text} of the design's mockup folder, or LaunchError: checked before the run's id. A mockup the
-    design names must be among them, so one the human signed off is never left behind."""
+def read_mockups(clone, design_name):
+    """{file name: text} of the design's mockup folder, or LaunchError: checked before the run's id."""
     from . import pipeline  # lazy: pipeline imports adhoc at the top of the module
 
     folder, found = clone / mockup_folder(design_name), {}
-    if folder.is_dir() and not folder.is_symlink():
+    try:
         sources = sorted(f for f in folder.iterdir()
-                         if MOCKUP_NAME.fullmatch(f.name) and f.is_file() and not f.is_symlink())
+                         if MOCKUP_NAME.fullmatch(f.name) and f.is_file() and not f.is_symlink()
+                         ) if folder.is_dir() and not folder.is_symlink() else []
+    except OSError as error:
+        raise core.LaunchError(f"{mockup_folder(design_name)} cannot be read: {error.strerror}") from None
+    if sources:
         if len(sources) > 12:
             raise core.LaunchError("the design has more than 12 mockups")
         for source in sources:
@@ -1191,11 +1204,6 @@ def read_mockups(clone, design_name, design_text):
                 found[source.name] = pipeline.document_text(source, "mockup", clone)
             except core.LaunchError as error:
                 raise core.LaunchError(f"the mockup {source.name}: {error}") from None
-    carried = {f"{mockup_folder(design_name)}/{name}" for name in found}
-    for path in MOCKUP_PATH.findall(design_text):
-        if path not in carried:
-            raise core.LaunchError(f"the design names {path}, which the run would not carry: "
-                                   f"put it in {mockup_folder(design_name)}/")
     return found
 
 

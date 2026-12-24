@@ -351,6 +351,9 @@ def retained_drafts(card, rec):
     directory = runs.run_dir(card)
     paths = [f"{rec[key]} at {directory / f'{key}.md'}" for key in ("plan", "design")
              if isinstance(rec.get(key), str) and rec[key] and not (Path(rec["clone"]) / rec[key]).exists() and (directory / f"{key}.md").is_file()]
+    mockups = directory / "mockups"
+    if mockups.is_dir() and any(mockups.iterdir()):
+        paths.append(f"mockups at {mockups}")
     return "Retained launch documents: " + ", ".join(paths) if paths else ""
 
 

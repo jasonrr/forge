@@ -309,6 +309,29 @@ def test_a_bad_mockup_set_is_refused_before_any_card(env, names, text, words):
     assert not env["machine"]["made"]
 
 
+def test_a_design_may_name_a_mockup_already_on_the_base(env):
+    env["design"].write_text(DESIGN + "docs/decisions/old-mockup/old.html\n")
+    env["origin_mockups"] = {"old.html": "merged\n"}
+    assert launch(env)["pipeline"] is True
+
+
+def test_a_longer_path_is_not_read_as_a_mockup_path(env):
+    env["design"].write_text(DESIGN + "engine/docs/decisions/e-mockup/q.md x.docs/decisions/e-mockup/q.md\n")
+    assert launch(env)["pipeline"] is True
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")
+def test_an_unreadable_mockup_folder_is_refused_by_name(env):
+    folder = mockups(env)
+    folder.chmod(0)
+    try:
+        with pytest.raises(core.LaunchError, match=f"{MOCKUPS} cannot be read"):
+            launch(env)
+    finally:
+        folder.chmod(0o755)
+    assert not env["machine"]["made"]
+
+
 def test_a_mockup_over_the_cap_is_refused_by_name(env):
     (mockups(env, []) / "a.html").write_text("x" * 300 * 1024)
     with pytest.raises(core.LaunchError, match="the mockup a.html: .*over 256 KB"):
