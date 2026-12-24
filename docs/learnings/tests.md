@@ -246,7 +246,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 ## start-work-pictures (PR #902, 2026-12-23)
 
-- `node --test pi/extensions/track.test.mjs` in a session of the relay → three `forge_ask` tests fail, because the test reads the session's own `MUSTER_RELAY`. Run it with `env -u MUSTER_RELAY`.
 
 ## relay-question-tool (issue #898, 2026-12-23)
 

@@ -8,6 +8,8 @@ import { dirname, join } from 'node:path'
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 
+delete process.env.MUSTER_RELAY // a relay session sets it, and forge_ask then holds nothing; the relay tests set it themselves
+
 const mod = await import(new URL('./track.ts', import.meta.url))
 const factory = mod.default
 const sender = mod.sender
