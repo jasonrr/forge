@@ -287,7 +287,7 @@ export function mountChat(root, { onToast, onChanged }) {
         old.remove();
         reconnecting.hidden = true;
         if (seen && stay) toEnd(log, latest);
-        else if (seen) { log.scrollTop = at; latest.hidden = false; }
+        else { if (seen) log.scrollTop = at; latest.hidden = false; } // hidden by another tab: Chat's toEnd on return takes the button away for a reader who was at the end
       }
       keepChat();
     });

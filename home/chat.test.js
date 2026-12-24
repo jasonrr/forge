@@ -39,7 +39,7 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
     for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "live", "queued", "latest", "reconnecting", "said", "log", "thumbs"]) byId.set(id, el(id));
     const ids = byId, log = sc = Object.assign(byId.get("log"), { scrollTop: top, scrollHeight: height, clientHeight: client });
     byId.get("chat").dataset = { chat };
-    let copy = null; byId.get("chat").before = (n) => { copy = n; const go = n.remove; n.remove = function () { go.call(this); copy = null; }; };
+    let copy = null; byId.get("chat").before = (n) => { copy = n; const go = n.remove; n.remove = function () { go.call(this); copy = null; log.scrollTop = 0; }; }; // a browser moves the place when the copy goes
     const keys = [], listeners = {}, captured = [], box = { tagName: "TEXTAREA", dataset: {}, placeholder: "Message claude…", disabled: false, value: "" }, btn = { disabled: false }, place = { repo: "/r", track, chat }, classes = new Set(), attach = { hidden: false, focus() {}, querySelector: () => ({ focus() {} }) };
     const form = { action: "http://h/chat/send", box, btn, get fields() { return [["text", box.value]]; }, querySelector: (s) => (s === "textarea" ? box : s === "button.round" ? btn : { value: place[/name=(\w+)/.exec(s)[1]] }), requestSubmit() { form.asked = (form.asked ?? 0) + 1; } };
     box.form = form;
@@ -841,6 +841,8 @@ test("ready keeps the reader's place: the end stays the end, another place stays
   const q = await withCopy();
   q.send(row("m-1", "new"));
   q.log.scrollTop = 100;
+  q.send(row("m-2", "more"));
+  assert.equal(q.byId.get("latest").hidden, true); // the copy is at its end: a piece drawn out of sight shows no button
   q.ready();
   assert.deepEqual([q.log.scrollTop, q.byId.get("latest").hidden], [100, false]);
 });
@@ -850,6 +852,36 @@ test("a reader at the end stays there when a piece changes the log while the cop
   p.send(row("m-1", "new")); // the fake log grows by 100
   p.ready();
   assert.deepEqual([p.log.scrollTop, p.byId.get("latest").hidden], [p.log.scrollHeight, true]);
+});
+
+test("a reader who scrolled up in a chat another tab hides gets the jump button at ready", async () => {
+  const p = await withCopy();
+  p.log.scrollTop = 100;
+  p.log.clientHeight = 0;
+  p.send(row("m-1", "new"));
+  p.ready();
+  assert.deepEqual([p.log.scrollTop, p.byId.get("latest").hidden], [0, false]);
+});
+
+test("a saved copy read after the chat was left is not drawn", async () => {
+  const p = page({ chats: new Map([[KEY, "<div>old</div>"]]) });
+  p.unmount();
+  await tick();
+  assert.equal(p.copy(), null);
+});
+
+test("a connection lost before ready leaves the first copy and the saved chat as they were", () => {
+  const chats = new Map(), p = page({ chats });
+  p.open(); p.send(row("m-1", "a")); p.send(row("m-2", "b")); p.ready();
+  const full = chats.get(KEY);
+  p.open();
+  const copy = p.copy();
+  p.send(row("m-1", "a"));
+  p.advance(3000);
+  assert.equal(chats.get(KEY), full);
+  p.open();
+  assert.equal(p.copy(), copy);
+  assert.deepEqual([copy.children.length, p.byId.get("chat").children.length], [2, 0]);
 });
 
 test("a copy that is read after ready is not drawn", async () => {
