@@ -21,3 +21,7 @@ A second row costs transcript space. No new picker, polling or saved model setti
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 32ee1e03 — deviation: none — not fixed: none
