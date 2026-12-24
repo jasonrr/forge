@@ -512,13 +512,13 @@ test("a message that waits for Home (a track that is gone) shows as a toast in t
 // GET /api/track. The track is track.test.js's: /w/feat-x with a design, a plan, pull request #12 that closes #7.
 const PLAN = "# Plan\n\n## Task 1\n**First thing**\n\n## Task 2\n**Second thing**\n", PLACE = { repo: "/r/forge", track: "/w/feat-x" };
 const TRACK_AT = (tab = "design") => `/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=${tab}`;
-const trackSetup = ({ texts = {}, docs, run = null, requests = [], relays = [], agents = [], up = true } = {}) => {
+const trackSetup = ({ texts = {}, docs, run = null, requests = [], relays = [], agents = [], up = true, mockups = [] } = {}) => {
   const f = fakeCore({ readText: async (p) => { const t = { "/w/feat-x/d.md": "# The design\n\n**bold**", "/w/feat-x/p.md": PLAN, ...texts }[p]; if (t === undefined) throw new Error("no file " + p); return t; }, relays: () => relays, agents: () => agents, up: () => up }, (cmd, args) =>
-    cmd === "git" ? (args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd it\nb2\t3 hours ago\tFirst\n" }) : cmd === "muster" ? { code: 0, stdout: "Done." }
+    cmd === "sh" ? { code: 0, stdout: mockups.join("\n") + "\n" } : cmd === "git" ? (args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd it\nb2\t3 hours ago\tFirst\n" }) : cmd === "muster" ? { code: 0, stdout: "Done." }
       : args[0] === "pr" ? { code: 0, stdout: '{"body":"About **it**"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f);
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
-  d.docs["/w/feat-x"] = docs ?? { design: "d.md", plan: "p.md", designText: "" };
+  d.docs["/w/feat-x"] = { ...(docs ?? { design: "d.md", plan: "p.md", designText: "" }), mockups };
   d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [x] T1\n- [ ] T2\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
   if (run) files.runs.push({ card: "c9", backend: "files", state: "reviewed", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main", pr: "https://github.com/o/forge/pull/12", ...run });
   files.requests.push(...requests);
@@ -547,6 +547,34 @@ test("GET /api/track: the bar, the tabs, the design and the rail", async () => {
   assert.deepEqual(d.picks.map((p) => p.key), ["claude", "codex"]);
   const over = await track(app, { tab: "nope" });
   assert.deepEqual([over.place.tab, over.tabs.find((t) => t.on).key, over.pane, over.rail.state.plan.current], ["overview", "overview", { kind: "overview", tasks: [{ n: 1, title: "First thing", done: true }, { n: 2, title: "Second thing", done: false }] }, "Second thing"]);
+});
+
+test("GET /api/track: the Mockups tab is there only for a row with mockups, or when it is open", async () => {
+  const six = ["overview", "chat", "plan", "design", "pr", "issues"], seven = ["overview", "chat", "plan", "design", "mockups", "pr", "issues"];
+  const { app } = trackSetup();
+  for (const tab of six) assert.deepEqual((await track(app, { tab })).tabs.map((t) => t.key), six, tab);
+  const open = await track(app, { tab: "mockups" });
+  assert.deepEqual([open.tabs.map((t) => t.key), open.tabs[4], open.pane], [seven, { key: "mockups", label: "Mockups", count: "", on: true, empty: false }, { kind: "mockups", items: [] }]);
+});
+
+test("GET /api/track: the Mockups tab has markdown as locked HTML, an HTML file as an address that changes with its text, and the reason for one that cannot be read", async () => {
+  const ids = ["x-mockup/n.md", "x-mockup/a.html", "x-mockup/gone.html"];
+  const texts = { "/w/feat-x/docs/decisions/x-mockup/n.md": "<script>x</script>\n\n![p](a.png)\n\n**bold**", "/w/feat-x/docs/decisions/x-mockup/a.html": "<b>one</b>" };
+  const { app } = trackSetup({ texts, mockups: ids.slice(0, 2) });
+  for (const tab of ["overview", "design"]) {
+    const d = await track(app, { tab });
+    assert.deepEqual(d.tabs.map((t) => [t.key, t.count])[4], ["mockups", "2"], tab);
+  }
+  const read = async (t) => (await track(trackSetup({ texts: t, mockups: ids }).app, { tab: "mockups" })).pane.items;
+  const [md, html, gone] = await read(texts);
+  assert.deepEqual([md.id, md.name, md.kind, Object.keys(md)], ["x-mockup/n.md", "n.md", "md", ["id", "name", "kind", "html"]]);
+  assert.ok(md.html.includes("<strong>bold</strong>") && !md.html.includes("<script") && !md.html.includes("<img"), md.html);
+  const { src, ...rest } = html;
+  assert.deepEqual(rest, { id: "x-mockup/a.html", name: "a.html", kind: "html" });
+  assert.match(src, /^\/mockup\?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&f=x-mockup%2Fa\.html&v=[0-9a-z]+$/);
+  assert.deepEqual([gone.id, gone.name, gone.kind, Object.keys(gone)], ["x-mockup/gone.html", "gone.html", "html", ["id", "name", "kind", "error"]]);
+  assert.equal((await read(texts))[1].src, src);
+  assert.notEqual((await read({ ...texts, "/w/feat-x/docs/decisions/x-mockup/a.html": "<b>two</b>" }))[1].src, src);
 });
 
 test("GET /api/track: the plan, the pull request and the issues", async () => {

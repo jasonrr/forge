@@ -266,6 +266,11 @@ test("the Chat tab is always there; with no chat it is empty and says why", asyn
 });
 
 
+test("GET /api/track: tab=mockups is an address every track has", async () => {
+  const d = await tk(setup().app, { ...at, tab: "mockups" });
+  assert.deepEqual([d.place.tab, d.tabs.find((t) => t.on).key, d.pane], ["mockups", "mockups", { kind: "mockups", items: [] }]);
+});
+
 const noDesign = (f) => { f.core.repos[0].data.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; };
 
 test("the rail holds the state of the track, in order", async () => {
