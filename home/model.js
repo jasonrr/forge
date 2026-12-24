@@ -486,11 +486,15 @@ export function sandboxedLine({ issue = null, draft = null } = {}) {
   if (issue && kind(issue) === "bug") return `#${issue.number} is a bug. It finds the cause, then asks you: fix it, record engine check facts, or dismiss it.`;
   return "It writes the design with you in a tab first. After your yes, it builds sandboxed.";
 }
+// Home follows the session it opened. A second build agent can leave that run idle.
+const INLINE = "--build-in current-session";
+const FULL_ACCESS = `--build-with full-access ${INLINE}`;
+
 // What Start sends to /forge:start (taskFor's args): the issue or the brief, then the flags as the last line. agent: the kind a launch takes
 // (kindFor), given only for Sandboxed, which adds --sandboxed; null for Full access, which sends --build-with full-access (a repo with build-with: sandboxed must not undo the pick). alsoIssue: the brief asks for an issue too.
 // pictures: paths of saved pictures, each named in the line that the chat uses (`named` in engine/muster/pictures.py).
 export function startArgs({ issue = null, title = "", brief = "", alsoIssue = false, mode = "ask", agent = null, pictures = [] }) {
-  const flags = `--mode ${mode}${agent ? ` --sandboxed --agent ${agent}` : " --build-with full-access"}`;
+  const flags = `--mode ${mode} ${agent ? `--sandboxed --agent ${agent}` : FULL_ACCESS}`;
   const extra = [brief.trim(), pictures.map((p) => `Picture: ${p}`).join("\n")].filter(Boolean).join("\n\n");
   if (issue) return extra ? `#${issue.number}\n\n${extra}\n\n${flags}` : `#${issue.number} ${flags}`; // extra: what the person typed beside the issue they picked
   return `${title}${extra ? `\n\n${extra}` : ""}${alsoIssue ? "\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls." : ""}\n\n${flags}`;
@@ -516,7 +520,7 @@ export function nextLabel(t) {
   return "Build";
 }
 // The args /forge:plan gets for a draft on main. mode: the Start dialog's pick, or null.
-export const draftArgs = (d, mode = null) => `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the build` : d.design}${mode ? ` --mode ${mode} --build-with full-access` : ""}`;
+export const draftArgs = (d, mode = null) => `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the build` : d.design}${mode ? ` --mode ${mode} ${FULL_ACCESS}` : ""}`;
 // A track's worktree that can go: a merged track's, or an empty one's (isEmpty). Home removes it itself, with git (step in actions.js): no agent.
 const REMOVE_STEP = { kind: "remove", label: "Remove worktree" };
 // An empty track: a worktree with no commit of its own, no pull request, no agent and no run (an archived run is not listed). Unknown ahead (null) is not empty.
@@ -532,11 +536,11 @@ export function nextStep(t) {
   if (a?.status === "blocked") return { kind: "focus", label: OPEN_AGENT, address: a.address };
   if (a?.status === "working") return { kind: "focus", label: OPEN_AGENT, address: a.address };
   if (t.merged) return REMOVE_STEP;
-  return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start" } }; // /forge:start is the only begin verb: it reads the branch and routes
+  return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start", args: INLINE } }; // /forge:start is the only begin verb: it reads the branch and routes
 }
 export const draftStep = (d, mode = null) => ({ label: d.plan ? "Dispatch" : "Plan", task: { skill: "plan", args: draftArgs(d, mode) } });
 export const designStep = (it) => it.needed.kind === "start-needed"
-  ? { label: "Start it with Full access", task: { skill: "start", args: `#${it.needed.issue} --build-with full-access` } } // no --mode: the repository's dev-loop file names the mode
+  ? { label: "Start it with Full access", task: { skill: "start", args: `#${it.needed.issue} ${FULL_ACCESS}` } } // no --mode: the repository's dev-loop file names the mode
   : { label: "Write the design", task: { skill: "brainstorm", args: designArgs(it.needed.issue) } };
 // --- a row's action (docs/decisions/2026-12-13-home-engine-actions.md) ---
 // ponytail: a row's action (rowAction, its step kinds) lives in model.js because it reads only what model.js already makes: the row, its lane and the repository
