@@ -429,13 +429,17 @@ test("REPO_SCRIPT: runs against a real repo with a linked worktree (a space in i
   try {
     mkdirSync(root); git(root, "init", "-q"); writeFileSync(`${root}/a`, "a");
     mkdirSync(`${root}/docs/decisions/2025-01-01-old-mockup`, { recursive: true }); writeFileSync(`${root}/docs/decisions/2025-01-01-old-mockup/old.html`, "old"); // already on the base: not a new mockup
+    mkdirSync(`${root}/docs/decisions/o-mockup`); writeFileSync(`${root}/docs/decisions/o-mockup/o.html`, "o"); // renamed on the branch below
     git(root, "add", "."); git(root, "commit", "-qm", "init");
     git(root, "worktree", "add", "-q", "-b", "feat/x", wt);
     mkdirSync(`${wt}/docs/decisions`, { recursive: true }); mkdirSync(`${wt}/docs/plans`, { recursive: true });
     writeFileSync(`${wt}/docs/decisions/2026-01-01-x.md`, "# X\n\nprose\n@@claudebase #14\nCloses #12 and #13\nIssue: #7\n");
     mkdirSync(`${wt}/docs/decisions/2026-01-01-x-mock`); writeFileSync(`${wt}/docs/decisions/2026-01-01-x-mock/a.png`, "PNG #1\n"); // a design's pictures sort before it and are never the design
     mkdirSync(`${wt}/docs/decisions/2026-01-02-y-mockup`); writeFileSync(`${wt}/docs/decisions/2026-01-02-y-mockup/c.html`, "c"); // a mockup may come before its design
+    git(wt, "mv", "docs/decisions/o-mockup", "docs/decisions/n-mockup");
     git(wt, "add", "."); git(wt, "commit", "-qm", "design");
+    writeFileSync(`${wt}/docs/decisions/2026-01-03-z.md`, "z"); mkdirSync(`${wt}/docs/decisions/z-mockup`); writeFileSync(`${wt}/docs/decisions/z-mockup/s.html`, "s");
+    git(wt, "add", "docs/decisions/2026-01-03-z.md", "docs/decisions/z-mockup"); // staged, not committed
     const mock = `${wt}/docs/decisions/2026-01-01-x-mockup`;
     mkdirSync(`${mock}/sub`, { recursive: true });
     for (const f of ["a.html", "b.md", "shot.png", "Bad.html", "sub/c.html"]) writeFileSync(`${mock}/${f}`, f);
@@ -447,9 +451,9 @@ test("REPO_SCRIPT: runs against a real repo with a linked worktree (a space in i
     assert.deepEqual(parseWorktrees(r.porcelain).map((w) => [w.path, w.branch]), [[root, "main"], [wt, "feat/x"]]);
     assert.deepEqual(drafts(r.status), [{ slug: "draft", design: "docs/decisions/2026-02-02-draft.md", plan: null }]);
     const p = r.per[wt];
-    assert.deepEqual(p.files, ["docs/decisions/2026-01-01-x.md", "docs/plans/2026-01-01-x.md"]);
+    assert.deepEqual(p.files, ["docs/decisions/2026-01-01-x.md", "docs/decisions/2026-01-03-z.md", "docs/plans/2026-01-01-x.md"]);
     assert.equal(p.ahead, 1); assert.ok(p.age > 1600000000); assert.equal(p.designText, "@@claudebase #14\nCloses #12 and #13\nIssue: #7");
-    assert.deepEqual(p.mockups, ["2026-01-01-x-mockup/a.html", "2026-01-01-x-mockup/b.md", "2026-01-02-y-mockup/c.html"]);
+    assert.deepEqual(p.mockups, ["2026-01-01-x-mockup/a.html", "2026-01-01-x-mockup/b.md", "2026-01-02-y-mockup/c.html", "n-mockup/o.html", "z-mockup/s.html"]);
     assert.deepEqual(execFileSync("sh", mockListArgs(wt, r.base), { cwd: dir }).toString().trim().split("\n"), p.mockups); // the path holds a space
     assert.equal(r.claudeBases.size, 0);
     assert.throws(() => execFileSync("sh", ["-c", REPO_SCRIPT], { cwd: dir, stdio: "pipe" })); // not a repo: non-zero, never an empty success
