@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { settle, unanswered, sendable, takeable } from "./app/logic.js";
 import { Chat } from "./app/chat.js";
-import { savedMap } from "./app/taps.js";
+import { savedMap, savedChats } from "./app/taps.js";
 import { html, render } from "./vendor/htm-preact.mjs";
 
 // The script runs in node:vm, so each page has its own globals and its own module state. Its imports are put in by hand.
@@ -13,7 +13,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 
 // A small page: elements by id; innerHTML on a created div makes firstElementChild from the id in the html; append adds 100 to the log's height.
 // again(): what a new mount of the same track finds (the app puts the same markup in a new element). hidden: the log has no height.
-const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null, kept = new Map() } = {}) => {
+const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null, kept = new Map(), chats = new Map() } = {}) => {
   const clock = { t: 0, timers: [] }, advance = (ms) => { clock.t += ms; for (const t of clock.timers.filter((x) => x.at <= clock.t)) { clock.timers = clock.timers.filter((x) => x !== t); t.fn(); } }; // the page's own clock and timers
   const sources = [], posts = [], toasts = [], changes = { n: 0 }, ls = new Map(stored ? [["forge.send", stored]] : []);
   class EventSource { constructor(url) { this.url = url; this.on = {}; this.readyState = 0; sources.push(this); } addEventListener(t, fn) { this.on[t] = fn; } close() { this.readyState = 2; } }
@@ -24,12 +24,14 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
   const so = (h) => ({ working: h.includes("data-working") ? "" : undefined, stopOff: /data-stop-off="([^"]*)"/.exec(h)?.[1], ...(/data-send-off="([^"]*)"/.test(h) ? { sendOff: /data-send-off="([^"]*)"/.exec(h)[1] } : {}) });
   const el = (id, h = "") => ({ id, matches: () => false, dataset: so(h), _h: h, get outerHTML() { return this._h; }, set outerHTML(x) { this._h = x; this.dataset = so(x); }, hidden: false, textContent: "", className: "", children: [], up: null,
     get lastElementChild() { return this.children.at(-1) ?? null; },
-    set innerHTML(x) { this.firstElementChild = el(/id="([^"]*)"/.exec(x)[1], x); },
+    set innerHTML(x) { this.markup = x; this.firstElementChild = el(/id="([^"]*)"/.exec(x)?.[1] ?? "", x); },
+    querySelectorAll() { return [...this.children]; },
+    removeAttribute(k) { if (k === "id") { byId.delete(this.id); this.id = ""; } },
     append(...cs) { for (const c of cs) { if (c.up) c.up.children = c.up.children.filter((x) => x !== c); else if (sc) sc.scrollHeight += 100; c.up = this; this.children.push(c); if (c.id) byId.set(c.id, c); } },
     replaceChildren(...cs) { for (const c of this.children) { byId.delete(c.id); c.up = null; } this.children = []; this.append(...cs); },
     setAttribute(k, v) { this[k] = v; },
     remove() { byId.delete(this.id); if (this.up) this.up.children = this.up.children.filter((x) => x !== this); this.up = null; } });
-  const context = vm.createContext({ savedMap: (key) => savedMap(key, () => ({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) })), settle, unanswered, sendable, takeable, html: () => null, useEffect() {}, useRef() {}, document: { createElement: (tag) => Object.assign(el(""), { tag }), createTextNode: (text) => ({ text }) }, URL: { createObjectURL: (f) => { blobs.made.push("blob:" + f.name); return "blob:" + f.name; }, revokeObjectURL: (u) => { blobs.gone.push(u); } }, EventSource, fetch, setTimeout: (fn, ms) => { const t = { fn, at: clock.t + ms }; clock.timers.push(t); return t; }, clearTimeout: (t) => { clock.timers = clock.timers.filter((x) => x !== t); }, Date: { now: () => clock.t }, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
+  const context = vm.createContext({ savedChats: () => ({ get: async (k) => chats.get(k) ?? null, set: async (k, v) => { chats.set(k, v); } }), savedMap: (key) => savedMap(key, () => ({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) })), settle, unanswered, sendable, takeable, html: () => null, useEffect() {}, useRef() {}, document: { createElement: (tag) => Object.assign(el(""), { tag }), createTextNode: (text) => ({ text }) }, URL: { createObjectURL: (f) => { blobs.made.push("blob:" + f.name); return "blob:" + f.name; }, revokeObjectURL: (u) => { blobs.gone.push(u); } }, EventSource, fetch, setTimeout: (fn, ms) => { const t = { fn, at: clock.t + ms }; clock.timers.push(t); return t; }, clearTimeout: (t) => { clock.timers = clock.timers.filter((x) => x !== t); }, Date: { now: () => clock.t }, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
     localStorage: { getItem: (k) => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v) }, matchMedia: () => ({ matches: false }), ...extra });
   vm.runInContext(SRC, context);
   const mount = ({ chat = "ab12cd34", track = "/w" } = {}) => {
@@ -37,6 +39,7 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
     for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "live", "queued", "latest", "reconnecting", "said", "log", "thumbs"]) byId.set(id, el(id));
     const ids = byId, log = sc = Object.assign(byId.get("log"), { scrollTop: top, scrollHeight: height, clientHeight: client });
     byId.get("chat").dataset = { chat };
+    let copy = null; byId.get("chat").before = (n) => { copy = n; const go = n.remove; n.remove = function () { go.call(this); copy = null; }; };
     const keys = [], listeners = {}, captured = [], box = { tagName: "TEXTAREA", dataset: {}, placeholder: "Message claude…", disabled: false, value: "" }, btn = { disabled: false }, place = { repo: "/r", track, chat }, classes = new Set(), attach = { hidden: false, focus() {}, querySelector: () => ({ focus() {} }) };
     const form = { action: "http://h/chat/send", box, btn, get fields() { return [["text", box.value]]; }, querySelector: (s) => (s === "textarea" ? box : s === "button.round" ? btn : { value: place[/name=(\w+)/.exec(s)[1]] }), requestSubmit() { form.asked = (form.asked ?? 0) + 1; } };
     box.form = form;
@@ -45,8 +48,8 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
     const unmount = vm.runInContext("mountChat(root, on)", context), es = sources.at(-1);
     const submit = (f = form) => listeners.submit({ target: f, preventDefault() { f.prevented = (f.prevented ?? 0) + 1; } });
     const thumbs = () => ids.get("thumbs").children, pasteText = (text, ...files) => { const e = { target: box, clipboardData: { files, getData: (k) => (k === "text/plain" ? text : "") }, preventDefault() { e.prevented = true; } }; listeners.paste(e); return tick().then(() => !!e.prevented); }, paste = (...files) => pasteText("", ...files);
-    return { classes, attach, captured, thumbs, paste, pasteText, form, box, btn, keys, byId: ids, log, es, listeners, unmount, submit, send: (p) => sources.at(-1).on.piece({ data: JSON.stringify(p) }), open: () => sources.at(-1).on.open(),
-      type: (text) => { box.value = text; return submit(); }, bubble: () => { const b = ids.get("chat").children.find((c) => /^user /.test(c.className)); return b ? [b.className, ...b.children.map((c) => c.textContent)] : null; } };
+    return { copy: () => copy, ready: () => sources.at(-1).on.ready(), classes, attach, captured, thumbs, paste, pasteText, form, box, btn, keys, byId: ids, log, es, listeners, unmount, submit, send: (p) => sources.at(-1).on.piece({ data: JSON.stringify(p) }), open: () => sources.at(-1).on.open(),
+      type: (text) => { box.value = text; return submit(); }, bubble: () => { const b = [...(copy?.children ?? []), ...ids.get("chat").children].find((c) => /^user /.test(c.className)); return b ? [b.className, ...b.children.map((c) => c.textContent)] : null; } };
   };
   const other = (action) => ({ action: "http://h" + action, fields: [["x", "1"]] });
   return { ...mount(), mount, other, sources, posts, ups, blobs, fetch, toasts, changes, ls, advance, clock };
@@ -125,6 +128,10 @@ test("an error on the stream shows Reconnecting, and the next connection or piec
     p.es.on.error();
     assert.equal(r.hidden, false);
     heals();
+    if (heals === p.open) { // the chat has a row: it stays on screen until the fresh one has caught up
+      assert.deepEqual([r.hidden, r.textContent], [false, "Catching up…"]);
+      p.ready();
+    }
     assert.equal(r.hidden, true);
   }
 });
@@ -809,4 +816,114 @@ test("leaving and reopening the same chat keeps both actions held and observes s
     p.advance(500);
     assert.equal(again.byId.get("stopDraft").disabled, false);
   }
+});
+
+// The saved copy, shown until the fresh chat has caught up.
+const KEY = "/saved-chat?repo=%2Fr&path=%2Fw&chat=ab12cd34";
+const row = (id, text) => ({ id, html: '<div id="' + id + '">' + text + "</div>" });
+const withCopy = async (o = {}) => { const p = page({ chats: new Map([[KEY, "<div>old</div>"]]), ...o }); await tick(); return p; };
+
+test("the saved copy shows, inert, until ready puts the fresh chat in its place", async () => {
+  const p = await withCopy(), chat = p.byId.get("chat"), note = p.byId.get("reconnecting");
+  assert.deepEqual([p.copy().markup, p.copy().inert, chat.hidden, note.hidden, note.textContent], ["<div>old</div>", true, true, false, "Catching up…"]);
+  p.open();
+  p.send(row("m-1", "new"));
+  assert.deepEqual([!!p.copy(), note.hidden], [true, false]);
+  p.ready();
+  assert.deepEqual([p.copy(), chat.hidden, note.hidden, chat.children.map((c) => c.id)], [null, false, true, ["m-1"]]);
+});
+
+test("ready keeps the reader's place: the end stays the end, another place stays and gets the jump button", async () => {
+  const p = await withCopy();
+  p.send(row("m-1", "new"));
+  p.ready();
+  assert.equal(p.log.scrollTop, p.log.scrollHeight);
+  const q = await withCopy();
+  q.send(row("m-1", "new"));
+  q.log.scrollTop = 100;
+  q.ready();
+  assert.deepEqual([q.log.scrollTop, q.byId.get("latest").hidden], [100, false]);
+});
+
+test("a reader at the end stays there when a piece changes the log while the copy shows", async () => {
+  const p = await withCopy();
+  p.send(row("m-1", "new")); // the fake log grows by 100
+  p.ready();
+  assert.deepEqual([p.log.scrollTop, p.byId.get("latest").hidden], [p.log.scrollHeight, true]);
+});
+
+test("a copy that is read after ready is not drawn", async () => {
+  const p = page({ chats: new Map([[KEY, "<div>old</div>"]]) });
+  p.open(); p.send(row("m-1", "new")); p.ready();
+  await tick();
+  assert.equal(p.copy(), null);
+});
+
+test("a reconnect keeps the chat on screen as the copy, without its ids, until ready", () => {
+  const p = page();
+  p.open(); p.send(row("m-1", "a")); p.ready();
+  p.open();
+  const copy = p.copy();
+  assert.deepEqual([copy.children.length, p.byId.get("chat").children.length, p.byId.get("m-1")], [1, 0, undefined]);
+  p.open();
+  assert.equal(p.copy(), copy);
+  p.ready();
+  assert.equal(p.copy(), null);
+});
+
+test("the chat is saved at ready, then 3 s after a change and when it is left, never with a message of ours", async () => {
+  const chats = new Map(), p = page({ chats });
+  p.open(); p.send(row("m-1", "a"));
+  p.advance(3000);
+  assert.equal(chats.size, 0);
+  p.ready();
+  assert.equal(chats.get(KEY), '<div id="m-1">a</div>');
+  p.send(row("m-2", "b"));
+  p.advance(2999);
+  assert.equal(chats.get(KEY), '<div id="m-1">a</div>');
+  p.advance(1);
+  assert.equal(chats.get(KEY), '<div id="m-1">a</div><div id="m-2">b</div>');
+  p.fetch.answer = { ok: false, said: "No pane." };
+  await p.type("x");
+  p.send(row("m-3", "c"));
+  p.unmount();
+  assert.equal(chats.get(KEY), '<div id="m-1">a</div><div id="m-2">b</div><div id="m-3">c</div>');
+  const older = new Map([[KEY, "older"]]), q = page({ chats: older });
+  q.open(); q.ready();
+  assert.equal(older.get(KEY), "older");
+});
+
+test("a send while catching up shows in the copy and goes with it; a refused one stays after ready", async () => {
+  const p = await withCopy(), sent = p.type("hello");
+  assert.match(p.copy().lastElementChild.className, /^user pend/);
+  p.send(said("u-9", "hello"));
+  await sent;
+  assert.match(p.copy().lastElementChild.className, /^user /);
+  p.ready();
+  assert.deepEqual([p.bubble(), p.byId.get("chat").children.map((c) => c.id)], [null, ["u-9"]]);
+  const q = await withCopy();
+  q.fetch.answer = { ok: false, said: "No pane." };
+  await q.type("x");
+  q.ready();
+  assert.deepEqual([q.copy(), q.bubble()], [null, ["user failed", "x", "No pane."]]);
+});
+
+test("an older message of the same words in the replay does not take one sent while catching up", async () => {
+  const p = await withCopy(), done = later(p), sent = p.type("continue");
+  p.send(said("u-1", "continue"));
+  done({ ok: false, said: "No pane." }); await sent;
+  assert.deepEqual([p.box.value, p.bubble()[0]], ["continue", "user failed"]);
+});
+
+test("savedChats keeps the chats saved last, and does without a cache that is refused or missing", async () => {
+  const map = new Map(), cache = { delete: async (k) => map.delete(k), put: async (k, v) => { map.set(k, v); }, match: async (k) => map.get(k)?.clone(), keys: async () => [...map.keys()] };
+  const saved = savedChats(async () => cache);
+  for (let i = 1; i <= 20; i++) await saved.set("/" + i, "chat " + i);
+  await saved.set("/1", "again");
+  await saved.set("/21", "chat 21");
+  assert.deepEqual([map.size, await saved.get("/2"), await saved.get("/1"), await saved.get("/21")], [20, null, "again", "chat 21"]);
+  const refused = savedChats(async () => { throw new Error("refused"); });
+  await refused.set("/x", "y");
+  assert.equal(await refused.get("/x"), null);
+  assert.equal(await savedChats().get("/x"), null);
 });
