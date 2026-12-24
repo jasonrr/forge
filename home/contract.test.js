@@ -133,6 +133,28 @@ test("branches: Home reads every type and an issue run's branch, and the plan sk
   assert.ok(standard("plan").includes(`type ∈ ${table.types.join("|")}`));
 });
 
+test("the skills carry the mockup folder with the design", () => {
+  const rule = readFileSync(new URL("../engine/prompts/standards/design.md", import.meta.url), "utf8");
+  assert.match(rule, /docs\/decisions\/<design file name without \.md>-mockup\//);
+  assert.doesNotMatch(rule, /ASCII mockups with realistic data/);
+  for (const name of ["brainstorm", "plan", "build"]) assert.match(skill(name), /<design-stem>-mockup/, name);
+  assert.match(readFileSync(new URL("../engine/skills/coordinate/SKILL.md", import.meta.url), "utf8"), /-mockup\//);
+  const out = '[ ! -d docs/decisions/<design-stem>-mockup ] || mv -n docs/decisions/<design-stem>-mockup "$ROOT/docs/decisions/"';
+  const bringIn = '[ ! -d "$ROOT/docs/decisions/<design-stem>-mockup" ] || mv -n "$ROOT/docs/decisions/<design-stem>-mockup" docs/decisions/';
+  assert.ok(skill("brainstorm").includes(out), "brainstorm");
+  assert.ok(skill("plan").includes(out) && skill("plan").includes(bringIn), "plan");
+  assert.ok(skill("build").includes('[ ! -d "$ROOT/docs/decisions/<design-stem>-mockup" ] || mv "$ROOT/docs/decisions/<design-stem>-mockup" "$WT/docs/decisions/"'), "build");
+  assert.ok(skill("build").includes("git add docs/decisions/<design-stem>-mockup"), "build commit");
+  const filter = " | grep -E '^docs/(decisions|plans)/[^/]*\\.md$'";
+  for (const [name, command] of [
+    ["start", "git diff --name-only --diff-filter=A origin/main...HEAD -- docs/decisions docs/plans"],
+    ["start", "git ls-files --others --exclude-standard docs/decisions docs/plans"],
+    ["review-branch", "git diff --name-only --diff-filter=A origin/main...HEAD -- docs/decisions"],
+    ["pause", "git diff --name-only --diff-filter=A origin/main...HEAD -- docs/decisions"],
+  ]) assert.ok(skill(name).includes(command + filter), `${name}: ${command}`);
+  assert.ok(skill("plan").includes("a path inside a `-mockup` folder is not a design"), "plan list");
+});
+
 test("plan skill: the header names the design on one line the engine can read", () => {
   const text = standard("plan");
   assert.ok(text.includes("**Design:** `docs/decisions/<file>.md`"));

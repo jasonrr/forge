@@ -18,6 +18,8 @@ A session already in a linked worktree works in place, except when the engine's 
 
 /forge:debug makes the same worktree later: before the first change it means to keep, not at the start (`## Before the first change`; design `docs/decisions/2026-12-06-debug-worktree-before-the-fix.md`).
 
+A design's mockup folder (`docs/decisions/<design-stem>-mockup/`) moves and is committed with the design in every skill, and a command that looks for the design lists only files directly in `docs/decisions`.
+
 What the `## Track` heading of a multiplexer file does: `multiplexers/AGENTS.md`.
 
 ## Shared files
