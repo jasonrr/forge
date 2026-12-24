@@ -322,7 +322,7 @@ async function main() {
     const settle = () => run("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))"); // Preact's effects run after the next frame
     const until = async (cond, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms && !(await run(cond))) await new Promise((r) => setTimeout(r, 50)); };
     await send("Page.enable"); await send("Log.enable"); await send("Runtime.enable");
-    await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__es=0;window.EventSource=class extends EventSource{constructor(u){super(u);window.__es++}};window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')))" });
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__es=0;window.EventSource=class extends EventSource{constructor(u){super(u);window.__es++}};window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')));if(!sessionStorage['walk.saved'])Object.defineProperty(window,'caches',{value:{open:()=>Promise.reject(new Error('off'))}})" });
     if (shots) mkdirSync(shots, { recursive: true });
     // The track waits for an answer to a request of its own (rq9), or not.
     const asks = (on) => { const l = seeded.files.requests, i = l.findIndex((r) => r.id === "rq9"); if (i >= 0) l.splice(i, 1); if (on) l.push({ ...l.find((r) => r.id === "rq1"), id: "rq9", run_card: "c9", questions: [{ text: "PR #12 is ready. Merge it?" }] }); Object.assign(seeded.run, { runState: on ? "ready" : undefined, actor: on ? "human" : undefined }); };
@@ -602,6 +602,29 @@ async function main() {
       await send("Emulation.setEmulatedMedia", { features: [] });
     }
     seeded.run.reply = replied;
+    // The saved chat (every walk before this one sees no saved copy: see the script at the start). A line that draws nothing, each 400 ms, holds the swap back while the copy is looked at.
+    {
+      const nothing = () => seeded.emit(JSON.stringify({ n: 6, at: 1, kind: "update", update: { sessionUpdate: "session_info_update" } }));
+      let holding;
+      const hold = async () => { holding = setInterval(nothing, 400); await go(chat9, "!!document.querySelector('.chat[inert] .user')"); };
+      const swapped = "!document.querySelector('.chat[inert]') && !!document.querySelector('#chat .user')?.checkVisibility() && document.querySelector('#reconnecting').hidden";
+      const gap = "(() => { const l = document.querySelector('#log'); return l.scrollHeight - l.scrollTop - l.clientHeight; })()";
+      await size(390, 500);
+      await run("sessionStorage['walk.saved'] = '1'");
+      await go(chat9, "!!document.querySelector('.chat .user')");
+      await sure("the seeded chat is higher than its log", "document.querySelector('#log').scrollHeight > document.querySelector('#log').clientHeight");
+      await sure("the chat is saved", "caches.open('forge.chats').then((c) => c.keys()).then((k) => k.length === 1)");
+      await hold();
+      console.log("layout-check: the saved chat shows " + await run("Math.round(performance.now())") + " ms after navigation");
+      await sure("the copy has no ids, says that it catches up, and the message box is on", "!document.querySelector('.chat[inert] [id]') && document.querySelector('#reconnecting').textContent === 'Catching up…' && document.querySelector('#reconnecting').checkVisibility() && !document.querySelector('.entry textarea').disabled");
+      clearInterval(holding);
+      await sure("the fresh chat takes the copy's place, at its end", swapped + " && " + gap + " < 40");
+      await hold();
+      await run("document.querySelector('#log').scrollTop = 10");
+      clearInterval(holding);
+      await sure("a reader above the end stays there at the swap", swapped + " && Math.abs(document.querySelector('#log').scrollTop - 10) <= 2");
+      await run("sessionStorage.removeItem('walk.saved'); caches.delete('forge.chats')");
+    }
     // A very low window (a phone held sideways, under its browser's bars): a question that waits can be answered, and the foot gives it the room. In a higher window the foot stays beside it.
     asks(true);
     for (const [height, foot] of [[260, false], [500, true]]) {

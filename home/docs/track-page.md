@@ -48,7 +48,7 @@ A form posted without JSON gets a 303 or a plain 409 text, also when the track i
 
 The Chat tab: `chat-page.js` draws each relay event as a piece (`pieces`, `chatState`, `chatTab`), every event value through `esc` and the agent’s message text through `chatMarkdown` and supplied reasoning through picture-free `markdown` (`markdown.js`); `app/chat.js` is the Chat tab: `mountChat` runs the markup `chatTab` drew inside `Chat`, the one component outside `main.js` with hooks, and the stream's pieces are set into it as HTML (so `app/chat.js` is a third place that sets HTML, beside `Icon` and `Markdown`; the pieces are not components).
 
-`GET /chat/events` is a `text/event-stream` of pieces: 404 for a path that is not the server's own row or a track with no chat, 403 when `sec-fetch-site` is present and not `same-origin`, at most 4 open streams for one chat.
+`GET /chat/events` is a `text/event-stream` of pieces: 404 for a path that is not the server's own row or a track with no chat, 403 when `sec-fetch-site` is present and not `same-origin`, at most 4 open streams for one chat. Besides `piece` and `gone` it sends `ready` (see The stream and mounting).
 
 On the Chat tab Open agent stands right of Send in the chat's own box, only inside Herdr and only for a terminal agent: the button is in the server's markup and names the form `openagent`, which `Track` draws; `Chat` shows it, hides it and turns it off.
 
@@ -86,7 +86,7 @@ The plus opens Choose images, with paste and drop available too.
 
 One `POST /chat/send` runs for a chat at a time (`sending` in `server.js`; `app/chat.js` also holds a form whose post is on its way): a second one is refused and sends nothing.
 
-A sent message shows at once as the last child of `#chat`, marked "Sending…" (the post takes about 2 s, because the server reads the engine first), and `settle` in `logic.js` decides what becomes of it: the stream's copy of it (matched by its words, `norm`, and by its pictures: the `pics` of the piece equal the ids of the pending message's pictures, so a message of only pictures is not taken for another one; a copy in a replay is only remembered, `seen`, and the bubble goes when the post answers) replaces it, a refusal marks it failed with the reason and puts the text back in the box (`giveBack`), a 4xx answer says nothing ran and no answer says (title and text) it "may have been sent", and an answer that was lost leaves the box without the sent text once the stream shows the message (newer typing stays) and closes that toast. A lost one is not matched in a replay: if the stream did not reconnect it is replaced by its new copy, else the failed bubble stays.
+A sent message shows at once as the last child of `#chat` (of the copy while that shows), marked "Sending…" (the post takes about 2 s, because the server reads the engine first), and `settle` in `logic.js` decides what becomes of it: the stream's copy of it (matched by its words, `norm`, and by its pictures: the `pics` of the piece equal the ids of the pending message's pictures, so a message of only pictures is not taken for another one; a copy in a replay is only remembered, `seen`, and the bubble goes when the post answers) replaces it, a refusal marks it failed with the reason and puts the text back in the box (`giveBack`), a 4xx answer says nothing ran and no answer says (title and text) it "may have been sent", and an answer that was lost leaves the box without the sent text once the stream shows the message (newer typing stays) and closes that toast. A lost one is not matched in a replay: if the stream did not reconnect it is replaced by its new copy, else the failed bubble stays.
 
 Typed chat text is kept for its track (`forge.chat` in `sessionStorage`, `drafts`), so it outlives the chat and a reload of the page.
 
@@ -94,7 +94,15 @@ The text of a message whose POST has no answer yet is kept too (`forge.flying` i
 
 ## The stream and mounting
 
-A piece's id counts from the start of its own stream connection, so `app/chat.js` empties `#chat` and `#queued` when a connection opens: never keep a piece across connections.
+A piece's id counts from the start of its own stream connection, so `app/chat.js` empties `#chat` and `#queued` when a connection opens and draws from nothing: never keep a piece across connections, and never match one with the saved copy.
+
+The browser saves the markup of the chat (`savedChats` in `app/taps.js`, the Cache API `forge.chats`: one entry for each repository, track and chat id, the 20 saved last), so a chat shows at once. The copy stands before `#chat`, `inert` and with no ids, so no old Allow, link or form in it acts and no piece is found in it; `#chat` draws out of sight and the line "Catching up…" shows.
+
+The stream sends `ready` once for a connection, when the replay is over: a relay's after its first event newer than the connection, or after 1 s with no line (5 s while the replay is behind the relay's last event); a terminal chat's after its watch's first state; also before `gone`. It sends none while the stream lacks the chat: a watch that says only that its session is gone gives none; a restarted relay gives none while its state is "starting" (its history comes as new events then), and a restart that fails gives none at all. The saved copy then stays.
+
+At `ready` the fresh chat takes the copy's place: a reader at the end of the log stays at the end, one above it keeps the place and gets the jump button. A reconnect uses the chat on screen as the copy.
+
+The chat is saved at `ready`, then at most each 3 s while it changes, and when it unmounts with a change not yet saved. Where the browser refuses the Cache API, has none or is full, nothing is saved and a chat loads from its stream alone.
 
 Restart keeps the relay's id, so the chat opens its stream again after the app read the track.
 
