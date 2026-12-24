@@ -607,6 +607,8 @@ async function main() {
       const nothing = () => seeded.emit(JSON.stringify({ n: 6, at: 1, kind: "update", update: { sessionUpdate: "session_info_update" } }));
       let holding;
       const hold = async () => { holding = setInterval(nothing, 400); await go(chat9, "!!document.querySelector('.chat[inert] .user')"); };
+      // Until the first scroll event after the copy came, the page takes its reader for one at the end, and a picture that loads then scrolls there. No person scrolls that soon, but this walk can, on a slow machine.
+      const still = async () => { await until("[...document.querySelectorAll('.chat[inert] img')].every((i) => i.complete)"); await settle(); };
       const swapped = "!document.querySelector('.chat[inert]') && !!document.querySelector('#chat .user')?.checkVisibility() && document.querySelector('#reconnecting').hidden";
       const gap = "(() => { const l = document.querySelector('#log'); return l.scrollHeight - l.scrollTop - l.clientHeight; })()";
       await size(390, 500);
@@ -619,8 +621,8 @@ async function main() {
       await sure("the copy has no ids, says that it catches up, and the message box is on", "!document.querySelector('.chat[inert] [id]') && document.querySelector('#reconnecting').textContent === 'Catching up…' && document.querySelector('#reconnecting').checkVisibility() && !document.querySelector('.entry textarea').disabled");
       clearInterval(holding);
       await sure("the fresh chat takes the copy's place, at its end", swapped + " && " + gap + " < 40");
-      await hold();
-      await run("document.querySelector('#log').scrollTop = 10");
+      await hold(); await still();
+      await run("document.querySelector('#log').scrollTop = 10"); await settle();
       clearInterval(holding);
       await sure("a reader above the end stays there at the swap", swapped + " && Math.abs(document.querySelector('#log').scrollTop - 10) <= 2");
       await run("sessionStorage.removeItem('walk.saved'); caches.delete('forge.chats')");
