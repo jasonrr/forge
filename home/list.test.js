@@ -1,7 +1,7 @@
 // The list views: the rules of a row (logic.js) and what the components draw (views.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { doing, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, NOWHERE, screenOf, talliesOf, rowsOf, floorOf, PHASES } from "./app/logic.js";
+import { doing, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, NOWHERE, screenOf, countOf, filtersOf, talliesOf, rowsOf, floorOf, PHASES } from "./app/logic.js";
 import { ICONS } from "./app/icons.js";
 import { askFor, CSS } from "./page.js";
 import { ListRow, Lists, Icon, Markdown } from "./app/views.js";
@@ -498,4 +498,29 @@ test("Backlog: a search whose read failed keeps its box and its words, so the pe
   const box = (backlogs, repo = "/r/a") => { const l = page({ view: "backlog", repo }, { find: { q: "margin" }, backlogs }); return [one(l, "hnil").props["data-empty"], l.find((n) => n.props.name === "q")?.props.defaultValue]; };
   assert.deepEqual(box({ "/r/a": "failed", "/r/b": NONE }), ["unread", "margin"]);
   assert.deepEqual(box({ "/r/a": "failed", "/r/b": "failed" }, null), ["unread", "margin"]);
+});
+
+test("track filters intersect before grouping and leave global counts alone", () => {
+  const row = ROW(T("work", null, { title: "Fix Toolbar", repo: { root: "/r/a", label: "Forge" }, branch: "feat/picker", issue: 105, pr: { number: 846 }, runs: { where: "terminal" }, phase: { at: 2, word: "Building" } }));
+  const home = HOME([row, ROW(T("needs", "answer"), { key: "ask" })]);
+  const show = (over, data = home) => screenOf({ ...AT, ...over }, { home: data });
+  const at = { q: "toolbar PICKER forge #105 846", phase: "build", status: "work", pr: "yes", runsIn: "terminal" };
+  assert.deepEqual(show(at).groups.map((g) => g.rows), [[row]]);
+  assert.deepEqual(filtersOf(home).map(({ key, choices }) => [key, choices]), [
+    ["phase", [["build", "Build"]]], ["status", [["answer", "Answer"], ["work", "Working"]]],
+    ["runsIn", [["terminal", "Terminal"]]], ["pr", [["yes", "Has PR"], ["no", "No PR"]]],
+  ]);
+  assert.deepEqual(show({ ...at, group: "status" }).groups.map((g) => g.key), ["work"]);
+  for (const over of [{ phase: "plan" }, { status: "answer" }, { pr: "no" }, { runsIn: "forge" }, { needs: true }]) {
+    const s = show({ ...at, q: "", ...over });
+    assert.deepEqual([s.kind, s.act.label], ["nomatch", "Clear filters"]);
+  }
+  assert.deepEqual([countOf("home", null, home), talliesOf(home)], [2, { needs: 1, working: 1 }]);
+  const missing = { ...at, q: "missing" };
+  assert.equal(show(missing).act.label, "Clear the search");
+  assert.equal(show(missing, { ...home, countKnown: false }).kind, "unknown");
+  assert.equal(show(missing, { ...home, loaded: false, countKnown: false }).kind, "loading");
+  const done = HOME([], { lanes: [{ key: "done", rows: [row] }] });
+  assert.deepEqual(show({ view: "done", q: "#846" }, done).groups[0].rows, [row]);
+  assert.equal(show({ view: "done", q: "missing" }, done).kind, "nomatch");
 });

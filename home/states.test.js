@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { runs, tracks, statusOf, toneOf, toastOf, trackState } from "./model.js";
 import { TONES } from "./design.js";
 import { tapsOf, held as isHeld, typedOf, nameOf as formName, sentOf, savedMap } from "./app/taps.js";
-import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, homeKey, tabEmpty, toShape, named, leftAs, drawnOf, shownAt, swapped, widthAt, floorOf, FLOOR, railOf, RAIL_PEEK, RAIL_FLOOR, PEEK_MIN, openOf, frameOf, toPeek, toTab, toFull, toClosed, toggled, selectedOf, trackScreen, chatShown, streamOf } from "./app/logic.js";
+import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, clearFilters, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, homeKey, tabEmpty, toShape, named, leftAs, drawnOf, shownAt, swapped, widthAt, floorOf, FLOOR, railOf, RAIL_PEEK, RAIL_FLOOR, PEEK_MIN, openOf, frameOf, toPeek, toTab, toFull, toClosed, toggled, selectedOf, trackScreen, chatShown, streamOf } from "./app/logic.js";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { emptyData } from "./load.js";
@@ -372,7 +372,15 @@ const seen3 = walk({ init: () => place3(), view: view3, actions: steps3(VIEWS3),
 test("where: no step breaks its rule, and the filter, the grouping and List or Floor survive each other step", () => assert.deepEqual([...seen3.fails, ...seenF.fails].slice(0, 5), []));
 
 test("where: the walk makes each step of the table and no other, and reaches each value", (t) => {
-  const all = [seen3, seenF];
+  // Walk filters separately to keep the width and theme walks small.
+  const filters = walk({ init: () => place3(), view: at3, actions: [
+    { name: "filter tracks", params: [{ q: "a" }, { status: "work" }], apply: moves((at, pick) => ({ ...at, ...pick })), post: only("filter tracks") },
+    { name: "clear filters", params: [0], apply: moves(clearFilters), post: only("clear filters") },
+  ], invariants: [], liveness: [] });
+  assert.deepEqual(filters.fails, []);
+  assert.equal(filters.nodes.size, 4);
+  for (const { to } of filters.edges.filter((e) => e.action === "clear filters")) assert.deepEqual(to, at3(place3()));
+  const all = [seen3, seenF, filters];
   t.diagnostic(all.map((s) => `${s.nodes.size} states, ${s.edges.length} steps`).join("; "));
   assert.deepEqual([...new Set(all.flatMap((s) => s.edges.map((e) => e.action)))].sort(), WHERE_STEPS.map(([n]) => n).sort());
   for (const [k, list] of Object.entries(WHERE)) assert.deepEqual(list.filter((x) => !all.some((s) => [...s.nodes.values()].some((n) => n.view[k] === x))), [], k);

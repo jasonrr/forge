@@ -6,7 +6,7 @@ import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { EMPTY } from "./model.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, placeHref, toView, toNeeds, clearFilters, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc, UpdateBox, Shortcuts } from "./app/views.js";
@@ -1281,4 +1281,22 @@ test("sendable: a text or a picture, and no picture that is on its way or failed
   assert.deepEqual(sendable(" \n", []), { ok: false });
   assert.deepEqual(sendable("x", [1, 2, 3, 4, 5].map(() => t("ok"))), { ok: false, why: "At most 4 pictures in one message." });
   assert.deepEqual(sendable("x", [1, 2, 3, 4].map(() => t("ok"))), { ok: true });
+});
+
+test("track filters round trip with the open tab and stay out of Backlog", () => {
+  const read = (url) => placeOf(routeOf(url)), round = (at) => read(placeHref(at));
+  const base = { view: "home", repo: "/r/a", group: "status", needs: false, shape: "floor", peek: "/w/a", tab: "plan" };
+  const at = read("/?q=fix+it&repo=/r/a&group=status&needs=1&view=floor&peek=/w/a&tab=plan&phase=build&status=work&runsIn=forge&pr=yes");
+  assert.deepEqual(at, { ...base, needs: true, q: "fix it", phase: "build", status: "work", runsIn: "forge", pr: "yes" });
+  assert.deepEqual(round(at), at);
+  const { q, ...rest } = at;
+  assert.deepEqual(round({ ...at, q: "" }), rest);
+  assert.deepEqual(clearFilters(at), { ...base, repo: null });
+  const done = round(toView(at, "done"));
+  assert.deepEqual(done, { view: "done", repo: "/r/a", group: "status", needs: false, shape: "floor" });
+  assert.deepEqual(round({ ...done, q: "foo", status: "work" }), { ...done, q: "foo" });
+  assert.equal(round(toNeeds({ ...done, q: "foo" })).q, undefined);
+  const backlog = read("/backlog?q=foo&by=agent&label=bug&pr=yes");
+  assert.deepEqual(backlog, { view: "backlog", repo: null, group: "repo", needs: false });
+  assert.deepEqual(routeOf(placeHref(backlog, { q: "foo", by: "agent", label: ["bug"] })).params, { q: "foo", by: "agent", label: ["bug"] });
 });
