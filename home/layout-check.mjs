@@ -1368,8 +1368,8 @@ async function main() {
     }
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     const stray = await run("JSON.parse(sessionStorage['forge.typed'] ?? '[]').map(([k]) => JSON.parse(JSON.parse(k)[0])).filter((name) => name.length < 3).length"); if (stray) lines.push("walk: " + stray + " typed texts are kept under a name that no form has");
-    // Start work: the button and the line beside it both follow the step. Last: the refresh after it empties the seed.
-    const starts = "(() => { const b = document.querySelector('form.start .wfoot button'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
+    // Start work: the button follows the step, and the line beside it says nothing: a step is said in one place. Last: the refresh after it empties the seed.
+    const starts = "(() => { const b = document.querySelector('form.start .wfoot button'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === ''; })()";
     // The page's stream opens only after the tap is at its step, as on a slow machine (#894).
     let letGo; seeded.hooks.hold = new Promise((r) => { letGo = r; }); seeded.slow.open = null;
     await send("Page.navigate", { url: base + "/start?repo=/r/forge&draft=web-home" });
