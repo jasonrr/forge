@@ -1303,3 +1303,101 @@ test("sendable: a text or a picture, and no picture that is on its way or failed
   assert.deepEqual(sendable("x", [1, 2, 3, 4, 5].map(() => t("ok"))), { ok: false, why: "At most 4 pictures in one message." });
   assert.deepEqual(sendable("x", [1, 2, 3, 4].map(() => t("ok"))), { ok: true });
 });
+
+// main.js run as it is, with no browser: Preact's render and hooks and the motions are stubs, and the page is the few things that main.js asks of it.
+// A draw is a turn later than its state, as Preact's, and each effect whose values changed runs after it. #m-<id> is on the page when the Design tab's data draws that mockup.
+const stub = (src) => "data:text/javascript," + encodeURIComponent(src);
+const PREACT = stub(`export const html = (_, v) => v, render = (vnode) => globalThis.__page.mount(vnode), useState = (v) => globalThis.__page.state(v), useEffect = (fn, deps) => globalThis.__page.effect(fn, deps), useLayoutEffect = useEffect;`);
+const STILL = stub("export const look = () => null, play = () => {};");
+let pages = 0;
+const openApp = async (t, address, home, tracks) => {
+  const real = {}, set = (name, value) => { if (!(name in real)) real[name] = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); };
+  t.after(() => { for (const [name, was] of Object.entries(real)) if (was) Object.defineProperty(globalThis, name, was); else delete globalThis[name]; });
+  const at = new URL(address, "http://home"), location = { origin: at.origin, reload() {}, replace() {} };
+  for (const k of ["href", "pathname", "search", "hash"]) Object.defineProperty(location, k, { get: () => at[k] });
+  const move = (state, _title, to) => { at.href = new URL(to, at).href; }, listeners = {}, scrolled = [];
+  const part = { inert: false, contains: () => false, focus() {} }, root = { querySelector: (s) => (s === "#page" ? part : null), querySelectorAll: () => [], addEventListener: (type, fn) => { listeners[type] ??= fn; } };
+  let view, App, effects = [], i = 0, queued = false;
+  const draw = () => {
+    queued = false; i = 0;
+    const run = [];
+    page.effect = (fn, deps) => { const n = i++, was = effects[n]; if (!was || !deps || deps.some((d, k) => d !== was.deps[k])) run.push(fn); effects[n] = { deps }; };
+    App();
+    for (const fn of run) fn();
+  };
+  const redraw = () => { if (!queued) { queued = true; queueMicrotask(draw); } };
+  const page = { state: (v) => { view ??= v; return [view, (next) => { view = next; redraw(); }]; }, mount: (vnode) => { App = vnode; redraw(); } };
+  set("__page", page);
+  set("location", location);
+  set("history", { state: null, pushState: move, replaceState: move });
+  const empty = { getItem: () => null, setItem() {} };
+  set("sessionStorage", empty); set("localStorage", empty);
+  set("matchMedia", () => ({ matches: true, addEventListener() {} }));
+  const element = (id) => view?.track?.place.tab === "design" && view.track.pane.mockups.some((m) => "m-" + m.id === id) ? { scrollIntoView: (o) => scrolled.push([id, o.block]) } : null;
+  set("document", { getElementById: (id) => (id === "app" ? root : element(id)), addEventListener() {}, documentElement: { dataset: {}, style: { setProperty() {} } }, activeElement: null, body: {}, title: "" });
+  set("window", { visualViewport: null });
+  set("addEventListener", (type, fn) => { listeners["window " + type] ??= fn; });
+  set("getSelection", () => ({ isCollapsed: true })); set("innerHeight", 800); set("innerWidth", 1200);
+  set("setInterval", () => 0);
+  set("EventSource", class { static OPEN = 1; static CLOSED = 2; readyState = 1; addEventListener() {} close() {} });
+  set("fetch", async (url) => {
+    const u = new URL(url, at), body = u.pathname === "/api/home" ? home : u.pathname === "/api/track" ? tracks[u.searchParams.get("path")]?.[u.searchParams.get("tab")] : null;
+    return { status: body ? 200 : 404, json: async () => structuredClone(body ?? {}) };
+  });
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8").replace(/from "([^"]+)"/g, (_, from) => 'from "' + (from.endsWith("htm-preact.mjs") ? PREACT : from === "./motion.js" ? STILL : new URL(from, new URL("./app/main.js", import.meta.url)).href) + '"');
+  await import(stub(src + "\n// page " + ++pages));
+  const settle = () => new Promise((r) => setTimeout(r, 200)); // past REST
+  await settle();
+  const click = async (href) => {
+    const u = new URL(href, at), a = { target: "", origin: u.origin, pathname: u.pathname, search: u.search, hash: u.hash, matches: () => false, hasAttribute: () => false, closest: (s) => (s === "a" ? a : null) };
+    listeners.click({ button: 0, detail: 1, target: a, defaultPrevented: false, preventDefault() {} });
+    await settle();
+  };
+  return { click, scrolled, address: () => at.pathname + at.search + at.hash, redraw: async () => { redraw(); await settle(); }, popstate: async () => { listeners["window popstate"](); await settle(); } };
+};
+
+test("main.js: a mockup's link in the chat opens the Design tab of the same frame and scrolls there once", async (t) => {
+  const ID = "2026-12-24-x-mockup/page.html", HASH = "#m-" + ID, PEEK = "/?peek=%2Fw%2Ffeat-x&tab=chat", LINK = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=design" + HASH;
+  const home = await homeData(), design = await trackData(), chat = await trackData({ tab: "chat" });
+  design.pane.mockups = [{ id: ID, name: "page.html", kind: "html", src: "/mockup" }];
+  const tracks = { "/w/feat-x": { chat, design }, "/w/other": { design: { ...design, place: { ...design.place, track: "/w/other" } } } };
+  const once = ["m-" + ID, "start"];
+
+  const app = await openApp(t, PEEK, home, tracks);
+  await app.click(LINK);
+  assert.equal(app.address(), "/?peek=%2Fw%2Ffeat-x&tab=design" + HASH); // the peek's tab, not the full page
+  assert.deepEqual(app.scrolled, [once]);
+  await app.redraw();
+  assert.deepEqual(app.scrolled, [once]); // a later draw does not pull the reader back
+  await app.click(PEEK);
+  await app.click(LINK);
+  assert.deepEqual(app.scrolled, [once, once]);
+  await app.click(LINK); // on the Design tab already
+  assert.deepEqual(app.scrolled, [once, once, once]);
+
+  const full = await openApp(t, LINK, home, tracks);
+  assert.deepEqual([full.scrolled, full.address()], [[once], LINK]);
+  const herdr = await openApp(t, LINK.replace("&tab", "&in=herdr&tab"), home, tracks);
+  assert.deepEqual([herdr.scrolled, herdr.address()], [[once], LINK]); // the address loses ?in=herdr and keeps the hash
+
+  const none = await openApp(t, PEEK, home, tracks);
+  await none.click(LINK.replace("page.html", "gone.html"));
+  assert.deepEqual(none.scrolled, []);
+  for (const away of [PEEK, "/?peek=%2Fw%2Fother&tab=design"]) {
+    await none.click(PEEK); // the chat's data is drawn: it has no mockup
+    design.pane.mockups = [];
+    await none.click(LINK); // asked for, and not on the page yet
+    await none.click(away);
+    design.pane.mockups = [{ id: ID, name: "page.html", kind: "html", src: "/mockup" }];
+    tracks["/w/other"].design.pane = design.pane;
+    await none.click("/?peek=%2Fw%2Ffeat-x&tab=design");
+    assert.deepEqual(none.scrolled, [], away);
+  }
+  await none.click(PEEK);
+  design.pane.mockups = [];
+  await none.click(LINK);
+  await none.popstate();
+  design.pane.mockups = [{ id: ID, name: "page.html", kind: "html", src: "/mockup" }];
+  await none.redraw(); await none.click("/?peek=%2Fw%2Ffeat-x&tab=design");
+  assert.deepEqual(none.scrolled, []);
+});

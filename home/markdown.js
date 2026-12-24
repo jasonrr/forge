@@ -18,6 +18,7 @@ const instance = (breaks, plain = false) => {
   }
   m.validateLink = (url) => /^https?:\/\//i.test(url);
   m.renderer.rules.link_open = (tokens, i, options, _env, self) => {
+    if (tokens[i].meta?.mock) return self.renderToken(tokens, i, options);
     tokens[i].attrSet("target", "_blank"); tokens[i].attrSet("rel", "noreferrer");
     return self.renderToken(tokens, i, options);
   };
@@ -50,7 +51,24 @@ const NAMED = /(?<![\w+.-])[a-z][\w+.-]*:\/\/[^\s\u{fffc}]*|!\[([^\[\]\u{fffc}]*
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const words = (s) => s.replaceAll(US, "_");
 
+// A mockup path, as an agent writes it in a chat: docs/decisions/<folder>-mockup/<file>, plain, after ./ or after the track's own folder. It links to the Design tab.
+// The link is made from this shape alone, and its address holds only the folder and the file (A-Za-z0-9._-), so nothing else of the message reaches the href.
+// US: an "_" that markdown-it read as emphasis.
+const FOLDER = `[A-Za-z0-9][A-Za-z0-9._${US}-]*-mockup`, FILE = "[a-z0-9-]+\\.(?:html|md)";
+const mockShape = (track) => `(?:\\./${track ? "|" + track.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("_", `[_${US}]`) + "/" : ""})?docs/decisions/(${FOLDER})/(${FILE})`;
+// The whole of a string, else null: the mockup's address.
+const mockAt = (text, { track, mockupHref }) => {
+  const m = mockupHref && new RegExp(`^${mockShape(track)}$`).exec(text);
+  return m ? mockupHref(words(m[1]) + "/" + m[2]) : null;
+};
+// In a sentence, or as the target of [label](path), which a chat with no repository leaves as text.
+const mockPaths = (track) => new RegExp(`\\[([^\\[\\]${CUT}]*)\\]\\(${mockShape(track)}\\)|(?<![\\w/.:-])${mockShape(track)}(?![\\w/-]|\\.\\w)`, "g");
+// meta: link_open leaves this link as it is, with no new tab and no branch prefix.
+const mockLink = (state, href, inner) => [Object.assign(new state.Token("link_open", "a", 1), { attrs: [["href", href]], meta: { mock: true } }), inner, new state.Token("link_close", "a", -1)];
+const textToken = (state, content) => Object.assign(new state.Token("text", "", 0), { content });
+
 const drawPictures = (state) => {
+  const { mockupHref, track } = state.env;
   for (const block of state.tokens) {
     if (block.type !== "inline") continue;
     const parts = [], open = [], marks = new Map(); // parts: each child and its place in src; mate: the other end of an emphasis; marks: the emphasis at a place
@@ -60,6 +78,7 @@ const drawPictures = (state) => {
       if (token.type === "link_open") links++;
       if (links === 0 && token.type === "text") { part.text = true; src += token.content; }
       else if (links === 0 && token.type === "softbreak") src += "\n";
+      else if (links === 0 && token.type === "code_inline" && mockAt(token.content, state.env)) { part.code = mockAt(token.content, state.env); src += CUT; }
       else if (links === 0 && /^(em|strong|s)_(open|close)$/.test(token.type)) {
         src += token.markup.replaceAll("_", US);
         marks.set(part.at, part);
@@ -70,38 +89,47 @@ const drawPictures = (state) => {
       part.end = src.length;
       parts.push(part);
     }
-    const found = [];
+    const found = [], taken = [];
     for (const m of src.matchAll(NAMED)) {
+      taken.push([m.index, m.index + m[0].length]); // an address or a picture: no mockup link inside it
       const end = m.index + m[0].length, target = m[2] ?? m[3];
       if (target === undefined || SCHEME.test(target)) continue;
       let at = m.index;
       while (marks.get(at)?.mate.at >= end) at = marks.get(at).end; // _shots/a.png_ is a path in emphasis; _x_/a.png is a path that begins with "_"
       const file = words(m[2] ?? src.slice(at, end));
-      found.push({ at, end, html: pic(state.env.urlOf(file), words(m[1] || file)) });
+      found.push({ at, end, add: [Object.assign(new state.Token("html_inline", "", 0), { content: pic(state.env.urlOf(file), words(m[1] || file)) })] });
     }
-    if (!found.length) continue;
+    if (mockupHref) for (const m of src.matchAll(mockPaths(track))) {
+      const end = m.index + m[0].length;
+      if (taken.some(([a, b]) => m.index < b && end > a)) continue;
+      const [, label, folder, file, bare, name] = m, href = mockupHref(words(folder ?? bare) + "/" + (file ?? name));
+      found.push({ at: m.index, end, add: mockLink(state, href, textToken(state, words(label ?? m[0]))) });
+    }
+    found.sort((a, b) => a.at - b.at);
+    if (!found.length && !parts.some((p) => p.code)) continue;
     let i = 0;
     for (const p of marks.values()) {
       while (found[i]?.end <= p.at) i++;
       p.inPath = found[i]?.at < p.end;
     }
-    const out = [], put = (type, content) => { if (content) out.push(Object.assign(new state.Token(type, "", 0), { content })); };
+    const out = [], put = (content) => { if (content) out.push(textToken(state, content)); };
     i = 0;
     for (const p of parts) {
       if (p.inPath) continue;
-      if (p.mate?.inPath) { put("text", p.token.markup); continue; } // the other end of this emphasis is a part of a path
+      if (p.mate?.inPath) { put(p.token.markup); continue; } // the other end of this emphasis is a part of a path
+      if (p.code) { out.push(...mockLink(state, p.code, p.token)); continue; }
       if (!p.text) { out.push(p.token); continue; }
       let at = p.at;
       while (found[i]?.at < p.end) {
         const f = found[i];
-        put("text", src.slice(at, f.at));
-        put("html_inline", f.html);
-        f.html = ""; // drawn once, at its first words
+        put(src.slice(at, f.at));
+        out.push(...f.add);
+        f.add = []; // drawn once, at its first words
         at = Math.min(f.end, p.end);
         if (f.end > p.end) break;
         i++;
       }
-      put("text", src.slice(at, p.end));
+      put(src.slice(at, p.end));
     }
     block.children = out;
   }
@@ -117,8 +145,9 @@ const mdRepo = instance(false);
 const external = mdRepo.validateLink, link = mdRepo.renderer.rules.link_open;
 mdRepo.validateLink = url => external(url) || relative(url);
 mdRepo.renderer.rules.link_open = (tokens, i, options, env, self) => {
-  const href = tokens[i].attrGet("href");
-  if (!external(href)) tokens[i].attrSet("href", env.blob + href.replace(/^\.\//, ""));
+  const href = tokens[i].attrGet("href"), mock = tokens[i].meta?.mock ? href : mockAt(href, env);
+  if (mock) { tokens[i].attrSet("href", mock); tokens[i].meta = { mock: true }; }
+  else if (!external(href)) tokens[i].attrSet("href", env.blob + href.replace(/^\.\//, ""));
   return link(tokens, i, options, env, self);
 };
 // Keep ![alt](path) in the text consumed by drawPictures, even with relative links enabled.
@@ -130,16 +159,16 @@ mdRepo.inline.ruler.before("link", "local_picture", (state, silent) => {
 });
 mdRepo.core.ruler.after("text_join", "pictures", drawPictures);
 
-export function chatMarkdown(text, urlOf, { repoUrl, branch } = {}) {
+export function chatMarkdown(text, urlOf, { repoUrl, branch, track, mockupHref } = {}) {
   const body = String(text ?? "");
   if (branch && relative(branch) && /^https?:\/\//i.test(repoUrl) && URL.canParse(repoUrl)) {
     const url = new URL(repoUrl);
     if (!url.username && !url.password && !url.search && !url.hash) {
       const blob = url.href.replace(/\/$/, "") + "/blob/" + branch.split("/").map(encodeURIComponent).join("/") + "/";
-      return mdRepo.render(body, { urlOf, blob });
+      return mdRepo.render(body, { urlOf, blob, track, mockupHref });
     }
   }
-  return mdChat.render(body, { urlOf });
+  return mdChat.render(body, { urlOf, track, mockupHref });
 }
 export const markdown = (text) => md.render(String(text ?? ""));
 export const markdownLines = (text) => mdLines.render(String(text ?? ""));

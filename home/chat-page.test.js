@@ -540,3 +540,10 @@ test("late results do not split reasoning or prose", () => {
     assert.match(pieces(s, chunk("ing**", kind), place)[0].html, /<strong>thinking<\/strong>/);
   }
 });
+
+test("a mockup's path in an agent's message is a link to the Design tab, in a person's message it stays text", () => {
+  const path = "docs/decisions/x-mockup/page.html";
+  const h = pieces(chatState(), chunk("see " + path), place)[0].html;
+  assert.ok(h.includes('<a href="/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=design#m-x-mockup/page.html">' + path + "</a>"), h);
+  assert.doesNotMatch(pieces(chatState(), chunk("see " + path, "user_message_chunk"), place)[0].html, /<a /);
+});

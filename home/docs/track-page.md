@@ -134,6 +134,8 @@ Thumbs are not kept when the chat unmounts (typed text is).
 
 `chatMarkdown` is `markdown()` plus a picture for each file the agent names (`![alt](file)` or a bare path) and is used only for the chat: `markdown()` keeps every picture out, because a design, a plan or a pull request's text is written by anyone and a picture is a request to Home.
 
+It also makes a link of a **mockup path**: `docs/decisions/<name>-mockup/<file>.html` or `.md`, plain (after `./` or the track's own folder too), in a code span that holds nothing else, or as the target of a Markdown link. The link opens the Design tab of the open track, in the same frame, and scrolls to that mockup once (`#m-<folder>/<file>`, also on a full load of that address). The link comes from the path's shape, not from the row's list, which can be 60 s old when the agent names a file it has just written: so a path to a mockup that is not new on this branch (an older design's) opens the tab and scrolls nowhere.
+
 A picture of the log that fails is asked for once more after 1.5 s: the first picture of a chat can be 404 until Home has read the relay's record; when that fails too (a file name in a sentence that is no file), the picture is replaced by its alt text.
 
 A tool's pictures come in the event field `pictures` and sit in its group; a tool's picture the engine did not keep comes as `dropped: true` on the event (`slim` cuts the content) and draws "Picture (not kept)".
