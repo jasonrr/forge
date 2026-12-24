@@ -348,6 +348,21 @@ def test_force_codex_status_completes_the_turn(tmp_path, monkeypatch):
     assert any(e["kind"] == "sent" and e["q"] == "one" for e in run.events)
 
 
+def test_force_second_stop_answers_new_request_before_codex_recovery(tmp_path, monkeypatch):
+    run = relay.Relay("x", "codex", str(tmp_path), [], None, ())
+    run.state, run.session, run.turn, run.unasked = "working", "s", True, True
+    run.queue = [("one", "first", [])]
+    monkeypatch.setattr(run, "branch_refusal", lambda: None)
+    monkeypatch.setattr(run, "save", lambda: None)
+    assert run.handle({"op": "force", "q": "one"})["ok"]
+    assert run.handle({"op": "cancel"})["ok"]
+    run.open["request"] = {"rpc": 7, "tool": None}
+    assert run.handle({"op": "cancel"})["ok"]
+    messages = [json.loads(run.out.get_nowait()) for _ in range(run.out.qsize())]
+    assert messages[1]["id"] == 7 and messages[1]["result"] == {"outcome": {"outcome": "cancelled"}}
+    assert messages[2]["method"] == "session/prompt"
+
+
 def test_second_ordinary_stop_cancels_a_new_request(tmp_path, monkeypatch):
     run = relay.Relay("x", "fake", str(tmp_path), [], None, ())
     run.state, run.session, run.turn = "working", "s", True

@@ -932,9 +932,6 @@ class Relay:
             if op == "cancel":
                 if not self.turn:
                     return no("no turn is running")
-                if self.unasked and self.cancellation in ("stop", "force-stopped"):  # Codex may never report the end of its own turn
-                    self.close_turn("cancelled")
-                    return {"ok": True}
                 for token, entry in list(self.open.items()):  # ACP: a cancelled turn answers each open request as cancelled
                     if self.late(entry):  # it outlives its turn, and the person did not cancel it
                         continue
@@ -942,6 +939,9 @@ class Relay:
                         return no(self.gone_why)
                     self.end_requests("ended" if entry.get("form") else "denied", lambda r: r is entry)
                 self.refresh()
+                if self.unasked and self.cancellation in ("stop", "force-stopped"):  # Codex may never report the end of its own turn
+                    self.close_turn("cancelled")
+                    return {"ok": True}
                 if self.cancellation in ("force", "force-stopped"):
                     self.cancellation = "force-stopped"
                     return {"ok": True}
