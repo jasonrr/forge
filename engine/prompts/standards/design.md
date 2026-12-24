@@ -17,6 +17,6 @@ Goal: an approved design the size of the problem. No code, scaffolding or file e
 
 ## Who approves
 
-The human approves the design, in their own words. An agent's judgment that a design is good is not approval. Nobody is asked to approve the plan that follows: its reviewers are its check.
+The human approves the design, in their own words. An agent's judgment that a design is good is not approval. Nobody is asked to approve the plan that follows: its reviewer is its check.
 
 If the human approves with changes, revise the design and ask for explicit approval of the revised design before building.

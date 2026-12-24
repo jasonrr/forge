@@ -81,10 +81,8 @@ def drive_plan(p, review, severity, of):
     planned(p)
     if review == "plan-first":
         put(p, 0, severity, of)
-        findings_of(p, 1)
     else:
         findings_of(p, 0, "p2")  # a first review with a p2: the plan goes back, and the recheck confirms it
-        findings_of(p, 1)
         settle(p)
         planned(p)
         assert [r["tab"] for r in state(p)["sessions"]] == ["plan-recheck"]

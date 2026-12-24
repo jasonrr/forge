@@ -139,7 +139,7 @@ def accepting(dz, monkeypatch):
     monkeypatch.setattr(publish, "set_body", gh)
     from tests.test_pipeline_design import reviewed
 
-    reviewed(dz, (), ())
+    reviewed(dz, ())
     if state(dz)["step"] != "plan-review" or not gh.calls:
         raise RuntimeError(f"the setup did not reach a failing accept: {state(dz)['step']} {gh.calls}")
     at(dz["card"], "working")

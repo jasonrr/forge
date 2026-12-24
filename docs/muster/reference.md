@@ -192,8 +192,9 @@ that record already has a run, or if another run that is not gone holds the bran
 start is given issue text.
 
 `--design <file>` takes an approved design (`docs/decisions/<file>.md`) and starts with two steps before the
-task loop. `plan`: a walled planner writes `docs/plans/<file>` in the worktree. `plan-review`: two walled reviewers
-read it side by side. Findings that block send the plan back to a new planner, for up to three fix rounds. In a fix
+task loop. `plan`: a walled planner writes `docs/plans/<file>` in the worktree. `plan-review`: one walled reviewer
+checks the design, traces state changes and names the setup, action and expected result for missing checks.
+The planner puts each check in the relevant task and its verification. Findings that block send the plan back to a new planner, for up to three fix rounds. In a fix
 round, the run's `text` in `muster status --json` says, for example, `plan fix round 2 of 3`. After a fix
 round, one reviewer rechecks the revised plan, as a task's review does after its fix round (the rule is below).
 A plan still failing its third recheck with no p1 open goes on: its open findings are carried to the tasks as notes.

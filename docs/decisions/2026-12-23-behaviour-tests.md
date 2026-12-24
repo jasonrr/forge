@@ -1,5 +1,7 @@
 # Behaviour tests for the loop, and a trial of plan review
 
+> Superseded in part (2026-12-24): plan review and its trial modes changed in [One plan reviewer](2026-12-24-one-plan-reviewer.md).
+
 Issue: #910.
 
 ## Problem

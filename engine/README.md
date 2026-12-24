@@ -32,7 +32,7 @@ flowchart LR
 | Approved design | A run can also start from a plan, a bug report, a GitHub issue about a bug, or a brief. |
 | Run and its record | A git worktree, a branch and the file `runs/<id>/run.json` in the data folder. |
 | Requests to a person | A stuck step asks Retry, Skip or Stop the pipeline. The run goes on with the answer. |
-| Planner | Writes the plan from the design. Two reviewers read the plan before any code is written. |
+| Planner | Writes the plan from the design. One reviewer reads the plan before any code is written. |
 | Coder | Does one task of the plan. muster runs the task's test command, then commits and pushes. |
 | Reviewer | Reads each task, then the whole branch. Blocking findings go back to a coder. |
 | Debugger (not drawn) | Finds the root cause in a run that starts from a bug, and when a release is not live. |

@@ -120,7 +120,7 @@ def test_retry_after_a_failed_plan_publish_starts_no_reviewer(env, monkeypatch, 
     env["card"] = design.launch(env)["card"]
     design.planned(env)
     if recheck:
-        design.reviewed(env, ("p1",), ())
+        design.reviewed(env, ("p1",))
         design.planned(env)  # the planner's revision: one recheck reviewer
         assert state(env)["plan_recheck"] and [r["tab"] for r in state(env)["sessions"]] == ["plan-recheck"]
     accept, refusals = publish.publish, [1]
@@ -131,7 +131,7 @@ def test_retry_after_a_failed_plan_publish_starts_no_reviewer(env, monkeypatch, 
             raise core.CommandError("git push: exit 1\nrejected")
         return accept(run, message, draft, pr_body)
     monkeypatch.setattr(publish, "publish", once)
-    design.reviewed(env, ()) if recheck else design.reviewed(env, (), ())
+    design.reviewed(env, ())
     s = state(env)
     assert s["step"] == "plan-review" and s["code"] == "plan-unpublished"
     assert options_of(env)["Retry"] == pipeline.RETRIES["again"][1]
@@ -148,7 +148,7 @@ def stopped_at_the_plan_publish(env, monkeypatch, recheck):
     env["card"] = design.launch(env)["card"]
     design.planned(env)
     if recheck:
-        design.reviewed(env, ("p1",), ())
+        design.reviewed(env, ("p1",))
         design.planned(env)
     accept, refusals = publish.publish, [1]
 
@@ -158,7 +158,7 @@ def stopped_at_the_plan_publish(env, monkeypatch, recheck):
             raise core.CommandError("git push: exit 1\nrejected")
         return accept(run, message, draft, pr_body)
     monkeypatch.setattr(publish, "publish", once)
-    design.reviewed(env, ()) if recheck else design.reviewed(env, (), ())
+    design.reviewed(env, ())
     assert state(env)["code"] == "plan-unpublished"
 
 

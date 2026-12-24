@@ -47,7 +47,15 @@ done
 [ "$(tar xzOf "$t/seen/evals/one/base.tgz" code)" = old ] || fail "the case does not start before the fix"
 grep -q '2026-12-01-one.md' "$t/seen/evals/one/prompt.md" || fail "the prompt does not name the design"
 [ ! -e "$t/seen/evals/one/bug.diff" ] || fail "the known bug is in the copy"
-grep -q 'dispatch \*\*two\*\*' "$t/seen/skills/plan/SKILL.md" || fail "a step is missing with no --without"
+check_common() {
+  grep -q 'reread the plan yourself' "$t/seen/skills/plan/SKILL.md" || fail "self reread missing"
+  grep -q 'muster plan check' "$t/seen/skills/plan/SKILL.md" || fail "plan validation missing"
+}
+check_common
+grep -Fq 'dispatch **one** fresh `sonnet`' "$t/seen/skills/plan/SKILL.md" || fail "combined reviewer missing"
+for word in 'Correctness/invariants' 'approved design linked in the plan' 'interruptions, retries and downstream effects' 'setup, action and observable expected result'; do
+  grep -Fq "$word" "$t/seen/skills/plan/SKILL.md" || fail "combined reviewer lacks $word"
+done
 if grep -qE '^(MUSTER_RELAY|CLAUDE_CODE_SESSION_ID)=' "$t/env"; then fail "this session's environment reached the run"; fi
 grep -qx "CLAUDE_CONFIG_DIR=$t/config dir" "$t/env" || fail "the login's own folder did not reach the run"
 grep -q "^PATH=.*$t/home/tools" "$t/env" || fail "the folder with claude is not on PATH"
@@ -65,17 +73,32 @@ for c in 'bash scripts/test-engine.sh' './scripts/test-engine.sh tests/x.py' 'cd
   ran "$c" || fail "not seen as a test run: $c"
 done
 for c in 'cat scripts/test-engine.sh' 'grep -n pytest engine/pyproject.toml' 'ls'; do if ran "$c"; then fail "seen as a test run: $c"; fi; done
-# A step taken out of the copy, and never out of the repository.
+# Each mode changes only the copy and preserves reread and validation.
+ev --with legacy-plan-review > /dev/null
+check_common
+if grep -Fq 'minimum evidence needed' "$t/seen/skills/plan/SKILL.md"; then fail "combined prompt leaked into legacy trial"; fi
+grep -Fq 'dispatch **two** fresh `sonnet`' "$t/seen/skills/plan/SKILL.md" || fail "legacy reviewers missing"
+grep -Fq 'Ambiguity (zero-context coder)' "$t/seen/skills/plan/SKILL.md" || fail "legacy ambiguity review missing"
+grep -Fq 'Correctness/invariants (adversary)' "$t/seen/skills/plan/SKILL.md" || fail "legacy adversary missing"
+ls "$r"/evals/results/*-with-legacy-plan-review.*/result.json > /dev/null || fail "legacy result name missing"
 ev --without plan-review > /dev/null
-if grep -q 'dispatch \*\*two\*\*' "$t/seen/skills/plan/SKILL.md"; then fail "plan-review is still in the copy"; fi
-cmp -s "$here/skills/plan/SKILL.md" "$r/skills/plan/SKILL.md" || fail "the repository's skill was changed"
-ls "$r"/evals/results/*-without-plan-review.*/result.json > /dev/null || fail "the result does not name its step"
-if out=$(ev --without nothing 2>&1); then fail "an unknown step was accepted"; fi
-grep -q plan-review <<< "$out" || fail "the refusal does not list the steps: $out"
-# A stale patch stops the command before any model runs.
-sed 's/dispatch \*\*two\*\*/dispatch **2**/' "$here/skills/plan/SKILL.md" > "$r/skills/plan/SKILL.md"; rm -f "$t/argv"
-if ev --without plan-review > /dev/null 2>&1; then fail "a stale patch was accepted"; fi
-[ ! -e "$t/argv" ] || fail "claude ran after a stale patch"
+check_common
+if grep -q 'fresh `sonnet` subagent' "$t/seen/skills/plan/SKILL.md"; then fail "reviewer still in copy"; fi
+cmp -s "$here/skills/plan/SKILL.md" "$r/skills/plan/SKILL.md" || fail "repository skill changed"
+ls "$r"/evals/results/*-without-plan-review.*/result.json > /dev/null || fail "result step missing"
+for args in '--without nothing' '--with nothing' '--with legacy-plan-review --without plan-review' '--without plan-review --without plan-review' '--check-graders --with legacy-plan-review' '--runs 1 --with legacy-plan-review'; do
+  rm -f "$t/argv"
+  if ev $args > /dev/null 2>&1; then fail "invalid switches accepted: $args"; fi
+  [ ! -e "$t/argv" ] || fail "claude ran with invalid switches: $args"
+done
+# A stale patch stops either mode before any model runs.
+sed 's/dispatch \*\*one\*\*/dispatch **1**/' "$here/skills/plan/SKILL.md" > "$r/skills/plan/SKILL.md"
+for args in '--without plan-review' '--with legacy-plan-review'; do
+  rm -f "$t/argv"
+  if ev $args > /dev/null 2>&1; then fail "stale patch accepted: $args"; fi
+  [ ! -e "$t/argv" ] || fail "claude ran after a stale patch"
+done
+cp "$here/skills/plan/SKILL.md" "$r/skills/plan/SKILL.md"
 # The graders' own check: the real fix must pass, the known bug must not.
 checked() { printf '{"costUsd":0,"cases":[{"name":"one-fix","arms":{"with":[{"error":null,"graders":[{"name":"fixed","passed":%s}]}]}},{"name":"one-bug","arms":{"with":[{"error":null,"graders":[{"name":"fixed","passed":%s}]}]}}]}' "$1" "$2" > "$t/result"; }
 checked true false; ev --check-graders > /dev/null || fail "good graders were refused"

@@ -1,4 +1,4 @@
-"""pipeline design runs: `muster launch --design` has a walled planner write the plan, two walled reviewers judge
+"""pipeline design runs: `muster launch --design` has a walled planner write the plan, one walled reviewer judges
 it, muster commits it with its design, then the plan's tasks run as for --plan."""
 
 import json
@@ -141,7 +141,7 @@ def reviewed(p, *per_lens):
 
 def accepted(p):
     planned(p)
-    reviewed(p, (), ())
+    reviewed(p, ())
     assert state(p)["step"] == "coder"
 
 
@@ -183,7 +183,7 @@ def test_planner_brief():
 
 
 def test_plan_review_brief_gives_the_repos_rules_only_to_the_adversary():
-    ambiguity, adversary = pipeline.PLAN_LENSES
+    ambiguity, adversary = pipeline.LEGACY_PLAN_LENSES
     text = pipeline.plan_review_brief(ambiguity, NAME, "/o.json", "- rule: x", "n")
     assert f"`docs/plans/{NAME}`" in text and f"`docs/decisions/{NAME}`" in text and "/o.json" in text
     assert f"ambiguity: {ambiguity[1]}" in text and f"docs/plans/{NAME}:<line>" in text
@@ -443,41 +443,68 @@ def test_a_plan_the_reader_refuses_is_a_failed_round(dz, make, why):
     assert state(dz)["plan_rounds"] == 1 and f"> {why}" in brief(dz)
 
 
-def test_a_good_plan_starts_two_reviewers(dz):
+def test_a_good_plan_starts_one_reviewer(dz):
     planned(dz)
     s = state(dz)
-    assert [r["role"] for r in s["sessions"]] == ["reviewer", "reviewer"] and s["feedback"] is None
-    assert [r["tab"] for r in s["sessions"]] == ["plan-ambiguity", "plan-adversary"]
-    assert [Path(r["out"]).name for r in s["sessions"]] == ["findings-plan-ambiguity.json",
-                                                            "findings-plan-adversary.json"]
+    assert [r["role"] for r in s["sessions"]] == ["reviewer"] and s["feedback"] is None
+    assert [r["tab"] for r in s["sessions"]] == ["plan-adversary"]
+    assert [Path(r["out"]).name for r in s["sessions"]] == ["findings-plan-adversary.json"]
     assert "## The repo's rules\n\n- correctness: attack logic" in brief(dz)
 
 
-def test_a_crash_after_the_first_reviewer_started_starts_only_the_second(dz):
+def resume_old_pair(dz):
     planned(dz)
     s = state(dz)
     first = s["sessions"][0]
-    s["sessions"] = [first]
+    first["tab"] = "plan-ambiguity"
+    first["out"] = str(Path(first["out"]).with_name("findings-plan-ambiguity.json"))
     steps.save(dz["card"], s)
     advance(dz)
-    s = state(dz)
-    assert s["sessions"][0] == first and s["sessions"][1]["tab"] == "plan-adversary" and s["seq"] == 4
+    return first
+
+
+def test_a_crash_after_the_first_reviewer_started_starts_only_the_second(dz):
+    first = resume_old_pair(dz)
+    assert state(dz)["sessions"][0] == first
+    assert [r["tab"] for r in state(dz)["sessions"]] == ["plan-ambiguity", "plan-adversary"]
+    assert "Trace the whole design" not in brief(dz)
+    reviewed(dz, ("p3",), ("p3",))
+    [(marker, text)] = dz["comments"]
+    assert marker == "plan-review" and "[ambiguity] finding p3" in text and "[adversary] finding p3" in text
+    assert state(dz)["step"] == "coder"
 
 
 # The plan review
 
 
+def test_missing_check_reaches_planner_then_recheck_and_coder(dz):
+    planned(dz)
+    text = brief(dz)
+    for phrase in ("## The repo's rules", "Trace the whole design", "interruptions, retries", "setup, action",
+                   "expected result", "material missing check"):
+        assert phrase in text
+    scenario = "Given a paused run, restart it; expect the saved task to resume."
+    findings_of(dz, 0, "p2", extra={"scenario": scenario, "summary": "missing check"})
+    settle(dz)
+    assert scenario in brief(dz)
+    planned(dz)
+    assert [r["tab"] for r in state(dz)["sessions"]] == ["plan-recheck"]
+    assert scenario in brief(dz)
+    reviewed(dz, ())
+    assert state(dz)["step"] == "coder" and dz["commits"]
+
+
 def test_a_p1_from_a_plan_reviewer_goes_back_to_a_planner(dz):
     planned(dz)
-    reviewed(dz, ("p1",), ())
+    reviewed(dz, ("p1",))
     s = state(dz)
     assert s["step"] == "plan" and s["plan_rounds"] == 1 and s["sessions"][0]["role"] == "planner"
-    assert "> 1. p1 real a.py:0: [ambiguity] finding p1 Scenario: it breaks" in brief(dz) and dz["commits"] == []
+    assert "> 1. p1 real a.py:0: [adversary] finding p1 Scenario: it breaks" in brief(dz) and dz["commits"] == []
 
 
 def test_a_review_with_only_notes_commits_the_plan_and_starts_task_one(dz):
     planned(dz)
-    reviewed(dz, ("p3",), ())
+    reviewed(dz, ("p3",))
     tasks = pipeline.new_state(pipeline.parse(PLAN))["tasks"]
     assert dz["commits"] == [{"message": "plan: 2026-11-28-x", "draft": True, "body": pipeline.checklist(tasks),
                               "files": [f"docs/decisions/{NAME}", f"docs/plans/{NAME}"]}]
@@ -502,7 +529,7 @@ def test_an_ignored_design_run_plan_is_not_linked(dz, monkeypatch):
 def test_a_plan_commit_that_would_carry_another_file_is_a_failed_round(dz):
     planned(dz)
     (plan_file(dz).parent / "conftest.py").write_text("import os\n")
-    reviewed(dz, (), ())
+    reviewed(dz, ())
     s = state(dz)
     assert dz["commits"] == [] and dz["resets"] == 1 and s["step"] == "plan" and s["plan_rounds"] == 1
     assert f"> You changed docs/plans/conftest.py. Only docs/plans/{NAME} may change: remove the rest." in brief(dz)
@@ -510,9 +537,8 @@ def test_a_plan_commit_that_would_carry_another_file_is_a_failed_round(dz):
 
 def test_an_unusable_findings_file_stops(dz):
     planned(dz)
-    findings_of(dz, 1)
     settle(dz)
-    assert ("the ambiguity reviewer left no usable findings: no findings file was written"
+    assert ("the adversary reviewer left no usable findings: no findings file was written"
             in requests(dz)[0]["questions"][0]["text"])
 
 
@@ -541,12 +567,12 @@ def test_a_crash_at_any_point_of_the_accept_repeats_nothing(dz, monkeypatch, poi
             once()
         monkeypatch.setattr(publish, point, after)
     with pytest.raises(RuntimeError):
-        reviewed(dz, ("p3",), ())
+        reviewed(dz, ("p3",))
     advance(dz)
     advance(dz)
     s = state(dz)
     assert len(dz["commits"]) == 1 and len(dz["comments"]) == 1
-    assert s["step"] == "coder" and s["seq"] == 4 and [r["role"] for r in s["sessions"]] == ["coder"]
+    assert s["step"] == "coder" and s["seq"] == 3 and [r["role"] for r in s["sessions"]] == ["coder"]
     assert s["plan_committed"] is True
 
 
@@ -630,7 +656,7 @@ def test_a_skip_at_the_plan_review_survives_a_crash_and_a_failed_publish(dz, mon
     advance(dz)
     s = state(dz)
     assert s["step"] == "coder" and [c["message"] for c in dz["commits"]] == ["plan: 2026-11-28-x"]
-    assert sessions == ["plan-ambiguity", "plan-adversary"]  # Retry started no second pair of reviewers
+    assert sessions == ["plan-adversary"]  # Retry started no new reviewer
 
 
 def test_a_skipped_plan_review_is_accepted_whatever_its_reviewers_left(dz):
@@ -660,14 +686,14 @@ def test_retry_at_the_plan_review_without_feedback_restarts_the_reviewers(dz):
     answer(dz, "Retry")
     advance(dz)
     s = state(dz)
-    assert s["step"] == "plan-review" and [r["tab"] for r in s["sessions"]] == ["plan-ambiguity", "plan-adversary"]
+    assert s["step"] == "plan-review" and [r["tab"] for r in s["sessions"]] == ["plan-adversary"]
 
 
 def test_retry_after_the_round_limit_in_the_plan_review_starts_a_planner(dz):
     write_plan(dz)
-    for i in range(4):
+    for _ in range(4):
         settle(dz)
-        reviewed(dz, ("p1",), ()) if i == 0 else reviewed(dz, ("p1",))  # rounds 2 to 4: one recheck reviewer
+        reviewed(dz, ("p1",))  # rounds 2 to 4: one recheck reviewer
     s = state(dz)
     assert len(requests(dz)) == 1 and s["step"] == "plan-review" and s["feedback"]
     answer(dz, "Retry")
@@ -680,9 +706,9 @@ def test_retry_after_the_round_limit_in_the_plan_review_starts_a_planner(dz):
 
 def test_retry_of_a_plan_stopped_at_the_limit_by_an_older_muster_starts_a_planner(dz):
     write_plan(dz)
-    for i in range(4):
+    for _ in range(4):
         settle(dz)
-        reviewed(dz, ("p1",), ()) if i == 0 else reviewed(dz, ("p1",))
+        reviewed(dz, ("p1",))
     s = state(dz)
     assert len(requests(dz)) == 1 and s["step"] == "plan-review" and s["feedback"]
     s.pop("plan_rounds_allowed", None)
@@ -727,21 +753,21 @@ def test_a_codex_design_run_needs_every_model_name_the_planner_may_write(env, ma
 
 def test_after_a_fix_round_one_reviewer_checks_only_the_last_findings(dz):
     planned(dz)
-    reviewed(dz, ("p1",), ())
+    reviewed(dz, ("p1",))
     planned(dz)  # the planner's revision
     s = state(dz)
     [rec] = s["sessions"]
     assert rec["role"] == "reviewer" and rec["tab"] == "plan-recheck"
     assert Path(rec["out"]).name == "findings-plan-recheck.json"
     text = brief(dz)
-    assert "> 1. p1 real a.py:0: [ambiguity] finding p1 Scenario: it breaks" in text
+    assert "> 1. p1 real a.py:0: [adversary] finding p1 Scenario: it breaks" in text
     assert "plan-reviewed.md" in text and pipeline.RECHECK_RULE in text
     assert (runs.run_dir(dz["card"]) / "scratch" / "plan-reviewed.md").read_text() == PLAN
 
 
 def test_a_clean_recheck_commits_the_plan(dz):
     planned(dz)
-    reviewed(dz, ("p1",), ())
+    reviewed(dz, ("p1",))
     planned(dz)
     reviewed(dz, ("p3",))
     s = state(dz)
@@ -750,7 +776,7 @@ def test_a_clean_recheck_commits_the_plan(dz):
 
 def test_a_recheck_that_still_finds_a_p1_goes_back_and_is_checked_again(dz):
     planned(dz)
-    reviewed(dz, ("p1",), ())
+    reviewed(dz, ("p1",))
     planned(dz)
     reviewed(dz, ("p1",))
     s = state(dz)
@@ -762,7 +788,7 @@ def test_a_recheck_that_still_finds_a_p1_goes_back_and_is_checked_again(dz):
 
 def test_a_crash_before_the_fix_round_starts_never_reads_a_full_review_as_a_recheck(dz, monkeypatch):
     """plan_fix saves plan_recheck before goto clears the two reviewers: a restart in that gap must read both."""
-    planned(dz)
+    resume_old_pair(dz)
     findings_of(dz, 0)  # ambiguity: clean
     findings_of(dz, 1, "p1")  # adversary: blocks
     real = pipeline.goto
@@ -784,7 +810,7 @@ def test_a_crash_before_the_fix_round_starts_never_reads_a_full_review_as_a_rech
 
 def test_a_failed_accept_after_a_clean_recheck_gets_a_full_review(dz):
     planned(dz)
-    reviewed(dz, ("p1",), ())
+    reviewed(dz, ("p1",))
     planned(dz)
     pipeline.plan_path(run(dz), state(dz)).with_name("stray.md").write_text("x")  # accept_plan refuses it
     reviewed(dz, ())
@@ -798,7 +824,7 @@ def test_a_plan_recheck_brief_has_the_recheck_rule():
 
 def test_a_new_p2_in_a_plan_recheck_is_carried_and_the_plan_is_accepted(dz):
     planned(dz)
-    reviewed(dz, ("p1",), ())
+    reviewed(dz, ("p1",))
     assert state(dz)["plan_carried"] == []  # a first review starts the carried notes again
     planned(dz)
     reviewed(dz, ("p2",))
@@ -808,7 +834,7 @@ def test_a_new_p2_in_a_plan_recheck_is_carried_and_the_plan_is_accepted(dz):
 
 def test_a_plan_finding_that_is_not_fixed_sends_the_plan_back(dz):
     planned(dz)
-    reviewed(dz, ("p2",), ())
+    reviewed(dz, ("p2",))
     planned(dz)
     findings_of(dz, 0, "p2", extra={"of": 1})
     settle(dz)
@@ -818,7 +844,7 @@ def test_a_plan_finding_that_is_not_fixed_sends_the_plan_back(dz):
 
 def test_a_plan_recheck_repeated_after_a_crash_still_sends_the_plan_back(dz, monkeypatch):
     planned(dz)
-    reviewed(dz, ("p2", "p2", "p2"), ())
+    reviewed(dz, ("p2", "p2", "p2"))
     planned(dz)
     findings_of(dz, 0, "p2", extra={"of": 3})
     real = pipeline.goto
@@ -839,7 +865,7 @@ def test_a_plan_recheck_repeated_after_a_crash_still_sends_the_plan_back(dz, mon
 
 def test_a_new_p1_in_a_plan_recheck_sends_the_plan_back(dz):
     planned(dz)
-    reviewed(dz, ("p2",), ())
+    reviewed(dz, ("p2",))
     planned(dz)
     reviewed(dz, ("p1",))
     assert state(dz)["step"] == "plan"
@@ -848,7 +874,7 @@ def test_a_new_p1_in_a_plan_recheck_sends_the_plan_back(dz):
 def carried_p2(dz):
     """A plan whose recheck left one p2 as a note: accepted, with plan_carried holding it."""
     planned(dz)
-    reviewed(dz, ("p1",), ())
+    reviewed(dz, ("p1",))
     planned(dz)
     reviewed(dz, ("p2",))
     s = state(dz)
@@ -896,7 +922,7 @@ def test_the_plan_comment_holds_the_carried_p2_after_the_p3_notes_once(dz):
 def at_the_limit(dz):
     """A first review with a p2, a revised plan, then the plan at its round limit."""
     planned(dz)
-    reviewed(dz, ("p2",), ())
+    reviewed(dz, ("p2",))
     planned(dz)
     s = state(dz)
     s["plan_rounds"] = pipeline.MAX_ROUNDS
@@ -944,7 +970,7 @@ def test_a_first_plan_review_at_the_limit_that_blocks_still_stops(dz):
     s = state(dz)
     s["plan_rounds"] = pipeline.MAX_ROUNDS
     steps.save(dz["card"], s)
-    reviewed(dz, ("p2",), ())
+    reviewed(dz, ("p2",))
     assert state(dz)["code"] == "plan-rounds"
 
 
@@ -969,7 +995,6 @@ def test_planner_refuses_a_plan_under_a_linked_parent(dz, tmp_path, reviewed):
     target.parent.symlink_to(outside, target_is_directory=True)
     if reviewed:
         findings_of(dz, 0, "p1")
-        findings_of(dz, 1)
     next_round = state(dz)["plan_rounds"] + 1
     settle(dz)
     assert state(dz)["step"] == "plan" and state(dz)["plan_rounds"] == next_round
@@ -986,7 +1011,7 @@ def test_recheck_backup_never_writes_through_a_scratch_link(dz, tmp_path, link):
         backup.symlink_to(outside)
     else:
         os.link(outside, backup)
-    reviewed(dz, ("p1",), ())
+    reviewed(dz, ("p1",))
     assert outside.read_bytes() == b"keep me"
     assert backup.samefile(outside)
     assert state(dz)["step"] == "plan" and not state(dz)["plan_recheck"]

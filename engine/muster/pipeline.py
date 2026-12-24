@@ -150,15 +150,23 @@ ROOT_CUT = "\n\n(Cut here: the debugger wrote more, which no one was shown.)"
 FINDINGS_MAX = 64 * 1024  # bytes of a findings file muster will read
 FINDINGS_KEPT = 50  # findings kept from one file
 PLAN_MAX = 256 * 1024  # bytes of a plan file muster will read
-PLAN_LENSES = [
-    ["ambiguity", "You are a coder with no other context. List every place you would have to guess: a missing "
-                  "file path, an undefined interface, a placeholder step, a decision the plan assumes you know, a "
-                  "Verify command that cannot run as written. p1 = a task that cannot be built without guessing."],
-    ["adversary", "This plan is confident and may be confidently wrong. For each task, name every documented rule of "
-                  "the repo it touches and trace one concrete failure (state or input, then the wrong behavior) through "
-                  "the plan's own code, read as shipped code. Check each task against the design: a requirement of the "
-                  "design no task builds is a finding. p1 = a task that, built as written, breaks a rule or ships a bug."],
-]
+PLAN_CORRECTNESS = (
+    "This plan is confident and may be confidently wrong. For each task, name every documented rule of "
+    "the repo it touches and trace one concrete failure (state or input, then the wrong behavior) through "
+    "the plan's own code, read as shipped code. Check each task against the design: a requirement of the "
+    "design no task builds is a finding. p1 = a task that, built as written, breaks a rule or ships a bug."
+)
+# Older runs started ambiguity first. Only its label is needed to read the results and finish the pair.
+LEGACY_PLAN_LENSES = [["ambiguity", ""], ["adversary", PLAN_CORRECTNESS]]
+PLAN_RECHECK = [["recheck", ""]]
+PLAN_LENSES = [["adversary", PLAN_CORRECTNESS + (
+    " Trace the whole design through existing work, interruptions, retries and downstream observers. "
+    "How could a faithful build pass every check and still fail the user? Distinguish defects from gaps in proof. "
+    "For each, include the setup, action and observable expected result of a missing check in scenario "
+    "(500 characters total). A material missing check is p2 unless p1 applies. Flag conflicts with the approved "
+    "scope. State the minimum acceptance evidence, distinguishing planned and new checks, in the findings "
+    "or, for a clean review, in the probe log."
+)]]
 DEFAULT_LENSES = [["correctness", "attack logic, edge cases, restart and race paths; p1 = wrong behavior a real run hits."],
                   ["invariants", "the repo's documented rules (AGENTS.md, CLAUDE.md); p1 = a broken rule."],
                   ["simplicity", "over-engineering and code that fails the repo's cut test; prefer deletion and an "
@@ -1084,7 +1092,7 @@ def begin(run, state):
                           out=str(out),
                           label=f"branch-{lens[0]}")
         return
-    if step == "plan-review" and state.get("plan_recheck"):  # after a fix round: one reviewer, the last findings
+    if step == "plan-review" and plan_lenses(state) is PLAN_RECHECK:  # after a fix round
         if not state["sessions"]:
             out = directory / "scratch" / "findings-plan-recheck.json"
             out.unlink(missing_ok=True)
@@ -1093,8 +1101,8 @@ def begin(run, state):
                                              str(out), state["note"], note_by(state)),
                           out=str(out), label="plan-recheck", confirms=confirms(state["plan_recheck"]))
         return
-    if step == "plan-review":  # side by side, as the branch reviewers; sessions[i] reviews through PLAN_LENSES[i]
-        for lens in PLAN_LENSES[len(state["sessions"]):]:
+    if step == "plan-review":
+        for lens in plan_lenses(state)[len(state["sessions"]):]:
             out = directory / "scratch" / f"findings-plan-{lens[0]}.json"
             out.unlink(missing_ok=True)
             start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]),
@@ -1223,7 +1231,7 @@ def advance(run):
             return STEPS["conclude"](run, state)  # no session to wait for
         try:
             wanted = {"branch-review": len(state["lenses"]),
-                      "plan-review": 1 if state.get("plan_recheck") else len(PLAN_LENSES)}.get(state["step"], 1)
+                      "plan-review": len(plan_lenses(state))}.get(state["step"], 1)
             if not state["sessions"] or len(state["sessions"]) < wanted:
                 return begin(run, state)
             ensure_sessions(run, state)
@@ -1393,7 +1401,12 @@ def round_findings(run, state, lenses=None, who="reviewer"):
 def plan_lenses(state):
     """The lenses of the plan review state["sessions"] hold. By the sessions, not by plan_recheck: a crash after plan_fix
     saved it, before goto cleared the two reviewers, must read both again."""
-    return [["recheck", ""]] if [rec.get("tab") for rec in state["sessions"]] == ["plan-recheck"] else PLAN_LENSES
+    if not state["sessions"]:
+        return PLAN_RECHECK if state.get("plan_recheck") else PLAN_LENSES
+    tab = state["sessions"][0].get("tab")
+    if tab == "plan-ambiguity":
+        return LEGACY_PLAN_LENSES
+    return PLAN_RECHECK if tab == "plan-recheck" else PLAN_LENSES
 
 
 def plan_review_step(run, state):
@@ -1404,7 +1417,7 @@ def plan_review_step(run, state):
     lenses = plan_lenses(state)
     if (found := round_findings(run, state, lenses)) is None:
         return
-    rechecked = lenses is not PLAN_LENSES
+    rechecked = lenses is PLAN_RECHECK
     kind = review_kind(state["sessions"], found)
     open_ = blocking(found, kind)
     carried = list(state.get("plan_carried") or []) if rechecked else []  # a full review starts the notes again
@@ -1461,7 +1474,7 @@ def plan_notes(run, state, found):
     lenses = plan_lenses(state)
     own = found or lens_findings(lenses, state["sessions"])[0] or []
     rounds, text, start = [own], "", '{"at": '  # start: how keep begins a record; JSON escapes a quote inside a text
-    if lenses is not PLAN_LENSES:
+    if lenses is PLAN_RECHECK:
         try:
             text = (runs.run_dir(run["card"]) / "findings.jsonl").read_text()
         except (OSError, ValueError) as error:  # a side record: the last review's own notes are still posted

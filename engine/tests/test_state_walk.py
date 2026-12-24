@@ -1744,7 +1744,7 @@ def test_fixed_deploy_debugger_can_build(env, monkeypatch, skip):
     assert state_of(card) == "working" and state(env)["step"] == "plan"
     (Path(run(env)["worktree"]) / "docs" / "plans" / state(env)["bug"]).write_text(PLAN)
     settle(env)
-    reviewed(env, (), ())
+    reviewed(env, ())
     assert state(env)["step"] == "coder"
     monkeypatch.setattr(pipeline, "committed", lambda run_, path: (Path(run_["worktree"]) / path).read_text())
     monkeypatch.setattr(pipeline, "review_lenses", lambda run: "## Lenses\n- correctness: attack\n- invariants: rules")
