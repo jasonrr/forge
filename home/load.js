@@ -18,7 +18,7 @@ export const AGENTS = "forge.agents"; // shared.json: each machine's knownAgents
 export const MUSTER = "forge.muster."; // shared.json, per machine ("" = this computer): { at, files? } (model.js musterEntry)
 export const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }; // the last resort when no list names an installed agent
 
-const MOCK_MAX = 256 * 1024; // bytes; the engine's PLAN_MAX, so Home shows no mockup that a launch refuses
+export const MOCK_MAX = 256 * 1024; // bytes; the engine's PLAN_MAX, so Home shows no mockup that a launch refuses
 // exec arguments for MOCK_LIST: the values are positional, never script text.
 export const mockListArgs = (path, base) => ["-c", MOCK_LIST, "sh", path, base];
 

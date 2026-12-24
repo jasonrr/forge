@@ -10,6 +10,7 @@ import { createApp, gate, serve, muxes, linksOf, agentOf, otherOrigin, CSP, RELE
 import { esc, link, post, reqOf, confirmPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { matchQ } from "./model.js";
+import { MOCK_MAX } from "./load.js";
 import { ID, MAX_PICTURE } from "./pictures.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
@@ -1265,10 +1266,11 @@ test("GET /mockup: anything else is the same 404", async () => {
   for (const id of ["../x.html", "x-mockup/../a.html", "/etc/hosts", "x-mockup/other.html", "a.html", "", undefined, "x-mockup/notes.md"]) notHere(await s.get({ f: id }), String(id));
   for (const over of [{ path: "/w/else" }, { path: undefined }]) notHere(await s.get(over), JSON.stringify(over));
   for (const site of ["cross-site", "same-site", "none"]) notHere(await s.get({}, { "sec-fetch-site": site }), site);
-  const other = mockSetup();
-  notHere(await other.get({ repo: "/r/nope", path: "/w/else" }), "repo");
-  notHere(await mockSetup({ texts: { [MOCK]: "é".repeat(131073) } }).get(), "over 256 KiB");
-  assert.equal((await mockSetup({ texts: { [MOCK]: "x".repeat(262144) } }).get()).status, 200);
+  // a repository the server does not have falls back to its first one (as for /chat/image): only the path decides
+  notHere(await s.get({ repo: "/r/nope", path: "/w/else" }), "unknown repo and path");
+  assert.equal((await s.get({ repo: "/r/nope" })).csp, MOCK_POLICY, "unknown repo, the track's own path");
+  notHere(await mockSetup({ texts: { [MOCK]: "é".repeat(MOCK_MAX / 2 + 1) } }).get(), "over 256 KiB");
+  assert.equal((await mockSetup({ texts: { [MOCK]: "x".repeat(MOCK_MAX) } }).get()).status, 200);
   notHere(await mockSetup({ texts: {} }).get(), "the reader throws");
   assert.equal((await s.app({ ...rq({ path: "/mockup", query: s.query() }), release: true })).status, 404);
 });
