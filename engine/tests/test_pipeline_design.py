@@ -53,7 +53,8 @@ def env(machine, clone, srt, tmp_path, monkeypatch):
     commit holds yet, the plan's commit takes what is staged, a comment posts once per marker, and the origin's copy
     of the design is p["origin"] and of the plan p["origin_plan"] (None: not there)."""
     p = fakes(machine, srt, monkeypatch)
-    p.update(clone=clone, design=clone["path"] / NAME, origin=None, origin_plan=None, indexed=[], committed=set(), resets=0)
+    p.update(clone=clone, design=clone["path"] / NAME, origin=None, origin_plan=None, origin_mockups={}, indexed=[],
+             committed=set(), resets=0)
     clone["path"].mkdir(exist_ok=True)
     p["design"].write_text(DESIGN)
     real_run, inner = core.run, sandbox.run
@@ -61,6 +62,8 @@ def env(machine, clone, srt, tmp_path, monkeypatch):
     def fake_run(argv, env=None, timeout=300):
         if argv[:2] == ["git", "-C"] and argv[3:4] == ["show"]:
             copy = p["origin_plan"] if "/docs/plans/" in argv[4] or ":docs/plans/" in argv[4] else p["origin"]
+            if "-mockup/" in argv[4]:
+                copy = p["origin_mockups"].get(argv[4].rsplit("/", 1)[1])
             if copy is None:
                 raise core.CommandError("git -C x: exit 128\nfatal: path does not exist")
             return copy
@@ -268,6 +271,79 @@ def test_a_design_launches_a_planner(dz):
     assert f"approved design `docs/decisions/{NAME}`" in brief(dz)
 
 
+MOCKUPS = "docs/decisions/2026-11-28-x-mockup"
+MOCKUP_PATHS = [f"{MOCKUPS}/a.html", f"{MOCKUPS}/b.md"]
+
+
+def mockups(p, names=("a.html", "b.md"), folder=MOCKUPS):
+    """The clone holds the design's mockup folder with these files, each with its name as its text."""
+    made = Path(p["clone"]["path"]) / folder
+    made.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (made / name).write_text(f"mockup {name}\n")
+    return made
+
+
+def test_a_design_launch_carries_its_mockups(env):
+    folder = mockups(env, ("a.html", "b.md", "shot.png", "Bad Name.html"))
+    os.symlink(folder / "a.html", folder / "l.html")
+    env["design"].write_text(DESIGN + f"See `{MOCKUPS}/a.html` and `{MOCKUPS}/b.md`.\n")
+    env["card"] = launch(env)["card"]
+    directory, worktree = runs.run_dir(env["card"]), Path(run(env)["worktree"])
+    assert run(env)["mockups"] == MOCKUP_PATHS
+    assert files(directory / "mockups") == ["a.html", "b.md"]
+    assert files(worktree / MOCKUPS) == ["a.html", "b.md"]
+    assert (worktree / MOCKUPS / "b.md").read_text() == "mockup b.md\n"
+
+
+@pytest.mark.parametrize("names, text, words", [
+    ([f"m{i}.md" for i in range(13)], DESIGN, "more than 12 mockups"),
+    (["a.html"], DESIGN + "docs/decisions/other-mockup/a.html\n", "names docs/decisions/other-mockup/a.html,"),
+    (["a.html"], DESIGN + f"{MOCKUPS}/gone.md\n", f"names {MOCKUPS}/gone.md,"),
+])
+def test_a_bad_mockup_set_is_refused_before_any_card(env, names, text, words):
+    mockups(env, names)
+    env["design"].write_text(text)
+    with pytest.raises(core.LaunchError, match=words):
+        launch(env)
+    assert not env["machine"]["made"]
+
+
+def test_a_mockup_over_the_cap_is_refused_by_name(env):
+    (mockups(env, []) / "a.html").write_text("x" * 300 * 1024)
+    with pytest.raises(core.LaunchError, match="the mockup a.html: .*over 256 KB"):
+        launch(env)
+    assert not env["machine"]["made"]
+
+
+def test_a_mockup_that_differs_from_the_one_on_the_base_is_refused(env):
+    mockups(env)
+    env["origin_mockups"] = {"a.html": "older\n"}
+    with pytest.raises(core.LaunchError, match=f"{MOCKUPS}/a.html on origin/main differs from the file given: "
+                                                 f"push the approved version first"):
+        launch(env)
+    assert not env["machine"]["made"]
+    env["origin_mockups"] = {"a.html": "mockup a.html\n"}
+    assert launch(env)["pipeline"] is True
+
+
+def test_a_mockup_is_never_written_where_its_folder_leaves_the_worktree(env, tmp_path, monkeypatch):
+    mockups(env)
+    real = adhoc.role_prepare
+
+    def prepare(run, path, git_dir):
+        out = real(run, path, git_dir)
+        (tmp_path / "elsewhere").mkdir(exist_ok=True)
+        if not (Path(path) / MOCKUPS).is_symlink():
+            (Path(path) / "docs" / "decisions").mkdir(parents=True, exist_ok=True)
+            os.symlink(tmp_path / "elsewhere", Path(path) / MOCKUPS)
+        return out
+    monkeypatch.setattr(adhoc, "role_prepare", prepare)
+    with pytest.raises(core.LaunchError, match=f"{MOCKUPS}/a.html leaves the worktree"):
+        launch(env)
+    assert list((tmp_path / "elsewhere").iterdir()) == []
+
+
 def test_the_design_is_never_written_where_docs_leaves_the_worktree(env, tmp_path, monkeypatch):
     real = adhoc.role_prepare
 
@@ -318,6 +394,15 @@ def test_a_plan_run_commits_its_plan_and_design_first(env, tmp_path):
     assert [c["message"] for c in p["commits"]] == ["Task 1: Do part one"]
     settle(p)
     assert p["plan_commits"] == ["plan: plan"]
+
+
+def test_a_plan_run_commits_its_mockups_after_its_design(env, tmp_path):
+    plan_md = plan_with_design(env, tmp_path)
+    mockups(env, folder="docs/decisions/d-mockup")
+    env["card"] = launch_plan(env, "fix/y", plan_md)["card"]
+    settle(env)
+    assert env["staged"] == [([], ["docs/plans/plan.md", "docs/decisions/d.md",
+                                   "docs/decisions/d-mockup/a.html", "docs/decisions/d-mockup/b.md"])]
 
 
 def test_an_ignored_plan_and_design_are_not_committed_or_linked(env, tmp_path, monkeypatch):
@@ -535,6 +620,21 @@ def test_a_plan_commit_that_would_carry_another_file_is_a_failed_round(dz):
     assert f"> You changed docs/plans/conftest.py. Only docs/plans/{NAME} may change: remove the rest." in brief(dz)
 
 
+@pytest.mark.parametrize("extra", [False, True])
+def test_the_plan_commit_takes_the_runs_mockups_and_no_other(env, extra):
+    mockups(env)
+    env["card"] = launch(env)["card"]
+    planned(env)
+    if extra:
+        (Path(run(env)["worktree"]) / MOCKUPS / "other.html").write_text("x")
+    reviewed(env, ())
+    if extra:
+        assert env["commits"] == [] and env["resets"] == 1
+        assert f"> You changed {MOCKUPS}/other.html. Only docs/plans/{NAME} may change" in brief(env)
+    else:
+        assert env["resets"] == 0 and set(MOCKUP_PATHS) <= set(env["commits"][0]["files"])
+
+
 def test_an_unusable_findings_file_stops(dz):
     planned(dz)
     settle(dz)
@@ -604,6 +704,13 @@ def test_skip_at_the_plan_ends_as_stop(dz):
     assert states.blocked(dz["card"])["kind"] == "needs_input"
     saved = runs.run_dir(dz["card"]) / "design.md"
     assert states.blocked(dz["card"])["text"].endswith(f"No pull request was opened. The design is saved in {saved}.")
+
+
+def test_a_stopped_run_says_where_its_mockups_are(env):
+    mockups(env)
+    env["card"] = launch(env)["card"]
+    directory = runs.run_dir(env["card"])
+    assert pipeline.saved(env["card"]).endswith(f" The mockups are saved in {directory / 'mockups'}.")
 
 
 def stuck_in_plan_review(p):
