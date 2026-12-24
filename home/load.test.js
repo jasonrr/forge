@@ -919,6 +919,23 @@ test("trackDetail: says what it could not read", async () => {
   assert.equal((await L.trackDetail(t, "pr")).error, "couldn't load the description");
 });
 
+test("trackDetail: the mockups tab reads the new mockups of the worktree, with no design too", async () => {
+  const printed = "x-mockup/a.html\nx-mockup/b.md\nx-mockup/big.html\n../../etc/passwd\nx-mockup/Bad Name.html\nx-mockup/../y.html\n", read = [];
+  const f = fake((cmd) => (cmd === "sh" ? ok(printed) : bad), { readText: async (p) => { read.push(p); return p.endsWith("big.html") ? "é".repeat(131073) : "text of " + p; } });
+  const d = await createLoader(f.A).trackDetail({ path: "/w/x y", root: "/r", on: null, design: null, issues: [] }, "mockups");
+  assert.deepEqual(d.mockups.map(({ error, ...m }) => m), [
+    { id: "x-mockup/a.html", name: "a.html", kind: "html", text: "text of /w/x y/docs/decisions/x-mockup/a.html" },
+    { id: "x-mockup/b.md", name: "b.md", kind: "md", text: "text of /w/x y/docs/decisions/x-mockup/b.md" },
+    { id: "x-mockup/big.html", name: "big.html", kind: "html", text: null },
+  ]);
+  assert.match(d.mockups[2].error, /256 KiB/); assert.equal(read.length, 3);
+  assert.deepEqual(f.calls.find((c) => c.cmd === "sh").args.slice(2), ["sh", "/w/x y", "origin/main"]);
+  for (const held of [{ worktreeUnavailable: true }, { run: { kind: "full-access", worktreePresence: "unavailable" } }]) {
+    const g = fake(undefined, { readText: async () => assert.fail("read a held worktree") });
+    assert.deepEqual((await createLoader(g.A).trackDetail({ path: "/w/x", root: "/r", on: null, issues: [], ...held }, "mockups")).mockups, []);
+    assert.equal(g.calls.length, 0);
+  }
+});
 
 test("cleanup confirmation includes its locations", async () => {
   const q = { id: "k", kind: "cleanup", run_card: "c1", questions: [{ text: "dirty" }], choices: [["Back up and remove", "Keep it"]], worktree: "/one", workspace: "one" };

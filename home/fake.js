@@ -56,7 +56,7 @@ export function seed({ core, store }, { release = false } = {}) {
   const now = Math.floor(Date.now() / 1000);
   core.repos = [{ root: "/r/forge", on: null, error: null, data: { ...emptyData(), nwo: "o/forge",
     worktrees: [{ path: "/r/forge", branch: "main", main: true }, { path: "/w/feat-x", branch: "feat/x", main: false }],
-    docs: { "/w/feat-x": { design: null, plan: null, designText: null } }, ages: { "/w/feat-x": now - 3600 }, ahead: { "/w/feat-x": 1 }, prs: [],
+    docs: { "/w/feat-x": { design: null, plan: null, designText: null, mockups: [] } }, ages: { "/w/feat-x": now - 3600 }, ahead: { "/w/feat-x": 1 }, prs: [],
     drafts: [{ slug: "web-home", design: "docs/decisions/2026-12-06-web-home.md", plan: null }] } }];
   core.loaded = true;
   const req = { id: "rq1", kind: "build", backend: "files", run_card: "c1", questions: [{ text: "Merge <b>it</b>?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], recommended: "merge" };

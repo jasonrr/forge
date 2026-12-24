@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, openPrArgs, openPrsOf, ghWhy, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, NO_ANSWER, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, neverAsks, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, openPrArgs, openPrsOf, ghWhy, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MOCK_LIST, MOCK_ID, MUSTER_SCRIPT, musterEntry, musterView, NO_ANSWER, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, neverAsks, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
 import { engineActions } from "./actions.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -17,6 +17,10 @@ export const ISSUE_ARGS = ["issue", "list", "--state", "open", "--limit", "500",
 export const AGENTS = "forge.agents"; // shared.json: each machine's knownAgents() list, keyed by machine ("" = this computer)
 export const MUSTER = "forge.muster."; // shared.json, per machine ("" = this computer): { at, files? } (model.js musterEntry)
 export const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }; // the last resort when no list names an installed agent
+
+const MOCK_MAX = 256 * 1024; // bytes; the engine's PLAN_MAX, so Home shows no mockup that a launch refuses
+// exec arguments for MOCK_LIST: the values are positional, never script text.
+export const mockListArgs = (path, base) => ["-c", MOCK_LIST, "sh", path, base];
 
 // The local part of discovery: the paths listed in the forge-repos file (one per line, # comments, ~ allowed), then each entry of ~/.forge/worktrees and of ~/.herdr/worktrees (Herdr's own worktree menu, and forge before 2026-12-24) with its sub-directories.
 // fs: { readText(path), readdir(path, { withFileTypes: true }) }, both Promises. Unreadable is no lines or no entries.
@@ -92,7 +96,7 @@ export function createLoader(A) {
       for (const w of wt.filter((w) => !w.main)) {
         const x = p.per[w.path];
         if (!x) { if (prev.docs[w.path]) { docs[w.path] = prev.docs[w.path]; ages[w.path] = prev.ages[w.path] ?? 0; ahead[w.path] = prev.ahead[w.path] ?? null; } continue; } // its folder could not be read: not "no docs", keep what we had (a pruned worktree never gets here: parseWorktrees drops `prunable` blocks)
-        docs[w.path] = { design: x.files.find((f) => f.startsWith("docs/decisions/")) ?? null, plan: x.files.find((f) => f.startsWith("docs/plans/")) ?? null, designText: x.designText };
+        docs[w.path] = { design: x.files.find((f) => f.startsWith("docs/decisions/")) ?? null, mockups: x.mockups ?? [], plan: x.files.find((f) => f.startsWith("docs/plans/")) ?? null, designText: x.designText };
         ages[w.path] = x.age ?? prev.ages[w.path] ?? 0; // a failed read keeps what we had, never 0 (#25)
         ahead[w.path] = x.ahead ?? prev.ahead[w.path] ?? null; // null: unknown (no base ref) — reason() drops the segment (#19)
       }
@@ -358,7 +362,13 @@ export function createLoader(A) {
       await this.loadMuster(on, call, true);
       return { ok: true, started: true, worktree: launched.worktree ?? launched.launch?.path ?? null, branch };
     },
-    // What web Home's Track page shows of one track beside its row. t: a track row's item (with root and on). tab: design, plan, pr or issues; only that one is read.
+    // A track's new mockup ids, read now from its worktree (the row's `mockups` can be 60 s old). [] when it cannot be read.
+    async mockupList(t, on) {
+      if (!t.path || t.worktreeUnavailable || unavailable(t.run)) return [];
+      const r = await A.exec("sh", mockListArgs(t.path, this.snap(t.root, on)?.base ?? "origin/main"), { on, timeout: 20000 }).catch(() => null);
+      return r?.code === 0 ? r.stdout.split("\n").filter((l) => MOCK_ID.test(l)).slice(0, 12) : [];
+    },
+    // What web Home's Track page shows of one track beside its row. t: a track row's item (with root and on). tab: design, mockups, plan, pr or issues; only that one is read.
     // error: what could not be read. log: the last commits, or null when git failed. Native Home's track pane reads its own (loadDoc in main.js), for its editor.
     async trackDetail(t, tab) {
       const on = t.on ?? null, out = { text: null, issues: [], log: null, error: null };
@@ -366,6 +376,15 @@ export function createLoader(A) {
       if (tab === "overview") tab = "plan"; // the Overview lists the plan's tasks
       if (tab === "design" || tab === "plan") {
         if (!held && t[tab]) try { out.text = await A.readText(`${t.path}/${t[tab]}`, on); } catch (e) { out.error = `can't read ${t[tab]}: ${e?.message ?? e}`; }
+      } else if (tab === "mockups") {
+        out.mockups = await oneByOne((await this.mockupList(t, on)).map((id) => async () => {
+          const name = id.slice(id.indexOf("/") + 1), m = { id, name, kind: name.slice(name.lastIndexOf(".") + 1), text: null };
+          try {
+            const text = await A.readText(`${t.path}/docs/decisions/${id}`, on);
+            if (new TextEncoder().encode(text).length > MOCK_MAX) m.error = `${name} is over 256 KiB`; else m.text = text;
+          } catch (e) { m.error = `can't read ${name}: ${e?.message ?? e}`; }
+          return m;
+        }));
       } else if (tab === "pr" && t.pr) {
         const r = await this.cachedGh(`prbody:${on ?? ""}:${t.root}:${t.pr.number}`, ["pr", "view", String(t.pr.number), "--json", "body"], t.root, on);
         out.text = r ? r.body ?? "" : null; if (!r) out.error = "couldn't load the description";

@@ -813,7 +813,7 @@ export function tracks(input) {
     if (pr && run?.stopPr === "OPEN" && runPr(pr, run, input.nwo)) pr = { ...pr, isDraft: true };
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
-      design: d.design ?? null, plan: d.plan ?? null, pr,
+      design: d.design ?? null, mockups: d.mockups ?? [], plan: d.plan ?? null, pr,
       run, ...(worktreeUnavailable ? { worktreeUnavailable } : {}),
       agents: worktreeUnavailable ? [] : (input.agents ?? []).filter((a) => a.track ? a.track === w.path : a.cwd && under(a.cwd, w.path)),
       closes: closed(`${pr?.body ?? ""}\n${d.designText ?? ""}`),
@@ -834,7 +834,7 @@ export function tracks(input) {
     const ms = Date.parse(p.mergedAt);
     if (!(now - ms >= 0 && now - ms < DONE_WINDOW_MS)) continue;
     if (input.me && p.author?.login !== input.me) continue; // teammates' and bots' merged PRs are not this user's Done; unknown me keeps all
-    const t = { path: null, branch: p.headRefName, slug: p.headRefName.replace(/^[^/]+\//, ""), design: null, plan: null, pr: p, agents: [], issues: linked(p.body), at: ms / 1000, ahead: 0, merged: true };
+    const t = { path: null, branch: p.headRefName, slug: p.headRefName.replace(/^[^/]+\//, ""), design: null, mockups: [], plan: null, pr: p, agents: [], issues: linked(p.body), at: ms / 1000, ahead: 0, merged: true };
     t.group = "done"; t.progress = progress(p.body); t.reason = reason(t);
     ts.push(t);
   }
@@ -956,7 +956,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     const here = repos.filter((r) => (r.on ?? "") === m), at = here.find((r) => r.root === run.clone) ?? here.find((r) => sameRepo(r.nwo, run.repo)); // the clone that made the run first
     const shipped = covered(run) && MERGED_RUN.has(run.runState) && run.pr; // the engine says its pull request merged
     const slug = run.branch?.replace(/^[^/]+\//, "") ?? run.worktree?.split("/").pop() ?? run.card;
-    const t = { path: unavailable(run) && at ? run.worktree : null, branch: run.branch, slug, design: null, plan: null,
+    const t = { path: unavailable(run) && at ? run.worktree : null, branch: run.branch, slug, design: null, mockups: [], plan: null,
       pr: shipped ? { url: run.pr, number: Number(prNumber(run.pr)) || null, title: run.title ?? humanize(slug), state: "MERGED" } : null,
       agents: [], issues: [], at: run.at, ahead: null, merged: !!shipped, release: run.release?.state ?? null,
       run, requests: asks(st.requests, run), progress: { done: 0, total: 0 }, repo: (run.repo ?? at?.root ?? "").split("/").pop(), root: at?.root ?? null, on: m || null };
@@ -1070,7 +1070,19 @@ export function newest(list) {
 
 // Everything loadRepo needs from git, in ONE exec per repo (was 6 + 4 per worktree; each exec is a process, and a round trip on a
 // connected machine). Sections start with "@@name"; parseRepo reads them. ponytail: sh, so unix only — like the mod's `open` calls.
-export const REPO_SCRIPT = `g() { git --no-optional-locks -c core.fsmonitor=false "$@"; }
+const GIT_G = `g() { git --no-optional-locks -c core.fsmonitor=false "$@"; }`;
+// The documents of worktree $w that are new against base $b: added, or untracked.
+const NEW_DOCS = `f=$(g -C "$w" -c core.quotePath=false diff --name-only --diff-filter=A "$b...HEAD" -- docs/decisions docs/plans 2>/dev/null; g -C "$w" -c core.quotePath=false ls-files --others --exclude-standard docs/decisions docs/plans 2>/dev/null)`;
+// Of those, the mockups as ids (the path less docs/decisions/): plain files in a plain folder, at most 12.
+const NEW_MOCKS = `printf '%s\\n' "$f" | LC_ALL=C grep -E '^docs/decisions/[A-Za-z0-9][A-Za-z0-9._-]*-mockup/[a-z0-9-]+\\.(html|md)$' | while IFS= read -r p; do [ -f "$w/$p" ] && [ ! -L "$w/$p" ] && [ ! -L "$w/\${p%/*}" ] && printf '%s\\n' "\${p#docs/decisions/}"; done | LC_ALL=C sort -u | head -n 12`;
+// A mockup id, <folder>-mockup/<file>.
+export const MOCK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*-mockup\/[a-z0-9-]+\.(html|md)$/;
+// The mockups of one worktree, one id a line. $1: the worktree, $2: the base ref.
+export const MOCK_LIST = `${GIT_G}
+w=$1 b=$2
+${NEW_DOCS}
+${NEW_MOCKS}`;
+export const REPO_SCRIPT = `${GIT_G}
 b=main
 for c in "$(g symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" origin/main main master; do
   [ -n "$c" ] && g rev-parse --verify -q "$c" >/dev/null 2>&1 && { b=$c; break; }
@@ -1086,22 +1098,24 @@ printf '%s\\n' "$wl" | sed -n 's/^worktree //p' | sed 1d | while IFS= read -r w;
         [ -f "$marker" ] && printf '@@claudebase %s\\n' "$w" ;;
   esac
   printf '@@wt %s\\n' "$w"
-  f=$(g -C "$w" -c core.quotePath=false diff --name-only --diff-filter=A "$b...HEAD" -- docs/decisions docs/plans 2>/dev/null; g -C "$w" -c core.quotePath=false ls-files --others --exclude-standard docs/decisions docs/plans 2>/dev/null)
+  ${NEW_DOCS}
+  m=$(${NEW_MOCKS})
   f=$(printf '%s\\n' "$f" | grep -E '^docs/(decisions|plans)/[^/]*\\.md$') # only the documents: a folder of pictures beside a design sorts before it
   printf '%s\\n' "$f"
+  [ -n "$m" ] && printf '%s\\n' "$m" | sed 's/^/@@mock /'
   printf '@@age %s\\n@@ahead %s\\n@@design\\n' "$(g -C "$w" log -1 --format=%ct 2>/dev/null)" "$(g -C "$w" rev-list --count "$b..HEAD" 2>/dev/null)"
   d=$(printf '%s\\n' "$f" | grep -m1 '^docs/decisions/')
   [ -n "$d" ] && awk '/#[0-9]/ { print " " $0 }' "$w/$d" # indent design text so it cannot be read as a section marker
 done
 exit 0`;
-// -> { base, porcelain, status (null: git status could not run), claudeBases: Set<path>, per: { <worktree path>: { files, age, ahead, designText } } }.
+// -> { base, porcelain, status (null: git status could not run), claudeBases: Set<path>, per: { <worktree path>: { files, mockups, age, ahead, designText } } }.
 // age/ahead null = could not read (the caller keeps what it had). designText holds only the design's lines with a #ref: all tracks() reads.
 export function parseRepo(out) {
   const r = { base: "main", porcelain: "", status: "", claudeBases: new Set(), per: {} }, wl = [], st = [];
   let sec = null, cur = null;
   const num = (v) => (/^\d+$/.test(v) ? Number(v) : null);
   for (const line of (out ?? "").split("\n")) {
-    const m = /^@@(base|worktrees|status|nostatus|claudebase|wt|age|ahead|design)(?: (.*))?$/.exec(line);
+    const m = /^@@(base|worktrees|status|nostatus|claudebase|wt|mock|age|ahead|design)(?: (.*))?$/.exec(line);
     if (!m) {
       if (sec === "worktrees") wl.push(line); else if (sec === "status" && line) st.push(line);
       else if (sec === "wt" && line) cur.files.push(line); else if (sec === "design" && line.startsWith(" ")) cur.design.push(line.slice(1));
@@ -1111,7 +1125,8 @@ export function parseRepo(out) {
     if (k === "base") r.base = v || "main";
     else if (k === "nostatus") r.status = null;
     else if (k === "claudebase") r.claudeBases.add(v);
-    else if (k === "wt") r.per[v] = cur = { files: [], age: null, ahead: null, design: [] };
+    else if (k === "wt") r.per[v] = cur = { files: [], mockups: [], age: null, ahead: null, design: [] };
+    else if (k === "mock") { if (MOCK_ID.test(v) && cur.mockups.length < 12) cur.mockups.push(v); }
     else if (k === "age") cur.age = num(v);
     else if (k === "ahead") cur.ahead = num(v);
     sec = k === "nostatus" ? null : k;
