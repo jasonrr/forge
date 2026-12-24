@@ -48,3 +48,4 @@ None.
 
 - T1 commit 63b8d7e2 — deviation: none — not fixed: none
 - T2 commit 7ebd3213 — deviation: none (`herdr worktree create --path` proved live in a named herdr session: it made the missing parent folders) — not fixed: none
+- T3 commit da579f30 — deviation: none — not fixed: none
