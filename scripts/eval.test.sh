@@ -53,7 +53,7 @@ check_common() {
 }
 check_common
 grep -Fq 'dispatch **one** fresh `sonnet`' "$t/seen/skills/plan/SKILL.md" || fail "combined reviewer missing"
-for word in 'Correctness/invariants' 'whole-design trace' 'setup, action and observable expected result'; do
+for word in 'Correctness/invariants' 'approved design linked in the plan' 'interruptions, retries and downstream effects' 'setup, action and observable expected result'; do
   grep -Fq "$word" "$t/seen/skills/plan/SKILL.md" || fail "combined reviewer lacks $word"
 done
 if grep -qE '^(MUSTER_RELAY|CLAUDE_CODE_SESSION_ID)=' "$t/env"; then fail "this session's environment reached the run"; fi
@@ -76,6 +76,7 @@ for c in 'cat scripts/test-engine.sh' 'grep -n pytest engine/pyproject.toml' 'ls
 # Each mode changes only the copy and preserves reread and validation.
 ev --with legacy-plan-review > /dev/null
 check_common
+if grep -Fq 'minimum evidence needed' "$t/seen/skills/plan/SKILL.md"; then fail "combined prompt leaked into legacy trial"; fi
 grep -Fq 'dispatch **two** fresh `sonnet`' "$t/seen/skills/plan/SKILL.md" || fail "legacy reviewers missing"
 grep -Fq 'Ambiguity (zero-context coder)' "$t/seen/skills/plan/SKILL.md" || fail "legacy ambiguity review missing"
 grep -Fq 'Correctness/invariants (adversary)' "$t/seen/skills/plan/SKILL.md" || fail "legacy adversary missing"
