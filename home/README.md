@@ -78,6 +78,8 @@ node home/layout-check.mjs            # draws the pages in headless Chrome and c
 
 `install-home.sh` takes `--allow <tailscale login>`, `--port`, `--name`, `--multiplexer herdr-app|relay` and `--link <name>=<address>`; `--remove` takes the agent out. After a change to the code, restart the server with `forge restart home`.
 
+The Update button does this from the browser: it checks for new code, then runs `forge update` and restarts `muster serve` and Home, and the page loads again. It works only in the Home that launchd started; another one says why it cannot.
+
 ## Links
 
 - [`home/AGENTS.md`](AGENTS.md): rules for agents that change Home

@@ -6,6 +6,7 @@ evals/results/
 herdr/mods/forge-open/jsconfig.json
 herdr/mods/forge-open/gpui-kit.d.ts
 herdr/mods/forge-open/herdr.d.ts
+engine/muster/claude_inbox/tsconfig.json
 
 # worktree bootstrap
 .worktree-bootstrapped

@@ -14,10 +14,10 @@ const defaultFs = { readText: (p) => readFile(p, "utf8"), readdir, mkdir, mkdtem
 const saveHelper = fileURLToPath(new URL("./save-document.py", import.meta.url));
 const saving = new Map(); // last pending save by canonical path, shared by all adapters in this process
 
-export function run(cmd, args, { cwd, on = null, timeout = 30000, input } = {}) {
+export function run(cmd, args, { cwd, on = null, timeout = 30000, killSignal, input } = {}) {
   if (on) return Promise.reject(new Error("web Home runs commands on its own machine only"));
   return new Promise((resolve, reject) => {
-    const child = execFile(cmd, args, { cwd, timeout, maxBuffer: 64 * 1024 * 1024, env: process.env }, (err, stdout, stderr) => {
+    const child = execFile(cmd, args, { cwd, timeout, killSignal, maxBuffer: 64 * 1024 * 1024, env: process.env }, (err, stdout, stderr) => {
       if (!err) resolve({ code: 0, stdout, stderr });
       else if (typeof err.code === "number") resolve({ code: err.code, stdout, stderr });
       else reject(err);
