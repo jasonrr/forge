@@ -424,6 +424,7 @@ const onSubmit = async (e) => {
   if (confirm) running = confirm;
   if (start) { starting = form; form.inert = true; update({ said: { text: "Starting…" } }); } // inert: what is typed now would go with the form
   const result = await send(action, body, tap);
+  taps.end(tap, result.ok); // directly after the answer, whatever it is; a question that was answered stays off
   if (confirm && running === confirm) running = null;
   if (start) { form.inert = false; if (starting === form) starting = null; if (result.ok) drafts.ran(typing.params, typing.pick); }
   for (const d of form.querySelectorAll("details[open]")) d.open = false; // the agent menu it was picked from
@@ -443,9 +444,6 @@ const onSubmit = async (e) => {
   }
   // Refresh leads nowhere: the rail beside a track has one too, and its answer names a list.
   const base = baseOf(state.route), next = answered(action === "/refresh" ? { ...result, location: null } : result, { at, now: placeNow(track), openConfirm: state.confirm, own: confirm, route: track ? { page: "track", params: { repo: at.repo } } : state.route, under: track ? toClosed(base, state.under) : listRoute(state.under), start, offScreen: start && !form.isConnected });
-  // Keep the old question off until the refresh replaces it, even after delivery succeeds.
-  const waitForQuestion = result.ok && action === "/reply" && body.get("expectAsk") && next.load && !next.go;
-  if (!waitForQuestion) taps.end(tap);
   if (next.confirm) update({ confirm: { ...next.confirm, request, track } });
   else if (next.closes) update({ confirm: null });
   if (next.stays) { // the form stays as it is and says why; its choices are read again, because the refusal can be about one that changed
@@ -461,7 +459,7 @@ const onSubmit = async (e) => {
     if (!moves) load();
     return;
   }
-  if (next.load) load().finally(() => taps.end(tap));
+  if (next.load) load();
 };
 
 const onClick = (e) => {

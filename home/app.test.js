@@ -189,6 +189,30 @@ test("a pending question freezes both answer forms across redraws and releases t
   assert.ok(!choices.inert && !text.inert && !copy.inert);
 });
 
+test("a delivered question stays off while the page still draws it, and a new question of the same run is on", () => {
+  const ask = (expectAsk) => formOf(null, "/reply", { card: "c", expectAsk }, [button("Send")]);
+  const old = ask("q1"), root = page(old), taps = tapsOf(root);
+  taps.begin("t1", old, null);
+  taps.end("t1"); // refused: it can be sent again
+  assert.ok(!old.inert);
+  taps.begin("t2", old, null);
+  const beside = ask("q1"), next = ask("q2"), plain = ask("");
+  root.forms.push(beside);
+  taps.end("t2", true); // delivered, and the data on the page is still the old one
+  assert.ok(old.inert && beside.inert);
+  root.forms = [];
+  taps.draw(); // the row closed
+  const again = ask("q1");
+  root.forms = [again, next, plain];
+  taps.draw(); // it is opened again on the old data, or the new data came
+  assert.ok(again.inert && !next.inert && !plain.inert);
+  assert.deepEqual([again, next].map((f) => held(f.querySelectorAll("button")[0])), [false, false]); // no look of a tap is left
+  taps.begin("t3", plain, null);
+  taps.end("t3", true); // a message that answers no question is never the last one
+  taps.draw();
+  assert.ok(!plain.inert);
+});
+
 test("taps: the pressed button says what it does at once, then the step, and has its label back at the end", () => {
   const send = button("Send back", { name: "pick", value: "Send back" }), merge = button("Merge", { name: "pick", value: "Merge" }), off = button("Later");
   off.disabled = true;
@@ -292,9 +316,9 @@ test("taps: a pending Start is not painted onto another Start form with the same
 
 test("main.js gives each POST a tap id, begins and ends its look, follows its steps, and draws it again after each draw", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
-  const at = ["taps.begin(tap, form, by);", "await send(action, body, tap);", "if (result.ok) {", "if (!waitForQuestion) taps.end(tap);"].map((s) => src.indexOf(s));
+  const at = ["taps.begin(tap, form, by);", "await send(action, body, tap);", "taps.end(tap, result.ok);", "if (result.ok) {"].map((s) => src.indexOf(s));
   assert.ok(at.every((n, i) => n > 0 && (!i || n > at[i - 1])), at.join());
-  assert.ok(src.includes("if (next.load) load().finally(() => taps.end(tap));"));
+  assert.ok(src.includes("\n  const result = await send(action, body, tap);\n  taps.end(tap, result.ok);")); // directly after the answer, whatever it is: a refused tap ends too
   assert.doesNotMatch(src.slice(src.indexOf("e.preventDefault();\n  if (start && !body.size)"), at[0]), /await/); // the look comes before the first wait
   assert.match(src, /const onSubmit = async \(e\) => \{\n  if \(e\.target\.inert \|\| held\(e\.submitter\)\) return e\.preventDefault\(\);/); // the browser submits by a button that a tap holds: this is what refuses it
   assert.match(src, /addEventListener\("progress"/);
@@ -375,9 +399,9 @@ test("answered: what main.js does with a POST's answer, and what it leaves alone
 
 test("main.js does what answered says, and decides nothing itself", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8"), call = "  const base = baseOf(state.route), next = answered(action === \"/refresh\" ? { ...result, location: null } : result, { at, now: placeNow(track), openConfirm: state.confirm, own: confirm, route: track ? { page: \"track\", params: { repo: at.repo } } : state.route, under: track ? toClosed(base, state.under) : listRoute(state.under), start, offScreen: start && !form.isConnected });\n", from = src.indexOf(call);
-  assert.ok(from > 0 && from < src.indexOf("taps.end(tap);"));
+  assert.ok(from > src.indexOf("taps.end(tap, result.ok);"));
   const rest = src.slice(from + call.length, src.indexOf("\n};\n", from));
-  assert.deepEqual([...rest.matchAll(/\bif \((.*?)\) /g)].map((m) => m[1]), ["!waitForQuestion", "next.confirm", "next.closes", "next.stays", "document.activeElement === document.body", "!result.lost", "next.toast", "next.go", "!moves", "next.load"]);
+  assert.deepEqual([...rest.matchAll(/\bif \((.*?)\) /g)].map((m) => m[1]), ["next.confirm", "next.closes", "next.stays", "document.activeElement === document.body", "!result.lost", "next.toast", "next.go", "!moves", "next.load"]);
   assert.match(rest, /if \(next\.confirm\) update\(\{ confirm: \{ \.\.\.next\.confirm, request, track \} \}\);\n  else if \(next\.closes\) update\(\{ confirm: null \}\);\n/);
   assert.equal(rest.split("confirm: null").length, 2);
 });
