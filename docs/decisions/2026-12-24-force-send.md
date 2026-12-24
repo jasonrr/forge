@@ -28,3 +28,7 @@ Separate stop and resend calls race with normal delivery. Use the existing queue
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit f79a78a2, af2fe710 — deviation: review added a check that a second Stop answers a new request before Codex recovery — not fixed: none
