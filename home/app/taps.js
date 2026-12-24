@@ -21,6 +21,21 @@ export function savedMap(key, store = () => sessionStorage) {
   return { get: (k) => map.get(k), has: (k) => map.has(k), keys: () => [...map.keys()], set(k, v) { map.set(k, v); save(); }, delete(k) { if (map.delete(k)) save(); } };
 }
 
+// The markup of the chats this browser drew last, by address. The Cache API: a long chat is about 1 MB, more than sessionStorage has room for. Refused, missing or full: nothing is saved, and a chat loads from its stream alone.
+export function savedChats(open = () => caches.open("forge.chats"), limit = 20) {
+  return {
+    async get(key) { try { return (await (await (await open()).match(key))?.text()) ?? null; } catch { return null; } },
+    async set(key, text) {
+      try {
+        const cache = await open();
+        await cache.delete(key); // so keys() is in the order of saving
+        await cache.put(key, new Response(text));
+        for (const old of (await cache.keys()).slice(0, -limit)) await cache.delete(old);
+      } catch { /* storage refused or full: the next load reads the stream alone */ }
+    },
+  };
+}
+
 // What a person typed or picked in the open part of a row and on a track. The form goes when the row closes, moves to another group or is filtered away, and when another tab or another track is shown. So each value is kept here by its form's name and its own, and put back after each draw.
 // It lasts until its form's POST ran, or Cancel for a document. kept: savedMap's, so a reload keeps it too. The chat's box has its own (chat.js), and the Start dialog too (startDrafts).
 const HOLDS = ".hopen form, .track form:not(.chatbox form)";

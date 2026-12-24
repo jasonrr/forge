@@ -2,10 +2,11 @@
 // The event stream draws the log piece by piece; the app never draws it again. The rules of the message shown at once are settle's, in logic.js.
 import { html, useEffect, useRef } from "../vendor/htm-preact.mjs";
 import { settle, unanswered, sendable, takeable } from "./logic.js";
-import { savedMap } from "./taps.js";
+import { savedMap, savedChats } from "./taps.js";
 
 const WAIT = 5000; // ms between two reopenings of the stream by itself
 const AGAIN = 1500; // ms before a picture that failed is asked for once more
+const SAVE = 3000; // ms between two savings of a chat that changes
 const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
 const toEnd = (log, latest) => { log.scrollTop = log.scrollHeight; latest.hidden = true; };
 
@@ -29,6 +30,7 @@ export const pastedFrom = (data) => {
 };
 
 export const drafts = savedMap("forge.chat"), boxes = new Map(); // the track -> the text; the track -> what puts text back in the box on screen
+const saved = savedChats();
 const giveBack = (track, text) => { if (!text) return; const put = boxes.get(track); if (put) put(text); else drafts.set(track, text + (drafts.has(track) ? "\n" + drafts.get(track) : "")); };
 
 // The text of each message whose POST has no answer yet, by its track and its number: another chat on the same track can send while the message before is still on its way. A page that is loaded again gets no answer any more, so the text is a draft again: it may have been sent, and the chat above the box shows that.
@@ -151,12 +153,41 @@ export function mountChat(root, { onToast, onChanged }) {
     more.forEach(upload);
   };
 
-  // The message shown at once: settle says what becomes of it, and it is always the last child of #chat.
-  let pending = null, bubble = null, lostToast = null; // lostToast: closes the toast of a send with no answer
+  // The copy: the chat as this browser drew it last, or as it was when the stream was lost. It shows while the stream draws #chat out of sight, and ready swaps the two.
+  // inert: an old Allow, link or form in it acts on nothing. Its ids go, because a piece is found by its id and an id belongs to one connection (#742).
+  let copy = null, caught = false, saving = null, bubble = null;
+  const key = "/saved-chat?" + new URLSearchParams({ repo: place("repo"), path: track, chat: chat.dataset.chat });
+  const catching = () => { reconnecting.textContent = "Catching up…"; reconnecting.hidden = false; };
+  const hold = (fill) => {
+    copy = document.createElement("div");
+    copy.className = "chat";
+    copy.inert = true;
+    chat.before(copy);
+    fill(copy);
+    for (const n of copy.querySelectorAll("[id]")) n.removeAttribute("id");
+    chat.hidden = true;
+  };
+  const rows = () => [...chat.children].filter((n) => n !== bubble);
+  const keepChat = () => {
+    clearTimeout(saving);
+    saving = null;
+    if (caught && rows().length) saved.set(key, rows().map((n) => n.outerHTML).join(""));
+  };
+  saved.get(key).then((old) => {
+    if (!old || copy || caught || over.signal.aborted) return;
+    hold((c) => { c.innerHTML = old; });
+    if (bubble) copy.append(bubble);
+    catching();
+    if (log.clientHeight > 0) toEnd(log, latest);
+  });
+
+  // The message shown at once: settle says what becomes of it, and it is always the last child of #chat, or of the copy while that shows.
+  let pending = null, lostToast = null; // lostToast: closes the toast of a send with no answer
   const move = (next) => {
-    if (next === pending) { if (bubble && chat.lastElementChild !== bubble) chat.append(bubble); return; }
+    const shown = copy ?? chat;
+    if (next === pending) { if (bubble && shown.lastElementChild !== bubble) shown.append(bubble); return; }
     pending = next;
-    bubble?.remove();
+    if (next || !copy) bubble?.remove(); // else the stream has it, out of sight: the bubble stays in the copy and goes with it
     bubble = null;
     freeUrls();
     if (!pending) return;
@@ -169,7 +200,7 @@ export function mountChat(root, { onToast, onChanged }) {
     line.className = "mono";
     line.textContent = { sending: "Sending…", sent: "", failed: pending.why }[pending.state];
     if (line.textContent) bubble.append(line);
-    chat.append(bubble);
+    shown.append(bubble);
   };
 
   const stop = el("stop"), stopDraft = el("stopDraft"), options = el("options"), images = el("images");
@@ -209,7 +240,7 @@ export function mountChat(root, { onToast, onChanged }) {
     events?.close(); // the server gives a chat at most 4 streams
     const on = events = new EventSource("/chat/events?" + new URLSearchParams({ repo: place("repo"), path: track, tab: "chat", chat: chat.dataset.chat })); // chat: the relay this was drawn for; a newer one in the same worktree is not this chat
     on.addEventListener("piece", (e) => {
-      reconnecting.hidden = true;
+      if (!copy) reconnecting.hidden = true;
       const stay = log.clientHeight > 0 && atEnd(log), p = JSON.parse(e.data), old = el(p.id); // no height: another tab shows, and Chat puts the place back
       draw(p, old);
       if (p.id === "meta" && el("meta").hasAttribute("data-usage")) {
@@ -228,11 +259,38 @@ export function mountChat(root, { onToast, onChanged }) {
         lostToast = null;
       }
       if (p.id === "status") sendOff();
-      if (stay) toEnd(log, latest); else latest.hidden = false;
+      if (stay) toEnd(log, latest); else if (!copy) latest.hidden = false;
+      if (caught) saving ??= setTimeout(keepChat, SAVE);
     });
     // A piece's id counts from the start of its own connection, and a terminal chat's replay starts at a later event each time (the last 200).
     // So each connection draws from nothing: an id of the stream before is never a box for this one's text (#742).
-    on.addEventListener("open", () => { reconnecting.hidden = true; chat.replaceChildren(); queued.replaceChildren(); el("live").hidden = true; move(settle(pending, { open: true })); });
+    // The chat on screen becomes the copy.
+    on.addEventListener("open", () => {
+      if (saving) keepChat(); // the change that waits: the rows are still here
+      caught = false;
+      reconnecting.hidden = true;
+      if (!copy && rows().length) hold((c) => c.append(...chat.children)); // a sent message goes with it: the replay has it
+      chat.replaceChildren();
+      queued.replaceChildren();
+      el("live").hidden = true;
+      if (copy) { copy.inert = true; catching(); }
+      move(settle(pending, { open: true }));
+    });
+    on.addEventListener("ready", () => {
+      caught = true;
+      if (copy) {
+        const seen = log.clientHeight > 0, stay = atEnd(log), at = log.scrollTop, old = copy; // read before the log changes
+        copy = null;
+        chat.hidden = false;
+        if (bubble) chat.append(bubble);
+        old.remove();
+        reconnecting.hidden = true;
+        if (seen && stay) toEnd(log, latest);
+        else { if (seen) log.scrollTop = at; latest.hidden = false; } // hidden by another tab: Chat's toEnd on return takes the button away for a reader who was at the end
+      }
+      move(settle(pending, { ready: true }));
+      keepChat();
+    });
     // The browser reconnects by itself, and a reconnect replays every piece. A source it closed for good (a 403, 404 or 429) does not.
     // After a Home restart the first answer can be a 404 (its data is not loaded): the chat reads the track and tries again after 5 s.
     on.addEventListener("error", () => { reconnecting.textContent = "Reconnecting…"; reconnecting.hidden = false; if (on.readyState === 2) reopen(WAIT); });
@@ -245,6 +303,10 @@ export function mountChat(root, { onToast, onChanged }) {
       reconnecting.textContent = "Reconnecting…";
       reconnecting.hidden = !changed;
       if (changed) reopen(0);
+      else if (copy) { // no ready came and none will: the copy stays, to read. Its forms go: what they answer ended with the agent.
+        for (const f of copy.querySelectorAll("form")) f.remove();
+        copy.inert = false;
+      }
     });
   };
   // The app reads the track: another chat id mounts another chat, and this one is over. Still here: it is the same chat (a relay that was restarted keeps its id), so its stream opens again.
@@ -280,7 +342,7 @@ export function mountChat(root, { onToast, onChanged }) {
       if (text) flying.set(flight, text);
       box.value = ""; // it stays usable: what is typed now is the next message
       keep();
-      move({ text, pics, state: "sending", why: null });
+      move({ text, pics, state: "sending", why: null, ...(copy ? { replay: true } : {}) }); // an older message of the same words in the replay must not take it
       setThumbs([]);
       toEnd(log, latest);
     }
@@ -375,6 +437,7 @@ export function mountChat(root, { onToast, onChanged }) {
   showMode();
   connect();
   return () => {
+    if (saving) keepChat();
     over.abort();
     if (post.refresh === setBtn) { post.refresh = null; update(); }
     clearTimeout(timer);

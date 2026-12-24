@@ -592,9 +592,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         Object.defineProperty(at, "noReply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.noReply : relay.noReply; } });
       }
       return { stream: (write, onClose, closed = () => false) => {
-        let timer = null, poll = null, child = null, ended = false;
+        let timer = null, poll = null, child = null, ended = false, quiet = null, caught = false, heard = false, starting = false;
+        const opened = Date.now();
         const state = chatState(), sent = new Map(), held = new Map();
-        const cleanup = () => { ended = true; clearTimeout(timer); clearTimeout(poll); held.clear(); child?.stop(); };
+        const cleanup = () => { ended = true; clearTimeout(timer); clearTimeout(poll); clearTimeout(quiet); held.clear(); child?.stop(); };
         onClose(() => { cleanup(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place
         streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1); // counted here, after the handler: a reader that left while Home looked never runs its handlers
         if (closed()) return; // the server runs the handlers at once
@@ -625,19 +626,37 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           flush();
           out(p);
         };
+        // ready: the replay is over, so the page can put this chat in place of its saved copy. Once for a connection.
+        const ready = () => {
+          clearTimeout(quiet);
+          // !heard: no line of this chat came, or only that its agent is gone. starting: a restarted relay sends its
+          // history as new events, or the restart failed. Either way the stream lacks the chat, so the saved copy stays.
+          if (caught || !heard || starting) return;
+          flush();
+          if (!check()) return;
+          caught = true;
+          write("event: ready\ndata: {}\n\n");
+        };
         child.onLine((line) => {
           let ev; try { ev = JSON.parse(line); } catch { return; }
           if (ev.changed === true || (ev.kind === "track" && !ev.replay && ev.track !== at.track)) return changed();
+          if (ev.kind !== "state" || ev.state !== "gone") heard = true;
+          if (ev.kind === "state" && ev.state !== "gone") starting = ev.state === "starting"; // a gone keeps it: a failed restart
+          if (!relay.term && ev.at * 1000 >= opened) ready(); // a relay sends its whole replay first
           pieces(state, ev, at).forEach(push);
+          if (relay.term && ev.kind === "state") ready(); // a terminal's watch sends its state after its first read
+          if (!caught && !ended) { clearTimeout(quiet); quiet = setTimeout(ready, ev.n < relay.seq ? 5000 : 1000); quiet.unref(); }
         });
         // The watch ends when the relay ends, and also when muster serve stops. Only a relay that is gone says gone: else the browser connects again by itself.
         child.onEnd(async () => {
           if (ended) return;
+          clearTimeout(quiet); // no ready during the look, for a relay that may still run
           await A.look().catch(() => null);
           if (!check()) return;
           flush();
           if (ended) return;
           const now = current();
+          if (now.state === "gone") ready();
           cleanup();
           write(now.state === "gone" ? "event: gone\ndata: {}\n\n" : "", true);
         });
