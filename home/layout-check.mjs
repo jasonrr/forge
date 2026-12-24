@@ -568,6 +568,15 @@ async function main() {
       const path9 = beside ? "/?peek=/w/feat-x&tab=chat" : chat9, size9 = width + "x" + height + (beside ? "-peek" : "");
       await go(path9 + "&in=herdr", shown9);
       await run("document.querySelector('#meta').textContent = 'claude · terminal · 42% of context'");
+      if (mobile) for (const fault of await run("(" + (() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect(), label = document.querySelector("#reconnecting");
+        const height = box("#log").height, faults = [];
+        if (innerHeight - box(".shell").bottom > 11) faults.push("extra space below the reply field");
+        label.hidden = false;
+        if (box("#log").height !== height || box("#meta").top !== box("#reconnecting").top) faults.push("connection status takes a separate line");
+        label.hidden = true;
+        return faults;
+      }) + ")()")) lines.push("chat " + size9 + ": " + fault);
       const wrong = await run("(() => { const s = document.querySelector('.compose .round').getBoundingClientRect(), o = document.querySelector('.toagent').getBoundingClientRect(), c = document.querySelector('.compose').getBoundingClientRect(), k = document.querySelector('.chatmeta').getBoundingClientRect(); return [c.right > innerWidth + 0.5 && 'the chat box ends outside the window', k.height > 48 && 'metadata wraps', !" + shown9 + " && 'Open agent is not drawn', o.left < s.right && 'Open agent is not right of Send', o.right > innerWidth + 0.5 && 'Open agent ends outside the window', Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send', Math.abs(c.bottom - innerHeight) > 1 && 'the chat box does not end at the bottom of the window'].filter(Boolean).join(', '); })()");
       if (wrong) lines.push("chat " + size9 + ": " + wrong);
       if (!beside) for (const l of await run("(" + inPage + ")(" + width + ",'track plan chat')")) lines.push("chat " + size9 + ": " + l);
