@@ -702,7 +702,7 @@ test("Start: the repositories to pick from, loading, a failed load, a failed rea
   const data = await startData("repo=/r/forge"), says = (said) => { const l = startTree(data, { said, steps: [] }); return [l.filter((n) => /\bsaid\b/.test(n.props.class ?? "")).map((n) => [n.props.class, txt(n)]), l.filter((n) => n.props.class === "wbad").map(txt)]; };
   assert.deepEqual(again(startTree(data, { failed: true })), [["Try again", "/start"]]);
   assert.deepEqual(says({ text: "No.", bad: true, field: null }), [[["said bad", "No."]], []]);
-  assert.deepEqual(says({ text: "Opening the agent…" }), [[["said", "Opening the agent…"]], []]);
+  assert.deepEqual(says(null), [[["said", ""]], []]); // a start on its way: the button says the step, the line nothing
   for (const field of ["repo", "what", "place", "kind", "model"]) assert.deepEqual(says({ text: "No.", bad: true, field }), [[["said bad", ""]], ["No."]], field); // beside its question, once
 });
 
