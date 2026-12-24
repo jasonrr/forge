@@ -23,7 +23,7 @@ export const CHAT_CSS = themed(":root{--ok:light-dark(#10b981,#34d399);--fail:li
 #meta{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--f-mute)}
 .whyoff{margin:0;padding:0 8px}
 .compose [popover]{inset:auto auto calc(var(--kb,0px) + 60px) 50%;transform:translateX(-50%);margin:0;max-height:calc(100dvh - var(--kb,0px) - 72px);overflow:auto;padding:5px;background:var(--f-hi);color:var(--f-ink);border:1px solid var(--f-line);border-radius:10px;box-shadow:0 4px 24px var(--f-drop);font-size:13px}
-@supports(bottom:anchor(top)){.compose [popover]{bottom:anchor(top);transform:none;position-try-fallbacks:flip-block}#options{left:auto;right:anchor(right)}#images{left:anchor(left)}}
+@supports(bottom:anchor(top)){.compose [popover]{position-anchor:auto;bottom:anchor(top);transform:none;position-try-fallbacks:flip-block}#options{left:auto;right:anchor(right)}#images{left:anchor(left)}}
 .compose [popover] button{width:100%;justify-content:start;height:38px}
 .compose small{display:block;color:var(--f-mute);padding:4px 10px}
 @container track (max-width:520px){.chat{padding:12px 16px 8px}.entry .toagent{padding:0 4px}}
