@@ -85,8 +85,8 @@ export function tapsOf(root) {
     b.classList.add("going");
     b.setAttribute("aria-busy", "true");
   };
-  // Every form that answers the same thing is off, and the same button in each of them has the tap's look: also one that was drawn since.
   const settle = () => { if (delivered.size) for (const form of root.querySelectorAll("form")) if (delivered.has(questionOf(form))) form.inert = true; };
+  // Every form that answers the same thing is off, and the same button in each of them has the tap's look: also one that was drawn since.
   const paint = (t) => {
     const all = [...root.querySelectorAll("form")], same = (b) => !!t.by && b.name === t.by.name && b.value === t.by.value && (!!b.name || (t.looks.get(b)?.label ?? wordsOf(b)?.data ?? null) === t.label); // a button with no name is known by its label: one row can have two forms with the same fields
     if (t.by && !t.by.isConnected && t.form.getAttribute("action") !== "/start") { // a Start form drawn anew is a new one, maybe for other work: it takes no tap's look
