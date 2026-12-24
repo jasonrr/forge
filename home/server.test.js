@@ -479,6 +479,44 @@ test("closing the reader stops the watch; a watch that ends first writes gone an
   e.close();
 });
 
+const readyAt = (c) => { const t = c.texts(); return [t.split("event: ready\n").length - 1, dataOf(t.split("event: ready\n")[0]).map((p) => p.id)]; };
+
+test("ready comes once, after the replay and before the pieces of the first new event of a relay", async () => {
+  const { app } = chatSetup({ lines: [said(1, "old"), ev({ kind: "said", q: 2, text: "new", queued: false, at: Date.now() / 1000 + 60 }), ev({ kind: "said", q: 3, text: "newer", queued: false, at: Date.now() / 1000 + 61 })] });
+  const c = await open(app);
+  await wait(30);
+  assert.deepEqual(readyAt(c), [1, ["u-1"]]);
+  assert.equal(dataOf(c.texts()).filter((p) => p.said !== undefined).length, 3);
+  c.close();
+});
+
+test("a relay with no new event is ready 1 s after its last line; a watch that printed nothing never is", async () => {
+  const quiet = await open(chatSetup({ lines: [said(1, "old")] }).app), empty = await open(chatSetup().app);
+  await wait(300);
+  assert.equal(readyAt(quiet)[0], 0);
+  await wait(1000);
+  assert.deepEqual([readyAt(quiet), readyAt(empty)[0]], [[1, ["u-1"]], 0]);
+  quiet.close(); empty.close();
+});
+
+test("a watch that ends says ready only when its agent is gone: else the browser connects again", async () => {
+  const gone = await open(chatSetup({ relays: [{ ...RELAY, state: "gone" }], lines: [said(1, "x")], end: true }).app);
+  const lost = await open(chatSetup({ lines: [said(1, "x")], end: true }).app);
+  await wait(30);
+  assert.deepEqual([readyAt(gone)[0], gone.out.at(-1)[0], readyAt(lost)[0]], [1, "event: gone\ndata: {}\n\n", 0]);
+  const none = await open(chatSetup({ relays: [{ ...RELAY, state: "gone" }], lines: ["refused: plain text"], end: true }).app);
+  await wait(30);
+  assert.deepEqual([readyAt(none)[0], none.out.at(-1)[0]], [0, "event: gone\ndata: {}\n\n"]);
+  gone.close(); lost.close(); none.close();
+});
+
+test("a replay that stalls before the relay's own count is not ready after 1 s", async () => {
+  const c = await open(chatSetup({ relays: [{ ...RELAY, seq: 9 }], lines: [said(1, "old")] }).app);
+  await wait(1300);
+  assert.equal(readyAt(c)[0], 0);
+  c.close();
+});
+
 test("a reader that left before the stream started starts no watch and keeps no place", async () => {
   const { st, app } = chatSetup();
   for (let i = 0; i < 6; i++) {
@@ -837,6 +875,17 @@ test("a terminal chat: the Chat tab, the stream of muster chat watch, and a wron
   await wait(30);
   assert.deepEqual([a.st.made[0].cmd, a.st.made[0].args], ["muster", ["chat", "watch", "f1", "--session=s1"]]);
   assert.deepEqual(dataOf(c.texts()).map((p) => p.id), ["u-1"]);
+  c.close();
+});
+
+test("a terminal chat is ready once, after the pieces of its first state", async () => {
+  const a = termSetup({ lines: [ev({ kind: "said", q: 1, text: "a", queued: false, at: Date.now() / 1000 + 60 }), ev({ kind: "state", state: "idle", why: null })] });
+  await a.f.core.loadMuster(null, { changed() {} }, true);
+  const c = await open(a.app, TEQ());
+  await wait(30);
+  const [n, before] = readyAt(c);
+  assert.equal(n, 1);
+  assert.ok(before.includes("u-1") && before.includes("status"), before.join());
   c.close();
 });
 
