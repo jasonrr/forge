@@ -24,8 +24,8 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
   const so = (h) => ({ working: h.includes("data-working") ? "" : undefined, stopOff: /data-stop-off="([^"]*)"/.exec(h)?.[1], ...(/data-send-off="([^"]*)"/.test(h) ? { sendOff: /data-send-off="([^"]*)"/.exec(h)[1] } : {}) });
   const el = (id, h = "") => ({ id, matches: () => false, dataset: so(h), _h: h, get outerHTML() { return this._h; }, set outerHTML(x) { this._h = x; this.dataset = so(x); }, hidden: false, textContent: "", className: "", children: [], up: null,
     get lastElementChild() { return this.children.at(-1) ?? null; },
-    set innerHTML(x) { this.markup = x; this.firstElementChild = el(/id="([^"]*)"/.exec(x)?.[1] ?? "", x); },
-    querySelectorAll() { return [...this.children]; },
+    set innerHTML(x) { this.markup = x; this.firstElementChild = el(/id="([^"]*)"/.exec(x)?.[1] ?? "", x); if (x.startsWith("<form")) this.firstElementChild.tag = "form"; },
+    querySelectorAll(s) { return this.children.filter((c) => s !== "form" || c.tag === "form"); },
     removeAttribute(k) { if (k === "id") { byId.delete(this.id); this.id = ""; } },
     append(...cs) { for (const c of cs) { if (c.up) c.up.children = c.up.children.filter((x) => x !== c); else if (sc) sc.scrollHeight += 100; c.up = this; this.children.push(c); if (c.id) byId.set(c.id, c); } },
     replaceChildren(...cs) { for (const c of this.children) { byId.delete(c.id); c.up = null; } this.children = []; this.append(...cs); },
@@ -958,4 +958,42 @@ test("savedChats keeps the chats saved last, and does without a cache that is re
   await refused.set("/x", "y");
   assert.equal(await refused.get("/x"), null);
   assert.equal(await savedChats().get("/x"), null);
+});
+
+test("a message sent while the copy showed is matched by its live copy after ready, also when its answer was lost", async () => {
+  const p = await withCopy(), done = later(p), sent = p.type("go");
+  p.ready();
+  p.send(said("u-1", "go"));
+  assert.equal(p.bubble(), null);
+  done({ ok: true }); await sent;
+  const q = await withCopy();
+  q.fetch.answer = new Error("offline");
+  await q.type("go");
+  q.ready();
+  q.send(said("u-1", "go"));
+  assert.deepEqual([q.bubble(), q.box.value], [null, ""]);
+});
+
+test("an agent that ended with no ready leaves a copy without forms that can be used, until a new connection", () => {
+  const p = page();
+  p.open();
+  p.send(row("m-1", "a"));
+  p.send({ id: "a-1", html: '<form id="a-1">Allow</form>' });
+  p.ready();
+  p.open();
+  p.es.on.gone({ data: '{"changed":true}' });
+  assert.deepEqual([p.copy().inert, p.copy().children.length], [true, 2]);
+  p.es.on.gone({ data: "{}" });
+  assert.deepEqual([p.copy().inert, p.copy().children.map((c) => c.outerHTML)], [false, ['<div id="m-1">a</div>']]);
+  p.open();
+  assert.deepEqual([p.copy().inert, p.byId.get("reconnecting").textContent], [true, "Catching up…"]);
+});
+
+test("a reconnect saves the change that still waited to be saved", () => {
+  const chats = new Map(), p = page({ chats });
+  p.open(); p.ready();
+  p.send(row("m-1", "a"));
+  p.advance(1000);
+  p.open();
+  assert.equal(chats.get(KEY), '<div id="m-1">a</div>');
 });

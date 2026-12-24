@@ -1101,6 +1101,22 @@ test("settle: the message shown at once, from Send to the stream's copy of it", 
   for (const e of [said("x"), { open: true }, { ok: true }, { refused: "x" }]) assert.equal(settle(null, e), null);
 });
 
+test("settle: at ready the replay mark goes, and a sent message with the mark goes only for its own words and pictures", () => {
+  const p = { text: "go", state: "sending", why: null }, said = (text, pics) => ({ piece: { id: "u-1", said: text, ...(pics ? { pics } : {}) } }), marked = { ...p, replay: true };
+  assert.deepEqual(settle(marked, { ready: true }), p);
+  assert.deepEqual(settle({ ...marked, seen: true }, { ready: true }), { ...p, seen: true });
+  assert.equal(settle(p, { ready: true }), p);
+  const lost = { ...marked, state: "failed", why: "No answer.", lost: true };
+  assert.equal(settle(settle(lost, { ready: true }), said("go")), null);
+  const refused = { ...marked, state: "failed", why: "No." };
+  assert.equal(settle(refused, { ready: true }), refused);
+  assert.equal(settle(null, { ready: true }), null);
+  const sent = { ...marked, state: "sent" };
+  assert.equal(settle(sent, said("older")), sent);
+  assert.equal(settle(sent, said("go", ["a.png"])), sent);
+  assert.equal(settle(sent, said("go")), null);
+});
+
 test("Track: while it loads, when it failed, when it is gone and for a row with no track there is one screen with a way back, never an old track", async () => {
   const row = { title: "Feature x", t: (await trackData()).t }, draw = (over, more) => trackTree(null, { screen: trackScreen({ path: "/w/feat-x", ...over }), row, ...more }), back = (l) => l.some((n) => n.tag === "a" && n.props.href === "/done?group=status"), empty = (l) => isClass(l, "hnil").map((n) => n.props["data-empty"]);
   const loading = draw({}), failed = draw({ failed: true }), gone = draw({ gone: true }, { kept: ["my text"] }), none = trackTree(null, { screen: trackScreen({ path: null }) });

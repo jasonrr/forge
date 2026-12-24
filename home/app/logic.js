@@ -109,17 +109,18 @@ export const docKeep = (old, data, editing) => (editing && old?.pane?.edit && ol
 export const norm = (text) => text.replace(/\s+/g, " ").trim();
 
 // The chat message shown at once, from Send to the stream's copy of it. pending: { text, state: "sending" | "sent" | "failed", why }, or null. event: { piece: { id, said, known } } (a piece of the stream; said: the text
-// when it is a person's message; known: its id was drawn before; in a replay a copy with its words is only remembered, as seen), { open: true } (the stream opened, and replays), { ok: true } or { refused: why, lost } (the post's answer; lost: none came, so it may have been sent). Gives the next pending, the same object when nothing changes.
+// when it is a person's message; known: its id was drawn before; in a replay a copy with its words is only remembered, as seen), { open: true } (the stream opened, and replays), { ready: true } (the replay is over: pending loses its replay mark, and pieces match again), { ok: true } or { refused: why, lost } (the post's answer; lost: none came, so it may have been sent). Gives the next pending, the same object when nothing changes.
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-export function settle(pending, { piece, open, refused, lost }) {
+export function settle(pending, { piece, open, ready, refused, lost }) {
   if (!pending || (pending.state === "failed" && !pending.lost)) return pending; // a refused one goes on the next send; a lost one also when the stream shows it
   if (refused !== undefined) return { ...pending, state: "failed", why: refused, ...(lost ? { lost } : {}) };
   if (open) return pending.state === "sent" ? null : { ...pending, replay: true }; // the replay has a sent message; one on its way or lost cannot be told from an older message with the same words, so from here no piece matches it
+  if (ready) { const { replay, ...live } = pending; return replay ? live : pending; }
   if (!piece) return pending.seen ? null : { ...pending, state: "sent" }; // seen: its copy came in the replay before the answer, so nothing is left to wait for
   if (piece.said === undefined || piece.known) return pending;
-  if (pending.state === "sent") return null; // a terminal chat can rewrite the text
+  if (pending.state === "sent" && !pending.replay) return null; // a terminal chat can rewrite the text
   const same = norm(piece.said) === norm(pending.text) && sameList(piece.pics ?? [], (pending.pics ?? []).map((t) => t.id)); // a message of only pictures has no words: its pictures tell it from another
-  if (!pending.replay) return same ? null : pending;
+  if (!pending.replay || pending.state === "sent") return same ? null : pending; // a sent one in a replay: an older message with other words is not it
   return pending.state === "sending" && !pending.seen && same ? { ...pending, seen: true } : pending; // a replay: the bubble stays until the post answers
 }
 

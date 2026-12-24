@@ -100,7 +100,7 @@ The browser saves the markup of the chat (`savedChats` in `app/taps.js`, the Cac
 
 The stream sends `ready` once for a connection, when the replay is over: a relay's after its first event newer than the connection, or after 1 s with no line (5 s while the replay is behind the relay's last event); a terminal chat's after its watch's first state, or after 1 s with no line; also before the `gone` of an agent that ended (a `gone` for a chat that changed has none). It sends none while the stream lacks the chat: a watch that says only that its session is gone gives none; a restarted relay gives none while its state is "starting" (its history comes as new events then), and a restart that fails gives none at all. The saved copy then stays.
 
-At `ready` the fresh chat takes the copy's place: a reader at the end of the log stays at the end, one above it keeps the place and gets the jump button. A reconnect uses the chat on screen as the copy.
+At `ready` the fresh chat takes the copy's place: a reader at the end of the log stays at the end, one above it keeps the place and gets the jump button. A reconnect uses the chat on screen as the copy. A message sent while the copy shows is not matched by a copy in the replay (`replay` in `settle`), a sent one loses its bubble only to its own words and pictures, and at `ready` the mark goes. When the agent has ended (`gone`, not changed) and no `ready` came, the copy stays with its forms taken out, and is usable (not `inert`) until a new connection opens.
 
 The chat is saved at `ready`, then at most each 3 s while it changes, and when it unmounts with a change not yet saved. Where the browser refuses the Cache API, has none or is full, nothing is saved and a chat loads from its stream alone.
 

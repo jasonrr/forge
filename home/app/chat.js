@@ -266,15 +266,14 @@ export function mountChat(root, { onToast, onChanged }) {
     // So each connection draws from nothing: an id of the stream before is never a box for this one's text (#742).
     // The chat on screen becomes the copy.
     on.addEventListener("open", () => {
-      clearTimeout(saving);
-      saving = null;
+      if (saving) keepChat(); // the change that waits: the rows are still here
       caught = false;
       reconnecting.hidden = true;
       if (!copy && rows().length) hold((c) => c.append(...chat.children)); // a sent message goes with it: the replay has it
       chat.replaceChildren();
       queued.replaceChildren();
       el("live").hidden = true;
-      if (copy) catching();
+      if (copy) { copy.inert = true; catching(); }
       move(settle(pending, { open: true }));
     });
     on.addEventListener("ready", () => {
@@ -289,6 +288,7 @@ export function mountChat(root, { onToast, onChanged }) {
         if (seen && stay) toEnd(log, latest);
         else { if (seen) log.scrollTop = at; latest.hidden = false; } // hidden by another tab: Chat's toEnd on return takes the button away for a reader who was at the end
       }
+      move(settle(pending, { ready: true }));
       keepChat();
     });
     // The browser reconnects by itself, and a reconnect replays every piece. A source it closed for good (a 403, 404 or 429) does not.
@@ -303,6 +303,10 @@ export function mountChat(root, { onToast, onChanged }) {
       reconnecting.textContent = "Reconnecting…";
       reconnecting.hidden = !changed;
       if (changed) reopen(0);
+      else if (copy) { // no ready came and none will: the copy stays, to read. Its forms go: what they answer ended with the agent.
+        for (const f of copy.querySelectorAll("form")) f.remove();
+        copy.inert = false;
+      }
     });
   };
   // The app reads the track: another chat id mounts another chat, and this one is over. Still here: it is the same chat (a relay that was restarted keeps its id), so its stream opens again.
