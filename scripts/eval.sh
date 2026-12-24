@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
 # Behaviour tests: a real agent does past tasks with the forge skills, in `claude plugin eval`. evals/AGENTS.md has the rules.
-#   scripts/eval.sh [--without <step> | --check-graders] [options of claude plugin eval]
-# --without: take one step (evals/steps/<step>.patch) out of the skills first. --check-graders: no task runs; the graders
+#   scripts/eval.sh [--without <step> | --with legacy-plan-review | --check-graders] [options of claude plugin eval]
+# --without: take one step out; --with legacy-plan-review: use the original pair. --check-graders: no task runs; the graders
 # judge each real fix and each known bug. It uses this machine's Claude login, so runs count against its plan.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-root=$PWD without="" check="" arm=all
+root=$PWD patch="" check="" arm=all
 case "${1-}" in
   -h|--help) sed -n '2,5p' scripts/eval.sh; exit 0 ;;
-  --without) without=${2-}; shift; shift || true; arm="without-$without"
-    [ -n "$without" ] && [ -f "evals/steps/$without.patch" ] || {
-      echo "eval.sh: no step '$without'. The steps:$(for f in evals/steps/*.patch; do printf ' %s' "$(basename "$f" .patch)"; done)" >&2; exit 2; } ;;
+  --without) [ "${2-}" = plan-review ] || { echo "eval.sh: unknown step '${2-}'" >&2; exit 2; }; patch=plan-review; arm=without-plan-review; shift 2 ;;
+  --with) [ "${2-}" = legacy-plan-review ] || { echo "eval.sh: unknown mode '${2-}'" >&2; exit 2; }; patch=legacy-plan-review; arm=with-legacy-plan-review; shift 2 ;;
   --check-graders) check=1; arm="check-graders"; shift ;;
 esac
+for arg in "$@"; do
+  case "$arg" in --with|--without|--check-graders) echo "eval.sh: only one leading mode is allowed" >&2; exit 2 ;; esac
+done
 # Under /tmp: the runs' sandbox lets the agent read the plugin there. pwd -P: it knows only the real path.
 t=$(mktemp -d /tmp/forge-eval.XXXXXX); trap 'rm -rf "$t"' EXIT
 p=$(cd "$t" && pwd -P)/plugin
 mkdir -p "$p/.claude-plugin" "$p/hooks" "$p/evals" "$p/bin"
 jq 'del(.hooks)' .claude-plugin/plugin.json > "$p/.claude-plugin/plugin.json"  # hooks run outside the runs' sandbox
 cp -R skills multiplexers "$p/"; cp hooks/*.sh "$p/hooks/"  # skills call hooks/*.sh
-[ -z "$without" ] || (cd "$p" && git apply "$root/evals/steps/$without.patch") || {
-  echo "eval.sh: evals/steps/$without.patch no longer applies: write it again from the skill as it is now" >&2; exit 1; }
+[ -z "$patch" ] || (cd "$p" && git apply "$root/evals/steps/$patch.patch") || {
+  echo "eval.sh: evals/steps/$patch.patch no longer applies: write it again from the skill as it is now" >&2; exit 1; }
 # one_case <name in the copy> <case>: what both kinds of case share.
 one_case() {
   mkdir -p "$p/evals/$1/graders"

@@ -1,0 +1,16 @@
+diff --git a/skills/plan/SKILL.md b/skills/plan/SKILL.md
+index 34666003..95359a46 100644
+--- a/skills/plan/SKILL.md
++++ b/skills/plan/SKILL.md
+@@ -51,7 +51,8 @@ There is no separate ledger to create. /forge:build opens a draft PR whose body
+ 
+-First reread the plan yourself for placeholders and interface mismatches. Then dispatch **one** fresh `sonnet` subagent, given only the plan file path. Every finding it returns is a plan defect — fix them all before the build.
++First reread the plan yourself for placeholders and interface mismatches. Then dispatch **two** fresh `sonnet` subagents in parallel, each given only the plan file path. Every finding either returns is a plan defect — fix them all before the build.
+ 
+-**Correctness/invariants (adversary):** brief it with the repo's lens charters — `docs/review-lenses.md` when it exists, else the `## Lenses` section that `bash ../../hooks/dev-loop.sh` (the path is relative to the directory this SKILL.md is in) prints — when either is present, else correctness + invariants. "This plan is confident and may be confidently wrong. For each task: name every documented invariant the task touches, and trace one concrete failure sequence — state/input → wrong behavior — through the plan's own code. Review the plan's code as shipped code; the coder will transcribe it verbatim. Make a whole-design trace including interruptions, retries and downstream effects. How could all checks pass while the user's goal fails? Separate wrong behavior from missing proof. For each finding give the setup, action and observable expected result, and distinguish planned from new acceptance checks." Severity definitions and the probe-log rule are in `review-standard.md` beside this file, which you paste into the brief: zero findings is legal only with a probe log naming which invariants were checked per task.
++1. **Ambiguity (zero-context coder):** "List every place you would have to guess — missing file paths, undefined interfaces, placeholder steps, decisions the plan assumes you know."
++2. **Correctness/invariants (adversary):** brief it with the repo's lens charters — `docs/review-lenses.md` when it exists, else the `## Lenses` section that `bash ../../hooks/dev-loop.sh` (the path is relative to the directory this SKILL.md is in) prints — when either is present, else correctness + invariants. "This plan is confident and may be confidently wrong. For each task: name every documented invariant the task touches, and trace one concrete failure sequence — state/input → wrong behavior — through the plan's own code. Review the plan's code as shipped code; the coder will transcribe it verbatim." Severity definitions and the probe-log rule are in `review-standard.md` beside this file, which you paste into the brief: zero findings is legal only with a probe log naming which invariants were checked per task.
+ 
+-Add the findings and checks to the relevant tasks and verification. Ask the human about scope changes, then revalidate the revised plan with `muster plan check` when available and reread it for placeholders and interface mismatches.
++The ambiguity pass cannot find a plan that is unambiguous and wrong, and that is where the expensive defects live — a design error in the plan's own code reaches the coder as an instruction not to deviate.
+ 

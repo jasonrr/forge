@@ -32,7 +32,7 @@ Offer "Full access" only when you are a session that can build in that checkout 
 
 Only when the human asks for it, or picks "Sandboxed" above. Every run starts from a file. There are four kinds, with one command each. `<clone>` is the repository's main checkout. The branch must be new and must match `feat|fix|chore|deps/<name>` (lower-case letters, digits, `.`, `_` and `-`).
 
-1. **An approved design.** The human approved `docs/decisions/<file>.md`. A planner writes the plan, two reviewers attack it, and then the tasks run as for a plan. The human approves the design, not the plan.
+1. **An approved design.** The human approved `docs/decisions/<file>.md`. A planner writes the plan, one reviewer attacks it, and then the tasks run as for a plan. The human approves the design, not the plan.
 
    `muster launch --cwd <clone> --branch feat/<name> --title "<short title>" --design docs/decisions/<file>.md`
 
