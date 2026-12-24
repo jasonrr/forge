@@ -154,6 +154,21 @@ export const TAP_STEPS = [
   ["close", [...ENDED, "asks"], "idle", "The toast or the confirm is closed."],
 ];
 
+// --- Table 2b: the life of a question that Home draws with its Reply forms ---
+// open: it can be answered. sending: its answer is on its way. waits: it took the place of a question whose answer is on its way. delivered: its answer ran, and the page still draws it, because a refresh failed or another field holds the new data back.
+export const QUESTION_STATES = ["open", "sending", "waits", "delivered"];
+// [step, from, to, the rule], as TAP_STEPS. Its forms are off (inert) in each state but open.
+export const QUESTION_STEPS = [
+  ["send", ["open"], "sending", "Its choices and its free text are off, in each place."],
+  ["send again", ["sending", "waits", "delivered"], null, "Refused: a form that is off sends nothing."],
+  ["the answer: ran", ["sending"], "delivered", "It stays off, with no look of a tap."],
+  ["the answer: ran", ["waits"], "open", "The answer was to the question before."],
+  ["the answer: did not run", ["sending", "waits"], "open", "Refused, or no answer came: it can be sent again at once."],
+  ["it is drawn anew", QUESTION_STATES, null, "Its row was closed and opened, or a draw made new nodes, on the same data."],
+  ["the next question is drawn", ["open", "delivered"], "open", "New data came: another question of the same run can be answered."],
+  ["the next question is drawn", ["sending"], "waits", "The server runs one answer to a run at a time."],
+];
+
 // --- Table 3: where the person is ---
 // page: a list, or what covers it (Start work is a dialog over it, a track is a page of its own). view, repo (null: all repositories), group and needs are the address's. width and theme are the window's: they change no list. rail: the rail as it is drawn, icons only (slim) or full: the person's choice of the browser, or slim where the width forces it.
 // shape: List or Floor as the address says it (null: it names none). offered: the Floor has room, so its switch is there. drawn: what Home draws. peek: a track is open beside it. width: the window in px: the full rail beside the Floor, the Floor with the narrow rail, the list alone, a phone.

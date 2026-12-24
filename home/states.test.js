@@ -9,7 +9,7 @@ import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRe
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { emptyData } from "./load.js";
-import { STATUSES, OPEN_PR, ROW_STATUS, MODIFIERS, DIFFERS, TAP_STATES, TAP_STEPS, WHERE, WHERE_STEPS, WHERE_DATA, START_STATES, START_STEPS, TRACK, TRACK_STEPS } from "./states.js";
+import { STATUSES, OPEN_PR, ROW_STATUS, MODIFIERS, DIFFERS, TAP_STATES, TAP_STEPS, QUESTION_STATES, QUESTION_STEPS, WHERE, WHERE_STEPS, WHERE_DATA, START_STATES, START_STEPS, TRACK, TRACK_STEPS } from "./states.js";
 
 // A known difference: want is what should hold and does not. The second test fails the day it holds: then take the known difference out.
 const known = (name, why, want) => {
@@ -270,6 +270,40 @@ test("a tap: what Home wrote on a button while the tap ran holds after the answe
   w.taps.draw();
   answer("refused")(w, "A");
   assert.deepEqual(off(), [true, false]);
+});
+
+// --- Table 2b: the life of a question ---
+// One run's question, drawn in its row and in the open track. n: which question it is; the walk stops at the third.
+const ask2 = (w) => { w.on = [null, "r1"].map((row) => formOf({ row, action: "/reply", hidden: { card: "c1", expectAsk: "k" + w.n } }, [button("Send")])); w.taps.draw(); };
+const page2 = (tapsFrom = tapsOf) => { const w = { n: 1, state: "open", tap: 0, on: [] }; w.taps = tapsFrom({ querySelectorAll: () => w.on }); ask2(w); return w; };
+const view2 = (w) => ({ n: w.n, state: w.state, forms: w.on.map((f) => ({ off: !!f.inert, held: isHeld(f.buttons[0]), text: f.buttons[0].firstChild.data })) });
+const send2 = (w, i) => { const form = w.on[i], [by] = form.buttons; if (form.inert || isHeld(by)) return; w.taps.begin("t" + ++w.tap, form, by); w.state = "sending"; }; // onSubmit's own check
+const answer2 = (ok) => (w) => { w.taps.end("t" + w.tap, ok); w.state = ok && w.state === "sending" ? "delivered" : "open"; }, tapped = (v) => ["sending", "waits"].includes(v.state);
+const ACTIONS2 = [
+  { name: "send", params: [0, 1], can: (v) => v.state === "open", apply: send2, post: (a, b) => (b.state === "sending" ? null : "it is " + b.state) },
+  { name: "send again", params: [0, 1], can: (v) => v.state !== "open", pre: () => false, apply: send2 },
+  { name: "the answer: ran", params: [0], can: tapped, apply: answer2(true) },
+  { name: "the answer: did not run", params: [0], can: tapped, apply: answer2(false) },
+  { name: "it is drawn anew", params: [0], apply: ask2 },
+  { name: "the next question is drawn", params: [0], can: (v) => v.n < 3 && v.state !== "waits", apply: (w) => { w.n++; w.state = w.state === "sending" ? "waits" : "open"; ask2(w); } },
+];
+const INVARIANTS2 = [
+  { name: "invariant: a question can be answered only while it is open, in each place", holds: (v) => v.forms.every((f) => f.off === (v.state !== "open")) },
+  { name: "invariant: the look of a tap is there only while an answer is on its way", holds: (v) => v.forms.every((f) => f.held === tapped(v) && (tapped(v) || f.text === "Send")) },
+];
+const walk2 = (tapsFrom) => walk({ init: () => page2(tapsFrom), view: view2, actions: ACTIONS2, invariants: INVARIANTS2, liveness: [] });
+
+test("a question: the walk makes each step of its table, no other, and holds its rules", () => {
+  const { nodes, edges, fails } = walk2();
+  assert.deepEqual(fails, []);
+  assert.deepEqual([...new Set([...nodes.values()].map((n) => n.view.state))].sort(), [...QUESTION_STATES].sort());
+  const listed = new Set(QUESTION_STEPS.flatMap(([name, from, end]) => from.map((s) => [name, s, end ?? s].join(" | ")))), walked = new Set(edges.map((e) => [e.action, e.from.state, e.to.state].join(" | ")));
+  assert.deepEqual([...walked].sort(), [...listed].sort());
+});
+
+test("a question: the walk sees a defect: an answer that ran lets the question go while it is still drawn (#907)", () => {
+  const { fails } = walk2((root) => { const taps = tapsOf(root); return { ...taps, end: (id) => taps.end(id) }; });
+  assert.ok(fails.some((x) => x.name === INVARIANTS2[0].name));
 });
 
 // --- Table 3: where the person is ---
