@@ -297,14 +297,14 @@ export function trackParts({ place, row, detail, relay = null, step, edit = null
   // Each tab: its name, the small count beside it, and whether it has nothing to show (tabEmpty in app/logic.js then says why).
   const count = it.progress?.total ? it.progress : it.run?.tasks; // as the Plan column of the list
   const mocked = (tab === "design" ? detail.mockups : it.mockups)?.length; // the open Design tab has the fresh list; a row's can be 60 s old
-  const about = { overview: ["Overview", "", false], chat: ["Chat", "", !relay], plan: ["Plan", count?.total ? `${count.done}/${count.total}` : "", !it.plan], design: ["Design", "", !it.design && !mocked], pr: ["PR", it.pr ? "#" + it.pr.number : "", !it.pr], issues: ["Issues", linked ? String(linked) : "", !linked] };
+  const about = { overview: ["Overview", "", false], chat: ["Chat", "", !relay], plan: ["Plan", count?.total ? `${count.done}/${count.total}` : "", !it.plan], design: ["Design", "", !it.design && !mocked && !detail.mockupsError], pr: ["PR", it.pr ? "#" + it.pr.number : "", !it.pr], issues: ["Issues", linked ? String(linked) : "", !linked] };
   const editable = !it.worktreeUnavailable && !unavailable(it.run) && !ownsTree(it.run, it.merged) && detail.text !== null && (tab === "design" || tab === "plan") && !!it[tab] && !detail.text.includes("\r");
   const tasks = tab === "plan" || tab === "overview" ? planTasks(detail.text, it.pr?.body) : null, html = detail.text === null ? null : markdown(detail.text);
   const mockup = ({ id, name, kind, text, error }) => error ? { id, name, kind, error } : kind === "md" ? { id, name, kind, html: markdown(text) }
     : { id, name, kind, src: `/mockup?repo=${encodeURIComponent(place.repo)}&path=${encodeURIComponent(it.path)}&f=${encodeURIComponent(id)}&v=${encodeURIComponent(versionOf(text))}` };
   const doc = () => {
     const form = edit && editable ? edit : null;
-    return { kind: "doc", html: form ? null : html, editable, edit: form, tasks: tasks ?? [], mockups: (detail.mockups ?? []).map(mockup), step: !!tabStep(it, tab, step) }; // step: the row's step fills this empty tab, so its button stands there
+    return { kind: "doc", html: form ? null : html, editable, edit: form, tasks: tasks ?? [], mockups: (detail.mockups ?? []).map(mockup), ...(detail.mockupsError ? { mockupsError: detail.mockupsError } : {}), step: !!tabStep(it, tab, step) }; // step: the row's step fills this empty tab, so its button stands there
   };
   const pane = {
     overview: () => ({ kind: "overview", tasks: tasks ?? [] }), design: doc, plan: doc, chat: () => ({ kind: "chat" }),

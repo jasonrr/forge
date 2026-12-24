@@ -685,7 +685,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const site = req.headers["sec-fetch-site"], f = query.get("f");
       if (site !== undefined && site !== "same-origin") return refused;
       const item = trackOf(hereOf(query), query.get("path"))?.row.item;
-      if (!item || !f?.endsWith(".html") || !MOCK_ID.test(f) || !(await core.mockupList(item, item.on ?? null)).includes(f)) return refused;
+      if (!item || !f?.endsWith(".html") || !MOCK_ID.test(f) || !(await core.mockupList(item, item.on ?? null))?.includes(f)) return refused;
       const text = await A.readText(`${item.path}/docs/decisions/${f}`, item.on ?? null).catch(() => null);
       if (text === null || Buffer.byteLength(text) > MOCK_MAX) return refused;
       return { status: 200, headers: { "content-type": "text/html; charset=utf-8", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" }, body: text, csp: MOCKUP_CSP };

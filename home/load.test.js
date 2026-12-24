@@ -941,6 +941,15 @@ test("trackDetail: the design tab reads the new mockups of the worktree, with no
   }
 });
 
+test("trackDetail: a mockup list that failed says so; one that found nothing does not", async () => {
+  const detail = (answer, more = {}) => createLoader(fake((cmd) => (cmd === "sh" ? answer : bad)).A).trackDetail({ path: "/w/x", root: "/r", on: null, issues: [], ...more }, "design");
+  for (const answer of [bad, new Error("timed out")]) {
+    const d = await detail(answer);
+    assert.deepEqual([d.mockups, d.mockupsError], [[], "The mockups could not be listed."]);
+  }
+  for (const [answer, more] of [[ok(""), {}], [bad, { worktreeUnavailable: true }]]) assert.equal((await detail(answer, more)).mockupsError, undefined);
+});
+
 test("cleanup confirmation includes its locations", async () => {
   const q = { id: "k", kind: "cleanup", run_card: "c1", questions: [{ text: "dirty" }], choices: [["Back up and remove", "Keep it"]], worktree: "/one", workspace: "one" };
   const e = engineOf([q]);

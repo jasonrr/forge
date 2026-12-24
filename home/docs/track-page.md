@@ -30,7 +30,7 @@ Design: `docs/decisions/2026-12-12-web-home-track-page.md`.
 
 ## The Design tab
 
-The Design tab draws the design's mockups (`trackDetail(t, "design")` reads them beside the design's text) first, under the Edit button, then the text; while the editor is open it draws no mockups. An HTML mockup is a frame with `sandbox=""` of `GET /mockup` ([Server and safety](server-and-safety.md)), and the frame's address changes with the file's text, so a changed file loads again. A `.md` mockup is drawn by `markdown`. The tab is not empty when there are mockups and no design.
+The Design tab draws the design's mockups (`trackDetail(t, "design")` reads them beside the design's text) first, under the Edit button, then the text; while the editor is open it draws no mockups. When the list of a worktree's mockups cannot be read (the command fails or times out), the Design tab says "The mockups could not be listed." where they would stand, and it is not the empty state. An HTML mockup is a frame with `sandbox=""` of `GET /mockup` ([Server and safety](server-and-safety.md)), and the frame's address changes with the file's text, so a changed file loads again. A `.md` mockup is drawn by `markdown`. The tab is not empty when there are mockups and no design.
 
 ## Pause and the next step
 

@@ -362,11 +362,11 @@ export function createLoader(A) {
       await this.loadMuster(on, call, true);
       return { ok: true, started: true, worktree: launched.worktree ?? launched.launch?.path ?? null, branch };
     },
-    // A track's new mockup ids, read now from its worktree (the row's `mockups` can be 60 s old). [] when it cannot be read.
+    // A track's new mockup ids, read now from its worktree (the row's `mockups` can be 60 s old). [] for a worktree that is held or gone, null when the listing failed.
     async mockupList(t, on) {
       if (!t.path || t.worktreeUnavailable || unavailable(t.run)) return [];
       const r = await A.exec("sh", mockListArgs(t.path, this.snap(t.root, on)?.base ?? "origin/main"), { on, timeout: 20000 }).catch(() => null);
-      return r?.code === 0 ? r.stdout.split("\n").filter((l) => MOCK_ID.test(l)).slice(0, 12) : [];
+      return r?.code === 0 ? r.stdout.split("\n").filter((l) => MOCK_ID.test(l)).slice(0, 12) : null;
     },
     // What web Home's Track page shows of one track beside its row. t: a track row's item (with root and on). tab: design (with its mockups), plan, pr or issues; only that one is read.
     // error: what could not be read. log: the last commits, or null when git failed. Native Home's track pane reads its own (loadDoc in main.js), for its editor.
@@ -376,7 +376,9 @@ export function createLoader(A) {
       if (tab === "overview") tab = "plan"; // the Overview lists the plan's tasks
       if (tab === "design" || tab === "plan") {
         if (!held && t[tab]) try { out.text = await A.readText(`${t.path}/${t[tab]}`, on); } catch (e) { out.error = `can't read ${t[tab]}: ${e?.message ?? e}`; }
-        if (tab === "design") out.mockups = await oneByOne((await this.mockupList(t, on)).map((id) => async () => {
+        const ids = tab === "design" ? await this.mockupList(t, on) : [];
+        if (!ids) out.mockupsError = "The mockups could not be listed.";
+        if (tab === "design") out.mockups = await oneByOne((ids ?? []).map((id) => async () => {
           const name = id.slice(id.indexOf("/") + 1), m = { id, name, kind: name.slice(name.lastIndexOf(".") + 1), text: null };
           try {
             const text = await A.readText(`${t.path}/docs/decisions/${id}`, on);

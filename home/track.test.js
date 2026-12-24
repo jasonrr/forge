@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { CSS } from "./page.js";
-import { EMPTY } from "./model.js";
+import { EMPTY, MOCK_LIST } from "./model.js";
 import { TONE_LABEL } from "./design.js";
 import { tabEmpty } from "./app/logic.js";
 
@@ -12,7 +12,7 @@ const FILES = { "/w/feat-x/docs/decisions/x.md": "# The design\n\n<script>alert(
 // The seeded track /w/feat-x with a design, a plan, a draft pull request #12 that closes #7, and an agent. run: an engine run on its branch.
 const setup = ({ run = null, request = null, agents = [], up = true, over = {}, git = {}, loop = null } = {}) => {
   const f = fakeCore({ readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); }, agents: () => agents, up: () => up, ...over }, (cmd, args) =>
-    loop && cmd === "cat" ? { code: 0, stdout: "echo" } : loop && cmd === "bash" ? { code: 0, stdout: loop } : cmd === "git" ? args.includes("--show-current") ? git : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd <i>it</i>\n" } : cmd === "muster" ? { code: 0, stdout: "Merged." }
+    cmd === "sh" && args[1] === MOCK_LIST ? { code: 0, stdout: "" } : loop && cmd === "cat" ? { code: 0, stdout: "echo" } : loop && cmd === "bash" ? { code: 0, stdout: loop } : cmd === "git" ? args.includes("--show-current") ? git : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd <i>it</i>\n" } : cmd === "muster" ? { code: 0, stdout: "Merged." }
       : args[0] === "pr" ? { code: 0, stdout: '{"body":"About **it**"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f);
   const d = f.core.repos[0].data;

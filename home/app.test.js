@@ -904,10 +904,10 @@ test("main.js: the text of a Start dialog is kept at each change, Enter in its s
 
 // The Track page's data (GET /api/track) from a seed: /w/feat-x with a design, a plan, pull request #12 that closes #7, and what over adds.
 const PLACE = { repo: "/r/forge", track: "/w/feat-x" };
-const trackData = async (q = {}, { run = null, requests = [], relays = [], change = () => {}, log = "a1b2c3d\t2 hours ago\tAdd it\nb2\t3 hours ago\tFirst\n" } = {}) => {
-  const texts = { "/w/feat-x/d.md": "# The design\n\n**bold**", "/w/feat-x/p.md": "# Plan\n\n## Task 1\n**First thing**\n\n## Task 2\n**Second thing**\n" };
+const trackData = async (q = {}, { run = null, requests = [], relays = [], change = () => {}, log = "a1b2c3d\t2 hours ago\tAdd it\nb2\t3 hours ago\tFirst\n", mockups = [], sh = { code: 0, stdout: mockups.join("\n") + "\n" } } = {}) => {
+  const texts = { ...Object.fromEntries(mockups.map((id) => ["/w/feat-x/docs/decisions/" + id, "# n"])), "/w/feat-x/d.md": "# The design\n\n**bold**", "/w/feat-x/p.md": "# Plan\n\n## Task 1\n**First thing**\n\n## Task 2\n**Second thing**\n" };
   const f = fakeCore({ readText: async (p) => { if (p in texts) return texts[p]; throw new Error("no file " + p); }, relays: () => relays, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }, (cmd, args) =>
-    cmd === "git" ? (args.includes("--show-current") ? {} : { code: 0, stdout: log })
+    cmd === "sh" ? sh : cmd === "git" ? (args.includes("--show-current") ? {} : { code: 0, stdout: log })
       : args[0] === "pr" ? { code: 0, stdout: '{"body":"About **it**"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f);
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
@@ -968,8 +968,15 @@ test("Track: the Design tab draws the Edit button, then each mockup (a locked fr
   assert.deepEqual(drawn(draw([])).map((n) => n.props.class), ["ted", "doc"]);
   const editing = draw(items, { edit: { text: "t", base: "t", file: "d.md", branch: "feat/x" }, html: null });
   assert.ok(!editing.some((n) => ["tmk", "tmf"].includes(n.props.class) || n.tag === "iframe"));
-  const bare = { ...data, pane: { ...data.pane, mockups: items, html: null, editable: false } };
+  const noDesign = (mockups, more = {}) => trackData({}, { mockups, change: (d) => { d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; }, ...more });
+  assert.equal(tabEmpty(await noDesign(["x-mockup/n.md"])), null);
+  assert.equal(tabEmpty(await noDesign([])).key, "design");
+});
+
+test("Track: a mockup list that failed is said where the mockups would be, also with no design", async () => {
+  const bare = await trackData({}, { sh: { code: 1 }, change: (d) => { d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; } });
   assert.equal(tabEmpty(bare), null);
+  assert.equal(txt(one(pane(trackTree(bare)), "p", "tno")), "The mockups could not be listed.");
 });
 
 test("Track: the plan's tasks, the pull request and the issues with their links out", async () => {

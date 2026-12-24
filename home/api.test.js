@@ -512,9 +512,9 @@ test("a message that waits for Home (a track that is gone) shows as a toast in t
 // GET /api/track. The track is track.test.js's: /w/feat-x with a design, a plan, pull request #12 that closes #7.
 const PLAN = "# Plan\n\n## Task 1\n**First thing**\n\n## Task 2\n**Second thing**\n", PLACE = { repo: "/r/forge", track: "/w/feat-x" };
 const TRACK_AT = (tab = "design") => `/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=${tab}`;
-const trackSetup = ({ texts = {}, docs, run = null, requests = [], relays = [], agents = [], up = true, mockups = [] } = {}) => {
+const trackSetup = ({ texts = {}, docs, run = null, requests = [], relays = [], agents = [], up = true, mockups = [], sh = { code: 0, stdout: mockups.join("\n") + "\n" } } = {}) => {
   const f = fakeCore({ readText: async (p) => { const t = { "/w/feat-x/d.md": "# The design\n\n**bold**", "/w/feat-x/p.md": PLAN, ...texts }[p]; if (t === undefined) throw new Error("no file " + p); return t; }, relays: () => relays, agents: () => agents, up: () => up }, (cmd, args) =>
-    cmd === "sh" ? { code: 0, stdout: mockups.join("\n") + "\n" } : cmd === "git" ? (args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd it\nb2\t3 hours ago\tFirst\n" }) : cmd === "muster" ? { code: 0, stdout: "Done." }
+    cmd === "sh" ? sh : cmd === "git" ? (args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd it\nb2\t3 hours ago\tFirst\n" }) : cmd === "muster" ? { code: 0, stdout: "Done." }
       : args[0] === "pr" ? { code: 0, stdout: '{"body":"About **it**"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f);
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
@@ -570,6 +570,13 @@ test("GET /api/track: mockups with no design: the Design tab is not empty, from 
   assert.deepEqual([d.error, d.pane.html, d.pane.editable, d.pane.mockups.map((m) => m.id)], [null, null, false, [id]]);
   const bare = await track(trackSetup({ docs }).app);
   assert.deepEqual([bare.tabs[3].empty, bare.pane.mockups], [true, []]);
+});
+
+test("GET /api/track: a mockup list that failed is in the Design tab's pane, the tab is not empty, and GET /mockup is not there", async () => {
+  const { app } = trackSetup({ docs: { design: null, plan: null, designText: "" }, sh: { code: 1 } }), d = await track(app);
+  assert.deepEqual([d.pane.mockupsError, d.pane.mockups, d.tabs[3].empty], ["The mockups could not be listed.", [], false]);
+  const r = await app(rq({ path: "/mockup", query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", f: "x-mockup/a.html" }) }));
+  assert.equal(r.status, 404);
 });
 
 test("GET /api/track: a mockup is markdown as locked HTML, an HTML file as an address that changes with its text, or the reason it cannot be read", async () => {
