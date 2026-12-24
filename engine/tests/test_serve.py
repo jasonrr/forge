@@ -141,9 +141,16 @@ def test_ops_reach_their_relay_and_an_unknown_id_is_refused(world, repo):
     assert relay.call({"op": "cancel", "id": id}) == {"ok": False, "why": "no turn is running"}
     assert relay.call({"op": "unqueue", "id": id, "q": 9})["why"] == "that message is not waiting"
     assert relay.call({"op": "answer", "id": id, "request": "x-1", "allow": True})["why"] == "that request is not open"
-    for op in ("send", "answer", "cancel", "unqueue", "end"):
+    for op in ("send", "answer", "cancel", "force", "unqueue", "end"):
         assert relay.call({"op": op, "id": "nope", "text": "x"}) == {"ok": False, "why": "no such relay"}
     assert relay.call({"op": "end", "id": id}) == {"ok": True}
+
+
+def test_force_cli_sends_token_and_expected_track(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(relay, "call", lambda request, **kwargs: calls.append(request) or {"ok": True})
+    assert cli.standalone(["relay", "force", "abc", "--q", "token", "--track", str(tmp_path)]) == 0
+    assert calls == [{"op": "force", "id": "abc", "q": "token", "expected_track": str(tmp_path.resolve())}]
 
 
 def test_watch_prints_json_lines_with_secrets_redacted(world, repo, capsys):
@@ -501,7 +508,7 @@ def test_serve_restart_says_why_when_the_old_server_stays(world, monkeypatch, ca
 
 @pytest.mark.parametrize("name", ["MUSTER_RELAY", "MUSTER_PANE"])
 @pytest.mark.parametrize("verb", [["send", "--text=hi"], ["answer", "--request", "1-1", "--allow"], ["answer", "--request", "1-1", "--choice", "2"],
-                                  ["unqueue", "--q", "1"], ["cancel"], ["end"], ["restart"]])
+                                  ["unqueue", "--q", "1"], ["force", "--q", "1"], ["cancel"], ["end"], ["restart"]])
 def test_an_agent_cannot_answer_or_send(name, verb, monkeypatch, capsys):
     monkeypatch.setenv(name, "1")
     monkeypatch.setattr(relay, "call", lambda *a, **k: pytest.fail("sent a request"))
@@ -650,7 +657,7 @@ def test_explicit_track_routes_owner_and_survives_restart(world, repo, tmp_path)
     assert relay.call({"op": "track", "id": id, "cwd": other})["ok"]
     denied = relay.call({"op": "send", "id": id, "text": "old page", "expected_track": repo})
     assert not denied["ok"] and "changed tracks" in denied["why"]
-    for op, fields in [("end", {}), ("unqueue", {"q": 1})]:
+    for op, fields in [("end", {}), ("unqueue", {"q": 1}), ("force", {"q": "1"})]:
         refused = relay.call({"op": op, "id": id, "expected_track": repo, **fields})
         assert not refused["ok"] and "changed tracks" in refused["why"]
     refused = relay.ask(serve.sock(id), {"op": "end", "expected_track": repo})

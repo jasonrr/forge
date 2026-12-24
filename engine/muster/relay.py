@@ -227,7 +227,7 @@ def call(request, timeout=10):
     from . import serve
 
     op = request.get("op")
-    if op in ("track", "send", "answer", "cancel") and (entry := registry(request.get("id"))):
+    if op in ("track", "send", "answer", "cancel", "force") and (entry := registry(request.get("id"))):
         if entry.get("track_version") != 1 and entry.get("state") != "gone":
             return no("Restart this relay to enable explicit track ownership")
     if op == "send" and request.get("images") and (why := old_for_pictures(request.get("id"))):
@@ -488,7 +488,8 @@ class Relay:
         self.requests = self.messages = self.turns = 0
         self.state = self.why = self.session = self.agent_info = None
         self.turn = False
-        self.unasked = False  # the turn that runs is Codex's own (own_turn); "stopped" once the person stopped it
+        self.cancellation = None
+        self.unasked = False  # the turn that runs is Codex's own (own_turn)
         self.ending = False
         self.gone_why = None
         self.done = threading.Event()
@@ -704,7 +705,7 @@ class Relay:
             failed = status.get("type") == "systemError"
             if failed:
                 self.emit("notice", text="the agent's turn failed")
-            self.close_turn("error" if failed else "cancelled" if self.unasked == "stopped" else "end_turn")
+            self.close_turn("error" if failed else "cancelled" if self.cancellation else "end_turn")
 
     def permission(self, rpc, params):
         tool = params.get("toolCall") or {}
@@ -786,6 +787,7 @@ class Relay:
     def close_turn(self, stop):  # lock held
         self.emit("turn", stop=stop)
         self.turn = self.unasked = False
+        self.cancellation = None
         self.turns += 1
         self.end_requests("elsewhere", lambda r: not self.late(r))
         self.next_queued()
@@ -888,7 +890,7 @@ class Relay:
                 return no("the relay is starting")
             if self.state == "gone":
                 return no("the agent has ended")
-            if self.gone_why and op in ("send", "cancel", "answer"):
+            if self.gone_why and op in ("send", "cancel", "force", "answer"):
                 return no(self.gone_why)
             if op == "route":
                 return self.route(request)
@@ -911,14 +913,26 @@ class Relay:
                 if waiting:
                     self.emit("notice", text="Queued messages were withdrawn because the relay changed tracks.")
                 return {"ok": True}
-            if op in ("send", "cancel", "answer") and (why := self.branch_refusal()):
+            if op in ("send", "cancel", "force", "answer") and (why := self.branch_refusal()):
                 return no(why)
             if op == "send":
                 return self.op_send(request.get("text"), request.get("images"))
+            if op == "force":
+                if not self.turn or self.state != "working" or self.open or self.cancellation:
+                    return no("the turn cannot be interrupted now")
+                index = next((i for i, (q, *_) in enumerate(self.queue) if q == request.get("q")), None)
+                if index is None:
+                    return no("that message is not waiting")
+                if not self.send_rpc({"method": "session/cancel", "params": {"sessionId": self.session}}):
+                    return no(self.gone_why)
+                q, text, images = self.queue.pop(index)
+                self.queue.insert(0, (q, "Address this first, then continue the interrupted work unless this message changes the plan.\n\n" + text, images))
+                self.cancellation = "force"
+                return {"ok": True}
             if op == "cancel":
                 if not self.turn:
                     return no("no turn is running")
-                if self.unasked == "stopped":  # Codex tells the end of its own turn by a status, which a crashed server never sends
+                if self.unasked and self.cancellation in ("stop", "force-stopped"):  # Codex may never report the end of its own turn
                     self.close_turn("cancelled")
                     return {"ok": True}
                 for token, entry in list(self.open.items()):  # ACP: a cancelled turn answers each open request as cancelled
@@ -928,9 +942,12 @@ class Relay:
                         return no(self.gone_why)
                     self.end_requests("ended" if entry.get("form") else "denied", lambda r: r is entry)
                 self.refresh()
+                if self.cancellation in ("force", "force-stopped"):
+                    self.cancellation = "force-stopped"
+                    return {"ok": True}
                 if not self.send_rpc({"method": "session/cancel", "params": {"sessionId": self.session}}):
                     return no(self.gone_why)
-                self.unasked = self.unasked and "stopped"
+                self.cancellation = "stop"
                 return {"ok": True}
             if op == "unqueue":
                 for i, (q, *_) in enumerate(self.queue):
@@ -1322,7 +1339,7 @@ def verb(args):
     """Every verb that sends one request to the server: print the answer's why on a refusal."""
     command = args.relay_command
     request = {"op": command}
-    if command in ("send", "answer", "unqueue", "cancel", "end", "restart"):
+    if command in ("send", "answer", "unqueue", "cancel", "force", "end", "restart"):
         if person_only(args):
             return 1
     if command == "start":
@@ -1336,7 +1353,7 @@ def verb(args):
             print("The calling agent does not own this relay")
             return 1
         request["cwd"] = str(Path(args.cwd).expanduser().absolute())
-    if command in ("send", "answer", "cancel", "end", "unqueue", "restart") and args.track is not None:
+    if command in ("send", "answer", "cancel", "force", "end", "unqueue", "restart") and args.track is not None:
         request["expected_track"] = str(Path(args.track).resolve())
     if command == "restart" and args.idle:
         request["idle"] = True
@@ -1354,7 +1371,7 @@ def verb(args):
             return 1
     elif command == "answer":
         request.update(request=args.request, **({"choice": args.choice} if args.choice is not None else {"allow": args.allow}))
-    elif command == "unqueue":
+    elif command in ("unqueue", "force"):
         request["q"] = args.q
     answer = call(request, timeout=60 if command == "restart" and args.idle else 30)  # an idle restart waits for the end, then for the load
     if command == "start" and (why := old_server(answer, args.model)):
