@@ -43,3 +43,7 @@ Lesson followed: a harness's first start in a new worktree can show a dialog (`d
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 63b8d7e2 — deviation: none — not fixed: none
