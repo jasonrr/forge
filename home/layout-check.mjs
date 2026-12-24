@@ -1083,6 +1083,24 @@ async function main() {
       await go("/backlog?repo=%2Fr%2Fforge&by=agent&label=bug&q=unmatched", "location.pathname === '/backlog' && " + noMatch);
       await hitFilter(clear, at("/backlog?repo=%2Fr%2Fforge&by=agent&label=bug"));
     }
+    await size(900, 600);
+    await go("/", "!!document.querySelector('.hrow') && window.__es");
+    await hitFilter(".hrepos", "document.querySelector('#repos').open");
+    await hitFilter(".hlookup input", "document.activeElement.matches('.hlookup input')");
+    await send("Input.insertText", { text: "unmatched" });
+    seeded.repos.push({ root: "/r/another", on: null, error: null, data: emptyData() });
+    await seeded.hooks.onChange();
+    await sure("repo search survives refresh", "!!document.querySelector('#repos[open] [data-repo=another]') && !document.querySelector('#repos a:not([hidden])') && !document.querySelector('#repos p').hidden");
+    seeded.repos.pop();
+    const issuesShown = "document.querySelectorAll('#bl li:not([hidden])').length";
+    await go("/backlog?repo=/r/forge&q=number+2", issuesShown + " === 1");
+    await tap("/", "/"); await tap("Escape"); await tap("Escape");
+    await sure("Escape clears submitted issue search", at("/backlog?repo=%2Fr%2Fforge", issuesShown + " === 12"));
+    await go("/backlog?repo=/r/forge", issuesShown + " === 12");
+    await tap("/", "/"); await send("Input.insertText", { text: "number 2" });
+    await hitFilter(".htop h1", issuesShown + " === 2");
+    await size(390, 600);
+    await sure("narrowing hides no draft issue filter", "!document.querySelector('.hsearch').checkVisibility() && " + issuesShown + " === 12");
     await size(390, 600); await go("/backlog?repo=/r/forge", "document.querySelectorAll('#bl li').length === 12");
     await sure("Done counts across repos", "document.querySelector('.hviews [data-view=done] .num')?.textContent === '1'");
     await hitFilter(".hglass", editing); await send("Input.insertText", { text: "number 2" });

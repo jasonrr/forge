@@ -487,9 +487,7 @@ const onClick = (e) => {
   if (e.target.closest(".herase")) {
     const box = searchInput();
     box.value = "";
-    if (state.route.page !== "backlog") searchTracks(box);
-    else if (state.route.params.q) go({ ...state.route, params: { ...state.route.params, q: null } });
-    else filterBacklog();
+    searchChanged(box);
     if (box.checkVisibility()) box.focus();
     return;
   }
@@ -636,11 +634,22 @@ const finishSearch = (submitted = false) => {
   const form = root.querySelector(".hsearch");
   form.closest(".hbar").classList.remove("editing");
   if (form.contains(document.activeElement)) document.activeElement.blur();
-  // A dismissed phone search must not leave a hidden issue query filtering the rows.
-  if (!submitted && state.route.page === "backlog" && !form.checkVisibility()) {
-    searchInput().value = state.route.params.q ?? "";
+  if (!submitted) restoreHiddenSearch();
+};
+const restoreHiddenSearch = () => {
+  if (state.route.page !== "backlog") return;
+  const box = searchInput();
+  if (box && !box.checkVisibility() && box.value !== (state.route.params.q ?? "")) {
+    box.value = state.route.params.q ?? "";
     filterBacklog();
   }
+};
+const searchChanged = (box) => {
+  if (state.route.page !== "backlog") return searchTracks(box);
+  if (box.value || !state.route.params.q) return filterBacklog();
+  const focused = box === document.activeElement;
+  go({ ...state.route, params: { ...state.route.params, q: null } });
+  if (focused) focusSearch();
 };
 // A live track search has one Back step and does not reload an open peek on each keystroke.
 const searchTracks = (box) => {
@@ -698,7 +707,7 @@ function App() {
     document.addEventListener("keydown", onKey);
     addEventListener("popstate", () => { const to = here(); if (to) show(to); else location.reload(); });
     root.addEventListener("input", ({ target }) => {
-      if (target.matches(".hsearch [name=q]")) return state.route.page === "backlog" ? filterBacklog() : searchTracks(target);
+      if (target.matches(".hsearch [name=q]")) return searchChanged(target);
       if (target.matches(".hlookup input")) return findRepo(target);
       typed.note(target);
       if (target.matches("textarea[data-pick], .wq")) pickBy(target);
@@ -706,6 +715,7 @@ function App() {
     watchClicks();
     root.addEventListener("focusout", (e) => { if (e.target.matches(".hsearch [name=q]")) delete e.target.dataset.typing; });
     addEventListener("resize", () => requestAnimationFrame(() => {
+      restoreHiddenSearch();
       if (state.shortcuts) update({ shortcuts: shortcutActions() });
       const picker = root.querySelector(".hpicker[open]");
       if (picker && (!picker.contains(document.activeElement) || !document.activeElement.checkVisibility())) visible(".hpicker[open] :is(button,input,a,summary)")?.focus();
@@ -730,6 +740,8 @@ function App() {
   useEffect(() => { if (home) mark(selected()); }); // each draw can bring, drop or repaint the row
   useEffect(() => {
     if (dialogOn(state)) root.querySelector(".hpicker[open]")?.close();
+    const lookup = root.querySelector("#repos[open] input");
+    if (lookup) findRepo(lookup);
     filterBacklog(); keepScroll();
   });
   useEffect(() => { root.querySelector(".cur")?.scrollIntoView({ block: "nearest" }); }, [at?.path, !!at && !!home, floor]); // the list got narrower, its row was picked by the address, whose rows come later, or List or Floor took the other's place
