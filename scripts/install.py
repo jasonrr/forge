@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 AGENTS = (("claude", "Claude Code"), ("codex", "Codex"), ("pi", "pi"), ("omp", "omp"))
-MULTIPLEXERS = (("herdr-core", "Herdr desktop app (herdr-core)"), ("herdr", "herdr TUI"), ("orca", "Orca"), ("tmux", "tmux"))
+MULTIPLEXERS = (("herdr-core", "Herdr desktop app (herdr-core)"), ("herdr", "herdr TUI"), ("orca", "Orca"), ("rex", "Rex"), ("tmux", "tmux"))
 HERDR_MIN = (0, 9, 3)
 HC_MIN = (0, 1, 20)
 SHOW_URL = "https://github.com/jasonrr/show"
@@ -216,7 +216,7 @@ def orca_bin(m):
 
 def survey(m):
     """What is on the machine, as default answers."""
-    there = {"herdr-core": m.which("hc"), "herdr": m.which("herdr"), "orca": orca_bin(m), "tmux": m.which("tmux")}
+    there = {"herdr-core": m.which("hc"), "herdr": m.which("herdr"), "orca": orca_bin(m), "rex": m.which("rex"), "tmux": m.which("tmux")}
     starts = setting(m, "multiplexer")
     return {
         "agents": [key for key, _ in AGENTS if m.which(key)],
@@ -674,6 +674,9 @@ PARTS += [
     Part("tmux", "Install tmux", multiplexer("tmux"),
          lambda m, a: present("tmux", m.which("tmux")),
          lambda m, a, ask: m.run(["brew", "install", "tmux"], timeout=600)[0] == 0),
+    Part("rex", "Install Rex", multiplexer("rex"),
+         lambda m, a: present("rex", m.which("rex")),
+         lambda m, a, ask: m.run(["brew", "install", "--cask", "rex-app"], timeout=600)[0] == 0),
     Part("herdr", "Install the herdr TUI", multiplexer("herdr"),
          lambda m, a: versioned(m, "herdr", HERDR_MIN, "herdr TUI"),
          lambda m, a, ask: installer(m, "https://herdr.dev/install.sh")),
