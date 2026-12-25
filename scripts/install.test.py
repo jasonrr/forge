@@ -186,7 +186,7 @@ def survey_claude_and_app():
 @test
 def ask_again_on_no_agent():
     found = install.survey(Fake())
-    ask = Script([], ["claude"], ["herdr"], False, False)
+    ask = Script([], ["claude"], ["herdr"], False, False, False)
     a, out = printed(lambda: install.ask_answers(Fake(), ask, found))
     assert "Pick at least one." in out, out
     assert ask.asked.count("Which agents will you use?") == 2, ask.asked
@@ -225,7 +225,7 @@ def main_when_all_settled():
     done = install.Part("done", "Done", lambda a: True, lambda m, a: ("done", "here"), lambda m, a, ask: True)
     tailnet = install.Part("tailnet", "Tailnet", lambda a: True, lambda m, a: ("cannot", "no Tailscale"),
                            lambda m, a, ask: True, optional=True)
-    ask = Script(["claude"], ["herdr"], False, False)
+    ask = Script(["claude"], ["herdr"], False, False, False)
     with parts(done, tailnet):
         code, out = printed(lambda: install.main([], ask, Fake(bins=("claude", "herdr"))))
     assert code == 0, code
@@ -415,7 +415,7 @@ def omp_signin_check():
 def omp_signin_never_exports():
     m = omp_machine("1\n")
     m.bins.add("herdr")
-    ask = Script(["omp"], ["herdr"], False, False, True)
+    ask = Script(["omp"], ["herdr"], False, False, False, True)
     printed(lambda: install.main([], ask, m))
     assert calls_of(m, "run", "omp", "auth") == [], m.calls
     assert calls_of(m, "run", "sqlite3") == [STORE], m.calls
@@ -664,10 +664,10 @@ SHOW_MANUAL = "manual: show (not a git clone; left alone)"
 @test
 def show_question_comes_only_with_the_herdr_app():
     found = install.survey(Fake())
-    ask = Script(["claude"], ["herdr-core"], False, False, True)
+    ask = Script(["claude"], ["herdr-core"], False, False, False, True)
     a = install.ask_answers(Fake(), ask, found)
     assert a["show"] is True and ask.asked[-1].startswith("Show, to draw"), (a, ask.asked)
-    ask = Script(["claude"], ["tmux"], False, False)
+    ask = Script(["claude"], ["tmux"], False, False, False)
     a = install.ask_answers(Fake(), ask, found)
     assert a["show"] is False and not any(q.startswith("Show") for q in ask.asked), (a, ask.asked)
     assert install.survey(Fake(files={SHOW_INSTALL: ""}))["show"] is True
@@ -1058,7 +1058,7 @@ def main_with_last_check(code, text):
     late = install.Part("late", "Late", lambda a: True, lambda m, a: ("done" if made else "missing", "late"),
                         lambda m, a, ask: made.append(1) or True)
     with parts(done, late):
-        return printed(lambda: install.main([], Script(["claude"], ["herdr"], False, False, True), m))
+        return printed(lambda: install.main([], Script(["claude"], ["herdr"], False, False, False, True), m))
 
 
 @test
@@ -1200,7 +1200,7 @@ def tailnet_act_shares_both_ports():
 @test
 def main_with_tailnet_cannot():
     done = install.Part("done", "Done", lambda a: True, lambda m, a: ("done", "here"), lambda m, a, ask: True)
-    ask = Script(["claude"], ["herdr"], True, False)
+    ask = Script(["claude"], ["herdr"], True, False, False)
     with parts(done, find("tailnet")):
         code, out = printed(lambda: install.main([], ask, Fake(bins=("claude", "herdr"))))
     assert code == 0, (code, out)
@@ -1507,6 +1507,33 @@ def terminal_stops_at_the_first_step_that_fails():
     assert "tailnet name" in out and calls_of(m, "run", "tailscale", "serve", "--bg") == [], (out, m.calls)
 
 
+TERMINAL_QUESTION = ("A terminal in the browser, to finish a command an agent cannot run (a sudo password, a login) "
+                     "from Home or your phone?")
+
+
+@test
+def terminal_question_comes_after_home_and_only_with_a_link():
+    class Defaults(Script):
+        def confirm(self, message, default):
+            self.defaults = dict(getattr(self, "defaults", {}), **{message: default})
+            return self._next(message)
+
+    for key in ("herdr-core", "tmux", "herdr"):
+        ask = Defaults(["claude"], [key], False, True, False, False)
+        a = install.ask_answers(Fake(), ask, install.survey(Fake()))
+        assert a["terminal"] is True and a["sandboxed"] is False, a
+        at = ask.asked.index(TERMINAL_QUESTION)
+        assert ask.asked[at - 1].startswith("Web Home") and ask.asked[at + 1].startswith("Sandboxed"), ask.asked
+        assert ask.defaults[TERMINAL_QUESTION] is False, ask.defaults
+    ask = Script(["claude"], ["orca", "rex"], "orca", False, False)
+    a = install.ask_answers(Fake(), ask, install.survey(Fake()))
+    assert a["terminal"] is False and TERMINAL_QUESTION not in ask.asked, (a, ask.asked)
+    there = Fake(files={TERMINAL_PLIST: ""})  # the question starts from the launchd agent
+    ask = Defaults(["claude"], ["tmux"], False, True, False)
+    install.ask_answers(there, ask, install.survey(there))
+    assert ask.defaults[TERMINAL_QUESTION] is True, ask.defaults
+
+
 @test
 def srt_part():
     assert find("srt").check(Fake(bins=("srt",)), {}) == ("done", "srt, for Sandboxed runs")
@@ -1563,13 +1590,14 @@ def home_installed(fake, argv):
     extra = ("--port", given[0] or "8801")
     for flag, value in zip(("--multiplexer", "--allow"), given[1:]):
         extra += (flag, install.escaped(value)) if value else ()
+    extra += ("--origin", "https://m.example.ts.net:8802") if given[2] else ()
     fake.files[HOME_PLIST] = home_plist(*extra, node="/bin/node")
     fake.runs[("launchctl", "print", "gui/501/com.forge.home")] = (0, "")
 
 
 def booted(fake, argv):
-    """launchctl bootstrap: the plist's label now prints."""
-    fake.runs[("launchctl", "print", "gui/501/" + Path(argv[-1]).name[:-len(".plist")])] = (0, "")
+    """launchctl bootstrap: the plist's label now prints, and its process runs."""
+    fake.runs[("launchctl", "print", "gui/501/" + Path(argv[-1]).name[:-len(".plist")])] = RUNNING
 
 
 def npm_installed(fake, argv):
@@ -1616,6 +1644,7 @@ def effects_for(fake, multiplexer, agent):
         ("npm", "i", "-g"): npm_installed,
         ("tailscale", "serve", "--bg"): sets(runs={
             ("tailscale", "serve", "status"): (0, "https://m.example.ts.net:8802 (tailnet only)\nhttps://m.example.ts.net:8804 (tailnet only)\n")}),
+        TERMINAL_SHARE: served,
     }
     fake.effects.update(effects)
     fake.runs.update({prefix: (0, "") for prefix in effects if prefix not in fake.runs})
@@ -1638,7 +1667,8 @@ def whole(m, ask, argv=()):
         return printed(lambda: install.main(list(argv), ask, m))
 
 
-BARE_ANSWERS = (["claude", "omp"], ["herdr-core", "orca"], "herdr-core", True, True, False)  # the last: no show
+# Web Home yes, the browser terminal no, Sandboxed runs yes, show no
+BARE_ANSWERS = (["claude", "omp"], ["herdr-core", "orca"], "herdr-core", True, False, True, False)
 
 
 def bare_machine():
@@ -1708,7 +1738,8 @@ def whole_design_mac():
     assert left[0][0] == "old", left
     home = [detail for part, state, detail in rows if part.key == "home" and state == "done"]
     assert home and home[0].endswith("opens agents on the relay)"), rows
-    ask = Script(["claude", "codex"], ["herdr-core"], True, False, False, True)  # home, no Sandboxed, no show, go
+    # home, no browser terminal, no Sandboxed, no show, go
+    ask = Script(["claude", "codex"], ["herdr-core"], True, False, False, False, True)
     code, out = whole(m, ask)
     assert code == 0, out
     assert out.rstrip().endswith("Forge is fully running. Restart Claude Code, or run /reload-plugins."), out
@@ -1729,6 +1760,43 @@ def whole_complete_machine():
     ask = Script()
     assert whole(bare_machine(), ask, ["--check"])[0] == 1
     assert ask.asked == [], ask.asked
+
+
+@test
+def whole_shares_the_browser_terminal_when_web_home_comes_later():
+    def answers(home):
+        return (["claude", "omp"], ["herdr-core", "orca"], "herdr-core", home, True, True, False, True)
+
+    m = bare_machine()
+    m.bins.add("ttyd")
+    code, out = whole(m, Script(*answers(False) + ("s3cret",)))
+    assert code == 0 and m.files[TERMINAL_FILE] == "herdr-app http://127.0.0.1:7681\n", (out, m.files.get(TERMINAL_FILE))
+    ask = Script(*answers(True) + ("me@example.com",))  # the credential file is there: no password question
+    code, out = whole(m, ask)
+    assert code == 0 and ask.answers == [] and "Set up the terminal in the browser ... done" in out, (out, ask.answers)
+    assert m.files[TERMINAL_FILE] == "herdr-app https://m.example.ts.net:7681\n", m.files[TERMINAL_FILE]
+    assert calls_of(m, "run", *TERMINAL_SHARE), m.calls
+
+
+@test
+def whole_with_the_browser_terminal():
+    answers = (["claude", "omp"], ["herdr-core", "orca"], "herdr-core", True, True, True, False)
+    m = bare_machine()
+    m.bins.add("brew")
+    m.effects[("brew", "install", "ttyd")] = sets(bins=("ttyd",))
+    m.ok(("brew", "install", "ttyd"))
+    ask = Script(*answers + (True, "me@example.com", "s3cret"))
+    code, out = whole(m, ask)
+    assert code == 0 and "Set up the terminal in the browser ... done" in out, out
+    assert ask.answers == [] and "s3cret" not in out, (ask.answers, out)
+    assert m.files[TERMINAL_FILE] == "herdr-app https://m.example.ts.net:7681\n", m.files[TERMINAL_FILE]
+    home, port = first(m, "run", "bash", "/repo/scripts/install-home.sh"), first(m, "run", *TERMINAL_SHARE)
+    assert home < first(m, "run", "tailscale", "serve", "--bg", "--https=8802") < port, m.calls
+    ask = Script(*answers)  # the second run finds nothing to do and asks for no password
+    code, out = whole(m, ask)
+    assert code == 0 and out.rstrip().endswith("Forge is fully running.") and ask.answers == [], (out, ask.answers)
+    code, out = whole(m, Script(), ["--check"])
+    assert code == 0 and "done     Terminal in the browser (herdr-app, port 7681)" in out, out
 
 
 @test

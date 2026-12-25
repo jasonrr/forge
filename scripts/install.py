@@ -235,6 +235,7 @@ def survey(m):
         "multiplexers": [key for key, _ in MULTIPLEXERS if there[key]],
         "starts": starts if starts in there else None,
         "home": m.exists(m.home / "Library/LaunchAgents/com.forge.home.plist"),
+        "terminal": m.exists(agent_plist(m, TERMINAL_AGENT)),
         "sandboxed": bool(m.which("srt")),
         "show": m.exists(show_dir(m) / "install.sh"),
     }
@@ -264,7 +265,8 @@ def pick(ask, message, choices, found):
 
 
 def ask_answers(m, ask, found):
-    """The questions, each starting from what is on the machine. The show question comes only with the Herdr desktop app."""
+    """The questions, each starting from what is on the machine. The browser terminal question comes only with a
+    multiplexer that has a link, the show question only with the Herdr desktop app."""
     agents = pick(ask, "Which agents will you use?", agent_labels(m), found["agents"])
     multiplexers = pick(ask, "Which multiplexers will you use?", labelled(MULTIPLEXERS, found["multiplexers"]),
                         found["multiplexers"])
@@ -275,11 +277,14 @@ def ask_answers(m, ask, found):
         default = found["starts"] if found["starts"] in multiplexers else picked[0][0]
         starts = ask.select("Which one starts new work?", picked, default)
     home = ask.confirm("Web Home, to see and drive work from a browser or phone?", found["home"])
+    terminal = any(key in TERMINALS for key in multiplexers) and ask.confirm(
+        "A terminal in the browser, to finish a command an agent cannot run (a sudo password, a login) "
+        "from Home or your phone?", found["terminal"])
     sandboxed = ask.confirm("Sandboxed runs (agents shut in, with no network)?", found["sandboxed"])
     show = "herdr-core" in multiplexers and ask.confirm(
         "Show, to draw charts and pages beside an agent in the Herdr desktop app?", found["show"])
     return {"agents": agents, "multiplexers": multiplexers, "starts": starts, "home": home, "sandboxed": sandboxed,
-            "show": show}
+            "show": show, "terminal": terminal}
 
 
 def listing(m, a):
