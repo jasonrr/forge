@@ -12,6 +12,22 @@ const json = async (p) => {
   } catch { return null; }
 };
 
+// The agent kinds this machine has; null: not known.
+export async function agentKinds(exec, env = {}) {
+  let r;
+  try {
+    r = await exec("sh", ["-c", 'for k in claude codex omp pi; do command -v "$k" >/dev/null 2>&1 && echo "$k"; done; true']);
+  } catch { return null; }
+  if (r.code !== 0) return null;
+  const have = new Set(r.stdout.split("\n").map((l) => l.trim()));
+  return [
+    { key: "claude", name: "Claude Code", run: ["claude"], installed: have.has("claude") },
+    { key: "codex", name: "Codex", run: ["codex", "--no-daemon"], installed: have.has("codex") },
+    { key: "omp", name: "omp", run: ["omp"], installed: have.has("omp") },
+    { key: "pi", name: "Pi", run: ["pi", ...(env.PI_PROVIDER && env.PI_MODEL ? ["--provider", env.PI_PROVIDER, "--model", env.PI_MODEL] : [])], installed: have.has("pi") }, // Herdr runs plain pi (knownAgents); the two values pick a model when the server has them
+  ];
+}
+
 export function herdrApp(exec, env = {}) {
   const spacesOf = (ls) => (ls?.spaces ?? []).filter((s) => !s.machine && typeof s.folder === "string");
   async function trackOf(info) {
@@ -52,20 +68,7 @@ export function herdrApp(exec, env = {}) {
         spaces,
       };
     },
-    async kinds() {
-      let r;
-      try {
-        r = await exec("sh", ["-c", 'for k in claude codex omp pi; do command -v "$k" >/dev/null 2>&1 && echo "$k"; done; true']);
-      } catch { return null; }
-      if (r.code !== 0) return null;
-      const have = new Set(r.stdout.split("\n").map((l) => l.trim()));
-      return [
-        { key: "claude", name: "Claude Code", run: ["claude"], installed: have.has("claude") },
-        { key: "codex", name: "Codex", run: ["codex", "--no-daemon"], installed: have.has("codex") },
-        { key: "omp", name: "omp", run: ["omp"], installed: have.has("omp") },
-        { key: "pi", name: "Pi", run: ["pi", ...(env.PI_PROVIDER && env.PI_MODEL ? ["--provider", env.PI_PROVIDER, "--model", env.PI_MODEL] : [])], installed: have.has("pi") }, // Herdr runs plain pi (knownAgents); the two values pick a model when the server has them
-      ];
-    },
+    kinds: () => agentKinds(exec, env),
     async open({ folder, argv, task, mode }) {
       const ls = await json(exec("herdr-app", ["ls"]));
       // ponytail: a space is matched by its folder only; model.js spaceFor also matches by terminals. Upgrade when a second space for one folder shows up.
