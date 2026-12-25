@@ -202,7 +202,7 @@
       "role": {
         "result": "pass",
         "version": "rex 1.0.1; claude 2.1.358",
-        "observation": "With the installed login and haiku, launcher.ensure started the exact role argv with the brief as its start argument and nothing typed, the agent, inside its own sandbox settings, was the block's own child; one receipt, the matching Stop and one reply; the role wrote inside its checkout and could not chmod or write its own settings, read the operator's credential files or write outside; a second and a third ensure from disk, one with the result marked unknown, started nothing.",
+        "observation": "With the installed login and haiku, launcher.ensure started the exact role argv with the brief as its start argument and nothing typed, the agent, inside its own sandbox settings, was the block's own child; one receipt, the matching Stop and one reply; the role wrote inside its checkout and could not chmod or write its own settings, read the operator's credential files or write outside; a second and a third ensure from disk, one with the result marked unknown, started nothing. The run was in a folder that Claude already trusts.",
         "mode": "role"
       }
     },

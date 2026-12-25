@@ -82,7 +82,7 @@ or malformed.
 | `worktrees` | `~/.forge/worktrees` | Where runs' worktrees go, on every multiplexer except Orca, which uses its own `~/orca/workspaces`. A change applies to new worktrees; a run keeps the checkout it has. |
 | `branch_prefix` | `muster/` | Issue branches are named `<prefix><issue number>`. Must be non-empty and used only by Muster, because cleanup treats worktrees on those branches as its own. |
 
-With an agent kind that has roles on your multiplexer (Claude Code or Codex; pi and omp on herdr, herdr-core or Orca), a labelled bug starts a debugger run and any
+With an agent kind that has roles on your multiplexer (Claude Code or Codex; pi and omp on herdr, herdr-core, Orca, tmux or Rex), a labelled bug starts a debugger run and any
 other labelled issue waits for a design you write with the coordinator; see
 [labelled issues](reference.md#labelled-issues). Both need `srt` (see [roles](#roles)). When the agent kind cannot be shut
 in on your multiplexer, nothing starts and the issue gets a "start needed" row. When `srt` is missing, the run
