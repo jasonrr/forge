@@ -2,7 +2,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
-import { readFile, readdir, mkdir, mkdtemp, realpath, rmdir } from "node:fs/promises";
+import { readFile, readdir, mkdir, mkdtemp, realpath, rmdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { makeCheck } from "./release-code.js";
 import { herdrApp } from "./herdr-app.js";
 import { localFolders } from "./load.js";
 
-const defaultFs = { readText: (p) => readFile(p, "utf8"), readdir, mkdir, mkdtemp, realpath, rmdir };
+const defaultFs = { readText: (p) => readFile(p, "utf8"), readdir, mkdir, mkdtemp, realpath, rmdir, stat };
 const saveHelper = fileURLToPath(new URL("./save-document.py", import.meta.url));
 const saving = new Map(); // last pending save by canonical path, shared by all adapters in this process
 
@@ -61,7 +61,11 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     checkCode: makeCheck(exec),
     cache: { get: (k) => store.get(k), set: (k, v) => { if (v === null) store.delete(k); else store.set(k, v); } },
     home: () => env.HOME,
-    readText: (path, on = null) => on ? Promise.reject(new Error("web Home reads files on its own machine only")) : fs.readText(path),
+    async readText(path, on = null, limit) { // limit (bytes): a file over it is not read
+      if (on) throw new Error("web Home reads files on its own machine only");
+      if (limit !== undefined && (await fs.stat(path)).size > limit) throw Object.assign(new Error(`${path} is over the limit of ${limit} bytes`), { code: "TOO_BIG" });
+      return fs.readText(path);
+    },
     isStale: (e) => e?.code === "STALE",
     async writeText(path, text, expected) {
       path = await fs.realpath(path).catch(async (e) => {

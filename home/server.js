@@ -5,7 +5,7 @@ import { codeChanged } from "./code-check.js";
 import { readFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createLoader, GH_TTL, CLAUDE, MUSTER } from "./load.js";
+import { createLoader, GH_TTL, CLAUDE, MUSTER, MOCK_MAX } from "./load.js";
 import { nodeAdapter, run } from "./adapter.js";
 import { makeUpdate } from "./update.js";
 import { follow } from "./watch.js";
@@ -15,7 +15,7 @@ import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.j
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
 import { releaseOf, age, toastOf, countKnown, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, REFUSED, modelsOf, noModels, pickedModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
+  MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, REFUSED, modelsOf, noModels, MOCK_ID, pickedModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -36,8 +36,10 @@ export function gate(req, { tailnet, allow, origins, names }) {
 
 // Every answer's policy. default-src 'none' blocks anything not named below; script-src and style-src 'self' let only Home's own scripts and styles run (no inline script or style anywhere);
 // img-src 'self' blob: loads only Home's own pictures; connect-src and form-action 'self' let a script fetch and post only to Home; base-uri 'none' stops an injected <base>;
-// frame-ancestors 'self' stops every other site framing Home. Home draws no frame itself: default-src 'none' refuses one.
-export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'";
+// frame-ancestors 'self' stops every other site framing Home. frame-src 'self' is for the one frame Home draws: the Design tab's, of GET /mockup, with an empty sandbox attribute.
+export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'";
+// The policy of an HTML mockup (GET /mockup), which an agent writes. sandbox takes away its origin, scripts and forms; default-src 'none' lets it load nothing but its own style and data: pictures.
+const MOCKUP_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'";
 // The release page (Release now, Roll back) runs no script, loads only Home's own CSS, posts only to itself and is framed by nobody.
 export const RELEASE_CSP = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 // The address of the other origin: the same address with the port moved by `by` (the release origin is the app's ports plus 2).
@@ -677,6 +679,18 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!picture) return notHere;
       return { status: 200, headers: { "content-type": picture.mime, "x-content-type-options": "nosniff", "content-disposition": "inline", "cross-origin-resource-policy": "same-origin" }, body: picture.data };
     }
+    // An HTML mockup of a track, for the Design tab's frame. Threat: the agent that wrote it runs a script, a form or a link with Home's origin, which could tap Release now.
+    // MOCKUP_CSP takes that away; the id must be one of a fresh list of the track's own worktree, so no path of the address is opened. Every refusal is the same answer.
+    if (method === "GET" && path === "/mockup") {
+      const refused = { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Not here." };
+      const site = req.headers["sec-fetch-site"], f = query.get("f");
+      if (site !== undefined && site !== "same-origin") return refused;
+      const item = trackOf(hereOf(query), query.get("path"))?.row.item;
+      if (!item || !f?.endsWith(".html") || !MOCK_ID.test(f) || !(await core.mockupList(item, item.on ?? null))?.includes(f)) return refused;
+      const text = await A.readText(`${item.path}/docs/decisions/${f}`, item.on ?? null, MOCK_MAX).catch(() => null);
+      if (text === null || Buffer.byteLength(text) > MOCK_MAX) return refused;
+      return { status: 200, headers: { "content-type": "text/html; charset=utf-8", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" }, body: text, csp: MOCKUP_CSP };
+    }
     // A person's picture for a chat: raw bytes in, the id of a file in Home's own folder out. What names the chat is in the address, because the body is the picture.
     if (method === "POST" && path === "/chat/upload") {
       const answer = (value) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(value) }), no = (text) => answer({ ok: false, said: text });
@@ -960,7 +974,8 @@ const maxBody = (path) => (path === "/doc" ? MAX_DOC_BODY : UPLOADS.includes(pat
 function handler(app, opts) {
   return async (request, response) => {
     const csp = opts.release ? RELEASE_CSP : CSP;
-    const send = (status, headers, body) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": csp }); response.end(body); };
+    // own: a route's policy. Only the mockup's takes the place of the port's.
+    const send = (status, headers, body, own) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": own === MOCKUP_CSP ? own : csp }); response.end(body); };
     let url;
     try { url = new URL(request.url, "http://x"); } catch { return send(400, { "content-type": "text/plain; charset=utf-8" }, "Bad address."); }
     const req = { method: request.method, path: url.pathname, query: url.searchParams, form: new URLSearchParams(""), headers: request.headers, release: opts.release === true };
@@ -993,7 +1008,7 @@ function handler(app, opts) {
         if (response.destroyed) closeAll(); // the reader left while the app worked: its close event came before the listener
         return;
       }
-      send(r.status, r.headers ?? {}, r.body ?? "");
+      send(r.status, r.headers ?? {}, r.body ?? "", r.csp);
     } catch (e) { send(500, {}, esc(e?.message ?? e)); }
   };
 }

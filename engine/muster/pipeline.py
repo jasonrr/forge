@@ -988,6 +988,7 @@ def place_design(run, worktree, name):
     target = decided / name
     if not (target.exists() or target.is_symlink()):
         target.write_text((runs.run_dir(run["card"]) / "design.md").read_text())
+    place_mockups(run, worktree)
 
 
 def place_docs(run, worktree):
@@ -1002,6 +1003,19 @@ def place_docs(run, worktree):
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.exists():
             target.write_text((directory / copy).read_text())
+    place_mockups(run, worktree)
+
+
+def place_mockups(run, worktree):
+    """Place the launch copies of the design's mockups, never through a link out of the worktree."""
+    worktree = Path(worktree)
+    for path in run.get("mockups", []):
+        target = worktree / path
+        if target.is_symlink() or not target.parent.resolve().is_relative_to(worktree.resolve()):
+            raise core.LaunchError(f"{path} leaves the worktree")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            target.write_text((runs.run_dir(run["card"]) / "mockups" / target.name).read_text())
 
 
 def commit_plan(run, state):
@@ -1012,6 +1026,7 @@ def commit_plan(run, state):
     publish.refuse_merged(run)
     directory = runs.run_dir(run["card"])
     copies = {run[key]: directory / f"{key}.md" for key in ("plan", "design") if run.get(key)}
+    copies |= {path: directory / "mockups" / Path(path).name for path in run.get("mockups", [])}
     commit = publish.plan_snapshot(run, copies, f"plan: {Path(run['plan']).stem}"[:72], checklist(state["tasks"]))
     link = f"https://github.com/{run['repo']}/blob/{commit}/{run['plan']}" if commit else None
     state.update(plan_committed=True, plan_link=link, pr=publish.pr_url(run))
@@ -1516,7 +1531,7 @@ def accept_plan(run, state, found):
         return plan_fix(run, state, "> " + adhoc.said(error))
     # The wall lets the planner write anything under docs/plans: this keeps a planted file out of the branch.
     staged = core.run([*git, "diff", "--cached", "--name-only", "-z"], env=publish.repo_only_env()).split("\0")
-    other = [adhoc.said(p, 200) for p in staged if p and p not in (f"docs/plans/{name}", f"docs/decisions/{name}")]
+    other = [adhoc.said(p, 200) for p in staged if p and p not in (f"docs/plans/{name}", f"docs/decisions/{name}", *run.get("mockups", []))]
     if other:
         core.run([*git, "reset", "-q"], env=publish.repo_only_env())
         return plan_fix(run, state, "> You changed " + ", ".join(other[:5])
@@ -2558,8 +2573,11 @@ def act(run, state):
 
 def saved(card):
     """Where a run with no pull request keeps its design and plan: adhoc.take_drafts removed the ones it was given."""
-    return "".join(f" The {name} is saved in {runs.run_dir(card) / name}.md." for name in ("design", "plan")
-                   if (runs.run_dir(card) / f"{name}.md").is_file())
+    directory = runs.run_dir(card)
+    mockups = directory / "mockups"
+    return "".join(f" The {name} is saved in {directory / name}.md." for name in ("design", "plan")
+                   if (directory / f"{name}.md").is_file()) + (
+        f" The mockups are saved in {mockups}." if mockups.is_dir() and any(mockups.iterdir()) else "")
 
 
 # run state: stopped (muster/states.py)

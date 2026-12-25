@@ -6,6 +6,8 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 Each row of Home that is work (not only an issue) and the Track page have one key `t`, the row as facts: repository, branch, status, title, line, phase, plan, issue, where it runs and with which model, pull request, last change and activity (`trackFacts` in `model.js`).
 
+A row's `mockups` are the ids (`<folder>/<file>`) of the mockup files that are new in its worktree (`REPO_SCRIPT`); it comes with the repository's status, so it can be 60 s old.
+
 `parseWorktrees` in `model.js` excludes Claude Code's linked subagent checkouts before Home builds tracks or looks up their PRs: the directory is `.claude/worktrees/agent-` followed by 17 hex digits and Git reports a `CLAUDE_BASE` marker in its worktree metadata (`REPO_SCRIPT`). An ordinary Git checkout with the same name but no marker is still a track. Home leaves the files and Git records alone.
 
 Each entry of `repos` in `/api/home` has its `icon` and its `counts` (`working`: the groups work and wrap; `needs`: needs and stuck), from the rows of that answer by the repository's folder: a row whose repository has no folder on this machine counts for none.

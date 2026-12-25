@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The back-out of brainstorm, plan and debug, and /forge:pause: the session reaches the main checkout even when
 # ExitWorktree does nothing, pause clears the Track label, and the back-out line deletes an empty track branch
-# when local main is behind origin/main but keeps a branch with its own commits. Run from anywhere.
+# when local main is behind origin/main but keeps a branch with its own commits. Then that a design's mockup folder moves and is committed with it.
+# Run from anywhere.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO=$PWD
@@ -69,6 +70,28 @@ backout fix/work "$tmp/wt-work"
 git -C "$tmp/main" rev-parse -q --verify refs/heads/fix/work >/dev/null || fail "scratch: a branch with its own commit was deleted"
 [ -z "$(git -C "$tmp/main" config --get branch.fix/work.merge || true)" ] || fail "scratch: the kept branch got an upstream"
 echo "back-out.test.sh: OK"
+
+# A design's mockup folder travels with it: plan brings both in, build commits both, start lists only the design.
+bring=$(grep -oE -- '`ROOT=[^`]*mkdir -p docs/decisions docs/plans;[^`]*`' skills/plan/SKILL.md | head -1)
+list=$(grep -oE -- '`git -c core.quotePath=false diff --name-only[^`]*git -c core.quotePath=false ls-files[^`]*`' skills/start/SKILL.md | head -1)
+[ -n "$bring" ] && [ -n "$list" ] || fail "mockup: a command is missing from plan or start"
+fill() { local c=${1#\`}; c=${c%\`}; c=${c//<design-file>/d.md}; c=${c//<plan-file>/d.md}; printf '%s' "${c//<design-stem>/d}"; }
+mkdir -p "$tmp/main/docs/decisions/d-mockup"
+echo design > "$tmp/main/docs/decisions/d.md"
+echo '<p>x</p>' > "$tmp/main/docs/decisions/d-mockup/a.html"
+echo x > "$tmp/main/docs/decisions/d-mockup/b.md"
+git -C "$tmp/main" worktree add -q --no-track -b feat/mock "$tmp/wt-mock" origin/main
+(cd "$tmp/wt-mock" && bash -c "$(fill "$bring")")
+[ ! -e "$tmp/main/docs/decisions/d.md" ] && [ ! -e "$tmp/main/docs/decisions/d-mockup" ] || fail "mockup: drafts left in the main checkout"
+[ "$(cd "$tmp/wt-mock" && bash -c "$(fill "$list")")" = docs/decisions/d.md ] || fail "mockup: start's listing before the commit is not just the design"
+(cd "$tmp/wt-mock" && git add docs/decisions/d.md && git add docs/decisions/d-mockup && git commit -qm plan)
+[ "$(git -C "$tmp/wt-mock" show --name-only --format= HEAD | sort | tr '\n' ' ')" = "docs/decisions/d-mockup/a.html docs/decisions/d-mockup/b.md docs/decisions/d.md " ] || fail "mockup: the commit lacks a file"
+[ "$(cd "$tmp/wt-mock" && bash -c "$(fill "$list")")" = docs/decisions/d.md ] || fail "mockup: start's listing is not just the design"
+# git quotes a non-ASCII name unless told not to, and the filter would then drop the design.
+git -C "$tmp/wt-mock" config core.quotePath true
+echo '# é' > "$tmp/wt-mock/docs/decisions/é.md"
+(cd "$tmp/wt-mock" && bash -c "$(fill "$list")") | grep -qx 'docs/decisions/é.md' || fail "mockup: start's listing drops a non-ASCII design"
+echo "back-out.test.sh: mockup OK"
 
 # Every finished-track check must reject an explicitly partial engine response in its first projection.
 for skill in start debug brainstorm plan; do

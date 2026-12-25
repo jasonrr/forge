@@ -280,6 +280,25 @@ def test_take_drafts_removes_only_an_unchanged_file_git_neither_tracks_nor_ignor
     assert not design.exists()
 
 
+def test_take_drafts_removes_an_unchanged_mockup_and_its_empty_folder(tmp_path):
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    paths = ["docs/decisions/x-mockup/a.html"]
+    run = {"card": "t_1", "clone": str(repo), "mockups": paths}
+    copy, draft = runs.run_dir("t_1") / "mockups" / "a.html", repo / paths[0]
+    for path in (copy, draft):
+        path.parent.mkdir(parents=True)
+    copy.write_text("one\n")
+
+    draft.write_text("edited\n")
+    adhoc.take_drafts(run)
+    assert draft.exists()
+
+    draft.write_text("one\n")
+    adhoc.take_drafts(run)
+    assert not draft.parent.exists()
+
+
 def test_the_drafts_are_taken_when_the_launch_or_its_recover_has_worked(machine, clone, srt, tmp_path, monkeypatch):
     taken, begin = [], pipeline.begin
     monkeypatch.setattr(adhoc, "take_drafts", lambda run: taken.append(run["plan"]))

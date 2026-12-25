@@ -902,10 +902,10 @@ test("main.js: the text of a Start dialog is kept at each change, Enter in its s
 
 // The Track page's data (GET /api/track) from a seed: /w/feat-x with a design, a plan, pull request #12 that closes #7, and what over adds.
 const PLACE = { repo: "/r/forge", track: "/w/feat-x" };
-const trackData = async (q = {}, { run = null, requests = [], relays = [], change = () => {}, log = "a1b2c3d\t2 hours ago\tAdd it\nb2\t3 hours ago\tFirst\n" } = {}) => {
-  const texts = { "/w/feat-x/d.md": "# The design\n\n**bold**", "/w/feat-x/p.md": "# Plan\n\n## Task 1\n**First thing**\n\n## Task 2\n**Second thing**\n" };
+const trackData = async (q = {}, { run = null, requests = [], relays = [], change = () => {}, log = "a1b2c3d\t2 hours ago\tAdd it\nb2\t3 hours ago\tFirst\n", mockups = [], sh = { code: 0, stdout: mockups.join("\n") + "\n" } } = {}) => {
+  const texts = { ...Object.fromEntries(mockups.map((id) => ["/w/feat-x/docs/decisions/" + id, "# n"])), "/w/feat-x/d.md": "# The design\n\n**bold**", "/w/feat-x/p.md": "# Plan\n\n## Task 1\n**First thing**\n\n## Task 2\n**Second thing**\n" };
   const f = fakeCore({ readText: async (p) => { if (p in texts) return texts[p]; throw new Error("no file " + p); }, relays: () => relays, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }, (cmd, args) =>
-    cmd === "git" ? (args.includes("--show-current") ? {} : { code: 0, stdout: log })
+    cmd === "sh" ? sh : cmd === "git" ? (args.includes("--show-current") ? {} : { code: 0, stdout: log })
       : args[0] === "pr" ? { code: 0, stdout: '{"body":"About **it**"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f);
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
@@ -947,6 +947,34 @@ test("Track: one component in two frames: beside the list it is no main, its lin
   assert.deepEqual([box.tag, box.props.role, one(list, "h2", "ttt") && 1], ["section", "complementary", 1]);
   assert.deepEqual(links, { "Open full page": at("design"), Close: "/?group=status" });
   assert.deepEqual(one(list, "div", "tabs").kids.map((n) => routeOf(n.props.href).params), ["overview", "chat", "plan", "design", "pr", "issues"].map((tab) => ({ group: "status", peek: "/w/feat-x", tab })));
+});
+
+test("Track: the Design tab draws the Edit button, then each mockup (a locked frame for HTML, the markdown, or why it cannot be read), then the design", async () => {
+  const data = await trackData(), item = (id, more) => ({ id, name: id.split("/")[1], kind: id.split(".")[1], ...more });
+  const items = [item("x-mockup/page.html", { src: "/mockup?f=page&v=1" }), item("y-mockup/note.md", { html: "<h1>Note</h1>" }), item("y-mockup/gone.html", { error: "can't read gone.html: no file" })];
+  const draw = (mockups, more = {}) => pane(trackTree({ ...data, pane: { ...data.pane, mockups, ...more } }));
+  const drawn = (list) => list.filter((n) => ["ted", "tmk", "tmf", "doc", "tno"].includes(n.props.class));
+  const list = drawn(draw(items));
+  assert.deepEqual(list.map((n) => [n.tag, n.props.class]), [["p", "ted"], ["h3", "tmk"], ["iframe", "tmf"], ["h3", "tmk"], ["div", "doc"], ["h3", "tmk"], ["p", "tno"], ["div", "doc"]]);
+  assert.deepEqual(list.filter((n) => n.tag === "h3").map((n) => [n.props.id, n.kids.map((k) => [k.tag ?? null, txt(k)])]), items.map((m) => ["m-" + m.id, [[null, m.name], ["small", m.id.split("/")[0]]]]));
+  const frame = list[2];
+  assert.deepEqual([frame.props.sandbox, frame.props.loading, frame.props.title, frame.props.src, frame.key], ["", "lazy", "page.html", items[0].src, items[0].src]);
+  assert.equal(list[4].props.dangerouslySetInnerHTML.__html, "<h1>Note</h1>");
+  assert.equal(txt(list[6]), items[2].error);
+  assert.match(list[7].props.dangerouslySetInnerHTML.__html, /<h1>The design<\/h1>/);
+  assert.deepEqual(drawn(draw(items.slice(0, 1))).filter((n) => n.tag === "h3").map(txt), ["page.html"]); // one folder: no folder name
+  assert.deepEqual(drawn(draw([])).map((n) => n.props.class), ["ted", "doc"]);
+  const editing = draw(items, { edit: { text: "t", base: "t", file: "d.md", branch: "feat/x" }, html: null });
+  assert.ok(!editing.some((n) => ["tmk", "tmf"].includes(n.props.class) || n.tag === "iframe"));
+  const noDesign = (mockups, more = {}) => trackData({}, { mockups, change: (d) => { d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; }, ...more });
+  assert.equal(tabEmpty(await noDesign(["x-mockup/n.md"])), null);
+  assert.equal(tabEmpty(await noDesign([])).key, "design");
+});
+
+test("Track: a mockup list that failed is said where the mockups would be, also with no design", async () => {
+  const bare = await trackData({}, { sh: { code: 1 }, change: (d) => { d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; } });
+  assert.equal(tabEmpty(bare), null);
+  assert.equal(txt(one(pane(trackTree(bare)), "p", "tno")), "The mockups could not be listed.");
 });
 
 test("Track: the plan's tasks, the pull request and the issues with their links out", async () => {
@@ -1279,6 +1307,112 @@ test("sendable: a text or a picture, and no picture that is on its way or failed
   assert.deepEqual(sendable(" \n", []), { ok: false });
   assert.deepEqual(sendable("x", [1, 2, 3, 4, 5].map(() => t("ok"))), { ok: false, why: "At most 4 pictures in one message." });
   assert.deepEqual(sendable("x", [1, 2, 3, 4].map(() => t("ok"))), { ok: true });
+});
+
+// main.js run as it is, with no browser: Preact's render and hooks and the motions are stubs, and the page is the few things that main.js asks of it.
+// A draw is a turn later than its state, as Preact's, and each effect whose values changed runs after it. #m-<id> is on the page when the Design tab's data draws that mockup.
+const stub = (src) => "data:text/javascript," + encodeURIComponent(src);
+const PREACT = stub(`export const html = (_, v) => v, render = (vnode) => globalThis.__page.mount(vnode), useState = (v) => globalThis.__page.state(v), useEffect = (fn, deps) => globalThis.__page.effect(fn, deps), useLayoutEffect = useEffect;`);
+const STILL = stub("export const look = () => null, play = () => {};");
+let pages = 0;
+const openApp = async (t, address, home, tracks) => {
+  const real = {}, set = (name, value) => { if (!(name in real)) real[name] = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); };
+  t.after(() => { for (const [name, was] of Object.entries(real)) if (was) Object.defineProperty(globalThis, name, was); else delete globalThis[name]; });
+  const at = new URL(address, "http://home"), location = { origin: at.origin, reload() {}, replace() {} };
+  for (const k of ["href", "pathname", "search", "hash"]) Object.defineProperty(location, k, { get: () => at[k] });
+  const move = (state, _title, to) => { at.href = new URL(to, at).href; }, listeners = {}, scrolled = [];
+  let changed;
+  const part = { inert: false, contains: () => false, focus() {} }, root = { querySelector: (s) => (s === "#page" ? part : null), querySelectorAll: () => [], addEventListener: (type, fn) => { listeners[type] ??= fn; } };
+  let view, App, effects = [], i = 0, queued = false;
+  const draw = () => {
+    queued = false; i = 0;
+    const run = [];
+    page.effect = (fn, deps) => { const n = i++, was = effects[n]; if (!was || !deps || deps.some((d, k) => d !== was.deps[k])) run.push(fn); effects[n] = { deps }; };
+    App();
+    for (const fn of run) fn();
+  };
+  const redraw = () => { if (!queued) { queued = true; queueMicrotask(draw); } };
+  const page = { state: (v) => { view ??= v; return [view, (next) => { view = next; redraw(); }]; }, mount: (vnode) => { App = vnode; redraw(); } };
+  set("__page", page);
+  set("location", location);
+  set("history", { state: null, pushState: move, replaceState: move });
+  const empty = { getItem: () => null, setItem() {} };
+  set("sessionStorage", empty); set("localStorage", empty);
+  set("matchMedia", () => ({ matches: true, addEventListener() {} }));
+  const element = (id) => view?.track?.place.tab === "design" && view.track.pane.mockups.some((m) => "m-" + m.id === id) ? { scrollIntoView: (o) => scrolled.push([id, o.block]) } : null;
+  set("document", { getElementById: (id) => (id === "app" ? root : element(id)), addEventListener() {}, documentElement: { dataset: {}, style: { setProperty() {} } }, activeElement: null, body: {}, title: "" });
+  set("window", { visualViewport: null });
+  set("addEventListener", (type, fn) => { listeners["window " + type] ??= fn; });
+  set("getSelection", () => ({ isCollapsed: true })); set("innerHeight", 800); set("innerWidth", 1200);
+  set("setInterval", () => 0);
+  set("EventSource", class { static OPEN = 1; static CLOSED = 2; readyState = 1; addEventListener(type, fn) { if (type === "changed") changed = fn; } close() {} });
+  set("fetch", async (url) => {
+    const u = new URL(url, at), body = u.pathname === "/api/home" ? home : u.pathname === "/api/track" ? tracks[u.searchParams.get("path")]?.[u.searchParams.get("tab")] : null;
+    return { status: body ? 200 : 404, json: async () => structuredClone(body ?? {}) };
+  });
+  const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8").replace(/from "([^"]+)"/g, (_, from) => 'from "' + (from.endsWith("htm-preact.mjs") ? PREACT : from === "./motion.js" ? STILL : new URL(from, new URL("./app/main.js", import.meta.url)).href) + '"');
+  await import(stub(src + "\n// page " + ++pages));
+  const settle = () => new Promise((r) => setTimeout(r, 200)); // past REST
+  await settle();
+  const click = async (href) => {
+    const u = new URL(href, at), a = { target: "", origin: u.origin, pathname: u.pathname, search: u.search, hash: u.hash, matches: () => false, hasAttribute: () => false, closest: (s) => (s === "a" ? a : null) };
+    listeners.click({ button: 0, detail: 1, target: a, defaultPrevented: false, preventDefault() {} });
+    await settle();
+  };
+  return { click, scrolled, address: () => at.pathname + at.search + at.hash, changed: async () => { changed(); await settle(); }, redraw: async () => { redraw(); await settle(); }, popstate: async () => { listeners["window popstate"](); await settle(); } };
+};
+
+test("main.js: a mockup's link in the chat opens the Design tab of the same frame and scrolls there once", async (t) => {
+  const ID = "2026-12-24-x-mockup/page.html", HASH = "#m-" + ID, PEEK = "/?peek=%2Fw%2Ffeat-x&tab=chat", LINK = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=design" + HASH;
+  const home = await homeData(), design = await trackData(), chat = await trackData({ tab: "chat" });
+  design.pane.mockups = [{ id: ID, name: "page.html", kind: "html", src: "/mockup" }];
+  const tracks = { "/w/feat-x": { chat, design }, "/w/other": { design: { ...design, place: { ...design.place, track: "/w/other" } } } };
+  const once = ["m-" + ID, "start"];
+
+  const app = await openApp(t, PEEK, home, tracks);
+  await app.click(LINK);
+  assert.equal(app.address(), "/?peek=%2Fw%2Ffeat-x&tab=design" + HASH); // the peek's tab, not the full page
+  assert.deepEqual(app.scrolled, [once]);
+  await app.redraw();
+  assert.deepEqual(app.scrolled, [once]); // a later draw does not pull the reader back
+  await app.click(PEEK);
+  await app.click(LINK);
+  assert.deepEqual(app.scrolled, [once, once]);
+  await app.click(LINK); // on the Design tab already
+  assert.deepEqual(app.scrolled, [once, once, once]);
+
+  const full = await openApp(t, LINK, home, tracks);
+  assert.deepEqual([full.scrolled, full.address()], [[once], LINK]);
+  const herdr = await openApp(t, LINK.replace("&tab", "&in=herdr&tab"), home, tracks);
+  assert.deepEqual([herdr.scrolled, herdr.address()], [[once], LINK]); // the address loses ?in=herdr and keeps the hash
+
+  const none = await openApp(t, PEEK, home, tracks);
+  await none.click(LINK.replace("page.html", "gone.html"));
+  assert.deepEqual(none.scrolled, []);
+  for (const away of [PEEK, "/?peek=%2Fw%2Fother&tab=design"]) {
+    await none.click(PEEK); // the chat's data is drawn: it has no mockup
+    design.pane.mockups = [];
+    await none.click(LINK); // asked for, and not on the page yet
+    await none.click(away);
+    design.pane.mockups = [{ id: ID, name: "page.html", kind: "html", src: "/mockup" }];
+    tracks["/w/other"].design.pane = design.pane;
+    await none.click("/?peek=%2Fw%2Ffeat-x&tab=design");
+    assert.deepEqual(none.scrolled, [], away);
+  }
+  await none.click(PEEK);
+  design.pane.mockups = [];
+  await none.click(LINK);
+  await none.popstate();
+  design.pane.mockups = [{ id: ID, name: "page.html", kind: "html", src: "/mockup" }];
+  await none.redraw(); await none.click("/?peek=%2Fw%2Ffeat-x&tab=design");
+  assert.deepEqual(none.scrolled, []);
+
+  const late = await openApp(t, PEEK, home, tracks);
+  design.pane.mockups = [];
+  await late.click(LINK); // the Design tab's data is drawn without it
+  design.pane.mockups = [{ id: ID, name: "page.html", kind: "html", src: "/mockup" }];
+  await late.changed(); // a later read brings it: the reader is not pulled
+  assert.deepEqual(late.scrolled, []);
 });
 
 test("track filters round trip with the open tab and stay out of Backlog", () => {

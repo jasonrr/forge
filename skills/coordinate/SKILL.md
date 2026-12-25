@@ -17,7 +17,7 @@ Nothing wakes you. Poll when the human asks what is running, and before you tell
 
 A run starts from something written. When the human asks for a feature or a change that needs choices, and no approved design exists, write the design with them in this conversation. An agent that is shut in cannot hold a conversation, so this part is always done together.
 
-If you have forge's brainstorm skill, run it: it follows the same standard and ends with the same question. Otherwise read `design.md` beside this file and follow it: the questions, the cut test, the file's four sections and who approves. Write the file as `docs/decisions/YYYY-MM-DD-<slug>.md` in the repository's checkout, uncommitted. It is the one file you write in a repository, and only because the human asked for the work. Change no other file there.
+If you have forge's brainstorm skill, run it: it follows the same standard and ends with the same question. Otherwise read `design.md` beside this file and follow it: the questions, the cut test, the file's four sections and who approves. Write the file as `docs/decisions/YYYY-MM-DD-<slug>.md` in the repository's checkout, uncommitted. The design and the files of its mockup folder (`docs/decisions/<file name without .md>-mockup/`, as step 6 of `design.md` says) are the only files you write there, and only because the human asked for the work. Change no other file there.
 
 The human approves the design in this conversation, in their own words. Your own judgment that it is good is not approval, and you never record approval for them. Then ask, in exactly these words:
 

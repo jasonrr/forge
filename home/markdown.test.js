@@ -134,3 +134,43 @@ test("chat resolves safe relative links on the track branch and still draws pict
   for (const t of ["..#a", "..?x", "docs/..#x", "../x", "%2e%2E/x", "%252e%252e/x", "/x", "//x", "a/%2f../x", "javascript:x", "file:x", "a\\..\\x"]) assert.doesNotMatch(render(t), /<a href=/, t);
   assert.doesNotMatch(render("README.md", "javascript:bad"), /<a href=/);
 });
+
+const P = "docs/decisions/2026-12-24-x-mockup/page.html", ID = "2026-12-24-x-mockup/page.html";
+const mockupHref = (id) => "/track?repo=%2Fr&path=%2Fw%2Ffeat-x&tab=design#m-" + id;
+const HREF = 'href="' + mockupHref(ID).replaceAll("&", "&amp;") + '"';
+const INSTANCES = [{ repoUrl: "https://git.example/o/r", branch: "feat/a" }, {}];
+const chat = (text, more) => chatMarkdown(text, urlOf, { ...more, track: "/w/feat-x", mockupHref });
+test("chatMarkdown lets markdown-it read a [label](mockup path) link, in each of its forms", () => {
+  for (const more of INSTANCES) {
+    for (const [text, words] of [
+      [`[x](${P} "title")`, "x"], [`[x](<${P}>)`, "x"], [`[see \`code\`](${P})`, "see <code>code</code>"], [`[l](${P}#frag)`, "l"], [`[**bold** label](${P})`, "<strong>bold</strong> label"],
+    ]) assert.equal(chat(text, more), `<p><a ${HREF}>${words}</a></p>\n`, text);
+  }
+});
+
+test("chatMarkdown links a mockup's path to the Design tab, and only that shape", () => {
+  for (const more of INSTANCES) {
+    for (const [text, words] of [
+      [`[the page](${P})`, "the page"], [`[the page](./${P})`, "the page"], [`see ${P} now`, P], [`${P} is it`, P], [`see ${P}.`, P], [`see ./${P}`, "./" + P],
+      [`see /w/feat-x/${P} now`, "/w/feat-x/" + P], [`see \`${P}\``, `<code>${P}</code>`], [`\`./${P}\``, `<code>./${P}</code>`], [`\`/w/feat-x/${P}\``, `<code>/w/feat-x/${P}</code>`],
+    ]) {
+      const out = chat(text, more);
+      assert.equal(out.split("<a ").length, 2, text);
+      assert.ok(out.includes(`<a ${HREF}>${words}</a>`), text + " " + out);
+      assert.doesNotMatch(out, /target=|blob\//, text);
+    }
+    assert.ok(chat(`see ${P}.`, more).includes("</a>."));
+    const odd = "docs/decisions/a-_x_-mockup/page.html";
+    assert.ok(chat("see " + odd, more).includes(`#m-a-_x_-mockup/page.html">${odd}</a>`), "emphasis");
+    assert.ok(chatMarkdown("see /w/a_b_/" + P, urlOf, { ...more, track: "/w/a_b_", mockupHref }).includes(`${HREF}>/w/a_b_/${P}</a>`), "a track with an underscore");
+    for (const text of [`https://github.com/o/r/blob/b/${P}`, `/other/tree/${P}`, `${P}.bak`, `x${P}`, `${P}/more`, `\`\`\`\n${P}\n\`\`\``, `\`see ${P}\``, "docs/decisions/2026-12-24-x-mockup/Bad Name.html", "docs/a.md", `![a](${P})`])
+      assert.equal(chat(text, more), chatMarkdown(text, urlOf, more), text);
+    for (const text of [`"${P}"`, `<${P}>`, `javascript:x ${P} "onclick=1`]) {
+      const out = chat(text, more);
+      assert.deepEqual([...out.matchAll(/<a ([^>]*)>/g)].map((m) => m[1]), [HREF], text);
+    }
+  }
+  assert.doesNotMatch(chatMarkdown(P, urlOf, {}), /<a /); // no mockupHref: as before
+  assert.doesNotMatch(chatMarkdown(`[a](${P})`, urlOf, {}), /<a /);
+  for (const draw of [markdown, markdownLines, markdownPlain]) for (const text of [P, `[a](${P})`, `\`${P}\``]) assert.doesNotMatch(draw(text), /<a /, text);
+});

@@ -542,6 +542,13 @@ test("late results do not split reasoning or prose", () => {
   }
 });
 
+test("a mockup's path in an agent's message is a link to the Design tab, in a person's message it stays text", () => {
+  const path = "docs/decisions/x-mockup/page.html";
+  const h = pieces(chatState(), chunk("see " + path), place)[0].html;
+  assert.ok(h.includes('<a href="/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=design#m-x-mockup/page.html">' + path + "</a>"), h);
+  assert.doesNotMatch(pieces(chatState(), chunk("see " + path, "user_message_chunk"), place)[0].html, /<a /);
+});
+
 test("model and usage keep the agent and terminal labels", () => {
   const relay = { id: "s", kind: "claude", model: "claude-sonnet-5-6", term: true, state: "idle" };
   assert.match(chatTab({ place, relay }), /claude · Sonnet 5\.6 · terminal/);

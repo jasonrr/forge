@@ -28,6 +28,22 @@ test("run: exit codes, rejections, timeout, closed stdin", async () => {
   assert.equal((await run("sh", ["-c", "exit 7"], { input: "x".repeat(1024 * 1024) })).code, 7);
 });
 
+test("readText: a file over the limit is refused without being read", async () => {
+  let reads = 0;
+  const A = nodeAdapter({ mux: mkMux(), env, fs: { stat: async () => ({ size: 11 }), readText: async () => { reads += 1; return "text"; }, readdir: async () => [] } });
+  await assert.rejects(A.readText("/x", null, 10), /\/x is over the limit of 10 bytes/);
+  assert.equal(reads, 0);
+  assert.equal(await A.readText("/x", null, 11), "text");
+  assert.equal(await A.readText("/x"), "text");
+  const dir = await mkdtemp(join(tmpdir(), "forge-limit-")); // the real file system: the default fs has stat
+  try {
+    await writeFile(join(dir, "f"), "12345");
+    const real = nodeAdapter({ mux: mkMux(), env });
+    await assert.rejects(real.readText(join(dir, "f"), null, 4), /over the limit/);
+    assert.equal(await real.readText(join(dir, "f"), null, 5), "12345");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test("folders, agents, up", async () => {
   const A = nodeAdapter({ exec: async () => ({ code: 1, stdout: "", stderr: "" }), mux: mkMux(), fs: fakeFs, env });
   assert.deepEqual(A.agents(null), []);

@@ -28,6 +28,10 @@ The page ends above a phone's keyboard (`--kb`). The track fills the window at e
 
 Design: `docs/decisions/2026-12-12-web-home-track-page.md`.
 
+## The Design tab
+
+The Design tab draws the design's mockups (`trackDetail(t, "design")` reads them beside the design's text) first, under the Edit button, then the text; while the editor is open it draws no mockups. When the list of a worktree's mockups cannot be read (the command fails or times out), the Design tab says "The mockups could not be listed." where they would stand, and it is not the empty state. An HTML mockup is a frame with `sandbox=""` of `GET /mockup` ([Server and safety](server-and-safety.md)), and the frame's address changes with the file's text, so a changed file loads again. A `.md` mockup is drawn by `markdown`. The tab is not empty when there are mockups and no design.
+
 ## Pause and the next step
 
 `POST /pause` and `POST /next` run in the loader core (`pause` and `step` in `actions.js`): it reads the engine first and runs nothing when that read fails (`unread`), refuses a Pause where the engine's run owns the worktree (`pausable` in `model.js`), and runs nothing when git says the worktree is on another branch than the `branch` the page showed (`moved`). The server gives the row and draws the result.
@@ -133,6 +137,8 @@ Thumbs are not kept when the chat unmounts (typed text is).
 `GET /chat/image?repo&path&chat&f=<file>` draws a picture of the log. Its checks, in this order, each answering the same 404 "Not here.": `sec-fetch-site` is absent or `same-origin` (an address typed by hand has `none`, so only a request from Home's own page gets a picture); the track is the server's own row and `chat` is its chat's id; `f` is given; the file (a relative one from the worktree) is, after `realpath`, under the worktree, Home's folder or the relay's own `pictures-<chat id>` folder named in its record; it is a regular file of at most 10 MiB (`MAX_SERVED`, the engine's cap) opened with no symlink; its first bytes are a picture. It runs no command.
 
 `chatMarkdown` is `markdown()` plus a picture for each file the agent names (`![alt](file)` or a bare path) and is used only for the chat: `markdown()` keeps every picture out, because a design, a plan or a pull request's text is written by anyone and a picture is a request to Home.
+
+It also makes a link of a **mockup path**: `docs/decisions/<name>-mockup/<file>.html` or `.md`, plain (after `./` or the track's own folder too), in a code span that holds nothing else, or as the target of a Markdown link (there the relative path only; a `#` fragment is dropped). The link opens the Design tab of the open track, in the same frame, and scrolls to that mockup once (`#m-<folder>/<file>`, also on a full load of that address). The link comes from the path's shape, not from the row's list, which can be 60 s old when the agent names a file it has just written: so a path to a mockup that is not new on this branch (an older design's) opens the tab and scrolls nowhere. It also scrolls nowhere when the read that the click or the load started draws the tab without that mockup: a later read does not move the reader.
 
 A picture of the log that fails is asked for once more after 1.5 s: the first picture of a chat can be 404 until Home has read the relay's record; when that fails too (a file name in a sentence that is no file), the picture is replaced by its alt text.
 
