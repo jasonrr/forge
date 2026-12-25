@@ -539,7 +539,7 @@ def coding(link, wt, now, clone, run_card=None, multiplexer=None, address=None):
     hard = unpreservable(path, rest)
     if hard:
         problems.append(hard)
-    if multiplexer.NAME == "tmux":
+    if multiplexer.NAME in launcher.DIRECT:
         seen = multiplexer.quiet(workspace, address=address)
     else:
         seen = multiplexer.quiet(workspace, path) if multiplexer.NAME == "herdr" else multiplexer.quiet(workspace)
@@ -572,7 +572,7 @@ def analysis(rec):
     """(fingerprint, None, None) of a quiet analysis workspace that is still the recorded one."""
     multiplexer = multiplexers.of(rec)
     multiplexer.analysis_check(rec)
-    if multiplexer.NAME == "tmux":
+    if multiplexer.NAME in launcher.DIRECT:
         seen = multiplexer.quiet(rec["workspace"], address=rec.get("pane"))
     else:
         seen = (multiplexer.quiet(rec["workspace"], rec["cwd"]) if multiplexer.NAME == "herdr"
@@ -1226,7 +1226,7 @@ def coding_target(name, clone, path, link, record=None, run_card=None, *, multip
         else:
             held["workspace"] = link["workspace"]
         options = {}
-        if multiplexer.NAME == "tmux":
+        if multiplexer.NAME in launcher.DIRECT:
             rec = runs.load(run_card) if run_card else json.loads(record.read_text())
             options["address"] = rec.get("pane")
         fingerprint, warning, gate, copies[:], keep[0] = coding(held, wt, now, clone, run_card,
@@ -1284,7 +1284,7 @@ def targets(dry=False):
                     "name": f"{rec['workspace']} {rec['label']}", "key": f"{rec['workspace']}:{rec['terminal']}",
                     "check": lambda now, rec=rec: analysis(rec), "record": record,
                     **({"verify_remove": lambda rec=rec: multiplexers.of(rec).analysis_gone(rec)}
-                       if rec.get("multiplexer") == "tmux" else {}),
+                       if rec.get("multiplexer") in launcher.DIRECT else {}),
                     "remove": lambda rec=rec: (multiplexers.of(rec).close_argv(rec),
                                                f"close workspace {rec['workspace']} ({rec['label']})")})
             elif (not owned or rec.get("kind") == "coding") and rec.get("worktree") and rec.get("workspace"):

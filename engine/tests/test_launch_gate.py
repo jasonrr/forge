@@ -12,9 +12,9 @@ DIR = Path(__file__).parent / "contract" / "launch"
 
 
 def validate(gate):
-    assert set(gate) == {"orca", "herdr", "tmux"}
+    assert set(gate) == {"orca", "herdr", "tmux", "rex"}
     for mux, kinds in gate.items():
-        assert set(kinds) == ({"claude", "codex", "pi", "omp"} if mux == "tmux" else
+        assert set(kinds) == ({"claude", "codex", "pi", "omp"} if mux in ("tmux", "rex") else
                               {"codex", "pi", "omp"} if mux == "orca" else {"pi", "omp"})
         for kind, modes in kinds.items():
             assert set(modes) == {"native", "plain", "role"}

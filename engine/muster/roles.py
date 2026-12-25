@@ -97,11 +97,11 @@ def multiplexer_refusal(kind):
     """Why a role of kind cannot start on the configured multiplexer, or None.
     Herdr TUI supports pi and omp through their proved wrapper layouts (#105).
     adhoc.launch_run refuses with this; intake.unwalled_reason reads it."""
-    multiplexer = config.settings["multiplexer"]
-    if multiplexer == "tmux":
-        from .multiplexers import tmux  # lazy: it imports track, which imports runs
+    from . import multiplexers  # lazy: tmux and rex import track, which imports runs
 
-        return None if tmux.proven(kind, "role") else "tmux role delivery has not been proven"
+    multiplexer = config.settings["multiplexer"]
+    if multiplexer in multiplexers.NAMES and hasattr(module := multiplexers.get(multiplexer), "proven"):
+        return None if module.proven(kind, "role") else f"{multiplexer} role delivery has not been proven"
     if multiplexer == "relay":
         return ("a Sandboxed run needs a terminal for its sandbox, and the relay multiplexer has none: "
                 "set multiplexer to herdr, orca or herdr-core")

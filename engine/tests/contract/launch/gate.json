@@ -184,5 +184,87 @@
         "mode": "role"
       }
     }
+  },
+  "rex": {
+    "claude": {
+      "native": {
+        "result": "not-run",
+        "version": "rex 1.0.1",
+        "observation": "Not run yet.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "not-run",
+        "version": "rex 1.0.1",
+        "observation": "Not run yet.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "rex 1.0.1",
+        "observation": "Not run yet.",
+        "mode": "role"
+      }
+    },
+    "codex": {
+      "native": {
+        "result": "not-run",
+        "version": "rex 1.0.1",
+        "observation": "Not run yet.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "not-run",
+        "version": "rex 1.0.1",
+        "observation": "Not run yet.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "rex 1.0.1",
+        "observation": "Not run yet.",
+        "mode": "role"
+      }
+    },
+    "pi": {
+      "native": {
+        "result": "not-run",
+        "version": "rex 1.0.1",
+        "observation": "Not run yet.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "not-run",
+        "version": "rex 1.0.1",
+        "observation": "Not run yet.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "rex 1.0.1",
+        "observation": "Not run yet.",
+        "mode": "role"
+      }
+    },
+    "omp": {
+      "native": {
+        "result": "not-run",
+        "version": "rex 1.0.1",
+        "observation": "Not run yet.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "not-run",
+        "version": "rex 1.0.1",
+        "observation": "Not run yet.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "rex 1.0.1",
+        "observation": "Not run yet.",
+        "mode": "role"
+      }
+    }
   }
 }

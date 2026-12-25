@@ -269,7 +269,7 @@ def remove(run, state=None):
                 workspace = current
             if state and (runs.run_dir(card) / "prepared").exists():  # else no agent has worked in it
                 publish.set_aside(run, state["tasks"][0]["base"] or "HEAD")
-            if multiplexer.NAME == "tmux":
+            if multiplexer.NAME in launcher.DIRECT:
                 try:
                     multiplexer.quiet(workspace, address=run.get("pane"))
                 except multiplexers.NotReady as error:
