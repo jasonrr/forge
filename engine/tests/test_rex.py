@@ -1,4 +1,3 @@
-import base64
 import json
 import socket
 import tempfile
@@ -197,8 +196,7 @@ def test_agent_status_comes_from_the_agents_own_program_status(server):
     records = server.blocks[BLOCK]["records"]
     records.append({"state": "working", "app": "x", "owner": {"pid": 99, "name": "other"}})
     assert rex.agent(address)["agent_status"] == "unknown"
-    msg = base64.b64encode("Run it?".encode()).decode()
-    records[:] = [{"state": "blocked", "kind": "permission", "msg": msg, "owner": {"pid": 8, "name": "claude"}}]
+    records[:] = [{"state": "blocked", "kind": "permission", "msg": "Run it?", "owner": {"pid": 8, "name": "claude"}}]
     found = rex.agent(address)
     assert (found["agent"], found["agent_status"], found["reason"]) == ("claude", "blocked", "permission: Run it?")
     records[:] = [{"state": "error", "owner": {"pid": 7, "name": "claude"}}]

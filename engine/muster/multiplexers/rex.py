@@ -5,7 +5,6 @@ No call here types into a terminal. A run whose agent ended by itself is not clo
 next `sweep`, which every launch and every `close_tab` makes.
 """
 
-import base64
 import json
 import os
 import re
@@ -313,8 +312,8 @@ def status(row, found):
             return {"agent_status": "unknown"}
         if state not in ("blocked", "error"):
             return {"agent_status": state}
-        msg = base64.b64decode(record.get("msg") or "").decode("utf-8", "replace")
-        reason = ": ".join(word for word in (record.get("kind"), msg) if word) or state
+        # Rex answers with the decoded text; only the OSC 7501 report itself carries base64.
+        reason = ": ".join(word for word in (record.get("kind"), record.get("msg")) if word) or state
         return {"agent_status": "blocked", "reason": reason}
     except (Unknown, StopIteration, KeyError, TypeError, ValueError):
         return {"agent_status": "unknown"}
