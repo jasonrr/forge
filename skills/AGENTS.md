@@ -4,7 +4,7 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 ## Multiplexers in a skill
 
-`skills/*/SKILL.md` — the ten skills. They hold no multiplexer's commands: each reads `multiplexers/README.md`. The Detect order, and the test that fails on a multiplexer command in a skill: `multiplexers/AGENTS.md`. Inside the desktop-app branch, `herdr-app status` failing (a connected machine with no Herdr window) means work in-session: no dispatch, no space close.
+`skills/*/SKILL.md` — the eleven skills. They hold no multiplexer's commands: each reads `multiplexers/README.md`. The Detect order, and the test that fails on a multiplexer command in a skill: `multiplexers/AGENTS.md`. Inside the desktop-app branch, `herdr-app status` failing (a connected machine with no Herdr window) means work in-session: no dispatch, no space close.
 
 ## Model names
 

@@ -43,7 +43,7 @@ flowchart LR
 
 | Part | Folder | What it does | Needs |
 |---|---|---|---|
-| Skills | [`skills/`](skills/README.md) | Ten skills: the four steps of the loop and six others. | git, `gh` |
+| Skills | [`skills/`](skills/README.md) | Eleven skills: the four steps of the loop and seven others. | git, `gh` |
 | Hooks and pi extensions | [`hooks/`](hooks/README.md), `pi/extensions/` | Give a session the routing rules and report its events to muster. | `muster` and `jq` to report events; nothing more for routing |
 | Multiplexer adapters | [`multiplexers/`](multiplexers/README.md) | One file for each multiplexer, with the commands the skills use to open, address and close an agent's pane. | The multiplexer |
 | Web Home | [`home/`](home/README.md) | Shows work in each repository, and takes answers, replies and new work. | Node; `gh`; `muster` for runs |
@@ -66,6 +66,7 @@ The other skills:
 - `/forge:pause` records where the work stopped in an issue, closes the draft pull request and removes the worktree. The branch stays.
 - `/forge:setup` writes the repository's settings to `.claude/dev-loop.md`, after asking.
 - `/forge:update` checks or updates forge on this machine. The Update button in Home does the same with no terminal, then restarts `muster serve` and Home itself.
+- `/forge:terminal` starts a command that needs you at a terminal (a sudo password, a login) in a terminal of its own and asks you on Home to finish it there. [docs/install.md](docs/install.md) says how to open that terminal in a browser.
 - `/forge:coordinate` starts sandboxed runs for you, watches them and recommends what to do with the result.
 
 These are the names in Claude Code. Codex uses `$forge:plan`; pi and omp use `/skill:plan`.

@@ -1,6 +1,6 @@
 # Skills
 
-A skill is a Markdown file of instructions, `SKILL.md`, that an agent harness loads when the person or the routing block names it. Forge has ten, one folder each under `skills/`. Four of them are the steps of the loop: brainstorm, plan, build and review-branch. The skills hold no multiplexer commands: a skill that uses a multiplexer reads [`multiplexers/README.md`](../multiplexers/README.md) to find the commands of the one it runs in.
+A skill is a Markdown file of instructions, `SKILL.md`, that an agent harness loads when the person or the routing block names it. Forge has eleven, one folder each under `skills/`. Four of them are the steps of the loop: brainstorm, plan, build and review-branch. The skills hold no multiplexer commands: a skill that uses a multiplexer reads [`multiplexers/README.md`](../multiplexers/README.md) to find the commands of the one it runs in.
 
 ```mermaid
 flowchart LR
@@ -32,6 +32,7 @@ flowchart LR
 | `pause` | The track's worktree. | A `Paused: <slug>` issue with the label `paused` and where the work stopped. The work is committed and pushed, the draft pull request is closed unmerged, the worktree is removed and the branch stays. `/forge:start` on that issue resumes it. | Waits for the person when the worktree holds an ignored file that is not regenerable. |
 | `setup` | The repository. | `.claude/dev-loop.md` in the main checkout (see Settings). | Routing on or off, the build model, the models of Codex, pi and omp, where the work runs first (only when `muster status --json` works), the mode, the reviewer lenses, and whether to ignore the file in git or commit it. |
 | `update` | A request to check or update forge on this machine. | The integrations on this machine updated by the installed `forge` launcher: `forge update --check` previews, `forge update` applies. It publishes no release. | Nothing; it applies updates only when asked. |
+| `terminal` | A command needs the person at a terminal: a sudo password, a login. | The command run in a terminal of its own, a request on Home that links to it, and its result read by the agent. | The person finishes the command in its terminal, then answers. |
 | `coordinate` | A design, a plan, a small job with a test command, or a bug, to run Sandboxed. | A run started with `muster launch`. It then watches `muster status --json`, explains rows and requests, records one recommendation with `muster recommend` for each finished run, and sends messages to a running agent when asked. | Approval of the design in the person's own words, and where the work runs. |
 
 ## Names in each harness
