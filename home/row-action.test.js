@@ -30,8 +30,8 @@ const CASES = [
   C("a run that owns its worktree", "flight", "run::t_own:/r/forge", track({ path: "/w/own", run: { card: "t_own", state: "working" }, agents: [{ address: "t1", status: "working" }] }), { kind: "tab", label: "Open tab", web: focus("run::t_own:/r/forge", "Open agent") }),
   C("a run with no worktree", "flight", "run::t_bare:/r/forge", bare({ run: { card: "t_bare", state: "working" } }), { kind: "tab", label: "Open tab" }),
   C("a track whose agent works", "flight", "t::/w/busy", track({ path: "/w/busy", agents: [{ address: "t2", status: "working" }] }), { kind: "focus", label: "Open agent", web: focus("t::/w/busy", "Open agent") }),
-  { ...C("a track whose agent is a relay", "flight", "t::/w/relay", track({ path: "/w/relay", agents: [{ address: "r1", status: "working" }] }), { kind: "focus", label: "Open agent", web: { label: "Open agent", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Frelay&tab=chat" } }), mux: "relay" },
-  C("a track whose agent asks", "needs", "t::/w/asks", track({ path: "/w/asks", agents: [{ address: "t3", status: "blocked" }] }), { kind: "focus", label: "Open agent", web: focus("t::/w/asks", "Open agent") }),
+  C("a track whose agent is a relay", "flight", "t::/w/relay", track({ path: "/w/relay", agents: [{ address: "r1", status: "working", mux: "relay" }] }), { kind: "focus", label: "Open agent", web: { label: "Open agent", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Frelay&tab=chat" } }),
+  C("a track whose agent asks", "needs", "t::/w/asks", track({ path: "/w/asks", agents: [{ address: "t3", status: "blocked", mux: "herdr-app" }] }), { kind: "focus", label: "Open agent", web: focus("t::/w/asks", "Open agent") }),
   C("a Full access run whose Codex agent asks to approve a command", "needs", "run::t_apr:/r/forge", track({ path: "/w/apr", branch: "feat/apr", run: { card: "t_apr", state: "asking", runState: "asking", actor: "human", kind: "full-access", reply: false, approve: { text: "Bash: touch x", id: "s1" } }, agents: [{ address: "t9", status: "blocked" }] }), { ask: "approve", kind: "tab", label: "Open tab", web: focus("run::t_apr:/r/forge", "Open agent") }, { approve: { card: "t_apr", text: "Bash: touch x", id: "s1" } }),
   C("a merged track", "done", "t::/w/old", track({ path: "/w/old", branch: "feat/old", merged: true }), { kind: "remove", label: "Remove worktree", web: { ...post("t::/w/old", "Remove worktree", "feat/old"), nokey: true } }),
   C("a track with no agent", "flight", "t::/w/x", track(), { kind: "agent", label: "Start", web: post("t::/w/x", "Start", "feat/x") }),
@@ -59,7 +59,7 @@ test("the walk, model.js: rowAction says what each kind of row offers", () => {
   assert.deepEqual(step("a paused issue in Up next"), { kind: "issue", label: "Resume", issue: 8, root: "/r/forge", on: null });
   assert.deepEqual(step("design needed").task.skill, "brainstorm"); assert.deepEqual(step("start needed").task, { skill: "start", args: "#12 --build-with full-access --build-in current-session" });
   assert.deepEqual(step("a draft"), { kind: "draft", label: "Plan", slug: "ring", root: "/r/forge" });
-  assert.deepEqual(step("a track whose agent asks"), { kind: "focus", label: "Open agent", address: "t3" });
+  assert.deepEqual(step("a track whose agent asks"), { kind: "focus", label: "Open agent", address: "t3", mux: "herdr-app" });
   assert.deepEqual(step("a merged track"), { kind: "remove", label: "Remove worktree" });
   assert.deepEqual(step("a track with no agent"), { kind: "agent", label: "Start", path: "/w/x", task: { skill: "start", args: "--build-in current-session" } });
 });
@@ -83,7 +83,7 @@ test("rowAction says in model.js when it moves to a file of its own", () => {
 
 test("the walk, web Home: actOf maps each row to its link, its post or nothing", () => {
   for (const c of CASES) {
-    const agents = (c.row.item?.agents ?? []).map((a) => ({ ...a, key: "claude", cwd: c.row.item.path, ...(c.mux ? { mux: c.mux } : {}) }));
+    const agents = (c.row.item?.agents ?? []).map((a) => ({ ...a, key: "claude", cwd: c.row.item.path }));
     assert.deepEqual(actOf(c.lane, c.row, { here, up: true, agents }), c.web, c.name);
     const why = "No window.", down = actOf(c.lane, c.row, { here, up: false, why, agents }); // the default place is down: a link still leads and Remove worktree opens no agent, any other button is there with the reason and nothing to send
     assert.deepEqual(down, c.web?.post && c.kind !== "remove" ? { label: c.web.label, off: why } : c.web, c.name + ", with the default place down");
@@ -99,7 +99,7 @@ test("the walk, web Home: actOf maps each row to its link, its post or nothing",
 
 test("the walk, web Home: actsOf gives each row's buttons as data, in the order step, Try again, Archive", () => {
   for (const c of CASES) {
-    const agents = (c.row.item?.agents ?? []).map((a) => ({ ...a, key: "claude", cwd: c.row.item.path, ...(c.mux ? { mux: c.mux } : {}) }));
+    const agents = (c.row.item?.agents ?? []).map((a) => ({ ...a, key: "claude", cwd: c.row.item.path }));
     const w = c.web, f = { card: c.row.run?.card, repo: "/r/forge" };
     const step = !w ? [] : w.href ? [{ label: w.label, cls: "btn", href: w.href }] : w.post === "/focus" ? [{ label: w.label, focus: w.fields }] : [{ ...w, ...(c.kind === "remove" ? {} : { pick: true }) }];
     const rest = [...(c.retry ? [{ label: "Try again", post: "/retry", fields: f }] : []), ...(c.archive ? [{ label: "Archive", post: "/archive", fields: f }] : [])];

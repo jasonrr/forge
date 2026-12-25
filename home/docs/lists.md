@@ -26,7 +26,7 @@ The model decides each row's action (`rowAction`: Answer or Reply, the row's ste
 
 Home removes a worktree itself (`removeWorktree` in `actions.js`): `git worktree remove` and `git branch -d` in the main checkout, never with force, and it opens no agent (threat: an agent that ended its work stays open in the main checkout, and the relay lets one agent run in a folder, so each later removal was refused; #915).
 
-`actOf` in `server.js` only maps its step kinds (`WEB_STEPS`) to a link, a post, a button to the agent's tab (`POST /focus`, which runs the multiplexer file's `focus`; a relay agent's is a link to its Chat tab) or nothing, and `row-action.test.js` walks every kind of row through it.
+`actOf` in `server.js` only maps its step kinds (`WEB_STEPS`) to a link, a post, a button to the agent's tab (`POST /focus`, which runs the `focus` of the file that lists the agent; a relay agent's is a link to its Chat tab) or nothing, and `row-action.test.js` walks every kind of row through it.
 
 A `start-needed` row is drawn like a "design needed" row with the engine's reason, and its button "Start it with Full access" (`designStep`) opens an agent on the issue with /forge:start.
 
@@ -98,7 +98,7 @@ A repository whose issues could not be read keeps its heading in the Backlog, wi
 
 Start work is off only with no repository or while no place can open an agent (`startOff`; `up` in `/api/home` and `/api/backlog` is true when any place, a terminal or Forge, can), never because of the engine.
 
-A button that needs the server's default place (a row's next step, Pause; not Remove worktree, which opens no agent) stays where it is while that place is down, and so does Open agent inside Herdr, which needs the terminal, while no Herdr window is open: the server sends it as `{ label, off }`, its reason and nothing to post (`offAct` in `server.js`), the page draws it disabled, and the open part of the row says the reason in words. It is never left out.
+A button that needs the server's default place (a row's next step, Pause; not Remove worktree, which opens no agent) stays where it is while that place is down, and so does Open agent while the agent's own program does not answer (`offOf` in `adapter.js`; inside Herdr, a Herdr agent while no Herdr window is open): the server sends it as `{ label, off }`, its reason and nothing to post (`offAct` in `server.js`), the page draws it disabled, and the open part of the row says the reason in words. It is never left out.
 
 The pictures of the states are in `icons.js` and take their colours from classes, because the CSP refuses a `style`.
 

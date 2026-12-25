@@ -21,6 +21,9 @@ Also read "Agent inbox" in `hooks/AGENTS.md` before you change how `multiplexers
 - IDs are kept and passed in full, never shortened.
 - Nothing is typed into a Rex terminal: the first prompt is a start argument, and a report goes by `harness.py report`.
 - Every call passes `--autostart=false`, so the helper never starts a Rex server.
+- `rex.py list`, `launch` and `focus` are for Web Home (`home/rex.js`), a caller outside a block. `list` and `focus` judge an agent by presence (`program_is`: the block's own program, whatever child programs it has); `owned` stays the rule before a close.
+- `list` leaves out shell blocks and blocks of another host, and exits 1 on any failed read, so a partial list is never given.
+- `launch` exit 2 means the start is uncertain: the block may be running, so it is never tried again.
 - A `$REX_BLOCK` that Rex cannot prove means work in this session: Detect goes on to no other multiplexer, because their variables may be inherited from the Rex server.
 
 ## Track bindings

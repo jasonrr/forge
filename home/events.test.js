@@ -370,3 +370,28 @@ test("a tap id that is not a UUID, no tap id, and a POST without the JSON header
   assert.deepEqual(steps(h), []);
   h.close();
 });
+
+test("the 5 s timer polls the multiplexers before it draws: a Rex agent's new status says changed", async () => {
+  const s = setup(), agent = { address: "b7", status: "idle", key: "claude", cwd: "/w/feat-x", mux: "rex" };
+  let next = "idle";
+  s.f.A.agents = () => [{ ...agent }];
+  s.f.A.poll = async () => { await wait(5); agent.status = next; };
+  const c = await open(s.app, HOME()), before = changes(c);
+  next = "working";
+  s.timers.find((t) => t.ms === 5000).fn();
+  await wait(30);
+  assert.equal(changes(c), before + 1);
+  c.close();
+});
+
+test("the 5 s timer: a multiplexer read that hangs holds back no news of the engine", async () => {
+  const s = setup(), agent = { address: "b7", status: "idle", key: "claude", cwd: "/w/feat-x", mux: "rex" };
+  s.f.A.agents = () => [{ ...agent }];
+  s.f.A.poll = () => new Promise(() => {});
+  const c = await open(s.app, HOME()), before = changes(c);
+  agent.status = "working";
+  s.timers.find((t) => t.ms === 5000).fn();
+  await wait(30);
+  assert.equal(changes(c), before + 1);
+  c.close();
+});

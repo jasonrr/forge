@@ -391,6 +391,22 @@ test("two From-scratch starts with the same title start one worktree", async () 
   assert.ok((await said(app)).includes("That was started already."));
 });
 
+test("a start that Rex did not confirm holds its button as a start does, and no text says that nothing started", async () => {
+  for (const [path, body] of [["/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }], ["/pause", { repo: "/r/forge", track: "/w/feat-x", branch: "feat/x" }], ["/start", scratch]]) {
+    let opens = 0;
+    const { f, app } = setup({ openAgent: async () => { opens++; throw Object.assign(new Error("Rex did not confirm the start. Look in Rex before you start it again."), { uncertain: true }); } }, gitOk);
+    f.core.moved = async () => null; // the fake git names no branch
+    await app(POST(path, body));
+    const first = await said(app);
+    assert.ok(first.includes("Rex did not confirm the start. Look in Rex before you start it again."), path + ": " + first);
+    assert.doesNotMatch(first, /did not start|nothing started|no agent started/i);
+    seed(f);
+    await app(POST(path, body));
+    assert.equal(opens, 1, path);
+    assert.ok((await said(app)).includes(path === "/next" ? "That row has no step to start now." : "That was started already."), path); // a held step is no button
+  }
+});
+
 // #423: a start that fails comes back with everything the person typed and picked.
 const noWindow = { openAgent: async () => { throw new Error("no window"); } };
 const typed = { repo: "/r/forge", from: "scratch", title: 'Fix <the> "thing"', brief: "\nLine one\nLine & </textarea>", also: "on", way: "sandboxed", mode: "yolo", agent: "codex", custom: "1", "model.codex": "haiku:gpt-6-luna" };
@@ -769,4 +785,14 @@ test("POST /start names each saved picture to the agent, by a path the server ma
     assert.equal(f.opened.length, 0);
   }
   assert.equal((await start(ids)).r.toast.text.includes("At most 4 pictures in one start."), true);
+});
+
+const REX = { name: "rex", off: "Rex does not answer on this machine.", says: "Opens in a Rex block on your Mac. Has your tools and logins. You can also chat with it here." };
+test("with Rex as the terminal, the Terminal place says Rex, also when it is off", async () => {
+  const rex = async (over) => placeOf(await json(setup({ terminal: () => REX, ...over }).app, "/api/start", { repo: "/r/forge" }), "terminal");
+  assert.deepEqual([(await rex()).text, (await rex()).off], [REX.says, null]);
+  assert.equal((await rex({ up: (how) => how === "forge" })).off, REX.off);
+  const { app } = setup({ terminal: () => REX }, gitOk);
+  const r = JSON.parse((await app({ ...POST("/start", { ...scratch, agent: "claude" }), ...JSONS })).body);
+  assert.match(r.toast.title + " " + r.toast.text, /It runs in a Rex block on this machine\./);
 });

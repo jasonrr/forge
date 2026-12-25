@@ -27,7 +27,7 @@ flowchart LR
 | Loader | Reads `muster status --json`, runs `gh` for pull requests and issues (cached for 60 seconds), and runs `git` for worktrees. `adapter.js` runs the commands. |
 | Actions | Build one `muster` command line for each action (table below), start an agent, or remove a worktree with `git`. |
 | `muster` | The engine. Home reads its status every 5 seconds while a page is open. |
-| Multiplexer | The Herdr desktop app (`herdr-app.js`) or the relay (`relay.js`). `--multiplexer` (`herdr-app` or `relay`) picks where Start work opens an agent; both are listed. |
+| Multiplexer | The Herdr desktop app (`herdr-app.js`), the relay (`relay.js`) and Rex (`rex.js`); the agents of all are listed. `--multiplexer` (`herdr-app` or `relay`) picks where Start work opens an agent by default. The Terminal place is Rex when muster's `multiplexer` setting is `rex`, else the Herdr app. |
 
 Without `muster` set up on the machine (no `muster` command, or no `config.toml` in `$MUSTER_HOME`, default `~/.muster`), Home shows no runs and no requests. Worktrees, designs, plans, pull requests and issues still come from `git` and `gh`, and Start work shows Sandboxed as off, with the reason.
 
@@ -68,7 +68,7 @@ General settings apply to the machine, except for the theme, which belongs to th
 | Relay chat: send, stop, force, unqueue, answer, restart, end | `muster relay send`, `cancel`, `force`, `unqueue`, `answer`, `restart`, `end` |
 | Remove worktree | `git worktree remove` and `git branch -d`, never with force |
 | Start work, Pause, a row's next step | Opens an agent through the multiplexer with the matching skill |
-| Open agent | Inside Herdr, sets the label `forge.open` on the agent's terminal and runs `agent.focus`. In another browser, opens the track's Chat tab, or is disabled with its reason when there is no live chat |
+| Open agent | Inside Herdr, sets the label `forge.open` on the agent's terminal and runs `agent.focus`. In another browser, opens the track's Chat tab, or is disabled with its reason when there is no live chat. For a Rex agent, brings its block to the front on the Mac (in another browser, only when there is no live chat) |
 | Save a design or plan | Writes the file in the track's worktree, through `save-document.py` (needs `python3`) |
 | Check the release code | `muster release-code check` |
 

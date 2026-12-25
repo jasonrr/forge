@@ -35,6 +35,14 @@ const display = (key, value) => {
 };
 const diff = (key, old, next) => labels[key] + " · " + display(key, old) + " → " + display(key, next);
 
+// muster's own multiplexer setting; null: no muster, or a read that failed.
+export async function multiplexerOf(A) {
+  try {
+    const r = await A.exec("muster", ["settings"], { input: "{}" });
+    return (r.code === 0 && JSON.parse(r.stdout).values?.multiplexer) || null;
+  } catch { return null; }
+}
+
 export function settings({ A, core, script, repositories = repoSettings(A, script), refresh, service, saveService }) {
   const pending = new Map();
   const home = () => A.home();

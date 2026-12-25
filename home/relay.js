@@ -24,6 +24,9 @@ export async function assistantCommand(exec, op, scope) {
 
 export function relayMux(exec) {
   return {
+    name: "relay",
+    place: "forge",
+    off: "Forge can’t reach agents on this machine.",
     async look() {
       let relays = null;
       try {

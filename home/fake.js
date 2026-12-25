@@ -1,6 +1,7 @@
 // Test helper: a real loader core over a fake adapter. The pattern of fake() in load.test.js, copied here: importing a test file would run its tests.
 import { digest } from "./adapter.js";
 import { createLoader, emptyData } from "./load.js";
+import { PLACES } from "./model.js";
 
 // run(cmd, args, opts) gives a part of { code, stdout, stderr }, or an Error to reject with. The default command exits 1: a failed command changes nothing in the core.
 export function fakeCore(over = {}, run = () => ({})) {
@@ -19,13 +20,18 @@ export function fakeCore(over = {}, run = () => ({})) {
     agents: () => [],
     agentKinds: async () => null,
     first: "terminal",
+    terminal: () => ({ name: "herdr-app", off: PLACES.terminal.off, says: PLACES.terminal.text }),
+    setTerminal: () => {},
     kindsOf: async () => [{ key: "claude", name: "Claude Code", run: ["claude"], installed: true }],
     openAgent: async (o) => { opened.push(o); return { folder: o.folder }; },
     focus: async (address) => { focused.push(address); },
+    offOf: () => null,
+    events: async () => [],
     up: () => true,
     relays: () => [],
     stream: (cmd, args) => fakeStream().make(cmd, args),
     look: async () => {},
+    poll: async () => {},
     digest,
     ...over,
   };

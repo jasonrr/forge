@@ -324,7 +324,7 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false, find 
 export const columnOf = (row) => row.t.phase?.at ?? 0;
 export const floorOf = (groups) => groups.map((g) => ({ ...g, columns: PHASES.map((_, i) => g.rows.filter((r) => columnOf(r) === i)) }));
 // Why Start work is off, or null. home.up: some place, a terminal or Forge, can open an agent. An engine that does not answer turns nothing off: a start in a terminal needs none.
-export const NOWHERE = "No agent can open on this machine now: no Herdr window is open and Forge can’t reach agents.";
+export const NOWHERE = "No agent can open on this machine now: no terminal program answers and Forge can’t reach agents.";
 export const startOff = (home) => (!home ? "Home has not loaded yet" : !home.repos.length ? "No repo to start work in" : home.up ? null : NOWHERE);
 
 // --- Start work: what the person has chosen in the dialog (a pick), and what follows from it. main.js keeps the pick, the dialog draws startSays, and the walk of states.test.js (table 4) calls these and no others. ---
@@ -486,8 +486,9 @@ export const titleOf = (at, home, n = 0) => { const { view, repo } = headOf(at, 
 // The word of the button that goes to an agent: the page's copy of the one in model.js, which a browser cannot import (app.test.js holds them equal).
 export const OPEN_AGENT = "Open agent";
 export const NOT_IN_HERDR = "The agent's terminal opens only inside Herdr, and this agent has no live chat.";
-// The buttons of a row as this browser can run them. herdr: Home is shown inside Herdr (main.js). Elsewhere nobody sees a terminal open, so Open agent leads to the track's chat.
-export const actsHere = (acts, herdr) => (herdr ? acts : acts.map((a) => (a.label !== OPEN_AGENT || a.href ? a : a.chat ? { label: a.label, cls: "btn", href: a.chat } : { label: a.label, off: NOT_IN_HERDR })));
+// The buttons of a row as this browser can run them. herdr: Home is shown inside Herdr (main.js). Elsewhere nobody sees a Herdr terminal open, so Open agent leads to the track's chat.
+// raise: the agent's program comes to the front on the Mac (server.js), so with no chat the button stays as it is.
+export const actsHere = (acts, herdr) => (herdr ? acts : acts.map((a) => (a.label !== OPEN_AGENT || a.href || (a.raise && !a.chat) ? a : a.chat ? { label: a.label, cls: "btn", href: a.chat } : { label: a.label, off: NOT_IN_HERDR })));
 
 // What the foot of an open track holds, or null for no foot. acts: rail.acts. ask: rail.ask. chat: the track has one. edit: a document is edited. talks: the chat is on screen, with its own box.
 // A question is answered in the card, so its box is not here too. A link of Open agent leads to the chat, as Message the agent does: one of them is enough.
