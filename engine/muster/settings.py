@@ -21,6 +21,7 @@ def read(path):
     if unknown:
         raise ValueError(f"unknown settings {sorted(unknown)}")
     check_types(current)
+    config.validate_assistant(current)
     return text, exists, current
 
 
@@ -91,14 +92,19 @@ def main():
         path = config.home() / "config.toml"
         text, exists, current = read(path)
         if request:
-            if set(request) - {"version", "values", "check"} or not isinstance(request.get("values"), dict):
-                raise ValueError("expected version, values and optional check")
-            if "check" in request and type(request["check"]) is not bool:
-                raise ValueError("check must be a boolean")
+            if set(request) - {"version", "values", "check", "verify_assistant"} or not isinstance(request.get("values"), dict):
+                raise ValueError("expected version, values, and optional check or verify_assistant")
+            for flag in ("check", "verify_assistant"):
+                if flag in request and type(request[flag]) is not bool:
+                    raise ValueError(f"{flag} must be a boolean")
             if request.get("version") != configure.version(text, exists):
                 raise Stale("settings changed since they were read")
             values = request["values"]
-            validate({**config.DEFAULTS, **current, **values})
+            merged = {**config.DEFAULTS, **current, **values}
+            validate(merged)
+            if merged["assistant_enabled"] and (request.get("verify_assistant") or not current.get("assistant_enabled")
+                    or merged["assistant_model"] != current.get("assistant_model")):
+                configure.verify_assistant(merged["assistant_model"])
             if request.get("check"):
                 after, after_exists, _ = read(path)
                 if configure.version(after, after_exists) != configure.version(text, exists):

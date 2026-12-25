@@ -63,3 +63,17 @@ test("several permitted moves cannot put the release page on an earlier app orig
   }
   await assert.rejects(save(8799), /separate/);
 });
+
+test("general settings forward assistant model and access to muster", async () => {
+  const { settings } = await import("./settings.js");
+  const calls = [];
+  const values = { assistant_enabled: true, assistant_model: "openai/gpt-5.4", assistant_access: ["runs", "tests"] };
+  const A = { exec: async (_cmd, _args, { input }) => {
+    calls.push(JSON.parse(input));
+    return { code: 0, stdout: JSON.stringify({ version: "v", values: {}, repos: [] }) };
+  } };
+  const { api } = settings({ A, repositories: {}, refresh: async () => {} });
+  const form = new URLSearchParams({ data: JSON.stringify({ action: "general", version: "v", values }) });
+  assert.deepEqual(await api({ path: "/settings", form }), { ok: true });
+  assert.deepEqual(calls.at(-1), { version: "v", values });
+});

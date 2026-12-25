@@ -12,6 +12,16 @@ const KINDS = [
 
 const text = (r) => (r.stderr || r.stdout || "The session in Forge did not start, and gave no reason.").trim();
 
+export async function assistantCommand(exec, op, scope) {
+  try {
+    const r = await exec("muster", ["assistant", op, scope], { timeout: op === "open" ? 80000 : 5000 });
+    const data = JSON.parse(r.stdout);
+    if (r.code === 0 && data.ok === true && data.id === "assistant-" + scope) return data;
+    if (data.ok === false && typeof data.why === "string" && data.why) return { off: data.why };
+  } catch { /* the assistant may be missing on this machine */ }
+  return { off: "Forge Assistant is unavailable on this machine. Check Agents & models in Settings." };
+}
+
 export function relayMux(exec) {
   return {
     name: "relay",

@@ -153,6 +153,35 @@ def provider_model(answer):
     return not answer or "/" in answer or "pi and omp need provider/model (openai-codex/gpt-6.1-terra)"
 
 
+def verify_assistant(model):
+    """Ask the private provider for a tool-free reply. Provider output never reaches Settings."""
+    overlay = config.home() / "assistant"
+    binary, agent = overlay / "bin/pi", overlay / "agent"
+    recovery = "Run Forge setup on this machine to install the assistant and verify its provider login."
+    try:
+        if (sys.platform != "darwin" or not os.access(binary, os.X_OK) or agent.is_symlink()
+                or not agent.is_dir() or agent.stat().st_uid != os.getuid() or agent.stat().st_mode & 0o077):
+            raise ValueError(recovery)
+        with tempfile.TemporaryDirectory(prefix="forge-assistant-") as cwd:
+            argv = [str(binary), "--offline", "--no-approve", "--no-tools", "--no-extensions", "--no-mcp",
+                    "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--no-session"]
+            env = {"PATH": os.defpath, "HOME": str(agent), "PI_CODING_AGENT_DIR": str(agent)}
+            models = subprocess.run(argv + ["--list-models", model], cwd=cwd, env=env,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    text=True, errors="replace", timeout=8)
+            # Pi-Bolt's --model fallback can successfully answer with a different model.
+            exact = model.split("/", 1)
+            if models.returncode or not any(line.split()[:2] == exact for line in models.stdout.splitlines()[1:]):
+                raise ValueError("The assistant model is unavailable for this provider. " + recovery)
+            done = subprocess.run(argv + ["--model", model, "--print", "Reply with exactly FORGE_OK and no other text."],
+                                  cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=40)
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError(recovery) from None
+    if done.returncode or done.stdout.strip() != "FORGE_OK":
+        raise ValueError("The assistant provider could not verify this model. " + recovery)
+
+
 def main(args, ask=None):
     """Ask, check, write. 0 written or nothing changed, 1 refused by the check and not saved, 2 no terminal or an
     unreadable file, 130 stopped."""

@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from . import core, relay, track
+from . import assistant, core, relay, track
 from .relay import ADAPTERS, ID, PINNED
 
 which = shutil.which
@@ -94,7 +94,7 @@ def reap():
         children[:] = [p for p in children if p.poll() is None]
 
 
-def launch(id, kind, cwd, load=None, model=None, settle=False, bound_track=None, mode=None):
+def launch(id, kind, cwd, load=None, model=None, settle=False, bound_track=None, mode=None, assistant_scope=None):
     argv = [*core.muster_cmd(), "relay", "run", "--id", id, "--kind", kind, "--cwd", cwd]
     if bound_track:
         argv += ["--track", bound_track]
@@ -104,6 +104,8 @@ def launch(id, kind, cwd, load=None, model=None, settle=False, bound_track=None,
         argv += ["--model", model]
     if mode:
         argv += ["--mode", mode]
+    if assistant_scope:
+        argv += ["--assistant-scope", assistant_scope]
     began = clock()
     proc = spawn(argv, "relay-" + id)
     with children_lock:
@@ -196,6 +198,65 @@ def start(request):
         os.close(lock)
 
 
+def open_assistant(scope):
+    details = assistant.availability(scope)
+    if not details["ok"]:
+        return details
+    id = details["id"]
+    lock_path = core.lock_path(id)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        details = assistant.availability(scope)
+        if not details["ok"]:
+            return details
+        _, _, cwd = assistant.paths(scope)
+        cwd.parent.mkdir(mode=0o700, exist_ok=True)
+        if not assistant.private(cwd.parent):
+            return no("The assistant needs a private conversation folder.")
+        cwd.mkdir(mode=0o700, exist_ok=True)
+        if not assistant.private(cwd) or relay.worktree(str(cwd)):
+            return no("The assistant needs a private conversation folder outside Git worktrees.")
+        session_dir = cwd / "sessions"
+        session_dir.mkdir(mode=0o700, exist_ok=True)
+        if not assistant.private(session_dir):
+            return no("The assistant needs a private session folder.")
+        entry = relay.registry(id) or {}
+        if entry and entry.get("assistant_scope") != scope:
+            return no("The relay id belongs to another conversation.")
+        running = entry and track.alive(entry.get("pid"), entry.get("started"))
+        if running:
+            if entry.get("state") == "gone":
+                if why := wait_relay_lock(id):
+                    return no(why)
+            else:
+                if entry.get("model") == details["model"]:
+                    return assistant_ready(id)
+                if why := end_idle(entry):
+                    return no(f"The assistant model changed. It could not reopen the chat: {why}.")
+                entry = relay.registry(id) or entry
+        if ours(entry.get("agent_pgid"), entry.get("at")) and not running:
+            try:
+                os.killpg(entry["agent_pgid"], signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                pass
+        session = None if entry.get("blank") else entry.get("session")
+        result = launch(id, "pi", str(cwd), session, model=details["model"], settle=True, mode="auto", assistant_scope=scope)
+        return assistant_ready(id) if result["ok"] else result
+    except OSError as error:
+        return no(f"The assistant could not open this chat: {error}")
+    finally:
+        os.close(lock)
+
+
+def assistant_ready(id):
+    entry = relay.registry(id) or {}
+    if entry.get("state") in ("idle", "working", "blocked"):
+        return {"ok": True, "id": id}
+    return no(entry.get("why") or "The assistant is still starting.")
+
+
 def ours(pgid, at):
     """Whether the process group can still be the relay's own adapter: its leader runs and started no later than the
     registry file's last write (after a reboot the number may belong to another group)."""
@@ -226,6 +287,10 @@ def end_idle(entry, expected_track=None):
         return str(error)
     if not answer.get("ok"):
         return answer.get("why") or "the relay refused to end"
+    return wait_relay_lock(id)
+
+
+def wait_relay_lock(id):
     stop = clock() + END_WAIT + 5  # the relay kills a deaf agent only after 5 s, then ends
     lock = os.open(relay.folder() / (id + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
@@ -354,8 +419,22 @@ class Handler(socketserver.StreamRequestHandler):
             return self.reply({"ok": True})
         if op == "start":
             return self.reply(start(request))
+        if op == "assistant_open":
+            return self.reply(open_assistant(request.get("scope")))
+        if op == "assistant_reviews":
+            from . import assistant_reviews
+
+            assistant_reviews.request()
+            return self.reply({"ok": True})
         if not isinstance(id, str) or not ID.fullmatch(id) or (entry := relay.registry(id)) is None:
             return self.reply(no("no such relay"))
+        if scope := entry.get("assistant_scope"):
+            if op not in ("watch", "status", "send", "cancel", "unqueue"):
+                return self.reply(no("This action is unavailable in Forge Assistant."))
+            if op == "send" and (entry.get("state") == "gone" or not track.alive(entry.get("pid"), entry.get("started"))):
+                opened = open_assistant(scope)
+                if not opened["ok"]:
+                    return self.reply(opened)
         if op in ("track", "send", "answer", "cancel", "force") and entry.get("track_version") != 1 and entry.get("state") != "gone":
             return self.reply(no("Restart this relay to enable explicit track ownership"))
         if op == "watch":

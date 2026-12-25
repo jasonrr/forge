@@ -52,6 +52,8 @@ A row of the actor `nobody` is `wrap` ("Wrapping up") when the engine's row is `
 
 ## The lists, their address and the Floor
 
+Assistant follows Done this week in the rail and the phone view bar. Start work has its own button. The Assistant view has no list filters.
+
 The lists. `Lists` in `views.js` draws Home (`/`), Backlog (`/backlog`) and Done this week (`/done`) in one shell: the rail (the logo goes Home, then the three views), the top, and on a phone two floating bars of tinted glass (`.hfilter`, `.hviews` and the round Start work; design `docs/decisions/2026-12-23-home-liquid-glass-bar.md`): the list shows through, so words on them use `ink`, a count badge has a solid `tone`, and a test in `design.test.js` holds the filter row's words and counts to 4.5 to 1 over a yellow button; the glass stands on the element itself, never on a pseudo-element in an isolated or clipped box, which lets sharp text through.
 
 The address holds `repo` on each view, `group=status`, `needs=1`, `view=list|floor`, the search `q` and on Home the choices `phase`, `status`, `runsIn` and `pr`. The theme is the browser's (`localStorage["forge.theme"]`). The rail's choice is the browser's too (`localStorage["forge.rail"]`, `railNow` and `setRail` in `main.js`). An address that names no `view` takes the one this browser chose last (`named` in `logic.js`), so an address of Home always says what is drawn.

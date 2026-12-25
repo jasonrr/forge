@@ -105,6 +105,14 @@ test("homeKey: direct shortcuts respect typing and held keys", () => {
   }
 });
 
+test("Assistant keeps navigation shortcuts and leaves list keys to the chat", () => {
+  const rows = [{ key: "row", lane: "flight" }];
+  for (const key of ["/", "f", "g", "j", "k", "Enter", " ", "Home"]) assert.equal(homeKey(key, rows, "row", { chat: true }), null, key);
+  assert.deepEqual(homeKey("1", rows, "row", { chat: true }), { act: "home" });
+  assert.deepEqual(homeKey("r", rows, "row", { chat: true }), { act: "refresh" });
+  assert.equal(streamOf({ assistant: true }), "/events?at=assistant");
+});
+
 test("homeKey: moves, acts, and keys that are not Home's", () => {
   const rows = [{ key: "a", lane: "needs" }, { key: "b", lane: "flight" }, { key: "c", lane: "done" }];
   const k = (key, cur, o) => homeKey(key, rows, cur, o);

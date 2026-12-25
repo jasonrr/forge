@@ -35,6 +35,7 @@ class Fake:
     """A stand-in for Machine: commands answer from runs, effects stand for what they change."""
 
     def __init__(self, bins=(), runs=None, files=None, links=None, arch="arm64"):
+        self.platform = "linux"
         self.home, self.bin = Path("/h"), Path("/h/.local/bin")
         self.share, self.root, self.uid, self.arch = Path("/h/.local/share/forge"), Path("/repo"), 501, arch
         self.primary_root = self.root
@@ -49,7 +50,7 @@ class Fake:
         effect = match(self.effects, argv)
         return effect(self, argv) if effect else None
 
-    def run(self, argv, timeout=120, cwd=None):
+    def run(self, argv, timeout=120, cwd=None, input=None):
         argv = tuple(argv)
         self.calls.append(("run", argv))
         self._effect(argv)
@@ -4657,6 +4658,120 @@ def installed_forge_launcher_smoke():
             if argv[-1] == "--check":
                 assert "compatible: Orca (CLI and local runtime 1.2.3)" in actual.stdout, actual
         assert not (home / "foreign-ran").exists()
+
+
+@test
+def assistant_install_checks():
+    p = find("assistant")
+    m = Fake()
+    m.platform = "darwin"
+    desired = {"assistant": True}
+    assert not p.when({"assistant": False})
+    assert p.check(m, desired)[0] == "missing"
+    m.arch = "x64"
+    assert p.check(m, desired)[0] == "cannot"
+    m.arch = "arm64"
+    package = "/h/.muster/assistant/bin/pi"
+    m.files[package] = ""
+    m.runs[("/usr/bin/env", "-i", package, "--version")] = (0, "Pi-Bolt 1.7.2, Pi 1.11.0")
+    m.runs[("muster", "settings")] = (0, json.dumps({"values": {"assistant_enabled": True, "assistant_model": "openai/gpt-5.4"}}))
+    m.ok(tuple(install.assistant_command(Path(package).parent.parent) + ["auth", "check"]))
+    assert p.check(m, desired)[0] == "done"
+
+
+@test
+def assistant_offer_defaults_to_on_and_can_be_declined():
+    class Decline(Script):
+        def confirm(self, message, default):
+            if message.startswith("Set up the Forge assistant"):
+                assert default is True
+            return super().confirm(message, default)
+
+    m = Fake()
+    m.platform = "darwin"
+    a = install.ask_answers(m, Decline(["claude"], ["orca"], False, False, False), install.survey(m))
+    assert a["assistant"] is False
+    assert not any(part.key == "assistant" for part, _, _ in install.listing(m, a))
+
+
+@test
+def assistant_working_setup_can_change_provider():
+    m = Fake()
+    m.platform = "darwin"
+    folder = Path("/h/.muster/assistant")
+    binary = str(folder / "bin/pi")
+    command = install.assistant_command(folder)
+    m.files[binary] = ""
+    m.runs[("/usr/bin/env", "-i", binary, "--version")] = (0, "Pi-Bolt 1.7.2, Pi 1.11.0")
+    current = {"version": "v", "values": {"assistant_enabled": True, "assistant_model": "openai/gpt-5.4",
+                                         "assistant_access": []}}
+    m.runs[("muster", "settings")] = (0, json.dumps(current))
+    m.ok(tuple(command + ["auth", "check", "--model", "openai/gpt-5.4", "--no-refresh"]))
+    m.assistant_agent = lambda folder: True
+    written = []
+    original_run = m.run
+
+    def run(argv, **kwargs):
+        if kwargs.get("input") and (request := json.loads(kwargs["input"])):
+            written.append(request)
+            model = request["values"]["assistant_model"]
+            m.ok(tuple(command + ["auth", "check", "--model", model, "--no-refresh"]))
+            m.runs[("muster", "settings")] = (0, json.dumps({"version": "next", "values": request["values"]}))
+        return original_run(argv, **kwargs)
+
+    m.run = run
+    for reconfigure in (False, True):
+        ask = Script(["claude"], ["orca"], False, False, reconfigure,
+                     "anthropic/claude-sonnet-4-6", "login", ["runs"])
+        with patch.object(install, "PARTS", [find("assistant")]):
+            answers = install.ask_answers(m, ask, install.survey(m))
+            assert ask.asked[-1] == "Change the Forge assistant’s provider, model or access?"
+            left, _ = printed(lambda: install.work(m, answers, ask, print))
+            assert not left
+        assert (("hand", tuple(command + ["auth", "login", "anthropic"])) in m.calls) == reconfigure
+        assert bool(written) == reconfigure
+    assert written == [{"version": "v", "verify_assistant": True, "values": {
+        "assistant_enabled": True, "assistant_model": "anthropic/claude-sonnet-4-6", "assistant_access": ["runs"],
+    }}]
+
+
+@test
+def assistant_package_failure_keeps_previous_install_and_retries():
+    import tarfile
+
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        folder = root / "assistant"
+        previous = folder / "previous"
+        previous.mkdir(parents=True)
+        (previous / "pi").write_text("old binary")
+        (folder / "bin").symlink_to(previous.name)
+        distribution = root / "pi-bolt-darwin-arm64"
+        distribution.mkdir()
+        binary = distribution / "pi"
+        binary.write_text("#!/bin/sh\nprintf 'Pi-Bolt 1.7.2, Pi 1.11.0\\n'")
+        binary.chmod(0o700)
+        (distribution / "asset").write_text("kept alongside the binary")
+        archive = root / install.ASSISTANT_ARCHIVE
+        with tarfile.open(archive, "w:xz") as out:
+            out.add(distribution, arcname=distribution.name)
+        machine = install.Machine()
+        with patch.object(machine, "fetch", side_effect=lambda url, dest: shutil.copyfile(archive, dest)):
+            worked, output = printed(lambda: machine.install_assistant(folder))
+            assert not worked and "checksum" in output.lower()
+            assert (folder / "bin/pi").read_text() == "old binary"
+            with patch.object(install, "ASSISTANT_SHA256", machine.sha256(archive)):
+                with patch.object(install.os, "replace", side_effect=OSError("interrupted")):
+                    try:
+                        machine.install_assistant(folder)
+                    except OSError:
+                        pass
+                    else:
+                        assert False, "interruption was swallowed"
+                assert (folder / "bin/pi").read_text() == "old binary"
+                assert machine.install_assistant(folder)
+        assert (folder / "bin/asset").read_text() == "kept alongside the binary"
+        assert (previous / "pi").read_text() == "old binary"
 
 
 if __name__ == "__main__":

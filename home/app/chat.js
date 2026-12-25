@@ -41,12 +41,12 @@ let flights = 0;
 for (const key of flying.keys().reverse()) { giveBack(JSON.parse(key)[0], flying.get(key)); flying.delete(key); } // the oldest last: giveBack puts a text above the others
 
 // root holds chatTab's markup. Every listener is on root or inside it. onToast(toast): a refusal. onChanged(): the track must be read again; its promise ends when that is drawn. Gives the function that unmounts.
-export function mountChat(root, { onToast, onChanged }) {
+export function mountChat(root, { onToast, onChanged, assistant = false }) {
   const el = (id) => root.querySelector("#" + id);
   const log = el("log"), chat = el("chat"), queued = el("queued"), latest = el("latest"), reconnecting = el("reconnecting"), said = el("said");
   const form = root.querySelector('form[action="/chat/send"]'), box = form.querySelector("textarea"), btn = form.querySelector("button.round"), place = (name) => form.querySelector(`[name=${name}]`).value;
   const thumbRow = el("thumbs"), chatbox = root.querySelector(".chatbox"), attach = root.querySelector(".attach");
-  const track = place("track"), over = new AbortController(), listen = { signal: over.signal };
+  const track = place("track"), draftKey = assistant ? chat.dataset.chat : track, over = new AbortController(), listen = { signal: over.signal };
 
   // Reuse disclosures by first appearance, including when one row gains a parent.
   // The summary itself keeps keyboard focus while its words change.
@@ -103,7 +103,7 @@ export function mountChat(root, { onToast, onChanged }) {
   log.tabIndex = -1; // a click in the log gives it the keys that scroll
   log.onscroll = () => { const edge = atEnd(log), slot = el("decision"), r = slot?.getBoundingClientRect(), view = log.getBoundingClientRect(); ended = edge || (questionTop(log) === null && ended && log.scrollTop >= top); top = log.scrollTop; latest.hidden = edge || !!(slot?.firstElementChild && r.top < view.bottom && r.bottom > view.top); };
 
-  const keep = () => { if (box.value.trim()) drafts.set(track, box.value); else drafts.delete(track); }; // after each change of the box
+  const keep = () => { if (box.value.trim()) drafts.set(draftKey, box.value); else drafts.delete(draftKey); }; // after each change of the box
   root.addEventListener("input", (e) => { if (e.target === box) { keep(); setBtn(); if (ended && log.clientHeight) toEnd(log, latest); } }, listen);
 
   // The pictures of the next message: { file, url, node, state: "up" | "ok" | "bad", id }. url is a blob address: it is let go when neither the row, nor the message shown at once, uses it.
@@ -241,7 +241,9 @@ export function mountChat(root, { onToast, onChanged }) {
   const connect = () => {
     events?.close(); // the server gives a chat at most 4 streams
     const on = events = new EventSource("/chat/events?" + new URLSearchParams({ repo: place("repo"), path: track, tab: "chat", chat: chat.dataset.chat })); // chat: the relay this was drawn for; a newer one in the same worktree is not this chat
+    const current = () => events === on && !over.signal.aborted;
     on.addEventListener("piece", (e) => {
+      if (!current() || on.readyState === 2) return;
       if (!copy) reconnecting.hidden = true;
       const stay = log.clientHeight > 0 && atEnd(log), p = JSON.parse(e.data), old = el(p.id); // no height: another tab shows, and Chat puts the place back
       draw(p, old);
@@ -265,6 +267,7 @@ export function mountChat(root, { onToast, onChanged }) {
     // So each connection draws from nothing: an id of the stream before is never a box for this one's text (#742).
     // The chat on screen becomes the copy.
     on.addEventListener("open", () => {
+      if (!current()) return;
       if (saving) keepChat(); // the change that waits: the rows are still here
       caught = false;
       setBtn();
@@ -277,6 +280,7 @@ export function mountChat(root, { onToast, onChanged }) {
       move(settle(pending, { open: true }));
     });
     on.addEventListener("ready", () => {
+      if (!current()) return;
       caught = true;
       setBtn();
       if (copy) {
@@ -294,10 +298,11 @@ export function mountChat(root, { onToast, onChanged }) {
     });
     // The browser reconnects by itself, and a reconnect replays every piece. A source it closed for good (a 403, 404 or 429) does not.
     // After a Home restart the first answer can be a 404 (its data is not loaded): the chat reads the track and tries again after 5 s.
-    on.addEventListener("error", () => { caught = false; setBtn(); reconnecting.textContent = "Reconnecting…"; reconnecting.hidden = false; if (on.readyState === 2) reopen(WAIT); });
+    on.addEventListener("error", () => { if (!current()) return; caught = false; setBtn(); reconnecting.textContent = "Reconnecting…"; reconnecting.hidden = false; if (on.readyState === 2) reopen(WAIT); });
     // The relay ended: the status piece says so; asking again would only start a watch that ends at once.
     // changed: the chat of this track is another one now, and no piece says so: this chat's forms would only be refused (#603).
     on.addEventListener("gone", (e) => {
+      if (!current()) return;
       on.close();
       caught = false; setBtn();
       el("live").hidden = true;
@@ -309,6 +314,7 @@ export function mountChat(root, { onToast, onChanged }) {
         for (const f of copy.querySelectorAll("form")) f.remove();
         copy.inert = false;
       }
+      if (assistant && !changed) reopen(WAIT);
     });
   };
   // The app reads the track: another chat id mounts another chat, and this one is over. Still here: it is the same chat (a relay that was restarted keeps its id), so its stream opens again.
@@ -331,7 +337,7 @@ export function mountChat(root, { onToast, onChanged }) {
     if (end) return; // main.js posts it: it asks first, in the app's dialog
     e.preventDefault();
     if (sending.has(f) || (send && (post.held || off)) || (stopping && stop.disabled) || (forcing && forceDisabled())) return;
-    const may = send ? sendable(text, thumbs) : { ok: true }, pics = send ? thumbs : [], flight = JSON.stringify([track, ++flights]);
+    const may = send ? sendable(text, thumbs) : { ok: true }, pics = send ? thumbs : [], flight = JSON.stringify([draftKey, ++flights]);
     if (!may.ok) { if (may.why) refuse(may.why); return; }
     const body = new URLSearchParams(new FormData(f));
     for (const t of pics) body.append("image", t.id);
@@ -364,11 +370,15 @@ export function mountChat(root, { onToast, onChanged }) {
     if (send || stopping || forcing) { post.held = false; update(); }
     if (r.ok || (r.lost && echoed)) {
       if (send) move(settle(pending, { ok: true }));
-      if (f.action.endsWith("/chat/restart") && !over.signal.aborted) await again();
+      if (!over.signal.aborted) {
+        if (f.action.endsWith("/chat/restart") || (assistant && (send || f.action.endsWith("/chat/retry-review")) && events.readyState === 2)) await again();
+        else if (assistant && f.action.endsWith("/chat/retry-review")) await onChanged();
+      }
       return;
     }
     const stay = log.clientHeight > 0 && atEnd(log); // before the reason and the line below take room
-    if (send && !echoed) { move(settle(pending, { refused: r.said, lost: r.lost })); giveBack(track, text); if (!over.signal.aborted) setThumbs([...pics, ...thumbs]); }
+    if (send && !echoed) { move(settle(pending, { refused: r.said, lost: r.lost })); giveBack(draftKey, text); if (!over.signal.aborted) setThumbs([...pics, ...thumbs]); }
+    if (assistant && over.signal.aborted) return;
     said.textContent = r.said;
     said.hidden = false;
     if (stay) toEnd(log, latest);
@@ -434,8 +444,8 @@ export function mountChat(root, { onToast, onChanged }) {
   const put = (text) => { box.value = text + (box.value ? "\n" + box.value : ""); keep(); setBtn(); };
   posting.set(id, post);
   post.refresh = setBtn;
-  boxes.set(track, put);
-  if (drafts.has(track)) put(drafts.get(track));
+  boxes.set(draftKey, put);
+  if (drafts.has(draftKey)) put(drafts.get(draftKey));
   sendOff();
   showMode();
   connect();
@@ -446,7 +456,7 @@ export function mountChat(root, { onToast, onChanged }) {
     clearTimeout(timer);
     events.close();
     freeUrls();
-    if (boxes.get(track) === put) { boxes.delete(track); keep(); } else giveBack(track, box.value.trim() && box.value); // the track's next chat can be there already
+    if (boxes.get(draftKey) === put) { boxes.delete(draftKey); keep(); } else giveBack(draftKey, box.value.trim() && box.value); // the next chat can be there already
   };
 }
 
@@ -455,7 +465,7 @@ export function Chat({ chat, hidden, agent, card, onToast, onChanged }) {
   const root = useRef(null), shown = useRef(!hidden), place = useRef({ end: true, top: 0 }), el = (id) => root.current?.querySelector("#" + id);
   if (hidden && shown.current && el("log")) place.current = { end: atEnd(el("log")), top: el("log").scrollTop }; // now, before it is hidden: a hidden log has no scroll place
   shown.current = !hidden;
-  useLayoutEffect(() => { root.current.innerHTML = chat.html; const slot = el("decision"), dispose = mountChat(root.current, { onToast, onChanged }); return () => { render(null, slot); dispose(); }; }, []);
+  useLayoutEffect(() => { root.current.innerHTML = chat.html; const slot = el("decision"), dispose = mountChat(root.current, { onToast, onChanged, assistant: chat.assistant }); return () => { render(null, slot); dispose(); }; }, []);
   useLayoutEffect(() => { const slot = el("decision"), log = el("log"), stay = log.clientHeight && atEnd(log), top = log.scrollTop, before = slot.textContent; render(hidden ? null : card, slot); if (card && before !== slot.textContent && log.clientHeight) { if (stay) toEnd(log, el("latest")); else { log.scrollTop = top; el("latest").hidden = false; } } else log.scrollTop = top; });
   const there = !!agent, off = agent?.off ?? null;
   useEffect(() => { const b = root.current.querySelector(".toagent"); b.hidden = !there; b.disabled = off !== null; b.title = off ?? ""; const why = root.current.querySelector(".whyoff"); why.hidden = off === null; why.textContent = off ?? ""; }, [there, off]); // the markup is drawn once, and the button comes and goes with the agent

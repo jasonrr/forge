@@ -46,8 +46,9 @@ export function fakeCore(over = {}, run = () => ({})) {
 export function fakeStream(lines = [], { end = false } = {}) {
   const made = [];
   const make = (cmd, args) => {
-    const fns = { line: [], end: [] }, s = { cmd, args, stopped: false, onLine: (fn) => fns.line.push(fn), onEnd: (fn) => fns.end.push(fn), stop() { s.stopped = true; } };
-    setTimeout(() => { for (const l of lines) fns.line.forEach((fn) => fn(l)); if (end) fns.end.forEach((fn) => fn()); }, 0);
+    const fns = { line: [], end: [] }, s = { cmd, args, stopped: false, onLine: (fn) => fns.line.push(fn), onEnd: (fn) => fns.end.push(fn), stop() { s.stopped = true; },
+      emit(line) { fns.line.forEach((fn) => fn(line)); }, finish() { fns.end.forEach((fn) => fn()); } };
+    setTimeout(() => { lines.forEach((l) => s.emit(l)); if (end) s.finish(); }, 0);
     made.push(s);
     return s;
   };

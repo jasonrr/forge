@@ -472,7 +472,15 @@ def flush(args=None):
     except Exception as error:  # noqa: BLE001 - the Full access sweep never stops a flush
         log(f"track sweep: {error}")
     release.tick()  # never raises; in a repo with no rule set it reads local files only
-    from . import inbox  # lazy: only this needs it
+    from . import assistant, inbox, relay  # lazy: only this needs them
 
     inbox.sweep()  # the requests' housekeeping; after the lock: execute can take a while
+    current = assistant.availability("general")
+    if current["ok"] and {"runs", "github"} <= set(current["access"]):
+        try:
+            answer = relay.call({"op": "assistant_reviews"})
+            if not answer["ok"]:
+                log(f"assistant review sweep: {answer['why']}")
+        except (OSError, core.CommandError) as error:
+            log(f"assistant review sweep: {error}")
     return 0

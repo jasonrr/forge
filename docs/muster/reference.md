@@ -621,3 +621,15 @@ carries `"api": 3`.
   could not be read. It also refuses what stopped earlier runs: a Verify with a `-k` filter, a Verify that runs a
   whole suite with no test file named, and a `mktemp` with no template anywhere in the plan.
 
+
+## Forge Assistant
+
+Home's Assistant opens a general conversation. A Sandboxed run's Chat opens a conversation for that run. Each conversation resumes its own native session and has the access selected in Settings.
+
+- **Forge runs** reads connected run records. To send the current worker an instruction, write “Tell the worker to run the small suite” in its run chat. In general chat, name the run with “Tell t_12345678: run the small suite.” The assistant forwards the instruction once and reports whether the worker inbox accepted it, refused it or could not confirm delivery.
+- **GitHub** reads issues, pull requests, patches and checks in connected repositories. A run conversation reads GitHub evidence in its own repository.
+- **Local tests** runs the requested command in a sandboxed copy of the committed repository with a fresh home and network access disabled. Uncommitted files, installed dependencies outside that snapshot and private logins are unavailable to the command.
+- **Browser** uses a temporary Chrome or Chromium profile. A committed HTML page can load its committed assets through a local proxy for the snapshot. A public HTTPS page also requires **Public web** access and is rendered as an offline capture, with external assets reported as skipped.
+- **Public web** searches public results or reads a public HTTPS page. If a page redirects, supply its final HTTPS URL.
+
+The engine sweep wakes the run's chat for a due build review when Forge runs and GitHub access are enabled. A due review waits while the chat is busy. Its recommendation goes through Forge's ordinary decision and merge rules, tied to the exact pull request, commit and review cycle. If the review fails, its reason remains visible and the same review stays due. To try it again, send “Retry review” in the idle run chat.

@@ -386,7 +386,14 @@ def told(got, run_card, now, waits, m, read, rel, who):
     if (state, actor) in fixed:
         return {("merged", "cleanup"): "merged:done"}.get((state, actor), state), fixed[(state, actor)], False
     if (state, actor) == ("finished", "coordinator"):
-        return f"finished:review:{m.get('review', 0)}", f"🔍 {who} is reviewing {pr} · nothing to decide yet", False
+        from . import assistant, assistant_reviews
+
+        available = assistant.availability(run_card)
+        review = assistant_reviews.status(run_card) if available["ok"] else {"state": "waiting"}
+        phase = review["state"]
+        words = {"waiting": "Waiting for review", "active": f"🔍 Forge Assistant is reviewing {pr}",
+                 "failed": f"Review needs attention · {review.get('why', '')}"}
+        return f"finished:review:{phase}:{m.get('review', 0)}", words[phase], False
     if (state, actor) == ("finished", None):
         return "finished:open", (f"{pr} open · nothing to decide" if "review" in m else "Finished · nothing to decide"), False
     if state == "recommended" and (line := merge_wait_line(req, actor, now)):

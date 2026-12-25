@@ -102,7 +102,7 @@ WIRED = {"release": "release.reopen", "tick": "intake.tick", "recover": "intake.
          "decisions": "inbox.main", "card": "inbox.card_cmd", "archive": "inbox.archive", "stop": "stopping.stop",
          "activated": "decisions.activated", "plan": "pipeline.check", "release-code": "release_code.check",
          "status": "status.main", "track": "track.track", "reply": "track.reply", "message": "track.message", "analysis-start": "track.analysis_start", "interrupt": "track.interrupt", "approve": "track.approve",
-         "relay": "relay.main", "chat": "chat.command", "serve": "serve.serve"}
+         "assistant": "assistant.main", "relay": "relay.main", "chat": "chat.command", "serve": "serve.serve"}
 
 
 def test_every_subcommand_is_wired_to_its_own_function():

@@ -6,7 +6,7 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 The Track page (`GET /track?repo=&path=&tab=` is the shell; the app draws it from `GET /api/track`) shows one track: a row whose item has a worktree links to it (not the row of a release with more than one change, until it is answered).
 
-Every tab is always there: `tabs` in the JSON gives each its name, its count and `empty`, and `tabEmpty` in `app/logic.js` is the one place that says what an empty tab says and its one way on, so a tab is never blank (a Sandboxed run has a Chat tab that says it has none).
+Every tab of a worktree track is always there. `tabs` in the JSON gives each its name, its count and `empty`. `tabEmpty` in `app/logic.js` gives empty tabs their message and next action. A Sandboxed run without a local worktree opens a page with only Chat.
 
 The server compares `path` with its own rows and never opens it. Each form there also sends `track` (the worktree) and `tab`, so every way back leads to that page; a new form does the same.
 
@@ -74,11 +74,21 @@ The chat id of a terminal chat is the agent's session id. Its state is the engin
 
 Every kind stops by its inbox or, for Codex, its own app-server; nothing is pressed in a terminal.
 
+## Assistant
+
+The Assistant view opens one general conversation across connected projects. Each Sandboxed run has its own conversation under Chat. A row without a local worktree links directly to Chat with a `run:<card>` address. The server matches that address to its own Sandboxed rows. Worktree actions still resolve only their original track addresses.
+
+`muster assistant info` supplies availability, the model, and review status. Opening either chat page reads that information. Send and Retry review resume the existing session with `muster assistant open`. Open chat tabs reconnect with the same id after idle exit. The browser can show its saved transcript immediately. A browser profile with an empty cache gets the prior transcript when the session resumes on the next message or review.
+
+The run chat shows Waiting for review, Review in progress, or the failure and Retry review. View review decision leads to the existing decision on the Track page. To send an instruction to a live worker, write “Tell the worker to …” in the run chat. Test evidence and skipped checks appear in the assistant’s messages. Configure the assistant in Agents & models in Settings.
+
+[Assistant design](../../docs/decisions/2026-12-25-forge-assistant.md)
+
 ## The relay's posts and the chat id
 
 For a relay, `POST /chat/send|stop|force|unqueue|answer|restart|end` run `muster relay <verb>`; they do not go through `act`, and `/chat/end` asks first.
 
-The relay id of a chat POST is `relayOf(row)`, the server's own find from its rows, never the form's. Each chat form (and the End session confirm page) carries `chat`, the id of the relay the page was drawn for, and `GET /chat/events` takes it as `chat` too: it is only compared with that find, and a mismatch runs nothing and says the chat changed (a newer relay in the same worktree is another chat; #603).
+The server resolves the relay id from its own rows or from the general Assistant page. Each chat form and `GET /chat/events` carry `chat` to confirm they still refer to that conversation. A mismatch is refused (a newer relay in the same worktree is another chat, #603). Assistant relays are independent of worktrees. Worktree relays carry `--track` as a precondition.
 
 A stream whose chat loses ownership or is replaced ends with `gone` and `{"changed":true}`, and the chat reads the track and connects again (the app mounts another chat when the id changed).
 
@@ -96,7 +106,7 @@ One `POST /chat/send` runs for a chat at a time (`sending` in `server.js`; `app/
 
 A sent message shows at once as the last child of `#chat` (of the copy while that shows), marked "Sending…" (the post takes about 2 s, because the server reads the engine first), and `settle` in `logic.js` decides what becomes of it: the stream's copy of it (matched by its words, `norm`, and by its pictures: the `pics` of the piece equal the ids of the pending message's pictures, so a message of only pictures is not taken for another one; a copy in a replay is only remembered, `seen`, and the bubble goes when the post answers) replaces it, a refusal marks it failed with the reason and puts the text back in the box (`giveBack`), a 4xx answer says nothing ran and no answer says (title and text) it "may have been sent", and an answer that was lost leaves the box without the sent text once the stream shows the message (newer typing stays) and closes that toast. A lost one is not matched in a replay: if the stream did not reconnect it is replaced by its new copy, else the failed bubble stays.
 
-Typed chat text is kept for its track (`forge.chat` in `sessionStorage`, `drafts`), so it outlives the chat and a reload of the page.
+Typed chat text is kept for its track or Assistant conversation (`forge.chat` in `sessionStorage`, `drafts`), so it outlives the chat and a reload of the page.
 
 The text of a message whose POST has no answer yet is kept too (`forge.flying` in `sessionStorage`): after a reload in between it is in the box again.
 

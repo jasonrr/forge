@@ -36,6 +36,7 @@ class Machine:
         self.bin = self.home / ".local/bin"
         self.share = self.home / ".local/share/forge"
         self.uid = os.getuid()
+        self.platform = sys.platform
         self.memo = {}
         arm = os.uname().machine in ("arm64", "aarch64")
         self.arch = "arm64" if arm or self.run(["sysctl", "-n", "hw.optional.arm64"])[1].strip() == "1" else "x64"
@@ -67,10 +68,10 @@ class Machine:
         """The command's path, or None."""
         return shutil.which(name)
 
-    def run(self, argv, timeout=120, cwd=None):
+    def run(self, argv, timeout=120, cwd=None, input=None):
         """Run with output captured: (exit code, stdout + stderr). Never raises."""
         try:
-            done = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=timeout, cwd=cwd)
+            done = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=timeout, cwd=cwd, input=input)
         except OSError:
             return 127, ""
         except subprocess.TimeoutExpired:
@@ -158,6 +159,39 @@ class Machine:
         """A new temporary folder."""
         return tempfile.mkdtemp(prefix="forge-install.")
 
+    def install_assistant(self, folder):
+        """Publish the whole pinned distribution after verification, keeping the previous target on failure."""
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".download-", dir=folder) as scratch:
+            temp = Path(scratch)
+            archive = temp / ASSISTANT_ARCHIVE
+            if not self.fetch(ASSISTANT_URL, archive):
+                print("The pinned Pi-Bolt release could not be downloaded.")
+                return False
+            if self.sha256(archive) != ASSISTANT_SHA256:
+                print("The pinned Pi-Bolt release checksum did not match.")
+                return False
+            unpacked = temp / ASSISTANT_ARCHIVE.removesuffix(".tar.xz")
+            if self.run(["tar", "-xf", str(archive), "-C", scratch])[0] or not assistant_current(self, unpacked / "pi"):
+                print("The downloaded Pi-Bolt distribution could not start.")
+                return False
+            package = folder / ("pi-bolt-" + ASSISTANT_VERSION + "-" + temp.name.removeprefix(".download-"))
+            unpacked.rename(package)
+            pointer = temp / "bin"
+            pointer.symlink_to(package.name, target_is_directory=True)
+            try:
+                os.replace(pointer, folder / "bin")
+            finally:
+                if pointer.is_symlink():
+                    shutil.rmtree(package)
+        return True
+
+    def assistant_agent(self, folder):
+        """Make or check the private credential directory without following a link."""
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        stat = folder.stat()
+        return not folder.is_symlink() and stat.st_uid == self.uid and not stat.st_mode & 0o077
+
     def env(self, name):
         """The environment variable, or None."""
         return os.environ.get(name)
@@ -231,6 +265,7 @@ def survey(m):
     there = {"herdr-core": m.which("hc"), "herdr": m.which("herdr"), "orca": orca_bin(m), "rex": m.which("rex"), "tmux": m.which("tmux")}
     starts = setting(m, "multiplexer")
     return {
+        "assistant": m.exists(assistant_folder(m) / "bin/pi"),
         "agents": [key for key, _ in AGENTS if m.which(key)],
         "multiplexers": [key for key, _ in MULTIPLEXERS if there[key]],
         "starts": starts if starts in there else None,
@@ -283,7 +318,18 @@ def ask_answers(m, ask, found):
     sandboxed = ask.confirm("Sandboxed runs (agents shut in, with no network)?", found["sandboxed"])
     show = "herdr-core" in multiplexers and ask.confirm(
         "Show, to draw charts and pages beside an agent in the Herdr desktop app?", found["show"])
-    return {"agents": agents, "multiplexers": multiplexers, "starts": starts, "home": home, "sandboxed": sandboxed,
+    reconfigure_assistant = False
+    if assistant_supported(m):
+        if assistant_check(m, {})[0] == "done":
+            assistant = True
+            reconfigure_assistant = ask.confirm("Change the Forge assistant’s provider, model or access?", False)
+        else:
+            assistant = ask.confirm("Set up the Forge assistant with a private provider login?", True)
+    else:
+        assistant = False
+        if m.platform == "darwin":
+            print("Forge Assistant requires a Mac with Apple silicon. Setup can continue.")
+    return {"assistant": assistant, "reconfigure_assistant": reconfigure_assistant, "agents": agents, "multiplexers": multiplexers, "starts": starts, "home": home, "sandboxed": sandboxed,
             "show": show, "terminal": terminal}
 
 
@@ -1161,6 +1207,103 @@ def terminal_act(m, a, ask):
     return True
 
 
+ASSISTANT_VERSION = "1.7.2"
+ASSISTANT_ARCHIVE = "pi-bolt-darwin-arm64.tar.xz"
+ASSISTANT_URL = ("https://github.com/opensec-git/Pi-Bolt/releases/download/pi-bolt-v"
+                 + ASSISTANT_VERSION + "/" + ASSISTANT_ARCHIVE)
+ASSISTANT_SHA256 = "e1513c66b9900cfdff4791bf5a8b469f8ae14612a03d4906e11c4d3f4e52d3c9"
+ASSISTANT_ACCESS = [
+    ("runs", "Forge runs"), ("github", "GitHub"), ("tests", "Local tests"),
+    ("browser", "Browser"), ("web", "Public web"),
+]
+
+
+def assistant_supported(m):
+    return m.platform == "darwin" and m.arch == "arm64"
+
+
+def assistant_folder(m):
+    return settings_path(m).expanduser().absolute().parent / "assistant"
+
+
+def assistant_current(m, binary):
+    if not m.executable_file(binary):
+        return False
+    code, found = m.run(["/usr/bin/env", "-i", str(binary), "--version"])
+    return code == 0 and found.startswith("Pi-Bolt " + ASSISTANT_VERSION + ",")
+
+
+def assistant_settings(m, request):
+    code, output = m.run(["muster", "settings"], timeout=65, input=json.dumps(request))
+    return parsed(output) if not code else None
+
+
+def assistant_command(folder):
+    agent = str(folder / "agent")
+    return ["/usr/bin/env", "-i", "PATH=" + os.defpath, "HOME=" + agent,
+            "PI_CODING_AGENT_DIR=" + agent, "PI_OFFLINE=1", str(folder / "bin/pi")]
+
+
+def assistant_check(m, a):
+    if not assistant_supported(m):
+        return "cannot", "Forge Assistant requires a Mac with Apple silicon"
+    folder = assistant_folder(m)
+    if not assistant_current(m, folder / "bin/pi"):
+        return "missing", "private Forge Assistant (Pi-Bolt " + ASSISTANT_VERSION + ")"
+    current = (assistant_settings(m, {}) or {}).get("values", {})
+    model = current.get("assistant_model")
+    if (current.get("assistant_enabled") and model and
+            m.run(assistant_command(folder) + ["auth", "check", "--model", model, "--no-refresh"],
+                  cwd=str(folder / "agent"))[0] == 0):
+        if a.get("reconfigure_assistant"):
+            return "old", "update Forge Assistant provider, model or access"
+        return "done", "Forge Assistant (Pi-Bolt " + ASSISTANT_VERSION + ")"
+    return "missing", "Forge Assistant provider login and permissions (run setup to retry)"
+
+
+def assistant_act(m, a, ask):
+    folder = assistant_folder(m)
+    try:
+        if not assistant_current(m, folder / "bin/pi") and not m.install_assistant(folder):
+            return False
+        if not m.assistant_agent(folder / "agent"):
+            print("The private assistant agent folder must belong to you and have mode 0700.")
+            return False
+    except OSError:
+        print("Check the assistant folder and permissions, then rerun Forge setup.")
+        return False
+    current = assistant_settings(m, {})
+    if not current:
+        print("Finish muster settings before configuring the assistant, then rerun Forge setup.")
+        return False
+    values = current["values"]
+    print("Use the provider and model IDs from the Pi-Bolt model catalog, for example openai/gpt-5.4.")
+    model = ask.text("Assistant model (provider/model)", values["assistant_model"]).strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._:-]*)+", model):
+        print("Enter a provider/model such as openai/gpt-5.4 when you rerun setup.")
+        return False
+    provider = model.split("/", 1)[0]
+    args = assistant_command(folder)
+    cwd = str(folder / "agent")
+    needs_login = m.run(args + ["auth", "check", "--model", model, "--no-refresh"], cwd=cwd)[0] != 0
+    if needs_login:
+        mode = ask.select("How will you sign in to " + provider + "?",
+                          [("login", "Sign in"), ("key", "Enter an API key")], "login")
+        login = ["auth", "login", provider] + (["--api-key"] if mode == "key" else [])
+        if m.hand(args + login, cwd=cwd) != 0:
+            print("Private provider sign-in failed. Rerun setup to sign in again.")
+            return False
+    access = ask.checkbox("What may the Forge assistant access?", ASSISTANT_ACCESS, values["assistant_access"])
+    request = {"version": current["version"], "verify_assistant": needs_login, "values": {
+        "assistant_enabled": True, "assistant_model": model, "assistant_access": access,
+    }}
+    if assistant_settings(m, request) is None:
+        print("The assistant settings could not be saved. Check provider access to the selected model and rerun setup.")
+        return False
+    return True
+
+
+
 def adapter_part(agent):
     """The part that installs the relay's adapter of one agent."""
     def check(m, a):
@@ -1184,6 +1327,8 @@ def adapter_part(agent):
 PARTS += [Part("home", "Install web Home", lambda a: a["home"], home_check, home_act, needs=("node",))]
 PARTS += [adapter_part(agent) for agent in ADAPTER_AGENTS]
 PARTS += [
+    Part("assistant", "Set up the Forge assistant", lambda a: a.get("assistant", False),
+         assistant_check, assistant_act, needs=("muster-settings",), optional=True),
     Part("tailnet", "Share web Home on the tailnet", lambda a: a["home"], tailnet_check, tailnet_act,
          needs=("home",), optional=True),
     Part("terminal", "Set up the terminal in the browser", terminal_wanted, terminal_check, terminal_act,

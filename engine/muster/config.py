@@ -16,6 +16,9 @@ DEFAULTS = {
     "clone_root": "~/Code",  # clone = clone_root/<name> when no =path given
     "agent_kind": "claude",  # claude, codex, pi or omp (KINDS); a run keeps the kind it was planned with
     "multiplexer": "herdr",  # terminal multiplexer for new runs: herdr, orca, herdr-core, relay, tmux or rex (muster.multiplexers)
+    "assistant_enabled": False,
+    "assistant_model": "",
+    "assistant_access": [],
     "agent_model": "",  # passed to the agent CLI; "" → its own default (Claude Code: opus)
     "branch_prefix": "muster/",  # issue branch = f"{branch_prefix}{number}"
     "coordinator_name": "Coordinator",  # who reviews in the human's messages: "Ella is reviewing"
@@ -37,6 +40,8 @@ DEFAULTS = {
     "model_names": [],  # ["sonnet=gpt-6.2-sol"]: what haiku, sonnet, opus mean for a role or pipeline on another kind
 }
 settings = dict(DEFAULTS)  # a module global; cli.main fills it; tests assign into it
+ASSISTANT_ACCESS = ("runs", "github", "tests", "browser", "web")
+ASSISTANT_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._:-]*)+")
 AUTO_LABEL = "automatic-approval"  # an auto_approvers entry's label when it names none
 AUTO_KEYS = {"login", "id", "label", "repos"}
 SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -72,6 +77,19 @@ def load_file():
         settings[key] = data.get(key, default)
 
 
+def validate_assistant(values):
+    enabled = values.get("assistant_enabled", False)
+    model = values.get("assistant_model", "")
+    access = values.get("assistant_access", [])
+    if type(enabled) is not bool:
+        raise ConfigError("muster: assistant_enabled must be a boolean")
+    if not isinstance(model, str) or ((enabled or model) and not ASSISTANT_MODEL.fullmatch(model)):
+        raise ConfigError("muster: assistant_model needs an exact provider/model")
+    if (not isinstance(access, list) or any(item not in ASSISTANT_ACCESS for item in access)
+            or len(access) != len(set(access))):
+        raise ConfigError("muster: assistant_access must list distinct choices from runs, github, tests, browser, web")
+
+
 def muster_bin() -> str:
     """The command a prompt or a hook names. A text for a person says `muster`."""
     entry = Path(sys.argv[0])
@@ -82,6 +100,7 @@ def require():
     for key, default in DEFAULTS.items():
         if type(settings[key]) is not type(default):
             raise ConfigError(f"muster: {key} has the wrong type")
+    validate_assistant(settings)
     missing = [k for k in ("approver_login", "repos") if not settings[k]]
     if not is_id(settings["approver_id"]):
         missing.append("approver_id")
@@ -236,10 +255,11 @@ def data_dir() -> Path:
     return p
 
 
-def repos() -> dict[str, tuple[Path, str, str | None]]:
+def repos(values=None) -> dict[str, tuple[Path, str, str | None]]:
     """slug -> (clone, name, base branch or None when origin's default decides)."""
+    values = settings if values is None else {**DEFAULTS, **values}
     out = {}
-    for item in settings["repos"]:
+    for item in values["repos"]:
         entry, at, base = str(item).rpartition("@")
         if not at or entry.endswith("/"):  # no suffix; "/@" starts a path segment (node_modules/@scope)
             entry, base = str(item), None
@@ -249,7 +269,7 @@ def repos() -> dict[str, tuple[Path, str, str | None]]:
         if not SLUG.match(slug):
             raise ConfigError(f"muster: repos entry {item!r} is not owner/name[=path][@base]")
         name = slug.split("/", 1)[1]
-        out[slug] = (Path(path).expanduser() if path else Path(settings["clone_root"]).expanduser() / name, name, base)
+        out[slug] = (Path(path).expanduser() if path else Path(values["clone_root"]).expanduser() / name, name, base)
     return out
 
 

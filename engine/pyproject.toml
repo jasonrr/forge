@@ -20,7 +20,7 @@ muster = "muster.cli:standalone"
 packages = ["muster", "muster.multiplexers"]
 
 [tool.setuptools.package-data]
-muster = ["gitleaks.toml"]
+muster = ["gitleaks.toml", "assistant.js"]
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-xdist>=3", "ruff==0.17.6"]

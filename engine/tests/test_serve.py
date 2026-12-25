@@ -794,7 +794,7 @@ def test_handler_reply_times_out_for_nonreading_client(handler, monkeypatch):
     answer = {"ok": True, "data": "x" * 1000000}
     monkeypatch.setattr(serve, "reap", lambda: None)
     monkeypatch.setattr(serve, "start", lambda request: answer)
-    server = SimpleNamespace(relay=SimpleNamespace(handle=lambda request: answer))
+    server = SimpleNamespace(relay=SimpleNamespace(assistant_scope=None, handle=lambda request: answer))
     connection, client = socket.socketpair()
     connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
     thread = threading.Thread(target=handler, args=(connection, None, server), daemon=True)

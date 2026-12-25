@@ -353,9 +353,7 @@ test("an empty tab says what is missing, why, and one way on", () => {
   assert.deepEqual(says("design", { has: ["chat"], at: 0 }), ["No design.", "The agent is still working on it.", "Open the chat", "chat"]);
   assert.deepEqual(says("pr", { has: ["plan"], at: 1 }), ["No pull request.", "The agent opens a draft when it starts to build.", "Read the plan", "plan"]);
   assert.deepEqual(says("issues"), ["No linked issue.", "This track started from a brief.", "See the backlog of forge", "/backlog?repo=%2Fr%2Fforge"]);
-  const boxed = "A Sandboxed run has no chat. Its questions show here.";
-  assert.deepEqual(says("chat", { where: "sandbox" }), [boxed, "What it did last is below.", "See the overview", "overview"]);
-  assert.deepEqual(says("chat", { where: "sandbox", requests: [{ typed: "note" }] }).slice(0, 2), [boxed, "You can leave a note for the next step below."]);
+  assert.deepEqual(says("chat", { where: "sandbox" }), ["No chat yet.", "The assistant opens when this run has a track.", "See the overview", "overview"]);
   assert.deepEqual(says("chat").slice(0, 2), ["No chat.", "No agent on this track can chat now."]);
   assert.deepEqual([EMPTY_OF("design", { step: true }).step, EMPTY_OF("design").step], [true, false]); // the row's step fills it
 });

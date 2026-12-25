@@ -4,7 +4,7 @@
 export const CODE_CHANGED = "Home is running different code than its checkout. Restart Home on the server machine: run forge restart home (for launchd; the same as launchctl kickstart -k gui/$(id -u)/com.forge.home); for a manually started server, stop and rerun its original command.";
 
 export const TRACK_PATH = "/track";
-const PAGES = { "/": "home", "/backlog": "backlog", "/done": "done", "/start": "start", [TRACK_PATH]: "track" }, SELF = "http://home.invalid";
+const PAGES = { "/": "home", "/backlog": "backlog", "/done": "done", "/assistant": "assistant", "/start": "start", [TRACK_PATH]: "track" }, SELF = "http://home.invalid";
 
 // An address of this server (a path and query) as the app's route, or null: the browser loads it. params: name -> value; label is a list.
 export function routeOf(url) {
@@ -41,11 +41,12 @@ export const SCROLLS = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "E
 // A row of the Floor has its line and its column too: h, l and the arrows to the sides go to the nearest row in that direction, first in the same line.
 // reading: it was pressed in a track, where the keys that scroll are the browser's: the person is in the track's text, not in the list. open: a row's open part is drawn.
 // inside: the key was pressed in the open part of a row or in a track, whose own controls take Enter: the selected row may be another one. typing: it was pressed in a text field, which has every key but Escape. track: one is open, beside the list or alone.
-export function homeKey(key, rows, cur, { held = false, toast = false, inside = false, reading = false, typing = false, open = false, track = false } = {}) {
+export function homeKey(key, rows, cur, { held = false, toast = false, inside = false, reading = false, typing = false, open = false, track = false, chat = false } = {}) {
   if (typing) return key === "Escape" ? { act: "leave" } : null;
   if (reading && SCROLLS.includes(key)) return null;
   if (key === "Escape") return toast ? { act: "toast" } : open ? { act: "fold" } : track ? { act: "close" } : null;
   const direct = { "/": "search", "?": "help", "1": "home", "2": "backlog", "3": "done", "[": "previousTab", "]": "nextTab", x: "full", g: "group", t: "theme", "\\": "rail" }[key];
+  if (chat && (["/", "f", "g"].includes(key) || (!direct && !["r", "n"].includes(key)))) return null;
   if (direct) return held ? {} : { act: direct };
   if (key === "r") return held ? {} : { act: "refresh" };
   if (key === "n") return held ? {} : { act: "start" };
@@ -181,6 +182,7 @@ export function answered(result, { at, now, openConfirm, own, route, under, star
 
 // --- Where the person is: a view, a repository filter, a grouping, "only what needs me" and List or Floor. The address holds all five; main.js, the components and the walk of states.test.js (table 3) use these functions and no others. ---
 export const VIEWS = [["home", "Home"], ["backlog", "Backlog"], ["done", "Done this week"]];
+export const NAV_VIEWS = [...VIEWS, ["assistant", "Assistant"]];
 export const isList = (page) => VIEWS.some(([v]) => v === page);
 // repo: a repository's root, or null for all. needs is Home's only. shape: "list" or "floor", the address's `view`; not there when the address names none (named).
 // peek and tab are there only while a track is open beside the list: they stay when the list is filtered or grouped, and go with a change of the view.
@@ -441,10 +443,11 @@ export function trackScreen({ path, data = null, gone = false, failed = false })
   return failed ? { kind: "failed", title: "Could not load the track.", text: "Web Home did not answer." } : { kind: "loading", title: "Loading" };
 }
 // Which chat is mounted, as its name, or null. It mounts when its tab is first shown, not before: each mounted chat holds a stream open, and a browser gives one address 6. It then stays while the same track is open, hidden on the other tabs. was: the one that is mounted now.
-export const chatShown = (was, d) => { const key = d?.chat ? d.place.track + "|" + d.chat.id : null; return key && (d.pane.kind === "chat" || was === key) ? key : null; };
+export const chatShown = (was, d) => { const key = d?.chat?.id ? d.place.track + "|" + d.chat.id : null; return key && (d.pane.kind === "chat" || was === key) ? key : null; };
 // The address of the page's own stream, or null before its data came. There is one, also with a track open: the server's digest of a track holds Home's too.
 // loading: the open track's data is on its way. Then the page keeps the stream it has (was): j and k pass many tracks, and each stream costs the server a read.
-export const streamOf = ({ home = null, track = null, loading = false, was = null }) => {
+export const streamOf = ({ home = null, track = null, assistant = false, loading = false, was = null }) => {
+  if (assistant) return "/events?at=assistant";
   if (loading) return was;
   if (track) { const { repo, track: path, tab } = track.place; return "/events?" + new URLSearchParams({ repo, path, tab, at: "track" }); }
   return home && "/events?" + (home.here ? "repo=" + encodeURIComponent(home.here.root) + "&" : "") + "at=home";
@@ -466,7 +469,7 @@ export function tabEmpty({ tabs, t, pane, rail }) {
   const look = has("chat") ? { label: "Open the chat", tab: "chat" } : boxed && tab.key !== "chat" ? { label: "See its steps", tab: "chat" } : over, plan = has("plan") ? { label: "Read the plan", tab: "plan" } : look;
   const writes = busy ? "The agent is" : "No agent is", small = "This work went straight to the build.";
   const says = {
-    chat: boxed ? ["A Sandboxed run has no chat. Its questions show here.", (rail.ask?.requests ?? []).some((q) => q.typed) ? "You can leave a note for the next step below." : "What it did last is below.", over] : ["No chat.", "No agent on this track can chat now.", over],
+    chat: boxed ? ["No chat yet.", "The assistant opens when this run has a track.", over] : ["No chat.", "No agent on this track can chat now.", over],
     plan: ["No plan.", at === 0 ? "The design comes first." : at === 1 ? writes + " writing it now." : small, at === 0 && has("design") ? { label: "Read the design", tab: "design" } : look],
     design: ["No design.", at === 0 ? (busy ? "The agent is still working on it." : writes + " writing it now.") : has("plan") ? "This work was small enough to start with a plan." : small, plan],
     pr: ["No pull request.", "The agent opens a draft when it starts to build.", plan],

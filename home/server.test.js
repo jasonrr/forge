@@ -813,10 +813,11 @@ test("Stop in the Track rail confirms the run and preserves the repo, track and 
   assert.match(confirm.body, /name="track" value="\/w\/feat-x"/);
   assert.match(confirm.body, /name="tab" value="plan"/);
   assert.doesNotMatch(confirm.body, /name="code"/);
-  assert.ok(!f.calls.some((c) => c.cmd === "muster"));
+  const writes = () => f.calls.filter((c) => c.cmd === "muster" && c.args.slice(0, 2).join(" ") !== "assistant info").map((c) => c.args);
+  assert.deepEqual(writes(), []);
   const token = confirm.body.match(/name="confirmed" value="([^"]+)"/)[1];
   assert.equal((await send({ ...fields, confirmed: token })).headers.location, "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=plan");
-  assert.deepEqual(f.calls.filter((c) => c.cmd === "muster").map((c) => c.args), [["stop", run.card]]);
+  assert.deepEqual(writes(), [["stop", run.card]]);
 });
 
 test("Home displays a failed Stop as escaped text and a confirmed Stop without a worktree", async () => {
