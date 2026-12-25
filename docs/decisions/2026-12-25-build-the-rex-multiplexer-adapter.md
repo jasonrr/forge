@@ -38,3 +38,7 @@ Documented by Rex (https://www.superlogical.com/rex/docs): block and session IDs
 ## Open questions
 
 The live checks must answer these, and the gate records each answer: (1) which of claude, codex, pi and omp stay the block's direct child under `--shell=none`, plain and in a role; (2) which of them send OSC 7501 by themselves; (3) whether a block of the default server has `REX_SERVER`. The Homebrew cask installed app 1.0.2 while the bundled `rex` reports 1.0.1; the gate records the version `rex version` prints.
+
+## Deviations
+
+- T1 commit d4da8fe4 — deviation: rex.py imports its ownership helpers from the sibling tmux.py and harness.py; launch takes a verify callback for the second dispatcher check; the live test uses a stand-in pi found only through the caller PATH — not fixed: none
