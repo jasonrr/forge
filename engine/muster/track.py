@@ -485,6 +485,24 @@ def answered(card, target):
         launcher.append_receipt(runs.run_dir(card), {"event": "answer"}, {"session_id": saved.get("session")}, now)
 
 
+def relay_took(relay_id):
+    """`muster relay send` (Home's chat) gave the relay the person's message: it answers the no-wait question of that
+    relay's session, as a Reply does, so the row stops asking before a busy agent reads it (#973). Best effort: the
+    message was sent, and a record that cannot be read or written never unsays it."""
+    from . import relay
+
+    try:
+        git_dir = git_path((relay.registry(relay_id) or {})["track"], "--absolute-git-dir")
+        card = json.loads((git_dir / core.CARD_FILE).read_text())["card"]
+        for session in sessions(card):
+            address = session.get("address") or {}
+            if ((address.get("multiplexer"), address.get("pane")) == ("relay", relay_id) and not session.get("gone")
+                    and session.get("state") == "asking" and (session.get("ask") or {}).get("nowait")):
+                answered(card, session)
+    except (OSError, ValueError, KeyError, TypeError, core.CommandError) as error:
+        core.log("track", f"relay {relay_id} send: {' '.join(str(error).split())}")
+
+
 def approve(args):
     """`muster approve <card> --expect <id> --allow | --deny [--message <text>]`: answer the pending approval of the run's
     Codex agent through its own server, only when the agent still asks for the command Home drew (--expect: the id from
@@ -613,7 +631,10 @@ def reply(args):
         # the person answered a no-wait question with this message: the row stops asking now, not when a busy agent
         # reads it (#973)
         if target.get("state") == "asking":
-            answered(run["card"], target)
+            try:
+                answered(run["card"], target)
+            except (OSError, ValueError) as error:  # the message was sent: a record that cannot be written never unsays it
+                core.log("track", f"{args.card} reply: {' '.join(str(error).split())}")
 
     inbox = by_inbox(target)
     if inbox:

@@ -970,6 +970,19 @@ def test_a_message_of_the_person_answers_a_late_question(start):
     assert not run.ask(op="answer", request=token, choice=0)["ok"]
 
 
+def test_a_message_leaves_open_a_late_form_the_person_began_to_answer(start):
+    run = idle(start, kind="codex")
+    first = late_question(run, [["Which color?", ["Red"]], ["Which size?", ["Small"]]])
+    assert run.ask(op="answer", request=first, choice=0)["ok"]
+    assert run.ask(op="send", text="a note")["ok"]
+    seen = events(run, lambda e: e["kind"] == "sent")
+    second = [e["request"] for e in seen if e["kind"] == "request"][-1]
+    assert [e["request"] for e in seen if e["kind"] == "request-ended"] == [first]  # the pick of "Red" is kept
+    wait_state(run.id, "blocked")
+    assert run.ask(op="answer", request=second, choice=0)["ok"]
+    wait_state(run.id, "idle")
+
+
 def test_a_queued_answer_to_a_late_question_can_be_forced(start):
     run = idle(start, kind="codex")
     run.ask(op="send", text="LATEWORK " + json.dumps(codex_form([["Which color?", ["Red"]]], late=True)))
