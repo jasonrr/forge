@@ -43,6 +43,14 @@ Without `muster` set up on the machine (no `muster` command, or no `config.toml`
 | Track page | One track in tabs: Design, Plan, PR, Chat and Issues. A design or plan can be edited and saved. A rail beside the tabs shows the track's state. |
 | Chat | The conversation of a Full access agent that runs under the relay or in a terminal: pieces of its log, Send, Stop, and pictures in a message. |
 
+## Settings
+
+Open **Settings** in the rail or at the bottom of a list on a phone. Use **Add repo** to pick a discovered checkout, enter its folder on the machine running Home or clone from GitHub. On first setup, choose who can approve work with a GitHub label and where automated runs open. Review the setup before adding the repo. **Start work** then opens with that repo selected.
+
+A new checkout starts with progress and questions visible in Home. Automatic skill selection starts off. These switches are independent. Existing settings stay in place until you edit them. Personal changes stay in the checkout. Choose **Everyone using Forge in this repo** to review the settings to share and open a pull request. Shared changes apply after merge.
+
+General settings apply to the machine, except for the theme, which belongs to this browser. Changes to the Home service require a restart. Check the address before confirming it. When the saved settings have changed, **Compare changes** lets you choose the saved value or your own edit before saving again.
+
 ## Actions
 
 | Action | What it runs |
@@ -65,7 +73,7 @@ Without `muster` set up on the machine (no `muster` command, or no `config.toml`
 
 ## Who may use it
 
-Every port listens on `127.0.0.1` only. Another device reaches Home through `tailscale serve` on the tailnet port, and each request there must carry a `Tailscale-User-Login` from the `--allow` list. A login on that list can do everything you can in Home, except Release now and Roll back without the code. Release now and Roll back are answered only on a separate port, on a page that runs no script, and need the release code that `muster configure` sets. The full list of controls and the threat each one stops is in [`home/docs/server-and-safety.md`](docs/server-and-safety.md) and in "Web Home" in [`docs/surfaces.md`](../docs/surfaces.md).
+Every port listens on `127.0.0.1` only. Another device reaches Home through `tailscale serve` on the tailnet port, and each request there must carry a `Tailscale-User-Login` from the `--allow` list. A login on that list can do everything you can in Home, except for actions that require the release code. Changes to merge and release rules and to a deploying checkout also need the code on the separate review page. Release now and Roll back are answered only on a separate port, on a page that runs no script, and need the release code that `muster configure` sets. The full list of controls and the threat each one stops is in [`home/docs/server-and-safety.md`](docs/server-and-safety.md) and in "Web Home" in [`docs/surfaces.md`](../docs/surfaces.md).
 
 ## Run and test
 

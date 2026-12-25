@@ -92,7 +92,27 @@ function build(png, dir) {
   const check = { refused: null, from: "2c6b177", to: "6fbf37b", now: null, update: true, will: ["Forge checkout", "Claude Code plugin", "Codex plugin", "muster"], hand: ["pi: the checkout at /Users/someone/" + "long-directory/".repeat(8) + "forge has local changes; run git status there"], same: ["omp plugin"] };
   const update = { state: () => ({ boot: "b1", off: null, run: null }), check: async () => check, running: () => false, start() {} };
   const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", update, links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
-  return { emit: line => emit(line), app: async (req) => { if (req.path === "/events") await hooks.hold; return app(req); }, run, slow, hooks, files, A: f.A, down, repos: f.core.repos, issues: (data) => { const k = f.core.issuesKey(null, "/r/forge"), was = f.store.get(k); f.store.set(k, { at: Date.now(), data: typeof data === "function" ? data(was.data) : data }); return was.data; } }; // GET /events opens, and nothing changes while a page is drawn
+  // Keep writes in memory. The server contract has its own tests with fake external commands.
+  const settings = { first: false, saved: null };
+  function settingsResponse(req) {
+    const info = { path: "/r/harbor", slug: "o/harbor", base: "main" };
+    const repo = { version: "one", configured: true, base: "main", values: { tracking: "on", routing: "on", mode: "ask", lenses: "- Rules: Check the rules." } };
+    if (req.path === "/api/settings/repo") return repo;
+    if (req.path === "/api/settings") return {
+      exists: !settings.first, available: true, home: "/r", machine: "Mac", user: { login: "alice" }, version: "first",
+      repos: settings.first ? [] : [{ path: "/r/forge", slug: "o/forge", base: "main" }], folders: [info.path],
+      values: { agent_kind: "codex", multiplexer: "herdr", branch_prefix: "muster/" },
+      service: { port: 8801, links: [], allow: [], enabled: true, multiplexer: "relay" },
+    };
+    const data = JSON.parse(req.form.get("data"));
+    if (data.action === "inspect") return { ok: true, ...info, repo: { version: "new", configured: false, values: {} } };
+    const stale = !settings.saved;
+    settings.saved = data;
+    return stale ? { ok: false, stale: true, error: "Settings changed." } : { ok: true, path: data.path };
+  }
+  return { settings, emit: line => emit(line), app: async (req) => {
+    if (req.path.startsWith("/api/settings") || (req.path === "/settings" && req.method === "POST")) return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(settingsResponse(req)) };
+    if (req.path === "/events") await hooks.hold; return app(req); }, run, slow, hooks, files, A: f.A, down, repos: f.core.repos, issues: (data) => { const k = f.core.issuesKey(null, "/r/forge"), was = f.store.get(k); f.store.set(k, { at: Date.now(), data: typeof data === "function" ? data(was.data) : data }); return was.data; } }; // GET /events opens, and nothing changes while a page is drawn
 }
 
 // A flat-colour PNG of 2400 x 1600 px: wide enough to overflow a phone if the picture's box does not hold it.
@@ -407,6 +427,59 @@ async function main() {
         for (const l of await run("(" + overlaps + ")()")) lines.push(width + " " + label + ": " + l);
       }
     }
+  }
+
+  async function settingsWalk({ seeded, base, send, run, until }) {
+    const open = async (query, ready = "form h1") => {
+      await send("Page.navigate", { url: base + "/settings" + query });
+      await until("location.search === " + JSON.stringify(query) + " && !!document.querySelector(" + JSON.stringify(ready) + ")");
+      const failed = await run(`!document.querySelector("${ready}") || [document.documentElement, document.querySelector(".settings main")].some(e => e.scrollWidth > e.clientWidth) || /muster/i.test(document.body.innerText)`);
+      if (failed) lines.push("Settings layout or copy: " + query + " " + await run("document.body.innerText.slice(-100)"));
+    };
+    const expect = async (expr, message) => {
+      await until(expr);
+      if (!await run(expr)) lines.push("Settings: " + message + " · " + await run("document.body.innerText.slice(-120)"));
+    };
+    const save = () => run("document.querySelector('button[type=submit]')?.click()");
+    const input = async (label, value) => run(`(() => { const el = document.querySelector('[aria-label="${label}"]'); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    for (const width of [390, 1280]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width === 390 });
+      await open("?section=home");
+      await input("Theme", width === 390 ? "dark" : "light");
+      for (const section of ["agents", "github", "folders", "sandbox"]) await open("?section=" + section);
+      await expect("document.documentElement.dataset.theme === " + JSON.stringify(width === 390 ? "dark" : "light"), "browser theme");
+      for (const tab of ["hooks", "models", "branch", "release"]) await open("?repo=/r/forge&tab=" + tab);
+      await expect("document.body.innerText.includes('Choose Never')", "release explanation");
+      if (shots) writeFileSync(join(shots, "settings-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+    }
+    await open("?repo=/r/forge");
+    await run("document.querySelector('.schoice input').focus()");
+    for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: " ", code: "Space", windowsVirtualKeyCode: 32, ...(type === "keyDown" && { text: " " }) });
+    await save();
+    await expect("!!document.querySelector('[role=alert]')", "stale save");
+    await run("document.querySelector('[role=alert] button')?.click()");
+    await expect("document.querySelector('h1')?.textContent === 'The saved settings changed'", "compare settings");
+    await save();
+    await save();
+    await expect("document.body.innerText.includes('Saved on')", "save after comparing");
+    if (JSON.stringify(seeded.settings.saved?.values) !== '{"tracking":"off"}') lines.push("Settings: tracking changed routing or another setting");
+    seeded.settings.first = true;
+    await open("?add=found");
+    await input("GitHub approver", "pat");
+    await input("Terminal multiplexer", "tmux");
+    await save();
+    for (const i of [1, 2, 0]) await run("document.querySelectorAll('nav a')[" + i + "]?.click()");
+    await run("document.querySelector('.setting button')?.click()");
+    await expect("document.body.innerText.includes('Set up harbor')", "setup");
+    await save();
+    await expect("document.body.innerText.includes('pat can approve work') && !document.body.innerText.includes('Use the default →')", "setup summary and approver");
+    await save();
+    await expect("!!document.querySelector('a[href^=\"/start?\"]')", "add repo");
+    if (await run("document.querySelector('aside').textContent.includes('Set up')")) lines.push("Settings: added repo still needs setup");
+    const saved = seeded.settings.saved;
+    if (saved?.multiplexer !== "tmux" || saved.approver_login !== "pat" || saved.values.routing !== "off" || saved.values.tracking !== "on" || saved.share) lines.push("Settings: first setup choices");
+    await run("document.querySelector('a[href^=\"/start?\"]')?.click()");
+    await expect("document.querySelector('[data-pick=repo][aria-pressed=true]')?.value === '/r/harbor'", "Start work opens the new repo");
   }
 
   async function interactions({ seeded, asks, base, png, events, send, run, until, settle }) {
@@ -1390,7 +1463,7 @@ async function main() {
       seeded.down.add("forge");
       await run("localStorage.removeItem('forge.start')"); // the last choices of the walk before
       await send("Page.navigate", { url: base + "/start?repo=/r/forge" });
-      await is("In Forge when it is off, " + width, place("forge") + "?.disabled + ' ' + " + place("forge") + "?.querySelector('small').textContent", "true muster does not answer on this machine.");
+      await is("In Forge when it is off, " + width, place("forge") + "?.disabled + ' ' + " + place("forge") + "?.querySelector('small').textContent", "true Forge can’t reach agents on this machine.");
       const spot = await run("(() => { const b = " + place("forge") + ".getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()");
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...spot });
       for (const theme of ["light", "dark"]) { await run("document.documentElement.dataset.theme = " + JSON.stringify(theme)); await is("a place that is off looks off, its reason can be read and the pointer changes nothing, " + theme + " " + width, looks, "true true not-allowed rgba(0, 0, 0, 0)"); }
@@ -1556,6 +1629,7 @@ async function main() {
     seeded.slow.open?.();
     await until("!document.querySelector('form.start')");
     if (await run("!!document.querySelector('form.start')")) lines.push("walk: a start that worked left its dialog open");
+    await settingsWalk({ seeded, base, send, run, until });
   }
 }
 

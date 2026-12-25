@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createApp } from "./server.js";
+import { fakeCore, seed } from "./fake.js";
+import { RELEASE_CODE, PLACES } from "./model.js";
+import { NOWHERE } from "./app/logic.js";
+
+test("Settings has an app shell and its own script, with the usual theme", async () => {
+  const f = fakeCore();
+  seed(f);
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
+  for (const path of ["/settings", "/app/settings.js"]) {
+    const r = await app({ method: "GET", path, query: new URLSearchParams(), form: new URLSearchParams(), headers: {} });
+    assert.equal(r.status, 200);
+    if (path === "/settings") assert.match(r.body, /theme.js.*settings.js/s);
+  }
+});
+
+test("Start and the release page use product language", () => {
+  assert.doesNotMatch(JSON.stringify([RELEASE_CODE, PLACES, NOWHERE]), /muster/i);
+});
+
+test("a new checkout gets independent defaults and an existing file keeps its implicit choices", async () => {
+  const { initialHooks, changed } = await import("./app/settings.js");
+  const values = { routing: "on", tracking: "off", mode: "", "build-with": "" };
+  assert.deepEqual(initialHooks({ configured: true, values }), values);
+  assert.deepEqual(changed(values, { ...values, routing: "off" }), { routing: "off" });
+  assert.deepEqual(initialHooks(null), { tracking: "on", routing: "off", mode: "ask", "build-with": "full-access" });
+});
+
+test("sharing a personal file previews mappings and inline lenses alongside the edit", async () => {
+  const { personalPreview } = await import("./app/settings.js");
+  const values = { mode: "ask", "pi-models": "opus=test/model", lenses: "- rules: Follow AGENTS.md", icon: "" };
+  assert.deepEqual(personalPreview(values, { mode: "auto" }), [["pi-models", "opus=test/model"], ["lenses", "- rules: Follow AGENTS.md"]]);
+});

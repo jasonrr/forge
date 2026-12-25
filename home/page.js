@@ -1,3 +1,4 @@
+import { SETTINGS_CSS } from "./settings-page.js";
 // Web Home's HTML: the app's shell, the confirm page for a form's own POST, the release page, and the CSS that the app uses too. Home, Backlog, Start and the Track page are the app (home/app/), drawn from server.js's JSON.
 import { RELEASE_PICKS, isMerge, pickValue, trackState, tabStep, planTasks, ownsTree, deliveryLines, unavailable, handoffParts } from "./model.js";
 import { markdown, markdownLines, markdownPlain } from "./markdown.js";
@@ -231,7 +232,7 @@ button.you,.btn.you{background:var(--you);color:#161618}button.you:hover,.btn.yo
 .bar{padding-top:max(10px,env(safe-area-inset-top))}.dlg{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}.pop.grid,.pop.grid.down.r{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}}
 @media(max-height:520px){.dlg.small{overflow-y:auto}}
 .still *,.still *::before,.still *::after{transition:none!important;animation:none!important}
-@media(min-width:521px){.track .pop.grid{position:fixed;left:auto;right:max(12px,env(safe-area-inset-right));top:auto;bottom:12px;max-width:calc(100vw - 24px)}}@media(pointer:coarse){body{font-size:15px}button,.btn{height:36px;padding:0 12px;font-size:14px}.icon{width:36px;padding:0}.row.dense{min-height:44px}.meta,.sub,.ref,.cap,code{font-size:12px}.note,.said,.foot,.opt .hint{font-size:13px}input[type=text],input[type=password],textarea{height:36px;font-size:16px}textarea{height:auto}.chip{padding:6px 10px;font-size:13px}.pop.grid button{height:36px;font-size:14px}}${LIST_CSS}${FLOOR_CSS}${START_CSS}${TRACK_CSS}`;
+@media(min-width:521px){.track .pop.grid{position:fixed;left:auto;right:max(12px,env(safe-area-inset-right));top:auto;bottom:12px;max-width:calc(100vw - 24px)}}@media(pointer:coarse){body{font-size:15px}button,.btn{height:36px;padding:0 12px;font-size:14px}.icon{width:36px;padding:0}.row.dense{min-height:44px}.meta,.sub,.ref,.cap,code{font-size:12px}.note,.said,.foot,.opt .hint{font-size:13px}input[type=text],input[type=password],textarea{height:36px;font-size:16px}textarea{height:auto}.chip{padding:6px 10px;font-size:13px}.pop.grid button{height:36px;font-size:14px}}${LIST_CSS}${FLOOR_CSS}${START_CSS}${TRACK_CSS}${SETTINGS_CSS}`;
 
 export const layout = (title, body, head = "") =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${head}<title>${esc(title)}</title><link rel="stylesheet" href="/home.css"></head><body>${body}</body></html>`;

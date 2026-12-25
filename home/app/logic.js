@@ -281,12 +281,12 @@ const byRepo = (rows, repos, needs, why) => { // idle: what a heading with no co
 
 // What the list of a view shows: { kind: "rows", groups } or one empty state, { kind, title, text?, act? }. The one place that decides it, so a page is never blank.
 // failed: the last read of Home's own data failed. act: { label, start } (Start work; start is a repository or null), { label, href } or { label, again }.
-const GONE = { kind: "engine", title: "Home cannot reach the engine.", text: "It is not running on your Mac, so Home cannot show what your agents are doing.", act: { label: "Try again", again: true } };
+const GONE = { kind: "engine", title: "Home can’t reach your agents.", text: "Check that Forge is running on this machine.", act: { label: "Try again", again: true } };
 const UNREAD = { kind: "unreached", title: "Web Home does not answer.", text: "Home cannot read its data, so it cannot show what your agents are doing.", act: GONE.act };
 export function screenOf(at, { home = null, backlogs = {}, failed = false, find = {} }) {
   if (!home) return failed ? UNREAD : { kind: "loading", title: "Loading" };
   const repo = filterOf(at, home), known = repo && nameOf(repo, home);
-  if (!home.repos.length) return !home.loaded ? { kind: "loading", title: "Loading" } : home.engineDown ? GONE : { kind: "norepos", title: "No repos found.", text: "Home shows the repos in your forge-repos file, and that file lists none.", act: { label: "Try again", again: true } };
+  if (!home.repos.length) return !home.loaded ? { kind: "loading", title: "Loading" } : home.engineDown ? GONE : { kind: "norepos", title: "No repos found.", text: "Add a repo to see its issues and start work in Home.", act: { label: "Add repo", href: "/settings?add=found" } };
   if (at.view === "backlog") {
     const all = shownRepos(home, repo).map((r) => ({ ...r, b: backlogs[r.root] })), lost = (r) => r.b === "failed" || r.b.stale;
     if (all.some((r) => !r.b)) return { kind: "loading", title: "Loading issues" };
@@ -322,7 +322,7 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false, find 
 export const columnOf = (row) => row.t.phase?.at ?? 0;
 export const floorOf = (groups) => groups.map((g) => ({ ...g, columns: PHASES.map((_, i) => g.rows.filter((r) => columnOf(r) === i)) }));
 // Why Start work is off, or null. home.up: some place, a terminal or Forge, can open an agent. An engine that does not answer turns nothing off: a start in a terminal needs none.
-export const NOWHERE = "No agent can open on this machine now: no Herdr window is open and muster does not answer.";
+export const NOWHERE = "No agent can open on this machine now: no Herdr window is open and Forge can’t reach agents.";
 export const startOff = (home) => (!home ? "Home has not loaded yet" : !home.repos.length ? "No repo to start work in" : home.up ? null : NOWHERE);
 
 // --- Start work: what the person has chosen in the dialog (a pick), and what follows from it. main.js keeps the pick, the dialog draws startSays, and the walk of states.test.js (table 4) calls these and no others. ---

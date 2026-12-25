@@ -28,6 +28,12 @@ No control of the lock is removed without a new design. Each control, with the t
 - [Keys](docs/keys.md) — Read when changing a key, the selection, the focus, a control of a Floor token, a confirm, or the page title.
 - [Design](docs/design.md) — Read when changing CSS, a colour, the theme, a motion, an icon's size or tone, or the layout check.
 
+## Settings page
+
+- `/settings` loads the shell with `app/theme.js` and its own Preact entry point `app/settings.js`. `settings-page.js` contributes styles to `/home.css`. The Settings link lives in the shared rail and phone footer. The Settings menu uses normal page navigation. Setup keeps source switches in the page so the first approver and multiplexer stay put.
+- Keep the version and displayed settings together. Never draw a writable form from a failed read. A new setup checks `configured` before applying defaults. Compare concurrent changes before using the new version. Release codes belong only on the scriptless review origin.
+- The Settings walk in `layout-check.mjs` keeps writes in memory. Use `node --test home/settings-page.test.js home/app.test.js` and `node home/layout-check.mjs --require`.
+
 ## Settings API
 
 - GET /api/settings returns {version,values,exists,repos:[{slug,path,base}],user:{login,id}|null,folders:[path],service,machine,available,home}. Machine is a hostname string, home the user's absolute home directory, base nullable. Values follow engine/muster/config.py DEFAULTS. Only repos are registered. Folders are discovered roots. With no engine available, available is false and local repository editing still works.
