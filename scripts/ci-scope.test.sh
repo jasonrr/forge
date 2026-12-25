@@ -38,6 +38,9 @@ check 'home states' home/states.test.js
 check 'home browser' home/layout-check.mjs
 check engine engine/muster/core.py
 check 'forge engine' engine/muster/relay.py
+check 'forge home engine' engine/tests/contract/inbox/cases.json
+check 'forge home engine' engine/tests/contract/hooks/permission-auto.json
+check 'forge engine' engine/muster/pi_events.ts
 check 'home engine' engine/tests/contract/status/files.json
 check 'home states engine' engine/tests/contract/states/rows.json
 check 'home browser engine' home/page.js engine/new.py

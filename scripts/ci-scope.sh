@@ -16,8 +16,9 @@ while IFS= read -r -d '' status && IFS= read -r -d '' path; do
     README.md|docs/surfaces.md) forge=true; home=true ;;
     docs/*.md) ;;
     engine/tests/contract/states/*) engine=true; home=true; states=true ;;
+    engine/tests/contract/inbox/*|engine/tests/contract/hooks/*) engine=true; forge=true; home=true ;;
     engine/tests/contract/*) engine=true; home=true ;;
-    engine/muster/relay.py) engine=true; forge=true ;;
+    engine/muster/relay.py|engine/muster/pi_events.ts) engine=true; forge=true ;;
     engine/prompts/standards/*|engine/skills/*|engine/muster/claude_inbox/*) all=true ;;
     engine/*) engine=true ;;
     home/states.test.js) home=true; states=true ;;
