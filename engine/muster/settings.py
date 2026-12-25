@@ -1,6 +1,7 @@
 """JSON settings interface for standalone Home."""
 
 import json
+import re
 import sys
 import tomllib
 
@@ -47,14 +48,21 @@ def validate(values):
             raise ValueError("auto_approvers contains a null character")
     for item in values.get("model_names", []):
         name, _, model = item.partition("=")
-        if name.split(":", 1)[0] in ("pi", "omp") and ("/" not in model or model.startswith("/") or model.endswith("/")):
+        if name.split(":", 1)[0].strip() in ("pi", "omp") and ("/" not in model or model.startswith("/") or model.endswith("/")):
             raise ValueError("pi and omp models need provider/model")
+    for key in ("role_prepare_domains", "role_agent_domains"):
+        for domain in values.get(key, []):
+            if not all(re.fullmatch(r"[A-Za-z0-9*](?:[A-Za-z0-9*-]*[A-Za-z0-9*])?", label)
+                       and len(label) <= 63 for label in domain.split(".")) or len(domain) > 253:
+                raise ValueError(f"{key} contains an invalid domain")
     repos = values.get("repos", [])
     slugs = [item.split("=", 1)[0].split("@", 1)[0].lower() for item in repos]
     if len(slugs) != len(set(slugs)):
         raise ValueError("repos names the same repo twice")
     why = configure.problem(values, {})
     if why:
+        if why.startswith(("muster: live_check ", "muster: role_prepare ")):
+            raise ValueError("invalid live_check or role_prepare entry")
         raise ValueError(why)
 
 

@@ -156,3 +156,16 @@ def test_save_follows_config_symlink(tmp_path, monkeypatch, capsys):
     _, initial = call(monkeypatch, capsys, {})
     status, _ = call(monkeypatch, capsys, {'version': initial['version'], 'values': {'label': 'ready'}})
     assert status == 0 and path.is_symlink() and 'ready' in target.read_text()
+
+
+def test_validation_does_not_expose_commands_or_accept_bad_models_and_domains(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('MUSTER_HOME', str(tmp_path))
+    monkeypatch.setattr(configure, 'gh_user', lambda: None)
+    _, initial = call(monkeypatch, capsys, {})
+    good = {'approver_login': 'me', 'approver_id': 7, 'repos': ['o/a']}
+    for changes in ({'live_check': ['wrong/repo=secret-token-123']},
+                    {'model_names': [' pi:sonnet=bare']},
+                    {'role_prepare_domains': ['bad..example']}):
+        status, response = call(monkeypatch, capsys, {'version': initial['version'], 'values': {**good, **changes}})
+        assert status == 1 and 'error' in response
+        assert 'secret-token-123' not in json.dumps(response)
