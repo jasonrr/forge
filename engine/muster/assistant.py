@@ -1,4 +1,4 @@
-"""Private Pi-Bolt conversations keyed by "general" or a Sandboxed run card.
+"""Private Pi-Bolt conversations keyed by "general" or a Sandboxed run ID.
 
 The info command returns availability, stable relay id and state without starting an agent.
 Open reuses or resumes the relay; send, watch, cancel and unqueue use the existing relay commands.
@@ -29,7 +29,7 @@ def private(path):
 def availability(scope):
     """Read current settings without replacing the long-running server's configuration."""
     if not isinstance(scope, str) or (scope != "general" and not carries.ID.fullmatch(scope)):
-        return relay.no("Choose general or a Sandboxed run card.")
+        return relay.no("Choose general or a Sandboxed run ID.")
     if scope != "general":
         try:
             run = runs.load(scope)
