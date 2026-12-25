@@ -25,7 +25,7 @@ async function fixture(t, shared = false, options = {}) {
     if (cmd === 'gh') {
       if (args[0] === 'api') return { code: 0, stdout: JSON.stringify({ login: 'tester', id: 1 }), stderr: '' };
       if (args[0] === 'repo' && args[1] === 'view') return { code: 0, stdout: JSON.stringify({ nameWithOwner: 'owner/repo', defaultBranchRef: { name: 'trunk' }, url: 'https://github.com/owner/repo' }), stderr: '' };
-      if (args[0] === 'pr' && args[1] === 'list') return { code: 0, stdout: JSON.stringify(options.pending ?? []), stderr: '' };
+      if (args[0] === 'pr' && args[1] === 'list') { assert.equal(args[args.indexOf('--limit') + 1], '1000'); return { code: 0, stdout: JSON.stringify(options.pending ?? []), stderr: '' }; }
       if (args[0] === 'pr' && args[1] === 'create') return options.failPr ? { code: 1, stdout: '', stderr: 'secret command details' } : { code: 0, stdout: 'https://github.com/owner/repo/pull/1\n', stderr: '' };
       if (args[0] === 'repo' && args[1] === 'clone') {
         const result = await run('git', ['clone', '-b', 'main', remote, args[3]]);
@@ -235,4 +235,45 @@ test('shared saves also exclude scratch entries locally', async (t) => {
   const exclude = (await git('rev-parse', '--git-path', 'info/exclude')).stdout.trim();
   const text = await readFile(join(root, exclude), 'utf8');
   assert.match(text, /\/\.claude\/worktrees\//); assert.match(text, /\/\.claude\/dispatch-log\.md/);
+});
+
+test('lens editing preserves lists after nested headings and supports CRLF', async (t) => {
+  const { root, api, git } = await fixture(t, true);
+  await writeFile(join(root, '.claude/dev-loop.md'), 'routing: on\r\n# Lenses\r\n- old: Old check.\r\n## Notes\r\n- keep: Other list.\r\n');
+  await git('add', '.claude/dev-loop.md'); await git('commit', '-m', 'nested notes'); await git('push');
+  const before = await api.read(root);
+  assert.equal(before.values.lenses, '- old: Old check.');
+  const result = await api.save({ path: root, version: before.version, values: { lenses: '- new: New check.' }, share: true });
+  const text = (await git('show', `refs/remotes/origin/${result.branch}:.claude/dev-loop.md`)).stdout;
+  assert.match(text, /- new: New check/); assert.match(text, /## Notes\n- keep: Other list/);
+});
+
+test('publishing personal inline lenses retains them without private prose', async (t) => {
+  const { root, api, git } = await fixture(t);
+  await mkdir(join(root, '.claude')); await writeFile(join(root, '.claude/dev-loop.md'), 'routing: off\nprivate: secret\n## Lenses\n- correctness: Check errors.\n## Notes\n- private: secret\n');
+  const before = await api.read(root);
+  const result = await api.save({ path: root, version: before.version, values: { mode: 'auto' }, share: true });
+  const text = (await git('show', `refs/remotes/origin/${result.branch}:.claude/dev-loop.md`)).stdout;
+  assert.match(text, /- correctness: Check errors/); assert.doesNotMatch(text, /private|secret/);
+});
+
+test('tracked lens protection is case insensitive', async (t) => {
+  const { root, api, git } = await fixture(t);
+  await git('checkout', '-b', 'topic'); await mkdir(join(root, 'docs'));
+  await writeFile(join(root, 'docs/Review-Lenses.md'), '- old: Tracked.\n');
+  await git('add', 'docs/Review-Lenses.md'); await git('commit', '-m', 'topic lenses');
+  await writeFile(join(root, 'docs/review-lenses.md'), '- local: Personal.\n');
+  const before = await api.read(root);
+  await assert.rejects(api.save({ path: root, version: before.version, values: { lenses: '- new: New.' }, share: false }), /tracked/);
+});
+
+
+test('CRLF lens documents preserve unrelated sections', async (t) => {
+  const { root, api, git } = await fixture(t, true);
+  await mkdir(join(root, 'docs')); await writeFile(join(root, 'docs/review-lenses.md'), '## Lenses\r\n- old: Check old.\r\n## Notes\r\n- keep: Untouched.\r\n');
+  await git('add', 'docs/review-lenses.md'); await git('commit', '-m', 'CRLF lenses'); await git('push');
+  const before = await api.read(root); assert.equal(before.values.lenses, '- old: Check old.');
+  const result = await api.save({ path: root, version: before.version, values: { lenses: '- new: Check new.' }, share: true });
+  const text = (await git('show', `refs/remotes/origin/${result.branch}:docs/review-lenses.md`)).stdout;
+  assert.match(text, /## Notes\r?\n- keep: Untouched\./); assert.match(text, /- new: Check new\./);
 });

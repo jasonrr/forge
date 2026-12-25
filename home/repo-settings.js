@@ -30,7 +30,7 @@ function validate(values) {
   }
 }
 function lensSection(text) {
-  const match = /^## Lenses[ \t]*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(text);
+  const match = /^#{1,6} Lenses[ \t]*\r?\n([\s\S]*?)(?=^#{1,6} |$(?![\s\S]))/m.exec(text);
   return match ? match[1] : text;
 }
 function replaceLenses(section, lenses) {
@@ -43,7 +43,7 @@ function replaceLenses(section, lenses) {
   return inserted ? result : `${result}${result && !result.endsWith('\n') ? '\n' : ''}${lenses}${lenses ? '\n' : ''}`;
 }
 function updateLenses(text, lenses, requireHeading = false) {
-  const re = /(^## Lenses[ \t]*\n)([\s\S]*?)(?=^## |$(?![\s\S]))/m;
+  const re = /(^#{1,6} Lenses[ \t]*\r?\n)([\s\S]*?)(?=^#{1,6} |$(?![\s\S]))/m;
   if (re.test(text)) return text.replace(re, (_, heading, section) => heading + replaceLenses(section, lenses));
   return requireHeading ? `${text}${text.endsWith('\n') ? '' : '\n'}\n## Lenses\n${lenses}${lenses ? '\n' : ''}` : replaceLenses(text, lenses);
 }
@@ -51,7 +51,7 @@ function parse(text, lensText) {
   const values = Object.fromEntries(names.map((key) => [key, text.match(new RegExp(`^${key}: ([^\\n]*)$`, 'm'))?.[1] ?? '']));
   const tracking = text.split('\n').filter((line) => /^\s*tracking(?:\s*[:=]|\s+(?:on|off)(?:\s|#|$))/.test(line));
   values.tracking = tracking.length ? (tracking.length === 1 && tracking[0] === 'tracking: on' ? 'on' : 'off') : (values.routing === 'on' ? 'on' : 'off');
-  values.lenses = lensText !== null ? lensSection(lensText).split('\n').filter((line) => /^\s*[-*] [^:]+: .+$/.test(line)).join('\n') : (text.match(/^## Lenses[ \t]*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1] ?? '').split('\n').filter((line) => /^[ \t]*[-*] [^:]+: .+$/.test(line)).join('\n');
+  values.lenses = lensText !== null ? lensSection(lensText.replace(/\r/g, '')).split('\n').filter((line) => /^\s*[-*] [^:]+: .+$/.test(line)).join('\n') : (text.match(/^#{1,6} Lenses[ \t]*\r?\n([\s\S]*?)(?=^#{1,6} |$(?![\s\S]))/m)?.[1] ?? '').split('\n').filter((line) => /^[ \t]*[-*] [^:]+: .+$/.test(line)).join('\n');
   return values;
 }
 function update(text, values, oldValues) {
@@ -127,7 +127,7 @@ export function repoSettings(A, script) {
   async function read(path) {
     const { version, shared, sharedLenses, values, ref, file, slug, path: root } = await state(path);
     const base = ref.replace(/^refs\/remotes\/origin\//, '');
-    const prs = base ? JSON.parse(await gh(root, 'pr', 'list', '--repo', slug, '--state', 'open', '--base', base, '--json', 'headRefName,url')) : [];
+    const prs = base ? JSON.parse(await gh(root, 'pr', 'list', '--repo', slug, '--state', 'open', '--base', base, '--limit', '1000', '--json', 'headRefName,url')) : [];
     const pending = prs.find((pr) => pr.headRefName.startsWith('forge/settings-'))?.url;
     return { version, shared, sharedLenses, values, base, file, ...(pending ? { pending } : {}) };
   }
@@ -143,12 +143,12 @@ export function repoSettings(A, script) {
     if (current.shared && !share) throw new Error('These settings are shared; save them through a pull request.');
     if (current.sharedLenses && 'lenses' in values && !share) throw new Error('Review lenses are shared; save them through a pull request.');
     const original = share && !current.shared ? '# dev loop\n' : current.text || '# dev loop\n';
-    const changes = share && !current.shared ? { ...Object.fromEntries(names.filter((key) => current.text.match(new RegExp(`^${key}: `, 'm'))).map((key) => [key, current.values[key]])), ...values } : values;
+    const changes = share && !current.shared ? { ...Object.fromEntries(names.filter((key) => current.text.match(new RegExp(`^${key}: `, 'm'))).map((key) => [key, current.values[key]])), ...(current.lenses === null && current.values.lenses ? { lenses: current.values.lenses } : {}), ...values } : values;
     const newText = update(original, changes, current.values);
     const lensInFile = 'lenses' in values && current.lenses !== null;
     const lensText = lensInFile && (!share || current.sharedLenses) ? current.lenses : '';
-    const newLenses = lensInFile ? updateLenses(lensText, values.lenses) : '';
-    const text = 'lenses' in values && !lensInFile ? updateLenses(newText, values.lenses, true) : newText;
+    const newLenses = lensInFile ? updateLenses(lensText.replace(/\r/g, ''), values.lenses).replace(/\n/g, lensText.includes('\r\n') ? '\r\n' : '\n') : '';
+    const text = 'lenses' in changes && !lensInFile ? updateLenses(newText, changes.lenses, true) : newText;
     const writeSettings = Object.keys(values).some((key) => key !== 'lenses') || !lensInFile;
     const target = await safePath(current.main, current.file);
     const lensTarget = lensInFile ? await safePath(current.main, 'docs/review-lenses.md') : null;
@@ -160,7 +160,7 @@ export function repoSettings(A, script) {
     if (additions.length) await writeFile(excludePath, `${oldExclude}${oldExclude && !oldExclude.endsWith('\n') ? '\n' : ''}${additions.map((f) => `/${f}\n`).join('')}`);
     if (!share) {
       if (writeSettings && await exists(target) && !current.source) throw new Error('An existing settings file would be overwritten.');
-      if (lensTarget && !current.sharedLenses && (await A.exec('git', ['ls-files', '--error-unmatch', '--', 'docs/review-lenses.md'], { cwd: current.path })).code === 0) throw new Error('The review lenses file is tracked on this checkout.');
+      if (lensTarget && !current.sharedLenses && (await A.exec('git', ['ls-files', '--error-unmatch', '--', ':(icase)docs/review-lenses.md'], { cwd: current.path })).code === 0) throw new Error('The review lenses file is tracked on this checkout.');
       if (writeSettings) await mkdir(dirname(target), { recursive: true });
       if ((await state(path)).version !== version) throw stale();
       if (writeSettings) await writeFile(target, text, 'utf8');
