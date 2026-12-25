@@ -40,6 +40,7 @@ class Fake:
         self.primary_root = self.root
         self.bins, self.runs, self.files, self.links = set(bins), dict(runs or {}), dict(files or {}), dict(links or {})
         self.calls, self.effects, self.broken, self.sums, self.environ, self.memo = [], {}, set(), {}, {}, {}
+        self.modes = {}
 
     def which(self, name):
         return "/bin/" + name if name in self.bins else None
@@ -76,8 +77,8 @@ class Fake:
             return REQUIREMENTS.read_text()
         return None
 
-    def write(self, path, text):
-        self.files[str(path)] = text
+    def write(self, path, text, mode=None):
+        self.files[str(path)], self.modes[str(path)] = text, mode
 
     def exists(self, path):
         return str(path) in self.files or str(path) in self.links
@@ -123,6 +124,9 @@ class Script:
         return self.answers.pop(0)
 
     def text(self, message, default=""):
+        return self._next(message)
+
+    def password(self, message):
         return self._next(message)
 
     def select(self, message, choices, default):
@@ -964,6 +968,73 @@ def timers_act_writes_three():
         assert "<key>WorkingDirectory</key><string>/h</string>" in m.files[path], m.files[path]
     booted = calls_of(m, "run", "launchctl", "bootstrap", "gui/501")
     assert len(booted) == 3, m.calls
+
+
+@test
+def machine_writes_a_file_with_its_mode():
+    m = object.__new__(install.Machine)
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "new" / "credential"
+        m.write(path, "one", 0o600)
+        assert path.read_text() == "one" and path.stat().st_mode & 0o777 == 0o600, oct(path.stat().st_mode)
+        path.chmod(0o644)  # an old file with a wider mode
+        m.write(path, "2", 0o600)
+        assert path.read_text() == "2" and path.stat().st_mode & 0o777 == 0o600, oct(path.stat().st_mode)
+        m.write(path, "#!/bin/sh\n", 0o700)
+        assert path.stat().st_mode & 0o777 == 0o700, oct(path.stat().st_mode)
+        plain = Path(folder) / "plain"
+        m.write(plain, "text")
+        assert plain.read_text() == "text"
+
+
+@test
+def questions_ask_for_a_password_with_the_hidden_prompt():
+    class Asked:
+        def __init__(self, answer):
+            self.answer = answer
+
+        def ask(self):
+            return self.answer
+
+    class Hidden:  # questionary, with the hidden prompt only: any other question raises AttributeError
+        answer = "secret"
+
+        def password(self, message):
+            self.message = message
+            return Asked(self.answer)
+
+    questions = object.__new__(install.Questions)
+    questions.q = Hidden()
+    assert questions.password("A password") == "secret" and questions.q.message == "A password"
+    questions.q.answer = None  # Ctrl-C
+    try:
+        questions.password("A password")
+    except KeyboardInterrupt:
+        return
+    raise AssertionError("Ctrl-C did not stop the script")
+
+
+@test
+def load_agent_waits_for_the_old_one_to_stop():
+    m, target = Fake(), "gui/501/com.x.y"
+    m.runs[("launchctl", "print", target)] = (0, "")  # the old agent runs until the second look
+    m.ok(("launchctl", "bootstrap"))
+    looks = []
+
+    def look(fake, argv):
+        looks.append(argv)
+        if len(looks) == 2:
+            fake.runs[("launchctl", "print", target)] = (1, "")
+
+    m.effects[("launchctl", "print", target)] = look
+    with no_pause():
+        assert install.load_agent(m, "com.x.y", "the plist") is True
+    path = "/h/Library/LaunchAgents/com.x.y.plist"
+    assert m.files[path] == "the plist", m.files
+    assert [argv[1] for argv in calls_of(m, "run", "launchctl")] == ["bootout", "print", "print", "bootstrap"], m.calls
+    m.runs[("launchctl", "bootstrap")] = (5, "")
+    with no_pause():
+        assert install.load_agent(m, "com.x.y", "the plist") is False
 
 
 @test

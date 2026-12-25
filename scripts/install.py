@@ -90,10 +90,16 @@ class Machine:
         except (OSError, UnicodeDecodeError):
             return None
 
-    def write(self, path, text):
-        """Write the file, making its folders."""
+    def write(self, path, text, mode=None):
+        """Write the file, making its folders. With a mode, the file has that mode before the text is in it."""
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(path).write_text(text)
+        if mode is None:
+            Path(path).write_text(text)
+            return
+        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        with os.fdopen(fd, "w") as file:
+            os.fchmod(fd, mode)  # the file can be an old one with a wider mode
+            file.write(text)
 
     def exists(self, path):
         """Whether anything is at path."""
@@ -157,7 +163,7 @@ class Machine:
 
 
 class Questions:
-    """The questions, through questionary. Tests pass an object with the same four methods instead."""
+    """The questions, through questionary. Tests pass an object with the same five methods instead."""
 
     def __init__(self):
         import questionary
@@ -173,6 +179,10 @@ class Questions:
 
     def text(self, message, default=""):
         return self._answer(self.q.text(message, default=default))
+
+    def password(self, message):
+        """A question whose answer is not shown."""
+        return self._answer(self.q.password(message))
 
     def select(self, message, choices, default):
         items = [self.q.Choice(title=label, value=value) for value, label in choices]
@@ -790,19 +800,21 @@ def timer_plist(m, label, command, every):
     return plist(label, [m.which("muster"), command], env, extra)
 
 
+def load_agent(m, label, text):
+    """Write a launchd agent's plist and load it, as scripts/install-home.sh loads com.forge.home; whether it loaded."""
+    path, target = agent_plist(m, label), "gui/%d/%s" % (m.uid, label)
+    m.write(path, text)
+    m.run(["launchctl", "bootout", target])
+    for _ in range(10):
+        if m.run(["launchctl", "print", target])[0] != 0:
+            break
+        pause(0.3)
+    return m.run(["launchctl", "bootstrap", "gui/%d" % m.uid, str(path)])[0] == 0
+
+
 def timers_act(m, a, ask):
-    """Write and load the three timers, as scripts/install-home.sh loads com.forge.home."""
-    for label, command, every in TIMERS:
-        path, target = agent_plist(m, label), "gui/%d/%s" % (m.uid, label)
-        m.write(path, timer_plist(m, label, command, every))
-        m.run(["launchctl", "bootout", target])
-        for _ in range(10):
-            if m.run(["launchctl", "print", target])[0] != 0:
-                break
-            pause(0.3)
-        if m.run(["launchctl", "bootstrap", "gui/%d" % m.uid, str(path)])[0] != 0:
-            return False
-    return True
+    """Write and load the three timers."""
+    return all(load_agent(m, label, timer_plist(m, label, command, every)) for label, command, every in TIMERS)
 
 
 def forge_check(m, a):
