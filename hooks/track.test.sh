@@ -62,6 +62,11 @@ check_tracking $'routing: off\ntracking: off' 1
 check_tracking 'routing: on' 0
 check_tracking 'routing: off' 1
 check_tracking $'routing: on\ntracking: maybe' 1
+check_tracking $'routing: on\ntracking off' 1
+check_tracking $'routing: on\ntracking on' 1
+check_tracking $'routing: on\ntracking=off' 1
+check_tracking $'routing: on\ntracking = on' 1
+check_tracking $'routing: on\ntracking progress' 0
 check_tracking $'routing: on\ntracking: on\ntracking: off' 1
 rm "$t/settings/.claude/dev-loop.md"
 (cd "$t/settings" && bash "$here/tracking.sh") >/dev/null 2>&1 && bad "missing settings enabled tracking"

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Tracking consent is independent of routing; older settings inherit routing.
+set -o pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-settings="$(bash "$here/dev-loop.sh")" || exit 1
-if grep -qE '^[[:space:]]*tracking[[:space:]]*:' <<<"$settings"; then
-  [ "$(grep -cE '^[[:space:]]*tracking[[:space:]]*:' <<<"$settings")" = 1 ] && grep -qx 'tracking: on' <<<"$settings"
-else
-  grep -qx 'routing: on' <<<"$settings"
-fi
+bash "$here/dev-loop.sh" | awk '
+  /^[[:space:]]*tracking[[:space:]]*:/ || /^[[:space:]]*tracking[[:space:]]*=/ || /^[[:space:]]*tracking[[:space:]]+(on|off)[[:space:]]*$/ { count++; if ($0 == "tracking: on") enabled = 1 }
+  $0 == "routing: on" { routing = 1 }
+  END { exit !(count ? count == 1 && enabled : routing) }
+'
