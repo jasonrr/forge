@@ -30,15 +30,16 @@ export function run(cmd, args, { cwd, on = null, timeout = 30000, killSignal, in
 
 // A command that prints for a long time (muster relay watch): its stdout by line, its end, and stop(). stderr is ignored.
 export function stream(cmd, args, env = process.env) {
-  const lines = [], ends = [];
+  const lines = [], ends = [], held = []; // held: the lines that came before the first listener (events() gives a stream only when every file has answered)
   let ended = false;
   const child = spawn(cmd, args, { env, stdio: ["ignore", "pipe", "ignore"] });
-  const end = () => { if (!ended) { ended = true; ends.forEach((fn) => fn()); } }; // a command that cannot start ends the stream too
-  createInterface({ input: child.stdout }).on("line", (l) => lines.forEach((fn) => fn(l)));
+  const finish = () => { if (ended && !held.length) ends.splice(0).forEach((fn) => fn()); }; // no end before the held lines
+  const end = () => { if (!ended) { ended = true; finish(); } }; // a command that cannot start ends the stream too
+  createInterface({ input: child.stdout }).on("line", (l) => (lines.length ? lines.forEach((fn) => fn(l)) : held.push(l)));
   child.once("close", end);
   child.once("error", end);
   // an onEnd added after the end still runs
-  return { onLine: (fn) => lines.push(fn), onEnd: (fn) => (ended ? fn() : ends.push(fn)), stop: () => { child.kill("SIGTERM"); } };
+  return { onLine: (fn) => { lines.push(fn); held.splice(0).forEach((l) => fn(l)); finish(); }, onEnd: (fn) => { ends.push(fn); finish(); }, stop: () => { child.kill("SIGTERM"); } };
 }
 
 // The token of a confirm page (actions.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.

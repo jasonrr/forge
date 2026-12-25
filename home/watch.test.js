@@ -128,11 +128,11 @@ test("a stop while events() is still answering stops the streams it gives", asyn
   assert.equal(s.stopped, true);
 });
 
-// Two files with a stream (skip: only the first line of "a" is a full list) and one, "none", that never has one.
+// Two files with a stream (skipFirst: only the first line of "a" is a full list) and one, "none", that never has one.
 function many() {
   const made = [], changes = [], timers = [];
   const make = (name) => { const s = { name, lines: [], ends: [], onLine: (f) => s.lines.push(f), onEnd: (f) => s.ends.push(f), stop() {} }; made.push(s); return s; };
-  const events = async (have) => ["a", "b"].filter((n) => !have.has(n)).map((name) => ({ name, stream: make(name), skipFirst: name === "a" }));
+  const events = async (have) => ["a", "none", "b"].filter((n) => !have.has(n)).flatMap((name) => (name === "none" ? [] : [{ name, stream: make(name), skipFirst: name === "a" }]));
   const f = follow({ events, paths: () => [], onChange: () => changes.push(1), setTimeout: (fn) => { timers.push(fn); return fn; }, clearTimeout: () => {} });
   const push = (i) => { made[i].lines.forEach((fn) => fn("line")); const n = timers.length; timers.splice(0).forEach((fn) => fn()); return n; };
   return { f, made, changes, push };

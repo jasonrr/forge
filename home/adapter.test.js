@@ -299,3 +299,12 @@ test("stream: an onEnd added after the end still runs", async () => {
   let late = 0; s.onEnd(() => late++);
   assert.equal(late, 1);
 });
+
+test("stream: lines that come before the first listener are held for it, and the end comes after them", async () => {
+  const s = stream("sh", ["-c", "echo a; echo b"]), seen = [];
+  s.onEnd(() => seen.push("end"));
+  await new Promise((r) => setTimeout(r, 300)); // the command has ended, and nothing listens for its lines yet
+  s.onLine((l) => seen.push(l));
+  s.onEnd(() => seen.push("late end"));
+  assert.deepEqual(seen, ["a", "b", "end", "late end"]);
+});
