@@ -56,7 +56,7 @@ Without `muster` set up on the machine (no `muster` command, or no `config.toml`
 | Try a failed launch again | `muster recover <card> --background` |
 | Mark an activation done | `muster activated <run> --unverified` |
 | Start a Sandboxed run | `muster launch` with `--design`, `--plan`, `--brief` or `--bug` |
-| Relay chat: send, stop, unqueue, answer, restart, end | `muster relay send`, `cancel`, `unqueue`, `answer`, `restart`, `end` |
+| Relay chat: send, stop, force, unqueue, answer, restart, end | `muster relay send`, `cancel`, `force`, `unqueue`, `answer`, `restart`, `end` |
 | Remove worktree | `git worktree remove` and `git branch -d`, never with force |
 | Start work, Pause, a row's next step | Opens an agent through the multiplexer with the matching skill |
 | Open agent | Inside Herdr, sets the label `forge.open` on the agent's terminal and runs `agent.focus`. In another browser, opens the track's Chat tab, or is disabled with its reason when there is no live chat |

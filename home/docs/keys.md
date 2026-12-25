@@ -12,7 +12,9 @@ After a click or a focus in a track the keys that scroll (`SCROLLS`) scroll it a
 
 j and k move the selection from anywhere but a text field. On the Floor they go line by line, column by column, and h, l and the arrows to the sides go to the nearest row on that side, first in the same line; f is the switch List or Floor where it is drawn.
 
-A text field has every key but Escape, which leaves it (`typing`; the Backlog's search box keeps the focus, and Escape clears its text); a text that waits in a field without the focus blocks no key, because it is kept.
+A text field keeps its keys while focused. Escape leaves the field. In a search box with text it first clears the text.
+
+`/` focuses search on each list. Enter finishes a track search in the current view or submits an issue search on Backlog. While a repository or filter picker is open the browser keeps focus there. Escape closes the picker and restores focus to its button.
 
 Enter and o do nothing without a selected row. Enter never runs in the Done lane and never presses Archive, Try again or a `nokey` button ("Remove worktree", and Done on a Make it live row); a focused link or button keeps its own Enter and Space (but Space on the title of the selected row is the row's: it opens and closes the peek), and a focused summary, select or text field all its keys but Escape (the Backlog's search box too, which holds no new data back).
 

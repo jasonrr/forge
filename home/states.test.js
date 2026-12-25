@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { runs, tracks, statusOf, toneOf, toastOf, trackState } from "./model.js";
 import { TONES } from "./design.js";
 import { tapsOf, held as isHeld, typedOf, nameOf as formName, sentOf, savedMap } from "./app/taps.js";
-import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, homeKey, tabEmpty, toShape, named, leftAs, drawnOf, shownAt, swapped, widthAt, floorOf, FLOOR, railOf, RAIL_PEEK, RAIL_FLOOR, PEEK_MIN, openOf, frameOf, toPeek, toTab, toFull, toClosed, toggled, selectedOf, trackScreen, chatShown, streamOf } from "./app/logic.js";
+import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, clearFilters, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, homeKey, tabEmpty, toShape, named, leftAs, drawnOf, shownAt, swapped, widthAt, floorOf, FLOOR, railOf, RAIL_PEEK, RAIL_FLOOR, PEEK_MIN, openOf, frameOf, toPeek, toTab, toFull, toClosed, toggled, selectedOf, trackScreen, chatShown, streamOf } from "./app/logic.js";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { emptyData } from "./load.js";
@@ -336,7 +336,7 @@ const STEPS3 = [
   { name: "pick a view", params: WHERE.view, can: onList, apply: moves(toView), wants: (a, b, p) => b.view === p && !b.needs },
   { name: "pick a repository", params: WHERE.repo, can: onList, apply: moves(toRepo), wants: (a, b, p) => b.repo === p },
   { name: "switch the grouping", params: [0], can: onList, apply: moves(toGroup), wants: (a, b) => b.group !== a.group },
-  { name: "switch what needs me", params: [0], can: onList, apply: moves(toNeeds), wants: (a, b) => b.view === "home" && b.needs !== a.needs },
+  { name: "switch what needs me", params: [0], can: onList, apply: moves(toNeeds), wants: (a, b) => b.view === "home" && b.needs !== a.needs && b.peek === (a.view === "home" && a.peek) },
   { name: "switch List or Floor", params: [0], can: (v) => onList(v) && v.offered, apply: (w) => { visit(w, placeHref(toShape(at3(w)))); w.shape = at3(w).shape; }, wants: (a, b) => b.drawn !== a.drawn },
   { name: "switch List or Floor and go Back", params: [0], can: (v) => onList(v) && v.offered, apply: (w) => { const to = routeOf(placeHref(toShape(at3(w)))), left = hrefOf(w.leftAs(routeOf(w.href), to)); visit(w, hrefOf(to)); w.shape = at3(w).shape; visit(w, left); }, wants: (a, b) => b.drawn === a.drawn },
   { name: "another tab switches", params: ["list", "floor"], apply: (w, p) => { w.shape = p; }, wants: (a, b, p) => b.chosen === p },
@@ -369,10 +369,27 @@ const VIEWS3 = { "switch List or Floor": [], "switch List or Floor and go Back":
 const walkF = (logic, live = [{ name: "a Floor that was chosen can always be drawn again", by: ["pick a view", "come back", "resize", "open or close the peek"], from: (v) => v.shape === "floor", to: (v) => v.drawn === "floor" }], steps, until) => walk({ init: () => place3(1650, logic, null), view: view3, actions: steps3(FLOOR3, steps), invariants: INVARIANTS3, liveness: live, until });
 const seen3 = walk({ init: () => place3(), view: view3, actions: steps3(VIEWS3), invariants: INVARIANTS3, liveness: LIVE3 }), seenF = walkF();
 
+test("where: Needs you leaves Done and closes its peek", () => {
+  const w = place3(), step = STEPS3.find((s) => s.name === "switch what needs me");
+  visit(w, "/done?peek=/w/i1&tab=plan&q=fix");
+  const before = view3(w);
+  step.apply(w);
+  assert.deepEqual([before.peek, view3(w).peek], [true, false]);
+  assert.equal(step.post(before, view3(w)), null);
+});
+
 test("where: no step breaks its rule, and the filter, the grouping and List or Floor survive each other step", () => assert.deepEqual([...seen3.fails, ...seenF.fails].slice(0, 5), []));
 
 test("where: the walk makes each step of the table and no other, and reaches each value", (t) => {
-  const all = [seen3, seenF];
+  // Walk filters separately to keep the width and theme walks small.
+  const filters = walk({ init: () => place3(), view: at3, actions: [
+    { name: "filter tracks", params: [{ q: "a" }, { status: "work" }], apply: moves((at, pick) => ({ ...at, ...pick })), post: only("filter tracks") },
+    { name: "clear filters", params: [0], apply: moves(clearFilters), post: only("clear filters") },
+  ], invariants: [], liveness: [] });
+  assert.deepEqual(filters.fails, []);
+  assert.equal(filters.nodes.size, 4);
+  for (const { to } of filters.edges.filter((e) => e.action === "clear filters")) assert.deepEqual(to, at3(place3()));
+  const all = [seen3, seenF, filters];
   t.diagnostic(all.map((s) => `${s.nodes.size} states, ${s.edges.length} steps`).join("; "));
   assert.deepEqual([...new Set(all.flatMap((s) => s.edges.map((e) => e.action)))].sort(), WHERE_STEPS.map(([n]) => n).sort());
   for (const [k, list] of Object.entries(WHERE)) assert.deepEqual(list.filter((x) => !all.some((s) => [...s.nodes.values()].some((n) => n.view[k] === x))), [], k);

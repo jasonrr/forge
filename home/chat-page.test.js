@@ -177,6 +177,8 @@ test("said is a user bubble, queued is a form to remove it, sent moves it, unque
   const u = pieces(s, { kind: "said", q: 1, text: "<b>hi</b> **no**", queued: false }, place)[0].html;
   assert.ok(u.includes("&lt;b&gt;hi") && u.includes("**no**") && !u.includes("<strong>"));
   const q = pieces(s, { kind: "said", q: "741-2", text: "later", queued: true }, place)[0];
+  assert.ok(q.html.includes('action="/chat/force"') && q.html.includes("Force send") && q.html.includes("<button disabled"));
+  assert.ok(!pieces(chatState(), { kind: "said", q: "741-2", text: "later", queued: true }, { ...place, term: true })[0].html.includes("/chat/force"));
   assert.ok(q.html.includes('action="/chat/unqueue"') && q.html.includes('name="q" value="741-2"') && q.html.includes("later"));
   const sent = pieces(s, { kind: "sent", q: "741-2" }, place);
   assert.equal(sent.find((p) => p.id === q.id).html, "");
@@ -214,7 +216,6 @@ test("state draws the status piece, and gone ends every open request", () => {
 test("usage and session info change only meta, and the command list draws nothing", () => {
   const s = chatState();
   assert.deepEqual(pieces(s, upd({ sessionUpdate: "usage_update", used: 50, size: 200 }), place).map((p) => p.id), ["meta"]);
-  assert.match(pieces(s, upd({ sessionUpdate: "usage_update", used: 50, size: 200 }), place)[0].html, /data-usage/);
   const m = pieces(s, upd({ sessionUpdate: "session_info_update", model: "Opus <5>" }), place);
   assert.deepEqual(m.map((p) => p.id), ["meta"]);
   assert.ok(m[0].html.includes("Opus &lt;5&gt;") && m[0].html.includes("25%"));
@@ -546,4 +547,14 @@ test("a mockup's path in an agent's message is a link to the Design tab, in a pe
   const h = pieces(chatState(), chunk("see " + path), place)[0].html;
   assert.ok(h.includes('<a href="/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=design#m-x-mockup/page.html">' + path + "</a>"), h);
   assert.doesNotMatch(pieces(chatState(), chunk("see " + path, "user_message_chunk"), place)[0].html, /<a /);
+});
+
+test("model and usage keep the agent and terminal labels", () => {
+  const relay = { id: "s", kind: "claude", model: "claude-sonnet-5-6", term: true, state: "idle" };
+  assert.match(chatTab({ place, relay }), /claude · Sonnet 5\.6 · terminal/);
+  const s = chatState(relay);
+  assert.match(pieces(s, upd({ sessionUpdate: "usage_update", used: 1, size: 2 }), place)[0].html, /claude · Sonnet 5\.6 · terminal · 50%/);
+  assert.match(pieces(s, upd({ sessionUpdate: "session_info_update", model: "<new>" }), place)[0].html, /claude · &lt;new&gt; · terminal · 50%/);
+  assert.deepEqual(pieces(s, upd({ sessionUpdate: "session_info_update" }), place), []);
+  assert.deepEqual(pieces(s, upd({ sessionUpdate: "usage_update" }), place), []);
 });

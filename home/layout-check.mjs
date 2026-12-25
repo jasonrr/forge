@@ -165,7 +165,7 @@ function inPage(width, label) {
     if (document.querySelector(".floor") || label === "home") for (const h of document.querySelectorAll(".fhd:has(h2 .i), .hgh:has(> .i)")) { // v: each repository has its Start work at its name, or the reason why it is off
       const s = h.querySelector("[aria-label^='Start work in ']"); if (!s || !visible(s) || !(s.href || (s.disabled && s.title))) out.push("v: no Start work at " + h.querySelector("h2").textContent);
     }
-    list.scrollTop = 0; document.querySelector(".hscroll")?.scrollTo(0, 0);
+    list.scrollTop = 0;
   }
   if (label.startsWith("track")) { // the open track alone: at every size it fits the window under its own header, one part of it scrolls, and no bar of a phone lies over it
     const track = document.querySelector(".track.page"), pane = [...document.querySelectorAll(".track .tpane")].find(visible), body = document.querySelector(".tbd"), scrolls = (e) => !!e && /^(auto|scroll)$/.test(getComputedStyle(e).overflowY);
@@ -253,7 +253,7 @@ function overlaps() {
     const b = t.getBoundingClientRect(), c = t.closest(".fcell").getBoundingClientRect(), head = document.querySelectorAll(".fcols b")[+t.dataset.column].getBoundingClientRect(), under = t.parentElement.nextElementSibling?.getBoundingClientRect(), valve = t.parentElement.querySelector(".fvl")?.getBoundingClientRect();
     if (Math.abs(c.left - head.left) > 1 || b.left < c.left || b.right > c.right || (under && b.bottom > under.top + 0.5) || (valve && (valve.left < b.right - 2 || valve.right > c.right + 0.5))) out.push("t: a token is not in its column: " + t.dataset.row);
   }
-  for (const line of document.querySelectorAll(".ftok, .fcols, .fhd, .hrow, .hrow2, .hgh, .hcols, .htop, .hstrip, .hnav, .hfilter > a, .hscroll > a")) {
+  for (const line of document.querySelectorAll(".ftok, .fcols, .fhd, .hrow, .hrow2, .hgh, .hcols, .htop, .hnav, .hfilter")) {
     if (!line.checkVisibility()) continue;
     const boxes = [], walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
     const cut = (r, from) => { let { left, right, top, bottom } = r; for (let a = from; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a); if (s.overflowX !== "visible" || s.overflowY !== "visible") { const c = a.getBoundingClientRect(); left = Math.max(left, c.left); right = Math.min(right, c.right); top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); } if (a === line) break; } return { left, right, top, bottom }; };
@@ -456,6 +456,7 @@ async function main() {
     for (let i = 0; i < 200 && !events.some((e) => e.method === "Page.loadEventFired"); i++) await new Promise((r) => setTimeout(r, 50));
     const click = (sel, text = "") => run("(() => { const e = [...document.querySelectorAll(" + JSON.stringify(sel) + ")].find((x) => x.textContent.includes(" + JSON.stringify(text) + ")); e?.click(); return !!e; })()");
     const step = async (what, sel, ready) => {
+      if (sel[0] === "#repos a") await click(".hrepos");
       if (!(await click(sel[0], sel[1]))) return lines.push("walk: nothing to tap for " + what);
       await until(ready);
       if (!(await run(ready))) lines.push("walk: " + what + " did not draw " + ready);
@@ -464,7 +465,7 @@ async function main() {
     await run("window.__same = 1");
     // Where the person is: the filter stays over the views, the grouping is in the address, and a track goes back to the list it was opened from.
     const at = (search, more = "true") => "location.pathname + location.search === " + JSON.stringify(search) + " && " + more;
-    await step("the repository", [".hrail a.hnav", "forge"], at("/?repo=%2Fr%2Fforge", "document.title.endsWith('Home · forge')"));
+    await step("the repository", ["#repos a", "forge"], at("/?repo=%2Fr%2Fforge", "document.title.endsWith('Home · forge')"));
     await step("Backlog", [".hrail a.hnav", "Backlog"], at("/backlog?repo=%2Fr%2Fforge", "document.querySelectorAll('#bl li').length === 12"));
     await step("Home from the rail", [".hrail a.hnav", "Home"], at("/?repo=%2Fr%2Fforge", "!!document.querySelector('.hrow')"));
     await step("Status", [".hflip a.hfw", "Status"], at("/?repo=%2Fr%2Fforge&group=status", "!!document.querySelector('.hrow.hst')"));
@@ -495,10 +496,11 @@ async function main() {
       await send("Page.navigate", { url: base + "/" });
       const open = "[...document.querySelectorAll('button[data-update=open]')].find((b) => b.offsetParent !== null)";
       await until("!!" + open);
+      await run(open + "?.scrollIntoView({ block: 'center' })");
       await run(open + "?.click()");
       await until("!!document.querySelector('.dlg [data-update=update]')");
       if (!(await run("!!document.querySelector('.dlg [data-update=update]')"))) lines.push(width + " update: the box is not drawn");
-      await new Promise((r) => setTimeout(r, 300)); // the box eases in
+      await until("document.querySelector('.dlg.upd')?.getAnimations().length === 0"); // measure after the box eases in
       for (const l of await run("(" + inPage + ")(" + width + ",'update')")) lines.push(width + " update: " + l);
       if (shots) writeFileSync(join(shots, "update-" + width + "x844.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -587,7 +589,7 @@ async function main() {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
       const path9 = beside ? "/?peek=/w/feat-x&tab=chat" : chat9, size9 = width + "x" + height + (beside ? "-peek" : "");
       await go(path9 + "&in=herdr", shown9);
-      await run("document.querySelector('#meta').textContent = 'claude · terminal · 42% of context'");
+      await run("document.querySelector('#meta').textContent = 'claude · Sonnet 5.6 · terminal · 42% of context'");
       if (mobile) for (const fault of await run("(" + (() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect(), label = document.querySelector("#reconnecting");
         const height = box("#log").height, faults = [];
@@ -600,6 +602,10 @@ async function main() {
       const wrong = await run("(() => { const s = document.querySelector('.compose .round').getBoundingClientRect(), o = document.querySelector('.toagent').getBoundingClientRect(), c = document.querySelector('.compose').getBoundingClientRect(), k = document.querySelector('.chatmeta').getBoundingClientRect(); return [c.right > innerWidth + 0.5 && 'the chat box ends outside the window', k.height > 48 && 'metadata wraps', !" + shown9 + " && 'Open agent is not drawn', o.left < s.right && 'Open agent is not right of Send', o.right > innerWidth + 0.5 && 'Open agent ends outside the window', Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send', Math.abs(c.bottom - innerHeight) > 1 && 'the chat box does not end at the bottom of the window'].filter(Boolean).join(', '); })()");
       if (wrong) lines.push("chat " + size9 + ": " + wrong);
       if (!beside) for (const l of await run("(" + inPage + ")(" + width + ",'track plan chat')")) lines.push("chat " + size9 + ": " + l);
+      for (const [button, menu, side] of [["#more", "options", "right"], [".attach", "images", "left"]]) {
+        const at = await run("(() => { const b = document.querySelector('" + button + "'), m = document.getElementById('" + menu + "'); b.click(); const x = b.getBoundingClientRect(), y = m.getBoundingClientRect(); m.hidePopover(); return Math.abs(y.bottom - x.top) < 2 && Math.abs(y." + side + " - x." + side + ") < 2 ? '' : [y.left, y.top].map(Math.round).join(); })()");
+        if (at) lines.push("chat " + size9 + ": the menu of " + button + " opens at " + at + ", not above its button");
+      }
       if (shots) writeFileSync(join(shots, "track-chat-herdr-" + size9 + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       await run("window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') { __posts.push(u); return new Promise(() => {}); } return f(u, o); }; } document.querySelector('.toagent').click()");
       await sure("a tap on the chat's Open agent is held, " + size9, "document.querySelector('.toagent').ariaDisabled === 'true' && __posts.join() === '/focus'");
@@ -615,13 +621,23 @@ async function main() {
     seeded.emit(tool(7, "c", "tool_call_update", "failed"));
     await sure("live activity keeps the nested focus and reading position", "!!document.querySelector('.items .bad') && document.activeElement === focusedRow && focusedRow.parentElement.open && Math.abs(document.querySelector('#log').scrollTop - 10) < 2");
     await sure("working without a draft", "document.querySelector('#stop:enabled').checkVisibility()");
+    seeded.emit(JSON.stringify({ n: 8, kind: "said", q: "1-1", text: "A long queued message ".repeat(20), queued: true, images: [png] }));
+    await sure("queued message offers Force send", "!!document.querySelector('#queued form[action=\"/chat/force\"] button:enabled')");
+    const queueFits = await run("(() => { const row = document.querySelector('.qit'), r = row.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && [...row.querySelectorAll('button')].every(b => { const x = b.getBoundingClientRect(); return x.left >= r.left && x.right <= r.right; }); })()");
+    if (!queueFits) lines.push("chat 410x640: queued message or its controls overflow");
+    seeded.emit(JSON.stringify({ n: 9, kind: "state", state: "blocked" }));
+    await sure("Force send is disabled while blocked", "document.querySelector('#queued form[action=\"/chat/force\"] button:disabled')");
+    seeded.emit(JSON.stringify({ n: 10, kind: "state", state: "working" }));
+    await sure("Force send resumes", "document.querySelector('#queued form[action=\"/chat/force\"] button:enabled')");
+    seeded.emit(JSON.stringify({ n: 11, kind: "unqueued", q: "1-1" }));
+    await sure("removed queue item leaves", "!document.querySelector('.qit')");
     await run("document.querySelector('.entry textarea').focus()");
     await tap("Enter", "\r");
     await sure("Enter never stops", "document.querySelector('#stop:enabled').checkVisibility() && !document.querySelector('.pend')");
     await send("Input.insertText", { text: "Long reply ".repeat(100) });
     await sure("a long draft scrolls and restores Send", "document.querySelector('.entry .round:enabled').checkVisibility() && document.querySelector('#stop').hidden && document.querySelector('.entry textarea').scrollHeight > 400");
     await run("document.querySelector('#more').click();document.querySelector('#stopDraft').focus()");
-    seeded.emit(JSON.stringify({ n: 8, kind: "state", state: "idle" }));
+    seeded.emit(JSON.stringify({ n: 12, kind: "state", state: "idle" }));
     await sure("a disappearing Stop gives focus back", "document.activeElement.id === 'more' && !document.querySelector(':popover-open')");
     await run("const draft = document.querySelector('.entry textarea');draft.value='';draft.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('.attach').focus();document.querySelector('.attach').click()");
     await sure("picture picker opens", "document.activeElement.id === 'choose'");
@@ -734,9 +750,8 @@ async function main() {
     await sure("h back to the first column beside the peek", "document.querySelector('.cur').dataset.column === '0' && document.querySelector('.hlist').scrollLeft === 0 && " + whole(".fline:has(.ftok.cur) .fhd"));
     await tap(" "); await sure("the peek closes", "!document.querySelector('.track')");
     asks(false); await seeded.hooks.onChange();
-    // With only what needs me, the header says so beside a peek too: the link alone would not say what it takes off.
     await size(1100, 900); await go("/?view=floor&needs=1&peek=/w/feat-x", "!!document.querySelector('.track.peek') && !!document.querySelector('.ftok')");
-    await sure("only what needs me, said beside the peek", "((e) => !!e?.checkVisibility() && e.textContent === 'Only what needs you.')(document.querySelector('.htop .fhint')) && " + "((b, h) => b.right <= h.right && b.width > 0)(document.querySelector('.htop .grow ~ *').getBoundingClientRect(), document.querySelector('.htop').getBoundingClientRect())");
+    await sure("Needs you stays active beside the peek", "document.querySelector('.hneeds[aria-current]')?.checkVisibility() && " + whole(".hsearch"));
     for (const l of await run("(" + overlaps + ")()")) lines.push("1100 floor, needs, peek: " + l);
     // The open part of a token, beside the peek: inside the part of the list that is in sight, with the list at its start and at its end. c6 stands in the first column, so at 1100 px its open part has the whole list to fill.
     await size(1100, 900); await go("/?view=floor&peek=/w/feat-x", "!!document.querySelector(\".ftok[data-row*='c6'] [data-open]\")"); await run("document.querySelector(\".ftok[data-row*='c6'] [data-open]\").click()"); await until("!!document.querySelector('.fopen')"); await settle();
@@ -769,14 +784,14 @@ async function main() {
     const listed = await run(keysNow), drawnAs = (view, more = "true") => "new URLSearchParams(location.search).get('view') === '" + view + "' && !!document.querySelector('.floor') === " + (view === "floor") + " && " + more;
     await step("Floor", ["[data-flip=View] a.hfw", "Floor"], drawnAs("floor", keysNow + " === " + JSON.stringify(listed))); // the same tracks in both
     await go("/?view=floor&needs=1", "!!document.querySelector('.ftok')"); await sure("only what needs me, on the Floor", drawnAs("floor", "document.querySelectorAll('.ftok').length > 0 && [...document.querySelectorAll('.ftok')].every((t) => t.matches('.g-needs, .g-stuck'))"));
-    await step("all again", [".htop a.hlink"], keysNow + " === " + JSON.stringify(listed));
+    await step("all again", [".hneeds"], keysNow + " === " + JSON.stringify(listed));
     await size(1099, 900); await sure("the Floor with no room is the list", "!!document.querySelector('.hrow') && !document.querySelector('.floor, [data-flip=View]') && location.search === '?view=floor'");
     await size(1650, 900); await sure("and comes back with its room", drawnAs("floor"));
     await go("/", drawnAs("floor")); await sure("an address that names no view takes the last choice and says so", drawnAs("floor"));
     await step("the logo on Home leaves no second entry for Back", ["a.hlogo"], drawnAs("floor", "navigation.currentEntry.key === " + JSON.stringify(await run("navigation.currentEntry.key"))));
     await step("a repo on the Floor", [".floor a.fnm", "forge"], drawnAs("floor", "document.querySelectorAll('.fline').length === 1 && location.search.includes('repo=')"));
-    await step("a repo where nobody works", [".hrail a.hnav", "second-repository"], "!!document.querySelector('[data-empty=idle]') && !!document.querySelector('[data-flip=View]') && !document.querySelector('.floor')");
-    await step("All repos", [".hrail a.hnav", "All repos"], drawnAs("floor", "document.querySelectorAll('.fline').length >= 2 && !!document.querySelector('.fidle .hb')"));
+    await step("a repo where nobody works", ["#repos a", "second-repository"], "!!document.querySelector('[data-empty=idle]') && !!document.querySelector('[data-flip=View]') && !document.querySelector('.floor')");
+    await step("All repos", ["#repos a", "All repos"], drawnAs("floor", "document.querySelectorAll('.fline').length >= 2 && !!document.querySelector('.fidle .hb')"));
     // From the Backlog to the Floor no list and Floor take each other's place: with no row selected, the Backlog's marked row is not stored as the selected one.
     await run("sessionStorage.removeItem('forge.cur')"); await go("/", drawnAs("floor"));
     await step("the Backlog before any row is selected", [".hrail a.hnav", "Backlog"], "!!document.querySelector('[data-row].cur') && !document.querySelector('.floor')");
@@ -1026,8 +1041,8 @@ async function main() {
     for (const [what, ...taps] of [
       ["closed", [[opener], "!document.querySelector('.hopen')"], [[opener]]],
       ["grouped by status and back", [[".hflip a.hfw", "Status"], at("/?group=status")], [[".hflip a.hfw", "Repo"]]],
-      ["filtered away by another repository", [[".hrail a.hnav", "second-repository"], at("/?repo=%2Fr%2Fsecond-repository")], [[".hrail a.hnav", "All repos"]]],
-      ["under Needs you", [[".hstrip a"], at("/?needs=1")], [[".hstrip a.hlink"]]],
+      ["filtered away by another repository", [["#repos a", "second-repository"], at("/?repo=%2Fr%2Fsecond-repository")], [["#repos a", "All repos"]]],
+      ["under Needs you", [[".hneeds"], at("/?needs=1")], [[".hneeds"]]],
       ["closed by another row", [["[data-row*='c1'] .hmore"], "!!document.querySelector(\"[data-row*='c1'] .hopen\")"], [[opener]]],
       ["left for the Backlog", [[".hrail a.hnav", "Backlog"], at("/backlog")], [[".hrail a.hnav", "Home"]]],
     ]) for (const [sel, ready = kept] of taps) await step("typed text, " + what, sel, ready);
@@ -1055,24 +1070,93 @@ async function main() {
     // Between a phone and a desktop the rail has no room for the links to the other machines.
     await send("Emulation.setDeviceMetricsOverride", { width: 820, height: 800, deviceScaleFactor: 1, mobile: false });
     if (!(await run("[...document.querySelectorAll('.halso a')].some((a) => a.checkVisibility())"))) lines.push("walk: at 820 px no link to another machine is drawn");
-    // The phone's filter row with a mouse: the wheel and a drag scroll the repositories, a drag presses none, and Needs you stays where it is.
-    await send("Emulation.setDeviceMetricsOverride", { width: 400, height: 800, deviceScaleFactor: 1, mobile: false });
-    await step("the logo", ["a.hlogo2"], at("/"));
-    await run("document.querySelector('.hscroll').scrollLeft = 0");
-    const spot = await run("(() => { const b = document.querySelector('.hscroll').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + 20, needs: document.querySelector('.hfilter > a').getBoundingClientRect().left }; })()"), mouse = (type, more) => send("Input.dispatchMouseEvent", { type, x: spot.x, y: spot.y, ...more }), left = () => run("document.querySelector('.hscroll').scrollLeft");
-    await mouse("mouseWheel", { deltaX: 0, deltaY: 60 });
-    await until("document.querySelector('.hscroll').scrollLeft > 20");
-    const wheeled = await left();
-    if (!(wheeled > 20)) lines.push("walk: the wheel does not scroll the repositories");
-    await mouse("mousePressed", { button: "left", buttons: 1, clickCount: 1 });
-    for (const dx of [10, 30, 60]) await mouse("mouseMoved", { x: spot.x + dx, button: "left", buttons: 1 });
-    await mouse("mouseReleased", { x: spot.x + 60, button: "left", clickCount: 1 });
-    if (!((await left()) < wheeled)) lines.push("walk: a drag does not scroll the repositories");
-    if (!(await run(at("/")))) lines.push("walk: a drag pressed a repository");
-    if (await run("[...document.querySelectorAll('.hscroll a')].some((a) => a.draggable)")) lines.push("walk: a drag on a repository takes its link along, and the browser ends the scroll");
-    if ((await run("document.querySelector('.hfilter > a').getBoundingClientRect().left")) !== spot.needs) lines.push("walk: Needs you moved with the repositories");
-    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     if ((await run("window.__same")) !== 1) lines.push("walk: the page loaded again");
+    // The same picker and search at desktop and phone widths. Hit each control where it is painted.
+    const hitFilter = async (sel, ready) => {
+      await run("document.querySelector(" + JSON.stringify(sel) + ")?.scrollIntoView({block:'nearest'})");
+      const p = await mid(sel);
+      if (!p || !(p.x > 0 && p.y > 0)) return lines.push("filters: cannot reach " + sel);
+      await clickAt(p, 1);
+      await sure(sel, ready);
+    };
+    const editing = "document.activeElement.matches('.hsearch input')", noMatch = "!!document.querySelector('[data-empty=nomatch]')";
+    for (const width of [1280, 360]) {
+      await size(width, 500); await go("/", "!!document.querySelector('.hrow')");
+      await hitFilter(".hrepos", "document.querySelector('#repos').open");
+      await tap("Escape"); await sure("Escape returns focus", "document.activeElement.matches('.hrepos')");
+      await hitFilter(".hrepos", "document.querySelector('#repos').open");
+      await hitFilter(".hlookup input", "document.activeElement.matches('.hlookup input')");
+      await send("Input.insertText", { text: "second" });
+      await sure("find a repo", "document.querySelectorAll('#repos a:not([hidden])').length === 1");
+      await hitFilter("#repos a:not([hidden])", "!!document.querySelector('[data-empty=idle]')");
+      await hitFilter(".hrepos", "document.querySelector('#repos').open");
+      await hitFilter("#repos a", "!!document.querySelector('.hrow')");
+      await hitFilter(".hadd", "document.querySelector('#filters').open");
+      await hitFilter("#filters summary", "!!document.querySelector('#filters details[open]')");
+      await hitFilter("#filters a[href*='phase=build']", "!!document.querySelector('.hremove') && !!document.querySelector('.hrow')");
+      await hitFilter(".hfilter>.hremove", "!location.search.includes('phase')");
+      if (width < 640) await hitFilter(".hglass", editing);
+      else { await tap("/", "/"); await sure("search shortcut", editing); }
+      await send("Input.insertText", { text: "unmatched" }); await sure("empty search", noMatch + " && " + editing);
+      if (width < 640) {
+        await run("document.documentElement.style.setProperty('--kb','190px')");
+        await sure("search replaces both bars above keyboard", "!document.querySelector('.hviews').checkVisibility() && document.querySelector('.hsearch').getBoundingClientRect().bottom <= 310");
+        await hitFilter(".hfinish", "document.querySelector('.hsaved').textContent.includes('unmatched') && document.querySelector('.hviews').checkVisibility()");
+        await run("document.documentElement.style.removeProperty('--kb')");
+        await hitFilter(".hsaved .herase", "!!document.querySelector('.hrow')");
+      } else {
+        await tap("Enter", "\r"); await sure("Enter stays on Home", "location.pathname === '/' && " + noMatch);
+        await run("history.back()"); await sure("Back restores rows", "!!document.querySelector('.hrow') && !document.querySelector('.hsearch input').value");
+      }
+    }
+    await size(1280, 800);
+    await go("/done", "!!document.querySelector('.hdn')");
+    await tap("/", "/"); await send("Input.insertText", { text: "unmatched" }); await tap("Enter", "\r");
+    await sure("Enter stays on Done", "location.pathname === '/done' && " + noMatch);
+    for (const clear of [".hsearch .herase", ".hnil .hlink"]) {
+      await go("/backlog?repo=%2Fr%2Fforge&by=agent&label=bug&q=unmatched", "location.pathname === '/backlog' && " + noMatch);
+      await hitFilter(clear, at("/backlog?repo=%2Fr%2Fforge&by=agent&label=bug"));
+    }
+    await size(900, 600);
+    await go("/", "!!document.querySelector('.hrow') && window.__es");
+    await hitFilter(".hrepos", "document.querySelector('#repos').open");
+    await hitFilter(".hlookup input", "document.activeElement.matches('.hlookup input')");
+    await send("Input.insertText", { text: "unmatched" });
+    seeded.repos.push({ root: "/r/another", on: null, error: null, data: emptyData() });
+    await seeded.hooks.onChange();
+    await sure("repo search survives refresh", "!!document.querySelector('#repos[open] [data-repo=another]') && !document.querySelector('#repos a:not([hidden])') && !document.querySelector('#repos p').hidden");
+    seeded.repos.pop();
+    const issuesShown = "document.querySelectorAll('#bl li:not([hidden])').length";
+    await go("/backlog?repo=/r/forge&q=number+2", issuesShown + " === 1");
+    await tap("/", "/"); await tap("Escape"); await tap("Escape");
+    await sure("Escape clears submitted issue search", at("/backlog?repo=%2Fr%2Fforge", issuesShown + " === 12"));
+    await go("/backlog?repo=/r/forge", issuesShown + " === 12");
+    await tap("/", "/"); await send("Input.insertText", { text: "number 2" });
+    await hitFilter(".htop h1", issuesShown + " === 2");
+    await size(390, 600);
+    await sure("narrowing hides no draft issue filter", "!document.querySelector('.hsearch').checkVisibility() && " + issuesShown + " === 12");
+    await size(390, 600); await go("/backlog?repo=/r/forge", "document.querySelectorAll('#bl li').length === 12");
+    await sure("Done counts across repos", "document.querySelector('.hviews [data-view=done] .num')?.textContent === '1'");
+    await hitFilter(".hglass", editing); await send("Input.insertText", { text: "number 2" });
+    await hitFilter(".htop h1", "document.querySelector('.hviews').checkVisibility() && !document.querySelector('.hsearch [name=q]').value && document.querySelectorAll('#bl li:not([hidden])').length === 12");
+    await hitFilter(".hrepos", "document.querySelector('#repos').open");
+    await hitFilter("#repos a", "document.querySelectorAll('#bl li:not([hidden])').length === 13");
+    await go("/backlog?repo=/r/forge&label=bug", "!!document.querySelector('#bl li')");
+    await hitFilter(".hglass", editing); await send("Input.insertText", { text: "Issue number 2" });
+    await sure("live issue count", "document.querySelector('.htop .hresult').textContent.startsWith('1 of ')");
+    await hitFilter(".hsearch .herase", "document.querySelector('.htop .hresult').textContent.startsWith('8 of ')");
+    await hitFilter(".hfinish", "document.querySelector('.hviews').checkVisibility()");
+    await hitFilter(".hneeds", "location.pathname === '/' && location.search.includes('needs=1')");
+
+    await go("/?repo=/r/second-repository&phase=build&pr=yes&q=unmatched", "!!document.querySelector('.hextra')");
+    await size(360, 380);
+    await sure("all hidden filters are counted", "document.querySelector('.hextra').textContent === '+2' && document.querySelector('.hfilter').scrollWidth <= document.querySelector('.hfilter').clientWidth");
+    await hitFilter(".hextra", "document.querySelector('#filters').open");
+    await size(1100, 600);
+    await sure("open filters survive a resize", "document.querySelector('#filters').contains(document.activeElement)");
+    await size(360, 380);
+    await hitFilter("#filters .hreset", "!location.search && !!document.querySelector('.hrow')");
+    await hitFilter("a.hlogo2", at("/"));
     // Direct keys use the controls drawn at each width, and the guide owns focus until Escape.
     await size(1280, 800); await go("/", "!!document.querySelector('.hrow')");
     await run("(() => { const f = window.fetch; window.fetch = (u, o) => String(u).startsWith('/api/track?') ? new Promise((resolve) => { window.__track = () => resolve(f(u, o)); }) : f(u, o); })()");
@@ -1388,8 +1472,8 @@ async function main() {
     }
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     const stray = await run("JSON.parse(sessionStorage['forge.typed'] ?? '[]').map(([k]) => JSON.parse(JSON.parse(k)[0])).filter((name) => name.length < 3).length"); if (stray) lines.push("walk: " + stray + " typed texts are kept under a name that no form has");
-    // Start work: the button and the line beside it both follow the step. Last: the refresh after it empties the seed.
-    const starts = "(() => { const b = document.querySelector('form.start .wfoot button'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === 'Opening the agent…'; })()";
+    // Start work: the button follows the step, and the line beside it says nothing: a step is said in one place. Last: the refresh after it empties the seed.
+    const starts = "(() => { const b = document.querySelector('form.start .wfoot button'); return b?.textContent === 'Opening the agent…' && b.classList.contains('going') && document.querySelector('form.start .said').textContent === ''; })()";
     // The page's stream opens only after the tap is at its step, as on a slow machine (#894).
     let letGo; seeded.hooks.hold = new Promise((r) => { letGo = r; }); seeded.slow.open = null;
     await send("Page.navigate", { url: base + "/start?repo=/r/forge&draft=web-home" });

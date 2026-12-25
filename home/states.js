@@ -175,10 +175,12 @@ export const QUESTION_STEPS = [
 export const WHERE = { page: ["list", "start", "track"], view: ["home", "backlog", "done"], repo: [null, "/r/a", "/r/b"], group: ["repo", "status"], needs: [false, true], shape: [null, "list", "floor"], drawn: ["list", "floor"], offered: [true, false], peek: [false, true], width: [2200, 1650, 1280, 820, 390], theme: ["light", "dark"], rail: ["full", "slim"] };
 // [step, what it can change, the rule]. Whatever else changes is a fault. sel stands beside the table: the selected row, the first one drawn while the person selected none. An address that names no view can take the chosen one (shape) at any step that goes somewhere.
 export const WHERE_STEPS = [
-  ["pick a view", ["view", "needs", "offered", "drawn", "peek", "sel", "rail"], "The filter, the grouping and List or Floor stay. Only Home has \"only what needs me\", so it goes off."],
+  ["pick a view", ["view", "needs", "q", "phase", "status", "runsIn", "pr", "offered", "drawn", "peek", "sel", "rail"], "The repository, grouping and List or Floor stay. View filters go away."],
   ["pick a repository", ["repo", "sel", "rail"], "On each view, and it stays when the view changes."],
+  ["filter tracks", ["q", "phase", "status", "runsIn", "pr", "sel", "rail"], "Search on Home and Done. Other track filters belong to Home. The open tab stays."],
+  ["clear filters", ["repo", "needs", "q", "phase", "status", "runsIn", "pr", "sel", "rail"], "Keep the grouping, List or Floor and the open tab."],
   ["switch the grouping", ["group"], "Repo or Status."],
-  ["switch what needs me", ["view", "needs", "offered", "drawn", "sel", "rail"], "From Backlog or Done it goes to Home with it on."],
+  ["switch what needs me", ["view", "needs", "q", "offered", "drawn", "peek", "sel", "rail"], "From Backlog or Done it closes the peek and goes to Home with it on."],
   ["switch List or Floor", ["shape", "drawn", "rail"], "Only where the switch is drawn. The same tracks, the same selected row, the same typed text. This browser remembers it."],
   ["switch List or Floor and go Back", ["shape"], "One Back leads to the view that was drawn before, also from an address that named none."],
   ["another tab switches", [], "This page's address names its own view."],

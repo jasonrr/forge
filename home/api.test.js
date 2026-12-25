@@ -714,3 +714,15 @@ test("GET /api/backlog names the page of the repository's issues on GitHub, or n
   f.core.repos[0].data.repoUrl = "http://git.example/o/forge";
   assert.equal((await backlog(app)).issuesUrl, null);
 });
+
+test("chat stream keeps relay label through metadata updates", async () => {
+  const { f, app } = trackSetup({ relays: [{ ...RELAY, model: "claude-fable-5-2" }] });
+  let line;
+  f.A.stream = () => ({ onLine: (fn) => { line = fn; }, onEnd() {}, stop() {} });
+  const r = await app(rq({ path: "/chat/events", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&chat=ab12cd34") }));
+  const out = [], close = [];
+  r.stream((s) => out.push(s), (fn) => close.push(fn));
+  line(JSON.stringify({ n: 1, at: 1, kind: "update", update: { sessionUpdate: "usage_update", used: 1, size: 2 } }));
+  assert.match(out.join(""), /claude · Fable 5.2 · 50% of context/);
+  close.forEach((fn) => fn());
+});

@@ -1,5 +1,7 @@
 # The phone's two bars in web Home are lower and made of tinted glass
 
+> Superseded in part (2026-12-24): The glass filter row is 46 px high and opens pickers. Search replaces both bars while typing. See [Filter the current view in Home](2026-12-24-home-filter-toolbar.md).
+
 ## Problem
 
 On a phone (under 640 px) web Home has two floating bars: the filter row, and the three views with the round Start work button. Together they are 112 px high, plus the space under them. They are opaque, and a fade behind them hides the list before it reaches them. Jason wants them lower, and like tinted liquid glass: the list that scrolls behind them stays visible. The example is the Superhuman app on an iPhone.

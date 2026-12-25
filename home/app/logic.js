@@ -45,7 +45,7 @@ export function homeKey(key, rows, cur, { held = false, toast = false, inside = 
   if (typing) return key === "Escape" ? { act: "leave" } : null;
   if (reading && SCROLLS.includes(key)) return null;
   if (key === "Escape") return toast ? { act: "toast" } : open ? { act: "fold" } : track ? { act: "close" } : null;
-  const direct = { "?": "help", "1": "home", "2": "backlog", "3": "done", "[": "previousTab", "]": "nextTab", x: "full", g: "group", t: "theme", "\\": "rail" }[key];
+  const direct = { "/": "search", "?": "help", "1": "home", "2": "backlog", "3": "done", "[": "previousTab", "]": "nextTab", x: "full", g: "group", t: "theme", "\\": "rail" }[key];
   if (direct) return held ? {} : { act: direct };
   if (key === "r") return held ? {} : { act: "refresh" };
   if (key === "n") return held ? {} : { act: "start" };
@@ -185,14 +185,21 @@ export const isList = (page) => VIEWS.some(([v]) => v === page);
 // repo: a repository's root, or null for all. needs is Home's only. shape: "list" or "floor", the address's `view`; not there when the address names none (named).
 // peek and tab are there only while a track is open beside the list: they stay when the list is filtered or grouped, and go with a change of the view.
 const SHAPES = ["list", "floor"];
-export const placeOf = ({ page, params = {} }) => ({ view: page, repo: params.repo ?? null, group: params.group === "status" ? "status" : "repo", needs: page === "home" && params.needs === "1", ...(SHAPES.includes(params.view) ? { shape: params.view } : {}), ...(params.peek === undefined ? {} : { peek: params.peek, tab: params.tab }) });
+const trackParams = (view, params) => {
+  const fields = {};
+  if ((view === "home" || view === "done") && params.q) fields.q = params.q;
+  if (view === "home") for (const { key } of FILTERS) if (params[key]) fields[key] = params[key];
+  return fields;
+};
+export const placeOf = ({ page, params = {} }) => ({ view: page, ...trackParams(page, params), repo: params.repo ?? null, group: params.group === "status" ? "status" : "repo", needs: page === "home" && params.needs === "1", ...(SHAPES.includes(params.view) ? { shape: params.view } : {}), ...(params.peek === undefined ? {} : { peek: params.peek, tab: params.tab }) });
 // find: the Backlog's search, { q, by, label }: it stays while the view and the repository stay.
-export const placeHref = ({ view, repo, group, needs, shape, peek, tab }, find = {}) => hrefOf({ page: view, params: { repo, group: group === "status" ? "status" : null, needs: needs && view === "home" ? "1" : null, view: shape, ...find, peek, tab } });
+export const placeHref = ({ view, repo, group, needs, shape, peek, tab, ...filters }, find = {}) => hrefOf({ page: view, params: { repo, group: group === "status" ? "status" : null, needs: needs && view === "home" ? "1" : null, view: shape, ...trackParams(view, filters), ...find, peek, tab } });
 // The steps. The filter and the grouping survive a change of the view.
 export const toView = ({ repo, group, shape }, view) => ({ view, repo, group, needs: false, ...(shape ? { shape } : {}) });
+export const clearFilters = (at) => ({ ...toView(at, at.view), repo: null, ...(at.peek === undefined ? {} : { peek: at.peek, tab: at.tab }) });
 export const toRepo = (at, repo) => ({ ...at, repo });
 export const toGroup = (at) => ({ ...at, group: at.group === "repo" ? "status" : "repo" });
-export const toNeeds = (at) => ({ ...at, view: "home", needs: !at.needs }); // from another view it goes to Home with it on
+export const toNeeds = (at) => ({ ...(at.view === "home" ? at : toView(at, "home")), needs: !at.needs }); // from another view it goes to Home with it on
 export const toShape = (at) => ({ ...at, shape: at.shape === "floor" ? "list" : "floor" });
 // The route of Home with its view named: an address that names none takes the one this browser chose last (saved). So the address alone always gives the view again.
 export const named = (route, saved) => (route?.page === "home" && !SHAPES.includes(route.params.view) && SHAPES.includes(saved) ? { ...route, params: { ...route.params, view: saved } } : route);
@@ -243,6 +250,19 @@ export function countOf(view, repo, home, backlogs = {}) {
 // The groups of Home by status, in their order: [key, heading, icon]. "Needs you" is its five sub-groups.
 const GROUPS = [["answer", "Answer", "s-answer"], ["review", "Review", "s-review"], ["merge", "Merge", "s-merge"], ["release", "Release", "s-release"], ["other", "Other", "s-you"], ["stuck", "Stuck", "s-stuck"], ["wrap", "Wrapping up", "s-wrap"], ["work", "Working", "s-work"], ["idle", "Idle", null]];
 const groupKey = ({ t: { status } }) => (status.group === "needs" ? status.sub ?? "other" : status.group === "done" ? "idle" : status.group);
+const FILTERS = [
+  { key: "phase", label: "Phase", value: ({ t }) => PHASES[t.phase?.at]?.toLowerCase(), choices: () => PHASES.map((p) => [p.toLowerCase(), p]) },
+  { key: "status", label: "Status", value: groupKey, choices: () => GROUPS.map(([k, label]) => [k, label]) },
+  { key: "runsIn", label: "Runs in", value: ({ t }) => t.runs?.where, choices: () => Object.entries(WHERE) },
+  { key: "pr", label: "Pull request", value: ({ t }) => t.pr ? "yes" : "no", choices: () => [["yes", "Has PR"], ["no", "No PR"]] },
+];
+export const filtersOf = (home) => {
+  const rows = rowsOf(home, "home");
+  return FILTERS.map(({ key, label, value, choices }) => {
+    const values = new Set(rows.map(value));
+    return { key, label, choices: choices().filter(([v]) => values.has(v)) };
+  });
+};
 export const iconOf = (row) => GROUPS.find(([k]) => k === groupKey(row))?.[2] ?? null;
 // Inside a repository: what needs the person first (a release after the rest), then stuck, wrapping up, working, idle.
 const RANK = ["answer", "review", "merge", "other", "release", "stuck", "wrap", "work", "idle"];
@@ -263,7 +283,7 @@ const byRepo = (rows, repos, needs, why) => { // idle: what a heading with no co
 // failed: the last read of Home's own data failed. act: { label, start } (Start work; start is a repository or null), { label, href } or { label, again }.
 const GONE = { kind: "engine", title: "Home cannot reach the engine.", text: "It is not running on your Mac, so Home cannot show what your agents are doing.", act: { label: "Try again", again: true } };
 const UNREAD = { kind: "unreached", title: "Web Home does not answer.", text: "Home cannot read its data, so it cannot show what your agents are doing.", act: GONE.act };
-export function screenOf(at, { home = null, backlogs = {}, failed = false }) {
+export function screenOf(at, { home = null, backlogs = {}, failed = false, find = {} }) {
   if (!home) return failed ? UNREAD : { kind: "loading", title: "Loading" };
   const repo = filterOf(at, home), known = repo && nameOf(repo, home);
   if (!home.repos.length) return !home.loaded ? { kind: "loading", title: "Loading" } : home.engineDown ? GONE : { kind: "norepos", title: "No repos found.", text: "Home shows the repos in your forge-repos file, and that file lists none.", act: { label: "Try again", again: true } };
@@ -275,20 +295,30 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false }) {
     const groups = all.filter((r) => lost(r) || r.b.rows.length).map((r) => ({ key: r.root, root: r.root, label: r.label, icon: r.icon, failed: !!lost(r), rows: lost(r) ? [] : r.b.rows }));
     if (groups.length) return { kind: "rows", groups };
     const invite = all.find((r) => r.b.total)?.b.invite;
-    if (invite) return { kind: "nomatch", title: invite + ".", act: { label: "Clear the search", href: placeHref(at) } };
+    if (invite) return { kind: "nomatch", title: invite + ".", act: { label: "Clear the search", href: placeHref(at, find.q ? { ...find, q: null } : {}) } };
     return { kind: "noissues", title: `No open issues in ${known ?? "any repo"}.`, text: "You can describe the work instead.", act: { label: "Start work", start: repo }, link: all.length === 1 && all[0].b.issuesUrl ? { label: "Open issues on GitHub", href: all[0].b.issuesUrl } : null };
   }
-  const rows = rowsOf(home, at.view, repo), why = unsure(home), where = known ? ` in ${known}` : "", again = { label: "Try again", again: true };
+  const all = rowsOf(home, at.view, repo), why = unsure(home), where = known ? ` in ${known}` : "", again = { label: "Try again", again: true };
+  const picks = at.view === "home" ? FILTERS.filter(({ key }) => at[key]) : [];
+  const narrowed = !!at.q || picks.length > 0;
+  const rows = !narrowed ? all : all.filter((row) => {
+    const { t } = row;
+    return (!at.needs || needsMe(row)) && picks.every(({ key, value }) => value(row) === at[key]) &&
+      (!at.q || matches([t.title, t.branch, t.repo?.label, t.issue, t.pr?.number].join(" ").toLowerCase(), at.q));
+  });
   if (!rows.length && !home.loaded) return { kind: "loading", title: "Loading" };
   if (!rows.length && home.engineDown) return GONE;
   if (!rows.length && why !== null) return { kind: "unknown", title: at.view === "done" ? `Can't tell what was merged${where} this week.` : `Can't tell if an agent is at work${where}.`, text: why, act: again };
+  if (narrowed && !rows.length) return { kind: "nomatch", title: at.q ? `No tracks match “${at.q}”` : "No track matches.", ...(known ? { text: "Searching in " + known } : {}), act: at.q
+    ? { label: "Clear the search", href: placeHref({ ...at, q: "" }) }
+    : { label: "Clear filters", href: placeHref(clearFilters(at)) } };
   if (at.view === "done") return rows.length ? { kind: "rows", groups: [{ key: "done", rows }] }
     : { kind: "nodone", title: `Nothing was merged${where} this week.`, text: "A track shows here after its change is merged and live.", act: { label: "See what is running now", href: placeHref(toView(at, "home")) } };
   if (!rows.length) return known ? { kind: "idle", title: "Idle", text: "A track shows here from its first prompt until it is live.", act: { label: "Start work in " + known, start: repo } }
     : { kind: "first", title: "No agent is at work.", text: "Home shows each agent’s work in your repos, and what needs you.", act: { label: "Start work", start: null } };
-  const shown = at.needs ? rows.filter(needsMe) : rows;
+  const shown = at.needs && !narrowed ? rows.filter(needsMe) : rows;
   if (!shown.length) return { kind: "quiet", ...(why === null ? { title: "Nothing needs you." } : { title: "Can't tell what needs you.", text: why }), act: { label: "Show all tracks", href: placeHref(toNeeds(at)) } };
-  return { kind: "rows", groups: at.group === "status" ? byStatus(shown, at.needs, why) : byRepo(shown, shownRepos(home, repo), at.needs, why) };
+  return { kind: "rows", groups: at.group === "status" ? byStatus(shown, at.needs || narrowed, why) : byRepo(shown, shownRepos(home, repo), at.needs || narrowed, why) };
 }
 // The Floor: the list's own groups by repository, each with its rows in six columns by phase. A row whose phase is not known stands in the first one, and says so.
 export const columnOf = (row) => row.t.phase?.at ?? 0;

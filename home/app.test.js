@@ -6,7 +6,7 @@ import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { EMPTY } from "./model.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, placeHref, toView, toNeeds, clearFilters, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc, UpdateBox, Shortcuts } from "./app/views.js";
@@ -98,7 +98,7 @@ test("routeOf leaves any other address to the browser", () => {
 });
 
 test("homeKey: direct shortcuts respect typing and held keys", () => {
-  for (const [key, act] of [["?", "help"], ["1", "home"], ["2", "backlog"], ["3", "done"], ["[", "previousTab"], ["]", "nextTab"], ["x", "full"], ["g", "group"], ["t", "theme"], ["\\", "rail"]]) {
+  for (const [key, act] of [["/", "search"], ["?", "help"], ["1", "home"], ["2", "backlog"], ["3", "done"], ["[", "previousTab"], ["]", "nextTab"], ["x", "full"], ["g", "group"], ["t", "theme"], ["\\", "rail"]]) {
     assert.deepEqual(homeKey(key, [], null), { act }, key);
     assert.deepEqual(homeKey(key, [], null, { held: true }), {}, key);
     assert.equal(homeKey(key, [], null, { typing: true }), null, key);
@@ -521,11 +521,9 @@ test("main.js: a click that opens a row selects it, and the opened part takes th
   for (const line of ["select(b.dataset.open);", 'inside: !!at(".hopen, .track")', 'root.querySelector(".hopen")?.focus({ preventScroll: true })', 'row?.querySelector(".htt, .hin").scrollIntoView({ block: "nearest" })', "useEffect(() => typed.draw());", "typed.forget(sentAs, sent);", 'if (e.key !== "Escape" && at("summary")) return;']) assert.ok(src.includes(line), line);
 });
 
-test("main.js: Enter and o press what the row marks, n opens Start work, and the wheel is taken only when it scrolls the repositories", () => {
+test("main.js: Enter and o press what the row marks and n opens Start work", () => {
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8");
   for (const line of ['if (r.act === "run") cur?.querySelector("[data-do]")?.click();', 'if (r.act === "open") cur?.querySelector("[data-out]")?.click();', 'if (r.act === "start") root.querySelector("a[data-start]")?.click();']) assert.ok(src.includes(line), line);
-  assert.match(src, /addEventListener\("wheel", onWheel, \{ passive: false \}\)/);
-  assert.ok(src.indexOf("room >= 1") < src.indexOf("e.preventDefault(); s.scrollLeft += by;"));
   assert.match(src, /under: underOf\(here\(\), hrefOf\(named\(listRoute\(read\(LIST\)\), shapeNow\(\)\)\)\)/); // the way back from a track, also after a reload
 });
 
@@ -702,7 +700,7 @@ test("Start: the repositories to pick from, loading, a failed load, a failed rea
   const data = await startData("repo=/r/forge"), says = (said) => { const l = startTree(data, { said, steps: [] }); return [l.filter((n) => /\bsaid\b/.test(n.props.class ?? "")).map((n) => [n.props.class, txt(n)]), l.filter((n) => n.props.class === "wbad").map(txt)]; };
   assert.deepEqual(again(startTree(data, { failed: true })), [["Try again", "/start"]]);
   assert.deepEqual(says({ text: "No.", bad: true, field: null }), [[["said bad", "No."]], []]);
-  assert.deepEqual(says({ text: "Opening the agent…" }), [[["said", "Opening the agent…"]], []]);
+  assert.deepEqual(says(null), [[["said", ""]], []]); // a start on its way: the button says the step, the line nothing
   for (const field of ["repo", "what", "place", "kind", "model"]) assert.deepEqual(says({ text: "No.", bad: true, field }), [[["said bad", ""]], ["No."]], field); // beside its question, once
 });
 
@@ -825,12 +823,12 @@ test("startDrafts says whether a Start work text is kept", () => {
 
 test("Shortcuts: shows only available controls", () => {
   const draw = (available) => txt(all(html`<${Shortcuts} available=${available} back="/" />`).find((n) => n.props?.role === "dialog"));
-  const list = draw({ list: true, peek: true, tabs: true, full: true, group: true, view: true, theme: true, rail: true });
-  for (const word of ["Home", "Next / previous row", "track tab", "full page", "Group", "Light / dark", "rail"]) assert.ok(list.includes(word), word);
+  const list = draw({ list: true, search: true, peek: true, tabs: true, full: true, group: true, view: true, theme: true, rail: true });
+  for (const word of ["Home", "Search", "Next / previous row", "track tab", "full page", "Group", "Light / dark", "rail"]) assert.ok(list.includes(word), word);
   const backlog = draw({ list: true, theme: true });
   assert.ok(!backlog.includes("Toggle peek"));
   const alone = draw({ tabs: true, theme: true });
-  for (const word of ["Next / previous row", "full page", "Group", "rail"]) assert.ok(!alone.includes(word), word);
+  for (const word of ["Search", "Next / previous row", "full page", "Group", "rail"]) assert.ok(!alone.includes(word), word);
 });
 
 test("UpdateBox: what each phase says, and which one button it has", () => {
@@ -1199,9 +1197,9 @@ test("Track: while it loads, when it failed, when it is gone and for a row with 
 
 test("Lists: the open track stands beside the list, or in its place with the rail on its repository", async () => {
   const data = await trackData(), home = JSON.parse(JSON.stringify({ lanes: [], repos: [{ root: "/r/forge", label: "forge", icon: "hammer" }, { root: "/r/b", label: "b", icon: "box" }], loaded: true, countKnown: true, warns: [], links: [], picks: {}, up: true, here: { root: "/r/b" } }));
-  const draw = (frame, route) => all(html`<${Lists} at=${placeOf(routeOf("/?repo=/r/b"))} home=${home} track=${{ frame, route: routeOf(route), under: "/?repo=/r/b", screen: { kind: "track" }, data }} />`), picked = (l) => under(one(l, "nav", "hrail")).filter((n) => /pick/.test(n.props.class ?? "")).map((n) => n.props.title);
+  const draw = (frame, route) => all(html`<${Lists} at=${placeOf(routeOf("/?repo=/r/b"))} home=${home} track=${{ frame, route: routeOf(route), under: "/?repo=/r/b", screen: { kind: "track" }, data }} />`), picked = (l) => under(one(l, "nav", "hrail")).filter((n) => n.props["data-view"] === "home").map((n) => n.props.href);
   const peek = draw("peek", "/?repo=/r/b&peek=/w/feat-x"), page = draw("page", at("design"));
-  assert.deepEqual([peek, page].map((l) => [isClass(l, "hmain").length, isClass(l, "hbar").length, isClass(l, "track").length, l.filter((n) => n.tag === "h1").length, picked(l)]), [[1, 1, 1, 1, ["b"]], [0, 0, 1, 1, ["forge"]]]); // alone: no list, and no bars of a phone over it
+  assert.deepEqual([peek, page].map((l) => [isClass(l, "hmain").length, isClass(l, "hbar").length, isClass(l, "track").length, l.filter((n) => n.tag === "h1").length, picked(l)]), [[1, 1, 1, 1, ["/?repo=%2Fr%2Fb"]], [0, 0, 1, 1, ["/?repo=%2Fr%2Fforge"]]]); // alone: no list, and no bars of a phone over it
   assert.ok(under(one(page, "header", "thd")).some((n) => n.props.href === "/?repo=%2Fr%2Fb")); // back to the filter it came from
   const keys = (l) => under(one(under(one(l, "nav", "hrail")), "div", "hkeys")).filter((n) => n.tag === "kbd").map(txt);
   assert.deepEqual([keys(peek), keys(page)], [["j", "k", "Space", "Enter", "r"], ["Esc", "r"]]); // alone, the rail names only the keys that act there
@@ -1415,4 +1413,22 @@ test("main.js: a mockup's link in the chat opens the Design tab of the same fram
   design.pane.mockups = [{ id: ID, name: "page.html", kind: "html", src: "/mockup" }];
   await late.changed(); // a later read brings it: the reader is not pulled
   assert.deepEqual(late.scrolled, []);
+});
+
+test("track filters round trip with the open tab and stay out of Backlog", () => {
+  const read = (url) => placeOf(routeOf(url)), round = (at) => read(placeHref(at));
+  const base = { view: "home", repo: "/r/a", group: "status", needs: false, shape: "floor", peek: "/w/a", tab: "plan" };
+  const at = read("/?q=fix+it&repo=/r/a&group=status&needs=1&view=floor&peek=/w/a&tab=plan&phase=build&status=work&runsIn=forge&pr=yes");
+  assert.deepEqual(at, { ...base, needs: true, q: "fix it", phase: "build", status: "work", runsIn: "forge", pr: "yes" });
+  assert.deepEqual(round(at), at);
+  const { q, ...rest } = at;
+  assert.deepEqual(round({ ...at, q: "" }), rest);
+  assert.deepEqual(clearFilters(at), { ...base, repo: null });
+  const done = round(toView(at, "done"));
+  assert.deepEqual(done, { view: "done", repo: "/r/a", group: "status", needs: false, shape: "floor" });
+  assert.deepEqual(round({ ...done, q: "foo", status: "work" }), { ...done, q: "foo" });
+  assert.equal(round(toNeeds({ ...done, q: "foo" })).q, undefined);
+  const backlog = read("/backlog?q=foo&by=agent&label=bug&pr=yes");
+  assert.deepEqual(backlog, { view: "backlog", repo: null, group: "repo", needs: false });
+  assert.deepEqual(routeOf(placeHref(backlog, { q: "foo", by: "agent", label: ["bug"] })).params, { q: "foo", by: "agent", label: ["bug"] });
 });

@@ -125,6 +125,7 @@ const wantsJson = (req) => String(req.headers?.accept ?? "").includes("applicati
 const CHAT = {
   "/chat/send": (f, id, pics = []) => (f.get("text")?.trim() || pics.length ? { args: ["relay", "send", id, `--text=${f.get("text") ?? ""}`, ...pics.map((p) => `--image=${p}`)] } : { empty: true }),
   "/chat/stop": (f, id) => ({ args: ["relay", "cancel", id] }),
+  "/chat/force": (f, id) => (queueToken(f.get("q")) ? { args: ["relay", "force", id, "--q", f.get("q")] } : "Bad message token."),
   "/chat/unqueue": (f, id) => (queueToken(f.get("q")) ? { args: ["relay", "unqueue", id, "--q", f.get("q")] } : "Bad message token."),
   "/chat/answer": (f, id) => {
     const request = f.get("request") ?? "", how = f.get("answer"), pick = ["relay", "answer", id, "--request", request];
@@ -596,7 +597,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return { stream: (write, onClose, closed = () => false) => {
         let timer = null, poll = null, child = null, ended = false, quiet = null, caught = false, heard = false, starting = false;
         const opened = Date.now();
-        const state = chatState(), sent = new Map(), held = new Map();
+        const state = chatState(relay), sent = new Map(), held = new Map();
         const cleanup = () => { ended = true; clearTimeout(timer); clearTimeout(poll); clearTimeout(quiet); held.clear(); child?.stop(); };
         onClose(() => { cleanup(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place
         streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1); // counted here, after the handler: a reader that left while Home looked never runs its handlers
@@ -710,7 +711,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const back = go("/track", { repo: form.get("repo"), path: place.track, tab: "chat" });
       await A.look();
       const here = hereOf(form), found = trackOf(here, form.get("track"));
-      if (found && ["/chat/send", "/chat/answer", "/chat/restart"].includes(path)) {
+      if (found && ["/chat/send", "/chat/force", "/chat/answer", "/chat/restart"].includes(path)) {
         const it = found.row.item, no = await core.checkWorktree({ root: it.root, path: it.path, branch: it.branch }, call);
         if (no) return answer(no);
       }

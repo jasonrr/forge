@@ -23,7 +23,7 @@ export const CHAT_CSS = themed(":root{--ok:light-dark(#10b981,#34d399);--fail:li
 #meta{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--f-mute)}
 .whyoff{margin:0;padding:0 8px}
 .compose [popover]{inset:auto auto calc(var(--kb,0px) + 60px) 50%;transform:translateX(-50%);margin:0;max-height:calc(100dvh - var(--kb,0px) - 72px);overflow:auto;padding:5px;background:var(--f-hi);color:var(--f-ink);border:1px solid var(--f-line);border-radius:10px;box-shadow:0 4px 24px var(--f-drop);font-size:13px}
-@supports(bottom:anchor(top)){.compose [popover]{bottom:anchor(top);transform:none;position-try-fallbacks:flip-block}#options{left:auto;right:anchor(right)}#images{left:anchor(left)}}
+@supports(bottom:anchor(top)){.compose [popover]{position-anchor:auto;bottom:anchor(top);transform:none;position-try-fallbacks:flip-block}#options{left:auto;right:anchor(right)}#images{left:anchor(left)}}
 .compose [popover] button{width:100%;justify-content:start;height:38px}
 .compose small{display:block;color:var(--f-mute);padding:4px 10px}
 @container track (max-width:520px){.chat{padding:12px 16px 8px}.entry .toagent{padding:0 4px}}
@@ -77,7 +77,7 @@ const I = {
   stop: svg('<rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor"/>', "", 10), err: svg('<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>', "fail", 16),
 };
 
-export const chatState = () => ({ n: 0, msg: null, thought: null, user: null, tools: new Map(), group: null, pending: new Set(), active: null, live: "", gn: 0, reqs: new Map(), queued: new Map(), model: null, pct: null, last: null });
+export const chatState = (relay = {}) => ({ agent: relay.kind, term: relay.term === true, n: 0, msg: null, thought: null, user: null, tools: new Map(), group: null, pending: new Set(), active: null, live: "", gn: 0, reqs: new Map(), queued: new Map(), model: relay.model, pct: null, last: null });
 
 // An event comes from an agent: any JSON value can be in any field. str and obj take only the type drawing needs; qn only a count.
 const str = (v) => (typeof v === "string" ? v : "");
@@ -109,7 +109,8 @@ function unnamed(text) {
   return { text: paths.length ? text.trim() : text, paths };
 }
 
-const metaPiece = (s) => piece("meta", `<span class="mono" id="meta"${s.model ? "" : " data-usage"}>${esc([s.model, s.pct == null ? null : s.pct + "% of context"].filter(Boolean).join(" · "))}</span>`);
+const modelName = (v) => str(v).replace(/^claude-(opus|sonnet|haiku|fable)-(\d+)-(\d+)$/i, (_, family, major, minor) => family[0].toUpperCase() + family.slice(1) + " " + major + "." + minor);
+const metaPiece = (s) => piece("meta", `<span class="mono" id="meta">${esc([str(s.agent), modelName(s.model), s.term ? "terminal" : "", s.pct == null ? "" : s.pct + "% of context"].filter(Boolean).join(" · "))}</span>`);
 
 const NO_REPLY = "A message cannot be sent to this agent now.";
 // A terminal chat: Send and Stop are always drawn; termControls says which is off and why. data-send-off carries Send's reason to app/chat.js.
@@ -276,8 +277,9 @@ function eventPieces(s, ev, u, kind, place) {
       const images = own ? files(ev.images) : paths, n = images.length;
       if (ev.queued !== true) return [mine("u-" + q, bubble("u-" + q, text, pics(place, images, YOURS)), text, images)];
       s.queued.set(q, { text, images });
+      const force = !place.term && queueToken(q) ? post("/chat/force", fields(place, { q }), "Force send", "pill sm").replace("<button", "<button disabled") : "";
       const remove = queueToken(q) ? post("/chat/unqueue", fields(place, { q }), "Remove", "gh", I.x) : "";
-      return [mine("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${String(q).split("-").at(-1)}</span><span class="t1">${esc(text)}</span>${n ? `<span class="mono">+${n} picture${n === 1 ? "" : "s"}</span>` : ""}${remove}</div>`, text, images)];
+      return [mine("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${String(q).split("-").at(-1)}</span><span class="t1">${esc(text)}</span>${n ? `<span class="mono">+${n} picture${n === 1 ? "" : "s"}</span>` : ""}${force}${remove}</div>`, text, images)];
     }
     case "sent": {
       if (q === null) return [];
@@ -352,12 +354,14 @@ function update(s, u, kind, place, pictures, dropped) { // dropped: the engine c
       return [];
     }
     case "usage_update": {
+      if (typeof u.used !== "number" || typeof u.size !== "number" || u.size <= 0) return [];
       const pct = (u.used / u.size) * 100;
       s.pct = pct >= 0 && pct <= 100 ? Math.round(pct) : null;
       return [metaPiece(s)];
     }
     case "session_info_update":
-      if (typeof u.model === "string") s.model = u.model;
+      if (!str(u.model).trim()) return [];
+      s.model = u.model;
       return [metaPiece(s)];
     case "available_commands_update": case "current_mode_update": return [];
     default: return [row("x-" + ++s.n, `<span class="mono">${esc(kind)}</span>`, " field unk")];
@@ -376,7 +380,7 @@ export const chatTab = ({ place, relay }) => {
 <button type="button" id="latest" class="jump" hidden>Jump to latest</button>
 <div class="compose"><p class="said bad" id="said" hidden></p><div id="queued" class="qlist"></div>${statusHtml(relay.state, relay.why, term ? tp : place)}
 <form id="interrupt" hidden method="post" action="/chat/stop">${hidden(place)}</form>
-<div class="chatmeta"><span class="mono" id="meta">${esc(relay.kind)}${term ? " · terminal" : ""}</span><span class="mono" id="reconnecting" role="status" hidden>Reconnecting…</span></div>
+<div class="chatmeta">${metaPiece(chatState(relay)).html}<span class="mono" id="reconnecting" role="status" hidden>Reconnecting…</span></div>
 <div class="shell"><form method="post" action="/chat/send">${hidden(place)}<div id="thumbs" class="thumbs" role="list" hidden></div><div class="entry" id="entry">
 <button type="button" class="attach" aria-label="Add pictures"${off === null ? "" : " hidden"} popovertarget="images">${svg('<path d="M12 5v14M5 12h14"/>', "", 20)}</button>
 <textarea name="text" rows="1" aria-label="Message" data-ph="${esc(normal)}" placeholder="${esc(ph)}"${dis}></textarea>
