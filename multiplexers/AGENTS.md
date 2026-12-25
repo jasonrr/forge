@@ -4,15 +4,22 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 ## Before a change
 
-Verify any `hc`/`herdr`/`herdr-app`/`orca` flag against `--help` or `--skill` before changing a file under `multiplexers/`.
+Verify any `hc`/`herdr`/`herdr-app`/`orca` flag against `--help` or `--skill`, and any `rex` flag against `rex --help` (`rex help <command>`), before changing a file under `multiplexers/`.
 
 Also read "Agent inbox" in `hooks/AGENTS.md` before you change how `multiplexers/harness.py` sends a message.
 
 ## The multiplexer files
 
-- The Detect of `multiplexers/README.md` picks `multiplexers/herdr-app.md` (`$HC_TERMINAL_ID`), then `herdr.md` (`HERDR_ENV=1`), then `orca.md` (`$ORCA_TERMINAL_HANDLE`), then the windowless `relay.md` (`$MUSTER_RELAY`), else none.
+- The Detect of `multiplexers/README.md` first takes a proven tmux pane, then a proven Rex block (`$REX_BLOCK`, `multiplexers/rex.py detect`, `rex.md`); else it picks `multiplexers/herdr-app.md` (`$HC_TERMINAL_ID`), then `herdr.md` (`HERDR_ENV=1`), then `orca.md` (`$ORCA_TERMINAL_HANDLE`), then the windowless `relay.md` (`$MUSTER_RELAY`), else none.
 - A multiplexer is one file with the same headings; `bash hooks/multiplexers.test.sh` holds the headings and fails on a multiplexer command in a skill.
 - `bash hooks/multiplexers.test.sh` fails on a typed command in a multiplexer file or the coordinate skill, and on herdr every forge start is `multiplexers/harness.py herdr-start`.
+
+## Rex
+
+- An address is the JSON `server`, `instance_id`, `host_id`, `block_id`, `pid`, `started` (`FIELDS` in `multiplexers/rex.py`).
+- IDs are kept and passed in full, never shortened.
+- Nothing is typed into a Rex terminal: the first prompt is a start argument, and a report goes by `harness.py report`.
+- Every call passes `--autostart=false`, so the helper never starts a Rex server.
 
 ## Track bindings
 

@@ -208,7 +208,7 @@ test('forge mode: session.start makes nothing, runs nothing, adds no section', a
   assert.deepEqual(s.every.map(([ms]) => ms), [2000])
 })
 
-for (const name of ['HC_TERMINAL_ID', 'HERDR_ENV', 'ORCA_TERMINAL_HANDLE', 'TMUX']) {
+for (const name of ['HC_TERMINAL_ID', 'HERDR_ENV', 'ORCA_TERMINAL_HANDLE', 'TMUX', 'REX_BLOCK']) {
   test('forge mode registers the tool inside a multiplexer: ' + name, async () => {
     const s = stand({ env: { [name]: '1' } })
     const { fire } = registered()
