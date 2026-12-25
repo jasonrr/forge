@@ -395,7 +395,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const startTimers = () => {
     // ponytail: the engine is read each 5 s while a page is open. A watch on its data dir was tried in the plan and cut: the dir holds every run's sandbox, changes without stop, and its layout is the engine's own. Upgrade when muster can say "changed" itself.
     timers = [
-      every(() => refreshEngine().then(check).then(() => follower?.sync()), 5000), // sync: a multiplexer that came up since is followed (#643)
+      every(() => Promise.all([refreshEngine(), A.poll()]).then(check).then(() => follower?.sync()), 5000), // poll: a multiplexer whose events do not tell every change; sync: a multiplexer that came up since is followed (#643)
 
       every(async () => {
         if (auto) for (const root of new Set([...pageStreams].map((s) => hereOf(s.query)?.root))) { const here = root && { root, on: null }; if (here && Date.now() - last > GH_TTL) refresh(here); }

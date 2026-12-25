@@ -31,6 +31,7 @@ export function fakeCore(over = {}, run = () => ({})) {
     relays: () => [],
     stream: (cmd, args) => fakeStream().make(cmd, args),
     look: async () => {},
+    poll: async () => {},
     digest,
     ...over,
   };

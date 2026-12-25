@@ -335,3 +335,32 @@ test("setTerminal: a default place of Forge stays", async () => {
   A.setTerminal("rex");
   assert.deepEqual([A.first, await A.agentKinds(null)], ["forge", ["relay"]]);
 });
+
+test("poll: only the polled file is read, one read at a time; the other files' rows, up and folders stay", async () => {
+  let release, reads = { a: 0, rex: 0 }, status = "idle", broken = false;
+  const seen = (name, more) => ({ up: true, agents: [{ ...agent, address: name, status }], folders: ["/" + name], spaces: [], ...more });
+  const A = nodeAdapter({ env: { HOME: "/h" }, fs: fsNone, muxes: [
+    file("rex", "terminal", { polled: true, look: async () => { reads.rex++; await new Promise((r) => { release = r; }); if (broken) throw new Error("x"); return seen("rex"); } }),
+    file("a", "forge", { look: async () => { reads.a++; return seen("a"); } }),
+  ] });
+  const first = A.look(); release(); await first;
+  status = "working";
+  const one = A.poll(), two = A.poll();
+  release(); await Promise.all([one, two]);
+  assert.deepEqual(reads, { a: 1, rex: 2 });
+  assert.deepEqual(A.agents(null).map((a) => [a.mux, a.status]), [["rex", "working"], ["a", "idle"]]);
+  assert.deepEqual([A.up("terminal"), A.up("forge")], [true, true]);
+  broken = true;
+  const bad = A.poll(); release(); await bad; // it does not reject
+  assert.deepEqual(A.agents(null).map((a) => a.address), ["rex", "a"]);
+  assert.deepEqual([A.up("terminal"), A.up("forge")], [false, true]);
+  broken = false;
+  const last = A.folders(); release();
+  assert.deepEqual((await last).groups.map((g) => g.paths[0]), ["/rex", "/a"]);
+  const after = A.poll(); release(); await after;
+  assert.deepEqual(reads, { a: 2, rex: 5 });
+});
+
+test("poll: with no polled file, nothing is read", async () => {
+  await adapter(file("a", "terminal", { look: async () => assert.fail("read") })).poll();
+});

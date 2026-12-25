@@ -36,6 +36,7 @@ export function rexMux(exec, env = {}) {
     place: "terminal",
     off: "No Rex server runs on this machine.",
     says: "Opens in a Rex block on your Mac. Has your tools and logins. You can also chat with it here.",
+    polled: true, // rex events reports no change of program status, so the 5 s timer reads Rex
     async look() {
       const list = await listed();
       up = !!list?.up;

@@ -90,7 +90,7 @@ It also sends `progress` with `{"tap","text"}`, the step the work of a tap is at
 
 `tapId` in `server.js` drops a `tap` that is no UUID (threat: a form value written into an event stream could start an event of its own), and nothing is looked up by it. The loader core says a step through `say` in the options of a start or `call.say`; a POST without the JSON header, or without a tap id, says none, and a quick engine action has none.
 
-`watch.js` follows the event stream of each multiplexer file that has one (`events`: `hc events` when `herdr-app status` works; `rex events` when the last look found a Rex server, which reports no change of program status; the relay has none, so with only the relay it follows no agents; a stream that ended starts again at the next 5 s sync) and each open track's `docs/` and `HEAD` log; the engine is read each 5 s while a page is open; GitHub data keeps its 60 s cache.
+`watch.js` follows the event stream of each multiplexer file that has one (`events`: `hc events` when `herdr-app status` works; `rex events` when the last look found a Rex server, which reports no change of program status; the relay has none, so with only the relay it follows no agents; a stream that ended starts again at the next 5 s sync) and each open track's `docs/` and `HEAD` log; the engine is read each 5 s while a page is open, and so is each file with `polled` (Rex), so a Rex server that came up is followed at the next tick; GitHub data keeps its 60 s cache.
 
 The app follows `GET /events?at=home` and gets `/api/home` again on `changed` and each minute while it has no stream or its last load failed; on that timer it also opens a stream again that one bad answer closed for good.
 

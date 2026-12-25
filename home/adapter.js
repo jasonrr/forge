@@ -53,14 +53,21 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
   const starter = (how) => { const p = how || place; return (p === "terminal" && terminal) || muxes.find((m) => m.place === p); };
   const NOBODY = "No program opens that agent.";
   const kept = new Map(); // by file name: its last good agents
-  let up = new Map(), folders = [], relays = [];
-  const look = async () => {
-    const seen = await Promise.all(muxes.map((m) => m.look().catch(() => null)));
-    seen.forEach((now, i) => { if (now?.agents) kept.set(muxes[i].name, now.agents); }); // a list that could not be read keeps the last one
-    up = new Map(seen.map((now, i) => [muxes[i].name, !!now?.up]));
-    folders = seen.flatMap((now) => now?.folders ?? []);
+  const up = new Map(), dirs = new Map(); // by file name, so a read of some files leaves the others as they were
+  let relays = [], polling = null;
+  const read = async (files) => {
+    const seen = await Promise.all(files.map((m) => m.look().catch(() => null)));
+    seen.forEach((now, i) => {
+      const { name } = files[i];
+      if (now?.agents) kept.set(name, now.agents); // a list that could not be read keeps the last one
+      up.set(name, !!now?.up);
+      dirs.set(name, now?.folders ?? []);
+    });
     relays = seen.find((now) => now?.relays)?.relays ?? relays;
   };
+  const look = () => read(muxes);
+  // The files whose event stream does not tell every change (polled). A read can take longer than the 5 s between two calls, so one that runs is shared.
+  const poll = () => (polling ??= read(muxes.filter((m) => m.polled)).catch(() => {}).finally(() => { polling = null; }));
   return {
     exec,
     digest,
@@ -111,8 +118,10 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     },
     scratch: async () => { const dir = join(tmpdir(), "forge-merge"); await fs.mkdir(dir, { recursive: true }); return dir; },
     look,
+    poll,
     folders: async () => {
       await look();
+      const folders = muxes.flatMap((m) => dirs.get(m.name) ?? []);
       return { groups: [...folders.map((p) => ({ on: null, paths: [p] })), ...await localFolders(fs, env.HOME, `${env.HERDR_APP_HOME ?? `${env.HOME}/.config/herdr-app`}/forge-repos`)], machines: [], ready: true };
     },
     agents: (on) => (on ? [] : muxes.flatMap((m) => (kept.get(m.name) ?? []).map((a) => ({ ...a, mux: m.name })))),
