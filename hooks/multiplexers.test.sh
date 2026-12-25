@@ -156,7 +156,7 @@ TYPED='herdr agent (prompt|send-keys|start)|herdr pane (run|send-text|send-keys)
 ALLOWED_TYPED=(
 '    orca terminal create --worktree "path:<checkout>" --command '"'"'sh "<plugin>/multiplexers/codex-start.sh" codex --dangerously-bypass-approvals-and-sandbox -- "Read .forge-brief.md in this folder, delete it, then follow it."'"'"' --json'
     '    orca terminal create --worktree "path:<checkout>" --command '"'"'env FORGE_NEVER_ASK=1 claude --permission-mode auto -- "Read .forge-brief.md in this folder, delete it, then follow it."'"'"' --json'
-    '    orca terminal create --worktree "path:<folder>" --title <name> --command '"'"'<command>; echo "exit=$?"'"'"' --json'
+    '    orca terminal create --worktree "path:<folder>" --title <name> --command "sh -c '"'"'trap : INT; <command>; echo exit=\$?'"'"'" --json'
 )
 typed=$({ grep -nE -- "$TYPED" multiplexers/*.md engine/skills/coordinate/SKILL.md || true; } | while IFS= read -r hit; do
   for ok in "${ALLOWED_TYPED[@]+"${ALLOWED_TYPED[@]}"}"; do [ "${hit#*:*:}" = "$ok" ] && continue 2; done

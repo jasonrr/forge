@@ -73,7 +73,7 @@ Then `herdr agent wait <pane-id> --until done --timeout 600000`, and read the fi
 
 Not proven live.
 
-- **Start:** `python3 <plugin>/multiplexers/harness.py herdr-start "$HERDR_WORKSPACE_ID" <folder> <name> -- sh -c '<command>; echo "exit=$?"'`. The command is the pane's own program in a new tab labelled `<name>`, and nothing is typed. It prints the pane id. Exit 1: nothing was made, a failed Start. Exit 2: the tab may exist, so look with `herdr pane list --workspace "$HERDR_WORKSPACE_ID"` and never start again on a guess; with no such tab it is a failed Start.
+- **Start:** `python3 <plugin>/multiplexers/harness.py herdr-start "$HERDR_WORKSPACE_ID" <folder> <name> -- sh -c 'trap : INT; <command>; echo "exit=$?"'`. The `trap` keeps the `exit=` line after ctrl+c. The command is the pane's own program in a new tab labelled `<name>`, and nothing is typed. It prints the pane id. Exit 1: nothing was made, a failed Start. Exit 2: the tab may exist, so look with `herdr pane list --workspace "$HERDR_WORKSPACE_ID"` and never start again on a guess; with no such tab it is a failed Start.
 - **Link:** when `~/.forge/person-terminal` has a line `herdr <address>`: that address, with nothing added. It opens herdr, and the person picks the tab `<name>`. Else none.
 - **Read:** `herdr pane read <pane-id> --source recent --lines 40`: the output, then a line `exit=<code>`. Without that line it still waits.
 - **End:** `herdr pane close <pane-id>`. Only this pane.
