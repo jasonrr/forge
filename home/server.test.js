@@ -1252,7 +1252,7 @@ const mockSetup = ({ listed = [MOCK, "x-mockup/notes.md"], texts = { [MOCK]: PAG
   return { f, app, query, get: (over, headers = {}) => app(rq({ path: "/mockup", query: query(over), headers })) };
 };
 const MOCK_HEAD = { "content-type": "text/html; charset=utf-8", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" };
-const MOCK_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+const MOCK_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'";
 
 test("GET /mockup: an HTML mockup of the track's fresh list, with a policy that takes scripts and the origin away", async () => {
   const s = mockSetup();
@@ -1272,6 +1272,11 @@ test("GET /mockup: anything else is the same 404", async () => {
   notHere(await mockSetup({ texts: { [MOCK]: "é".repeat(MOCK_MAX / 2 + 1) } }).get(), "over 256 KiB");
   assert.equal((await mockSetup({ texts: { [MOCK]: "x".repeat(MOCK_MAX) } }).get()).status, 200);
   notHere(await mockSetup({ texts: {} }).get(), "the reader throws");
+  const limited = mockSetup(), limits = [];
+  const read = limited.f.A.readText;
+  limited.f.A.readText = (p, on, limit) => { limits.push(limit); return read(p, on); };
+  await limited.get();
+  assert.deepEqual(limits, [MOCK_MAX], "the reader is told the limit");
   assert.equal((await s.app({ ...rq({ path: "/mockup", query: s.query() }), release: true })).status, 404);
 });
 

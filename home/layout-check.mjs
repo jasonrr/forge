@@ -374,7 +374,7 @@ async function main() {
           const at = () => events.findLast((e) => e.method === "Network.responseReceived" && new URL(e.params.response.url).pathname === "/mockup")?.params;
           for (let i = 0; i < 100 && !(at() && events.some((e) => e.method === "Network.loadingFinished" && e.params.requestId === at().requestId)); i++) await new Promise((r) => setTimeout(r, 50));
           const got = at(), header = got && Object.entries(got.response.headers).find(([k]) => k.toLowerCase() === "content-security-policy")?.[1];
-          if (got?.response.status !== 200 || header !== "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:") lines.push(width + " " + label + ": the mockup's answer is " + got?.response.status + " with the policy " + header);
+          if (got?.response.status !== 200 || header !== "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'") lines.push(width + " " + label + ": the mockup's answer is " + got?.response.status + " with the policy " + header);
           let body = got && (await send("Network.getResponseBody", { requestId: got.requestId }).catch(() => null))?.body;
           if (got && !body) { // Chrome can give a sandboxed frame a process of its own: the page's session then has no body, so read it in the frame's target
             const frameTarget = (await send("Target.getTargets", { filter: [{ type: "iframe" }] })).targetInfos.find((t) => new URL(t.url).pathname === "/mockup");

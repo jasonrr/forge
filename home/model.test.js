@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync, symlinkSync, renameSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { ICONS } from "./app/icons.js";
@@ -445,13 +445,15 @@ test("REPO_SCRIPT: runs against a real repo with a linked worktree (a space in i
     for (const f of ["a.html", "b.md", "shot.png", "Bad.html", "sub/c.html"]) writeFileSync(`${mock}/${f}`, f);
     symlinkSync("a.html", `${mock}/l.html`);
     writeFileSync(`${wt}/docs/plans/2026-01-01-x.md`, "plan"); // untracked
+    writeFileSync(`${wt}/docs/decisions/2026-01-04-a.md`, "a"); git(wt, "add", "docs/decisions/2026-01-04-a.md");
+    renameSync(`${wt}/docs/decisions/2026-01-04-a.md`, `${wt}/docs/decisions/2026-01-04-b.md`); // staged, then renamed with plain mv: only the new name
     mkdirSync(`${root}/docs/decisions`, { recursive: true }); writeFileSync(`${root}/docs/decisions/2026-02-02-draft.md`, "d");
     const r = parseRepo(execFileSync("sh", ["-c", REPO_SCRIPT], { cwd: root }).toString());
     assert.equal(r.base, "main");
     assert.deepEqual(parseWorktrees(r.porcelain).map((w) => [w.path, w.branch]), [[root, "main"], [wt, "feat/x"]]);
     assert.deepEqual(drafts(r.status), [{ slug: "draft", design: "docs/decisions/2026-02-02-draft.md", plan: null }]);
     const p = r.per[wt];
-    assert.deepEqual(p.files, ["docs/decisions/2026-01-01-x.md", "docs/decisions/2026-01-03-z.md", "docs/plans/2026-01-01-x.md"]);
+    assert.deepEqual(p.files, ["docs/decisions/2026-01-01-x.md", "docs/decisions/2026-01-03-z.md", "docs/decisions/2026-01-04-b.md", "docs/plans/2026-01-01-x.md"]);
     assert.equal(p.ahead, 1); assert.ok(p.age > 1600000000); assert.equal(p.designText, "@@claudebase #14\nCloses #12 and #13\nIssue: #7");
     assert.deepEqual(p.mockups, ["2026-01-01-x-mockup/a.html", "2026-01-01-x-mockup/b.md", "2026-01-02-y-mockup/c.html", "n-mockup/o.html", "z-mockup/s.html"]);
     assert.deepEqual(execFileSync("sh", mockListArgs(wt, r.base), { cwd: dir }).toString().trim().split("\n"), p.mockups); // the path holds a space

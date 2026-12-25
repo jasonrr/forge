@@ -920,15 +920,18 @@ test("trackDetail: says what it could not read", async () => {
 });
 
 test("trackDetail: the design tab reads the new mockups of the worktree, with no design too", async () => {
-  const printed = "x-mockup/a.html\nx-mockup/b.md\nx-mockup/big.html\n../../etc/passwd\nx-mockup/Bad Name.html\nx-mockup/../y.html\n", read = [];
-  const f = fake((cmd) => (cmd === "sh" ? ok(printed) : bad), { readText: async (p) => { read.push(p); return p.endsWith("big.html") ? "é".repeat(131073) : "text of " + p; } });
+  const printed = "x-mockup/a.html\nx-mockup/b.md\nx-mockup/big.html\nx-mockup/huge.html\n../../etc/passwd\nx-mockup/Bad Name.html\nx-mockup/../y.html\n", read = [];
+  const limits = [];
+  const f = fake((cmd) => (cmd === "sh" ? ok(printed) : bad), { readText: async (p, on, limit) => { read.push(p); limits.push(limit); if (p.endsWith("huge.html")) throw Object.assign(new Error(p + " is over the limit"), { code: "TOO_BIG" }); return p.endsWith("big.html") ? "é".repeat(131073) : "text of " + p; } });
   const d = await createLoader(f.A).trackDetail({ path: "/w/x y", root: "/r", on: null, design: null, issues: [] }, "design");
   assert.deepEqual(d.mockups.map(({ error, ...m }) => m), [
     { id: "x-mockup/a.html", name: "a.html", kind: "html", text: "text of /w/x y/docs/decisions/x-mockup/a.html" },
     { id: "x-mockup/b.md", name: "b.md", kind: "md", text: "text of /w/x y/docs/decisions/x-mockup/b.md" },
     { id: "x-mockup/big.html", name: "big.html", kind: "html", text: null },
+    { id: "x-mockup/huge.html", name: "huge.html", kind: "html", text: null },
   ]);
-  assert.match(d.mockups[2].error, /256 KiB/); assert.equal(read.length, 3);
+  assert.match(d.mockups[2].error, /256 KiB/); assert.equal(read.length, 4);
+  assert.equal(d.mockups[3].error, "huge.html is over 256 KiB"); assert.deepEqual(limits, Array(4).fill(256 * 1024));
   assert.deepEqual([d.text, d.error], [null, null]);
   assert.deepEqual(f.calls.find((c) => c.cmd === "sh").args.slice(2), ["sh", "/w/x y", "origin/main"]);
   f.calls.length = 0;

@@ -381,9 +381,9 @@ export function createLoader(A) {
         if (tab === "design") out.mockups = await oneByOne((ids ?? []).map((id) => async () => {
           const name = id.slice(id.indexOf("/") + 1), m = { id, name, kind: name.slice(name.lastIndexOf(".") + 1), text: null };
           try {
-            const text = await A.readText(`${t.path}/docs/decisions/${id}`, on);
+            const text = await A.readText(`${t.path}/docs/decisions/${id}`, on, MOCK_MAX);
             if (new TextEncoder().encode(text).length > MOCK_MAX) m.error = `${name} is over 256 KiB`; else m.text = text;
-          } catch (e) { m.error = `can't read ${name}: ${e?.message ?? e}`; }
+          } catch (e) { m.error = e?.code === "TOO_BIG" ? `${name} is over 256 KiB` : `can't read ${name}: ${e?.message ?? e}`; }
           return m;
         }));
       } else if (tab === "pr" && t.pr) {

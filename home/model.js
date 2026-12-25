@@ -1071,8 +1071,8 @@ export function newest(list) {
 // Everything loadRepo needs from git, in ONE exec per repo (was 6 + 4 per worktree; each exec is a process, and a round trip on a
 // connected machine). Sections start with "@@name"; parseRepo reads them. ponytail: sh, so unix only — like the mod's `open` calls.
 const GIT_G = `g() { git --no-optional-locks -c core.fsmonitor=false "$@"; }`;
-// The documents of worktree $w that are new against base $b: added on the branch or in the index, or untracked. A rename counts as added.
-const NEW_DOCS = `f=$(g -C "$w" -c core.quotePath=false diff --no-renames --name-only --diff-filter=A "$b...HEAD" -- docs/decisions docs/plans 2>/dev/null; g -C "$w" -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=A -- docs/decisions docs/plans 2>/dev/null; g -C "$w" -c core.quotePath=false ls-files --others --exclude-standard docs/decisions docs/plans 2>/dev/null)`;
+// The documents of worktree $w that are new against base $b: added on the branch or in the index, or untracked. A rename counts as added. Only those the worktree still has.
+const NEW_DOCS = `f=$({ g -C "$w" -c core.quotePath=false diff --no-renames --name-only --diff-filter=A "$b...HEAD" -- docs/decisions docs/plans 2>/dev/null; g -C "$w" -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=A -- docs/decisions docs/plans 2>/dev/null; g -C "$w" -c core.quotePath=false ls-files --others --exclude-standard docs/decisions docs/plans 2>/dev/null; } | while IFS= read -r p; do [ -e "$w/$p" ] && printf '%s\\n' "$p"; done)`;
 // Of those, the mockups as ids (the path less docs/decisions/): plain files in a plain folder, at most 12.
 const NEW_MOCKS = `printf '%s\\n' "$f" | LC_ALL=C grep -E '^docs/decisions/[A-Za-z0-9][A-Za-z0-9._-]*-mockup/[a-z0-9-]+\\.(html|md)$' | while IFS= read -r p; do [ -f "$w/$p" ] && [ ! -L "$w/$p" ] && [ ! -L "$w/\${p%/*}" ] && printf '%s\\n' "\${p#docs/decisions/}"; done | LC_ALL=C sort -u | head -n 12`;
 // A mockup id, <folder>-mockup/<file>.

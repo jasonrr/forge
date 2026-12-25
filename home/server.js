@@ -39,7 +39,7 @@ export function gate(req, { tailnet, allow, origins, names }) {
 // frame-ancestors 'self' stops every other site framing Home. frame-src 'self' is for the one frame Home draws: the Design tab's, of GET /mockup, with an empty sandbox attribute.
 export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'";
 // The policy of an HTML mockup (GET /mockup), which an agent writes. sandbox takes away its origin, scripts and forms; default-src 'none' lets it load nothing but its own style and data: pictures.
-const MOCKUP_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+const MOCKUP_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'";
 // The release page (Release now, Roll back) runs no script, loads only Home's own CSS, posts only to itself and is framed by nobody.
 export const RELEASE_CSP = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 // The address of the other origin: the same address with the port moved by `by` (the release origin is the app's ports plus 2).
@@ -686,7 +686,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (site !== undefined && site !== "same-origin") return refused;
       const item = trackOf(hereOf(query), query.get("path"))?.row.item;
       if (!item || !f?.endsWith(".html") || !MOCK_ID.test(f) || !(await core.mockupList(item, item.on ?? null))?.includes(f)) return refused;
-      const text = await A.readText(`${item.path}/docs/decisions/${f}`, item.on ?? null).catch(() => null);
+      const text = await A.readText(`${item.path}/docs/decisions/${f}`, item.on ?? null, MOCK_MAX).catch(() => null);
       if (text === null || Buffer.byteLength(text) > MOCK_MAX) return refused;
       return { status: 200, headers: { "content-type": "text/html; charset=utf-8", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" }, body: text, csp: MOCKUP_CSP };
     }
