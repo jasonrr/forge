@@ -6,9 +6,11 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 `adapter.js` is web Home's adapter for the loader core (`load.js`): commands through `node:child_process`, a cache in memory, one machine (every `on` is null).
 
-`herdr-app.js` holds every command line of the multiplexer (the Herdr desktop app); another multiplexer is another file with the same five functions (`look`, `kinds`, `open`, `focus`, `events`): `relay.js` is the relay's, and the server loads both, lists the agents of both, and takes the repositories of both.
+A multiplexer has one file in `home/`, with `name`, `place`, `off` (why its agents cannot be opened while it does not answer) and five functions (`look`, `kinds`, `open`, `focus`, `events`). The server loads three: `herdr-app.js` (every command line of the Herdr desktop app), `relay.js` (the relay) and `rex.js` (Rex). `rex.js` holds no Rex rule: it calls only `multiplexers/rex.py`, and `rex events` for its event stream. The server lists the agents of all three, takes their repositories and follows their event streams. Each file keeps its last good list: a list that could not be read is not "no agents".
 
-The adapter names the two places an agent opens: `terminal` (the Herdr app) and `forge` (the relay, "In Forge" to a person). `up(how)`, `kindsOf(how)` and `openAgent({ how })` ask one of them; without `how` the default one answers. `--multiplexer herdr-app|relay` on `server.js` (and on `scripts/install-home.sh`) names the default place: `/next`, Pause, a conflict agent and a start that names no place open there.
+Every agent row carries `mux`, the name of its file, and an action goes to that file only. Open agent is off by the row's own program. Outside Herdr, a Rex row's Open agent leads to the chat when the track has one, else it brings the block to the front.
+
+The adapter names the two places an agent opens: `terminal` and `forge` (the relay, "In Forge" to a person). The `terminal` place is the file that muster's `multiplexer` setting names (`rex`), else the Herdr app; the server reads the setting when it starts and after a settings write. `up(how)`, `kindsOf(how)` and `openAgent({ how })` ask one place; without `how` the default one answers. `--multiplexer herdr-app|relay` on `server.js` (and on `scripts/install-home.sh`) names the default place: `/next`, Pause, a conflict agent and a start that names no place open there.
 
 A kind whose hooks-fire fails in `engine/tests/contract/relay/gate.json` is not in the relay's kinds.
 
