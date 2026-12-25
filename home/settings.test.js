@@ -163,3 +163,36 @@ test("installed service validates, refuses unrelated forwards and restarts throu
   assert.equal(calls.some((argv) => argv.some((arg) => arg.includes("restart relay"))), false);
   assert.ok((await post(release, app)).location);
 });
+
+test("empty checkout paths use the clone folder and need release review", async () => {
+  const { post, review, state, writes, repositories } = fixture();
+  state.values.repos = ["org/app=@main"];
+  const { location } = await post({ action: "general", version, values: { clone_root: "/other" } });
+  assert.deepEqual(writes, []);
+  assert.match(await review(location), /\/other\/app/);
+  repositories.inspect = async () => ({ ...info, path: "/other/app" });
+  await review(location, { id: new URL(location).searchParams.get("id"), code: "123" });
+  assert.deepEqual(writes, [{ clone_root: "/other" }]);
+});
+
+test("reject padded automatic rules before showing a misleading review", async () => {
+  const { post, writes } = fixture();
+  for (const key of ["release_rule", "merge_rule", "rollback_rule"]) {
+    assert.equal((await post({ ...release, values: { [key]: " by-itself " } })).ok, false);
+  }
+  assert.deepEqual(writes, []);
+});
+
+test("a changed checkout identity blocks a reviewed checkout, base or clone folder change", async () => {
+  for (const data of [release, { action: "checkout", slug, path: "/other/app" }, { action: "checkout", slug, base: "next" },
+    { action: "general", values: { clone_root: "/other" } }]) {
+    const { post, review, writes, repositories } = fixture();
+    repositories.inspect = async ({ path }) => ({ ...info, path });
+    const { location } = await post({ ...data, version });
+    assert.ok(location);
+    repositories.inspect = async ({ path }) => ({ ...info, path, slug: "org/other" });
+    const page = await review(location, { id: new URL(location).searchParams.get("id"), code: "123" });
+    assert.deepEqual(writes, []);
+    assert.doesNotMatch(page, /http-equiv="refresh"/);
+  }
+});

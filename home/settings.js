@@ -122,8 +122,13 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
     } finally { if (registeredNow) await refresh(); }
   }
 
+  async function verifyCheckout({ path, slug }) {
+    const actual = await repositories.inspect({ path, slug, clone: false }).catch(() => null);
+    if (actual?.path !== path || actual.slug !== slug) fail("Couldn’t verify the main checkout for this repo. Check its folder and GitHub origin.");
+  }
+
   async function prepare(d, state) {
-    const old = state.values, values = {}, changes = [];
+    const old = state.values, values = {}, changes = [], targets = [];
     let protectedSave = false, title = "Review settings", button = "Save changes", back = "/settings";
     if (d.action === "general") {
       only(d.values, general);
@@ -141,9 +146,12 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
       }
       if ("clone_root" in values && old.clone_root !== values.clone_root) {
         for (const [i, r] of state.repos.entries()) {
-          if (old.repos[i].split("@")[0].includes("=") || !valueOf(old, "deploy_branch", r.slug)) continue;
+          const entry = r.base ? old.repos[i].slice(0, -r.base.length - 1) : old.repos[i];
+          if ((entry !== r.slug && entry !== r.slug + "=") || !valueOf(old, "deploy_branch", r.slug)) continue;
+          const path = join(absolute(values.clone_root), r.slug.split("/")[1]);
+          targets.push({ slug: r.slug, path });
           protectedSave = true;
-          changes.push(r.slug + " · " + diff("path", r.path, join(absolute(values.clone_root), r.slug.split("/")[1])));
+          changes.push(r.slug + " · " + diff("path", r.path, path));
         }
         if (protectedSave && Object.keys(values).length !== 1) fail("Save the default clone folder separately. It changes a checkout used for releases.");
       }
@@ -158,19 +166,20 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
         if (base !== (r.base || "") || path !== r.path) {
           if (typeof base !== "string" || path.includes("@")) fail("Check the checkout and branch.");
           if (path !== r.path) {
-            const actual = await repositories.inspect({ path, slug, clone: false });
-            if (actual.path !== path || actual.slug !== slug) fail("Choose the main checkout for this repo.");
+            await verifyCheckout({ path, slug });
             changes.push(diff("path", r.path, path));
           }
           if (base !== (r.base || "")) { await branch(slug, base); changes.push(diff("base", r.base, base)); }
           values.repos = old.repos.slice();
           values.repos[i] = (path === r.path ? old.repos[i].replace(/@[^@]+$/, "") : slug + "=" + path) + (base ? "@" + base : "");
           protectedSave = !!valueOf(old, "deploy_branch", slug);
+          if (protectedSave) targets.push({ slug, path });
         }
         fields = Object.fromEntries(["role_prepare", "reviewer_model"].filter((k) => k in d).map((k) => [k, d[k]]));
       } else {
         fields = d.values;
         only(fields, policy);
+        targets.push({ slug, path: r.path });
         protectedSave = true;
         if (fields.deploy_branch) await branch(slug, fields.deploy_branch);
         if (fields.release_rule === "by-itself") {
@@ -181,6 +190,7 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
       }
       for (const [key, v] of Object.entries(fields)) {
         if (!line(v) || (v && !v.trim())) fail("Enter a single line or leave the field blank to clear it.");
+        if (key.endsWith("_rule") && v !== v.trim()) fail("Choose a rule without surrounding spaces.");
         const before = valueOf(old, key, slug);
         if (before === v) continue;
         values[key] = (old[key] ?? []).filter((entry) => !matches(slug)(entry));
@@ -188,7 +198,7 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
         changes.push(diff(key, before, v));
       }
     }
-    return { request: { version: state.version, values }, protectedSave, title, button, text: changes.join("\n\n"), back };
+    return { request: { version: state.version, values }, protectedSave, targets, title, button, text: changes.join("\n\n"), back };
   }
 
   async function post(d, other) {
@@ -236,6 +246,7 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
       const code = await A.checkCode(form.get("code"));
       if (code !== "ok") return result(({ wrong: "Incorrect release code. No settings changed.", locked: "Too many incorrect attempts. Try again in 15 minutes.", unset: "Set a release code in the terminal before approving this change." })[code] ?? "Couldn’t check the release code.", code === "wrong");
       pending.delete(id);
+      for (const target of item.targets) await verifyCheckout(target);
       await engine(item.request);
       await refresh();
       return result("Settings saved on " + machine + ".", false, true);
