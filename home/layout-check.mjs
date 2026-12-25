@@ -8,6 +8,7 @@ import { delimiter, join } from "node:path";
 import { createApp, serve } from "./server.js";
 import { fakeCore, fakeStream, seed } from "./fake.js";
 import { emptyData } from "./load.js";
+import { MOCK_LIST } from "./model.js";
 
 const argv = process.argv.slice(2), require = argv.includes("--require"), shots = argv.includes("--shots") ? argv[argv.indexOf("--shots") + 1] : null;
 const SIZES = [{ w: 390, h: 844 }, { w: 1280, h: 844 }, { w: 844, h: 390 }, { w: 1280, h: 500 }, { w: 390, h: 500, only: "chat" }]; // a phone, a desktop, a phone held sideways, a low desktop window, a phone with its keyboard up (only: the pages whose name ends so)
@@ -32,7 +33,9 @@ const chatOf = (png) => [
   upd(4, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Checking the margins" } }),
   tool(5, "c", "tool_call", "in_progress"),
 ];
-const FILES = { "/w/feat-x/docs/decisions/x.md": "# The design\n\nOne margin on a phone.\n\n- one\n- two\n", "/w/feat-x/docs/plans/x.md": "# Plan\n\n## Task 1\n**First**\n\n## Task 2\n**Second**\n\n## Task 3\n**Third**\n" };
+// Two mockups of the track: a page whose script must not run (it would post "ran" to Home's page), and markdown with a fenced line that must not widen the pane.
+const MOCKS = { "x-mockup/page.html": '<!doctype html><style>body{margin:0;padding:16px;font:16px sans-serif;color:#124}</style><h1>MOCKUP-SEED</h1><script>parent.postMessage("ran", "*")</script>', "x-mockup/note.md": "# A note\n\n- one\n- two\n\n```sh\n" + "run --a-long-flag ".repeat(14) + "\n```\n" };
+const FILES = { ...Object.fromEntries(Object.entries(MOCKS).map(([id, text]) => ["/w/feat-x/docs/decisions/" + id, text])), "/w/feat-x/docs/decisions/x.md": "# The design\n\nOne margin on a phone.\n\n- one\n- two\n", "/w/feat-x/docs/plans/x.md": "# Plan\n\n## Task 1\n**First**\n\n## Task 2\n**Second**\n\n## Task 3\n**Third**\n" };
 const LONG = "A backlog title that runs on and on so that it has to wrap on a phone and still keep its margin, and then goes past one hundred and twenty characters";
 const issue = (number, title, labels) => ({ number, title, url: "https://github.com/o/forge/issues/" + number, createdAt: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })), author: null, body: "" });
 
@@ -45,10 +48,10 @@ function build(png, dir) {
   };
   const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream, up: (how) => !down.has(how), agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
-  (cmd, args) => cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? (args[2] === "rq1" ? new Promise((r) => { slow.open = () => r({ code: 0, stdout: "ok" }); }) : { code: 0, stdout: "ok" }) : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
+  (cmd, args) => cmd === "sh" && args[1] === MOCK_LIST ? { code: 0, stdout: args[3] === "/w/feat-x" ? Object.keys(MOCKS).join("\n") : "" } : cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? (args[2] === "rq1" ? new Promise((r) => { slow.open = () => r({ code: 0, stdout: "ok" }); }) : { code: 0, stdout: "ok" }) : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f, { release: true }); // rel1: Home's Release now link, and the release page
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
-  d.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: "docs/plans/x.md", designText: "" };
+  d.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: "docs/plans/x.md", designText: "", mockups: Object.keys(MOCKS) };
   d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [ ] T1\n- [ ] T2\n- [ ] T3\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
   files.runs.push({ card: "c5", backend: "files", state: "waiting", title: "Released", repo: "o/forge", clone: "/r/forge", branch: "feat/live", base: "main" });
   files.requests.find((r) => r.id === "rel1").run_card = "c5"; // a run of its own: its row links to the release page, and c1's row has Merge
@@ -300,7 +303,7 @@ const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The desi
 // The lists: Home both ways, a repository where nobody works, the Backlog of one repository and of all, and Done. "open" is Home with the row of a problem open.
 const LISTS = [["home", "/", [".hrow[data-row]", ".hrow form[action='/answer']", ".hidle"]], ["status", "/?group=status", [".hrow.hst", ".hgh .i"]], ["empty", "/?repo=/r/second-repository", ["[data-empty=idle]"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .hrow2", ".hsearch"]], ["backlogs", "/backlog", ["#bl .hgh"]], ["done", "/done", [".hdn"]]];
 const PAGES = [...LISTS, ["open", "/", [".hopen dl.hand"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".hrow"]], ["terminal start", "/start?repo=/r/forge", [".dlg", "form.start", ".wtwo select"]], ["pictures start", "/start?repo=/r/forge", [".dlg", "form.start", ".wadd", ".wis button", ".wtwo select"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
-  ...[["overview", ".tsp"], ["design", ".doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .trow ~ .trow", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
+  ...[["overview", ".tsp"], ["design", ".tms + .doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["peek design", "/?peek=/w/feat-x&tab=design", [".track .tms + .doc"]], ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .trow ~ .trow", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
   ["track asks chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".tcd form[action='/answer']"]],
   // A track that has nothing yet: each tab says so. And one that is not there any more.
   ...["chat", "plan", "design", "pr", "issues"].map((tab) => ["track no " + tab, "/track?repo=/r/forge&path=/w/bare&tab=" + tab, ["[data-empty=" + tab + "]"]]), ["track gone", "/track?repo=/r/forge&path=/w/nowhere", ["[data-empty=gone]", ".tbk"]],
@@ -326,12 +329,12 @@ async function main() {
     await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error("DevTools socket failed")); });
     let id = 0; const wait = new Map(), events = [];
     ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } else events.push(d); };
-    const send = (method, params = {}) => new Promise((r, j) => { wait.set(++id, (d) => (d.error ? j(new Error(method + ": " + d.error.message)) : r(d.result))); ws.send(JSON.stringify({ id, method, params })); });
+    const send = (method, params = {}, sessionId) => new Promise((r, j) => { wait.set(++id, (d) => (d.error ? j(new Error(method + ": " + d.error.message)) : r(d.result))); ws.send(JSON.stringify({ id, method, params, sessionId })); });
     const run = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
     const settle = () => run("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))"); // Preact's effects run after the next frame
     const until = async (cond, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms && !(await run(cond))) await new Promise((r) => setTimeout(r, 50)); };
-    await send("Page.enable"); await send("Log.enable"); await send("Runtime.enable");
-    await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__es=0;window.EventSource=class extends EventSource{constructor(u){super(u);window.__es++}};window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')));if(!sessionStorage['walk.saved'])Object.defineProperty(window,'caches',{value:{open:()=>Promise.reject(new Error('off'))}})" });
+    await send("Page.enable"); await send("Log.enable"); await send("Runtime.enable"); await send("Network.enable");
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__es=0;window.EventSource=class extends EventSource{constructor(u){super(u);window.__es++}};window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')));window.__messages=[];addEventListener('message',e=>__messages.push(e.data));if(!sessionStorage['walk.saved'])Object.defineProperty(window,'caches',{value:{open:()=>Promise.reject(new Error('off'))}})" });
     if (shots) mkdirSync(shots, { recursive: true });
     // The track waits for an answer to a request of its own (rq9), or not.
     const asks = (on) => { const l = seeded.files.requests, i = l.findIndex((r) => r.id === "rq9"); if (i >= 0) l.splice(i, 1); if (on) l.push({ ...l.find((r) => r.id === "rq1"), id: "rq9", run_card: "c9", questions: [{ text: "The preview is ready. Should the change include archived invoices from every account, including accounts that are no longer active?" }] }); Object.assign(seeded.run, { runState: on ? "ready" : undefined, actor: on ? "human" : undefined }); };
@@ -377,6 +380,23 @@ async function main() {
         await run("document.documentElement.classList.add('still')");
         await until("document.getAnimations().length === 0");
         for (const l of await run("(" + inPage + ")(" + width + "," + JSON.stringify(label) + ")")) lines.push(width + " " + label + ": " + l);
+        if (label === "track design" || label === "peek design") { // the HTML mockup is served locked, is drawn, and cannot reach Home's page
+          const at = () => events.findLast((e) => e.method === "Network.responseReceived" && new URL(e.params.response.url).pathname === "/mockup")?.params;
+          for (let i = 0; i < 100 && !(at() && events.some((e) => e.method === "Network.loadingFinished" && e.params.requestId === at().requestId)); i++) await new Promise((r) => setTimeout(r, 50));
+          const got = at(), header = got && Object.entries(got.response.headers).find(([k]) => k.toLowerCase() === "content-security-policy")?.[1];
+          if (got?.response.status !== 200 || header !== "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'") lines.push(width + " " + label + ": the mockup's answer is " + got?.response.status + " with the policy " + header);
+          let body = got && (await send("Network.getResponseBody", { requestId: got.requestId }).catch(() => null))?.body;
+          if (got && !body) { // Chrome can give a sandboxed frame a process of its own: the page's session then has no body, so read it in the frame's target
+            const frameTarget = (await send("Target.getTargets", { filter: [{ type: "iframe" }] })).targetInfos.find((t) => new URL(t.url).pathname === "/mockup");
+            if (frameTarget) { const { sessionId } = await send("Target.attachToTarget", { targetId: frameTarget.targetId, flatten: true }); body = (await send("Runtime.evaluate", { expression: "document.documentElement.outerHTML", returnByValue: true }, sessionId)).result.value; await send("Target.detachFromTarget", { sessionId }); }
+          }
+          if (!body?.includes("MOCKUP-SEED")) lines.push(width + " " + label + ": the frame did not get the mockup: " + body);
+          const frame = await run("(() => { const f = document.querySelector('.tmf'), b = f.getBoundingClientRect(), p = f.closest('.tpane').getBoundingClientRect(); return { high: b.height, wide: b.width, pane: p.width, sealed: f.contentDocument === null }; })()");
+          if (frame.high < 200 || frame.wide > frame.pane + 0.5) lines.push(width + " " + label + ": the frame is " + Math.round(frame.wide) + " x " + Math.round(frame.high) + " px in a pane of " + Math.round(frame.pane));
+          if (!frame.sealed) lines.push(width + " " + label + ": the frame has Home's origin");
+          await new Promise((r) => setTimeout(r, 500));
+          if (await run("__messages.includes('ran')")) lines.push(width + " " + label + ": the mockup's script ran");
+        }
         for (const { method, params: p } of events) {
           if (method === "Runtime.exceptionThrown") lines.push(width + " " + label + ": script: " + [p.exceptionDetails.text, p.exceptionDetails.exception?.description].filter(Boolean).join(" "));
           if (method === "Log.entryAdded" && p.entry.level === "error" && !p.entry.url?.endsWith("/favicon.ico") && !p.entry.url?.includes("nowhere")) lines.push(width + " " + label + ": script: " + p.entry.text);
@@ -611,13 +631,23 @@ async function main() {
     seeded.emit(tool(7, "c", "tool_call_update", "failed"));
     await sure("live activity keeps the nested focus and reading position", "!!document.querySelector('.items .bad') && document.activeElement === focusedRow && focusedRow.parentElement.open && Math.abs(document.querySelector('#log').scrollTop - 10) < 2");
     await sure("working without a draft", "document.querySelector('#stop:enabled').checkVisibility()");
+    seeded.emit(JSON.stringify({ n: 8, kind: "said", q: "1-1", text: "A long queued message ".repeat(20), queued: true, images: [png] }));
+    await sure("queued message offers Force send", "!!document.querySelector('#queued form[action=\"/chat/force\"] button:enabled')");
+    const queueFits = await run("(() => { const row = document.querySelector('.qit'), r = row.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && [...row.querySelectorAll('button')].every(b => { const x = b.getBoundingClientRect(); return x.left >= r.left && x.right <= r.right; }); })()");
+    if (!queueFits) lines.push("chat 410x640: queued message or its controls overflow");
+    seeded.emit(JSON.stringify({ n: 9, kind: "state", state: "blocked" }));
+    await sure("Force send is disabled while blocked", "document.querySelector('#queued form[action=\"/chat/force\"] button:disabled')");
+    seeded.emit(JSON.stringify({ n: 10, kind: "state", state: "working" }));
+    await sure("Force send resumes", "document.querySelector('#queued form[action=\"/chat/force\"] button:enabled')");
+    seeded.emit(JSON.stringify({ n: 11, kind: "unqueued", q: "1-1" }));
+    await sure("removed queue item leaves", "!document.querySelector('.qit')");
     await run("document.querySelector('.entry textarea').focus()");
     await tap("Enter", "\r");
     await sure("Enter never stops", "document.querySelector('#stop:enabled').checkVisibility() && !document.querySelector('.pend')");
     await send("Input.insertText", { text: "Long reply ".repeat(100) });
     await sure("a long draft scrolls and restores Send", "document.querySelector('.entry .round:enabled').checkVisibility() && document.querySelector('#stop').hidden && document.querySelector('.entry textarea').scrollHeight > 400");
     await run("document.querySelector('#more').click();document.querySelector('#stopDraft').focus()");
-    seeded.emit(JSON.stringify({ n: 8, kind: "state", state: "idle" }));
+    seeded.emit(JSON.stringify({ n: 12, kind: "state", state: "idle" }));
     await sure("a disappearing Stop gives focus back", "document.activeElement.id === 'more' && !document.querySelector(':popover-open')");
     await run("const draft = document.querySelector('.entry textarea');draft.value='';draft.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('.attach').focus();document.querySelector('.attach').click()");
     await sure("picture picker opens", "document.activeElement.id === 'choose'");

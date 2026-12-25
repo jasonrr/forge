@@ -244,6 +244,19 @@ def test_archive_reports_retained_unpublished_drafts(mux, capsys, tmp_path):
     assert not [p for p in status.run_problems() if p["kind"] == "drafts"]
 
 
+def test_retained_drafts_name_the_mockups_folder(mux, tmp_path):
+    from muster import status
+
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    card = role_run("gone", repo="o/r", clone=str(clone), design="docs/decisions/d.md", pipeline_state={})
+    folder = runs.run_dir(card) / "mockups"
+    folder.mkdir()
+    assert not status.retained_drafts(card, runs.load(card))
+    (folder / "a.html").write_text("a")
+    assert status.retained_drafts(card, runs.load(card)) == f"Retained launch documents: mockups at {folder}"
+
+
 def test_old_design_publication_evidence_and_uncertain_copy(mux, tmp_path):
     from muster import status
 

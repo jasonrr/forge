@@ -1,6 +1,6 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect, useLayoutEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, takeable, pairsOf, withPicture, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, trackScreen, chatShown, streamOf, actsHere } from "./logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, takeable, pairsOf, withPicture, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, toTab, trackScreen, chatShown, streamOf, actsHere } from "./logic.js";
 import { Lists, Toasts, Confirm, Start, UpdateBox, Shortcuts } from "./views.js";
 import { drafts as chatDrafts, pastedFrom, uploadPicture } from "./chat.js";
 import { tapsOf, held, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
@@ -24,6 +24,10 @@ const JSON_HEAD = { accept: "application/json" };
 const read = (key) => { try { return sessionStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => { try { sessionStorage.setItem(key, value); } catch { /* storage refused: it lasts until the next load */ } };
 const storedToasts = () => { try { return JSON.parse(read(TOASTS)).filter((t) => typeof t?.title === "string"); } catch { return []; } };
+// The mockup that a link asked for, as the address's hash (#m-<folder>/<file>): scrolled to once, after the draw that has it (an effect of App).
+// Read before the address is rewritten below.
+const MOCK_HASH = "#m-";
+let wantMock = location.hash.startsWith(MOCK_HASH) ? location.hash : "", wantFrom = 0; // wantFrom: the read that the click or the load started
 const here = () => { const route = routeOf(location.pathname + location.search), to = named(route, shapeNow()); if (to !== route) history.replaceState(history.state, "", hrefOf(to)); return to; }; // the address says what is drawn from the first draw on
 
 const drafts = startDrafts(); // the typed text of each Start dialog, also of one that was closed
@@ -32,7 +36,7 @@ const pickOf = ({ page, params }) => (page === "start" ? drafts.open(params) : n
 const HERDR = "forge.herdr";
 const inHerdr = (() => {
   const at = new URL(location.href), marked = at.searchParams.get("in") === "herdr";
-  if (marked) { store(HERDR, "1"); at.searchParams.delete("in"); history.replaceState(history.state, "", at.pathname + at.search); }
+  if (marked) { store(HERDR, "1"); at.searchParams.delete("in"); history.replaceState(history.state, "", at.pathname + at.search + at.hash); }
   return marked || read(HERDR) === "1";
 })();
 // home: the last data drawn. counted: the last one whose Needs-you count was known, for the title. lost: the last read of Home failed. under: the address of the last list, which a dialog lies over and a track goes back to. backlogs: root -> GET /api/backlog's data or "failed". open: the key of the row whose open part is drawn. track: the open track's data (null: loading, or it is gone). gone: the server said that it is not there. lostTrack: its last read failed. pending, pendingTrack: newer data of Home and of the track, each held while a person types in its own part. start: the dialog's data (null: loading); pick: what is chosen in it; dlgFailed: its last fetch failed.
@@ -371,6 +375,7 @@ const show = (to, rest = false) => {
 };
 // replace: a step of the arrow keys or of j and k: Back does not walk them again. rest: one of j and k.
 const go = (to, replace = false, rest = false) => {
+  wantMock = ""; // the person went on: nothing scrolls later
   const route = named(to, shapeNow()), href = hrefOf(route);
   if (href !== hrefOf(state.route)) history[replace ? "replaceState" : "pushState"](null, "", href);
   show(route, rest);
@@ -526,6 +531,13 @@ const onClick = (e) => {
     try { localStorage.setItem(SHAPE, route.params.view); } catch { /* storage refused: the address still says it */ }
   }
   if (route.page === "start" && state.route.page !== "start") opener = a;
+  if (a.hash.startsWith(MOCK_HASH) && openNow()) { // a mockup's link in the chat: the Design tab of the track that is open, in the same frame
+    go(toTab(state.route, "design"));
+    history.replaceState(history.state, "", location.pathname + location.search + a.hash);
+    wantMock = a.hash;
+    wantFrom = askedT; // go has just asked
+    return;
+  }
   if (!a.matches(".htt, .hti")) return go(route, onlyEdit(state.route, route)); // Edit and Cancel: the same place
   if (e.detail) a.blur(); // a click, no key: the keys stay the list's, so a second Space closes and Enter acts on the row
   mark(a.closest("[data-row]").dataset.row, true);
@@ -706,7 +718,7 @@ function App() {
       else if (root.querySelector(".hbar.editing")) finishSearch();
     });
     document.addEventListener("keydown", onKey);
-    addEventListener("popstate", () => { const to = here(); if (to) show(to); else location.reload(); });
+    addEventListener("popstate", () => { wantMock = ""; const to = here(); if (to) show(to); else location.reload(); });
     root.addEventListener("input", ({ target }) => {
       if (target.matches(".hsearch [name=q]")) return searchChanged(target);
       if (target.matches(".hlookup input")) return findRepo(target);
@@ -748,6 +760,15 @@ function App() {
   }, []);
   useEffect(() => { if (stream === followed) return; const t = setTimeout(() => follow(stream), live ? REST : 0); return () => clearTimeout(t); }, [stream]); // the rows with no track are passed too
   useEffect(() => { root.querySelector(".track")?.classList.remove("compact"); for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
+  useEffect(() => { // after it: the mockup that a link asked for comes into view, once
+    const el = wantMock && document.getElementById(wantMock.slice(1)); // an id is A-Za-z0-9._-/ and so is not encoded
+    if (!el) {
+      if (track?.place.tab === "design" && appliedT >= wantFrom) wantMock = ""; // that read is drawn without it: a later one does not pull the reader
+      return;
+    }
+    wantMock = "";
+    el.scrollIntoView({ block: "start" });
+  });
   useLayoutEffect(() => { const was = shot; shot = null; if (was) play(root, was, placeKey()); });
   useEffect(() => { if (home) mark(selected()); }); // each draw can bring, drop or repaint the row
   useEffect(() => {

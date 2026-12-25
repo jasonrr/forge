@@ -277,8 +277,9 @@ function eventPieces(s, ev, u, kind, place) {
       const images = own ? files(ev.images) : paths, n = images.length;
       if (ev.queued !== true) return [mine("u-" + q, bubble("u-" + q, text, pics(place, images, YOURS)), text, images)];
       s.queued.set(q, { text, images });
+      const force = !place.term && queueToken(q) ? post("/chat/force", fields(place, { q }), "Force send", "pill sm").replace("<button", "<button disabled") : "";
       const remove = queueToken(q) ? post("/chat/unqueue", fields(place, { q }), "Remove", "gh", I.x) : "";
-      return [mine("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${String(q).split("-").at(-1)}</span><span class="t1">${esc(text)}</span>${n ? `<span class="mono">+${n} picture${n === 1 ? "" : "s"}</span>` : ""}${remove}</div>`, text, images)];
+      return [mine("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${String(q).split("-").at(-1)}</span><span class="t1">${esc(text)}</span>${n ? `<span class="mono">+${n} picture${n === 1 ? "" : "s"}</span>` : ""}${force}${remove}</div>`, text, images)];
     }
     case "sent": {
       if (q === null) return [];
@@ -311,7 +312,7 @@ function update(s, u, kind, place, pictures, dropped) { // dropped: the engine c
     return [piece(id, `<div id="${id}">${pics(place, [block.path], AGENTS)}</div>`)];
   }
   switch (kind) {
-    case "agent_message_chunk": return [grow(s, "msg", str(block.text), (m) => piece(m.id, `<div class="asst" id="${m.id}">${chatMarkdown(m.text, urlOf(place), place)}</div>`))];
+    case "agent_message_chunk": return [grow(s, "msg", str(block.text), (m) => piece(m.id, `<div class="asst" id="${m.id}">${chatMarkdown(m.text, urlOf(place), { ...place, mockupHref: (id) => `/track?repo=${encodeURIComponent(place.repo)}&path=${encodeURIComponent(place.track)}&tab=design#m-${id}` })}</div>`))];
     case "user_message_chunk": return [grow(s, "user", str(block.text), (m) => {
       const { text, paths } = unnamed(m.text);
       return mine(m.id, bubble(m.id, text, pics(place, paths, YOURS)), text, paths);

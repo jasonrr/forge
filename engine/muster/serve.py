@@ -356,7 +356,7 @@ class Handler(socketserver.StreamRequestHandler):
             return self.reply(start(request))
         if not isinstance(id, str) or not ID.fullmatch(id) or (entry := relay.registry(id)) is None:
             return self.reply(no("no such relay"))
-        if op in ("track", "send", "answer", "cancel") and entry.get("track_version") != 1 and entry.get("state") != "gone":
+        if op in ("track", "send", "answer", "cancel", "force") and entry.get("track_version") != 1 and entry.get("state") != "gone":
             return self.reply(no("Restart this relay to enable explicit track ownership"))
         if op == "watch":
             return pipe(self.connection, id, request)

@@ -72,6 +72,9 @@ ORIGIN = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 STALLED = "The revision is not finished and its agent has stopped: "  # the text of a wait that a stopped revision opened
 IDLE = "The agent has been idle for "  # opens the idle page's text (reconcile)
 DESIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
+MOCKUP_NAME = re.compile(r"[a-z0-9-]+\.(?:html|md)")
+# A mockup path as a design names it, whole (a name the run cannot carry too); the text around it ends it.
+MOCKUP_PATH = re.compile(r"""(?<![\w/.-])docs/decisions/[A-Za-z0-9][A-Za-z0-9._-]*-mockup/[^\s`"')\]><,#?:;!…—–”’»]+""")
 
 
 WAITS = ("draft", "behind")  # GitHub can be late to show a push or a ready mark
@@ -887,6 +890,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     if refused:
         raise core.LaunchError(refused)
     design_name = design_text = None
+    mockups = {}
     if plan:
         plan_name = Path(plan).name
         if not DESIGN_NAME.fullmatch(plan_name):
@@ -896,9 +900,11 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         named = pipeline.design_of(plan_text)
         if named:
             design_name, design_text = read_design(source_clone, f"docs/decisions/{named}")
+            mockups = read_mockups(source_clone, design_name)
         role, verify, model = "coder", tasks[0]["verify"], tasks[0]["model"]
     elif design:
         design_name, design_text = read_design(source_clone, design)
+        mockups = read_mockups(source_clone, design_name)
         tasks, role, verify, model = [], "coder", "true", pipeline.PLANNER_MODEL  # verify: unused until the plan names one
     elif bug is not None:
         if not bug.strip():
@@ -975,6 +981,36 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         if published is not None and published != design_text:
             raise core.LaunchError(f"docs/decisions/{design_name} on origin/{base} differs from the file given: "
                                    f"push the approved version first")
+    for name, mockup in mockups.items():
+        path = f"{mockup_folder(design_name)}/{name}"
+        try:
+            published = core.run(["git", "-C", str(clone), "show", f"origin/{base}:{path}"])
+        except core.CommandError:
+            published = None
+        if published is not None and published != mockup:
+            raise core.LaunchError(f"{path} on origin/{base} differs from the file given: "
+                                   f"push the approved version first")
+        if published is None:  # muster's first commit would leave an ignored file out, with no word
+            try:
+                core.run(["git", "-C", str(clone), "check-ignore", "-q", "--", path])
+            except core.CommandError as error:
+                if not str(error).partition("\n")[0].endswith(": exit 1"):
+                    raise core.LaunchError(last_line(error)) from error
+            else:
+                raise core.LaunchError(f"git ignores {path}, so the run would not commit it: change the ignore rule")
+    if design_name:  # a mockup the design names is carried or already on the base: none signed off is left behind
+        carried = {f"{mockup_folder(design_name)}/{name}" for name in mockups}
+        for named in MOCKUP_PATH.findall(design_text):
+            path = named.rstrip(".*")  # the end of a sentence or of bold text
+            file = path.partition("-mockup/")[2]
+            if path in carried or not file.strip(".") or set(file) & set("*{"):  # a folder or a glob: no single file
+                continue
+            try:
+                core.run(["git", "-C", str(clone), "show", f"origin/{base}:{path}"])
+            except core.CommandError:
+                raise core.LaunchError(f"the design names {path}, which the run would not carry: "
+                                       f"put it in {mockup_folder(design_name)}/ (a mockup's name is lower-case letters, "
+                                       f"digits and dashes and ends .html or .md)") from None
     if plan:  # the same for the plan: a --plan launch would overwrite a newer one on the base, and merging reverts it
         try:
             published = core.run(["git", "-C", str(clone), "show", f"origin/{base}:docs/plans/{plan_name}"])
@@ -1060,6 +1096,11 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 if design_name:
                     run["design"] = f"docs/decisions/{design_name}"
                     (directory / "design.md").write_text(design_text)  # what place_design or place_docs writes
+                if mockups:
+                    (directory / "mockups").mkdir(exist_ok=True)
+                    for name, mockup in mockups.items():
+                        (directory / "mockups" / name).write_text(mockup)  # what place_mockups writes
+                    run["mockups"] = [f"{mockup_folder(design_name)}/{name}" for name in mockups]
             # A role run is stored from its launch, as a pipeline is
             runs.create(card, states.start(card, {**run, "pipeline_state": steps}) if steps is not None
                         else states.start(card, run))
@@ -1093,18 +1134,25 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
 
 
 def take_drafts(run):
-    """Remove the plan and the design this run was given from the clone: left there, they block the pull that brings
+    """Remove the plan, the design and its mockups this run was given from the clone: left there, they block the pull that brings
     the merged ones back. The run folder has the copy, so a file goes only when its text is that copy's and git neither
     tracks nor ignores it. Never raises: the launch has worked."""
-    for key in ("plan", "design"):
+    directory = runs.run_dir(run["card"])
+    given = [(run[key], directory / f"{key}.md") for key in ("plan", "design") if run.get(key)]
+    given += [(path, directory / "mockups" / Path(path).name) for path in run.get("mockups", [])]
+    for path, copy in given:
         try:
-            draft = Path(run["clone"]) / run[key] if run.get(key) else None
-            if draft and draft.is_file() and core.run(
+            draft = Path(run["clone"]) / path
+            if draft.is_file() and core.run(
                     ["git", "-C", run["clone"], *publish.SAFE, "ls-files", "--others", "--exclude-standard", "--",
-                     run[key]]).strip() and draft.read_text() == (runs.run_dir(run["card"]) / f"{key}.md").read_text():
+                     path]).strip() and draft.read_text() == copy.read_text():
                 draft.unlink()
         except runs.ERRORS as error:
-            runs.log(f"{run['card']} launch: {run[key]} stays in the clone: {' '.join(str(error).split())}")
+            runs.log(f"{run['card']} launch: {path} stays in the clone: {' '.join(str(error).split())}")
+    if run.get("mockups"):
+        folder = (Path(run["clone"]) / run["mockups"][0]).parent
+        with contextlib.suppress(OSError):  # not empty: what stays was logged, or is not this run's
+            folder.rmdir()
 
 
 def held_error(repo, branch, held):
@@ -1143,6 +1191,32 @@ def read_design(clone, design):
     if not text.strip():
         raise core.LaunchError(f"the design {design} is empty")
     return source.name, text
+
+
+def mockup_folder(design_name):
+    return f"docs/decisions/{design_name.removesuffix('.md')}-mockup"
+
+
+def read_mockups(clone, design_name):
+    """{file name: text} of the design's mockup folder, or LaunchError: checked before the run's id."""
+    from . import pipeline  # lazy: pipeline imports adhoc at the top of the module
+
+    folder, found = clone / mockup_folder(design_name), {}
+    try:
+        sources = sorted(f for f in folder.iterdir()
+                         if MOCKUP_NAME.fullmatch(f.name) and f.is_file() and not f.is_symlink()
+                         ) if folder.is_dir() and not folder.is_symlink() else []
+    except OSError as error:
+        raise core.LaunchError(f"{mockup_folder(design_name)} cannot be read: {error.strerror}") from None
+    if sources:
+        if len(sources) > 12:
+            raise core.LaunchError("the design has more than 12 mockups")
+        for source in sources:
+            try:
+                found[source.name] = pipeline.document_text(source, "mockup", clone)
+            except core.LaunchError as error:
+                raise core.LaunchError(f"the mockup {source.name}: {error}") from None
+    return found
 
 
 def design_slug(branch):

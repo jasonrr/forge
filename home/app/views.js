@@ -254,13 +254,21 @@ const Recent = ({ log, none }) => html`<${Block} title="Recent work">${log.lengt
 const KEY = [["work", "worked"], ["quiet", "quiet"], ["wait", "waited for you"], ["commit", "commit"], ["failed", "failed"]];
 const Strip = ({ activity: a }) => html`<${Block} title="Last 2 hours">${a ? html`<div class="tsp" role="group" aria-label=${activitySays(a)}><${Trace} activity=${a} bars=${4} />${bucketsOf(a).map((text, i) => html`<i key=${i} tabindex="-1"><span>${text}</span></i>`)}</div><p class="tax" aria-hidden="true"><span>2 hours ago</span><span>1 hour ago</span><span>now</span></p><p class="tky" aria-hidden="true">${KEY.map(([k, word]) => html`<span><svg viewBox="0 0 8 8" width="8" height="8"><path class=${"x-" + k} d=${k === "failed" ? "M1 1l6 6M7 1l-6 6" : k === "commit" ? "M3 1h2v6h-2z" : "M0 0h8v8h-8z"} /></svg>${word}</span>`)}</p>` : html`<p class="tno">No activity in the last 2 hours.</p>`}</${Block}>`;
 
+// The design's mockups. A mockup is an agent's file: its HTML is drawn only in a frame with every sandbox lock on, from its own address (GET /mockup).
+const Mockups = ({ items }) => {
+  const folders = new Set(items.map((m) => m.id.split("/")[0]));
+  return html`<div class="tms">${items.flatMap((m) => [html`<h3 key=${"h" + m.id} class="tmk" id=${"m-" + m.id}>${m.name}${folders.size > 1 ? html`<small>${m.id.split("/")[0]}</small>` : null}</h3>`,
+    m.error ? html`<p key=${"e" + m.id} class="tno">${m.error}</p>` : m.src ? html`<iframe key=${m.src} class="tmf" sandbox="" loading="lazy" title=${m.name} src=${m.src}></iframe>`
+      : html`<${Markdown} key=${"d" + m.id} tag="div" cls="doc" text=${m.html} />`])}</div>`;
+};
+
 // What the open tab shows. empty: tabEmpty's words, when there is nothing. steps: the row's own buttons, for an empty tab that the row's step fills.
 export const Pane = ({ data: d, route, steps, empty = null }) => {
   const { pane, place, picks } = d, tab = (key, edit) => hrefOf(toTab(route, key, edit)), { state: s, log } = d.rail;
   if (empty) return html`<${Nil} name=${empty.key} title=${empty.title} text=${empty.text}>${empty.step ? html`<${Acts} row=${{ acts: steps }} picks=${picks} />` : null}<a class="hlink" href=${empty.act.href ?? tab(empty.act.tab)}>${empty.act.label}</a></${Nil}>${empty.key === "chat" ? html`<${Recent} log=${log} none=${s.commit.empty} />` : null}`;
   const text = pane.html == null ? null : html`<${Markdown} tag="div" cls="doc" text=${pane.html} />`, tasks = pane.tasks?.length ? html`<${Tasks} list=${pane.tasks} />` : null;
   if (pane.kind === "overview") return html`<div class="tov"><${Block} title="Plan" more=${d.t.plan ? d.t.plan.done + " of " + d.t.plan.total : null}>${tasks ?? html`<p class="tno">${s.plan.empty ?? (d.tabs.find((x) => x.key === "plan").empty ? "The text of the plan is not in this worktree." : "The plan lists no tasks.")}</p>`}${d.tabs.find((x) => x.key === "plan").empty ? null : html`<a class="hlink" href=${tab("plan")}>Read the plan</a>`}</${Block}><${Strip} activity=${d.t.activity} /><${Recent} log=${log} none=${s.commit.empty} /></div>`;
-  if (pane.kind === "doc") return html`${tasks}${pane.edit ? html`<${Doc} edit=${pane.edit} place=${place} back=${tab(place.tab)} />` : pane.editable ? html`<p class="ted"><a href=${tab(place.tab, "1")} class="btn secondary">Edit</a></p>` : null}${text}`;
+  if (pane.kind === "doc") return html`${tasks}${pane.edit ? html`<${Doc} edit=${pane.edit} place=${place} back=${tab(place.tab)} />` : pane.editable ? html`<p class="ted"><a href=${tab(place.tab, "1")} class="btn secondary">Edit</a></p>` : null}${pane.edit ? null : pane.mockupsError ? html`<p class="tno">${pane.mockupsError}</p>` : pane.mockups?.length ? html`<${Mockups} items=${pane.mockups} />` : null}${text}`;
   if (pane.kind === "pr") return html`<${Line} line=${pane.row} /><p class="tpr">${s.pr.state}${s.pr.review ? ", " + s.pr.review.toLowerCase() : ""}${Object.values(s.pr.checks ?? {}).some(Boolean) ? html` · <${Checks} checks=${s.pr.checks} />` : null}${typeof s.pr.ahead === "number" ? ` · ${plural(s.pr.ahead, "commit", "commits")} ahead of main` : ""}</p>${text}`;
   return pane.kind === "issues" ? pane.rows.map((r) => html`<${Line} key=${r.ref} line=${r} />`) : null;
 };

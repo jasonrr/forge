@@ -177,6 +177,8 @@ test("said is a user bubble, queued is a form to remove it, sent moves it, unque
   const u = pieces(s, { kind: "said", q: 1, text: "<b>hi</b> **no**", queued: false }, place)[0].html;
   assert.ok(u.includes("&lt;b&gt;hi") && u.includes("**no**") && !u.includes("<strong>"));
   const q = pieces(s, { kind: "said", q: "741-2", text: "later", queued: true }, place)[0];
+  assert.ok(q.html.includes('action="/chat/force"') && q.html.includes("Force send") && q.html.includes("<button disabled"));
+  assert.ok(!pieces(chatState(), { kind: "said", q: "741-2", text: "later", queued: true }, { ...place, term: true })[0].html.includes("/chat/force"));
   assert.ok(q.html.includes('action="/chat/unqueue"') && q.html.includes('name="q" value="741-2"') && q.html.includes("later"));
   const sent = pieces(s, { kind: "sent", q: "741-2" }, place);
   assert.equal(sent.find((p) => p.id === q.id).html, "");
@@ -545,6 +547,13 @@ test("late results do not split reasoning or prose", () => {
     feed(s, [tool("a", "ls"), chunk("hello"), chunk("**think", kind), tool("a","ls","completed","tool_call_update")]);
     assert.match(pieces(s, chunk("ing**", kind), place)[0].html, /<strong>thinking<\/strong>/);
   }
+});
+
+test("a mockup's path in an agent's message is a link to the Design tab, in a person's message it stays text", () => {
+  const path = "docs/decisions/x-mockup/page.html";
+  const h = pieces(chatState(), chunk("see " + path), place)[0].html;
+  assert.ok(h.includes('<a href="/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=design#m-x-mockup/page.html">' + path + "</a>"), h);
+  assert.doesNotMatch(pieces(chatState(), chunk("see " + path, "user_message_chunk"), place)[0].html, /<a /);
 });
 
 test("model and usage keep the agent and terminal labels", () => {

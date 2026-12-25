@@ -10,6 +10,7 @@ import { createApp, gate, serve, muxes, linksOf, agentOf, otherOrigin, CSP, RELE
 import { esc, link, post, reqOf, confirmPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { matchQ } from "./model.js";
+import { MOCK_MAX } from "./load.js";
 import { ID, MAX_PICTURE } from "./pictures.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
@@ -237,7 +238,7 @@ test("serve: a target that is not a URL answers 400 and the server stays up", po
     assert.match(answer, /^HTTP\/1\.1 400 /);
     const nope = await fetch(`http://127.0.0.1:${p}/nope`);
     assert.equal(nope.status, 404);
-    const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'"; // no other site frames Home, and only Home's own scripts and styles load
+    const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'"; // no other site frames Home, and only Home's own scripts and styles load
     assert.equal(nope.headers.get("content-security-policy"), CSP);
     assert.equal((await fetch(`http://127.0.0.1:${p}/`)).headers.get("content-security-policy"), CSP);
   } finally { await s.close(); }
@@ -597,6 +598,7 @@ test("the chat routes run the relay command for the relay the server finds, and 
   const cases = [
     ["/chat/send", { text: "hello there" }, ["relay", "send", "ab12cd34", "--text=hello there", "--track", "/w/feat-x"]],
     ["/chat/stop", {}, ["relay", "cancel", "ab12cd34", "--track", "/w/feat-x"]],
+    ["/chat/force", { q: "741-3" }, ["relay", "force", "ab12cd34", "--q", "741-3", "--track", "/w/feat-x"]],
     ["/chat/unqueue", { q: "741-3" }, ["relay", "unqueue", "ab12cd34", "--q", "741-3", "--track", "/w/feat-x"]],
     ["/chat/answer", { request: "1700-2", answer: "allow" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--allow", "--track", "/w/feat-x"]],
     ["/chat/answer", { request: "1700-2", answer: "deny" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--deny", "--track", "/w/feat-x"]],
@@ -614,7 +616,7 @@ test("the chat routes run the relay command for the relay the server finds, and 
 });
 
 test("the chat routes refuse a bad value with 400 and run nothing; an empty text says so", async () => {
-  const bad = [["/chat/unqueue", { q: "1" }], ["/chat/unqueue", { q: "x" }], ["/chat/unqueue", { q: "-1" }], ["/chat/answer", { request: "1;rm", answer: "allow" }], ["/chat/answer", { request: "1-2", answer: "maybe" }], ["/chat/answer", { request: "1-2", answer: "choice" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "-1" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "1;x" }]];
+  const bad = [["/chat/force", { q: "1" }], ["/chat/unqueue", { q: "1" }], ["/chat/unqueue", { q: "x" }], ["/chat/unqueue", { q: "-1" }], ["/chat/answer", { request: "1;rm", answer: "allow" }], ["/chat/answer", { request: "1-2", answer: "maybe" }], ["/chat/answer", { request: "1-2", answer: "choice" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "-1" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "1;x" }]];
   for (const [path, body] of bad) {
     const { f, app } = chatSetup();
     assert.equal((await app(CHAT(path, body))).status, 400, path + JSON.stringify(body));
@@ -628,7 +630,7 @@ test("the chat routes refuse a bad value with 400 and run nothing; an empty text
 });
 
 test("a tap from a page drawn for another relay in the folder runs nothing and says the chat changed (#603)", async () => {
-  for (const [path, body] of [["/chat/send", { text: "hi" }], ["/chat/stop", {}], ["/chat/unqueue", { q: "1" }], ["/chat/answer", { request: "1-1", answer: "allow" }], ["/chat/restart", {}], ["/chat/end", {}], ["/chat/end", { confirmed: "1" }]]) {
+  for (const [path, body] of [["/chat/send", { text: "hi" }], ["/chat/stop", {}], ["/chat/force", { q: "1-1" }], ["/chat/unqueue", { q: "1" }], ["/chat/answer", { request: "1-1", answer: "allow" }], ["/chat/restart", {}], ["/chat/end", {}], ["/chat/end", { confirmed: "1" }]]) {
     for (const chat of ["old00000", null]) {
       const { f, app } = chatSetup();
       const form = new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "chat", ...body });
@@ -708,7 +710,7 @@ test("serve: the stream head, the pieces, and the end when the reader leaves", p
     const r = await fetch(`http://127.0.0.1:${p}/s`, { signal: ac.signal });
     assert.equal(r.headers.get("content-type"), "text/event-stream");
     assert.equal(r.headers.get("cache-control"), "no-store");
-    assert.equal(r.headers.get("content-security-policy"), "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'");
+    assert.equal(r.headers.get("content-security-policy"), "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'");
     push("event: piece\ndata: {}\n\n");
     const reader = r.body.getReader();
     assert.match(new TextDecoder().decode((await reader.read()).value), /event: piece/);
@@ -971,6 +973,9 @@ test("a terminal chat: send keeps newlines and names the session; stop interrupt
   assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: " " }))).body), refused("Not sent: the message is empty"));
   await a.app(TPOST("/chat/stop"));
   assert.deepEqual(mus(a.f), [["reply", "f1", "--text=one\ntwo", "--session=s1"], ["interrupt", "f1", "--session=s1"]]);
+  const force = await a.app(TPOST("/chat/force", { q: "1-1" }));
+  assert.equal(force.status, 400);
+  assert.ok(JSON.parse(force.body).said.includes("This agent runs in a terminal."));
   const e = await a.app(TPOST("/chat/end"));
   assert.equal(e.status, 400);
   assert.ok(JSON.parse(e.body).said.includes("This agent runs in a terminal."));
@@ -1238,6 +1243,57 @@ test("GET /chat/image over HTTP: the bytes as they are, with the page's policy a
     assert.equal(r.status, 200);
     for (const [k, v] of Object.entries({ ...IMAGE_HEAD, "cache-control": "no-store", "content-security-policy": CSP })) assert.equal(r.headers.get(k), v, k);
     assert.ok(PNG.equals(Buffer.from(await r.arrayBuffer())));
+  } finally { await up.close(); }
+});
+
+// GET /mockup: the HTML mockup of the track /w/feat-x. listed: what a fresh list of its worktree gives; the row's own `mockups` stays empty (it can be 60 s old).
+const MOCK = "x-mockup/a.html", PAGE = "<!doctype html><style>b{color:red}</style><b>hi</b>";
+const mockSetup = ({ listed = [MOCK, "x-mockup/notes.md"], texts = { [MOCK]: PAGE, "x-mockup/notes.md": "# n" } } = {}) => {
+  const f = fakeCore({ readText: async (p) => { const t = texts[p.slice("/w/feat-x/docs/decisions/".length)]; if (t === undefined) throw new Error("no file " + p); return t; } },
+    (cmd) => (cmd === "sh" ? { code: 0, stdout: listed.join("\n") + "\n" } : {}));
+  seed(f);
+  const app = mk(f), query = (over = {}) => new URLSearchParams(Object.entries({ repo: "/r/forge", path: "/w/feat-x", f: MOCK, ...over }).filter(([, v]) => v !== undefined));
+  return { f, app, query, get: (over, headers = {}) => app(rq({ path: "/mockup", query: query(over), headers })) };
+};
+const MOCK_HEAD = { "content-type": "text/html; charset=utf-8", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" };
+const MOCK_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'";
+
+test("GET /mockup: an HTML mockup of the track's fresh list, with a policy that takes scripts and the origin away", async () => {
+  const s = mockSetup();
+  for (const [over, headers] of [[{}, {}], [{ v: "abc" }, { "sec-fetch-site": "same-origin" }], [{ v: "" }, {}]]) {
+    assert.deepEqual(await s.get(over, headers), { status: 200, headers: MOCK_HEAD, body: PAGE, csp: MOCK_POLICY });
+  }
+});
+
+test("GET /mockup: anything else is the same 404", async () => {
+  const s = mockSetup();
+  for (const id of ["../x.html", "x-mockup/../a.html", "/etc/hosts", "x-mockup/other.html", "a.html", "", undefined, "x-mockup/notes.md"]) notHere(await s.get({ f: id }), String(id));
+  for (const over of [{ path: "/w/else" }, { path: undefined }]) notHere(await s.get(over), JSON.stringify(over));
+  for (const site of ["cross-site", "same-site", "none"]) notHere(await s.get({}, { "sec-fetch-site": site }), site);
+  // a repository the server does not have falls back to its first one (as for /chat/image): only the path decides
+  notHere(await s.get({ repo: "/r/nope", path: "/w/else" }), "unknown repo and path");
+  assert.equal((await s.get({ repo: "/r/nope" })).csp, MOCK_POLICY, "unknown repo, the track's own path");
+  notHere(await mockSetup({ texts: { [MOCK]: "é".repeat(MOCK_MAX / 2 + 1) } }).get(), "over 256 KiB");
+  assert.equal((await mockSetup({ texts: { [MOCK]: "x".repeat(MOCK_MAX) } }).get()).status, 200);
+  notHere(await mockSetup({ texts: {} }).get(), "the reader throws");
+  const limited = mockSetup(), limits = [];
+  const read = limited.f.A.readText;
+  limited.f.A.readText = (p, on, limit) => { limits.push(limit); return read(p, on); };
+  await limited.get();
+  assert.deepEqual(limits, [MOCK_MAX], "the reader is told the limit");
+  assert.equal((await s.app({ ...rq({ path: "/mockup", query: s.query() }), release: true })).status, 404);
+});
+
+test("GET /mockup over HTTP: the locked policy and no-store; a release port has no such path", portless, async () => {
+  const up = await serve({ port: 0, allow: [], origin: "", app: mockSetup().app });
+  try {
+    const at = (server, path) => fetch(`http://127.0.0.1:${server.address().port}${path}`);
+    const r = await at(up.servers[0], `/mockup?${mockSetup().query()}`);
+    assert.equal(r.status, 200);
+    for (const [k, v] of Object.entries({ ...MOCK_HEAD, "cache-control": "no-store", "content-security-policy": MOCK_POLICY })) assert.equal(r.headers.get(k), v, k);
+    assert.equal(await r.text(), PAGE);
+    const locked = await at(up.release[0], `/mockup?${mockSetup().query()}`), nope = await at(up.release[0], "/nope");
+    assert.deepEqual([locked.status, await locked.text()], [404, await nope.text()]);
   } finally { await up.close(); }
 });
 

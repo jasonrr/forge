@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync, symlinkSync, renameSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { ICONS } from "./app/icons.js";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODES, buildWith, modeOf, neverAsks, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { termControls, TERM_OFF } from "./model.js";
+import { mockListArgs } from "./load.js";
 import { NO_ANSWER, samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, statusOf, phaseAt, trackFacts, REPO_ICONS, repoIcon, trackState, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
@@ -414,8 +415,11 @@ test("parseRepo: sections, unreadable counts stay null, a failed status is null"
   assert.equal(r.base, "origin/main");
   assert.deepEqual(parseWorktrees(r.porcelain).map((w) => w.path), ["/r", "/w a"]);
   assert.equal(r.status, "?? docs/plans/2026-01-01-x.md");
-  assert.deepEqual(r.per["/w a"], { files: ["docs/decisions/2026-01-01-x.md", "docs/plans/2026-01-01-x.md"], age: 1700000000, ahead: 3, designText: "Closes #12" });
-  assert.deepEqual(r.per["/w2"], { files: [], age: null, ahead: null, designText: "" });
+  assert.deepEqual(r.per["/w a"], { files: ["docs/decisions/2026-01-01-x.md", "docs/plans/2026-01-01-x.md"], age: 1700000000, ahead: 3, designText: "Closes #12", mockups: [] });
+  assert.deepEqual(r.per["/w2"], { files: [], age: null, ahead: null, designText: "", mockups: [] });
+  const many = Array.from({ length: 14 }, (_, i) => `@@mock x-mockup/m${i}.html\n`).join("");
+  assert.equal(parseRepo(`@@wt /w\n${many}@@design\n`).per["/w"].mockups.length, 12);
+  assert.deepEqual(parseRepo("@@wt /w\n@@mock ../../etc/passwd\n@@mock x-mockup/Bad.html\n@@mock x-mockup/../y.html\n@@design\n").per["/w"].mockups, []);
   assert.equal(parseRepo("@@base main\n@@worktrees\nworktree /r\n@@status\n@@nostatus\n").status, null);
 });
 
@@ -423,21 +427,36 @@ test("REPO_SCRIPT: runs against a real repo with a linked worktree (a space in i
   const dir = realpathSync(mkdtempSync(`${tmpdir()}/forge repo-`)), root = `${dir}/main`, wt = `${dir}/wt one`;
   const git = (cwd, ...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...a], { cwd, stdio: "pipe" }).toString();
   try {
-    mkdirSync(root); git(root, "init", "-q"); writeFileSync(`${root}/a`, "a"); git(root, "add", "."); git(root, "commit", "-qm", "init");
+    mkdirSync(root); git(root, "init", "-q"); writeFileSync(`${root}/a`, "a");
+    mkdirSync(`${root}/docs/decisions/2025-01-01-old-mockup`, { recursive: true }); writeFileSync(`${root}/docs/decisions/2025-01-01-old-mockup/old.html`, "old"); // already on the base: not a new mockup
+    mkdirSync(`${root}/docs/decisions/o-mockup`); writeFileSync(`${root}/docs/decisions/o-mockup/o.html`, "o"); // renamed on the branch below
+    git(root, "add", "."); git(root, "commit", "-qm", "init");
     git(root, "worktree", "add", "-q", "-b", "feat/x", wt);
     mkdirSync(`${wt}/docs/decisions`, { recursive: true }); mkdirSync(`${wt}/docs/plans`, { recursive: true });
-    writeFileSync(`${wt}/docs/decisions/2026-01-01-x.md`, "# X\n\nprose\n@@claudebase #14\nCloses #12 and #13\n");
+    writeFileSync(`${wt}/docs/decisions/2026-01-01-x.md`, "# X\n\nprose\n@@claudebase #14\nCloses #12 and #13\nIssue: #7\n");
     mkdirSync(`${wt}/docs/decisions/2026-01-01-x-mock`); writeFileSync(`${wt}/docs/decisions/2026-01-01-x-mock/a.png`, "PNG #1\n"); // a design's pictures sort before it and are never the design
+    mkdirSync(`${wt}/docs/decisions/2026-01-02-y-mockup`); writeFileSync(`${wt}/docs/decisions/2026-01-02-y-mockup/c.html`, "c"); // a mockup may come before its design
+    git(wt, "mv", "docs/decisions/o-mockup", "docs/decisions/n-mockup");
     git(wt, "add", "."); git(wt, "commit", "-qm", "design");
+    writeFileSync(`${wt}/docs/decisions/2026-01-03-z.md`, "z"); mkdirSync(`${wt}/docs/decisions/z-mockup`); writeFileSync(`${wt}/docs/decisions/z-mockup/s.html`, "s");
+    git(wt, "add", "docs/decisions/2026-01-03-z.md", "docs/decisions/z-mockup"); // staged, not committed
+    const mock = `${wt}/docs/decisions/2026-01-01-x-mockup`;
+    mkdirSync(`${mock}/sub`, { recursive: true });
+    for (const f of ["a.html", "b.md", "shot.png", "Bad.html", "sub/c.html"]) writeFileSync(`${mock}/${f}`, f);
+    symlinkSync("a.html", `${mock}/l.html`);
     writeFileSync(`${wt}/docs/plans/2026-01-01-x.md`, "plan"); // untracked
+    writeFileSync(`${wt}/docs/decisions/2026-01-04-a.md`, "a"); git(wt, "add", "docs/decisions/2026-01-04-a.md");
+    renameSync(`${wt}/docs/decisions/2026-01-04-a.md`, `${wt}/docs/decisions/2026-01-04-b.md`); // staged, then renamed with plain mv: only the new name
     mkdirSync(`${root}/docs/decisions`, { recursive: true }); writeFileSync(`${root}/docs/decisions/2026-02-02-draft.md`, "d");
     const r = parseRepo(execFileSync("sh", ["-c", REPO_SCRIPT], { cwd: root }).toString());
     assert.equal(r.base, "main");
     assert.deepEqual(parseWorktrees(r.porcelain).map((w) => [w.path, w.branch]), [[root, "main"], [wt, "feat/x"]]);
     assert.deepEqual(drafts(r.status), [{ slug: "draft", design: "docs/decisions/2026-02-02-draft.md", plan: null }]);
     const p = r.per[wt];
-    assert.deepEqual(p.files, ["docs/decisions/2026-01-01-x.md", "docs/plans/2026-01-01-x.md"]);
-    assert.equal(p.ahead, 1); assert.ok(p.age > 1600000000); assert.equal(p.designText, "@@claudebase #14\nCloses #12 and #13");
+    assert.deepEqual(p.files, ["docs/decisions/2026-01-01-x.md", "docs/decisions/2026-01-03-z.md", "docs/decisions/2026-01-04-b.md", "docs/plans/2026-01-01-x.md"]);
+    assert.equal(p.ahead, 1); assert.ok(p.age > 1600000000); assert.equal(p.designText, "@@claudebase #14\nCloses #12 and #13\nIssue: #7");
+    assert.deepEqual(p.mockups, ["2026-01-01-x-mockup/a.html", "2026-01-01-x-mockup/b.md", "2026-01-02-y-mockup/c.html", "n-mockup/o.html", "z-mockup/s.html"]);
+    assert.deepEqual(execFileSync("sh", mockListArgs(wt, r.base), { cwd: dir }).toString().trim().split("\n"), p.mockups); // the path holds a space
     assert.equal(r.claudeBases.size, 0);
     assert.throws(() => execFileSync("sh", ["-c", REPO_SCRIPT], { cwd: dir, stdio: "pipe" })); // not a repo: non-zero, never an empty success
   } finally { rmSync(dir, { recursive: true, force: true }); }
