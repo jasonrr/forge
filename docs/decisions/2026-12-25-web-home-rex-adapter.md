@@ -1,0 +1,47 @@
+# Web Home adapters: Rex, the other terminal multiplexers, and other machines
+
+Finishes `docs/decisions/2026-12-18-multiplexer-adapters-2.md`: its step 6 (Web Home, #338), the Web Home part of step 7 (Rex) and step 8 (machines, #636). Three pull requests, in this order, each with its own plan.
+
+## Problem
+
+Web Home (`home/`) knows two programs: the Herdr desktop app and the relay. `nodeAdapter` in `home/adapter.js` takes exactly one `mux` and one `also`. An agent in Rex, tmux, Orca or the Herdr TUI has no row of its own, no Open agent button, and Start work cannot open there. Focus always goes to the Herdr app, and only the first multiplexer's event stream is read. A person with work on two machines needs two pages.
+
+## Chosen approach
+
+**PR 1: any number of adapters, and Rex.**
+
+- `nodeAdapter` takes a list of multiplexer files. Each file has a `name` and the same five functions (`look`, `kinds`, `open`, `focus`, `events`), as `home/herdr-app.js` has now.
+- Every agent row carries `mux`, the name of its adapter. The server takes it from its own row, as it takes the address (the form of `POST /focus` carries neither), and gives the action to that adapter only. An unknown name is refused. Two adapters with the same address never mix (a test holds this).
+- Open agent is off only when the row's own program does not answer, with that program's reason. Today it follows the Herdr app alone, so a Rex row would be off whenever no Herdr window is open.
+- In a browser outside Herdr, Open agent of a Herdr row leads to the chat, as today. For a Rex row it leads to the chat when the track has one, else it brings the block to the front on the Mac.
+- `list` shows a block when its own program is one agent, also when that agent has child programs (a language server, an MCP server). `owned` in the helper refuses those children, which is right before a close and too strict for a list: 3 of 4 running Claudes failed it in the plan review.
+- Each adapter keeps its own last good list: a list that could not be read is not "no agents". All event streams are followed, not the first one.
+- The three places of Start stay: Terminal, In Forge, Sandboxed. Terminal is one terminal multiplexer for each server: the one muster's `multiplexer` setting names when Home has a file for it (`herdr-core` means the Herdr app), else the Herdr app. No new setting. The Terminal text names that program, and its `off` reason too.
+- `home/rex.js` holds no Rex rule of its own. It calls the forge helper `multiplexers/rex.py`, which gets three commands: `list` (the agent blocks as JSON: address, kind, folder, status from the Program Status Protocol), `launch` (a start with no dispatcher block: `rex new --shell=none --env PATH --env REX_SERVER=…`, the task as the start argument after `--`, a Codex through `multiplexers/codex-start.sh`) and `focus` (identity check, then `rex focus`). `events` is `rex events --json`, used only as "something changed".
+- Rules kept from `docs/decisions/2026-12-25-build-the-rex-multiplexer-adapter.md`: every call has `--autostart=false`, so Home never starts a Rex server; server, host and block identity are checked before each action; a block of another host is not listed; nothing is typed.
+- A row's track comes from `muster track --resolve --multiplexer rex` when muster is installed, else from the block's folder.
+
+**PR 2: tmux, Orca and the Herdr TUI.** One file each, same shape. tmux calls `multiplexers/tmux.py` (same three new commands). Orca and the Herdr TUI call their own CLI, each flag checked against `--help` first. Start offers a kind in a place only when its plain row passes in `engine/tests/contract/launch/gate.json` for that multiplexer; any other kind is shown, off, with the reason "not proven there". A test runs all adapters at once with equal addresses.
+
+**PR 3: other machines.** Each machine runs its own Home. A server reads `GET /api/home` of each `--link <name>=<address>` it already has and adds those rows, marked with the machine's name. A row of another machine draws no form: its title and buttons are links to that row on its own Home, so every action runs on the owner and no lock control changes. A link that cannot be read shows one line with the reason and keeps its last rows, marked old. Tailscale Serve sets `Tailscale-User-Login` only for a device a user owns, not a tagged one (documented: https://tailscale.com/kb/1312/serve; to check here), so the reading server passes the other Home's allow list as the person. A test holds two Homes with equal terminal ids apart.
+
+```
+forge   Rex adapter in Home        Working   [Open agent]
+forge   Fix the importer   · studio          (link: opens on studio's Home)
+```
+
+Followed: learnings `home.md` (check every place alike; a list that failed is not empty; a stream reads current values) and `multiplexers.md` (save the intent before a launch, never replay an uncertain one; compare identity before a close).
+
+## Cut and why
+
+- A place in Start for each multiplexer: one server uses one terminal program, and muster's setting already names it.
+- Close and read-screen in the adapter: Home has neither for the Herdr app. Chat and reply already go through the engine on every multiplexer.
+- Actions sent from one Home to another, and `hc exec --on`: a link is enough, and it keeps the Origin check whole. `hc exec` works for Herdr only.
+- Step 3's live checks (#104, #105) stay issues: they wait for a Herdr release, and need no design.
+- #980 (leftovers after a Rex restart) stays its own issue.
+
+## Open questions
+
+1. Does `rex focus <block>` bring the Rex window to the front when the caller is outside Rex, and on which client? Not checked: on 2026-12-25 the person said yes to one check, and no Rex server ran. Open agent for Rex ships live. If the window does not come forward, that is a fault to fix, with its own issue.
+2. Does `rex events` report a change of program status, or only sessions? If only sessions, rows change at the 5 s sync.
+3. Which Orca and Herdr TUI commands focus a terminal from outside? PR 2 reads their help first.
