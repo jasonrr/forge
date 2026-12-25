@@ -62,9 +62,9 @@ Apply this step only to a verified physical pane. An explicit server selection f
 
 ## A command for the person
 
-These lines need your own pane (`$TMUX` is set); without it there is no Start line. `<session>` is what `tmux display-message -p '#S'` prints.
+These lines need your own pane (`$TMUX` is set); without it there is no Start line. `<id>` is the window id that Start prints, such as `@5`: a name can match two windows, an id cannot.
 
-- **Start:** `tmux new-window -d -n <name> -c <folder> 'trap : INT; <command>; echo "exit=$?"; trap "" INT; exec tail -f /dev/null'`. The window stays until End, also after ctrl+c, so its output can be read.
-- **Link:** when `~/.forge/person-terminal` has a line `tmux <address>`: that address, then `?arg=<session>:<name>`. Else none.
-- **Read:** `tmux capture-pane -p -t <session>:<name>`: the output, then a line `exit=<code>`. Without that line it still waits.
-- **End:** `tmux kill-window -t <session>:<name>`.
+- **Start:** `tmux new-window -d -P -F '#{window_id}' -n <name> -c <folder> 'trap : INT; <command>; echo "exit=$?"; trap "" INT; exec tail -f /dev/null'`. The window stays until End, also after ctrl+c, so its output can be read.
+- **Link:** when `~/.forge/person-terminal` has a line `tmux <address>`: that address, then `?arg=<id>`. Else none.
+- **Read:** `tmux capture-pane -p -S -40 -t <id>`: the output, then `exit=<code>` at the end of the last line. Without it the command still waits.
+- **End:** `tmux kill-window -t <id>`.

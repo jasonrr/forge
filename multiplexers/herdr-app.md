@@ -91,7 +91,7 @@ Home and the hook require the path, PID and process start time to agree. Run the
 
 ## A command for the person
 
-- **Start:** `hc run --bg --no-notify --name <name> --cwd <folder> -- sh -c '<command>'`
+- **Start:** `hc run --bg --no-notify --outlive-parent --name <name> --cwd <folder> -- sh -c '<command>'`. With no window (`herdr-app status` fails) it still starts: the person reaches it with the link, or with `hc attach <name>` in a terminal of their own, so say that in the question.
 - **Link:** when `~/.forge/person-terminal` has a line `herdr-app <address>`: that address, then `?arg=<name>`. Else none.
 - **Read:** `hc get <name> --json`: `.state` is `finished` and `.exit_code` is the code once it ended; `live` means it still waits. Then `hc read --lines 40 <name>`.
 - **End:** `hc rm <name>` once it is finished. On Stop, `hc kill <name>` first.

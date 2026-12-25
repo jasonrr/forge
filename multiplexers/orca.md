@@ -86,7 +86,7 @@ Not proven live. There is no Link line: the person finishes the command in the O
 
     orca terminal create --worktree "path:<folder>" --title <name> --command "sh -c 'trap : INT; <command>; echo exit=\$?'" --json
 
-`<folder>` is a checkout that Orca knows. The handle is `.result.terminal.handle`. Orca types this one line into the new terminal's own shell, which is no agent's, and nothing else is typed. The `trap` keeps the `exit=` line after ctrl+c.
+`<folder>` must be a checkout that Orca knows: for a command in another folder, give your own checkout and put the `cd` in the command. The handle is `.result.terminal.handle`. Orca types this one line into the new terminal's own shell, which is no agent's, and nothing else is typed. The `trap` keeps the `exit=` line after ctrl+c.
 
-- **Read:** `orca terminal read --terminal <handle> --screen --json`: `.result.terminal.tail` is the screen's lines, with a line `exit=<code>` once it ended. Without that line it still waits.
+- **Read:** `orca terminal read --terminal <handle> --screen --json`: `.result.terminal.tail` is the screen's lines, with `exit=<code>` at the end of a line once it ended. Without it the command still waits.
 - **End:** `orca terminal close --terminal <handle> --json`.
