@@ -7,6 +7,15 @@ const START = fileURLToPath(new URL("../multiplexers/codex-start.sh", import.met
 const KINDS = new Set(["claude", "codex", "pi", "omp"]);
 const UNSURE = "Rex did not confirm the start. Look in Rex before you start it again.";
 
+// A client that came or went, not a change. look()'s own rex calls are such clients, so these lines would make each look cause the next.
+const CAME_OR_WENT = new Set(["client_connected", "client_disconnected"]);
+const noise = (line) => {
+  try {
+    const e = JSON.parse(line);
+    return e?.type === "session_event" && CAME_OR_WENT.has(e.payload?.event?.type);
+  } catch { return false; }
+};
+
 export function rexMux(exec, env = {}) {
   let rows = new Map(), up = false; // address → kind, from the last good look: focus gets no kind from its caller
   const helper = (args, opts) => exec("python3", [HELPER, ...args], opts);
@@ -59,7 +68,9 @@ export function rexMux(exec, env = {}) {
     },
     // null when the last look found no server, so nothing runs rex events in vain.
     async events(stream) {
-      return up ? stream("rex", ["--autostart=false", "events", "--json"]) : null;
+      if (!up) return null;
+      const s = stream("rex", ["--autostart=false", "events", "--json"]);
+      return { ...s, onLine: (fn) => s.onLine((l) => { if (!noise(l)) fn(l); }) };
     },
   };
 }

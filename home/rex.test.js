@@ -15,7 +15,7 @@ const base = (over = {}) => (line) => {
   for (const [p, v] of Object.entries(over)) if (line.includes(p)) return v;
   if (helper(line) && line.endsWith(" list")) return { stdout: LIST };
   if (helper(line) && line.includes(" launch ")) return { stdout: "rex:{}\n" };
-  if (line.startsWith("muster track")) return { code: 1 };
+  if (line.startsWith("muster track")) return { code: 1, stdout: "/not/a/track\n" };
   return {};
 };
 const typed = (calls) => calls.some((c) => c.some((w) => ["send", "send-key", "write"].includes(w)));
@@ -67,6 +67,7 @@ test("open launches through the helper once, with the task after -- and 120 s to
   const r = await rexMux(f.exec).open({ folder: "/r", argv: ["claude"], task: "-do it" });
   assert.deepEqual(r, { folder: "/r", address: "rex:{}" });
   assert.equal(f.calls.length, 1);
+  assert.equal(typed(f.calls), false);
   assert.deepEqual(f.calls[0].slice(2), ["launch", "/r", "claude", JSON.stringify(["claude", "--", "-do it"])]);
   assert.deepEqual(f.opts[0], { timeout: 120000 });
 });
@@ -82,6 +83,7 @@ test("open puts codex-start.sh in front of a Codex, and env in front of an agent
   assert.deepEqual(argv.slice(4), ["/bin/codex", "--no-daemon", "--", "go"]);
   await rexMux(f.exec).open({ folder: "/r", argv: ["pi"], task: "" });
   assert.deepEqual(JSON.parse(f.calls[1].at(-1)), ["pi"]);
+  assert.equal(typed(f.calls), false);
 });
 
 test("open refuses another kind and runs nothing", async () => {
@@ -126,7 +128,7 @@ test("focus of an address that is not listed runs nothing; a failed focus gives 
 });
 
 test("events follows rex only after a look that found the server up", async () => {
-  const asked = [], stream = (cmd, args) => { asked.push([cmd, ...args]); return "s"; };
+  const asked = [], stream = (cmd, args) => { asked.push([cmd, ...args]); return { onLine() {} }; };
   let list = { stdout: '{"up":false,"agents":[]}' };
   const f = fx((line) => (line.endsWith(" list") ? list : {}));
   const m = rexMux(f.exec);
@@ -137,9 +139,26 @@ test("events follows rex only after a look that found the server up", async () =
   assert.equal(f.calls.length, 1); // only the list: events runs no rex
   list = { stdout: LIST };
   await m.look();
-  assert.equal(await m.events(stream), "s");
+  assert.ok(await m.events(stream));
   assert.deepEqual(asked, [["rex", "--autostart=false", "events", "--json"]]);
+  assert.equal(typed([...f.calls, ...asked]), false);
   list = { code: 1 };
   await m.look();
   assert.equal(await m.events(stream), null);
+});
+
+test("events drops the lines that say a client came or went, which every look causes", async () => {
+  let line;
+  const onEnd = () => {}, stop = () => {};
+  const m = rexMux(fx(base()).exec);
+  await m.look();
+  const s = await m.events(() => ({ onLine: (fn) => { line = fn; }, onEnd, stop }));
+  const got = [];
+  s.onLine((l) => got.push(l));
+  const event = (type) => JSON.stringify({ type: "session_event", payload: { session_id: "session:1", event: { type, payload: {} } } });
+  const pass = ['{"type":"session_created","payload":{}}', event("state_changed"), "not json", "null"];
+  for (const l of [event("client_connected"), ...pass, event("client_disconnected")]) line(l);
+  assert.deepEqual(got, pass);
+  assert.equal(s.onEnd, onEnd);
+  assert.equal(s.stop, stop);
 });
