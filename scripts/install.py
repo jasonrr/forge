@@ -318,13 +318,18 @@ def ask_answers(m, ask, found):
     sandboxed = ask.confirm("Sandboxed runs (agents shut in, with no network)?", found["sandboxed"])
     show = "herdr-core" in multiplexers and ask.confirm(
         "Show, to draw charts and pages beside an agent in the Herdr desktop app?", found["show"])
+    reconfigure_assistant = False
     if assistant_supported(m):
-        assistant = ask.confirm("Set up the Forge assistant with a private provider login?", True)
+        if assistant_check(m, {})[0] == "done":
+            assistant = True
+            reconfigure_assistant = ask.confirm("Change the Forge assistant’s provider, model or access?", False)
+        else:
+            assistant = ask.confirm("Set up the Forge assistant with a private provider login?", True)
     else:
         assistant = False
         if m.platform == "darwin":
             print("Forge Assistant requires a Mac with Apple silicon. Setup can continue.")
-    return {"assistant": assistant, "agents": agents, "multiplexers": multiplexers, "starts": starts, "home": home, "sandboxed": sandboxed,
+    return {"assistant": assistant, "reconfigure_assistant": reconfigure_assistant, "agents": agents, "multiplexers": multiplexers, "starts": starts, "home": home, "sandboxed": sandboxed,
             "show": show, "terminal": terminal}
 
 
@@ -1250,6 +1255,8 @@ def assistant_check(m, a):
     if (current.get("assistant_enabled") and model and
             m.run(assistant_command(folder) + ["auth", "check", "--model", model, "--no-refresh"],
                   cwd=str(folder / "agent"))[0] == 0):
+        if a.get("reconfigure_assistant"):
+            return "old", "update Forge Assistant provider, model or access"
         return "done", "Forge Assistant (Pi-Bolt " + ASSISTANT_VERSION + ")"
     return "missing", "Forge Assistant provider login and permissions (run setup to retry)"
 
@@ -1278,7 +1285,8 @@ def assistant_act(m, a, ask):
     provider = model.split("/", 1)[0]
     args = assistant_command(folder)
     cwd = str(folder / "agent")
-    if m.run(args + ["auth", "check", "--model", model, "--no-refresh"], cwd=cwd)[0] != 0:
+    needs_login = m.run(args + ["auth", "check", "--model", model, "--no-refresh"], cwd=cwd)[0] != 0
+    if needs_login:
         mode = ask.select("How will you sign in to " + provider + "?",
                           [("login", "Sign in"), ("key", "Enter an API key")], "login")
         login = ["auth", "login", provider] + (["--api-key"] if mode == "key" else [])
@@ -1286,7 +1294,7 @@ def assistant_act(m, a, ask):
             print("Private provider sign-in failed. Rerun setup to sign in again.")
             return False
     access = ask.checkbox("What may the Forge assistant access?", ASSISTANT_ACCESS, values["assistant_access"])
-    request = {"version": current["version"], "values": {
+    request = {"version": current["version"], "verify_assistant": needs_login, "values": {
         "assistant_enabled": True, "assistant_model": model, "assistant_access": access,
     }}
     if assistant_settings(m, request) is None:

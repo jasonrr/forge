@@ -4695,6 +4695,47 @@ def assistant_offer_defaults_to_on_and_can_be_declined():
 
 
 @test
+def assistant_working_setup_can_change_provider():
+    m = Fake()
+    m.platform = "darwin"
+    folder = Path("/h/.muster/assistant")
+    binary = str(folder / "bin/pi")
+    command = install.assistant_command(folder)
+    m.files[binary] = ""
+    m.runs[("/usr/bin/env", "-i", binary, "--version")] = (0, "Pi-Bolt 1.7.2, Pi 1.11.0")
+    current = {"version": "v", "values": {"assistant_enabled": True, "assistant_model": "openai/gpt-5.4",
+                                         "assistant_access": []}}
+    m.runs[("muster", "settings")] = (0, json.dumps(current))
+    m.ok(tuple(command + ["auth", "check", "--model", "openai/gpt-5.4", "--no-refresh"]))
+    m.assistant_agent = lambda folder: True
+    written = []
+    original_run = m.run
+
+    def run(argv, **kwargs):
+        if kwargs.get("input") and (request := json.loads(kwargs["input"])):
+            written.append(request)
+            model = request["values"]["assistant_model"]
+            m.ok(tuple(command + ["auth", "check", "--model", model, "--no-refresh"]))
+            m.runs[("muster", "settings")] = (0, json.dumps({"version": "next", "values": request["values"]}))
+        return original_run(argv, **kwargs)
+
+    m.run = run
+    for reconfigure in (False, True):
+        ask = Script(["claude"], ["orca"], False, False, reconfigure,
+                     "anthropic/claude-sonnet-4-6", "login", ["runs"])
+        with patch.object(install, "PARTS", [find("assistant")]):
+            answers = install.ask_answers(m, ask, install.survey(m))
+            assert ask.asked[-1] == "Change the Forge assistant’s provider, model or access?"
+            left, _ = printed(lambda: install.work(m, answers, ask, print))
+            assert not left
+        assert (("hand", tuple(command + ["auth", "login", "anthropic"])) in m.calls) == reconfigure
+        assert bool(written) == reconfigure
+    assert written == [{"version": "v", "verify_assistant": True, "values": {
+        "assistant_enabled": True, "assistant_model": "anthropic/claude-sonnet-4-6", "assistant_access": ["runs"],
+    }}]
+
+
+@test
 def assistant_package_failure_keeps_previous_install_and_retries():
     import tarfile
 

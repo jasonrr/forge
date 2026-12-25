@@ -35,8 +35,11 @@ def test_assistant_settings_roundtrip(tmp_path, monkeypatch, capsys):
     assert {k: saved["values"][k] for k in values} == values
     _, reread = call(monkeypatch, capsys, {})
     assert {k: reread["values"][k] for k in values} == values
-    status, _ = call(monkeypatch, capsys, {"version": saved["version"], "values": {"assistant_access": []}})
+    status, updated = call(monkeypatch, capsys, {"version": saved["version"], "values": {"assistant_access": []}})
     assert status == 0 and verified == [values["assistant_model"]]
+    status, _ = call(monkeypatch, capsys, {"version": updated["version"], "verify_assistant": True,
+                                         "values": {"assistant_enabled": True}})
+    assert status == 0 and verified == [values["assistant_model"]] * 2
 
 
 def test_provider_check_refuses_model_fallback_and_scrubs_environment(tmp_path, monkeypatch):
