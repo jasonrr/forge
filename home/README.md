@@ -37,11 +37,12 @@ Without `muster` set up on the machine (no `muster` command, or no `config.toml`
 |---|---|
 | Home | Every track that is not finished, grouped by repository or by status: Needs you (Answer, Review, Merge, Release, Other), Stuck, Wrapping up, Working and Idle. Each row shows its phase, its plan, the last two hours of activity, its issue, where it runs, its pull request, and one button. |
 | Done this week | The person's pull requests, and runs, that were merged in the last 7 days. |
+| Assistant | A general conversation about connected projects, with test results and a link to Settings. |
 | Backlog | The open issues of one repository or of all, with search and filters. |
 | Repos | A filter for all three lists, in the rail or, on a phone, above the view bar. |
 | Start work | A dialog that starts an agent or a run from a draft, an issue or a brief. It asks the repository, what to do, where it works (Terminal, In Forge or Sandboxed), how much it may decide, and the agent. Pictures can be added to it, by its button, by paste or by drop. |
 | Track page | One track in tabs: Design, Plan, PR, Chat and Issues. A design or plan can be edited and saved. A rail beside the tabs shows the track's state. |
-| Chat | The conversation of a Full access agent that runs under the relay or in a terminal: pieces of its log, Send, Stop, and pictures in a message. |
+| Chat | A Full access agent's conversation or a Sandboxed run's Assistant conversation, with the transcript, Send, Stop, and pictures. |
 
 ## Settings
 

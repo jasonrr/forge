@@ -31,6 +31,7 @@ export const ICONS = {
   "v-home": "<path d=\"M4 11l8-7 8 7v9H4z\"/>",
   "v-backlog": "<path d=\"M4 13l3-8h10l3 8v6H4zM4 13h4.5l1.5 2.5h4l1.5-2.5H20\"/>",
   "v-done": "<circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M8.5 12.2l2.5 2.5 4.5-5\"/>",
+  "v-assistant": '<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3zM8 9h8M8 13h5"/>',
   "check": "<path d=\"M5 12.8l4.5 4.6L19 7\"/>",
   "s-you": "<g transform=\"scale(1.5)\" stroke=\"none\"><path class=\"p-y\" d=\"M2 1.5L14.5 8 2 14.5z\"/></g>",
   "s-answer": "<g transform=\"scale(1.5)\" stroke=\"none\"><circle class=\"p-y\" cx=\"8\" cy=\"8\" r=\"6.7\"/><path class=\"p-k\" d=\"M5.9 6.5a2.1 2.1 0 1 1 3.2 1.8c-.7.4-1.1.8-1.1 1.5\"/><circle class=\"p-d\" cx=\"8\" cy=\"11.9\" r=\"1\"/></g>",

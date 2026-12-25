@@ -1,7 +1,7 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect, useLayoutEffect } from "../vendor/htm-preact.mjs";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, takeable, pairsOf, withPicture, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, toTab, trackScreen, chatShown, streamOf, actsHere } from "./logic.js";
-import { Lists, Toasts, Confirm, Start, UpdateBox, Shortcuts } from "./views.js";
+import { Assistant, Lists, Toasts, Confirm, Start, UpdateBox, Shortcuts } from "./views.js";
 import { drafts as chatDrafts, pastedFrom, uploadPicture } from "./chat.js";
 import { tapsOf, held, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
 import { look, play } from "./motion.js";
@@ -41,7 +41,7 @@ const inHerdr = (() => {
 })();
 // home: the last data drawn. counted: the last one whose Needs-you count was known, for the title. lost: the last read of Home failed. under: the address of the last list, which a dialog lies over and a track goes back to. backlogs: root -> GET /api/backlog's data or "failed". open: the key of the row whose open part is drawn. track: the open track's data (null: loading, or it is gone). gone: the server said that it is not there. lostTrack: its last read failed. pending, pendingTrack: newer data of Home and of the track, each held while a person types in its own part. start: the dialog's data (null: loading); pick: what is chosen in it; dlgFailed: its last fetch failed.
 // box: the Update box (open, phase and what UpdateBox draws), or null before it was asked for. said: what a start says, beside its button or at the question it is about ({ text, bad, field }). The listeners read state; draw is App's setter.
-let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(named(listRoute(read(LIST)), shapeNow()))), backlogs: {}, open: null, track: null, gone: false, lostTrack: false, pending: null, pendingTrack: null, start: null, pick: pickOf(here() ?? {}), dlgFailed: false, said: null, confirm: null, box: null, shortcuts: null, toasts: storedToasts() }, draw = () => {};
+let state = { route: here(), home: null, counted: null, lost: false, under: underOf(here(), hrefOf(named(listRoute(read(LIST)), shapeNow()))), backlogs: {}, open: null, track: null, assistant: null, gone: false, lostTrack: false, pending: null, pendingTrack: null, start: null, pick: pickOf(here() ?? {}), dlgFailed: false, said: null, confirm: null, box: null, shortcuts: null, toasts: storedToasts() }, draw = () => {};
 const wides = new Map(WIDTHS.map((px) => [px, matchMedia(`(min-width:${px}px)`)])), fits = (px) => wides.get(px).matches, widthNow = () => widthAt(fits); // the width that frameOf takes
 // List and Floor draw every row anew when one takes the other's place. The row that was drawn as selected stays it, also when the person selected none, and the field that a person types in has the focus again, at the same place in its text (an effect of App).
 const FIELDS = ".hopen :is(input, select, textarea)";
@@ -51,9 +51,10 @@ const keepPlace = () => {
   if (row) store(CUR, row);
   if (i >= 0) field = { i, from: f.selectionStart, to: f.selectionEnd };
 };
-const baseOf = (route) => (route.page === "start" ? listRoute(state.under) : route), openNow = () => openOf(baseOf(state.route)); // a dialog lies over the last list, and over the track that is open beside it
+const baseOf = (route) => (route.page === "start" ? history.state?.fromAssistant ? { page: "assistant", params: {} } : listRoute(state.under) : route), openNow = () => openOf(baseOf(state.route));
 // The tab's title is the title of the page on screen.
 const titleOf = ({ route, home, counted, track, start }) => {
+  if (route.page === "assistant") return "Assistant";
   if (frameOf(route, widthNow()) === "page") return track?.title ?? "Track";
   if (route.page === "start") return "Start work" + (start?.repo ? " · " + start.repo.name : "");
   const at = placeOf(route);
@@ -95,7 +96,19 @@ let asked = 0, applied = 0, failed = false, first; // first: the repository the 
 const isElsewhere = (route) => elsewhere(baseOf(route), baseOf(state.route), first);
 // Where a form was sent from (leftPlace). track: it stands in the open track, whose place is its worktree. A list's filter is no place: the data under it is the same.
 const placeNow = (track = false) => (track ? { page: "track", repo: state.track?.place.repo, path: openNow()?.path } : { page: state.route.page, repo: undefined, path: undefined });
-const load = (auto = false) => Promise.all([loadHome(auto), loadTrack(auto)]); // a page that shows a track has the list or the rail beside it
+const load = (auto = false) => Promise.all([loadHome(auto), loadTrack(auto), loadAssistant()]); // the rail is beside the track and Assistant too
+let askedA = 0;
+const loadAssistant = async () => {
+  if (baseOf(state.route).page !== "assistant") return;
+  const n = ++askedA;
+  let chat;
+  try {
+    const r = await fetch("/api/assistant", { headers: JSON_HEAD });
+    if (!r.ok) throw new Error(r.status);
+    ({ chat } = await r.json());
+  } catch { chat = { off: UNREACHED }; }
+  if (n === askedA && baseOf(state.route).page === "assistant") update({ assistant: chat });
+};
 const loadHome = async (auto) => {
   const n = ++asked, { route: at } = state, { repo, gone, auto: addr } = at.params, q = new URLSearchParams(Object.entries(homeAsk(state.route.params, auto)).filter(([, v]) => v !== undefined));
   let home;
@@ -281,7 +294,7 @@ const closeDialog = () => {
   if (state.box?.open) return update({ box: { ...state.box, open: false } });
   if (state.shortcuts) return update({ shortcuts: null });
   if (!dialogOn(state) || (starting && starting === startForm())) return;
-  const to = listRoute(state.under);
+  const to = baseOf(state.route);
   history.pushState(null, "", hrefOf(to));
   show(to);
 };
@@ -369,6 +382,7 @@ const show = (to, rest = false) => {
   if (moved) update({ route, confirm: null, track: null, gone: false, lostTrack: false, pendingTrack: null }); else { update({ route, pendingTrack: null }); closeConfirm(); } // the track's held data is the tab's it was read for: the load below brings this tab's
   clearTimeout(resting);
   if (rest) resting = setTimeout(loadTrack, REST); else loadTrack(); // another track, another tab, or the same one again
+  if (page === "assistant") loadAssistant();
   if (failed || !state.home || (moved && !openNow())) loadHome(); // failed: the same address again is a retry
   else if (page === "backlog" && !(prev.page === page && hrefOf({ page, params: findOf(prev) }) === hrefOf({ page, params: findOf(route) }))) loadBacklogs(); // opened, or another search
   if (page === "start") loadStart();
@@ -377,7 +391,8 @@ const show = (to, rest = false) => {
 const go = (to, replace = false, rest = false) => {
   wantMock = ""; // the person went on: nothing scrolls later
   const route = named(to, shapeNow()), href = hrefOf(route);
-  if (href !== hrefOf(state.route)) history[replace ? "replaceState" : "pushState"](null, "", href);
+  const fromAssistant = route.page === "start" && baseOf(state.route).page === "assistant";
+  if (href !== hrefOf(state.route)) history[replace ? "replaceState" : "pushState"](fromAssistant ? { fromAssistant } : null, "", href);
   show(route, rest);
 };
 
@@ -599,7 +614,8 @@ const onKey = (e) => {
   if (e.key !== "Escape" && at("summary")) return; // a control that has the focus keeps its own keys
   if ((e.key === "Enter" && at("a, button")) || (e.key === " " && (at("button") || (at("a") && !at(".cur"))))) return; // and a link or a button its own; Space on the selected row's title is the row's
   const cur = root.querySelector(".cur"), rows = rowsNow(), reading = !!at(".track") || (!rows.length && !!openNow()), typing = !!at("input, textarea, select, [contenteditable]"); // a track that is alone has the keys wherever the focus is. A field keeps its keys, and Escape leaves it, but not the search box
-  const r = homeKey(e.key, rows, cur?.dataset.row ?? null, { held: e.repeat, toast: !!toast, inside: !!at(".hopen, .track"), reading, typing, open: !!root.querySelector(".hopen"), track: !!openNow() });
+  const chat = state.route.page === "assistant" || reading && state.track?.chat?.assistant && state.track.pane.kind === "chat";
+  const r = homeKey(e.key, rows, cur?.dataset.row ?? null, { held: e.repeat, toast: !!toast, inside: !!at(".hopen, .track"), reading, typing, open: !!root.querySelector(".hopen"), track: !!openNow(), chat });
   if (!r && reading && !typing && SCROLLS.includes(e.key)) { const pane = paneOf(e.target); if (!pane?.contains(e.target)) pane?.focus({ preventScroll: true }); } // the browser scrolls what has the focus
   if (!r) return;
   e.preventDefault();
@@ -703,11 +719,11 @@ let closing = null; // the open track, until it is closed
 let chatOpen = null; // chatShown's: the chat that is mounted
 let onScreen = null; // the view of the list that was drawn last, null for a track alone. The state is ahead of the screen: two updates can come before one draw
 function App() {
-  const [{ route, home, under, backlogs, lost, open, track, gone, lostTrack, pending, pendingTrack, start, pick, dlgFailed, said, confirm, box, shortcuts, toasts }, set] = useState(state);
-  const base = route.page === "start" ? listRoute(under) : route, at = openOf(base), screen = at && trackScreen({ path: at.path, data: track, gone, failed: lostTrack }), stream = streamOf({ home, track, loading: screen?.kind === "loading", was: followed });
+  const [{ route, home, under, backlogs, lost, open, track, assistant, gone, lostTrack, pending, pendingTrack, start, pick, dlgFailed, said, confirm, box, shortcuts, toasts }, set] = useState(state);
+  const base = baseOf(route), at = openOf(base), screen = at && trackScreen({ path: at.path, data: track, gone, failed: lostTrack }), general = base.page === "assistant", stream = streamOf({ home, track, assistant: general, loading: screen?.kind === "loading", was: followed });
   const { at: place, width, floor } = shownAt(base, under, fits);
   chatOpen = chatShown(chatOpen, track);
-  onScreen = route.page === "track" ? null : place.view;
+  onScreen = general || route.page === "track" ? null : place.view;
   useLayoutEffect(() => { // in the same step as the first draw: a tap or a key before the next frame is heard too (#948)
     draw = set;
     root.addEventListener("submit", onSubmit);
@@ -833,7 +849,8 @@ function App() {
   useEffect(() => { root.querySelector(".wbad")?.scrollIntoView({ block: "nearest" }); }, [said]); // a refusal can be about a question that is not on a phone's screen
   // #page stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
   const open1 = at && { route: base, frame: frameOf(base, width), under, screen, data: track, opened: !!chatOpen, low, kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
-  return html`<div id="page"><${Lists} at=${place} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} rail=${railNow()} width=${width} track=${open1} /></div>
+  const chrome = { home, backlogs, theme: themeNow(), rail: railNow(), width };
+  return html`<div id="page">${general ? html`<${Assistant} ...${chrome} chat=${assistant} onToast=${say} onChanged=${loadAssistant} />` : html`<${Lists} ...${chrome} at=${place} find=${findOf(list)} failed=${lost} open=${open} track=${open1} />`}</div>
     <${Toasts} list=${toasts} />${(pending || pendingTrack) && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ ...(pending ? { home: pending, pending: null } : {}), ...(pendingTrack ? { track: pendingTrack, pendingTrack: null } : {}) })}>New data</button>` : null}
     ${route.page === "start" ? html`<${Start} data=${start} pick=${pick} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${startKey(route.params)} draft=${!!route.params.draft} />` : null}${box?.open ? html`<${UpdateBox} box=${box} back=${hrefOf(route)} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}${shortcuts ? html`<${Shortcuts} available=${shortcuts} back=${hrefOf(route)} />` : null}`;
 }

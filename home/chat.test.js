@@ -34,7 +34,7 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
   const context = vm.createContext({ savedChats: () => ({ get: async (k) => chats.get(k) ?? null, set: async (k, v) => { chats.set(k, v); } }), savedMap: (key) => savedMap(key, () => ({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) })), settle, unanswered, sendable, takeable, html: () => null, useEffect() {}, useRef() {}, document: { createElement: (tag) => Object.assign(el(""), { tag }), createTextNode: (text) => ({ text }) }, URL: { createObjectURL: (f) => { blobs.made.push("blob:" + f.name); return "blob:" + f.name; }, revokeObjectURL: (u) => { blobs.gone.push(u); } }, EventSource, fetch, setTimeout: (fn, ms) => { const t = { fn, at: clock.t + ms }; clock.timers.push(t); return t; }, clearTimeout: (t) => { clock.timers = clock.timers.filter((x) => x !== t); }, Date: { now: () => clock.t }, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
     localStorage: { getItem: (k) => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v) }, matchMedia: () => ({ matches: false }), ...extra });
   vm.runInContext(SRC, context);
-  const mount = ({ chat = "ab12cd34", track = "/w" } = {}) => {
+  const mount = ({ chat = "ab12cd34", track = "/w", assistant = false } = {}) => {
     byId = new Map(); sc = undefined;
     for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "live", "queued", "latest", "reconnecting", "said", "log", "thumbs"]) byId.set(id, el(id));
     const ids = byId, log = sc = Object.assign(byId.get("log"), { scrollTop: top, scrollHeight: height, clientHeight: client, querySelector: () => null, getBoundingClientRect: () => ({ top: 0, bottom: client }) });
@@ -46,7 +46,7 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
     const form = { action: "http://h/chat/send", box, btn, get fields() { return [["text", box.value]]; }, querySelector: (s) => (s === "textarea" ? box : s === "button.round" ? btn : { value: place[/name=(\w+)/.exec(s)[1]] }), requestSubmit() { form.asked = (form.asked ?? 0) + 1; } };
     box.form = form;
     const root = { querySelector: (s) => (s[0] === "#" ? ids.get(s.slice(1)) ?? null : s === ".chatbox" ? { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) }, contains: (x) => x === box } : s === ".attach" ? attach : s === 'form[action="/chat/answer"]' ? (answers.active ? {} : null) : form), querySelectorAll: (s) => s === 'form[action="/chat/force"] button' ? [force] : keys, addEventListener: (t, fn, o) => { listeners[t] = fn; if (o?.capture) captured.push(t); } };
-    context.root = root; context.on = { onToast: (t) => { toasts.push(t); return () => { t.closed = true; }; }, onChanged: async () => { changes.n++; } };
+    context.root = root; context.on = { onToast: (t) => { toasts.push(t); return () => { t.closed = true; }; }, onChanged: async () => { changes.n++; }, assistant };
     const unmount = vm.runInContext("mountChat(root, on)", context), es = sources.at(-1);
     const submit = (f = form) => listeners.submit({ target: f, preventDefault() { f.prevented = (f.prevented ?? 0) + 1; } });
     const thumbs = () => ids.get("thumbs").children, pasteText = (text, ...files) => { const e = { target: box, clipboardData: { files, getData: (k) => (k === "text/plain" ? text : "") }, preventDefault() { e.prevented = true; } }; listeners.paste(e); return tick().then(() => !!e.prevented); }, paste = (...files) => pasteText("", ...files);
@@ -62,6 +62,31 @@ const said = (id, text) => ({ id, said: text, html: `<div class="user" id="${id}
 
 test("it opens the stream on the form's own place and the relay the chat was drawn for", () => {
   assert.equal(page().es.url, "/chat/events?repo=%2Fr&path=%2Fw&tab=chat&chat=ab12cd34");
+});
+
+test("Assistant ignores pieces from a closed source across a reconnect and a conversation switch", async () => {
+  const p = page();
+  p.unmount();
+  const general = p.mount({ chat: "assistant-general", track: "", assistant: true });
+  const late = { data: JSON.stringify(said("u-1", "Old source")) };
+  general.es.on.gone({ data: "{}" });
+  general.es.on.piece(late);
+  assert.equal(general.byId.get("u-1"), undefined);
+  p.advance(5000);
+  await tick();
+  const replay = p.sources.at(-1);
+  assert.notEqual(replay, general.es);
+  general.es.on.piece(late);
+  assert.equal(general.byId.get("u-1"), undefined);
+  replay.on.piece({ data: JSON.stringify(said("u-1", "Current general turn")) });
+  assert.match(general.byId.get("u-1").outerHTML, /Current general turn/);
+  general.unmount();
+  const run = p.mount({ chat: "assistant-c1", track: "/w", assistant: true });
+  replay.on.piece(late);
+  assert.equal(run.byId.get("u-1"), undefined);
+  run.es.on.piece({ data: JSON.stringify(said("u-1", "Current run turn")) });
+  assert.match(run.byId.get("u-1").outerHTML, /Current run turn/);
+  run.unmount();
 });
 
 test("a new id is appended to #chat, a known id replaces its element, empty html removes it", () => {

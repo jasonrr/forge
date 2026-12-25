@@ -50,14 +50,44 @@ const issue = (number, title, labels) => ({ number, title, url: "https://github.
 
 function build(png, dir) {
   const st = fakeStream(chatOf(png)), slow = { open: null }, hooks = {}, down = new Set(); // down: the places that are off (terminal, forge); slow.open: ends the engine command that a tap walk holds; hooks.onChange: what a watched file's change does; hooks.hold: a promise that GET /events waits for
+  const assistant = { enabled: true, state: {}, review: null, streams: [], sent: [] };
+  const lines = (id) => {
+    const title = id === "assistant-general" ? "General test results" : "Run test results";
+    return [upd(1, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "**" + title + "**\n\n- Passed: setup retained its provider.\n- Skipped: signed-in browser." } })];
+  };
+  const assistantCommand = (args) => {
+    const [area, op, target, message] = args;
+    if (area === "assistant") {
+      const id = "assistant-" + target;
+      const reply = assistant.enabled ? { ok: true, id, scope: target, model: "openai/test", seq: 1, state: assistant.state[id] ?? "idle",
+        ...(target !== "general" && assistant.review ? { review: assistant.review } : {}) } : { ok: false, why: "The Forge assistant is disabled in Settings." };
+      if (reply.ok && op === "open") assistant.state[id] = "idle";
+      return { code: reply.ok ? 0 : 1, stdout: JSON.stringify(reply) };
+    }
+    if (area === "relay" && target?.startsWith("assistant-")) {
+      if (op === "send") {
+        assistant.sent.push([target, message]);
+        if (message === "--text=Retry review") assistant.review = { state: "waiting" };
+      }
+      return { code: 0, stdout: "" };
+    }
+    return null;
+  };
   let emit;
   const stream = (...args) => {
+    const id = args[1][2];
+    if (id?.startsWith("assistant-")) {
+      const gone = assistant.state[id] === "gone";
+      const source = fakeStream(gone ? [] : lines(id), { end: gone }).make(...args);
+      assistant.streams.push(source);
+      return source;
+    }
     const source = st.make(...args);
     return { ...source, onLine(fn) { emit = fn; source.onLine(fn); } };
   };
   const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream, up: (how) => !down.has(how), agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
-  (cmd, args) => cmd === "sh" && args[1] === MOCK_LIST ? { code: 0, stdout: args[3] === "/w/feat-x" ? Object.keys(MOCKS).join("\n") : "" } : cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? (args[2] === "rq1" ? new Promise((r) => { slow.open = () => r({ code: 0, stdout: "ok" }); }) : { code: 0, stdout: "ok" }) : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
+  (cmd, args) => cmd === "sh" && args[1] === MOCK_LIST ? { code: 0, stdout: args[3] === "/w/feat-x" ? Object.keys(MOCKS).join("\n") : "" } : cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? (assistantCommand(args) ?? (args[2] === "rq1" ? new Promise((r) => { slow.open = () => r({ code: 0, stdout: "ok" }); }) : { code: 0, stdout: "ok" })) : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f, { release: true }); // rel1: Home's Release now link, and the release page
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
   d.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: "docs/plans/x.md", designText: "", mockups: Object.keys(MOCKS) };
@@ -111,7 +141,7 @@ function build(png, dir) {
     settings.saved = data;
     return stale ? { ok: false, stale: true, error: "Settings changed." } : { ok: true, path: data.path };
   }
-  return { settings, emit: line => emit(line), app: async (req) => {
+  return { assistant, settings, emit: line => emit(line), app: async (req) => {
     if (req.path.startsWith("/api/settings") || (req.path === "/settings" && req.method === "POST")) return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(settingsResponse(req)) };
     if (req.path === "/events") await hooks.hold; return app(req); }, run, slow, hooks, files, A: f.A, down, repos: f.core.repos, issues: (data) => { const k = f.core.issuesKey(null, "/r/forge"), was = f.store.get(k); f.store.set(k, { at: Date.now(), data: typeof data === "function" ? data(was.data) : data }); return was.data; } }; // GET /events opens, and nothing changes while a page is drawn
 }
@@ -332,7 +362,7 @@ const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The desi
 // Each page's selectors must be present once it has loaded: a 404, a load that timed out or a chat that never filled is "not drawn", not a pass.
 // The lists: Home both ways, a repository where nobody works, the Backlog of one repository and of all, and Done. "open" is Home with the row of a problem open.
 const LISTS = [["home", "/", [".hrow[data-row]", ".hrow form[action='/answer']", ".hidle"]], ["status", "/?group=status", [".hrow.hst", ".hgh .i"]], ["empty", "/?repo=/r/second-repository", [".hidle h2", ".hidle a[aria-label='Start work in second-repository']"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .hrow2", ".hsearch"]], ["backlogs", "/backlog", ["#bl .hgh"]], ["done", "/done", [".hdn"]]];
-const PAGES = [...LISTS, ["open", "/", [".hopen dl.hand"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".hrow"]], ["terminal start", "/start?repo=/r/forge", [".dlg", "form.start", ".wtwo select"]], ["pictures start", "/start?repo=/r/forge", [".dlg", "form.start", ".wadd", ".wis button", ".wtwo select"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
+const PAGES = [...LISTS, ["assistant chat", "/assistant", [".assistant-page .chat .asst", ".compose form[action='/chat/send']"]], ["open", "/", [".hopen dl.hand"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".hrow"]], ["terminal start", "/start?repo=/r/forge", [".dlg", "form.start", ".wtwo select"]], ["pictures start", "/start?repo=/r/forge", [".dlg", "form.start", ".wadd", ".wis button", ".wtwo select"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
   ...[["overview", ".tsp"], ["design", ".tms + .doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["peek design", "/?peek=/w/feat-x&tab=design", [".track .tms + .doc"]], ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .trow ~ .trow", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
   ["track asks chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".tcd form[action='/answer']"]],
   // A track that has nothing yet: each tab says so. And one that is not there any more.
@@ -346,7 +376,7 @@ async function main() {
   if (shots) mkdirSync(shots, { recursive: true });
   const lines = [];
   if (part !== "interactions") await check(chrome, layout);
-  if (part !== "layout") { await check(chrome, interactions); await check(chrome, settingsWalk); }
+  if (part !== "layout") { await check(chrome, assistantWalk); await check(chrome, interactions); await check(chrome, settingsWalk); }
   for (const l of new Set(lines)) console.log(l);
   return lines.length ? 1 : 0;
 
@@ -427,6 +457,58 @@ async function main() {
         await run("new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))"); // the app draws for the new width: until then the header has the last width's switches
         for (const l of await run("(" + overlaps + ")()")) lines.push(width + " " + label + ": " + l);
       }
+    }
+  }
+
+  async function assistantWalk({ seeded, base, send, run, until }) {
+    const need = async (label, expression) => {
+      await until(expression, 7000);
+      if (!await run(expression)) lines.push(label + ": " + await run("document.body.innerText.slice(-300)"));
+    };
+    const a = seeded.assistant, marker = (title) => "document.querySelector('.chat .asst')?.textContent.includes(" + JSON.stringify(title) + ")";
+    const composer = "document.querySelector('.chatbox textarea')";
+    for (const width of [1280, 390]) {
+      a.enabled = false;
+      a.review = { state: "failed", why: "Review timed out." };
+      seeded.files.requests = seeded.files.requests.filter((r) => r.id !== "assistant-review");
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 640 });
+      await send("Emulation.setTouchEmulationEnabled", { enabled: width < 640 });
+      await send("Page.navigate", { url: base });
+      const selector = (width < 640 ? ".hviews" : ".hrail") + " [data-view=assistant]";
+      const nav = "document.querySelector(" + JSON.stringify(selector) + ")";
+      await need("Assistant after Done at " + width, nav + "?.previousElementSibling.dataset.view === 'done'");
+      await run(nav + "?.click()");
+      await need("Assistant disabled at " + width, "location.pathname === '/assistant' && document.querySelector('[role=status]')?.textContent.includes('disabled') && !document.querySelector('.chatbox') && !!document.querySelector('a[href=\"/settings?section=agents\"]')");
+      a.enabled = true;
+      await seeded.hooks.onChange?.();
+      await run(nav + "?.click()");
+      await need("Assistant results at " + width, marker("General test results"));
+      await need("No filtering in Assistant at " + width, "!document.querySelector('.hfilter, .hlist') && [...document.querySelectorAll('[data-start]')].some(n=>n.checkVisibility())");
+      await run("[...document.querySelectorAll('[data-start]')].find(n=>n.checkVisibility())?.click()");
+      await need("Start is separate at " + width, "!!document.querySelector('.assistant-page') && !!document.querySelector('form.start')");
+      await run("document.querySelector('.dlg [data-close]')?.click()");
+      await need("Start returns to Assistant at " + width, "location.pathname === '/assistant' && !document.querySelector('form.start')");
+      await run(composer + ".value = 'General draft';" + composer + ".dispatchEvent(new Event('input',{bubbles:true}))");
+      await run("document.querySelector(" + JSON.stringify((width < 640 ? ".hviews" : ".hrail") + " [data-view=home]") + ")?.click()");
+      const row = "[data-row*='c7'] a.htt";
+      await need("Sandboxed run chat link at " + width, "document.querySelector(" + JSON.stringify(row) + ")?.href.includes('run%3Ac7')");
+      await run("document.querySelector(" + JSON.stringify(row) + ")?.click()");
+      await need("Run transcript at " + width, marker("Run test results") + " && " + composer + "?.value === '' && !!document.querySelector('.assistant-review') && !document.querySelector('.assistant-review').hidden");
+      const before = a.sent.length;
+      await run("document.querySelector('form[action=\"/chat/retry-review\"] button')?.click()");
+      await need("Retry review at " + width, "document.querySelector('.assistant-review')?.textContent.includes('Waiting for review')");
+      if (JSON.stringify(a.sent[before]) !== JSON.stringify(["assistant-c7", "--text=Retry review"])) lines.push("Retry went to the wrong chat at " + width);
+      a.review = null;
+      seeded.files.requests.push({ ...seeded.files.requests.find((r) => r.id === "rq1"), id: "assistant-review", run_card: "c7" });
+      await seeded.hooks.onChange?.();
+      await need("Review decision at " + width, "document.querySelector('[data-question]')?.textContent === 'View review decision' && !!document.querySelector('#decision form[action=\"/answer\"] [value=\"assistant-review\"]')");
+      await send("Page.navigate", { url: base + "/assistant" });
+      await need("General draft at " + width, marker("General test results") + " && " + composer + "?.value === 'General draft'");
+      a.state["assistant-general"] = "gone";
+      for (const s of a.streams.filter((s) => s.args[2] === "assistant-general" && !s.stopped)) s.finish();
+      await run("document.querySelector('.compose button[aria-label=Send]')?.click()");
+      await need("General chat reconnect at " + width, marker("General test results") + " && " + composer + "?.value === ''");
+      if (!a.sent.slice(before + 1).some(([id, text]) => id === "assistant-general" && text === "--text=General draft")) lines.push("General send did not resume at " + width);
     }
   }
 

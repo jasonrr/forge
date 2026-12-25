@@ -130,6 +130,7 @@ const statusHtml = (state, why, place) => {
   if (place.term) return termStatus(state, place);
   const f = fields(place);
   if (state === "working") return '<div id="status" data-working></div>';
+  if (state === "gone" && place.assistant) return why ? `<div class="errb" id="status">${I.err}<div><b>The assistant paused</b><small>${esc(why)}</small></div></div>` : '<div id="status"></div>';
   if (state === "gone") return `<div class="errb" id="status">${I.err}<div><b>The agent has ended</b><small>${esc(why ?? "")}</small></div><span class="grow"></span>${post("/chat/restart", f, "Restart", "pill sm")}</div>`;
   if (state === "blocked" || state === "starting") return `<div class="stop" id="status"><span class="rp mono${state === "blocked" ? " waiting" : ""}">${state === "blocked" ? "waiting for you" : "starting"}</span></div>`;
   return '<div id="status"></div>';
@@ -278,7 +279,7 @@ function eventPieces(s, ev, u, kind, place) {
       const images = own ? files(ev.images) : paths, n = images.length;
       if (ev.queued !== true) return [mine("u-" + q, bubble("u-" + q, text, pics(place, images, YOURS)), text, images)];
       s.queued.set(q, { text, images });
-      const force = !place.term && queueToken(q) ? post("/chat/force", fields(place, { q }), "Force send", "pill sm").replace("<button", "<button disabled") : "";
+      const force = !place.term && !place.assistant && queueToken(q) ? post("/chat/force", fields(place, { q }), "Force send", "pill sm").replace("<button", "<button disabled") : "";
       const remove = queueToken(q) ? post("/chat/unqueue", fields(place, { q }), "Remove", "gh", I.x) : "";
       return [mine("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${String(q).split("-").at(-1)}</span><span class="t1">${esc(text)}</span>${n ? `<span class="mono">+${n} picture${n === 1 ? "" : "s"}</span>` : ""}${force}${remove}</div>`, text, images)];
     }
@@ -374,10 +375,11 @@ const hidden = (place) => Object.entries(fields(place)).map(([k, v]) => `<input 
 export const chatTab = ({ place, relay }) => {
   const term = relay.term === true, tp = { ...place, term, interrupt: relay.interrupt, reply: relay.reply, noReply: relay.noReply };
   const c = term ? termView(relay.state, tp) : null, off = c?.send ?? null;
-  const normal = `Message ${relay.kind}…${term && c.hint ? " " + c.hint : ""}`, ph = off ?? normal;
+  const normal = `Message ${place.assistant ? "the assistant" : relay.kind}…${term && c.hint ? " " + c.hint : ""}`, ph = off ?? normal;
   const dis = off === null ? "" : " disabled", working = relay.state === "working";
   const stopOff = working && !c?.stop ? "" : " disabled";
-  return `<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>${esc(EMPTY.chatTitle)}</h3><p>${esc(term ? EMPTY.chatTextTerm : EMPTY.chatText(relay.kind))}</p></div><div id="chat" class="chat" data-chat="${esc(relay.id)}"></div>${liveHtml("")}<div id="decision"></div></div>
+  const intro = place.assistant === "general" ? "Ask about connected projects or request a test." : place.assistant ? "Ask about this run, or say “Tell the worker to …” to send an instruction." : term ? EMPTY.chatTextTerm : EMPTY.chatText(relay.kind);
+  return `<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>${esc(EMPTY.chatTitle)}</h3><p>${esc(intro)}</p></div><div id="chat" class="chat" data-chat="${esc(relay.id)}"></div>${liveHtml("")}<div id="decision"></div></div>
 <button type="button" id="latest" class="jump" hidden>Jump to latest</button>
 <div class="compose"><p class="said bad" id="said" hidden></p><div id="queued" class="qlist"></div>${statusHtml(relay.state, relay.why, term ? tp : place)}
 <form id="interrupt" hidden method="post" action="/chat/stop">${hidden(place)}</form>
@@ -393,5 +395,5 @@ export const chatTab = ({ place, relay }) => {
 <div id="images" popover><button type="button" id="choose" autofocus>${I.image} Choose images</button><small>Or paste or drop images here</small></div>
 <div id="options" popover><button type="button" class="keys" id="keys" data-send-toggle title="Change the key that sends"><span data-k="enter"><kbd>Enter</kbd> sends</span><span data-k="mod" hidden><kbd>⌘</kbd> <kbd>Enter</kbd> sends</span></button><small><kbd>Shift</kbd> <kbd>Enter</kbd> new line</small>
 <button id="stopDraft" form="interrupt" hidden>Stop</button>
-${term ? "" : post("/chat/end", fields(place), "End session", "pill sm")}</div></div></div>`;
+${term || place.assistant ? "" : post("/chat/end", fields(place), "End session", "pill sm")}</div></div></div>`;
 };

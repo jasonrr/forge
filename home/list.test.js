@@ -232,7 +232,7 @@ test("the rail keeps global counts and only links to views", () => {
   const list = page({ repo: "/r/b", group: "status" }), rail = part(list, "hrail");
   assert.equal(one(rail, "hlogo").props.href, "/");
   assert.deepEqual(rail.filter((n) => has(n, "hnav")).map((n) => [txt(n), n.props.href]), [
-    ["Home2", "/?repo=%2Fr%2Fb&group=status"], ["Backlog3", "/backlog?repo=%2Fr%2Fb&group=status"], ["Done this week0", "/done?repo=%2Fr%2Fb&group=status"]]);
+    ["Home2", "/?repo=%2Fr%2Fb&group=status"], ["Backlog3", "/backlog?repo=%2Fr%2Fb&group=status"], ["Done this week0", "/done?repo=%2Fr%2Fb&group=status"], ["Assistant", "/assistant"]]);
   assert.equal(txt(one(part(list, "htop"), "hresult")), "0 of 2 tracks");
   assert.ok(!part(page({}, { home: null }), "hrail").some((n) => has(n, "num"))); // not read yet: no count, not 0
 });
@@ -275,7 +275,7 @@ test("the toolbar scopes Needs you and Start while the view counts stay global",
   assert.ok(!page({}, { home: HOME([], { repos: [], here: null }) }).some((n) => has(n, "hfilter")));
   assert.deepEqual([txt(one(filter, "hneeds")), one(filter, "hneeds").props.href], ["Needs you 1", "/?repo=%2Fr%2Fa&needs=1"]);
   assert.equal(one(filter, "hsearch").kids.find((n) => n.props.name === "q").props.placeholder, "Search tracks");
-  assert.deepEqual(one(walk(bar.kids), "hviews").kids.map((n) => [n.props["aria-label"], n.props["aria-current"]]), [["Home, 2 tracks", "page"], ["Backlog, 3 open issues", null], ["Done this week, 0 tracks", null]]);
+  assert.deepEqual(one(walk(bar.kids), "hviews").kids.map((n) => [n.props["aria-label"], n.props["aria-current"]]), [["Home, 2 tracks", "page"], ["Backlog, 3 open issues", null], ["Done this week, 0 tracks", null], ["Assistant", null]]);
   assert.deepEqual([one(walk(bar.kids), "round").props.href, one(walk(bar.kids), "round").props["aria-label"]], ["/start?repo=%2Fr%2Fa", "Start work"]);
   assert.equal(one(page({ view: "done", repo: "/r/a" }), "hneeds").props.href, "/?repo=%2Fr%2Fa&needs=1");
   const picked = page({ group: "status", status: "work", needs: true });
@@ -335,7 +335,7 @@ test("the switch List or Floor: links on Home, only where the Floor has room; th
   const flips = (list) => list.filter((n) => has(n, "hflip") && n.props["data-flip"] !== "Theme").map((n) => n.props["data-flip"]), view = (list) => walk(list.find((n) => n.props["data-flip"] === "View").kids).filter((n) => n.tag === "a").map((n) => n.props.href);
   assert.deepEqual([floor(), floor({}, { width: 0 }), floor({ view: "backlog" }), page({ shape: "list" }, { width: 1336 }), floor({ peek: "/w/x" }), page({}, {})].map(flips), [["View"], ["Group"], [], ["View", "Group"], ["View"], ["Group"]]);
   assert.deepEqual([view(floor({ repo: "/r/a", needs: true })), view(page({}, { width: 1650 }))], [[ "/?repo=%2Fr%2Fa&needs=1&view=list", "/?repo=%2Fr%2Fa&needs=1&view=list", null], [null, "/?view=floor", "/?view=floor"]]);
-  assert.ok(floor().filter((n) => has(n, "hnav")).every((n) => /[?&]view=floor$/.test(n.props.href)));
+  assert.ok(floor().filter((n) => has(n, "hnav") && n.props["data-view"] !== "assistant").every((n) => /[?&]view=floor$/.test(n.props.href)));
   assert.deepEqual([floor(), floor({}, { width: 0 }), floor({ group: "status" }, { width: 0 })].map((l) => [l.some((n) => has(n, "floor")), l.some((n) => has(n, "hst"))]), [[true, false], [false, false], [false, true]]);
   assert.ok(floor({ view: "backlog", repo: "/r/a" }).some((n) => n.tag === "input" && n.props.name === "view" && n.props.value === "floor")); // the search form of the Backlog
 });

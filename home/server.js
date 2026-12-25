@@ -12,7 +12,7 @@ import { installedArgs, saveInstalled } from "./service-settings.js";
 import { makeUpdate, startedByLaunchd } from "./update.js";
 import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
-import { relayMux } from "./relay.js";
+import { assistantCommand, relayMux } from "./relay.js";
 import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
@@ -127,6 +127,7 @@ const wantsJson = (req) => String(req.headers?.accept ?? "").includes("applicati
 const CHAT = {
   "/chat/send": (f, id, pics = []) => (f.get("text")?.trim() || pics.length ? { args: ["relay", "send", id, `--text=${f.get("text") ?? ""}`, ...pics.map((p) => `--image=${p}`)] } : { empty: true }),
   "/chat/stop": (f, id) => ({ args: ["relay", "cancel", id] }),
+  "/chat/retry-review": (f, id) => ({ args: ["relay", "send", id, "--text=Retry review"] }),
   "/chat/force": (f, id) => (queueToken(f.get("q")) ? { args: ["relay", "force", id, "--q", f.get("q")] } : "Bad message token."),
   "/chat/unqueue": (f, id) => (queueToken(f.get("q")) ? { args: ["relay", "unqueue", id, "--q", f.get("q")] } : "Bad message token."),
   "/chat/answer": (f, id) => {
@@ -140,7 +141,7 @@ const CHAT = {
 };
 
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
-const SHELL = { "/settings": "Settings", "/": "Home", "/backlog": "Backlog", "/done": "Done this week", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
+const SHELL = { "/settings": "Settings", "/": "Home", "/backlog": "Backlog", "/done": "Done this week", "/assistant": "Assistant", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
 const APP_FILES = ["settings.js", "theme.js", "icons.js", "logic.js", "taps.js", "chat.js", "views.js", "motion.js", "main.js"];
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null, service = {}, repositories, probePort }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
@@ -275,10 +276,33 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const relayOf = (row) => row.item.worktreeUnavailable || unavailable(row.run) ? null
     : A.relays().filter((r) => (Object.hasOwn(r, "track") ? r.track : r.cwd) === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   const chatOf = (row) => { const r = relayOf(row); return r && r.state !== "gone" ? r : termOf(row) ?? r; }; // a live relay wins when a track has both; an ended one does not hide the terminal chat
+  const assistantScope = (row) => row?.run?.kind === "sandboxed" ? row.run.card : null;
+  const runChat = (row) => { const scope = assistantScope(row); return scope ? "run:" + scope : null; };
+  // A run without a local worktree can show its chat. Its address is never resolved by the worktree actions.
+  const chatTrackOf = (here, path) => {
+    if (path?.startsWith("run:")) {
+      for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (runChat(row) === path) return { lane, row, chatOnly: path };
+      return null;
+    }
+    return trackOf(here, path);
+  };
+  const assistantInfo = async (scope) => ({ ...await assistantCommand(A.exec, "info", scope), assistant: scope, kind: "Forge assistant" });
+  const chatAt = (params, key) => {
+    const here = hereOf(params), track = params.get(key), found = track ? chatTrackOf(here, track) : null;
+    const scope = track ? assistantScope(found?.row) : params.get("repo") ? null : "general";
+    return { here, found, scope };
+  };
+  const chatData = (relay, place) => relay && (relay.off ? { off: relay.off } : {
+    id: relay.id, html: chatTab({ place: { ...place, chat: relay.id, assistant: relay.assistant }, relay }),
+    ...(relay.assistant ? { assistant: true, review: relay.review } : {}),
+  });
+  const generalData = async () => ({ chat: chatData(await assistantInfo("general"), { repo: "", track: "" }) });
   // What the Track page of a found row is drawn from (GET /api/track and its stream). edit: true opens the form with the file as read; { text, base, file, branch } opens it with those. steps: the row's own buttons; acts: those and Pause.
-  const trackLoad = async (at, { lane, row }, tab, edit) => {
+  const trackLoad = async (at, { lane, row, chatOnly }, tab, edit) => {
     const here = { ...at, root: rootOf(row, at) }; // the track's own repository: the address of a track beside the list may name another one, or none
-    const it = { ...row.item }, relay = chatOf(row);
+    const it = { ...row.item }, scope = assistantScope(row), relay = scope ? await assistantInfo(scope) : chatOf(row);
+    if (chatOnly) return { lane, row, relay, chatOnly, place: { repo: here.root ?? "", track: chatOnly, tab: "chat" },
+      detail: { text: null, issues: [], log: [] }, steps: [], acts: [], step: null, text: null, edit: null };
     const text = (await loopTexts(here)).get(rootOf(row, here)) ?? null, extra = { track: it.path, tab }, place = { repo: here.root, ...extra };
     const detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
@@ -303,8 +327,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const v = await trackLoad(here, found, tab, edit), { title, sub, tabs, error, pane, state, deliveries } = trackParts(v), { relay, place } = v;
     const toasts = [toastOf(quiet ? null : told())].filter(Boolean);
     if (!quiet) tell(null);
-    return { title, sub, place, t: factsOf(v.lane, v.row, reposOf(await loopTexts(here)), true), tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
-      chat: relay && { id: relay.id, html: chatTab({ place: { ...place, chat: relay.id }, relay }) }, picks: pickRows(offered(v.text)),
+    return { title, sub, place, t: factsOf(v.lane, v.row, reposOf(await loopTexts(here)), true), tabs: v.chatOnly ? tabs.filter((item) => item.key === "chat") : tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
+      chat: chatData(relay, place), picks: pickRows(offered(v.text)),
       rail: { state, deliveries, log: v.detail.log ?? [], ask: askFor(v.lane, v.row, place, releaseBase), acts: v.acts } };
   };
   const streams = new Map(); // relay id -> open event streams (at most 4: one person's tabs, not a flood)
@@ -327,7 +351,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (issues) core.homeIssues(call, () => here);
     const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: HOWS.some((how) => A.up(how)), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
     if (!quiet) tell(null);
-    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here && !releaseOf(row.item) ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub", root: rootOf(row, here),
+    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here && !releaseOf(row.item) ? trackHref(here.root, row.item.path) : runChat(row) && !releaseOf(row.item) ? trackHref(here?.root ?? "", runChat(row), "chat") : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub", root: rootOf(row, here),
       card: row.item?.problem ? { parts: problemParts(row.item.problem.text) } : null, deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
     const lanes = view.lanes.map((lane) => ({ key: lane.key, rows: lane.rows.map(rowData(lane)) }));
     const facts = lanes.flatMap((l) => l.rows.map((r) => r.t));
@@ -350,7 +374,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     // The Backlog page listens to this stream too, and Home's data holds only the first issues: so the whole kept list is in the digest.
     const home = async (keep) => JSON.stringify([await homeData(here, s.query, { quiet: true, issues: false }), here && A.cache.get(core.issuesKey(here.on, here.root))?.data], keep), but = (...drop) => (k, v) => (drop.includes(k) ? undefined : steady(k, v));
     if (s.at === "home") return home(steady);
-    const found = trackOf(here, s.query.get("path"));
+    if (s.at === "assistant") return await home(steady) + JSON.stringify(await generalData());
+    const found = chatTrackOf(here, s.query.get("path"));
     // what a read changes with no change of the track leaves out: toasts, the refreshing flag, and the texts that count time ("Last change 5m ago", a commit's age)
     const still = ["toasts", "refreshing", "since", "when", "last"];
     return found ? await home(but(...still)) + JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), but(...still)) : "gone"; // a page that shows a track shows Home's list or its rail beside it: one stream is for both
@@ -368,7 +393,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       } while (again);
     } finally { checking = false; }
   };
-  const paths = () => [...pageStreams].filter((s) => s.at === "track").flatMap((s) => [`${s.path}/docs`, ...(s.logDir ? [s.logDir] : [])]);
+  const paths = () => [...pageStreams].filter((s) => s.path).flatMap((s) => [`${s.path}/docs`, ...(s.logDir ? [s.logDir] : [])]);
   let engineRead = null, engineAt = 0;
   const refreshEngine = (force = false) => {
     if (engineRead) return engineRead;
@@ -544,6 +569,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = await open(query);
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await homeData(here, query, { quiet: query.get("auto") === "1", releaseBase: other })) };
     }
+    if (method === "GET" && path === "/api/assistant") return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await generalData()) };
     // The Backlog as data. A repository that is named and unknown is a 404, not the first one.
     if (method === "GET" && path === "/api/backlog") {
       await (core.loaded ? A.look() : open(query)); // before the first load has ended the repositories are not known yet: wait for it as Home does
@@ -576,11 +602,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (site !== undefined && site !== "same-origin") return text(403, "Wrong site.");
       if (!watch) return text(404, "No events here.");
       await A.look();
-      const here = hereOf(query), at = query.get("at"), found = at === "track" ? trackOf(here, query.get("path")) : null;
-      if (at !== "home" && !(at === "track" && found)) return text(404, "No page here.");
+      const here = hereOf(query), at = query.get("at"), found = at === "track" ? chatTrackOf(here, query.get("path")) : null;
+      if (!["home", "assistant"].includes(at) && !(at === "track" && found)) return text(404, "No page here.");
       if (pageStreams.size >= 8) return text(429, "Too many open pages.");
       return { stream: (write, onClose, closed = () => false) => {
-        const s = { at, query, write, path: found?.row.item.path, logDir: null, last: undefined };
+        const s = { at, query, write, path: found?.chatOnly ? null : found?.row.item.path, logDir: null, last: undefined };
         onClose(() => { // first: a start that fails still gives back its place
           pageStreams.delete(s);
           if (pageStreams.size) return follower?.sync();
@@ -605,7 +631,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       } };
     }
     if (method === "GET" && path === "/api/track") {
-      const here = await open(query), found = trackOf(here, query.get("path"));
+      const here = await open(query), found = chatTrackOf(here, query.get("path"));
       if (!found) {
         const away = go("/", { repo: query.get("repo"), auto: query.get("auto"), gone: "1" }); // auto: maybe nobody reads Home either
         return missing("That track is gone (paused, merged or removed).", 404, { location: away.headers.location });
@@ -622,12 +648,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "GET" && path === "/chat/events") {
       const site = req.headers["sec-fetch-site"];
       if (site !== undefined && site !== "same-origin") return { status: 403, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Wrong site." };
-      await A.look();
-      const here = hereOf(query), found = trackOf(here, query.get("path")), relay = found && chatOf(found.row);
-      if (!relay || query.get("chat") !== relay.id) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
+      if (query.get("path")) await open(query);
+      const { here, found, scope } = chatAt(query, "path");
+      const relay = scope ? await assistantInfo(scope) : found && chatOf(found.row);
+      if (!relay?.id || query.get("chat") !== relay.id) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
       if ((streams.get(relay.id) ?? 0) >= 4) return { status: 429, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Too many open chats." };
-      const { root, branch } = found.row.item;
-      const at = { repo: here.root, track: found.row.item.path, chat: relay.id, branch, repoUrl: core.repos.find(r => r.root === root)?.data.repoUrl, ...(relay.term ? { term: true, interrupt: relay.interrupt, reply: relay.reply, noReply: relay.noReply } : {}) };
+      const { root, branch, path } = found?.row.item ?? {}, track = found?.chatOnly ?? path;
+      const at = { repo: found ? here?.root ?? "" : "", track: track ?? "", chat: relay.id, branch, assistant: scope, repoUrl: core.repos.find(r => r.root === root)?.data.repoUrl, ...(relay.term ? { term: true, interrupt: relay.interrupt, reply: relay.reply, noReply: relay.noReply } : {}) };
       if (relay.term) { // reply changes while the stream is open (the agent asks, then works): each piece reads it from the server's own current row
         Object.defineProperty(at, "reply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.reply : relay.reply; } });
         Object.defineProperty(at, "noReply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.noReply : relay.noReply; } });
@@ -640,8 +667,12 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         onClose(() => { cleanup(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place
         streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1); // counted here, after the handler: a reader that left while Home looked never runs its handlers
         if (closed()) return; // the server runs the handlers at once
-        child = A.stream("muster", relay.term ? ["chat", "watch", relay.card, `--session=${relay.id}`] : ["relay", "watch", relay.id, "--track", at.track]);
-        const current = () => { const row = trackOf(hereOf(query), query.get("path")); return row && chatOf(row.row); };
+        child = A.stream("muster", relay.term ? ["chat", "watch", relay.card, `--session=${relay.id}`] : ["relay", "watch", relay.id, ...(scope ? [] : ["--track", at.track])]);
+        let assistantNow = relay;
+        const current = () => {
+          const now = chatAt(query, "path");
+          return scope ? now.scope === scope && assistantNow : !now.scope && now.found && chatOf(now.found.row);
+        };
         const owned = () => { const now = current(); return now?.id === relay.id && !!now.term === !!relay.term; };
         const changed = () => {
           if (!ended) {
@@ -651,9 +682,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           return false;
         };
         const check = () => !ended && (owned() || changed());
+        const look = async () => {
+          if (!scope) await A.look().catch(() => null);
+          if (relay.term || (scope && track)) await refreshEngine();
+          if (scope) assistantNow = await assistantInfo(scope);
+        };
         const refresh = async () => {
-          await A.look().catch(() => null);
-          if (relay.term) await refreshEngine();
+          await look();
           if (check()) { poll = setTimeout(refresh, 1000); poll.unref(); }
         };
         poll = setTimeout(refresh, 1000); poll.unref();
@@ -692,7 +727,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         child.onEnd(async () => {
           if (ended) return;
           clearTimeout(quiet); // no ready during the look, for a relay that may still run
-          await A.look().catch(() => null);
+          await look();
           if (!check()) return;
           flush();
           if (ended) return;
@@ -709,11 +744,12 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const notHere = { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Not here." };
       const site = req.headers["sec-fetch-site"], f = query.get("f");
       if (site !== undefined && site !== "same-origin") return notHere;
-      const found = trackOf(hereOf(query), query.get("path")), chat = found && chatOf(found.row);
+      const { found, scope } = chatAt(query, "path");
+      const chat = scope ? await assistantInfo(scope) : found && chatOf(found.row);
       if (!chat || query.get("chat") !== chat.id || f === null) return notHere;
-      const tree = found.row.item.path, { dir } = await pictures();
+      const tree = found?.row.item.path, { dir } = await pictures();
       const kept = typeof chat.pictures === "string" && basename(chat.pictures) === `pictures-${chat.id}` ? chat.pictures : null; // the engine's name for the relay's folder; any other value is ignored
-      const picture = await read(isAbsolute(f) ? f : join(tree, f), [tree, dir, kept].filter(Boolean));
+      const picture = await read(isAbsolute(f) ? f : join(tree ?? dir, f), [tree, dir, kept].filter(Boolean));
       if (!picture) return notHere;
       return { status: 200, headers: { "content-type": picture.mime, "x-content-type-options": "nosniff", "content-disposition": "inline", "cross-origin-resource-policy": "same-origin" }, body: picture.data };
     }
@@ -732,8 +768,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     // A person's picture for a chat: raw bytes in, the id of a file in Home's own folder out. What names the chat is in the address, because the body is the picture.
     if (method === "POST" && path === "/chat/upload") {
       const answer = (value) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(value) }), no = (text) => answer({ ok: false, said: text });
-      await A.look();
-      const found = trackOf(hereOf(query), query.get("track")), chat = found && chatOf(found.row);
+      if (query.get("track")) await open(query);
+      const { found, scope } = chatAt(query, "track");
+      const chat = scope ? await assistantInfo(scope) : found && chatOf(found.row);
       if (!chat || query.get("chat") !== chat.id) return no("That chat is gone.");
       return answer(await saved(req.body));
     }
@@ -746,14 +783,44 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const json = wantsJson(req);
       const answer = (text, status = 200) => (json ? { status, headers: JSON_HEAD, body: JSON.stringify(text ? { ok: false, said: text, toast: toastOf({ refused: text }) } : { ok: true }) }
         : text ? (tell({ text, bad: true }), status === 200 ? back : { status, headers: { "content-type": "text/plain; charset=utf-8" }, body: text }) : back);
-      const back = go("/track", { repo: form.get("repo"), path: place.track, tab: "chat" });
-      await A.look();
-      const here = hereOf(form), found = trackOf(here, form.get("track"));
+      const back = place.track ? go("/track", { repo: form.get("repo"), path: place.track, tab: "chat" }) : go("/assistant");
+      if (place.track) await open(form);
+      const { here, found, scope } = chatAt(form, "track");
+      if (scope) {
+        if (found) await refreshEngine(true);
+        const relay = await assistantInfo(scope);
+        if (relay.off) return answer(relay.off);
+        const stale = () => form.get("chat") !== relay.id || chatAt(form, "track").scope !== scope;
+        if (stale()) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
+        const send = path === "/chat/send", retry = path === "/chat/retry-review";
+        if (retry && relay.review?.state !== "failed") return answer("This chat has no failed review to retry.");
+        if (!send && !retry && !["/chat/stop", "/chat/unqueue"].includes(path)) return answer("That action is unavailable in Forge Assistant.", 400);
+        if (sending.has(relay.id)) return answer("A message in this chat is still being sent.");
+        sending.add(relay.id);
+        try {
+          const { no, paths: pics } = await pathsOf(send ? form.getAll("image") : [], "message");
+          if (no) return answer(no);
+          const a = CHAT[path](form, relay.id, pics);
+          if (typeof a === "string") return answer(a, 400);
+          if (a.empty) return answer("Not sent: the message is empty");
+          if (stale()) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
+          if (send || retry) {
+            const opened = await assistantCommand(A.exec, "open", scope);
+            if (opened.off) return answer(opened.off);
+            if (found) await refreshEngine(true);
+            if (stale()) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
+          }
+          const r = await A.exec("muster", a.args);
+          return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "Forge Assistant refused, and gave no reason."));
+        } finally { sending.delete(relay.id); }
+      }
+      if (path === "/chat/retry-review") return answer("This chat has no failed review to retry.");
       if (found && ["/chat/send", "/chat/force", "/chat/answer", "/chat/restart"].includes(path)) {
         const it = found.row.item, no = await core.checkWorktree({ root: it.root, path: it.path, branch: it.branch }, call);
         if (no) return answer(no);
       }
       const current = found && trackOf(here, found.row.item.path), relay = current && chatOf(current.row);
+      if (assistantScope(current?.row)) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
       if (!relay) return answer("That chat is gone.");
       if (form.get("chat") !== relay.id) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
       const send = path === "/chat/send";
