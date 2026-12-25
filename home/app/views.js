@@ -184,7 +184,7 @@ const ViewBar = ({ at, repo, home, backlogs, off, find, name, result, active }) 
 // One empty state (screenOf in logic.js): what is empty, why, and one next action.
 const Empty = ({ screen: { kind, title, text, act, link }, off, repo }) => (kind === "loading"
   ? html`<div class="hskel" aria-busy="true"><span class="sr">${title}</span>${[1, 2, 3].map((n) => html`<div class=${"hsk w" + n}><i></i><i></i><i></i></div>`)}</div>`
-  : html`<div class="hnil" data-empty=${kind}><b>${title}</b>${text ? html`<p>${text}</p>` : null}<div class="do">${act.again ? html`<${Post} action="/refresh" fields=${{ repo: repo ?? "" }}><button class="hb key">${act.label}</button></${Post}>` : "start" in act ? html`<${StartLink} off=${off} repo=${act.start}>${kind === "idle" ? null : html`<${Icon} name="plus" />`}${act.label}</${StartLink}>` : html`<a class="hlink" href=${act.href}>${act.label}</a>`}${link ? html`<a class="hlink" href=${link.href} target="_blank" rel="noreferrer">${link.label}</a>` : null}</div></div>`);
+  : html`<div class="hnil" data-empty=${kind}><b>${title}</b>${text ? html`<p>${text}</p>` : null}<div class="do">${act.again ? html`<${Post} action="/refresh" fields=${{ repo: repo ?? "" }}><button class="hb key">${act.label}</button></${Post}>` : "start" in act ? html`<${StartLink} off=${off} repo=${act.start}><${Icon} name="plus" />${act.label}</${StartLink}>` : html`<a class="hlink" href=${act.href}>${act.label}</a>`}${link ? html`<a class="hlink" href=${link.href} target="_blank" rel="noreferrer">${link.label}</a>` : null}</div></div>`);
 
 const Result = ({ result }) => result && html`<span class="hresult" aria-live="polite"><span hidden=${!result.active}><span>${result.n}</span> of </span>${result.total}</span>`;
 
