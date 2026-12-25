@@ -121,7 +121,7 @@ const termView = (state, place) => {
 };
 const termStatus = (state, place) => {
   const c = termView(state, place);
-  const label = state === "blocked" ? '<span class="rp mono">waiting for your answer</span>' : state === "gone" ? "<span class=\"rp mono\">The agent's session has ended</span>" : "";
+  const label = state === "blocked" ? '<span class="rp mono waiting">waiting for your answer</span>' : state === "gone" ? "<span class=\"rp mono\">The agent's session has ended</span>" : "";
   return `<div class="stop" id="status" data-send-off="${esc(c.send ?? "")}" data-stop-off="${esc(c.stop ?? "")}"${state === "working" ? " data-working" : ""}>${label}${c.stop && state === "working" ? `<span class="mono">${esc(c.stop)}</span>` : ""}</div>`;
 };
 
@@ -130,7 +130,7 @@ const statusHtml = (state, why, place) => {
   const f = fields(place);
   if (state === "working") return '<div id="status" data-working></div>';
   if (state === "gone") return `<div class="errb" id="status">${I.err}<div><b>The agent has ended</b><small>${esc(why ?? "")}</small></div><span class="grow"></span>${post("/chat/restart", f, "Restart", "pill sm")}</div>`;
-  if (state === "blocked" || state === "starting") return `<div class="stop" id="status"><span class="rp mono">${state === "blocked" ? "waiting for you" : "starting"}</span></div>`;
+  if (state === "blocked" || state === "starting") return `<div class="stop" id="status"><span class="rp mono${state === "blocked" ? " waiting" : ""}">${state === "blocked" ? "waiting for you" : "starting"}</span></div>`;
   return '<div id="status"></div>';
 };
 
@@ -375,7 +375,7 @@ export const chatTab = ({ place, relay }) => {
   const normal = `Message ${relay.kind}…${term && c.hint ? " " + c.hint : ""}`, ph = off ?? normal;
   const dis = off === null ? "" : " disabled", working = relay.state === "working";
   const stopOff = working && !c?.stop ? "" : " disabled";
-  return `<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>${esc(EMPTY.chatTitle)}</h3><p>${esc(term ? EMPTY.chatTextTerm : EMPTY.chatText(relay.kind))}</p></div><div id="chat" class="chat" data-chat="${esc(relay.id)}"></div>${liveHtml("")}</div>
+  return `<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>${esc(EMPTY.chatTitle)}</h3><p>${esc(term ? EMPTY.chatTextTerm : EMPTY.chatText(relay.kind))}</p></div><div id="chat" class="chat" data-chat="${esc(relay.id)}"></div>${liveHtml("")}<div id="decision"></div></div>
 <button type="button" id="latest" class="jump" hidden>Jump to latest</button>
 <div class="compose"><p class="said bad" id="said" hidden></p><div id="queued" class="qlist"></div>${statusHtml(relay.state, relay.why, term ? tp : place)}
 <form id="interrupt" hidden method="post" action="/chat/stop">${hidden(place)}</form>

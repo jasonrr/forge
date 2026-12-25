@@ -37,7 +37,7 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
   const mount = ({ chat = "ab12cd34", track = "/w" } = {}) => {
     byId = new Map(); sc = undefined;
     for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "live", "queued", "latest", "reconnecting", "said", "log", "thumbs"]) byId.set(id, el(id));
-    const ids = byId, log = sc = Object.assign(byId.get("log"), { scrollTop: top, scrollHeight: height, clientHeight: client });
+    const ids = byId, log = sc = Object.assign(byId.get("log"), { scrollTop: top, scrollHeight: height, clientHeight: client, querySelector: () => null, getBoundingClientRect: () => ({ top: 0, bottom: client }) });
     byId.get("chat").dataset = { chat };
     let copy = null; byId.get("chat").before = (n) => { copy = n; const go = n.remove; n.remove = function () { go.call(this); copy = null; log.scrollTop = 0; }; }; // a browser moves the place when the copy goes
     const keys = [], listeners = {}, captured = [], box = { tagName: "TEXTAREA", dataset: {}, placeholder: "Message claude…", disabled: false, value: "" }, btn = { disabled: false }, place = { repo: "/r", track, chat }, classes = new Set(), attach = { hidden: false, focus() {}, querySelector: () => ({ focus() {} }) };
@@ -90,6 +90,29 @@ test("a reader at the bottom stays there; one who scrolled up does not move and 
   assert.equal(up.byId.get("latest").hidden, true);
 });
 
+test("a tall question follows replay at its start, while a reader in history stays put", () => {
+  for (const [top, follows] of [[500, true], [100, false]]) {
+    const p = page({ top, height: 1600, client: 500 });
+    const slot = { firstElementChild: {}, offsetHeight: 1000, getBoundingClientRect: () => ({ top: 500 - p.log.scrollTop }) };
+    p.log.getBoundingClientRect = () => ({ top: 0 });
+    p.log.querySelector = () => slot;
+    p.send({ id: "m-1", html: '<div id="m-1">x</div>' });
+    assert.equal(p.log.scrollTop, top);
+    assert.equal(p.byId.get("latest").hidden, follows);
+  }
+});
+
+test("a reader moving through a tall question is not pulled back by a late picture", () => {
+  const p = page({ top: 500, height: 1600, client: 500 });
+  const slot = { firstElementChild: {}, offsetHeight: 1000, getBoundingClientRect: () => ({ top: 500 - p.log.scrollTop, bottom: 1500 - p.log.scrollTop }) };
+  p.log.getBoundingClientRect = () => ({ top: 0, bottom: 500 });
+  p.log.querySelector = () => slot; p.byId.set("decision", slot);
+  p.log.onscroll(); p.log.scrollTop = 750; p.log.onscroll();
+  p.listeners.load();
+  assert.equal(p.log.scrollTop, 750);
+  assert.equal(p.byId.get("latest").hidden, true);
+});
+
 test("a log with no height (its tab is hidden) is not at its bottom: a piece offers the jump, and Chat puts the place back", () => {
   const p = page({ top: 0, height: 0, client: 0 });
   p.byId.get("latest").hidden = true;
@@ -134,6 +157,13 @@ test("an error on the stream shows Reconnecting, and the next connection or piec
     }
     assert.equal(r.hidden, true);
   }
+});
+
+test("a decision form in the chat is left to the app", async () => {
+  const p = page(), form = p.other("/answer");
+  await p.submit(form);
+  assert.equal(form.prevented, undefined);
+  assert.equal(p.posts.length, 0);
 });
 
 test("a chat form is sent with fetch; a refusal shows its words; End session is left to the app", async () => {
@@ -514,7 +544,7 @@ test("Chat puts its markup in once for each chat, keeps it when the html changes
     insertBefore(n, ref) { n.parentNode?.removeChild(n); this.childNodes.splice(ref ? this.childNodes.indexOf(ref) : this.childNodes.length, 0, n); n.parentNode = this; return n; }
     appendChild(n) { return this.insertBefore(n, null); } removeChild(n) { this.childNodes = this.childNodes.filter((x) => x !== n); n.parentNode = null; return n; } remove() { this.parentNode?.removeChild(this); }
     setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; } addEventListener() {}
-    set innerHTML(h) { this.writes.push(h); this.parts = {}; for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "log", "latest", "queued", "reconnecting", "said"]) this.parts[id] = { dataset: { chat: "a" }, scrollTop: 0, scrollHeight: 1000, clientHeight: 100, hidden: true }; }
+    set innerHTML(h) { this.writes.push(h); this.parts = {}; for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "log", "latest", "queued", "reconnecting", "said"]) this.parts[id] = { dataset: { chat: "a" }, scrollTop: 0, scrollHeight: 1000, clientHeight: 100, hidden: true, querySelector: () => null }; this.parts.decision = new Node(); this.parts.decision.textContent = ""; }
     querySelectorAll() { return []; }
     querySelector(s) { return s[0] === "#" ? this.parts?.[s.slice(1)] ?? null : this.form ??= { querySelector: () => ({ value: "/w", dataset: {} }) }; }
   }

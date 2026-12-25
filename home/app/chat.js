@@ -1,14 +1,15 @@
 // The chat of a track: mountChat runs the markup the server drew (chatTab in chat-page.js), and Chat is its component, the one outside main.js with hooks.
 // The event stream draws the log piece by piece; the app never draws it again. The rules of the message shown at once are settle's, in logic.js.
-import { html, useEffect, useRef } from "../vendor/htm-preact.mjs";
+import { html, render, useEffect, useLayoutEffect, useRef } from "../vendor/htm-preact.mjs";
 import { settle, unanswered, sendable, takeable } from "./logic.js";
 import { savedMap, savedChats } from "./taps.js";
 
 const WAIT = 5000; // ms between two reopenings of the stream by itself
 const AGAIN = 1500; // ms before a picture that failed is asked for once more
 const SAVE = 3000; // ms between two savings of a chat that changes
-const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-const toEnd = (log, latest) => { log.scrollTop = log.scrollHeight; latest.hidden = true; };
+const questionTop = (log) => { const slot = log.querySelector("#decision"); return slot?.firstElementChild && slot.offsetHeight > log.clientHeight ? slot.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop : null; };
+const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40 || (questionTop(log) !== null && Math.abs(log.scrollTop - questionTop(log)) < 40);
+const toEnd = (log, latest) => { log.scrollTop = questionTop(log) ?? log.scrollHeight; latest.hidden = true; };
 
 // Text a person typed outlives its chat (another agent took the track, the engine did not answer once, the person left) and a reload of the page: what is in the box is always here too, for the track's next one.
 // A person's picture to web Home, for a chat or a start. { ok, id, said }: said is why it was not added.
@@ -100,7 +101,7 @@ export function mountChat(root, { onToast, onChanged }) {
   // A reader at the end of the log stays there when a picture loads late. Asked after the load, the log is taller and nobody is at its end, so the scroll keeps it: only a move up leaves the end.
   let ended = atEnd(log), top = log.scrollTop;
   log.tabIndex = -1; // a click in the log gives it the keys that scroll
-  log.onscroll = () => { ended = atEnd(log) || (ended && log.scrollTop >= top); top = log.scrollTop; };
+  log.onscroll = () => { const edge = atEnd(log), slot = el("decision"), r = slot?.getBoundingClientRect(), view = log.getBoundingClientRect(); ended = edge || (questionTop(log) === null && ended && log.scrollTop >= top); top = log.scrollTop; latest.hidden = edge || !!(slot?.firstElementChild && r.top < view.bottom && r.bottom > view.top); };
 
   const keep = () => { if (box.value.trim()) drafts.set(track, box.value); else drafts.delete(track); }; // after each change of the box
   root.addEventListener("input", (e) => { if (e.target === box) { keep(); setBtn(); if (ended && log.clientHeight) toEnd(log, latest); } }, listen);
@@ -318,6 +319,7 @@ export function mountChat(root, { onToast, onChanged }) {
   const sending = new Set(); // the forms with a post on its way: Enter again sends nothing (#743)
   root.addEventListener("submit", async (e) => {
     const f = e.target, send = f === form, text = send ? box.value : "";
+    if (!f.action.includes("/chat/")) return;
     const stopping = f.action.endsWith("/chat/stop"), end = f.action.endsWith("/chat/end");
     if ((stopping || end) && options.matches(":popover-open")) options.hidePopover();
     if (end) return; // main.js posts it: it asks first, in the app's dialog
@@ -443,11 +445,12 @@ export function mountChat(root, { onToast, onChanged }) {
 }
 
 // chat: { id, html } of GET /api/track. The parent keys it by the id, so its markup goes in once and a later html is never drawn: the stream has what is newer. hidden: another tab of the track shows.
-export function Chat({ chat, hidden, agent, onToast, onChanged }) {
+export function Chat({ chat, hidden, agent, card, onToast, onChanged }) {
   const root = useRef(null), shown = useRef(!hidden), place = useRef({ end: true, top: 0 }), el = (id) => root.current?.querySelector("#" + id);
   if (hidden && shown.current && el("log")) place.current = { end: atEnd(el("log")), top: el("log").scrollTop }; // now, before it is hidden: a hidden log has no scroll place
   shown.current = !hidden;
-  useEffect(() => { root.current.innerHTML = chat.html; return mountChat(root.current, { onToast, onChanged }); }, []);
+  useLayoutEffect(() => { root.current.innerHTML = chat.html; const slot = el("decision"), dispose = mountChat(root.current, { onToast, onChanged }); return () => { render(null, slot); dispose(); }; }, []);
+  useLayoutEffect(() => { const slot = el("decision"), log = el("log"), stay = log.clientHeight && atEnd(log), top = log.scrollTop, before = slot.textContent; render(hidden ? null : card, slot); if (card && before !== slot.textContent && log.clientHeight) { if (stay) toEnd(log, el("latest")); else { log.scrollTop = top; el("latest").hidden = false; } } else log.scrollTop = top; });
   const there = !!agent, off = agent?.off ?? null;
   useEffect(() => { const b = root.current.querySelector(".toagent"); b.hidden = !there; b.disabled = off !== null; b.title = off ?? ""; const why = root.current.querySelector(".whyoff"); why.hidden = off === null; why.textContent = off ?? ""; }, [there, off]); // the markup is drawn once, and the button comes and goes with the agent
   useEffect(() => { if (!hidden) { if (place.current.end) toEnd(el("log"), el("latest")); else el("log").scrollTop = place.current.top; } }, [hidden]);
