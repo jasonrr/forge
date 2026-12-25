@@ -1022,8 +1022,8 @@ def home_act_keeps_the_plist():
     ask = Script()
     find("home").act(m, HOME_ANSWERS, ask)
     assert ask.asked == [], ask.asked
-    assert calls_of(m, "run", "bash") == [("bash", "/repo/scripts/install-home.sh", "--multiplexer", "herdr-app",
-                                           "--allow", "a&b@example.com", "--port", "8801")], m.calls
+    assert calls_of(m, "run", "bash") == [("bash", "/repo/scripts/install-home.sh", "--multiplexer", "relay",
+                                           "--allow", "a&b@example.com", "--name", "mac.tail.ts.net", "--port", "8801")], m.calls
 
 
 @test

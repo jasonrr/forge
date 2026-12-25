@@ -339,7 +339,7 @@ export function musterView(entry) {
   return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), needed: ok.flatMap((b) => entry[b].needed ?? []), problems: ok.flatMap((b) => entry[b].problems ?? []), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
 }
 // What a stored entry's `error` says when the status command gave no answer at all: it ran past its time, or could not run (#867).
-export const NO_ANSWER = "the engine did not answer, so its runs may be old or missing";
+export const NO_ANSWER = "Forge couldn’t refresh runs. Some may be old or missing";
 // The last read's failure, for the health indicator. A person reads these, so they name what failed, not the product.
 export const musterErrors = (entry) => BACKENDS.flatMap((b) => entry?.[b]?.error ? [`run start: ${entry[b].error}`] : entry?.[b]?.omitted !== undefined ? [`Run list incomplete — ${entry[b].omitted} ${entry[b].omitted === 1 ? "run" : "runs"} could not be read`] : []);
 // A Herdr program key (knownAgents) as the kind `launch --agent` takes; null: the engine cannot start it (a custom key such as claude-alt).
@@ -413,8 +413,8 @@ export function answerArgv(req, input) {
 // What Home says when the release code does not let a Release through (the adapter's checkCode gives the key).
 export const RELEASE_CODE = {
   wrong: "Wrong release code. Nothing ran.",
-  unset: "No release code is set. Run muster configure to set one. Nothing ran.",
-  unreadable: "The stored release code cannot be read. Run muster configure to set it again. Nothing ran.",
+  unset: "No release code is set. Set one in the terminal. Nothing ran.",
+  unreadable: "The stored release code cannot be read. Set it again in the terminal. Nothing ran.",
   locked: "Release and roll back are stopped for 15 minutes after 5 wrong codes. Nothing ran.",
   failed: "Could not check the release code. Nothing ran.",
 }; // the same words for a Release and a roll back: both ask for the code
@@ -445,8 +445,8 @@ export const canStartRun = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind
 // Where it works, the Start work dialog's three places. The skills ask the same with two answers: Full access (a terminal or Forge) and Sandboxed (docs/decisions/2026-12-01-full-access-sandboxed.md). off: why that place can open no agent when its program does not answer.
 export const PLACES = {
   terminal: { label: "Terminal", text: "Opens in a Herdr pane on your Mac. Has your tools and logins. You can also chat with it here.", off: "No Herdr window is open on this machine." },
-  forge: { label: "In Forge", text: "No terminal window. You chat with it here, from any device. Has your tools and logins.", off: "muster does not answer on this machine." },
-  sandboxed: { label: "Sandboxed", text: "Works on a copy of the code with no internet and no logins. Each step is checked. Keeps going when you leave.", off: "muster does not answer on this machine." },
+  forge: { label: "In Forge", text: "No terminal window. You chat with it here, from any device. Has your tools and logins.", off: "Forge can’t reach agents on this machine." },
+  sandboxed: { label: "Sandboxed", text: "Works on a copy of the code with no internet and no logins. Each step is checked. Keeps going when you leave.", off: "Forge can’t reach agents on this machine." },
 };
 export const NO_KIND = "No agent that can start there is installed on this machine.";
 export const noPlace = (name) => `An agent starts it, and no place that is open now can start ${name}.`;

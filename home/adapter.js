@@ -67,13 +67,13 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
       return fs.readText(path);
     },
     isStale: (e) => e?.code === "STALE",
-    async writeText(path, text, expected) {
+    async writeText(path, text, expected, recoveryDir) {
       path = await fs.realpath(path).catch(async (e) => {
         if (e?.code !== "ENOENT") throw e;
         return join(await fs.realpath(dirname(path)), basename(path));
       });
       const save = (saving.get(path) ?? Promise.resolve()).then(async () => {
-        const directory = await fs.mkdtemp(join(dirname(path), ".forge-save-"));
+        const directory = await fs.mkdtemp(join(recoveryDir ?? dirname(path), ".forge-save-"));
         const previous = join(directory, "previous.md");
         let result;
         try {

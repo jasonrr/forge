@@ -95,7 +95,7 @@ test("GET /api/start gives the modes and the issues; with no engine Sandboxed is
   assert.deepEqual(j.issues.map((i) => i.title), ["Seven"]);
   assert.equal(sand(j), null);
   f.store.delete("forge.muster.");
-  assert.equal(sand(await json(app, "/api/start", { repo: "/r/forge" })), "muster does not answer on this machine.");
+  assert.equal(sand(await json(app, "/api/start", { repo: "/r/forge" })), "Forge can’t reach agents on this machine.");
 });
 
 test("GET /api/start asks which repository", async () => {
@@ -141,7 +141,7 @@ test("GET /api/start gives each place with its words, its agent kinds, and the r
 
 test("GET /api/start: a place that cannot start is there with its reason", async () => {
   const off = async (over, gone = false, q = {}) => { const { f, app } = setup(over); if (gone) f.store.delete("forge.muster."); const j = await json(app, "/api/start", { repo: "/r/forge", ...q }); return [j.place, ...j.places.map((p) => p.off)]; };
-  const none = "No agent that can start there is installed on this machine.", window = "No Herdr window is open on this machine.", silent = "muster does not answer on this machine.";
+  const none = "No agent that can start there is installed on this machine.", window = "No Herdr window is open on this machine.", silent = "Forge can’t reach agents on this machine.";
   assert.deepEqual(await off({ up: (how) => how === "forge" }), ["terminal", window, null, null]); // the wanted place, also when it is off: no other one is chosen for the person
   assert.deepEqual(await off({ up: (how) => how !== "forge" }), ["terminal", null, silent, null]);
   assert.deepEqual(await off({ kindsOf: async () => [{ key: "pi", name: "Pi", run: ["pi"], installed: false }] }), ["terminal", null, none, null]);
@@ -166,7 +166,7 @@ test("POST /start opens the agent in the place that was picked, and in the serve
   assert.equal((await start({}, {})).f.opened[0].how, "terminal");
   assert.equal((await start({ first: "forge" }, {})).f.opened[0].how, "forge");
   assert.equal((await start({ up: (how) => how === "forge" }, { way: "sandboxed" })).f.opened[0].how, "forge"); // Sandboxed names no place: the one that can open now
-  for (const [over, body, why] of [[{}, { how: "moon" }, "That place is not known. Nothing started."], [{ up: (how) => how !== "forge" }, { how: "forge" }, "muster does not answer on this machine."],
+  for (const [over, body, why] of [[{}, { how: "moon" }, "That place is not known. Nothing started."], [{ up: (how) => how !== "forge" }, { how: "forge" }, "Forge can’t reach agents on this machine."],
     [{}, { how: "forge", agent: "codex" }, notHere("forge", "Codex")]]) {
     const { f, r } = await start(over, body);
     assert.deepEqual([f.opened.length, r.ok], [0, false]);

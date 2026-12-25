@@ -21,17 +21,40 @@ refs="remotes/origin/main remotes/origin/HEAD remotes/origin/master remotes/upst
 for ref in $refs; do
   base="$(git rev-parse -q --verify "refs/$ref" 2>/dev/null)" && break
 done
+if [ "${1:-}" = --base ]; then
+  [ -n "${base:-}" ] && printf 'refs/%s\n' "$ref"
+  exit 0
+fi
 tracked() { git -C "$root" ls-files --error-unmatch -- ":(icase)$1" >/dev/null 2>&1; } # macOS opens .Claude as .claude
 for dir in "$(git rev-parse --show-prefix)" ""; do
   for n in $names; do
     f="$dir$n"
     if [ -n "$base" ]; then
       blob="$(git cat-file --follow-symlinks --batch-check='%(objecttype) %(objectname)' <<< "$base:$f" 2>/dev/null)"
-      case "$blob" in "blob "*) git cat-file blob "${blob#blob }" | text; exit 0 ;; esac
+      case "$blob" in "blob "*)
+        case "${1:-}" in
+          --source) printf 'refs/%s:%s\n' "$ref" "$f" ;;
+          --raw) exec git cat-file blob "${blob#blob }" ;;
+          *) git cat-file blob "${blob#blob }" | text ;;
+        esac
+        exit 0 ;;
+      esac
+      # A missing object looks like an absent path to cat-file. Home must not offer a blank edit.
+      if [ "${1:-}" = --source ]; then
+        entry="$(git ls-tree "$base" -- "$f")" || exit 1
+        [ -z "$entry" ] || exit 1
+      fi
     fi
     tracked "$f" && continue                                              # tracked, but not on main
     [ -L "$root/$dir.claude" ] && tracked "$dir.claude" && continue       # the same, through a tracked link
-    [ -f "$root/$f" ] && { text 2>/dev/null < "$root/$f"; exit 0; }
+    if [ -f "$root/$f" ]; then
+      case "${1:-}" in
+        --source) printf ':%s\n' "$f" ;;
+        --raw) exec cat "$root/$f" ;;
+        *) text 2>/dev/null < "$root/$f" ;;
+      esac
+      exit 0
+    fi
   done
 done
-exit 0
+[ "${1:-}" != --raw ]

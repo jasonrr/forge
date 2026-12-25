@@ -33,6 +33,10 @@ has "$plist" '<string>mini=https://mini.ts.net:8802</string>'; has "$plist" '<st
 run || fail "rerun: exit $?"
 ! grep -q -- --link "$plist" || fail "plist kept --link"
 
+run --name local.ts.net || fail "local name: exit $?"
+has "$plist" '<string>--name</string>'; has "$plist" '<string>local.ts.net</string>'
+! grep -q -- --allow "$plist" || fail "name alone enabled access"
+
 run --allow me@example.com --port 9000 || fail "allow: exit $?"
 has "$plist" '<string>9000</string>'; has "$plist" '<string>me@example.com</string>'; has "$plist" '<string>https://m.example.ts.net:9001</string>'
 has "$t/out" 'tailscale serve --bg --https=9001 http://127.0.0.1:9001'

@@ -3,10 +3,13 @@
 questionary and tomlkit are imported inside the functions that use them, so nothing else in muster loads them.
 """
 
+import fcntl
+import hashlib
+import os
 import shutil
 import subprocess
 import sys
-import time
+import tempfile
 
 from . import config, release_code
 
@@ -58,11 +61,39 @@ def apply(text, values):
     return tomlkit.dumps(doc)
 
 
+def version(text, exists):
+    return hashlib.sha256(("1" if exists else "0").encode() + text.encode()).hexdigest()
+
+
+def save(path, text, exists, new):
+    """Publish only if the file still matches the read; configure and settings share this lock."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (path.parent / ".config.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        now_exists = path.exists()
+        now = path.read_text() if now_exists else ""
+        if version(now, now_exists) != version(text, exists):
+            raise ValueError("settings changed since they were read")
+        if now_exists:
+            fd, backup = tempfile.mkstemp(prefix="config.toml.bak-", dir=path.parent)
+            os.close(fd)
+            shutil.copy2(path, backup)
+        target = path.resolve()
+        fd, temporary = tempfile.mkstemp(prefix=".config-", dir=target.parent)
+        try:
+            with os.fdopen(fd, "w") as out:
+                out.write(new)
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+
+
 def problem(values, current):
     """config.require()'s refusal of the settings current (the file's) plus values would make, or None.
     config.settings is restored afterwards."""
     saved = dict(config.settings)
-    unknown = sorted(set(current) - set(config.DEFAULTS))
+    unknown = sorted(set(current) - set(config.DEFAULTS) - {"board"})
     if unknown:
         return f"muster: unknown settings {unknown}"
     try:
@@ -133,7 +164,8 @@ def main(args, ask=None):
         return 2
     path = config.home() / "config.toml"
     try:
-        text = path.read_text() if path.exists() else ""
+        exists = path.exists()
+        text = path.read_text() if exists else ""
         current = tomllib.loads(text)
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         print(f"muster configure: {path}: {error}", file=sys.stderr)
@@ -171,10 +203,11 @@ def main(args, ask=None):
         except ImportError:
             print(NEEDS, file=sys.stderr)
             return 2
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if path.exists():
-            shutil.copy2(path, path.with_name(f"config.toml.bak-{time.strftime('%Y%m%d-%H%M%S')}"))  # one per run: none overwritten
-        path.write_text(new)
+        try:
+            save(path, text, exists, new)
+        except (OSError, ValueError) as error:
+            print(f"muster configure: {error}", file=sys.stderr)
+            return 2
         print(f"muster configure: wrote {path}")
     if code:
         release_code.set_code(code)
