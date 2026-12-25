@@ -305,6 +305,18 @@ class ListTest(unittest.TestCase):
         with native(WHOAMI, one[0], GONE, WHOAMI):
             self.assertEqual(run_main('list'), (0, '{"up":true,"agents":[]}\n', ''))
 
+    def test_a_program_that_ends_before_its_start_time_is_read_is_skipped(self):
+        two = listing(*({'block_id': block_of(n), 'host_id': 'h'} for n in (1, 2)))
+        table = '7 1 7 7 claude\n8 1 8 8 claude'
+        results = [WHOAMI, *two, program(7), program(8), records(), records(), WHOAMI]
+        gone = subprocess.CalledProcessError(1, 'ps')
+        with native(*results, table=table), patch.object(rex, 'start_time', side_effect=[gone, 'then']):
+            code, out, err = run_main('list')
+        self.assertEqual((code, err, [a['pid'] for a in json.loads(out)['agents']]), (0, '', [8]))
+        for other in (subprocess.CalledProcessError(2, 'ps'), subprocess.TimeoutExpired('ps', 10)):
+            with self.subTest(other=other), native(*results, table=table), patch.object(rex, 'start_time', side_effect=other):
+                self.assertEqual(run_main('list')[0], 1)
+
     def test_status_is_the_record_of_the_agent_or_a_descendant(self):
         table = '7 1 7 7 claude\n8 7 8 8 helper\n9 8 9 9 helper\n20 1 20 20 other'
         cases = [((), 'idle'), ((('working', 7),), 'working'), ((('blocked', 9),), 'blocked'), ((('idle', 7),), 'idle'),

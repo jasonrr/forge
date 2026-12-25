@@ -10,7 +10,7 @@ A multiplexer has one file in `home/`, with `name`, `place`, `off` (why its agen
 
 Every agent row carries `mux`, the name of its file, and an action goes to that file only. Open agent is off by the row's own program. Outside Herdr, a Rex row's Open agent leads to the chat when the track has one, else it brings the block to the front.
 
-The adapter names the two places an agent opens: `terminal` and `forge` (the relay, "In Forge" to a person). The `terminal` place is the file that muster's `multiplexer` setting names (`rex`), else the Herdr app; the server reads the setting when it starts and after a settings write. `up(how)`, `kindsOf(how)` and `openAgent({ how })` ask one place; without `how` the default one answers. `--multiplexer herdr-app|relay` on `server.js` (and on `scripts/install-home.sh`) names the default place: `/next`, Pause, a conflict agent and a start that names no place open there.
+The adapter names the two places an agent opens: `terminal` and `forge` (the relay, "In Forge" to a person). The `terminal` place is the file that muster's `multiplexer` setting names (`rex`), else the Herdr app; the server reads the setting when it starts and after a settings write, and a read that fails changes nothing. `up(how)`, `kindsOf(how)` and `openAgent({ how })` ask one place; without `how` the default one answers. `--multiplexer herdr-app|relay` on `server.js` (and on `scripts/install-home.sh`) names the default place: `/next`, Pause, a conflict agent and a start that names no place open there.
 
 A kind whose hooks-fire fails in `engine/tests/contract/relay/gate.json` is not in the relay's kinds.
 

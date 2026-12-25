@@ -1321,7 +1321,7 @@ test("Open agent: the terminal inside Herdr, the chat elsewhere, and off with it
   const raise = { ...focus, raise: true };
   assert.deepEqual(actsHere([raise, stop], false), [raise, stop]);
   assert.deepEqual(actsHere([{ ...raise, chat }], false), [link]);
-  assert.deepEqual(actsHere([{ label: OPEN_AGENT, off: "No Rex server runs on this machine.", raise: true }], false), [{ label: OPEN_AGENT, off: "No Rex server runs on this machine.", raise: true }]);
+  assert.deepEqual(actsHere([{ label: OPEN_AGENT, off: "Rex does not answer on this machine.", raise: true }], false), [{ label: OPEN_AGENT, off: "Rex does not answer on this machine.", raise: true }]);
   assert.deepEqual(actsHere([link], false), [link]);
 });
 

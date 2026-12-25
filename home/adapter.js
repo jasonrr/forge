@@ -45,7 +45,7 @@ export function stream(cmd, args, env = process.env) {
 // The token of a confirm page (actions.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.
 export const digest = (text) => createHash("sha1").update(text).digest("hex");
 
-export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, muxes = [herdrApp(exec, env)] } = {}) {
+export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, muxes = [herdrApp(exec, env)], wait = 2000 } = {}) {
   const store = new Map();
   // muxes: the multiplexer files. The first one's place is the default; the first file of a place in the list starts its agents, and in the Terminal place the file that setTerminal names. how: "terminal", "forge" or none (the default).
   const place = muxes[0].place, named = (name) => muxes.find((m) => m.name === name);
@@ -54,24 +54,27 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
   const NOBODY = "No program opens that agent.";
   const kept = new Map(); // by file name: its last good agents
   const up = new Map(), dirs = new Map(); // by file name, so a read of some files leaves the others as they were
-  let relays = [], polling = null, reads = 0;
-  const landed = new Map(); // by file name: the number of the read it has now
+  let relays = [], polling = null, polled = false; // polled: the polled files have been read once
   const read = async (files) => {
-    const nth = ++reads;
     const seen = await Promise.all(files.map((m) => m.look().catch(() => null)));
     seen.forEach((now, i) => {
       const { name } = files[i];
-      if (landed.get(name) > nth) return; // a read that began later has landed: this one is old
-      landed.set(name, nth);
       if (now?.agents) kept.set(name, now.agents); // a list that could not be read keeps the last one
       up.set(name, !!now?.up);
       dirs.set(name, now?.folders ?? []);
     });
     relays = seen.find((now) => now?.relays)?.relays ?? relays;
   };
-  const look = () => read(muxes);
-  // The files whose event stream does not tell every change (polled). A read can take longer than the 5 s between two calls, so one that runs is shared.
-  const poll = () => (polling ??= read(muxes.filter((m) => m.polled)).catch(() => {}).finally(() => { polling = null; }));
+  // The files whose event stream does not tell every change (polled). A read can take longer than the 5 s between two calls, so one that runs is shared:
+  // a polled file is never read twice at once, so no old read lands after a new one.
+  const poll = () => (polling ??= read(muxes.filter((m) => m.polled)).catch(() => {}).finally(() => { polling = null; polled = true; }));
+  // A page, a tap and a change of another file wait here, so a polled file that hangs holds them for `wait` ms at most, with what it gave before; its read lands later.
+  const look = async () => {
+    const rest = read(muxes.filter((m) => !m.polled));
+    let timer;
+    await Promise.all([rest, polled ? Promise.race([poll(), new Promise((r) => { timer = setTimeout(r, wait); })]) : poll()]);
+    clearTimeout(timer);
+  };
   return {
     exec,
     digest,

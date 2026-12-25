@@ -383,13 +383,14 @@ test("muxes: the relay or the Herdr app opens agents, the other one lists", asyn
   assert.throws(() => muxes("orca", exec, {}), /--multiplexer is herdr-app or relay/);
 });
 
-test("pickTerminal: muster's multiplexer setting names the terminal, and anything else is the Herdr app", async () => {
+test("pickTerminal: muster's multiplexer setting names the terminal, anything else is the Herdr app, and a read that gives none changes nothing", async () => {
   const named = async (exec) => { let got; await pickTerminal({ exec, setTerminal: (n) => { got = n; } }); return got; };
   const says = (v) => async (cmd, args, { input }) => { assert.deepEqual([cmd, args, input], ["muster", ["settings"], "{}"]); return { code: 0, stdout: JSON.stringify({ values: { multiplexer: v } }) }; };
   assert.equal(await named(says("rex")), "rex");
-  for (const v of ["herdr-core", "herdr", "orca", "tmux", "relay", undefined]) assert.equal(await named(says(v)), "herdr-app", v);
-  assert.equal(await named(async () => ({ code: 1, stdout: "" })), "herdr-app"); // a failed read
-  assert.equal(await named(async () => { throw new Error("ENOENT"); }), "herdr-app"); // no muster
+  for (const v of ["herdr-core", "herdr", "orca", "tmux", "relay"]) assert.equal(await named(says(v)), "herdr-app", v);
+  assert.equal(await named(says(undefined)), undefined);
+  assert.equal(await named(async () => ({ code: 1, stdout: "" })), undefined); // a failed read
+  assert.equal(await named(async () => { throw new Error("ENOENT"); }), undefined); // no muster: the Herdr app stays, the start value
   // serve() builds the real adapter, so its own call is held by its text: it comes before the app that answers the first request
   assert.match(readFileSync(new URL("./server.js", import.meta.url), "utf8"), /await pickTerminal\(A\);.*\n\s*app = createApp\(/);
 });

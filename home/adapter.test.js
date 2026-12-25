@@ -361,13 +361,30 @@ test("poll: only the polled file is read, one read at a time; the other files' r
   assert.deepEqual(reads, { a: 2, rex: 5 });
 });
 
-test("a read that lands after a later one changes nothing", async () => {
-  const waits = [];
-  const A = adapter(file("rex", "terminal", { polled: true, look: () => new Promise((r) => waits.push((status) => r({ up: true, agents: [{ ...agent, status }], folders: [] }))) }));
-  const old = A.poll(), now = A.look();
-  waits[1]("blocked"); await now;
-  waits[0]("working"); await old;
+test("look: a polled file that hangs holds it back for a short time only, and its late read is taken", async () => {
+  let release, hang = false, status = "idle";
+  const rows = () => [{ ...agent, status }];
+  const A = nodeAdapter({ env: { HOME: "/h" }, fs: fsNone, wait: 10, muxes: [
+    file("rex", "terminal", { polled: true, look: async () => { if (hang) await new Promise((r) => { release = r; }); return { up: true, agents: rows(), folders: [] }; } }),
+    file("a", "forge", { look: async () => ({ up: true, agents: rows(), folders: [] }) }),
+  ] });
+  await A.look();
+  hang = true; status = "working";
+  await A.look();
+  assert.deepEqual(A.agents(null).map((a) => [a.mux, a.status]), [["rex", "idle"], ["a", "working"]]);
+  status = "blocked";
+  release(); await A.poll(); // the poll that runs is shared
   assert.equal(A.agents(null)[0].status, "blocked");
+});
+
+test("look: the first one waits for the whole read of a polled file", async () => {
+  let release, seen = false;
+  const A = nodeAdapter({ env: { HOME: "/h" }, fs: fsNone, wait: 1, muxes: [file("rex", "terminal", { polled: true, look: () => new Promise((r) => { release = () => r({ up: true, agents: [agent], folders: [] }); }) })] });
+  const first = A.look().then(() => { seen = true; });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(seen, false);
+  release(); await first;
+  assert.equal(A.agents(null).length, 1);
 });
 
 test("poll: with no polled file, nothing is read", async () => {

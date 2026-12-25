@@ -285,7 +285,12 @@ def agents():
             continue
         state = next((record['state'] for record in data['records']
                       if within((record.get('owner') or {}).get('pid'), pid, table)), 'idle')  # no owner: nobody's
-        row = row_of(identity, block, pid)
+        try:
+            row = row_of(identity, block, pid)
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 1:  # 1: ps has no such process, so the program ended during the walk
+                raise
+            continue
         found.append({'address': 'rex:' + json.dumps(row, separators=(',', ':')), 'kind': kinds[0], 'cwd': cwd,
                       'status': state if state in ('working', 'blocked') else 'idle', 'pid': pid})
     if server(endpoint) != identity:  # a restarted server answers "gone" for every block of the old one

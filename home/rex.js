@@ -34,7 +34,7 @@ export function rexMux(exec, env = {}) {
   return {
     name: "rex",
     place: "terminal",
-    off: "No Rex server runs on this machine.",
+    off: "Rex does not answer on this machine.",
     says: "Opens in a Rex block on your Mac. Has your tools and logins. You can also chat with it here.",
     polled: true, // rex events reports no change of program status, so the 5 s timer reads Rex
     async look() {
@@ -43,22 +43,21 @@ export function rexMux(exec, env = {}) {
       if (!list) return { up, agents: null, folders: [], spaces: [] }; // null: Rex could not be read, which is not "no agents"
       rows = new Map(list.agents.map((a) => [a.address, a.kind]));
       const agents = [];
-      // ponytail: one muster call per Rex agent per read; ask the helper for the bindings in one call if it gets slow
-      for (const a of list.agents) {
-        const track = await trackOf(a);
-        agents.push({ address: a.address, status: a.status, key: a.kind, cwd: a.cwd, ...(track ? { track } : {}) });
-      }
+      // ponytail: one muster call per Rex agent per read, all at once; ask the helper for the bindings in one call if it gets slow
+      const tracks = await Promise.all(list.agents.map(trackOf));
+      list.agents.forEach((a, i) => agents.push({ address: a.address, status: a.status, key: a.kind, cwd: a.cwd, ...(tracks[i] ? { track: tracks[i] } : {}) }));
       return { up, agents, folders: [...new Set(agents.map((a) => a.cwd))], spaces: [] };
     },
     kinds: () => agentKinds(exec, env),
     async open({ folder, argv, task, mode }) {
       const kind = argv[0]?.split("/").pop();
       if (!KINDS.has(kind)) throw new Error("Rex starts only claude, codex, pi and omp.");
-      const line = [...(mode ? ["env", "FORGE_NEVER_ASK=1"] : []), ...(kind === "codex" ? ["sh", START] : []), ...argv, ...(typeof task === "string" && task !== "" ? ["--", task] : [])];
+      // A block gets the Rex server's environment, so an agent that may ask has FORGE_NEVER_ASK taken out, as launch-worker does.
+      const line = ["env", ...(mode ? ["FORGE_NEVER_ASK=1"] : ["-u", "FORGE_NEVER_ASK"]), ...(kind === "codex" ? ["sh", START] : []), ...argv, ...(typeof task === "string" && task !== "" ? ["--", task] : [])];
       // 120 s: a Codex with its own server can take over a minute. One call only: a start that is not confirmed may run.
       const r = await helper(["launch", folder, kind, JSON.stringify(line)], { timeout: 120000 }).catch(() => null);
       if (r?.code === 1) throw new Error(r.stderr.trim() || "the multiplexer refused");
-      if (r?.code !== 0) throw new Error(UNSURE);
+      if (r?.code !== 0) throw Object.assign(new Error(UNSURE), { uncertain: true }); // the agent may run
       return { folder, address: r.stdout.trim() };
     },
     async focus(address) {

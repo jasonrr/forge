@@ -744,7 +744,7 @@ test("a tap is remembered by the agent's address and mux: one minute later its b
   }
 });
 
-const REX = { name: "rex", off: "No Rex server runs on this machine.", says: "Opens in a Rex block." };
+const REX = { name: "rex", off: "Rex does not answer on this machine.", says: "Opens in a Rex block." };
 test("GET /api/home with Rex as the terminal: a button that is off says Rex", async () => {
   const { app } = setup({ over: { terminal: () => REX, up: () => false } });
   assert.deepEqual(rowOf(await home(app), "t::/w/feat-x").acts[0], { label: "Start", off: REX.off });

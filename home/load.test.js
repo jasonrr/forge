@@ -803,6 +803,21 @@ test("step: reads the engine, checks the row, its label and its branch, then sta
   await e.L.step(rowOf(empty), { ...e.o, label: "Start", branch: "feat/x" }); assert.equal(openedBy(e)[0][0], "/w/x");
 });
 
+test("pause, step and a saved conflict: a start that is not confirmed is told as it is, and marked", async () => {
+  const unsure = () => { throw Object.assign(new Error("Rex did not confirm the start. Look in Rex before you start it again."), { uncertain: true }); };
+  const done = { done: { text: "Rex did not confirm the start. Look in Rex before you start it again.", bad: true, uncertain: true } };
+  const e = engineOf([], [], onBranch("feat/x"), { openAgent: unsure });
+  assert.deepEqual(await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" }), done);
+  assert.deepEqual(await e.L.step(rowOf(aTrack()), { ...e.o, label: "Start", branch: "feat/x" }), done);
+  const f = fake((cmd) => (cmd === "git" ? { code: 1, stdout: "conflicts", stderr: "" } : ok(""))), loader = createLoader(f.A); let writes = 0;
+  loader.loadMuster = async () => true; loader.homeModel = () => [{ items: [{ path: "/w/x", run: null }] }]; loader.moved = async () => null; loader.openAgent = async () => unsure();
+  f.A.scratch = async () => "/tmp"; f.A.readText = async () => "theirs";
+  f.A.writeText = async (path) => { if (path === "/w/x/d" && ++writes === 1) throw Error("stale"); };
+  const saved = await loader.saveDoc({ path: "/w/x", branch: "feat/x", design: "d" }, "design", "mine", "base");
+  assert.equal(saved.done.text.split(" The earlier")[0].startsWith("Saved with conflict markers. Rex did not confirm the start. Look in Rex before you start it again."), true, saved.done.text);
+  assert.equal(saved.done.bad, true);
+});
+
 test("step, Remove worktree: Home runs git itself and starts no agent (#915)", async () => {
   // git: what each git command gives, by a word of it. The rest is the branch, no commit of its own, and done.
   const git = (over = {}, now = "feat/x") => (cmd, args) => (cmd !== "git" ? bad : Object.entries(over).find(([w]) => args.includes(w))?.[1] ?? ok(args.includes("--show-current") ? now + "\n" : ""));

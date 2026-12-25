@@ -121,7 +121,8 @@ const STILL = {
 };
 
 // The Terminal place's program, from muster's own multiplexer setting: Rex, else the Herdr app (no other one has a terminal file yet).
-export const pickTerminal = async (A) => A.setTerminal((await multiplexerOf(A)) === "rex" ? "rex" : "herdr-app");
+// A read that gives no value changes nothing: one failed read must not move Terminal from Rex to the Herdr app.
+export const pickTerminal = async (A) => { const v = await multiplexerOf(A); if (v) A.setTerminal(v === "rex" ? "rex" : "herdr-app"); };
 
 // The id the app gave a tap (the form field `tap`), or null for anything that is not a UUID. It is only a label in the progress events: nothing is looked up by it.
 // Threat: a value from a form that is written into an event stream could end the event and start one of its own.
@@ -803,8 +804,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       let row = null; // the loader core reads the engine first, then asks for the track: a run can own the worktree since the last read
       const r = await core.pause(() => { row = A.up() ? rowNow() : null; return row?.item ?? null; }, { branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, script, on: null, call });
       if (r.refused) return gone(r.refused);
-      if (r.done.bad) tell({ text: r.done.text, bad: true });
-      else { tapped(tapKey(row), "pause", r.done.opened); tell(startedText(r.done.folder)); } // the key of the row's next step: for a minute, Pause and the step stop each other
+      if (!r.done.bad || r.done.uncertain) tapped(tapKey(row), "pause", r.done.opened); // the key of the row's next step: for a minute, Pause and the step stop each other. uncertain: the agent may run
+      tell(r.done.bad ? { text: r.done.text, bad: true } : startedText(r.done.folder));
       return home;
     }, gone);
     const json = wantsJson(req), answer = (value) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(value) });
@@ -942,7 +943,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       };
       const r = await core.step(find, { label, branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });
       if (r.refused) return gone(r.refused);
-      if (r.done.bad) { tell({ text: r.done.text, bad: true }); return home; }
+      if (r.done.bad) { if (r.done.uncertain) tapped(tapKey(at.row), label); tell({ text: r.done.text, bad: true }); return home; }
       if (r.done.text) { await fresh(here); tell(r.done); return home; } // Home did the step itself (Remove worktree)
       tapped(tapKey(at.row), label, r.done.opened);
       await fresh(here);
@@ -958,12 +959,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     };
     const no = json ? back : gone; // a refusal that leads the page Home: the app's form gets the reason
     if (method === "POST" && path === "/start") return act(async () => {
+      let key = null;
       try {
         await A.look();
         const repo = repoOf(form);
         if (!repo) return json ? back("That repository is not known now. Nothing started.", "repo") : go("/start");
         const slug = form.get("draft"), from = form.get("from");
-        const key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : `scratch:${repo.root}:${slugify((form.get("title") ?? "").trim()) || (form.get("title") ?? "").trim()}`;
+        key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : `scratch:${repo.root}:${slugify((form.get("title") ?? "").trim()) || (form.get("title") ?? "").trim()}`;
         if (key && started(key)) return no("That was started already.", "what");
         const sandboxed = form.get("way") === "sandboxed", named = (!sandboxed && form.get("how")) || A.first; // the place that was picked, "terminal" or "forge"; none: the server's own
         if (!HOWS.includes(named)) return back("That place is not known. Nothing started.", "place");
@@ -1015,7 +1017,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         if (!sandboxed) say("Opening the agent…"); // a Sandboxed start said it in prepareStart
         const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop, how, mode });
         return done(startedText(p.path, how).text, opened);
-      } catch (e) { return back(String(e?.message ?? e)); }
+      } catch (e) {
+        if (e?.uncertain && key) tapped(key, ""); // the agent may run: hold Start as after a start
+        return back(String(e?.message ?? e));
+      }
     }, back);
     return { status: 404, body: link("/", "Home") };
   };
