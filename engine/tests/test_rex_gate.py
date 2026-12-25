@@ -23,3 +23,8 @@ def test_a_role_opens_only_for_a_proven_kind(monkeypatch, kind):
     assert roles.multiplexer_refusal(kind) == "rex role delivery has not been proven"
     monkeypatch.setattr(rex, "PROVEN", frozenset({(kind, "role")}))
     assert roles.multiplexer_refusal(kind) is None
+
+
+def test_no_rex_row_is_not_run():
+    gate = json.loads((Path(__file__).parent / "contract" / "launch" / "gate.json").read_text())["rex"]
+    assert {gate[kind][mode]["result"] for kind in KINDS for mode in ("plain", "role")} <= {"pass", "fail"}
