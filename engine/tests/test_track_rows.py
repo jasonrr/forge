@@ -44,6 +44,16 @@ def test_merged(run):
     assert track.answer(run, NOW)["text"] == "Merged · PR #7"
 
 
+def test_merged_waits_for_the_release_pass(run):
+    run["repo"] = "o/r"
+    config.settings.update(repos=["o/r=/c@main"], deploy_branch=["o/r=production"])
+    pr("merged")
+    assert got(run) == ("merged", "nobody", "merged · waiting for the release pass")
+
+    config.settings["release_rule"] = ["o/r=never"]
+    assert got(run) == ("merged", "cleanup", "merged · PR #7")
+
+
 OFF = "The worktree is on detached HEAD. Expected branch feat/x"
 
 

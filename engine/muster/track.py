@@ -298,7 +298,7 @@ def busy(card, now):
 def answer(run, now, presence=None, only=None):
     """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked.
     only: as if the session with this id were the run's one session (a chat is of one session; chat.session_of)."""
-    from . import decisions, progress  # lazy: both import runs
+    from . import decisions, progress, release  # lazy: these import runs
 
     card = run["card"]
     found, pr = sessions(card), pr_of(card)
@@ -314,6 +314,9 @@ def answer(run, now, presence=None, only=None):
     if got := released(run, pr):
         return got
     if pr.get("state") == "merged":
+        if run.get("repo") and release.awaited(card, run["repo"], n):
+            return {"state": "merged", "actor": "nobody", "why": "merged · waiting for the release pass",
+                    "text": f"PR #{n} merged · waiting for the release pass"}
         return {"state": "merged", "actor": "cleanup", "why": f"merged · PR #{n}", "text": f"Merged · PR #{n}"}
     presence = presence or worktree_presence(run)
     if presence == "unavailable":
