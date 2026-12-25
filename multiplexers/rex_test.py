@@ -301,8 +301,8 @@ class LiveTest(unittest.TestCase):
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         def stop():
-            subprocess.run([binary, '--autostart=false', '-S', endpoint, 'server', 'stop'], capture_output=True, timeout=10)
             try:
+                subprocess.run([binary, '--autostart=false', '-S', endpoint, 'server', 'stop'], capture_output=True, timeout=10)
                 server.wait(10)
             finally:
                 server.kill()

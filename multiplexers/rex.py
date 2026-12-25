@@ -81,9 +81,13 @@ def observe(row):
         pid = answer(done, 'block process')['child']['pid']
     except (KeyError, TypeError):
         raise ValueError('rex: block answer') from None
-    if pid != row['pid'] or start_time(pid) != row['started']:
+    if pid != row['pid']:
         return None
-    return dict(row)
+    try:
+        started = start_time(pid)
+    except subprocess.CalledProcessError:
+        raise ValueError('rex: process identity unavailable') from None  # the child ended between the two reads
+    return dict(row) if started == row['started'] else None
 
 
 def owned(row, kind, reporter=None):
