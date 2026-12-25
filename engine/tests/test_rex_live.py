@@ -113,7 +113,14 @@ def test_direct_launch_has_the_argv_as_the_blocks_child(server):
 @pytest.mark.parametrize("code", [0, 3])
 def test_an_ended_child_is_absent_and_close_leaves_nothing(server, code):
     _, address = direct(server, ["/bin/sh", "-c", f"sleep 1; exit {code}"])
-    until(lambda: rex.pane(address) is None)
+
+    def gone():
+        try:
+            return rex.pane(address) is None
+        except Unknown:  # the child ended between Rex's answer and the read of its start time
+            return False
+
+    until(gone)
     rex.close_tab(address)
     assert rex.sessions(server.endpoint) == {}
 
