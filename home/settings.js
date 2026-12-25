@@ -6,7 +6,8 @@ import { releasePage } from "./page.js";
 import { repoSettings } from "./repo-settings.js";
 
 const general = ["label", "bug_label", "approver_login", "auto_approvers", "clone_root", "agent_kind", "multiplexer", "agent_model",
-  "branch_prefix", "coordinator_name", "gh_config_dir", "notes_dir", "worktrees", "srt_bin", "sandbox_reads", "role_prepare_domains", "role_agent_domains", "model_names"];
+  "branch_prefix", "coordinator_name", "gh_config_dir", "notes_dir", "worktrees", "srt_bin", "sandbox_reads", "role_prepare_domains", "role_agent_domains", "model_names",
+  "assistant_enabled", "assistant_model", "assistant_access"];
 const labels = {
   merge_rule: "Merge a pull request", merge_paths: "Paths eligible for automatic merge", deploy_branch: "Deploy branch",
   release_rule: "Release merged work", live_check: "Command to verify the live version", rollback_rule: "If deployment fails",
@@ -44,7 +45,9 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
   };
   async function engine(request = {}) {
     let r;
-    try { r = await A.exec("muster", ["settings"], { input: JSON.stringify(request) }); }
+    const values = request.values;
+    const verifiesAssistant = values && (values.assistant_enabled === true || "assistant_model" in values);
+    try { r = await A.exec("muster", ["settings"], { input: JSON.stringify(request), ...(verifiesAssistant && { timeout: 60000 }) }); }
     catch (e) {
       if (e.code === "ENOENT" && !request.values) return { available: false, exists: false, values: {}, repos: [], user: null, version: null };
       fail("This machine didn’t respond. Check the saved settings before retrying.");
@@ -56,6 +59,9 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
       if (/no deploy_branch/.test(data.error)) fail("Choose a deploy branch before adding a live check or release rule.");
       if (/needs a live_check/.test(data.error)) fail("Add a verification command before allowing automatic rollback.");
       if (/reuses label/.test(data.error)) fail("Choose a bot label different from the issue approval label.");
+      if (/Forge setup/.test(data.error)) fail("Run Forge setup on this machine to verify the assistant’s provider login and model.");
+      if (/assistant_model/.test(data.error)) fail("Enter the assistant model as provider/model.");
+      if (/assistant_access/.test(data.error)) fail("Choose from the listed assistant permissions.");
       if (/model_names|provider\/model/.test(data.error)) fail("Check the model names. For pi and omp, include a provider like openai/gpt-5.4.");
       fail(request.values ? "Couldn’t save the machine settings. Check the values and file permissions." : "Couldn’t read the machine settings. Check the configuration on this machine.");
     }

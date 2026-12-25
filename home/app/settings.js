@@ -118,7 +118,22 @@ function machineFields(section, state, v, edit) {
     ${f("multiplexer", "Terminal multiplexer", "Where automated runs open. Existing sessions stay where they are.", multiplexers)}
     ${f("coordinator_name", "Name in progress updates", "For example, “Coordinator is reviewing”.")}
     <h2>Models for sandboxed work</h2><p>A plan can specify a model by name. An agent’s own mapping wins over a shared one. Claude Code uses the names directly. For pi and omp, include the provider, for example openai/gpt-5.4.</p>
-    ${mappings(v, edit, false)}`;
+    ${mappings(v, edit, false)}
+    <h2>Assistant</h2>
+    <p>Responds to messages and reviews Sandboxed pull requests when they’re ready.</p>
+    ${choice("Enable Assistant", "Set up the private provider login in the terminal on " + machine + ".", v.assistant_enabled, (on) => edit("assistant_enabled", on))}
+    ${f("assistant_model", "Assistant model", "Enter provider/model, for example openai/gpt-5.4. Forge verifies the model when you enable the assistant or change its model.")}
+    <h3>Access</h3><p>These choices apply to Assistant and Sandboxed run chats.</p>
+    ${[
+      ["runs", "Forge runs", "Read progress, message agents and record reviews."],
+      ["github", "GitHub", "Read issues, pull requests and checks for connected repos."],
+      ["tests", "Local tests", "Run commands in a temporary copy without your logins."],
+      ["browser", "Browser", "Test pages in a separate browser profile."],
+      ["web", "Public web", "Search and read public pages."],
+    ].map(([key, title, hint]) => {
+      const access = v.assistant_access || [];
+      return choice(title, hint, access.includes(key), (on) => edit("assistant_access", on ? [...access, key] : access.filter((item) => item !== key)));
+    })}`;
   if (section === "github") return html`<p>Choose who can start work by adding labels to GitHub issues across your repos.</p><h2>Issue labels</h2>
     ${f("approver_login", "Approver", "Forge checks the GitHub account ID as well as the username.", null, { required: true })}
     ${f("label", "Approval label", "The approver must be the last person to apply this label.")}

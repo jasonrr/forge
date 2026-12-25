@@ -15,11 +15,18 @@ It installs uv when it is missing. Then it asks:
 - whether you want web Home;
 - when you pick the Herdr desktop app, tmux or the herdr TUI, whether you want [a terminal in the browser](#a-terminal-in-the-browser-optional);
 - whether you want Sandboxed runs;
+- on a Mac with Apple silicon, whether to set up the [Forge assistant](#forge-assistant-optional), offered on by default;
 - when you pick the Herdr desktop app, whether you want [show](#show-optional).
 
 It lists each part as done or missing, asks once, and installs the missing parts. It can stop for a sign-in, for muster's settings, or for the password of the browser terminal. muster and its three timers are always on the list. You can run it again at any time.
 
 `bash scripts/install.sh --check` prints the list for the agents and multiplexers already on the machine and installs none of the parts. It still installs uv when that is missing.
+
+## Forge assistant (optional)
+
+Setup installs the pinned Pi-Bolt 1.7.2 distribution on Macs with Apple silicon. It checks the archive before replacing the active install. The binary is under `$MUSTER_HOME/assistant/bin/pi` and its private provider login is under `$MUSTER_HOME/assistant/agent` (`MUSTER_HOME` defaults to `~/.muster`). Your coding agent keeps its own install and login.
+
+Enter the exact model ID in `provider/model` form. Setup asks for the provider’s sign-in or API key in the private terminal session. Select which capabilities to grant. Setup verifies the model with a short, tool-free request before enabling the assistant. If the download, sign-in or model check fails, rerun setup on that machine. To pick a different provider, sign in through setup for that model. Home’s **Settings → Agents & models → Assistant** lets you change the model and access or disable the assistant. Home Settings never asks for a provider credential.
 
 ## Install by hand
 

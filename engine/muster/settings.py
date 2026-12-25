@@ -21,6 +21,7 @@ def read(path):
     if unknown:
         raise ValueError(f"unknown settings {sorted(unknown)}")
     check_types(current)
+    config.validate_assistant(current)
     return text, exists, current
 
 
@@ -98,7 +99,11 @@ def main():
             if request.get("version") != configure.version(text, exists):
                 raise Stale("settings changed since they were read")
             values = request["values"]
-            validate({**config.DEFAULTS, **current, **values})
+            merged = {**config.DEFAULTS, **current, **values}
+            validate(merged)
+            if merged["assistant_enabled"] and (not current.get("assistant_enabled")
+                    or merged["assistant_model"] != current.get("assistant_model")):
+                configure.verify_assistant(merged["assistant_model"])
             if request.get("check"):
                 after, after_exists, _ = read(path)
                 if configure.version(after, after_exists) != configure.version(text, exists):
