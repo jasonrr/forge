@@ -21,6 +21,7 @@ const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const changed = (before, draft) => Object.fromEntries(Object.entries(draft).filter(([key, value]) => !equal(before[key], value)));
 export const personalPreview = (before, changes) => Object.entries(before).filter(([key, value]) => value && !(key in changes));
 export const initialHooks = (repo) => repo?.configured ? repo.values : { ...repo?.values, tracking: "on", routing: "off", mode: "ask", "build-with": "full-access" };
+const defaultPrefix = "muster/";
 const hookKeys = ["tracking", "routing", "mode", "build-with"];
 const entries = (list) => Object.fromEntries(list.map((pair) => pair.split("=").map((s) => s.trim())));
 const lines = (s) => s.split("\n").map((v) => v.trim()).filter(Boolean);
@@ -189,7 +190,7 @@ function display(key, value) {
 function valuesFor(state, action, item, repo) {
   if (action === "service") return state.service;
   if (action === "repo") return repo.values;
-  if (action === "general") return { ...state.values, branch_prefix: state.values.branch_prefix === "muster/" ? "" : state.values.branch_prefix };
+  if (action === "general") return { ...state.values, branch_prefix: state.values.branch_prefix === defaultPrefix ? "" : state.values.branch_prefix };
   const read = (k) => state.values[k]?.find((s) => s.toLowerCase().startsWith(item.slug.toLowerCase() + "="))?.slice(item.slug.length + 1).trim() || "";
   if (action === "checkout") return { path: item.path, base: item.base || "", role_prepare: read("role_prepare"), reviewer_model: read("reviewer_model") };
   return Object.fromEntries(policy.map((k) => [k, k.endsWith("_rule") && read(k) === "ask-me" ? "" : read(k)]));
@@ -278,17 +279,23 @@ function settings(root) {
     error = null;
     draw();
   }
+  function firstFields() {
+    return html`
+      ${field("GitHub approver", "This account can approve work by applying the agent-ready label. You can change the label in GitHub & approvals.", setup.approver_login, (s) => { setup.approver_login = s; }, null, { required: true })}
+      ${field("Terminal multiplexer", "Choose where automated runs open on " + state.machine + ".", setup.multiplexer, (s) => { setup.multiplexer = s; }, multiplexers)}
+    `;
+  }
   function adding() {
     const machine = state.machine;
     if (first) return html`<h1>Add your first repo</h1><p>Add a repo to see its issues and start work in Home.</p>
-      ${field("GitHub approver", "This account can approve work by applying the agent-ready label. You can change the label in GitHub & approvals.", setup.approver_login, (s) => { setup.approver_login = s; }, null, { required: true })}
-      ${field("Terminal multiplexer", "Choose where automated runs open on " + machine + ".", setup.multiplexer, (s) => { setup.multiplexer = s; }, multiplexers)}
+      ${firstFields()}
       ${note("You can start work without a release code. Set one in the terminal before approving releases or rollbacks.")}`;
     const found = state.folders.filter((p) => !state.repos.some((r) => r.path === p));
     return html`<h1>Add repo</h1><p>Choose a repo on ${machine} or clone one from GitHub. It will appear in Home as soon as you add it.</p>
       ${inspected ? html`<h2>Set up ${last(inspected.slug)}</h2><p>${inspected.slug} · ${short(inspected.path)}</p>${signedIn()}
         ${inspected.registered ? html`<p>This repo is already in Home.</p>${link(repoUrl(inspected.registered), "Open settings")}` :
           html`${field("Base branch", "New branches start here and pull requests target it. The GitHub default is " + inspected.base + ".", setup.base, (s) => { setup.base = s; }, null, { required: true })}
+          ${!state.exists && firstFields()}
           ${hooks(draft, edit, true)}${scope()}`}` :
         html`${navigate({ found: "Found on " + machine, path: "Enter folder path", clone: "Clone from GitHub" }, add || "found", (add) => url({ add }), switchSource)}
           ${clone && field("GitHub repo", "Enter the owner and repo name.", source.slug, (s) => { source.slug = s; }, null, { required: true, placeholder: "owner/name" })}
@@ -308,6 +315,7 @@ function settings(root) {
     if (action === "checkout") return { action, version, slug: item.slug, ...values };
     if (action === "release") return { action, version, slug: item.slug, values };
     if (action === "service") return { action, previous: state.service, service: { ...draft, port: Number(draft.port), allow: lines(draft.allow.join("\n")) } };
+    if (values.branch_prefix === "") values.branch_prefix = defaultPrefix;
     if (values.auto_approvers) values.auto_approvers = values.auto_approvers.map(({ login, label, repos }) => ({ login, label, repos }));
     for (const key of ["role_prepare_domains", "role_agent_domains"]) if (values[key]) values[key] = lines(values[key].join("\n"));
     return { action, version, values };
@@ -333,11 +341,15 @@ function settings(root) {
     draw();
     const local = action === "repo";
     const latest = local ? await readRepo(path) : await api("/api/settings");
+    const fresh = action === "add" && !latest.error ? await post({ action: "inspect", path: inspected.path, slug: inspected.slug, clone }) : null;
     busy = null;
+    if (fresh?.error) { error = { ...fresh, stale: true }; return draw(); }
+    if (fresh?.registered) { error = { error: "This repo is already in Home.", path: fresh.registered }; return draw(); }
+    if (fresh && (fresh.path !== inspected.path || fresh.slug !== inspected.slug)) { error = { error: "The checkout changed. Choose the repo again." }; return draw(); }
     if (latest.error) { error = { ...latest, stale: true }; return draw(); }
     if (!local && item && known(latest)?.slug !== item.slug) { error = { error: "This checkout changed. Reload settings before editing it." }; return draw(); }
-    const saved = local ? latest.values : valuesFor(latest, action, item && known(latest));
-    compare = { latest, saved, useMine: {} };
+    const saved = fresh ? fresh.repo?.values || {} : local ? latest.values : valuesFor(latest, action, item && known(latest));
+    compare = { latest, fresh, saved, useMine: {} };
     error = review = null;
     draw(true);
   }
@@ -353,10 +365,11 @@ function settings(root) {
       })}`;
   }
   function applyChoices() {
-    const { saved, latest, useMine } = compare;
+    const { saved, latest, fresh, useMine } = compare;
     const keep = Object.entries(edited()).filter(([k]) => equal(saved[k], before[k]) || useMine[k]);
     if (action === "repo") repo = latest;
     else { state = latest; item = known(state); }
+    if (fresh) { inspected = fresh; repo = fresh.repo; }
     before = saved;
     draft = { ...saved, ...Object.fromEntries(keep) };
     compare = null;
@@ -424,7 +437,7 @@ function settings(root) {
   }
   function failure() {
     return error && html`<div class="snote" role="alert" tabindex="-1">${error.error} ${requestLink(error.pr)}
-      ${error.stale && before && !["service", "add"].includes(action) ? button("Compare changes", checkLatest) :
+      ${error.stale && before && !error.path && (action !== "add" || inspected) ? button("Compare changes", checkLatest) :
         error.path ? link(error.error.includes("clone succeeded") ? url({ add: "path", path: error.path }) : repoUrl(error.path), "Open settings") :
         link(location.href, "Reload settings")}</div>`;
   }

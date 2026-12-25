@@ -101,12 +101,13 @@ function build(png, dir) {
     if (req.path === "/api/settings") return {
       exists: !settings.first, available: true, home: "/r", machine: "Mac", user: { login: "alice" }, version: "first",
       repos: settings.first ? [] : [{ path: "/r/forge", slug: "o/forge", base: "main" }], folders: [info.path],
-      values: { agent_kind: "codex", multiplexer: "herdr", branch_prefix: "muster/" },
+      values: { agent_kind: "codex", multiplexer: "herdr", branch_prefix: "feature/" },
       service: { port: 8801, links: [], allow: [], enabled: true, multiplexer: "relay" },
     };
     const data = JSON.parse(req.form.get("data"));
     if (data.action === "inspect") return { ok: true, ...info, repo: { version: "new", configured: false, values: {} } };
-    const stale = !settings.saved;
+    if (data.action === "add" && data.approver_login === "pat") return { ok: false, error: "Check the approver." };
+    const stale = settings.saved?.action !== data.action && data.action !== "general";
     settings.saved = data;
     return stale ? { ok: false, stale: true, error: "Settings changed." } : { ok: true, path: data.path };
   }
@@ -345,7 +346,7 @@ async function main() {
   if (shots) mkdirSync(shots, { recursive: true });
   const lines = [];
   if (part !== "interactions") await check(chrome, layout);
-  if (part !== "layout") await check(chrome, interactions);
+  if (part !== "layout") { await check(chrome, interactions); await check(chrome, settingsWalk); }
   for (const l of new Set(lines)) console.log(l);
   return lines.length ? 1 : 0;
 
@@ -463,6 +464,22 @@ async function main() {
     await save();
     await expect("document.body.innerText.includes('Saved on')", "save after comparing");
     if (JSON.stringify(seeded.settings.saved?.values) !== '{"tracking":"off"}') lines.push("Settings: tracking changed routing or another setting");
+    await open("?section=folders");
+    await input("Branch prefix for GitHub issues", "");
+    await save();
+    await expect("document.body.innerText.includes('Saved on')", "restore default prefix");
+    if (seeded.settings.saved?.values?.branch_prefix !== "muster/") lines.push("Settings: branch prefix did not reset");
+    await open("?section=home");
+    await input("Local port", "8802");
+    await save();
+    await save();
+    await expect("!!document.querySelector('[role=alert] button')", "compare service changes");
+    await run("document.querySelector('[role=alert] button')?.click()");
+    await expect("document.querySelector('h1')?.textContent === 'The saved settings changed'", "compare choices");
+    await save();
+    await save();
+    await expect("document.body.innerText.includes('Saved on')", "save after comparing Home settings");
+    if (seeded.settings.saved?.service?.port !== 8802) lines.push("Settings: local port lost");
     seeded.settings.first = true;
     await open("?add=found");
     await input("GitHub approver", "pat");
@@ -474,10 +491,20 @@ async function main() {
     await save();
     await expect("document.body.innerText.includes('pat can approve work') && !document.body.innerText.includes('Use the default →')", "setup summary and approver");
     await save();
+    await expect("document.body.innerText.includes('Check the approver.')", "approver error");
+    await run("document.querySelector('footer button')?.click()");
+    await input("GitHub approver", "sam");
+    await save();
+    await save();
+    await expect("!!document.querySelector('[role=alert] button')", "compare changed setup");
+    await run("document.querySelector('[role=alert] button')?.click()");
+    await expect("document.querySelector('h1')?.textContent === 'The saved settings changed'", "compare choices");
+    await save();
+    await save();
     await expect("!!document.querySelector('a[href^=\"/start?\"]')", "add repo");
     if (await run("document.querySelector('aside').textContent.includes('Set up')")) lines.push("Settings: added repo still needs setup");
     const saved = seeded.settings.saved;
-    if (saved?.multiplexer !== "tmux" || saved.approver_login !== "pat" || saved.values.routing !== "off" || saved.values.tracking !== "on" || saved.share) lines.push("Settings: first setup choices");
+    if (saved?.multiplexer !== "tmux" || saved.approver_login !== "sam" || saved.values.routing !== "off" || saved.values.tracking !== "on" || saved.share) lines.push("Settings: first setup choices");
     await run("document.querySelector('a[href^=\"/start?\"]')?.click()");
     await expect("document.querySelector('[data-pick=repo][aria-pressed=true]')?.value === '/r/harbor'", "Start work opens the new repo");
   }
@@ -1629,7 +1656,6 @@ async function main() {
     seeded.slow.open?.();
     await until("!document.querySelector('form.start')");
     if (await run("!!document.querySelector('form.start')")) lines.push("walk: a start that worked left its dialog open");
-    await settingsWalk({ seeded, base, send, run, until });
   }
 }
 

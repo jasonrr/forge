@@ -33,3 +33,11 @@ test("sharing a personal file previews mappings and inline lenses alongside the 
   const values = { mode: "ask", "pi-models": "opus=test/model", lenses: "- rules: Follow AGENTS.md", icon: "" };
   assert.deepEqual(personalPreview(values, { mode: "auto" }), [["pi-models", "opus=test/model"], ["lenses", "- rules: Follow AGENTS.md"]]);
 });
+
+test("service comparisons distinguish a stale form from an external plist change", async () => {
+  const { saveInstalled } = await import("./service-settings.js");
+  const current = { enabled: true, port: 8801, allow: [], links: [], name: "", multiplexer: "relay" };
+  const A = { home: () => "/h", exec: async () => ({ code: 0, stdout: '["node","server.js","--port","8802"]' }) };
+  await assert.rejects(saveInstalled(A, current, { previous: {}, service: current }), { code: "STALE" });
+  await assert.rejects(saveInstalled(A, current, { previous: current, service: current }, () => []), (e) => !e.code && /Restart Home/.test(e.message));
+});

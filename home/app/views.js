@@ -347,7 +347,9 @@ export const Confirm = ({ confirm, back }) => html`<a class="shade" href=${back}
 
 // Update and restart this machine's Forge. box: { phase, check, step, said, hand, off, boot }; main.js moves it. phase: checking, ready, running, failed, or reload (Home runs again, and a Start work text would be lost by a reload).
 const UPDATE_ACTS = { update: "Update and restart", restart: "Restart", reload: "Load the page again" };
-const updateWords = (text) => text.replace(/\bmuster serve\b/gi, "the agent service").replace(/\bmuster\b/gi, "Forge tools");
+const updateWords = (text) => text.replace(/^Restarting muster serve…$/, "Restarting the agent service…")
+  .replace(/^muster serve(?=:|$)/, "Agent service").replace(/^muster(?=:|$)/, "Forge tools")
+  .replace(/^(Updated: |Has to wait for the Forge checkout: |Could not see if this is new: )(.+)$/, (_, prefix, tools) => prefix + tools.replace(/(^|, )muster(?=, |\.?$)/g, "$1Forge tools"));
 export const UpdateBox = ({ box: { phase, check: c = null, step = "", said = "", hand = [], off = null, boot = null }, back }) => {
   const ready = phase === "ready", act = phase === "reload" ? "reload" : phase === "failed" || ready ? (boot === null ? null : c?.update ? "update" : "restart") : null, why = act && act !== "reload" ? off : null;
   const head = phase === "checking" ? "Looking for new code…" : phase === "running" ? step : !ready ? said : c.refused ? "Cannot update: " + c.refused : c.from ? `New code is ready: ${c.from} → ${c.to}` : c.update ? "New versions are ready." : `No new code is ready${c.now ? ` (${c.now})` : ""}.`;

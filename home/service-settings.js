@@ -65,7 +65,7 @@ async function forwards(exec, current, next) {
 
 export async function saveInstalled(A, current, { previous, service }, linksOf, probe = checkPort) {
   if (!current.enabled) refuse(current.off);
-  if (!isDeepStrictEqual(previous, current)) refuse("Home settings changed. Reload before saving.");
+  if (!isDeepStrictEqual(previous, current)) throw Object.assign(new Error("Home settings changed."), { code: "STALE" });
   const argv = argumentsFor(service, linksOf), exec = A.exec;
   const args = await installedArgs(exec, A.home());
   const arg = (k) => args.includes(k) ? args[args.indexOf(k) + 1] : "";
