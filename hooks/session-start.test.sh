@@ -18,6 +18,7 @@ printf 'routing: off\ntracking: on\n' > "$t/off/.claude/dev-loop.md"
 [ -z "$(run "$t/off")" ] || { echo "tracking enabled routing context"; exit 1; }
 run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("/forge:plan") and test("<dev-loop>") and (test("tally") | not)' >/dev/null
 run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("question dialog tool")' >/dev/null
+run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("/forge:terminal") and test("sudo -n")' >/dev/null
 run "$t/old" | jq -e '.hookSpecificOutput.additionalContext | test("/forge:build")' >/dev/null
 [ -z "$(run "$t/off")" ]
 [ -z "$(run "$t/none")" ]

@@ -49,3 +49,11 @@ Run `python3 <plugin>/multiplexers/rex.py observe '<child-address-json>'` once. 
 After moving into a worktree, resolve `../../hooks/tracking.sh` relative to this skill's `SKILL.md` to an absolute path. From the chosen checkout, run that absolute script path with bash. If muster is installed, use `--bind` when it succeeds, otherwise use `--release`. Run `muster track <mode> --multiplexer rex --pane 'rex:<the Detect address JSON>' --agent <your-agent-kind> --reporter <agent-pid> --cwd "$(git rev-parse --show-toplevel)"`. Use `claude`, `codex`, `pi`, or `omp` for your agent kind. If muster is absent, continue without binding. If the command fails, tell the person which checkout could not be bound or released and stop the move.
 
 On explicit return, from the main checkout verify `git rev-parse --absolute-git-dir` equals `git rev-parse --path-format=absolute --git-common-dir`, then set `ROOT=$(git rev-parse --show-toplevel)`. If the check fails, stop and tell the person. Run the same reader from `"$ROOT"` and select `--bind` or `--release` as above, using `--cwd "$ROOT"`. If the command fails, tell the person why. A shell visit does not move the binding.
+
+## A command for the person
+
+Not proven live. There is no Link line: the person finishes the command in Rex, in the block labelled `<name>`. Every call passes `--autostart=false`, and the block id is kept and passed in full.
+
+- **Start:** `rex --autostart=false run --keep-open --focus=false --label <name> -c <folder> --json -- sh -c 'trap : INT; <command>; echo "exit=$?"'`. The command is the new block's own program, and nothing is typed. The creation result holds the block id. The `trap` keeps the `exit=` line after ctrl+c.
+- **Read:** `rex --autostart=false capture -b <block-id>`: the output, then `exit=<code>` at the end of a line. Without it the command still waits.
+- **End:** `rex --autostart=false block close <block-id>`. Only this block.

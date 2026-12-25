@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ADAPTERS=(herdr-app herdr orca rex relay tmux)
-SKILLS=(plan start pause review-branch brainstorm debug)
+SKILLS=(plan start pause review-branch brainstorm debug terminal)
 CLEAN=(build update)
 HEADINGS=("## Detect" "## Open work" "## Return address" "## Close" "## One check")
 SUBS=("### Checkout" "### Agent" "### A space you opened" "### The space you are in")
@@ -80,6 +80,12 @@ for name in "${ADAPTERS[@]}"; do
   [ "$(grep -cF -- "From a skill that is already in the track's worktree:" "multiplexers/$name.md" || true)" = 1 ] || fail "multiplexers/$name.md: Checkout needs one paragraph for a worktree that exists"
 done
 grep -qF -- '**Track**, optional,' multiplexers/README.md || fail "multiplexers/README.md does not describe Track"
+# A command that needs the person at a terminal (design docs/decisions/2026-12-25-person-runs-a-command.md): every
+# multiplexer file has its own lines under the same heading, and skills/terminal/SKILL.md holds the steps.
+grep -qF -- '**A command for the person**' multiplexers/README.md || fail "multiplexers/README.md does not describe A command for the person"
+for name in "${ADAPTERS[@]}"; do
+  [ "$(grep -cxF -- '## A command for the person' "multiplexers/$name.md" || true)" = 1 ] || fail "multiplexers/$name.md: heading '## A command for the person' is not there once"
+done
 # A Claude started at auto or yolo is told so (#880): one rule in the README, and each multiplexer that starts agents names it.
 grep -qxF -- '## Claude at auto or yolo' multiplexers/README.md || fail "multiplexers/README.md lacks '## Claude at auto or yolo'"
 grep -qF -- 'FORGE_NEVER_ASK=1' multiplexers/README.md || fail "multiplexers/README.md: missing FORGE_NEVER_ASK=1"
@@ -148,13 +154,14 @@ done
   forge_track_owner 300 100 || fail "herdr-app.md Track: a plain shell hop is refused"
 )
 # Nothing types into an agent's terminal (design docs/decisions/2026-12-20-agent-inbox-no-typed-input.md, "What still
-# types"). ALLOWED_TYPED holds exactly the lines that may: Orca's start lines for Codex and for a never-ask Claude. "One check" lines are read-only and match nothing here. Orca's own
+# types"). ALLOWED_TYPED holds exactly the lines that may: Orca's start lines for Codex and for a never-ask Claude, and Orca's start of a command for the person in a terminal of its own, which is no agent's. "One check" lines are read-only and match nothing here. Orca's own
 # `orca agent launch --prompt` is Orca's start, not ours, and is not in TYPED. A person may still type in their own pane;
 # this checks only what an agent is told to run.
 TYPED='herdr agent (prompt|send-keys|start)|herdr pane (run|send-text|send-keys)|hc (send|keys|interrupt)( |`|$)|orca (terminal send|orchestration send)|orca terminal (create|split) [^`]*--command|tmux (send-keys|paste-buffer)|rex (block )?(send|send-key)|rex block call [^`]*write|herdr-app do [^`]*--task|herdr-app do terminal\.(send|paste)'
 ALLOWED_TYPED=(
 '    orca terminal create --worktree "path:<checkout>" --command '"'"'sh "<plugin>/multiplexers/codex-start.sh" codex --dangerously-bypass-approvals-and-sandbox -- "Read .forge-brief.md in this folder, delete it, then follow it."'"'"' --json'
     '    orca terminal create --worktree "path:<checkout>" --command '"'"'env FORGE_NEVER_ASK=1 claude --permission-mode auto -- "Read .forge-brief.md in this folder, delete it, then follow it."'"'"' --json'
+    '    orca terminal create --worktree "path:<folder>" --title <name> --command "sh -c '"'"'trap : INT; <command>; echo exit=\$?'"'"'" --json'
 )
 typed=$({ grep -nE -- "$TYPED" multiplexers/*.md engine/skills/coordinate/SKILL.md || true; } | while IFS= read -r hit; do
   for ok in "${ALLOWED_TYPED[@]+"${ALLOWED_TYPED[@]}"}"; do [ "${hit#*:*:}" = "$ok" ] && continue 2; done

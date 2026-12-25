@@ -121,6 +121,32 @@ Web Home finds repositories from the multiplexer on its own machine and in `~/.f
 
 It shows runs when `muster` is set up on the same machine.
 
+## A terminal in the browser (optional)
+
+An agent sometimes needs you at a terminal: `sudo` asks for your password, or a login opens a prompt. The agent then starts the command in a terminal of its own and asks you on Home to finish it there (`/forge:terminal`). With this setup the request has a link that opens that terminal in a browser, also on your phone. Without it you open the terminal in your multiplexer.
+
+Forge does not serve the terminal. [ttyd](https://github.com/tsl0922/ttyd) does, with your multiplexer's own attach command:
+
+    brew install ttyd
+
+| Multiplexer | Keep this running | Line in `~/.forge/person-terminal` |
+|---|---|---|
+| Herdr desktop app | `ttyd -W -O -a -c forge:<password> -i 127.0.0.1 -p 7681 sh -c 'exec hc attach -- "$1"' sh` | `herdr-app <address>` |
+| tmux | `env -u TMUX ttyd -W -O -a -c forge:<password> -i 127.0.0.1 -p 7682 sh -c 'exec tmux attach -t "$1"' sh` | `tmux <address>` |
+| herdr | `ttyd -W -O -c forge:<password> -i 127.0.0.1 -p 7683 herdr`, started in a terminal outside herdr (the link opens herdr, not the one tab) | `herdr <address>` |
+| Orca | None. Finish the command in the Orca app. | None |
+| Rex | None. Finish the command in Rex. | None |
+
+`-W` lets you type. `-c` sets a name and a password that you choose: the browser asks for them the first time. `-O` and the password together keep another web page in your browser out of your terminals: never leave either out. `-a` lets the link name the terminal, and the `sh -c … sh` form gives the attach command that one name and nothing else from the link.
+
+`<address>` has no `/` at the end. On this machine only, it is `http://127.0.0.1:<port>`. For your other devices, run this once for each port you use, as for web Home, and write `https://<this machine's tailnet name>:<port>` instead:
+
+    tailscale serve --bg --https=<port> http://127.0.0.1:<port>
+
+Whoever has the address and the password can type in every terminal of that multiplexer, your agents' too.
+
+Checked on 25 December 2026 with ttyd 1.7.7 on `127.0.0.1`: the link and typing for the Herdr desktop app and tmux with the lines above, that `-O` refuses another origin, and that a request with no password gets a 401. The `tailscale serve` line follows web Home's and was not run with `ttyd`.
+
 ## Herdr mod
 
 For the Herdr desktop app:

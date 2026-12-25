@@ -88,3 +88,10 @@ hc label "$HC_TERMINAL_ID" "forge.track=$tree" "forge.track-owner=$owner"
 **Explicit return (the clearing line in the skills).** Run the same block, replacing the first `tree` assignment with `common=$(git rev-parse --path-format=absolute --git-common-dir) && ROOT=$(dirname "$common") && tree="$ROOT" &&`. The main checkout binding releases the linked worktree, even when Herdr still reports it as the terminal's first folder.
 
 Home and the hook require the path, PID and process start time to agree. Run the Track step again for an older label without owner proof. A shell visit leaves the binding in place. Manual label removal restores Herdr's first-folder fallback.
+
+## A command for the person
+
+- **Start:** `hc run --bg --no-notify --outlive-parent --name <name> --cwd <folder> -- sh -c '<command>'`. With no window (`herdr-app status` fails) it still starts: the person reaches it with the link, or with `hc attach <name>` in a terminal of their own, so say that in the question.
+- **Link:** when `~/.forge/person-terminal` has a line `herdr-app <address>`: that address, then `?arg=<name>`. Else none.
+- **Read:** `hc get <name> --json`: `.state` is `finished` and `.exit_code` is the code once it ended; `live` means it still waits. Then `hc read --lines 40 <name>`.
+- **End:** `hc rm <name>` once it is finished. On Stop, `hc kill <name>` first.

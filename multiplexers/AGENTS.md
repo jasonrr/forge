@@ -13,6 +13,7 @@ Also read "Agent inbox" in `hooks/AGENTS.md` before you change how `multiplexers
 - The Detect of `multiplexers/README.md` first takes a proven tmux pane, then a proven Rex block (`$REX_BLOCK`, `multiplexers/rex.py detect`, `rex.md`); else it picks `multiplexers/herdr-app.md` (`$HC_TERMINAL_ID`), then `herdr.md` (`HERDR_ENV=1`), then `orca.md` (`$ORCA_TERMINAL_HANDLE`), then the windowless `relay.md` (`$MUSTER_RELAY`), else none.
 - A multiplexer is one file with the same headings; `bash hooks/multiplexers.test.sh` holds the headings and fails on a multiplexer command in a skill.
 - `bash hooks/multiplexers.test.sh` fails on a typed command in a multiplexer file or the coordinate skill, and on herdr every forge start is `multiplexers/harness.py herdr-start`.
+- `## A command for the person` is in every multiplexer file, and `skills/terminal/SKILL.md` holds its steps (design `docs/decisions/2026-12-25-person-runs-a-command.md`). Its Orca start line is the third entry of `ALLOWED_TYPED` in `hooks/multiplexers.test.sh`: Orca types it into a new terminal of its own, never into an agent's. The Herdr app and tmux lines were run on 2026-12-25; the herdr, Orca and Rex sections say "Not proven live".
 
 ## Rex
 

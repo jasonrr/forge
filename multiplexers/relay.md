@@ -39,3 +39,7 @@ There is no dispatched agent to check.
 After moving into the track's worktree, run `muster relay track "$MUSTER_RELAY" --cwd "$(git rev-parse --show-toplevel)"`. If the move is refused, tell the person which track the command could not bind and why.
 
 On explicit return to the main checkout, run `common=$(git rev-parse --path-format=absolute --git-common-dir) && ROOT=$(dirname "$common") && muster relay track "$MUSTER_RELAY" --cwd "$ROOT"`. A shell visit alone does not move the binding.
+
+## A command for the person
+
+The relay has no terminal, so there is no Start line: the person runs the command by hand.
