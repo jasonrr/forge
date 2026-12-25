@@ -41,3 +41,13 @@ test("service comparisons distinguish a stale form from an external plist change
   await assert.rejects(saveInstalled(A, current, { previous: {}, service: current }), { code: "STALE" });
   await assert.rejects(saveInstalled(A, current, { previous: current, service: current }, () => []), (e) => !e.code && /Restart Home/.test(e.message));
 });
+
+test("service changes cannot swap app and release origins", async () => {
+  const { saveInstalled } = await import("./service-settings.js");
+  for (const allow of [[], ["you@example.org"]]) {
+    const current = { enabled: true, port: 8801, allow, links: [], name: "home.ts.net", multiplexer: "relay" };
+    for (const port of [8799, 8803]) {
+      await assert.rejects(saveInstalled({}, current, { previous: current, service: { ...current, port } }, () => []), /separate/);
+    }
+  }
+});

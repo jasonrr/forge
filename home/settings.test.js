@@ -231,3 +231,29 @@ test("review recognizes the same checkout through a path alias and different Git
   await review(location, { id: new URL(location).searchParams.get("id"), code: "123" });
   assert.equal(writes.length, 1);
 });
+
+test("clearing a deploy branch also removes the explicit default hidden by Ask me", async () => {
+  const { state, post, review, writes } = fixture();
+  state.values.release_rule.push(slug + "=ask-me");
+  const { location } = await post({ ...release, values: { deploy_branch: "" } });
+  assert.match(await review(location), /Ask me → Not set/);
+  await review(location, { id: new URL(location).searchParams.get("id"), code: "123" });
+  assert.deepEqual(writes, [{ deploy_branch: [], release_rule: ["org/b=never"] }]);
+});
+
+test("checkout review cancels to the old path and returns to the saved one", async () => {
+  const { post, review, repositories } = fixture();
+  repositories.inspect = async ({ path }) => ({ ...info, path });
+  const { location } = await post({ action: "checkout", slug, version, path: "/other/app" });
+  assert.match(await review(location), /repo=%2Fh%2Fapp&amp;tab=branch/);
+  const saved = await review(location, { id: new URL(location).searchParams.get("id"), code: "123" });
+  assert.match(saved, /http-equiv="refresh"[^>]+repo=%2Fother%2Fapp&amp;tab=branch/);
+});
+
+test("a concurrent edit during setup reports both registration and recovery", async () => {
+  const { post, repositories } = fixture(true);
+  repositories.save = async () => { throw Object.assign(new Error("secret"), { publicMessage: "Check /tmp/previous.md." }); };
+  const result = await post({ ...add, values: { mode: "auto" }, share: true });
+  assert.match(result.error, /added to Home.*previous\.md/);
+  assert.equal(result.path, path);
+});

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
@@ -47,20 +47,24 @@ function updateLenses(text, lenses, requireHeading = false) {
   if (re.test(text)) return text.replace(re, (_, heading, section) => heading + replaceLenses(section, lenses));
   return requireHeading ? `${text}${text.endsWith('\n') ? '' : '\n'}\n## Lenses\n${lenses}${lenses ? '\n' : ''}` : replaceLenses(text, lenses);
 }
+const trackingLine = /^[ \t\v\f]*tracking(?:[ \t\v\f]*[:=]|[ \t\v\f]+(?:on|off)(?:[ \t\v\f]|#|$)).*$/m;
 function parse(text, lensText) {
   const values = Object.fromEntries(names.map((key) => [key, text.match(new RegExp(`^${key}: ([^\\n]*)$`, 'm'))?.[1] ?? '']));
-  const tracking = text.split('\n').filter((line) => /^\s*tracking(?:\s*[:=]|\s+(?:on|off)(?:\s|#|$))/.test(line));
+  if (/^routing: on$/m.test(text)) values.routing = 'on';
+  const tracking = text.split('\n').filter((line) => trackingLine.test(line));
   values.tracking = tracking.length ? (tracking.length === 1 && tracking[0] === 'tracking: on' ? 'on' : 'off') : (values.routing === 'on' ? 'on' : 'off');
   values.lenses = lensText !== null ? lensSection(lensText.replace(/\r/g, '')).split('\n').filter((line) => /^\s*[-*] [^:]+: .+$/.test(line)).join('\n') : (text.match(/^#{1,6} Lenses[ \t]*\r?\n([\s\S]*?)(?=^#{1,6} |$(?![\s\S]))/m)?.[1] ?? '').split('\n').filter((line) => /^[ \t]*[-*] [^:]+: .+$/.test(line)).join('\n');
   return values;
 }
 function update(text, values, oldValues) {
-  if ('routing' in values && !('tracking' in values) && !/^\s*tracking(?:\s*[:=]|\s+(?:on|off)(?:\s|#|$))/m.test(text)) values = { ...values, tracking: oldValues.tracking };
+  if ('routing' in values && !('tracking' in values) && !trackingLine.test(text)) values = { ...values, tracking: oldValues.tracking };
   for (const [key, value] of Object.entries(values)) {
     if (key === 'lenses') continue;
-    const re = new RegExp(`^${key}:.*(?:\\n|$)`, 'm');
-    const line = value ? `${key}: ${value}\n` : '';
-    text = re.test(text) ? text.replace(re, () => line) : text + (text && !text.endsWith('\n') ? '\n' : '') + line;
+    const pattern = key === 'tracking' ? trackingLine.source : `^${key}:.*`;
+    const re = new RegExp(pattern + '(?:\\n|$)', ['routing', 'tracking'].includes(key) ? 'gm' : 'm');
+    let line = value ? `${key}: ${value}\n` : '';
+    text = text.replace(re, () => { const first = line; line = ''; return first; });
+    if (line) text += (text && !text.endsWith('\n') ? '\n' : '') + line;
   }
   return text;
 }
@@ -113,16 +117,17 @@ export function repoSettings(A, script) {
     if (ref.endsWith('/HEAD')) ref = (await git(info.path, 'symbolic-ref', ref)).trim();
     const commit = ref ? (await git(info.path, 'rev-parse', ref)).trim() : '';
     const split = source.indexOf(':'), sourceRef = split < 0 ? '' : source.slice(0, split), file = split < 0 ? '.claude/dev-loop.md' : source.slice(split + 1);
-    const text = await command('bash', [script], info.path);
+    const raw = source ? await command('bash', [script, '--raw'], info.path) : null;
+    const text = raw?.replace(/\r/g, '') ?? '';
     const lensFile = 'docs/review-lenses.md';
     let lenses = null, sharedLenses = false;
-    if (commit) {
-      const result = await A.exec('git', ['show', `${commit}:${lensFile}`], { cwd: info.path });
-      if (result.code === 0) { lenses = result.stdout; sharedLenses = true; }
+    if (commit && await git(info.path, 'ls-tree', commit, '--', lensFile)) {
+      lenses = await git(info.path, 'show', `${commit}:${lensFile}`);
+      sharedLenses = true;
     }
     if (lenses === null) lenses = await missing(join(info.path, lensFile));
     const shared = !!sourceRef;
-    return { ...info, main, source, sourceRef, file, ref, commit, text, lenses, shared, sharedLenses, values: parse(text, lenses), version: digest([info.slug, info.path, info.base, source, ref, commit, text, lenses]) };
+    return { ...info, main, source, sourceRef, file, ref, commit, raw, text, lenses, shared, sharedLenses, values: parse(text, lenses), version: digest([info.slug, info.path, info.base, source, ref, commit, raw, lenses]) };
   }
   async function read(path) {
     const { version, source, shared, sharedLenses, values, ref, file, slug, path: root } = await state(path);
@@ -156,15 +161,31 @@ export function repoSettings(A, script) {
     const excludePath = resolve(current.path, exclude);
     if ((await exists(excludePath))?.isSymbolicLink()) throw new Error('The local exclude file is a symbolic link.');
     const oldExclude = await missing(excludePath) ?? '';
-    const additions = ['.claude/worktrees/', '.claude/dispatch-log.md', ...(!share && writeSettings ? [current.file] : []), ...(!share && lensTarget ? ['docs/review-lenses.md'] : [])].filter((f) => !oldExclude.split('\n').includes(`/${f}`));
-    if (additions.length) await writeFile(excludePath, `${oldExclude}${oldExclude && !oldExclude.endsWith('\n') ? '\n' : ''}${additions.map((f) => `/${f}\n`).join('')}`);
+    const personal = share ? [] : [...(writeSettings ? [current.file] : []), ...(lensTarget ? ['docs/review-lenses.md'] : [])];
+    const additions = ['.claude/worktrees/', '.claude/dispatch-log.md', ...personal.flatMap((file) => [file, dirname(file) + '/.forge-save-*/'])].filter((f) => !oldExclude.split('\n').includes(`/${f}`));
+    if (additions.length) await appendFile(excludePath, '\n' + additions.map((f) => `/${f}\n`).join(''));
     if (!share) {
       if (writeSettings && await exists(target) && !current.source) throw new Error('An existing settings file would be overwritten.');
       if (lensTarget && !current.sharedLenses && (await A.exec('git', ['ls-files', '--error-unmatch', '--', ':(icase)docs/review-lenses.md'], { cwd: current.path })).code === 0) throw new Error('The review lenses file is tracked on this checkout.');
       if (writeSettings) await mkdir(dirname(target), { recursive: true });
       if ((await state(path)).version !== version) throw stale();
-      if (writeSettings) await writeFile(target, text, 'utf8');
-      if (lensTarget) await writeFile(lensTarget, newLenses, 'utf8');
+      for (const file of personal) {
+        for (const check of [file, dirname(file) + '/.forge-save-check/previous.md']) {
+          if ((await A.exec('git', ['check-ignore', '-q', '--', check], { cwd: current.path })).code !== 0) {
+            const message = `Git may show private changes in ${dirname(file)}. Check the repo’s ignore rules before saving.`;
+            throw Object.assign(new Error(message), { publicMessage: message });
+          }
+        }
+      }
+      async function publish(path, content, expected) {
+        const result = await A.writeText(path, content, expected);
+        if (result.concurrent || result.warning) {
+          const message = `Check the saved settings in ${path}.` + (result.recovery ? ` The previous file is at ${result.recovery}.` : '');
+          throw Object.assign(new Error(message), { publicMessage: message });
+        }
+      }
+      if (writeSettings) await publish(target, current.raw?.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text, current.raw);
+      if (lensTarget) await publish(lensTarget, newLenses, current.lenses);
       return {};
     }
     if (!current.ref.startsWith('refs/remotes/origin/') || current.ref === 'refs/remotes/origin/HEAD') throw new Error('The reader does not use a publishable origin branch.');

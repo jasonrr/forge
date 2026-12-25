@@ -67,6 +67,8 @@ export async function saveInstalled(A, current, { previous, service }, linksOf, 
   if (!current.enabled) refuse(current.off);
   if (!isDeepStrictEqual(previous, current)) throw Object.assign(new Error("Home settings changed."), { code: "STALE" });
   const argv = argumentsFor(service, linksOf), exec = A.exec;
+  // An open app page keeps its origin across a restart, including on Tailscale.
+  if (Math.abs(service.port - current.port) === 2) refuse("Choose a different port to keep the app and release page on separate origins.");
   const args = await installedArgs(exec, A.home());
   const arg = (k) => args.includes(k) ? args[args.indexOf(k) + 1] : "";
   if (Number(arg("--port")) !== current.port || (arg("--multiplexer") || "herdr-app") !== current.multiplexer ||

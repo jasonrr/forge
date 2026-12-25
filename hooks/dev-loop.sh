@@ -31,11 +31,30 @@ for dir in "$(git rev-parse --show-prefix)" ""; do
     f="$dir$n"
     if [ -n "$base" ]; then
       blob="$(git cat-file --follow-symlinks --batch-check='%(objecttype) %(objectname)' <<< "$base:$f" 2>/dev/null)"
-      case "$blob" in "blob "*) if [ "${1:-}" = --source ]; then printf 'refs/%s:%s\n' "$ref" "$f"; else git cat-file blob "${blob#blob }" | text; fi; exit 0 ;; esac
+      case "$blob" in "blob "*)
+        case "${1:-}" in
+          --source) printf 'refs/%s:%s\n' "$ref" "$f" ;;
+          --raw) exec git cat-file blob "${blob#blob }" ;;
+          *) git cat-file blob "${blob#blob }" | text ;;
+        esac
+        exit 0 ;;
+      esac
+      # A missing object looks like an absent path to cat-file. Home must not offer a blank edit.
+      if [ "${1:-}" = --source ]; then
+        entry="$(git ls-tree "$base" -- "$f")" || exit 1
+        [ -z "$entry" ] || exit 1
+      fi
     fi
     tracked "$f" && continue                                              # tracked, but not on main
     [ -L "$root/$dir.claude" ] && tracked "$dir.claude" && continue       # the same, through a tracked link
-    [ -f "$root/$f" ] && { if [ "${1:-}" = --source ]; then printf ':%s\n' "$f"; else text 2>/dev/null < "$root/$f"; fi; exit 0; }
+    if [ -f "$root/$f" ]; then
+      case "${1:-}" in
+        --source) printf ':%s\n' "$f" ;;
+        --raw) exec cat "$root/$f" ;;
+        *) text 2>/dev/null < "$root/$f" ;;
+      esac
+      exit 0
+    fi
   done
 done
-exit 0
+[ "${1:-}" != --raw ]

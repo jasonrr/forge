@@ -118,8 +118,8 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
       registeredNow = true;
       return { path, ...(edit ? await saveRepo({ ...d, path, version: repo.version }) : {}) };
     } catch (e) {
-      if (registeredNow || d.clone) fail(registeredNow ? "The repo was added to Home, but its settings didn’t save. Open the repo to finish setup." :
-        "The clone succeeded, but the settings didn’t save. Choose the new checkout to finish setup.", { path, pr: e.pr, stale: e.stale || e.code === "STALE" });
+      if (registeredNow || d.clone) fail((registeredNow ? "The repo was added to Home, but its settings didn’t save. Open the repo to finish setup." :
+        "The clone succeeded, but the settings didn’t save. Choose the new checkout to finish setup.") + (e.publicMessage ? " " + e.publicMessage : ""), { path, pr: e.pr, stale: e.stale || e.code === "STALE" });
       throw e;
     } finally { if (registeredNow) await refresh(); }
   }
@@ -132,7 +132,7 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
 
   async function prepare(d, state) {
     const old = state.values, values = {}, changes = [], targets = [];
-    let protectedSave = false, title = "Review settings", button = "Save changes", back = "/settings";
+    let protectedSave = false, title = "Review settings", button = "Save changes", back = "/settings", savedBack;
     if (d.action === "general") {
       only(d.values, general);
       Object.assign(values, d.values);
@@ -171,6 +171,7 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
           if (path !== r.path) {
             await verifyCheckout({ path, slug });
             changes.push(diff("path", r.path, path));
+            savedBack = "/settings?" + new URLSearchParams({ repo: path, tab: "branch" });
           }
           if (base !== (r.base || "")) { await branch(slug, base); changes.push(diff("base", r.base, base)); }
           values.repos = old.repos.slice();
@@ -182,6 +183,8 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
       } else {
         fields = d.values;
         only(fields, policy);
+        // The form shows an explicit ask-me and an absent rule as the same choice.
+        if (fields.deploy_branch === "" && !("release_rule" in fields) && valueOf(old, "release_rule", slug) === "ask-me") fields = { ...fields, release_rule: "" };
         targets.push({ slug, path: r.path });
         protectedSave = true;
         if (fields.deploy_branch) await branch(slug, fields.deploy_branch);
@@ -201,7 +204,7 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
         changes.push(diff(key, before, v));
       }
     }
-    return { request: { version: state.version, values }, protectedSave, targets, title, button, text: changes.join("\n\n"), back };
+    return { request: { version: state.version, values }, protectedSave, targets, title, button, text: changes.join("\n\n"), back, savedBack };
   }
 
   async function post(d, other) {
@@ -239,7 +242,7 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
   async function review({ method, form, query, other }) {
     const id = (method === "GET" ? query : form).get("id"), item = pending.get(id);
     const back = other + (item?.back ?? "/settings");
-    const result = (text, retry = false, done = false) => releasePage({ title: "Settings", back, said: { text, again: retry ? "/settings-review?id=" + id : null }, returnAfterSave: done });
+    const result = (text, retry = false, done = false) => releasePage({ title: "Settings", back: done && item.savedBack ? other + item.savedBack : back, said: { text, again: retry ? "/settings-review?id=" + id : null }, returnAfterSave: done });
     if (!item || Date.now() >= item.until) return result("This review expired. Review the settings again.");
     if (method === "GET") return releasePage({ title: item.title, text: item.text, label: item.button, fields: { id }, action: "/settings-review", code: true, back });
     if ([...form.keys()].sort().join() !== "code,id") return result("Unexpected fields. No settings changed.");

@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, realpath } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, writeFile, readFile, rm, symlink, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { run } from './adapter.js';
+import { nodeAdapter, run } from './adapter.js';
 import { repoSettings } from './repo-settings.js';
 
 const script = resolve('hooks/dev-loop.sh');
@@ -21,7 +21,7 @@ async function fixture(t, shared = false, options = {}) {
   await git('config', `url.${remote}.insteadOf`, 'https://github.com/owner/repo.git');
   await git('remote', 'add', 'origin', 'https://github.com/owner/repo.git'); await git('push', '-u', 'origin', 'main');
   await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-  const A = { home: () => dir, exec: async (cmd, args, opts = {}) => {
+  const A = { ...nodeAdapter(), home: () => dir, exec: async (cmd, args, opts = {}) => {
     if (cmd === 'gh') {
       if (args[0] === 'api') return { code: 0, stdout: JSON.stringify({ login: 'tester', id: 1 }), stderr: '' };
       if (args[0] === 'repo' && args[1] === 'view') return { code: 0, stdout: JSON.stringify({ nameWithOwner: options.slug ?? 'owner/repo', defaultBranchRef: { name: 'trunk' }, url: 'https://github.com/owner/repo' }), stderr: '' };
@@ -36,7 +36,7 @@ async function fixture(t, shared = false, options = {}) {
     }
     return run(cmd, args, opts);
   } };
-  return { dir, root, git, api: repoSettings(A, script) };
+  return { dir, root, git, A, api: repoSettings(A, script) };
 }
 
 test('personal settings preserve unrelated text and detect stale versions', async (t) => {
@@ -287,4 +287,92 @@ test('a checkout pointing at another remote invalidates an earlier read', async 
   options.slug = 'someone/repo';
   await git('remote', 'set-url', 'origin', 'https://github.com/someone/repo.git');
   assert.notEqual((await api.read(root)).version, before.version);
+});
+
+test('routing and tracking edits agree with hooks even with duplicate and malformed declarations', async (t) => {
+  const { root, api } = await fixture(t);
+  const file = join(root, '.claude/dev-loop.md');
+  await mkdir(join(root, '.claude'));
+  await writeFile(file, 'routing: off\nrouting: on\nkeep this\n');
+  const before = await api.read(root);
+  assert.equal(before.values.routing, 'on');
+  assert.equal(before.values.tracking, 'on');
+  await api.save({ path: root, version: before.version, values: { routing: 'off' } });
+  assert.equal(await readFile(file, 'utf8'), 'routing: off\nkeep this\ntracking: on\n');
+  await writeFile(file, 'tracking=off\n  tracking on#old\ntracking: off\ntracking: on\ntracking notes\n');
+  const after = await api.read(root);
+  assert.equal(after.values.tracking, 'off');
+  await api.save({ path: root, version: after.version, values: { tracking: 'on' } });
+  assert.equal(await readFile(file, 'utf8'), 'tracking: on\ntracking notes\n');
+  assert.equal((await run('bash', [resolve('hooks/tracking.sh')], { cwd: root })).code, 0);
+});
+
+test('personal settings and lenses check the exact original at publication and ignore recovery files', async (t) => {
+  const { root, git, api, A } = await fixture(t);
+  for (const [name, values] of [['.claude/dev-loop.md', { mode: 'auto' }], ['docs/review-lenses.md', { lenses: '- new: Check.' }]]) {
+    const file = join(root, name);
+    await mkdir(join(root, name.split('/')[0]));
+    await writeFile(file, '# private\r\n');
+    const { version } = await api.read(root);
+    const write = A.writeText;
+    A.writeText = async (...args) => {
+      assert.equal(args[2], '# private\r\n');
+      await writeFile(file, 'concurrent edit');
+      return write(...args);
+    };
+    await assert.rejects(api.save({ path: root, version, values }), { code: 'STALE' });
+    assert.equal(await readFile(file, 'utf8'), 'concurrent edit');
+    A.writeText = write;
+    await api.save({ path: root, version: (await api.read(root)).version, values });
+    assert.equal((await git('status', '--porcelain', '-uall')).stdout, '');
+  }
+});
+
+test('concurrent publication reports where to recover the displaced version', async (t) => {
+  const { root, api, A } = await fixture(t);
+  A.writeText = async () => ({ concurrent: true, recovery: '/tmp/previous.md' });
+  await assert.rejects(api.save({ path: root, version: (await api.read(root)).version, values: { mode: 'auto' } }),
+    { publicMessage: /\/tmp\/previous.md/ });
+});
+
+test('a repository ignore exception cannot expose personal settings', async (t) => {
+  const { root, api, git } = await fixture(t);
+  await writeFile(join(root, '.gitignore'), '!/.claude/dev-loop.md\n');
+  await git('add', '.gitignore');
+  await assert.rejects(api.save({ path: root, version: (await api.read(root)).version, values: { mode: 'auto' } }), /ignore/);
+  await assert.rejects(readFile(join(root, '.claude/dev-loop.md')), { code: 'ENOENT' });
+});
+
+test('unreadable personal settings are never offered for editing', async (t) => {
+  const { root, api } = await fixture(t);
+  await mkdir(join(root, '.claude'));
+  const file = join(root, '.claude/dev-loop.md');
+  await writeFile(file, 'private', { mode: 0o200 });
+  try { await assert.rejects(api.read(root)); } finally { await chmod(file, 0o600); }
+  assert.equal(await readFile(file, 'utf8'), 'private');
+});
+
+test('a tracked blob read failure cannot produce an empty settings form', async (t) => {
+  const { root, api, A, dir } = await fixture(t, true);
+  await writeFile(join(dir, 'git'), '#!/bin/sh\nif [ "$1 $2" = "cat-file blob" ]; then exit 1; fi\nPATH="${PATH#*:}" exec git "$@"\n', { mode: 0o700 });
+  const exec = A.exec;
+  A.exec = (cmd, args, opts) => cmd === 'bash' ? run('env', ['PATH=' + dir + ':' + process.env.PATH, cmd, ...args], opts) : exec(cmd, args, opts);
+  await assert.rejects(api.read(root));
+});
+
+test('a missing tracked blob is not mistaken for missing settings', async (t) => {
+  const { root, api, git } = await fixture(t, true);
+  const oid = (await git('rev-parse', 'HEAD:.claude/dev-loop.md')).stdout.trim();
+  await rm(join(root, '.git/objects', oid.slice(0, 2), oid.slice(2)));
+  await assert.rejects(api.read(root));
+});
+
+test('a failed shared review lenses read cannot fall back to personal text', async (t) => {
+  const { root, api, git, A } = await fixture(t);
+  await mkdir(join(root, 'docs'));
+  await writeFile(join(root, 'docs/review-lenses.md'), '- safety: Check changes.\n');
+  await git('add', 'docs/review-lenses.md'); await git('commit', '-m', 'lenses'); await git('push');
+  const exec = A.exec;
+  A.exec = (cmd, args, opts) => cmd === 'git' && args[0] === 'show' ? { code: 1 } : exec(cmd, args, opts);
+  await assert.rejects(api.read(root));
 });
