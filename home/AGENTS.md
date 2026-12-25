@@ -13,7 +13,7 @@ Design: `docs/decisions/2026-12-06-web-home.md`.
 
 ## Test
 
-Test: `node --test home/*.test.js`.
+Run `node --test home/*.test.js` for all Node tests, including the state walk. When the root scope script prints `home` without `states`, run `bash -O extglob -c 'node --test home/!(states).test.js'` for the focused suite. Both include the contract fixtures under `engine/tests/contract/`.
 
 Layout: `node home/layout-check.mjs`, after any change to the CSS (what it checks: [Design](docs/design.md)).
 

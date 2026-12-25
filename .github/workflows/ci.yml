@@ -1,16 +1,39 @@
 name: ci
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency: # a new push to a pull request stops its old run; each commit of main keeps its own
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}${{ github.event.action == 'ready_for_review' && '-ready' || '' }}
   cancel-in-progress: true
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      suites: ${{ steps.scope.outputs.suites }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: bash hooks/standards.test.sh
+      - run: bash hooks/glossary.test.sh
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          ACTION: ${{ github.event.action || github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          suites=$(bash scripts/ci-scope.sh "$BASE" "$HEAD" "$ACTION" "$DRAFT")
+          echo "suites=$suites" >> "$GITHUB_OUTPUT"
   forge:
+    needs: scope
+    if: contains(needs.scope.outputs.suites, 'forge')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -23,15 +46,11 @@ jobs:
           git config --global user.email ci@example.invalid
           git config --global init.defaultBranch main
       - run: bash hooks/session-start.test.sh
-      - run: bash hooks/standards.test.sh
       - run: bash hooks/multiplexers.test.sh
-      - run: bash hooks/glossary.test.sh
       - run: bash hooks/pr-tasks.test.sh
       - run: node --test herdr/mods/forge-open/*.test.js
       - run: node --test hooks/inbox.test.mjs
-      - run: node --test home/*.test.js
-      - run: node home/layout-check.mjs --require
-      - run: python3 home/save-document.test.py
+      - run: bash scripts/ci-scope.test.sh
       - run: node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs
       - run: node --experimental-strip-types --no-warnings --input-type=module -e 'await import(new URL("pi/extensions/routing.ts", "file://" + process.cwd() + "/"))'
       - run: bash scripts/test-engine.test.sh
@@ -43,7 +62,41 @@ jobs:
       - run: node --test scripts/install-openmausbot-skill.test.mjs
       - run: bash scripts/web-home.test.sh
       - run: python3 scripts/install.test.py
+  home:
+    needs: scope
+    if: contains(needs.scope.outputs.suites, 'home')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - if: contains(needs.scope.outputs.suites, 'states')
+        run: node --test home/*.test.js
+      - if: "!contains(needs.scope.outputs.suites, 'states')"
+        run: |
+          shopt -s extglob
+          node --test home/!(states).test.js
+      - run: python3 home/save-document.test.py
+  browser:
+    needs: scope
+    if: contains(needs.scope.outputs.suites, 'browser')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [layout, interactions]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node home/layout-check.mjs --require --part ${{ matrix.part }}
   engine:
+    needs: scope
+    if: contains(needs.scope.outputs.suites, 'engine')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
