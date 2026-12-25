@@ -27,7 +27,7 @@ async function startAgent(core, read, on, it, branch, folder, call, start) {
   if (no) return { refused: no };
   call?.say?.("Opening the agent…");
   try { return { done: { text: null, bad: false, folder, opened: await start() } }; }
-  catch (e) { return { done: { text: `The agent did not start: ${e?.message ?? e}`, bad: true } }; }
+  catch (e) { return { done: e?.uncertain ? { text: e.message, bad: true, uncertain: true } : { text: `The agent did not start: ${e?.message ?? e}`, bad: true } }; } // uncertain: the agent may run
 }
 // Removes a track's worktree and its branch with git, and no agent: one that did this stayed open in the main checkout, where the relay lets only one agent run, so every later removal was refused (#915).
 // Never --force and never -D: git keeps a worktree with unsaved files and a branch that is not merged, and Home says why. A track whose HEAD left its run's branch (tracks): the run's branch goes.

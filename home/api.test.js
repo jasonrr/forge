@@ -726,3 +726,34 @@ test("chat stream keeps relay label through metadata updates", async () => {
   assert.match(out.join(""), /claude · Fable 5.2 · 50% of context/);
   close.forEach((fn) => fn());
 });
+
+test("a tap is remembered by the agent's address and mux: one minute later its button stays off only for that agent", async (t) => {
+  const real = Date.now;
+  t.after(() => { Date.now = real; });
+  for (const [mux, again] of [["x", 1], ["y", 2]]) {
+    let agents = [], opened = 0;
+    Date.now = real;
+    const { f, app } = setup({ run: gitOk, over: { agents: () => agents, openAgent: async (o) => { opened++; return { folder: o.folder, address: "t9", mux: "x" }; } } });
+    const tap = () => send(app, "/next", "key=t::/w/feat-x&repo=/r/forge&branch=feat/x&step=Start");
+    assert.equal((await tap()).ok, true);
+    seed(f);
+    agents = [{ address: "t9", mux, status: "working", key: "claude", cwd: "/elsewhere" }];
+    Date.now = () => real() + 61000;
+    assert.equal((await tap()).ok, again === 2, mux);
+    assert.equal(opened, again, mux);
+  }
+});
+
+const REX = { name: "rex", off: "Rex does not answer on this machine.", says: "Opens in a Rex block." };
+test("GET /api/home with Rex as the terminal: a button that is off says Rex", async () => {
+  const { app } = setup({ over: { terminal: () => REX, up: () => false } });
+  assert.deepEqual(rowOf(await home(app), "t::/w/feat-x").acts[0], { label: "Start", off: REX.off });
+});
+
+test("GET /api/home: Open agent of a Rex row is marked raise, a Herdr row's is not", async () => {
+  const open = async (mux, up = true) => rowOf(await home(setup({ over: { agents: () => [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x", mux }], offOf: () => (up ? null : REX.off) } }).app), "t::/w/feat-x").acts.find((a) => a.label === "Open agent");
+  const focus = { key: "t::/w/feat-x", repo: "/r/forge" };
+  assert.deepEqual(await open("rex"), { label: "Open agent", focus, raise: true });
+  assert.deepEqual(await open("herdr-app"), { label: "Open agent", focus });
+  assert.deepEqual(await open("rex", false), { label: "Open agent", off: REX.off, raise: true });
+});

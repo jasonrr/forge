@@ -460,7 +460,7 @@ export function createLoader(A) {
           const start = await check(); if (start) return result(write, `Saved with conflict markers. No agent started: ${start}`, true);
           await this.openAgent(it.path, `Resolve the conflict markers in ${it[tab]} (yours = the person's edit, agent = your earlier write); keep both intents, then stop.`, { agent, on, track: it, script });
           return result(write, "Saved with conflict markers. An agent is resolving them.");
-        } catch (e) { return result(write, `Saved with conflict markers, and no agent started: ${e?.message ?? e}`, true); }
+        } catch (e) { return result(write, e?.uncertain ? `Saved with conflict markers. ${e.message}` : `Saved with conflict markers, and no agent started: ${e?.message ?? e}`, true); }
       } catch (e) { return { refused: `The save failed: ${e?.message ?? e}. Your text is still in the box.` }; }
       finally { if (tmp) A.exec("rm", ["-f", `${tmp}.base`, `${tmp}.ours`, `${tmp}.theirs`]).catch(() => {}); }
     },

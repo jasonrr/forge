@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApp, gate, serve, muxes, linksOf, agentOf, otherOrigin, CSP, RELEASE_CSP } from "./server.js";
+import { createApp, gate, serve, muxes, pickTerminal, linksOf, agentOf, otherOrigin, CSP, RELEASE_CSP } from "./server.js";
 import { esc, link, post, reqOf, confirmPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { matchQ } from "./model.js";
@@ -372,7 +372,8 @@ test("muxes: the relay or the Herdr app opens agents, the other one lists", asyn
   const exec = async (cmd, args) => { seen.push(cmd); return { code: 1, stdout: "", stderr: "" }; };
   for (const [v, opener] of [["relay", "muster"], [undefined, "herdr-app"], ["herdr-app", "herdr-app"]]) {
     seen.length = 0;
-    const { mux, also } = muxes(v, exec, {});
+    const [mux, also, rex] = muxes(v, exec, {});
+    assert.deepEqual([rex.name, rex.place], ["rex", "terminal"]);
     await assert.rejects(mux.open({ folder: "/w", argv: ["claude"], task: "" }));
     assert.equal(seen[0], opener);
     seen.length = 0;
@@ -380,6 +381,18 @@ test("muxes: the relay or the Herdr app opens agents, the other one lists", asyn
     assert.equal(seen.includes("muster"), opener !== "muster");
   }
   assert.throws(() => muxes("orca", exec, {}), /--multiplexer is herdr-app or relay/);
+});
+
+test("pickTerminal: muster's multiplexer setting names the terminal, anything else is the Herdr app, and a read that gives none changes nothing", async () => {
+  const named = async (exec) => { let got; await pickTerminal({ exec, setTerminal: (n) => { got = n; } }); return got; };
+  const says = (v) => async (cmd, args, { input }) => { assert.deepEqual([cmd, args, input], ["muster", ["settings"], "{}"]); return { code: 0, stdout: JSON.stringify({ values: { multiplexer: v } }) }; };
+  assert.equal(await named(says("rex")), "rex");
+  for (const v of ["herdr-core", "herdr", "orca", "tmux", "relay"]) assert.equal(await named(says(v)), "herdr-app", v);
+  assert.equal(await named(says(undefined)), undefined);
+  assert.equal(await named(async () => ({ code: 1, stdout: "" })), undefined); // a failed read
+  assert.equal(await named(async () => { throw new Error("ENOENT"); }), undefined); // no muster: the Herdr app stays, the start value
+  // serve() builds the real adapter, so its own call is held by its text: it comes before the app that answers the first request
+  assert.match(readFileSync(new URL("./server.js", import.meta.url), "utf8"), /await pickTerminal\(A\);.*\n\s*app = createApp\(/);
 });
 
 test("linksOf: --link <name>=<http or https address>, any number of times", () => {

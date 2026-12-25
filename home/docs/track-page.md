@@ -154,10 +154,10 @@ Chat activity. Each connection starts with empty history and a hidden `#live` af
 
 `look` reads `forge.track` and `forge.track-owner` from `hc get <address> --json`. It uses the label when the proof names the same path and matches the foreground PID and process start time. The relay registry's `track` is the checkout the relay explicitly owns. `cwd` is its adapter launch folder. `relayOf` joins the relay to its track, and Every relay Chat action passes that track back to the engine as a precondition.
 
-`focus` in `herdr-app.js` puts the label `forge.open=<milliseconds>` on the terminal with `hc label` and then runs `agent.focus`; one of the two is enough. Nothing clears the label because more than one window can read it.
+Open agent goes to the `focus` of the file that lists the agent ([Start](start.md)). For a Rex agent it brings the block to the front (`multiplexers/rex.py focus`). `focus` in `herdr-app.js` puts the label `forge.open=<milliseconds>` on the terminal with `hc label` and then runs `agent.focus`; one of the two is enough. Nothing clears the label because more than one window can read it.
 
 In each Herdr window, `herdr/mods/forge-open/` docks an empty 1 px strip and acts on a new label value (`look` in `main.js` and `openMarks` in `marks.js`), so Open agent works on another machine with no Forge tab shown. The mod starts no timer under `herdr-app check`; `open-mark.test.js` holds its listener behavior.
 
-This holds inside Herdr: `scripts/web-home.sh` marks the address with `in=herdr`, `main.js` keeps the mark in `sessionStorage["forge.herdr"]`, and elsewhere `actsHere` in `logic.js` makes the button a link to the Chat tab, or disabled with its reason when the track has no live chat.
+This holds inside Herdr: `scripts/web-home.sh` marks the address with `in=herdr`, `main.js` keeps the mark in `sessionStorage["forge.herdr"]`, and elsewhere `actsHere` in `logic.js` makes the button a link to the Chat tab, or disabled with its reason when the track has no live chat. A Rex agent's button (`raise`) with no live chat stays as it is there, because its block comes to the front on the Mac.
 
 Designs: `docs/decisions/2026-12-16-web-home-agent-link.md` and `docs/decisions/2026-12-16-p1-give-web-home-a-reliable-cross-machin.md`.
