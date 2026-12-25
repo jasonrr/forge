@@ -840,6 +840,16 @@ def tmux_only_installed_when_selected():
 
 
 @test
+def rex_only_installed_when_selected():
+    a = {"agents": ["claude"], "multiplexers": ["herdr"], "starts": "herdr", "home": False, "sandboxed": False}
+    assert "rex" not in {part.key for part, _, _ in install.listing(Fake(), a)}
+    a["multiplexers"] = ["rex"]
+    assert "rex" in {part.key for part, _, _ in install.listing(Fake(), a)}
+    assert find("rex").check(Fake(), a)[0] == "missing"
+    assert find("rex").check(Fake(bins=("rex",)), a)[0] == "done"
+
+
+@test
 def listing_only_picked_multiplexers():
     a = {"agents": ["claude"], "multiplexers": ["herdr"], "starts": "herdr", "home": False, "sandboxed": False}
     keys = {part.key for part, _, _ in install.listing(Fake(), a)}

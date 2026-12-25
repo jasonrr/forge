@@ -222,5 +222,6 @@ def test_array_comments_are_not_duplicated():
         assert tomllib.loads(out)['repos'] == values
 
 
-def test_tmux_is_a_configurable_multiplexer():
-    assert "tmux" in configure.MULTIPLEXERS
+@pytest.mark.parametrize("multiplexer", ["tmux", "rex"])
+def test_tmux_and_rex_are_configurable_multiplexers(multiplexer):
+    assert multiplexer in configure.MULTIPLEXERS

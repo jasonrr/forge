@@ -134,7 +134,7 @@ Modules are in `muster/`.
 | `stopping.py` | Stops a run and closes its sessions (`muster stop`). |
 | `track.py` | Keeps the record of a Full access run. Sends replies, messages, interrupts and approvals to agents. |
 | `claude_inbox/` | A Claude Code plugin with one hooks module. It reads the agent's inbox folder. |
-| `multiplexers/` | `__init__.py` has the shared code and describes the functions of a multiplexer module. `herdr.py`, `herdr_core.py` (the Herdr desktop app), `orca.py`, `tmux.py` and `relay.py` each control one multiplexer. |
+| `multiplexers/` | `__init__.py` has the shared code and describes the functions of a multiplexer module. `herdr.py`, `herdr_core.py` (the Herdr desktop app), `orca.py`, `tmux.py`, `rex.py` and `relay.py` each control one multiplexer. |
 
 ## Where state lives
 
@@ -151,7 +151,7 @@ Settings are in `~/.muster/config.toml` (`$MUSTER_HOME/config.toml`). Records ar
 | `<data dir>/intake/<id>/` | `intake` | Records of labelled issues: design needed, start needed, start failed or started. |
 | `<data dir>/release/` | `release` | One file for each repository whose releases muster follows. |
 | `<data dir>/relay/` | `relay` | One registry file for each relay. |
-| `<data dir>/track-bindings/` | `track` | Which checkout a terminal in Orca, herdr or tmux works on. |
+| `<data dir>/track-bindings/` | `track` | Which checkout a terminal in Orca, herdr, tmux or Rex works on. |
 | `<data dir>/workspaces/` | `cleanup` | The analysis workspaces that `muster open` made. |
 | `<data dir>/backups/cleanup/` | `cleanup` | Work saved before a workspace was removed. |
 | `<data dir>/logs/` | All | Logs, and the locks of some commands. |

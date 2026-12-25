@@ -45,7 +45,7 @@ A repository may have no written process, so muster has one: an approved design,
 
 muster starts the ordinary terminal program of Claude Code, Codex, pi or omp in a multiplexer pane. The agent uses the login that the program already has, which can be a subscription. A person can watch the agent in its pane and take over there.
 
-**Cost:** a Sandboxed run needs a multiplexer with terminals: the herdr TUI (the default), the Herdr desktop app, Orca or tmux. Each has a module of its own in `muster/multiplexers/`, and each agent has one in `muster/`, to keep in step with new versions of those programs. The relay holds an agent with no terminal, for Full access work only.
+**Cost:** a Sandboxed run needs a multiplexer with terminals: the herdr TUI (the default), the Herdr desktop app, Orca, tmux or Rex. Each has a module of its own in `muster/multiplexers/`, and each agent has one in `muster/`, to keep in step with new versions of those programs. The relay holds an agent with no terminal, for Full access work only.
 
 ## Messages go to an inbox
 

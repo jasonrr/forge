@@ -3,13 +3,13 @@
 # listed in SKILLS carry the pointer sentence; they and the skills in CLEAN carry none of those commands. Run from anywhere.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ADAPTERS=(herdr-app herdr orca relay tmux)
+ADAPTERS=(herdr-app herdr orca rex relay tmux)
 SKILLS=(plan start pause review-branch brainstorm debug terminal)
 CLEAN=(build update)
 HEADINGS=("## Detect" "## Open work" "## Return address" "## Close" "## One check")
 SUBS=("### Checkout" "### Agent" "### A space you opened" "### The space you are in")
 POINTER='**Multiplexer.** Read `multiplexers/README.md` in this plugin (`../../multiplexers/README.md` relative to the directory this SKILL.md is in) and do its Detect: it names the multiplexer this session is in, or none, and that multiplexer'"'"'s file.'
-FORBIDDEN='(^|[^A-Za-z0-9_/.-])(hc|herdr|herdr-app|orca|tmux) (ls|get|run|send|wait|read|kill|rm|do|status|agent|pane|tab|worktree|workspace|terminal|orchestration|repo) |`(hc|herdr|herdr-app|orca|tmux) |muster relay track|MUSTER_RELAY|HC_TERMINAL_ID|HERDR_ENV|HERDR_PANE_ID|ORCA_TERMINAL_HANDLE'
+FORBIDDEN='(^|[^A-Za-z0-9_/.-])(hc|herdr|herdr-app|orca|rex|tmux) (ls|get|run|send|wait|read|kill|rm|do|status|agent|pane|tab|worktree|workspace|terminal|orchestration|repo) |`(hc|herdr|herdr-app|orca|rex|tmux) |muster relay track|MUSTER_RELAY|HC_TERMINAL_ID|HERDR_ENV|HERDR_PANE_ID|ORCA_TERMINAL_HANDLE|REX_BLOCK'
 fail() { echo "multiplexers.test.sh: $*" >&2; exit 1; }
 [ -f multiplexers/README.md ] || fail "missing multiplexers/README.md"
 last=0
@@ -53,10 +53,10 @@ done
 grep -qF -- 'forge.track=' multiplexers/herdr-app.md || fail "multiplexers/herdr-app.md: Track does not set the forge.track label"
 herdr_track=$(sed -n '/^## Track$/,/^## /p' multiplexers/herdr-app.md)
 relay_track=$(sed -n '/^## Track$/,/^## /p' multiplexers/relay.md)
-for name in herdr orca tmux; do
+for name in herdr orca tmux rex; do
   grep -qF 'hooks/tracking.sh' "multiplexers/$name.md" || fail "multiplexers/$name.md: Track lacks tracking helper"
 done
-for name in herdr orca; do
+for name in herdr orca rex; do
   native_track=$(sed -n '/^## Track$/,/^## /p' "multiplexers/$name.md")
   grep -qF -- '`--bind`' <<<"$native_track" || fail "$name: missing native bind"
   grep -qF -- 'git rev-parse --show-toplevel' <<<"$native_track" || fail "$name: missing main return"
@@ -89,7 +89,12 @@ done
 # A Claude started at auto or yolo is told so (#880): one rule in the README, and each multiplexer that starts agents names it.
 grep -qxF -- '## Claude at auto or yolo' multiplexers/README.md || fail "multiplexers/README.md lacks '## Claude at auto or yolo'"
 grep -qF -- 'FORGE_NEVER_ASK=1' multiplexers/README.md || fail "multiplexers/README.md: missing FORGE_NEVER_ASK=1"
-for f in herdr-app herdr orca tmux; do
+for f in README rex; do
+  grep -qF -- 'When `$REX_BLOCK` is set and Rex is not proved, work in this session' "multiplexers/$f.md" \
+    || fail "multiplexers/$f.md: an unproved Rex block must work in this session"
+done
+grep -qF -- "the block's own program" multiplexers/rex.md || fail "multiplexers/rex.md: Detect does not say which agent is detected"
+for f in herdr-app herdr orca rex tmux; do
   grep -qF -- 'Claude at auto or yolo' "multiplexers/$f.md" || fail "multiplexers/$f.md: does not name Claude at auto or yolo"
 done
 # Orca's native launch must take a resolved model for every supported kind, or keep its default.
@@ -104,13 +109,13 @@ grep -qF -- 'same model' <<<"$orca_agent" || fail "multiplexers/orca.md: retry m
 for needle in 'tmux.py pair ' 'launch-worker' 'harness.py report' 'forge_return_address' 'codex-start.sh' 'harness.py address codex'; do
   grep -qF -- "$needle" multiplexers/tmux.md || fail "multiplexers/tmux.md: missing $needle"
 done
-for f in herdr-app herdr orca; do
+for f in herdr-app herdr orca rex; do
   for needle in 'harness.py report' 'forge_return_address'; do
     grep -qF -- "$needle" multiplexers/$f.md || fail "multiplexers/$f.md: missing $needle"
   done
 done
 # A Codex that forge starts runs codex-start.sh, and a codex dispatcher's report is never typed.
-for f in herdr-app herdr orca; do
+for f in herdr-app herdr orca rex; do
   for needle in 'multiplexers/codex-start.sh' 'harness.py address codex'; do
     grep -qF -- "$needle" multiplexers/$f.md || fail "multiplexers/$f.md: missing $needle"
   done
@@ -152,7 +157,7 @@ done
 # types"). ALLOWED_TYPED holds exactly the lines that may: Orca's start lines for Codex and for a never-ask Claude, and Orca's start of a command for the person in a terminal of its own, which is no agent's. "One check" lines are read-only and match nothing here. Orca's own
 # `orca agent launch --prompt` is Orca's start, not ours, and is not in TYPED. A person may still type in their own pane;
 # this checks only what an agent is told to run.
-TYPED='herdr agent (prompt|send-keys|start)|herdr pane (run|send-text|send-keys)|hc (send|keys|interrupt)( |`|$)|orca (terminal send|orchestration send)|orca terminal (create|split) [^`]*--command|tmux (send-keys|paste-buffer)|herdr-app do [^`]*--task|herdr-app do terminal\.(send|paste)'
+TYPED='herdr agent (prompt|send-keys|start)|herdr pane (run|send-text|send-keys)|hc (send|keys|interrupt)( |`|$)|orca (terminal send|orchestration send)|orca terminal (create|split) [^`]*--command|tmux (send-keys|paste-buffer)|rex (block )?(send|send-key)|rex block call [^`]*write|herdr-app do [^`]*--task|herdr-app do terminal\.(send|paste)'
 ALLOWED_TYPED=(
 '    orca terminal create --worktree "path:<checkout>" --command '"'"'sh "<plugin>/multiplexers/codex-start.sh" codex --dangerously-bypass-approvals-and-sandbox -- "Read .forge-brief.md in this folder, delete it, then follow it."'"'"' --json'
     '    orca terminal create --worktree "path:<checkout>" --command '"'"'env FORGE_NEVER_ASK=1 claude --permission-mode auto -- "Read .forge-brief.md in this folder, delete it, then follow it."'"'"' --json'
@@ -173,6 +178,7 @@ if grep -nE 'hc run ' multiplexers/*.md engine/skills/coordinate/SKILL.md | grep
 fi
 grep -qF -- 'harness.py herdr-start' multiplexers/herdr.md || fail "multiplexers/herdr.md: agents start with harness.py herdr-start"
 PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/tmux_test.py
+PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/rex_test.py
 PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/harness_test.py
 node --test multiplexers/tmux-settlement.test.mjs
 bash multiplexers/codex-start.test.sh

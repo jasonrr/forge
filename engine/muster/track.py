@@ -50,7 +50,7 @@ def session_owns_track(card, session, *, unknown_raises=False):
     address = session["address"]
     mux = address.get("multiplexer")
     try:
-        if mux in ("orca", "herdr", "tmux"):
+        if mux in ("orca", "herdr", "tmux", "rex"):
             path = binding_path(mux, address["pane"])
             try:
                 binding = json.loads(path.read_text())
@@ -235,15 +235,21 @@ def change_of(run, pr):
 
 def released(run, pr):
     """{state, actor, why, text} of a run whose row shows a change of the release record, by the tables a Sandboxed run
-    uses; None with no such change, or one that nothing releases (never, closed)."""
+    uses. A merged pull request can also wait for the release pass to enroll it."""
     from . import decisions, progress, release, states  # lazy: see change_of
 
     card, change = run["card"], change_of(run, pr)
     state = change and release.AS_STATE.get(states.CHANGE.get(change["state"]))
-    if not state:
+    enrolling = change is None and pr.get("state") == "merged" and run.get("repo") and release.follows(run["repo"])
+    if not state and not enrolling:
         return None
-    actor = next(s["actor"] for s in states.STATES if s["name"] == state)
-    actor = progress.who_acts((state, actor, None, {}), [], card)  # merged: the human only while a request asks
+    actor = "cleanup"
+    if state:
+        actor = next(s["actor"] for s in states.STATES if s["name"] == state)
+        actor = progress.who_acts((state, actor, None, {}), [], card)  # merged: the human only while a request asks
+    if enrolling or (change["state"] == "merged" and actor == "cleanup"):
+        return {"state": "merged", "actor": "nobody", "why": "merged · waiting for the release pass",
+                "text": f"PR #{(change or pr)['number']} merged · waiting for the release pass"}
     if state == "not-live" and (pending := states.fallback_recording(decisions.for_run_card(card), change, run)):
         actor, why = pending
         return {"state": state, "actor": actor, "why": why, "text": why[:1].upper() + why[1:]}
@@ -772,8 +778,8 @@ def message(args):
 
 def analysis_start(args):
     """Start Claude in a recorded analysis workspace: on Orca and tmux in the exact recorded terminal's empty shell, on
-    herdr in a new tab whose own program is Claude. Nothing is typed after Orca's start line."""
-    from . import cleanup
+    Rex in a new block beside that shell, on herdr in a new tab whose own program is Claude. Nothing is typed after Orca's start line."""
+    from . import cleanup, multiplexers
     from .multiplexers import NotReady, orca
 
     handle = args.terminal
@@ -783,10 +789,13 @@ def analysis_start(args):
         record = json.loads((cleanup.owned_dir() / f"{handle}.json").read_text())
         if record.get("kind") != "analysis" or record.get("terminal") != handle:
             raise core.CommandError("the terminal does not match its analysis record")
-        if record.get("multiplexer") == "tmux":
-            from .multiplexers import tmux
-
-            record["pane"] = tmux.analysis_start(record)
+        if record.get("multiplexer") == "rex":  # the record keeps the shell's pane; Claude's block has its own key
+            multiplexers.get("rex").analysis_start(
+                record, lambda: core.save_json(cleanup.owned_dir() / f"{handle}.json", record))
+            print("Claude started in the analysis terminal.")
+            return 0
+        if record.get("multiplexer") in launcher.DIRECT:
+            record["pane"] = multiplexers.get(record["multiplexer"]).analysis_start(record)
             core.save_json(cleanup.owned_dir() / f"{handle}.json", record)
             print("Claude started in the analysis terminal.")
             return 0
@@ -1126,7 +1135,7 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         if payload.get("native_track") is True:
             saved["native_track"] = True
             address = saved["address"]
-            if address.get("multiplexer") in ("orca", "herdr", "tmux"):
+            if address.get("multiplexer") in ("orca", "herdr", "tmux", "rex"):
                 saved["native_owner"] = native_owner(address["multiplexer"], address["pane"],
                                                        saved["agent"], payload.get("native_reporter"))
                 saved["native_binding_at"] = json.loads(binding_path(address["multiplexer"], address["pane"]).read_text())["at"]
@@ -1332,7 +1341,7 @@ def make(cwd):
 def native_owner(multiplexer, pane, kind, reporter):
     from . import multiplexers
 
-    if (multiplexer not in ("orca", "herdr", "tmux") or not isinstance(pane, str) or not pane
+    if (multiplexer not in ("orca", "herdr", "tmux", "rex") or not isinstance(pane, str) or not pane
             or kind not in ("claude", "codex", "pi", "omp") or type(reporter) is not int or reporter <= 1):
         return None
     return multiplexers.get(multiplexer).track_owner(pane, kind, reporter)
@@ -1401,11 +1410,12 @@ def track(args):
     """The hook's entry: print the run's id; never fail the agent."""
     try:
         if getattr(args, "detect", False):
-            from .multiplexers import tmux
+            from . import multiplexers
 
-            if not args.agent or not args.reporter:
+            name = getattr(args, "multiplexer", None) or "tmux"
+            if name not in launcher.DIRECT or not args.agent or not args.reporter:
                 return 2
-            address = tmux.discover(args.agent, args.reporter)
+            address = multiplexers.get(name).discover(args.agent, args.reporter)
             if address:
                 print(address)
                 return 0

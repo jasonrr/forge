@@ -11,7 +11,7 @@ On a Mac:
 It installs uv when it is missing. Then it asks:
 
 - which agents you use: Claude Code, Codex, pi, omp;
-- which multiplexers you use: the Herdr desktop app, the herdr TUI, Orca, tmux; and, when you pick more than one, which one starts new work;
+- which multiplexers you use: the Herdr desktop app, the herdr TUI, Orca, Rex, tmux; and, when you pick more than one, which one starts new work;
 - whether you want web Home;
 - whether you want Sandboxed runs;
 - when you pick the Herdr desktop app, whether you want [show](#show-optional).
@@ -135,6 +135,7 @@ Forge does not serve the terminal. [ttyd](https://github.com/tsl0922/ttyd) does,
 | tmux | `env -u TMUX ttyd -W -O -a -c forge:<password> -i 127.0.0.1 -p 7682 sh -c 'exec tmux attach -t "$1"' sh` | `tmux <address>` |
 | herdr | `ttyd -W -O -c forge:<password> -i 127.0.0.1 -p 7683 herdr`, started in a terminal outside herdr (the link opens herdr, not the one tab) | `herdr <address>` |
 | Orca | None. Finish the command in the Orca app. | None |
+| Rex | None. Finish the command in Rex. | None |
 
 `-W` lets you type. `-c` sets a name and a password that you choose: the browser asks for them the first time. `-O` and the password together keep another web page in your browser out of your terminals: never leave either out. `-a` lets the link name the terminal, and the `sh -c … sh` form gives the attach command that one name and nothing else from the link.
 

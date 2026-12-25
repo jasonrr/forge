@@ -15,7 +15,7 @@ DEFAULTS = {
     "repos": [],  # REQUIRED: ["owner/name", "owner/name=/abs/clone/path", ...]
     "clone_root": "~/Code",  # clone = clone_root/<name> when no =path given
     "agent_kind": "claude",  # claude, codex, pi or omp (KINDS); a run keeps the kind it was planned with
-    "multiplexer": "herdr",  # terminal multiplexer for new runs: herdr, orca, herdr-core or relay (muster.multiplexers)
+    "multiplexer": "herdr",  # terminal multiplexer for new runs: herdr, orca, herdr-core, relay, tmux or rex (muster.multiplexers)
     "agent_model": "",  # passed to the agent CLI; "" → its own default (Claude Code: opus)
     "branch_prefix": "muster/",  # issue branch = f"{branch_prefix}{number}"
     "coordinator_name": "Coordinator",  # who reviews in the human's messages: "Ella is reviewing"

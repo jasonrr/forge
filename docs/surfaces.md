@@ -141,7 +141,7 @@ A Full access run has the key `chat`. It is `null` unless the agent is in a term
 ### Kinds
 
 - `--role`, `--plan`, `--design` and `--bug` run on `claude`, `codex`, `pi` and `omp` (`ROLE_KINDS` in `engine/muster/roles.py`).
-- `multiplexer_refusal` in that file refuses a launch with a one-line reason. A surface shows the reason as it is. All four kinds start on `herdr`, `herdr-core` and `orca`. On `tmux` the kinds in `PROVEN` (`engine/muster/multiplexers/tmux.py`) start, now all four. On the relay none does.
+- `multiplexer_refusal` in that file refuses a launch with a one-line reason. A surface shows the reason as it is. All four kinds start on `herdr`, `herdr-core` and `orca`. On `tmux` the kinds in `PROVEN` (`engine/muster/multiplexers/tmux.py`) start, now all four, and on `rex` the kinds in `PROVEN` (`engine/muster/multiplexers/rex.py`), also all four. On the relay none does.
 - A surface passes `--agent` only for a kind it knows.
 
 ### What a run starts from

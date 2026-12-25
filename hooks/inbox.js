@@ -174,7 +174,7 @@ export function inboxReader($, live, inDir, outDir, deps = {}) {
 async function inMultiplexer($) {
   const get = (p) => p.catch(() => undefined)
   return Boolean(await get($.env.get('HC_TERMINAL_ID')) || await get($.env.get('HERDR_ENV'))
-    || await get($.env.get('ORCA_TERMINAL_HANDLE')) || await get($.env.get('TMUX')))
+    || await get($.env.get('ORCA_TERMINAL_HANDLE')) || await get($.env.get('TMUX')) || await get($.env.get('REX_BLOCK')))
 }
 async function dataOf($) {
   const env = await $.process.hookEnv()

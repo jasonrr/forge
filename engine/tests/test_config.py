@@ -101,8 +101,9 @@ def test_require_rejects_an_unknown_multiplexer():
         config.require()
 
 
-def test_require_accepts_tmux():
-    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, multiplexer="tmux")
+@pytest.mark.parametrize("multiplexer", ["tmux", "rex"])
+def test_require_accepts_tmux_and_rex(multiplexer):
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, multiplexer=multiplexer)
     config.require()
 
 

@@ -26,6 +26,7 @@ from muster import (
     stopping,
     track,
 )
+from tests.test_rex import SERVER, Rex
 from tests.test_role_launch_state import clone, launch, machine, srt  # noqa: F401
 
 
@@ -701,3 +702,30 @@ def test_closing_a_codex_session_ends_what_its_screen_left(server, monkeypatch):
     monkeypatch.setattr(multiplexers, "processes", lambda: {child.pid: (1, line(link))})
     stopping.close_session({"pane": "p", "identity": {"pane": "p"}, **rec})
     assert child.wait(timeout=5) == -signal.SIGTERM and not os.path.lexists(link)
+
+
+def test_stop_ends_a_rex_launch_that_saved_no_pane(monkeypatch, tmp_path):
+    fake = Rex(monkeypatch, tmp_path)
+    other = fake.add("work", "block:00000000-0000-0000-0000-000000000009", 9)
+    fake.add("muster-ab", "block:00000000-0000-0000-0000-000000000001", 7)
+    rec = {"multiplexer": "rex", "rex_intent": {"session": "muster-ab", "server": SERVER}}
+    fake.failures[("kill",)] = (1, "")
+    with pytest.raises(RuntimeError, match="cannot be confirmed"):
+        stopping.close_session(rec)
+    fake.failures = {("ls",): (1, "")}
+    with pytest.raises(RuntimeError, match="cannot be confirmed"):
+        stopping.close_session(rec)
+    fake.failures.clear()
+    stopping.close_session(rec)
+    assert fake.sessions == {other: "work"}
+    stopping.close_session(rec)  # no session with the label: already gone
+    fake.add("muster-ab", "block:00000000-0000-0000-0000-000000000002", 8)
+    fake.sessions["session:9"] = "muster-ab"
+    with pytest.raises(RuntimeError, match="cannot be confirmed"):
+        stopping.close_session(rec)
+    assert not [argv for argv in fake.calls if "kill" in argv and other in argv]
+
+
+def test_stop_leaves_a_tmux_launch_that_saved_no_pane(monkeypatch):
+    monkeypatch.setattr(core, "run", lambda *args, **options: pytest.fail("no call to tmux"))
+    stopping.close_session({"multiplexer": "tmux", "tmux_intent": {"session": "muster-ab", "socket": "/tmp/s"}})
