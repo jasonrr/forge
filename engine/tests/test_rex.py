@@ -89,7 +89,7 @@ class Rex:
             return (0, "") if self.sessions.pop(args[1], None) else (3, "")
         if args[:2] == ["block", "ls"]:
             return ok({"blocks": [{"block_id": name, "flavor": block.get("flavor", "com.superlogical.terminal.shell"),
-                                  "host_id": block.get("host_id", "h")}
+                                  "host_id": block.get("host_id", "h"), "label": block["label"]}
                                   for name, block in self.blocks.items() if block["session"] == args[3]]})
         name = args[3] if args[1] == "call" else args[2]
         block = self.blocks.get(name)
@@ -519,8 +519,9 @@ def test_sweep_closes_a_restored_login_shell_of_a_run_session_only(server):
     server.add("muster-0a", block_id(5), 15, "/bin/sh -c script")  # a start script between two commands
     server.add("muster-0b", block_id(6), 16, "claude")
     server.add("muster-0c", block_id(7), 17, "/bin/zsh")  # Rex 1.0.1 on a private server restores it with no `login`
+    server.add("muster-0b", block_id(8), 18, label="shell", login=True)  # a person's own split beside the agent
     rex.sweep(SERVER)
-    assert set(server.blocks) == {block_id(n) for n in (2, 3, 4, 5, 6)}
+    assert set(server.blocks) == {block_id(n) for n in (2, 3, 4, 5, 6, 8)}
     assert "muster-ab" not in server.sessions.values()
 
 

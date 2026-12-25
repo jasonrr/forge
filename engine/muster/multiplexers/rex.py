@@ -151,6 +151,14 @@ def blocks(endpoint, session_id, *, every=False, host=None):
                      and (host is None or row.get("host_id", host) == host))])
 
 
+def block_labels(endpoint, session_id):
+    """{block id: its label} of the session; Rex labels a block that a person opens `shell`."""
+    done = native(endpoint, "block", "ls", "-s", session_id, "--json", "--short=false")
+    if done[0] == 3:
+        return {}
+    return answer(done, "block list", lambda data: {row["block_id"]: row.get("label", "") for row in data["blocks"]})
+
+
 def session_of(endpoint, label):
     found = [session_id for session_id, name in sessions(endpoint).items() if name == label]
     if len(found) != 1:
@@ -594,13 +602,16 @@ def sweep(endpoint):
         if not ours(label):
             continue
         try:
+            named = block_labels(endpoint, session_id)
             for block_id in blocks(endpoint, session_id, host=host):
                 done = native(endpoint, "block", "call", "-b", block_id, "process")
                 if done[0] == 3:  # already gone
                     continue
                 child = answer(done, "block process", running)
-                # A run session is only made for one agent with no shell, so a bare shell in one is a leftover.
-                if child is None or (RUN.fullmatch(label) and restored_shell(child[0], processes())):
+                # A run's own block keeps the run's name over a restart of Rex, and its restored shell is a leftover. A
+                # block that a person split beside the agent is labelled `shell`: it is theirs and stays.
+                if child is None or (RUN.fullmatch(label) and named.get(block_id) != "shell"
+                                     and restored_shell(child[0], processes())):
                     native(endpoint, "block", "close", block_id)
             if not blocks(endpoint, session_id, every=True):
                 if native(endpoint, "kill", session_id)[0] not in (0, 3):  # 3: already ended
