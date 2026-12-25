@@ -180,6 +180,10 @@ function inPage(width, label) {
     for (const e of document.querySelectorAll(".tft input[type=text], .compose textarea")) if (visible(e)) { const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); if (hit !== e || b.bottom > innerHeight) out.push("j: the reply box is covered or below the window: " + name(e)); }
     const log = document.querySelector(".clog");
     if (label.endsWith("chat") && log && box(log).height < 120) out.push("j: the chat log is " + Math.round(box(log).height) + " px high, under 120: .clog"); // with the question, a phone's keyboard or both
+    if (label === "track chat" && width >= 900) {
+      const warning = document.querySelector("[data-code-warning]");
+      if (!warning || !visible(warning) || !log || box(warning).height === 0 || box(warning).bottom > box(log).top + 0.5) out.push("j: the code warning is not visible above the chat log");
+    }
     if (label === "track asks chat") {
       if (!log?.querySelector(".tfo[open] .tcd form")) out.push("j: the expanded question is not in the chat scroll: .tcd");
       const question = [...document.querySelectorAll(".track .q")].filter((e) => e.textContent.includes("archived invoices"));
@@ -354,6 +358,7 @@ async function main() {
           if (!(await run(drawn))) lines.push(width + " " + label + ": four pictures were not uploaded and drawn");
         }
         if (label === "track chat") {
+          if (width >= 900) await run("document.querySelector('[data-code-warning]').hidden = false");
           await run("document.querySelector('.tools > details').open = true");
           await run("document.querySelector('#chat').insertAdjacentHTML('beforeend'," + JSON.stringify(BUBBLES) + ")");
           await run("(() => { const t = document.querySelector('#thumbs'); t.insertAdjacentHTML('beforeend'," + JSON.stringify(THUMBS) + "); t.hidden = false; for (const i of t.querySelectorAll('img')) i.src = document.querySelector('.pic img').src; for (const i of document.querySelectorAll('.pic img')) { i.loading = 'eager'; i.scrollIntoView(); } })()");
