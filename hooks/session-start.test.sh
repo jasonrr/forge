@@ -12,6 +12,10 @@ printf '# dev loop\nrouting: on\n' > "$t/old/.claude/tally-dev-loop.md"
 printf '# dev loop\nrouting: off\n' > "$t/off/.claude/dev-loop.md"
 printf 'routing: on\n' > "$t/locked/.claude/dev-loop.md"; chmod 000 "$t/locked/.claude/dev-loop.md"
 printf 'routing: on\n' > "$t/locked/.claude/tally-dev-loop.md"
+printf 'routing: on\ntracking: off\n' > "$t/new/.claude/dev-loop.md"
+run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>")' >/dev/null
+printf 'routing: off\ntracking: on\n' > "$t/off/.claude/dev-loop.md"
+[ -z "$(run "$t/off")" ] || { echo "tracking enabled routing context"; exit 1; }
 run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("/forge:plan") and test("<dev-loop>") and (test("tally") | not)' >/dev/null
 run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("question dialog tool")' >/dev/null
 run "$t/old" | jq -e '.hookSpecificOutput.additionalContext | test("/forge:build")' >/dev/null
@@ -95,6 +99,8 @@ u="$t/upstream"; git init -q -b main "$u"; mkdir "$u/.claude"; printf 'mode: aut
 git -C "$u" remote add upstream /nowhere; git -C "$u" update-ref refs/remotes/upstream/main HEAD; git -C "$u" checkout -q -b up
 printf 'mode: yolo\n' > "$u/.claude/dev-loop.md"; $g -C "$u" commit -qam b
 [ "$(lv "$u")" = auto ]
+[ "$(cd "$u" && bash "$here/dev-loop.sh" --source)" = "refs/remotes/upstream/main:.claude/dev-loop.md" ]
+[ "$(cd "$u" && bash "$here/dev-loop.sh" --base)" = "refs/remotes/upstream/main" ]
 git -C "$u" remote rename upstream contrib; for x in $(git -C "$u" for-each-ref --format='%(refname)' refs/remotes/upstream); do git -C "$u" update-ref -d "$x"; done
 git -C "$u" update-ref refs/remotes/contrib/main HEAD; [ -z "$(lv "$u")" ]
 # No remote and a main branch with another name: init.defaultBranch names it.

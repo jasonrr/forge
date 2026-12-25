@@ -7,7 +7,9 @@ import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE, MUSTER, MOCK_MAX } from "./load.js";
 import { nodeAdapter, run } from "./adapter.js";
-import { makeUpdate } from "./update.js";
+import { settings } from "./settings.js";
+import { installedArgs, saveInstalled } from "./service-settings.js";
+import { makeUpdate, startedByLaunchd } from "./update.js";
 import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
@@ -138,9 +140,9 @@ const CHAT = {
 };
 
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
-const SHELL = { "/": "Home", "/backlog": "Backlog", "/done": "Done this week", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
-const APP_FILES = ["theme.js", "icons.js", "logic.js", "taps.js", "chat.js", "views.js", "motion.js", "main.js"];
-export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null }) {
+const SHELL = { "/settings": "Settings", "/": "Home", "/backlog": "Backlog", "/done": "Done this week", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
+const APP_FILES = ["settings.js", "theme.js", "icons.js", "logic.js", "taps.js", "chat.js", "views.js", "motion.js", "main.js"];
+export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null, service = {}, repositories, probePort }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   // The message of a tap belongs to that tap. A POST that asked for JSON runs with a store of its own, so two at once never take each other's message; any other request uses `said`, the one-time line that the next page shows.
   const tap = new AsyncLocalStorage(); // { said, id, step }: id is the tap id the app sent, or null; step is the last step that say told, or none
@@ -199,6 +201,25 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     async shut() { shut = true; while (posts > 0) await new Promise((r) => setTimeout(r, 50)); },
     open() { shut = false; busy = false; },
   };
+  const off = update ? update.state().off : "This Home was not started by launchd. Change its startup command instead.";
+  const current = { port: 8801, allow: [], name: "", links, multiplexer: "herdr-app", ...service, enabled: !off, off };
+  const config = settings({ A, core, script, repositories, service: current,
+    async refresh() {
+      await pending;
+      await engineRead;
+      await refreshEngine(true); // discovery uses the configured clones from this read
+      loops.clear();
+      core.force = true;
+      await fresh(null);
+    },
+    async saveService(data, other) {
+      const local = await saveInstalled(A, current, data, linksOf, probePort);
+      const { name, port, allow } = data.service;
+      const address = other.startsWith("https:") && allow.length ? `https://${name}:${port + 1}` : local;
+      update.start(false, restartGate, { homeOnly: true });
+      return { address, boot: update.state().boot };
+    },
+  });
   const RESTARTS = "Home is restarting. Nothing ran.";
   // What only tells the engine something about one run or one request (STILL's routes) is held by its own id: a second tap on the same one is refused, and any other tap runs at once, also beside an act.
   const inFlight = new Set(); // "<route>:<id>"
@@ -215,7 +236,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const text = root ? await core.devLoopText(root, null, script).catch(() => null) : null; // root: the shown repository's or a row's own, always from the server's own data
     if (text === null) { // never over a newer good read that ended while this one ran
       const now = loops.get(root);
-      if (now !== c) return now.text;
+      if (now !== c) return now?.text ?? null;
       if (root) loops.set(root, { at: Date.now() - 55000, text: c?.text ?? null });
       return c?.text ?? null;
     } // a failed read keeps the last good text and is tried again after 5 s, not 60: a draw must not wait on each row for a read that hangs
@@ -349,9 +370,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   const paths = () => [...pageStreams].filter((s) => s.at === "track").flatMap((s) => [`${s.path}/docs`, ...(s.logDir ? [s.logDir] : [])]);
   let engineRead = null, engineAt = 0;
-  const refreshEngine = () => {
+  const refreshEngine = (force = false) => {
     if (engineRead) return engineRead;
-    if (Date.now() - engineAt < 5000) return Promise.resolve();
+    if (!force && Date.now() - engineAt < 5000) return Promise.resolve();
     engineAt = Date.now();
     engineRead = core.loadMuster(null, call, true).catch(() => {}).finally(() => { engineRead = null; });
     return engineRead;
@@ -487,13 +508,22 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   return async (req) => {
     if (req.method !== "POST") return answer(req);
     if (shut && !(req.path === "/update" && req.form.get("act") !== "check")) return !req.release && wantsJson(req)
-      ? { status: 200, headers: JSON_HEAD, body: JSON.stringify({ ok: false, said: RESTARTS, toast: { tone: "stop", title: RESTARTS, text: "Try again when Home is back.", sticky: false } }) }
+      ? { status: 200, headers: JSON_HEAD, body: JSON.stringify({ ok: false, ...(req.path === "/settings" && { error: RESTARTS }), said: RESTARTS, toast: { tone: "stop", title: RESTARTS, text: "Try again when Home is back.", sticky: false } }) }
       : { status: 503, headers: { "content-type": "text/plain; charset=utf-8" }, body: RESTARTS };
     posts++; try { return await answer(req); } finally { posts--; }
   };
   async function route(req) {
     const { method, path, query, form } = req, release = req.release === true, other = req.other ?? "";
+    if (release && path === "/settings-review" && ["GET", "POST"].includes(method)) {
+      const review = async () => ({ status: 200, body: await config.review(req) });
+      return method === "GET" ? review() : act(review, (text) => ({ status: 200, body: releasePage({ title: "Settings", said: { text }, back: other + "/settings" }) }));
+    }
     if (release) return releaseApp(req);
+    if ((method === "GET" && ["/api/settings", "/api/settings/repo"].includes(path)) || (method === "POST" && path === "/settings")) {
+      const json = (data) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(data) });
+      const run = async () => json(await config.api(req));
+      return method === "GET" ? run() : act(run, (error) => json({ ok: false, error }));
+    }
     if (path === "/release") return { status: 404, body: link("/", "Home") };
     // The server keeps no page state: each form sends the repository it was drawn for, and each way back to Home (a redirect, Cancel) names it again.
     // A form on the Track page also sends its worktree (track) and tab: the way back is that page.
@@ -531,7 +561,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!v.repo && (query.get("repo") || !core.loaded)) return missing("No such repository.");
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify(startData(v)) };
     }
-    if (method === "GET" && SHELL[path]) return { status: 200, body: layout(SHELL[path], '<div id="app"></div>', '<script src="/app/theme.js"></script><link rel="stylesheet" href="/chat.css"><script type="module" src="/app/main.js"></script>') }; // the app's shell: main.js draws the rest from GET /api/home, /api/backlog, /api/start and /api/track
+    if (method === "GET" && SHELL[path]) return { status: 200, body: layout(SHELL[path], '<div id="app"></div>', `<script src="/app/theme.js"></script><link rel="stylesheet" href="/chat.css"><script type="module" src="/app/${path === "/settings" ? "settings" : "main"}.js"></script>`) }; // the app's shell: main.js draws the rest from GET /api/home, /api/backlog, /api/start and /api/track
     if (method === "GET" && path === "/events") {
       const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
       const site = req.headers["sec-fetch-site"];
@@ -1036,11 +1066,11 @@ export function linksOf(argv) {
   return out;
 }
 
-export async function serve({ port, allow = [], origin, app, multiplexer, links = [] }) {
+export async function serve({ port, allow = [], origin, app, multiplexer, links = [], name = "" }) {
   if (!app) {
     uploadsDir().then(({ dir }) => dir && sweep(dir)).catch(() => {}); // old pictures go; a failure stops nothing
     const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
-    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links, update: makeUpdate({ exec: run }) });
+    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links, service: { port, allow, name: origin ? new URL(origin).hostname : name, multiplexer: multiplexer ?? "herdr-app" }, update: makeUpdate({ exec: run }) });
   }
   const local = { tailnet: false, allow: [], names: [], origins: [], release: false };
   const servers = [http.createServer(handler(app, local))];
@@ -1071,7 +1101,7 @@ export async function serve({ port, allow = [], origin, app, multiplexer, links 
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const argv = process.argv.slice(2), arg = (name) => { const i = argv.indexOf(name); return i < 0 ? undefined : argv[i + 1]; };
+  const argv = startedByLaunchd() ? (await installedArgs(run, process.env.HOME)).slice(2) : process.argv.slice(2), arg = (name) => { const i = argv.indexOf(name); return i < 0 ? undefined : argv[i + 1]; };
   const fail = (text) => { process.stderr.write(text + "\n"); process.exit(2); };
   const portText = arg("--port") ?? "8801", port = Number(portText);
   if (!/^\d+$/.test(portText) || port < 1 || port > 65532) fail("--port must be 1 to 65532");
@@ -1083,6 +1113,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let links;
   try { links = linksOf(argv); } catch (e) { fail(e.message); }
   let s;
-  try { s = await serve({ port, allow, origin, multiplexer, links }); } catch (e) { fail("web Home could not listen: " + e.message); }
+  try { s = await serve({ port, allow, origin, multiplexer, links, name: arg("--name") }); } catch (e) { fail("web Home could not listen: " + e.message); }
   process.stdout.write(`Web Home on http://127.0.0.1:${s.servers[0].address().port}${allow.length ? ` and the tailnet port ${s.servers[1].address().port}` : ""}; Release and Roll back on port ${s.release[0].address().port}${allow.length ? ` and the tailnet port ${s.release[1].address().port}` : ""}\n`);
 }

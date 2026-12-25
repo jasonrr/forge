@@ -485,6 +485,24 @@ def answered(card, target):
         launcher.append_receipt(runs.run_dir(card), {"event": "answer"}, {"session_id": saved.get("session")}, now)
 
 
+def relay_took(relay_id):
+    """`muster relay send` (Home's chat) gave the relay the person's message: it answers the no-wait question of that
+    relay's session, as a Reply does, so the row stops asking before a busy agent reads it (#973). Best effort: the
+    message was sent, and a record that cannot be read or written never unsays it."""
+    from . import relay
+
+    try:
+        git_dir = git_path((relay.registry(relay_id) or {})["track"], "--absolute-git-dir")
+        card = json.loads((git_dir / core.CARD_FILE).read_text())["card"]
+        for session in sessions(card):
+            address = session.get("address") or {}
+            if ((address.get("multiplexer"), address.get("pane")) == ("relay", relay_id) and not session.get("gone")
+                    and session.get("state") == "asking" and (session.get("ask") or {}).get("nowait")):
+                answered(card, session)
+    except (OSError, ValueError, KeyError, TypeError, core.CommandError) as error:
+        core.log("track", f"relay {relay_id} send: {' '.join(str(error).split())}")
+
+
 def approve(args):
     """`muster approve <card> --expect <id> --allow | --deny [--message <text>]`: answer the pending approval of the run's
     Codex agent through its own server, only when the agent still asks for the command Home drew (--expect: the id from
@@ -609,6 +627,15 @@ def reply(args):
         return say("Not sent: the agent has a dialog open, or its session cannot take a message")
     pane = target["address"]["pane"]
 
+    def taken():
+        # the person answered a no-wait question with this message: the row stops asking now, not when a busy agent
+        # reads it (#973)
+        if target.get("state") == "asking":
+            try:
+                answered(run["card"], target)
+            except (OSError, ValueError) as error:  # the message was sent: a record that cannot be written never unsays it
+                core.log("track", f"{args.card} reply: {' '.join(str(error).split())}")
+
     inbox = by_inbox(target)
     if inbox:
         text = args.text.strip()
@@ -653,6 +680,7 @@ def reply(args):
                 return say(f"Not sent: {detail}")
             if outcome != "ok":
                 return say("Delivery could not be confirmed: look at the agent's terminal")
+            taken()
             busy = "Sent to the agent. It works now and takes the message when its turn ends."
             if target["agent"] == "codex":  # Codex's queue is answered only when a later turn starts (stage 3a)
                 busy += " If the turn is stopped, the message waits for the next turn."
@@ -666,8 +694,10 @@ def reply(args):
             binding["images"] = images
         if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
             mux.queue(pane, text, **binding)
+            taken()
             return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)
         mux.prompt(pane, text, **binding)
+        taken()
         return say("Sent to the agent.", 0)
     except multiplexers.Refused as error:
         return say(f"Not sent: {error}")

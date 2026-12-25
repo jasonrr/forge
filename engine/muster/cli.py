@@ -215,8 +215,13 @@ def standalone(argv=None):
     """The `muster` console command."""
     parser = argparse.ArgumentParser(prog="muster", description="Human-directed coding agents in terminal panes")
     sub = setup(parser)
+    sub.add_parser("settings", help="read or update settings as JSON")
     sub.add_parser("configure", help="ask for the main settings and write config.toml")
     args = parser.parse_args(argv)
+    if args.muster_command == "settings":
+        from . import settings
+
+        return settings.main()
     if args.muster_command == "configure":  # before load_file: it works with no config.toml yet
         from . import configure
 

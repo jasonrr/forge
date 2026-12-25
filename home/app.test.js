@@ -838,6 +838,8 @@ test("UpdateBox: what each phase says, and which one button it has", () => {
   const rows = (list) => list.filter((n) => n.tag === "dt").map(txt);
   const check = { refused: null, from: "2c6b177", to: "6fbf37b", now: null, update: true, will: ["Forge checkout", "muster"], hand: [], same: ["pi"] };
   const ready = draw({ phase: "ready", check, boot: "b1", off: null });
+  const copy = draw({ phase: "ready", check: { ...check, hand: ["pi: /Users/dev/Code/muster has changes"] } }).filter((n) => n.tag === "dd").map(txt);
+  assert.deepEqual(copy, ["Forge checkout, Forge tools", "pi: /Users/dev/Code/muster has changes", "pi"]);
   assert.equal(says(ready), "New code is ready: 2c6b177 → 6fbf37b");
   assert.deepEqual(rows(ready), ["Will update", "Up to date"]); // a row with nothing in it is not drawn
   assert.deepEqual(rows(draw({ phase: "ready", check: { ...check, hand: ["pi: run it"] }, boot: "b1" })), ["Will update", "By hand", "Up to date"]);

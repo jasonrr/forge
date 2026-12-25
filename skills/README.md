@@ -50,14 +50,15 @@ The other skills follow the same pattern.
 
 | Setting | Values | Meaning |
 |---|---|---|
-| `routing` | `on` or `off` | `on` makes the session hook add the routing block (`hooks/routing.md`) and lets the hooks report events to muster. |
+| `routing` | `on` or `off` | `on` makes the session hook add the routing block (`hooks/routing.md`). |
+| `tracking` | `on` or `off` | `on` lets hooks report Full access activity to Home independently of routing. |
 | `mode` | `ask`, `auto`, `yolo` | How much an agent decides without the person. At `auto` and `yolo` a Claude agent that forge starts is never asked about a permission: the command is denied at once, also one that matches your own `permissions.ask` rules. In a terminal it can still ask you a question. This holds while Claude's own permission mode is auto, bypassPermissions or dontAsk. |
 | `build-with` | `full-access`, `sandboxed` | The answer offered first to "Where does it work?". Written only when muster works. |
 | `build-model` | a model name | The model of the build agent that plan starts. |
 | `codex-models`, `pi-models`, `omp-models` | `<name>=<model>` entries separated by spaces | What `haiku`, `sonnet`, `opus` and `fable` mean in that harness. A missing line or name means the agent's own default model. |
 | `icon` | `box`, `book-open`, `layers`, `hammer`, `chart-column`, `leaf`, `app-window`, `key-round`, `flask-conical`, `blend`, `anchor`, `funnel` | The icon of the repository in web Home. With no line, or another name, the name of the repository's folder picks one. |
 
-The file can also hold a `## Lenses` section of reviewer lenses for review-branch. The skill `setup` writes the file and says how to undo it: `rm .claude/dev-loop.md`, or `routing: off`.
+The file can also hold a `## Lenses` section of reviewer lenses for review-branch. The skill `setup` writes the file and says how to undo it: `rm .claude/dev-loop.md`; `routing: off` stops routing and `tracking: off` stops tracking. When `tracking:` is absent, exact `routing: on` enables tracking for older files. Malformed or conflicting tracking settings disable it.
 
 ## Copies
 

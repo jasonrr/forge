@@ -11,7 +11,7 @@ You are configuring, never assuming. This skill writes one file in the repo — 
 
 Look for both files in the main checkout, as every path in these steps is: a linked worktree has no copy of an ignored one, and a file you do not see is one you would overwrite.
 
-If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, build model, the models of Codex, pi and omp (section 3a), lens edits, which answer is offered first when work starts (section 3b), how much an agent may decide without them (section 3c) — then apply just that and stop. A file written before the `build-model` or `mode` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
+If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, tracking on/off, build model, the models of Codex, pi and omp (section 3a), lens edits, which answer is offered first when work starts (section 3b), how much an agent may decide without them (section 3c) — then apply just that and stop. A file written before the `build-model` or `mode` key existed simply lacks it; offer to add it. When changing routing on an existing file without `tracking:`, first materialize its prior effective tracking (`on` only for exact `routing: on`, otherwise `off`) so routing changes do not change consent. Change tracking only when requested. The full flow below is for first-time setup.
 
 ## 1b. GitHub — required
 
@@ -21,7 +21,7 @@ The loop keeps its state in git and GitHub: designs and plans are committed file
 
 Show the user the exact block the hook injects: read `hooks/routing.md` in this plugin — `../../hooks/routing.md` relative to the directory this SKILL.md is in — and print it verbatim. It is the single copy; the hook and the pi extension both read that file.
 
-And the mechanism in one sentence: the forge plugin's SessionStart hook emits this into every session in this repo, only while this file says `routing: on`; deleting the file or setting `routing: off` disarms it. Then ask: enable routing? Decline → the file gets `routing: off`; they can still want lenses.
+And the mechanism in one sentence: the forge plugin's SessionStart hook emits this into every session in this repo, only while this file says `routing: on`; deleting the file or setting `routing: off` disarms it. Then ask: enable routing? Decline → the file gets `routing: off`; they can still want lenses. Separately ask whether Home may track Full access activity (progress, questions and replies), recommending on for Home; write `tracking: on` only with consent, otherwise `tracking: off`.
 
 ## 3. Build model — set the default
 
@@ -85,6 +85,7 @@ Show the complete file content, get one final yes, then write `.claude/dev-loop.
 
     # dev loop
     routing: on
+    tracking: on
     build-model: opus
     codex-models: sonnet=gpt-5.4 opus=gpt-6.2-sol
     build-with: full-access
@@ -97,7 +98,7 @@ Show the complete file content, get one final yes, then write `.claude/dev-loop.
 
 The `build-with` line is there only when section 3b asked. A `<kind>-models:` line is there only for an agent section 3a got models for.
 
-Recap in two lines: what was written and where; that `rm .claude/dev-loop.md` (or `routing: off`) undoes everything.
+Recap in two lines: what was written and where; that `routing: off` stops routing and `tracking: off` stops tracking; removing the file stops both.
 
 Then ask (use AskUserQuestion when available) whether to gitignore or commit the file:
 

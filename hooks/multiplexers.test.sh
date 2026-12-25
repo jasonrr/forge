@@ -53,6 +53,9 @@ done
 grep -qF -- 'forge.track=' multiplexers/herdr-app.md || fail "multiplexers/herdr-app.md: Track does not set the forge.track label"
 herdr_track=$(sed -n '/^## Track$/,/^## /p' multiplexers/herdr-app.md)
 relay_track=$(sed -n '/^## Track$/,/^## /p' multiplexers/relay.md)
+for name in herdr orca tmux rex; do
+  grep -qF 'hooks/tracking.sh' "multiplexers/$name.md" || fail "multiplexers/$name.md: Track lacks tracking helper"
+done
 for name in herdr orca rex; do
   native_track=$(sed -n '/^## Track$/,/^## /p' "multiplexers/$name.md")
   grep -qF -- '`--bind`' <<<"$native_track" || fail "$name: missing native bind"

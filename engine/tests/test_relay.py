@@ -960,13 +960,43 @@ def test_codex_works_on_beside_a_late_question_and_a_stop_leaves_the_question_op
     wait_state(run.id, "blocked")
 
 
-def test_a_late_question_does_not_hold_a_message_and_skip_says_no(start):
+def test_a_message_of_the_person_answers_a_late_question(start):
     run = idle(start, kind="codex")
     token = late_question(run)
     assert run.ask(op="send", text="go on")["ok"]
-    events(run, lambda e: e["kind"] == "sent")
+    seen = events(run, lambda e: e["kind"] == "sent")
+    assert [(e["request"], e["how"]) for e in seen if e["kind"] == "request-ended"] == [(token, "allowed")]
+    wait_state(run.id, "idle")  # #973: the question no longer holds the relay at "blocked"
+    assert not run.ask(op="answer", request=token, choice=0)["ok"]
+
+
+def test_a_message_leaves_open_a_late_form_the_person_began_to_answer(start):
+    run = idle(start, kind="codex")
+    first = late_question(run, [["Which color?", ["Red"]], ["Which size?", ["Small"]]])
+    assert run.ask(op="answer", request=first, choice=0)["ok"]
+    assert run.ask(op="send", text="a note")["ok"]
+    seen = events(run, lambda e: e["kind"] == "sent")
+    second = [e["request"] for e in seen if e["kind"] == "request"][-1]
+    assert [e["request"] for e in seen if e["kind"] == "request-ended"] == [first]  # the pick of "Red" is kept
     wait_state(run.id, "blocked")
-    assert run.ask(op="answer", request=token, choice=3)["ok"]
+    assert run.ask(op="answer", request=second, choice=0)["ok"]
+    wait_state(run.id, "idle")
+
+
+def test_a_queued_answer_to_a_late_question_can_be_forced(start):
+    run = idle(start, kind="codex")
+    run.ask(op="send", text="LATEWORK " + json.dumps(codex_form([["Which color?", ["Red"]]], late=True)))
+    events(run, lambda e: e["kind"] == "request")
+    assert run.ask(op="send", text="Red")["state"] == "queued"
+    seen = events(run, lambda e: e["kind"] == "request-ended")
+    q = next(e["q"] for e in seen if e["kind"] == "said" and e["text"] == "Red")
+    assert run.ask(op="force", q=q)["ok"]
+    events(run, lambda e: e["kind"] == "sent" and e["q"] == q)
+
+
+def test_skip_of_a_late_question_says_no(start):
+    run = idle(start, kind="codex")
+    assert run.ask(op="answer", request=late_question(run), choice=3)["ok"]
     assert texts(events(run, lambda e: e["kind"] == "update" and "decline" in json.dumps(e))).endswith('{"action": "decline"}')
     wait_state(run.id, "idle")
 

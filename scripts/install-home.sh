@@ -56,7 +56,7 @@ x() { local s="$1"; s="${s//&/&amp;}"; s="${s//</&lt;}"; printf '%s' "${s//>/&gt
 args=("$node" "$server" --port "$port")
 [ -z "$multiplexer" ] || args+=(--multiplexer "$multiplexer")
 if [ ${#links[@]} -gt 0 ]; then for l in "${links[@]}"; do args+=(--link "$l"); done; fi
-[ -z "$allow" ] || args+=(--allow "$allow" --origin "$origin")
+if [ -n "$allow" ]; then args+=(--allow "$allow" --origin "$origin"); elif [ -n "$name" ]; then args+=(--name "$name"); fi
 mkdir -p "$(dirname "$plist")" "$(dirname "$log")"
 {
   echo '<?xml version="1.0" encoding="UTF-8"?>'
