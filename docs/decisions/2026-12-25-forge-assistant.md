@@ -23,3 +23,7 @@ No second scheduler, transcript store, always-running agent per run, mode picker
 ## Open questions
 
 [Pi-Bolt 1.7.2](https://github.com/opensec-git/Pi-Bolt/releases/tag/pi-bolt-v1.7.2) passed a local Apple Silicon probe with a simulated provider. Five trials per path used Forge’s Relay, a single allowed extension tool and a restart. Median new session / resume / process group RSS after the first turn were 18 ms / 18 ms / 42 MiB direct, 89 ms / 88 ms / 122 MiB through pi-acp 0.0.36 and 223 ms / 224 ms / 200 MiB for stock Pi 1.11.0 through pi-acp. Stock Pi rejected native ACP. These are short local samples, separate from the [publisher’s benchmarks](https://github.com/opensec-git/Pi-Bolt/blob/pi-bolt/docs/BENCHMARKS.md). Before enabling, verify real provider login, permissions, concurrent chats, restart during review and packaging on each supported host. If unavailable, explain why in setup and leave other Forge features usable.
+
+## Deviations
+
+- T1 commit fac29ca6 — deviation: none. Setup also checks the exact provider and model because Pi-Bolt can silently select another model — not fixed: none
