@@ -63,6 +63,7 @@ check_tracking 'routing: on' 0
 check_tracking 'routing: off' 1
 check_tracking $'routing: on\ntracking: maybe' 1
 check_tracking $'routing: on\ntracking off' 1
+check_tracking $'routing: on\ntracking off # disabled' 1
 check_tracking $'routing: on\ntracking on' 1
 check_tracking $'routing: on\ntracking=off' 1
 check_tracking $'routing: on\ntracking = on' 1
