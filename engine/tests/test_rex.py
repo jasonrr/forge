@@ -336,16 +336,41 @@ def test_the_block_of_an_ended_program_is_absent(server):
 def test_close_tab_closes_the_listed_block_of_an_ended_program_and_sweeps(server):
     server.add("muster-ab", BLOCK, 7)
     server.blocks[BLOCK]["exited"] = True
-    server.instance = "other"  # a restarted server: the address says nothing about this block
-    rex.close_tab(rex.key(ADDRESS))
-    assert BLOCK in server.blocks
-    server.instance = "i"
     server.failures[("block", "close")] = (1, "")
     with pytest.raises(NotReady):
         rex.close_tab(rex.key(ADDRESS))
     server.failures.clear()
     rex.close_tab(rex.key(ADDRESS))
     assert (server.blocks, server.sessions) == ({}, {})
+
+
+def test_close_tab_leaves_the_ended_block_of_another_server_process(server):
+    server.add("work", BLOCK, 7)
+    server.blocks[BLOCK]["exited"] = True
+    server.instance = "other"  # a restarted server: the address says nothing about this block
+    rex.close_tab(rex.key(ADDRESS))
+    assert BLOCK in server.blocks
+
+
+def test_sweep_closes_only_ended_blocks_of_musters_own_sessions(server):
+    ended = {"muster-ab": block_id(1), "muster-analysis-cd": block_id(2), "work": block_id(3), "muster-notes": block_id(4)}
+    for pid, (label, block) in enumerate(ended.items(), 11):
+        server.add(label, block, pid)
+        server.blocks[block]["exited"] = True
+    server.add("muster-analysis-cd", block_id(5), 15, login=True)  # the shell beside an ended Claude
+    server.add("muster-ef", block_id(6), 16)
+    rex.sweep(SERVER)
+    assert set(server.blocks) == {block_id(n) for n in (3, 4, 5, 6)}
+    assert set(server.sessions.values()) == {"muster-analysis-cd", "work", "muster-notes", "muster-ef"}
+
+
+@pytest.mark.parametrize("failure", [(1, ""), (0, "{}"), (0, json.dumps({"child": None, "last_exit": {"exit_code": 0}}))])
+def test_sweep_leaves_a_block_whose_end_is_not_proven(server, failure):
+    server.add("muster-ab", BLOCK, 7)
+    server.blocks[BLOCK]["exited"] = True
+    server.failures[("block", "call")] = failure
+    rex.sweep(SERVER)
+    assert BLOCK in server.blocks and server.sessions
 
 
 def test_a_session_with_a_block_of_another_flavor_is_not_swept(server):

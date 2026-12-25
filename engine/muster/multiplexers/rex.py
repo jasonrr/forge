@@ -1,8 +1,8 @@
 """Rex blocks are addressed by server, server process (instance), block and child process incarnation, never a label.
 
-No call here types into a terminal. Known limit: a run whose agent ended by itself is not closed by `close_tab`
-(`stopping.close_session` skips an absent pane), so its session and the listed block of the ended program stay until
-a `close_tab` of that address.
+No call here types into a terminal. A run whose agent ended by itself is not closed by `close_tab`
+(`stopping.close_session` skips an absent pane): its session and the listed block of the ended program stay until the
+next `sweep`, which every launch and every `close_tab` makes.
 """
 
 import base64
@@ -527,10 +527,17 @@ def close_argv(rec):
 
 
 def sweep(endpoint):
-    """A session stays listed after its last block is gone: end each muster session that has none."""
+    """In muster's own sessions only: close each block whose program ended, which Rex still lists, then end each session
+    with no block left. Best effort: a failure is logged."""
     try:
         for session_id, label in sessions(endpoint).items():
-            if ours(label) and not blocks(endpoint, session_id, every=True):
+            if not ours(label):
+                continue
+            for block_id in blocks(endpoint, session_id):
+                done = native(endpoint, "block", "call", "-b", block_id, "process")
+                if done[0] != 3 and answer(done, "block process", running) is None:  # 3: already gone
+                    native(endpoint, "block", "close", block_id)
+            if not blocks(endpoint, session_id, every=True):
                 if native(endpoint, "kill", session_id)[0] not in (0, 3):  # 3: already ended
                     core.log("rex", f"could not end the empty session {label}")
     except core.CommandError as error:
