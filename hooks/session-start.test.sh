@@ -12,6 +12,10 @@ printf '# dev loop\nrouting: on\n' > "$t/old/.claude/tally-dev-loop.md"
 printf '# dev loop\nrouting: off\n' > "$t/off/.claude/dev-loop.md"
 printf 'routing: on\n' > "$t/locked/.claude/dev-loop.md"; chmod 000 "$t/locked/.claude/dev-loop.md"
 printf 'routing: on\n' > "$t/locked/.claude/tally-dev-loop.md"
+printf 'routing: on\ntracking: off\n' > "$t/new/.claude/dev-loop.md"
+run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>")' >/dev/null
+printf 'routing: off\ntracking: on\n' > "$t/off/.claude/dev-loop.md"
+[ -z "$(run "$t/off")" ] || { echo "tracking enabled routing context"; exit 1; }
 run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("/forge:plan") and test("<dev-loop>") and (test("tally") | not)' >/dev/null
 run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("question dialog tool")' >/dev/null
 run "$t/old" | jq -e '.hookSpecificOutput.additionalContext | test("/forge:build")' >/dev/null
