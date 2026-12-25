@@ -90,11 +90,12 @@ test("what a row says is true: over with an open pull request, idle for a day, w
 // Visits every state that a model can reach, breadth first. A world holds real objects that cannot be copied, so each state is made again from its steps.
 // actions: { name, params, can?, pre?, apply, post? }. can false: it cannot happen there, and is not tried. pre false: it is tried, and must change nothing.
 // post gives what is wrong, or null. liveness: { name, by, from, to }: from each state with from, the actions named in by must be able to reach one with to.
+const fault = (name, why) => (f) => f.name === name && (why === undefined || f.why === why);
 function walk({ init, view, actions, invariants, liveness, until = null }) { // until: the fault that is looked for: the search ends when it is found
   const first = view(init()), nodes = new Map([[JSON.stringify(first), { view: first, steps: [], next: [] }]]), edges = [], fails = [];
   const fail = (name, steps, why) => fails.push({ name, why, steps: steps.map(([a, p]) => a.name + " " + JSON.stringify(p)) });
   for (const node of nodes.values()) { // the Map grows while it is read
-    if (until && fails.some((f) => f.name === until)) return { nodes, edges, fails };
+    if (until && fails.some(until)) return { nodes, edges, fails };
     for (const i of invariants) if (!i.holds(node.view)) fail(i.name, node.steps, "does not hold");
     for (const a of actions) for (const p of a.params) {
       if (a.can && !a.can(node.view, p)) continue;
@@ -117,6 +118,13 @@ function walk({ init, view, actions, invariants, liveness, until = null }) { // 
   }
   return { nodes, edges, fails };
 }
+
+test("walk stops at the requested fault, passing an earlier one with the same name", () => {
+  const action = { name: "advance", params: [1], apply: (w) => w.n++, post: (_, n) => n === 2 ? "wanted" : "other" };
+  const { fails } = walk({ init: () => ({ n: 0 }), view: (w) => Math.min(w.n, 3), actions: [action], invariants: [], liveness: [],
+    until: fault("postcondition: advance", "wanted") });
+  assert.deepEqual(fails.map((f) => f.why), ["other", "wanted"]);
+});
 
 // The page of plain objects of app.test.js: what taps.js reads of a form and its buttons.
 const button = (label, { name = "", value = "", off = false } = {}) => { const b = { name, value, disabled: off, isConnected: true, firstChild: { nodeType: 3, data: label }, classes: new Set(), attrs: {},
@@ -258,7 +266,7 @@ test("a tap: the walk sees a defect: an end() that leaves a button off", () => {
 
 test("a tap: the walk sees a defect: a tap that turns off only its own form, so the same request is answered twice", () => {
   const alone = (root) => tapsOf({ querySelectorAll: (s) => root.querySelectorAll(s).filter((f) => f.closest("[data-row]")) }); // it sees the rows only, not the open track
-  const { fails } = walk({ init: () => page(alone), view, actions: ACTIONS, invariants: INVARIANTS, liveness: [] });
+  const { fails } = walk({ init: () => page(alone), view, actions: ACTIONS, invariants: INVARIANTS, liveness: [], until: fault("precondition: press the same answer elsewhere") });
   assert.ok(fails.some((x) => x.name === "precondition: press the same answer elsewhere"));
 });
 
@@ -291,7 +299,7 @@ const INVARIANTS2 = [
   { name: "invariant: a question can be answered only while it is open, in each place", holds: (v) => v.forms.every((f) => f.off === (v.state !== "open")) },
   { name: "invariant: the look of a tap is there only while an answer is on its way", holds: (v) => v.forms.every((f) => f.held === tapped(v) && (tapped(v) || f.text === "Send")) },
 ];
-const walk2 = (tapsFrom) => walk({ init: () => page2(tapsFrom), view: view2, actions: ACTIONS2, invariants: INVARIANTS2, liveness: [] });
+const walk2 = (tapsFrom, until) => walk({ init: () => page2(tapsFrom), view: view2, actions: ACTIONS2, invariants: INVARIANTS2, liveness: [], until });
 
 test("a question: the walk makes each step of its table, no other, and holds its rules", () => {
   const { nodes, edges, fails } = walk2();
@@ -302,7 +310,7 @@ test("a question: the walk makes each step of its table, no other, and holds its
 });
 
 test("a question: the walk sees a defect: an answer that ran lets the question go while it is still drawn (#907)", () => {
-  const { fails } = walk2((root) => { const taps = tapsOf(root); return { ...taps, end: (id) => taps.end(id) }; });
+  const { fails } = walk2((root) => { const taps = tapsOf(root); return { ...taps, end: (id) => taps.end(id) }; }, fault(INVARIANTS2[0].name));
   assert.ok(fails.some((x) => x.name === INVARIANTS2[0].name));
 });
 
@@ -398,11 +406,12 @@ test("where: the walk makes each step of the table and no other, and reaches eac
 
 test("where: the walk sees a defect: a view that forgets the filter", () => {
   const broken = STEPS3.map((s) => (s.name === "pick a view" ? { ...s, apply: moves((at, v) => ({ ...toView(at, v), repo: null })) } : s));
-  assert.ok(walk({ init: () => place3(), view: view3, actions: steps3(VIEWS3, broken), invariants: INVARIANTS3, liveness: [] }).fails.some((f) => f.name === "postcondition: pick a view" && f.why === "it changed repo"));
+  const until = fault("postcondition: pick a view", "it changed repo");
+  assert.ok(walk({ init: () => place3(), view: view3, actions: steps3(VIEWS3, broken), invariants: INVARIANTS3, liveness: [], until }).fails.some(until));
 });
 
 test("where: the walk sees a defect: a Floor with no room, one that is dropped with its room, a choice that a resize forgets, an address that names no view, a rail that the width does not force, a choice of the rail that a resize drops, a Back that leads to the new view, a row of the Backlog that is stored for Home, and a view that goes with the filter", () => {
-  const fails = (name, logic, steps) => assert.ok(walkF(logic, [], steps, name).fails.some((f) => f.name === name), name);
+  const fails = (name, logic, steps) => assert.ok(walkF(logic, [], steps, fault(name)).fails.some((f) => f.name === name), name);
   const drawn = (f) => ({ shownAt(...asked) { const s = shownAt(...asked); return { ...s, ...f.call(this, s) }; } });
   fails("each column of a drawn Floor has room", drawn((s) => drawnOf(s.at, s.width + FLOOR + 56)));
   fails("a Floor that is not offered is not drawn, and one that is offered and chosen is", drawn((s) => ({ floor: s.at.shape === "floor" })));
@@ -669,7 +678,7 @@ const NOPICS = { "add a picture": [], "a picture is saved": [], "a picture is no
 const ONE = { ...NOPICS, open: [DOORS[1], DOORS[3]], "pick a repo": [], "the picked issue closes": [] }, TWO = { ...NOPICS, open: [DOORS[0], DOORS[2]], type: [TEXT, "And that", ""], "pick an agent": [], "pick a place": ["terminal", "sandboxed"], "the picked issue closes": [], "a place opens or closes": [] };
 const LIST = { ...NOPICS, open: [DOORS[1], DOORS[3]], "pick a repo": [], "pick an issue": [7, 9], "pick a place": [], "pick an agent": [], "a place opens or closes": [] };
 const PICS = { open: [DOORS[1]], type: [TEXT, ""], "pick a repo": [], "pick an issue": [], "pick a place": [], "pick an agent": [], "a place opens or closes": [], "the picked issue closes": [] }, PICS2 = { ...PICS, open: [DOORS[1], DOORS[2]], "pick a repo": ["/r/a", "/r/b"] };
-const walk4 = (part, logic, live = LIVE4) => walk({ init: () => world4(logic), view: view4, actions: STEPS4.map((s) => ({ ...s, params: part[s.name] ?? s.params })), invariants: INVARIANTS4, liveness: live });
+const walk4 = (part, logic, until) => walk({ init: () => world4(logic), view: view4, actions: STEPS4.map((s) => ({ ...s, params: part[s.name] ?? s.params })), invariants: INVARIANTS4, liveness: until ? [] : LIVE4, until });
 const seen4 = [walk4(ONE), walk4(TWO), ...Object.keys(SHAPES).map((issues) => walk4(LIST, { issues, slow: true })), walk4(PICS), walk4(PICS, { slow: true }), walk4(PICS2)], nodes4 = seen4.flatMap((s) => [...s.nodes.values()]), edges4 = seen4.flatMap((s) => s.edges);
 
 test("start work: no step breaks its rule, and every start that is on its way ends", () => assert.deepEqual(seen4.flatMap((s) => s.fails).slice(0, 5), []));
@@ -684,17 +693,21 @@ test("start work: the walk makes each step of the table and no other, from and t
 });
 
 test("start work: the walk sees a defect: a dialog that opens with a last choice that is off, a choice that takes the text, a refusal that forgets it, an issue that closed and is dropped, typing that drops the pictures, and another repo whose own pictures do not come", () => {
+  const fails = (part, logic, name, why) => {
+    const until = fault(name, why);
+    assert.ok(walk4(part, logic, until).fails.some(until), name);
+  };
   const swaps = (data, pick, saved) => { const next = startFill(data, pick, saved); return next === pick || next.place ? next : { ...next, place: data.places.find((p) => !p.off).key }; };
-  assert.ok(walk4(ONE, { fill: swaps }, []).fails.some((f) => f.name === "postcondition: open" && f.why === "a place was chosen for the person"));
+  fails(ONE, { fill: swaps }, "postcondition: open", "a place was chosen for the person");
   const forgets = (at, name, value) => { const next = startChoose(at, name, value); return name === "place" ? { ...next, pick: { ...next.pick, text: "" } } : next; };
-  assert.ok(walk4(ONE, { choose: forgets }, []).fails.some((f) => f.name === "postcondition: pick a place" && f.why === "text changed"));
-  assert.ok(walk4(ONE, { refused: (drafts, tap) => drafts.ran(tap.params, tap.pick) }, []).fails.some((f) => f.name === "postcondition: close, then open again" && f.why === "the typed text is gone"));
+  fails(ONE, { choose: forgets }, "postcondition: pick a place", "text changed");
+  fails(ONE, { refused: (drafts, tap) => drafts.ran(tap.params, tap.pick) }, "postcondition: close, then open again", "the typed text is gone");
   const drops = (data, pick, saved) => { const next = startFill(data, pick, saved); return data.issues && !data.issues.some((i) => i.number === next.issue) ? { ...next, issue: null } : next; };
-  assert.ok(walk4(LIST, { fill: drops }, []).fails.some((f) => f.name === "postcondition: the answer: refused" && f.why === "a value changed"));
+  fails(LIST, { fill: drops }, "postcondition: the answer: refused", "a value changed");
   const loses = (at, name, value) => { const next = startChoose(at, name, value); return name === "text" ? { ...next, pick: { ...next.pick, pics: [] } } : next; };
-  assert.ok(walk4(PICS, { choose: loses }, []).fails.some((f) => f.name === "postcondition: type" && f.why === "pics changed"));
+  fails(PICS, { choose: loses }, "postcondition: type", "pics changed");
   const mixes = () => { const d = startDrafts(); return { ...d, keep(params, pick, was) { const next = d.keep(params, pick, was); return next === pick ? next : d.keep(params, { ...next, pics: pick.pics }); } }; };
-  assert.ok(walk4(PICS2, { keeps: mixes }, []).fails.some((f) => f.name === "postcondition: pick a repo" && f.why === "a picture is gone"));
+  fails(PICS2, { keeps: mixes }, "postcondition: pick a repo", "a picture is gone");
 });
 
 // --- Table 5: an open track ---
@@ -764,7 +777,7 @@ const INVARIANTS5 = [
   { name: "beside the list only where the list keeps its width", holds: (v) => v.where !== "peek" || v.wide },
 ];
 const LIVE5 = [{ name: "the list can always be reached with Escape alone", by: ["Escape"], from: () => true, to: (v) => v.where === "list" }, { name: "and with the way back from every page", by: ["the way back"], from: (v) => v.where === "page", to: (v) => v.where === "list" }];
-const walk5 = (logic, live = LIVE5, steps = STEPS5) => walk({ init: () => world5(logic), view: view5, actions: steps, invariants: INVARIANTS5, liveness: live });
+const walk5 = (logic, until) => walk({ init: () => world5(logic), view: view5, actions: STEPS5, invariants: INVARIANTS5, liveness: until ? [] : LIVE5, until });
 const seen5 = walk5();
 
 test("an open track: no step breaks its rule, and there is always a way back", () => assert.deepEqual(seen5.fails.slice(0, 5), []));
@@ -776,7 +789,10 @@ test("an open track: the walk makes each step of the table and no other, and rea
 });
 
 test("an open track: the walk sees a defect: a peek that forgets its tab, a text that only the page's memory has, and a chat that is mounted before its tab was shown", () => {
-  const fails = (logic, name, why) => assert.ok(walk5(logic, []).fails.some((f) => f.name === name && (!why || f.why === why)), name);
+  const fails = (logic, name, why) => {
+    const until = fault(name, why);
+    assert.ok(walk5(logic, until).fails.some(until), name);
+  };
   fails({ toPeek: (r, path) => toPeek(toTab(r, undefined), path) }, "postcondition: j or k", "it changed tab");
   fails({ keep: false }, "the text field has its own track's text");
   fails({ chatShown: (_, d) => (d?.chat ? "s1" : null) }, "no chat stream before the chat tab was shown");

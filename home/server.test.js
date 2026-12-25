@@ -1032,24 +1032,34 @@ test("agentOf uses track instead of the start folder when set", () => {
   assert.equal(agentOf(row, {}, [{ address: "x", cwd: "/w/a", track: "/w/b" }]), null);
 });
 
-test("an idle relay stream closes when its owner moves", async () => {
+// Each poll awaits the relay and engine reads before scheduling the next one.
+const poll = async (t, seconds) => {
+  for (let i = 0; i < seconds; i++) {
+    t.mock.timers.tick(1000);
+    await new Promise(setImmediate);
+  }
+};
+
+test("an idle relay stream closes when its owner moves", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
   const relays = [{ ...RELAY }];
   const s = chatSetup({ relays });
   const e = await open(s.app);
   relays[0].track = "/w/else";
-  await wait(1200);
+  await poll(t, 1);
   assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
   assert.equal(s.st.made[0].stopped, true);
   e.close();
 });
 
-test("an idle terminal stream closes when replaced by a relay", async () => {
+test("an idle terminal stream closes when replaced by a relay", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
   const relays = [];
   const s = termSetup({ relays });
   await s.f.core.loadMuster(null, { changed() {} }, true);
   const e = await open(s.app, TEQ());
   relays.push({ ...RELAY, id: "s1" });
-  await wait(1200);
+  await poll(t, 1);
   assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
   assert.equal(s.st.made[0].stopped, true);
   e.close();
@@ -1066,14 +1076,15 @@ test("a moved relay emits no queued pieces", async () => {
   e.close();
 });
 
-test("an idle terminal stream discovers a replacement session without a page stream", async () => {
+test("an idle terminal stream discovers a replacement session without a page stream", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
   const s = termSetup();
   await s.f.core.loadMuster(null, { changed() {} }, true);
   const data = structuredClone(s.f.store.get("forge.muster."));
   s.f.core.loadMuster = async () => { s.f.store.set("forge.muster.", structuredClone(data)); };
   const e = await open(s.app, TEQ());
   data.files.runs.find((r) => r.card === "f1").chat.id = "s2";
-  await wait(6200);
+  await poll(t, 6);
   assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
   assert.equal(s.st.made[0].stopped, true);
   e.close();
