@@ -29,3 +29,4 @@ No second scheduler, transcript store, always-running agent per run, mode picker
 - T1 commit fac29ca6 — deviation: none. Setup also checks the exact provider and model because Pi-Bolt can silently select another model — not fixed: none
 - T2 commit 3788df03 — deviation: none — not fixed: none
 - T3 commit f92e90c5 — deviation: Chrome uses its own sandbox and a temporary profile with a local proxy for committed assets. The command sandbox blocked browser startup on macOS — not fixed: none
+- T4 commit c04cbd34 — deviation: A Sandboxed run without a listed worktree opens Chat alone so Home can still reach it safely — not fixed: none
