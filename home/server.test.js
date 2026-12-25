@@ -390,6 +390,8 @@ test("pickTerminal: muster's multiplexer setting names the terminal, and anythin
   for (const v of ["herdr-core", "herdr", "orca", "tmux", "relay", undefined]) assert.equal(await named(says(v)), "herdr-app", v);
   assert.equal(await named(async () => ({ code: 1, stdout: "" })), "herdr-app"); // a failed read
   assert.equal(await named(async () => { throw new Error("ENOENT"); }), "herdr-app"); // no muster
+  // serve() builds the real adapter, so its own call is held by its text: it comes before the app that answers the first request
+  assert.match(readFileSync(new URL("./server.js", import.meta.url), "utf8"), /await pickTerminal\(A\);.*\n\s*app = createApp\(/);
 });
 
 test("linksOf: --link <name>=<http or https address>, any number of times", () => {
