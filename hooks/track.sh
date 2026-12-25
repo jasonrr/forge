@@ -128,11 +128,23 @@ report() {
     [ "$reporter_started" = "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')" ] || return 0
     if [ -n "$pane" ]; then
       payload="$(jq -c --arg pane "$pane" '.address = {multiplexer: "tmux", pane: $pane}' <<<"$payload")"
-    elif [ -z "${HC_TERMINAL_ID:-}${ORCA_TERMINAL_HANDLE:-}" ] && [ "${HERDR_ENV:-}" != 1 ]; then
+    elif [ -z "${REX_BLOCK:-}${HC_TERMINAL_ID:-}${ORCA_TERMINAL_HANDLE:-}" ] && [ "${HERDR_ENV:-}" != 1 ]; then
       return 0
     fi
   fi
-  if [ "$(jq -r '.address.multiplexer // empty' <<<"$payload")" != tmux ] && [ -z "${MUSTER_RELAY:-}" ] && [ -z "${HC_TERMINAL_ID:-}" ] && { [ "${HERDR_ENV:-}" = 1 ] || [ -n "${ORCA_TERMINAL_HANDLE:-}" ]; }; then
+  # An agent in tmux can inherit REX_BLOCK, and one in Rex can inherit TMUX: only the detect proof says which.
+  if [ -z "${MUSTER_RELAY:-}" ] && [ -n "${REX_BLOCK:-}" ] && [ "$(jq -r '.address.multiplexer // empty' <<<"$payload")" != tmux ]; then
+    [ -n "$reporter_started" ] && [ "$reporter_started" = "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')" ] || return 0
+    kind="$(jq -r '.agent // empty' <<<"$payload")"
+    pane="$(muster track --detect --multiplexer rex --agent "$kind" --reporter "$native_reporter")" || pane=""
+    [ "$reporter_started" = "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')" ] || return 0
+    if [ -n "$pane" ]; then
+      payload="$(jq -c --arg pane "$pane" '.address = {multiplexer: "rex", pane: $pane}' <<<"$payload")"
+    elif [ -n "${TMUX:-}${TMUX_PANE:-}" ] && [ -z "${HC_TERMINAL_ID:-}${ORCA_TERMINAL_HANDLE:-}" ] && [ "${HERDR_ENV:-}" != 1 ]; then
+      return 0
+    fi
+  fi
+  if ! [[ "$(jq -r '.address.multiplexer // empty' <<<"$payload")" =~ ^(tmux|rex)$ ]] && [ -z "${MUSTER_RELAY:-}" ] && [ -z "${HC_TERMINAL_ID:-}" ] && { [ "${HERDR_ENV:-}" = 1 ] || [ -n "${ORCA_TERMINAL_HANDLE:-}" ]; }; then
     [ "$reporter_proven" = 1 ] || return 0
   fi
   cwd="$(jq -r '.cwd // empty' <<<"$payload")"; [ -n "$cwd" ] || cwd="$PWD"
@@ -176,7 +188,7 @@ report() {
     mux="$(jq -r '.address.multiplexer // empty' <<<"$payload")"
     pane="$(jq -r '.address.pane // empty' <<<"$payload")"
     kind="$(jq -r '.agent // empty' <<<"$payload")"
-    if [ "$mux" = orca ] || [ "$mux" = herdr ] || [ "$mux" = tmux ]; then
+    if [ "$mux" = orca ] || [ "$mux" = herdr ] || [ "$mux" = tmux ] || [ "$mux" = rex ]; then
       native=1
       to="$(muster track --resolve --multiplexer "$mux" --pane "$pane" --agent "$kind" --reporter "$native_reporter")"; rc=$?
       [ "$rc" = 0 ] || [ "$rc" = 1 ] || return 0
