@@ -112,7 +112,7 @@ def test_direct_launch_has_the_argv_as_the_blocks_child(server):
 
 @pytest.mark.parametrize("code", [0, 3])
 def test_an_ended_child_is_absent_and_close_leaves_nothing(server, code):
-    _, address = direct(server, ["/bin/sh", "-c", f"sleep 1; exit {code}"])
+    _, address = direct(server, ["/bin/sh", "-c", f"sleep 3; exit {code}"])
 
     def gone():
         try:
