@@ -29,11 +29,29 @@ function validate(values) {
     if (key === 'icon' && value && !/^[a-z0-9-]+$/.test(value)) throw new Error('Invalid icon.');
   }
 }
+function lensSection(text) {
+  const match = /^## Lenses[ \t]*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(text);
+  return match ? match[1] : text;
+}
+function replaceLenses(section, lenses) {
+  let inserted = false;
+  const result = section.replace(/^[ \t]*[-*] [^:\n]+: .*(?:\n|$)/gm, () => {
+    if (inserted) return '';
+    inserted = true;
+    return lenses ? `${lenses}\n` : '';
+  });
+  return inserted ? result : `${result}${result && !result.endsWith('\n') ? '\n' : ''}${lenses}${lenses ? '\n' : ''}`;
+}
+function updateLenses(text, lenses, requireHeading = false) {
+  const re = /(^## Lenses[ \t]*\n)([\s\S]*?)(?=^## |$(?![\s\S]))/m;
+  if (re.test(text)) return text.replace(re, (_, heading, section) => heading + replaceLenses(section, lenses));
+  return requireHeading ? `${text}${text.endsWith('\n') ? '' : '\n'}\n## Lenses\n${lenses}${lenses ? '\n' : ''}` : replaceLenses(text, lenses);
+}
 function parse(text, lensText) {
   const values = Object.fromEntries(names.map((key) => [key, text.match(new RegExp(`^${key}: ([^\\n]*)$`, 'm'))?.[1] ?? '']));
   const tracking = text.split('\n').filter((line) => /^\s*tracking(?:\s*[:=]|\s+(?:on|off)(?:\s|#|$))/.test(line));
   values.tracking = tracking.length ? (tracking.length === 1 && tracking[0] === 'tracking: on' ? 'on' : 'off') : (values.routing === 'on' ? 'on' : 'off');
-  values.lenses = lensText !== null ? lensText.split('\n').filter((line) => /^\s*[-*] [^:]+: .+$/.test(line)).join('\n') : text.match(/^## Lenses\s*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1]?.trim() ?? '';
+  values.lenses = lensText !== null ? lensSection(lensText).split('\n').filter((line) => /^\s*[-*] [^:]+: .+$/.test(line)).join('\n') : (text.match(/^## Lenses[ \t]*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1] ?? '').split('\n').filter((line) => /^[ \t]*[-*] [^:]+: .+$/.test(line)).join('\n');
   return values;
 }
 function update(text, values, oldValues) {
@@ -106,7 +124,13 @@ export function repoSettings(A, script) {
     const shared = !!sourceRef;
     return { ...info, main, source, sourceRef, file, ref, commit, text, lenses, shared, sharedLenses, values: parse(text, lenses), version: digest([source, ref, commit, text, lenses]) };
   }
-  async function read(path) { const { version, shared, sharedLenses, values, ref, file } = await state(path); return { version, shared, sharedLenses, values, base: ref.replace(/^refs\/remotes\/origin\//, ''), file }; }
+  async function read(path) {
+    const { version, shared, sharedLenses, values, ref, file, slug, path: root } = await state(path);
+    const base = ref.replace(/^refs\/remotes\/origin\//, '');
+    const prs = base ? JSON.parse(await gh(root, 'pr', 'list', '--repo', slug, '--state', 'open', '--base', base, '--json', 'headRefName,url')) : [];
+    const pending = prs.find((pr) => pr.headRefName.startsWith('forge/settings-'))?.url;
+    return { version, shared, sharedLenses, values, base, file, ...(pending ? { pending } : {}) };
+  }
   async function safePath(root, file) {
     const target = join(root, file);
     for (const part of [dirname(target), target]) if ((await exists(part))?.isSymbolicLink()) throw new Error('Settings cannot be written through a symbolic link.');
@@ -119,28 +143,27 @@ export function repoSettings(A, script) {
     if (current.shared && !share) throw new Error('These settings are shared; save them through a pull request.');
     if (current.sharedLenses && 'lenses' in values && !share) throw new Error('Review lenses are shared; save them through a pull request.');
     const original = share && !current.shared ? '# dev loop\n' : current.text || '# dev loop\n';
-    const newText = update(original, values, share && !current.shared ? parse('', null) : current.values);
+    const changes = share && !current.shared ? { ...Object.fromEntries(names.filter((key) => current.text.match(new RegExp(`^${key}: `, 'm'))).map((key) => [key, current.values[key]])), ...values } : values;
+    const newText = update(original, changes, current.values);
     const lensInFile = 'lenses' in values && current.lenses !== null;
-    const lensText = lensInFile && (!share || current.sharedLenses) ? current.lenses.replace(/^\s*[-*] [^:\n]+: .*(?:\n|$)/gm, '') : '';
-    const newLenses = lensInFile ? `${lensText.trimEnd()}\n\n${values.lenses}${values.lenses ? '\n' : ''}` : '';
-    let text = newText;
-    if ('lenses' in values && !lensInFile) {
-      const section = `## Lenses\n${values.lenses}${values.lenses ? '\n' : ''}`;
-      text = /^## Lenses\s*$/m.test(text) ? text.replace(/^## Lenses\s*\n[\s\S]*?(?=^## |$(?![\s\S]))/m, () => section) : `${text}\n${section}`;
-    }
+    const lensText = lensInFile && (!share || current.sharedLenses) ? current.lenses : '';
+    const newLenses = lensInFile ? updateLenses(lensText, values.lenses) : '';
+    const text = 'lenses' in values && !lensInFile ? updateLenses(newText, values.lenses, true) : newText;
+    const writeSettings = Object.keys(values).some((key) => key !== 'lenses') || !lensInFile;
     const target = await safePath(current.main, current.file);
     const lensTarget = lensInFile ? await safePath(current.main, 'docs/review-lenses.md') : null;
+    const exclude = (await git(current.path, 'rev-parse', '--git-path', 'info/exclude')).trim();
+    const excludePath = resolve(current.path, exclude);
+    if ((await exists(excludePath))?.isSymbolicLink()) throw new Error('The local exclude file is a symbolic link.');
+    const oldExclude = await missing(excludePath) ?? '';
+    const additions = ['.claude/worktrees/', '.claude/dispatch-log.md', ...(!share && writeSettings ? [current.file] : []), ...(!share && lensTarget ? ['docs/review-lenses.md'] : [])].filter((f) => !oldExclude.split('\n').includes(`/${f}`));
+    if (additions.length) await writeFile(excludePath, `${oldExclude}${oldExclude && !oldExclude.endsWith('\n') ? '\n' : ''}${additions.map((f) => `/${f}\n`).join('')}`);
     if (!share) {
-      if (await exists(target) && !current.source) throw new Error('An existing settings file would be overwritten.');
-      const exclude = (await git(current.path, 'rev-parse', '--git-path', 'info/exclude')).trim();
-      const excludePath = resolve(current.path, exclude);
-      if ((await exists(excludePath))?.isSymbolicLink()) throw new Error('The local exclude file is a symbolic link.');
-      const oldExclude = await missing(excludePath) ?? '';
-      const additions = [current.file, ...(lensTarget ? ['docs/review-lenses.md'] : [])].filter((f) => !oldExclude.split('\n').includes(`/${f}`));
-      if (additions.length) await writeFile(excludePath, `${oldExclude}${oldExclude && !oldExclude.endsWith('\n') ? '\n' : ''}${additions.map((f) => `/${f}\n`).join('')}`);
-      await mkdir(dirname(target), { recursive: true });
+      if (writeSettings && await exists(target) && !current.source) throw new Error('An existing settings file would be overwritten.');
+      if (lensTarget && !current.sharedLenses && (await A.exec('git', ['ls-files', '--error-unmatch', '--', 'docs/review-lenses.md'], { cwd: current.path })).code === 0) throw new Error('The review lenses file is tracked on this checkout.');
+      if (writeSettings) await mkdir(dirname(target), { recursive: true });
       if ((await state(path)).version !== version) throw stale();
-      await writeFile(target, text, 'utf8');
+      if (writeSettings) await writeFile(target, text, 'utf8');
       if (lensTarget) await writeFile(lensTarget, newLenses, 'utf8');
       return {};
     }
@@ -157,7 +180,7 @@ export function repoSettings(A, script) {
         const oid = (await command('git', ['hash-object', '-w', '--stdin'], current.path, content)).trim();
         await indexed('update-index', '--add', '--cacheinfo', `100644,${oid},${file}`);
       };
-      await add(current.file, text);
+      if (writeSettings) await add(current.file, text);
       if (lensInFile) await add('docs/review-lenses.md', newLenses);
       const tree = (await indexed('write-tree')).trim();
       const commit = (await command('git', ['commit-tree', tree, '-p', current.commit, '-m', 'Update Forge settings'], current.path)).trim();
@@ -166,7 +189,7 @@ export function repoSettings(A, script) {
       try {
         const pr = (await gh(current.path, 'pr', 'create', '--repo', current.slug, '--base', base, '--head', branch, '--title', 'Update Forge settings', '--body', 'Update repository settings.')).trim();
         return { pr, branch };
-      } catch (e) { throw new Error(`The branch was pushed, but the pull request could not be created: ${e.message}. Open https://github.com/${current.slug}/compare/${encodeURIComponent(base)}...${encodeURIComponent(branch)}?expand=1`); }
+      } catch { const pr = `https://github.com/${current.slug}/compare/${encodeURIComponent(base)}...${encodeURIComponent(branch)}?expand=1`; throw Object.assign(new Error('The branch was pushed, but the pull request could not be created.'), { pr }); }
     } finally { await rm(temp, { recursive: true, force: true }); }
   }
   return { inspect, clone, read, save };

@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { run } from './adapter.js';
 import { repoSettings } from './repo-settings.js';
 
 const script = resolve('hooks/dev-loop.sh');
-async function fixture(t, shared = false) {
+async function fixture(t, shared = false, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'repo-settings-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const root = join(dir, 'repo'), remote = join(dir, 'remote.git');
@@ -25,11 +25,18 @@ async function fixture(t, shared = false) {
     if (cmd === 'gh') {
       if (args[0] === 'api') return { code: 0, stdout: JSON.stringify({ login: 'tester', id: 1 }), stderr: '' };
       if (args[0] === 'repo' && args[1] === 'view') return { code: 0, stdout: JSON.stringify({ nameWithOwner: 'owner/repo', defaultBranchRef: { name: 'trunk' }, url: 'https://github.com/owner/repo' }), stderr: '' };
-      if (args[0] === 'pr' && args[1] === 'create') return { code: 0, stdout: 'https://github.com/owner/repo/pull/1\n', stderr: '' };
+      if (args[0] === 'pr' && args[1] === 'list') return { code: 0, stdout: JSON.stringify(options.pending ?? []), stderr: '' };
+      if (args[0] === 'pr' && args[1] === 'create') return options.failPr ? { code: 1, stdout: '', stderr: 'secret command details' } : { code: 0, stdout: 'https://github.com/owner/repo/pull/1\n', stderr: '' };
+      if (args[0] === 'repo' && args[1] === 'clone') {
+        const result = await run('git', ['clone', '-b', 'main', remote, args[3]]);
+        await run('git', ['remote', 'set-url', 'origin', 'https://github.com/owner/repo.git'], { cwd: args[3] });
+        return result;
+      }
+      throw new Error(`Unexpected gh call: ${args.join(' ')}`);
     }
     return run(cmd, args, opts);
   } };
-  return { root, git, api: repoSettings(A, script) };
+  return { dir, root, git, api: repoSettings(A, script) };
 }
 
 test('personal settings preserve unrelated text and detect stale versions', async (t) => {
@@ -135,4 +142,97 @@ test('publishing personal lenses does not include private document text', async 
   const result = await api.save({ path: root, version: before.version, values: { lenses: '- safety: Check changes.' }, share: true });
   const text = (await git('show', `refs/remotes/origin/${result.branch}:docs/review-lenses.md`)).stdout;
   assert.doesNotMatch(text, /Secret notes|Private|private/); assert.match(text, /- safety: Check changes/);
+});
+
+
+test('personal saves exclude scratch entries', async (t) => {
+  const { root, api, git } = await fixture(t);
+  const before = await api.read(root);
+  await api.save({ path: root, version: before.version, values: { mode: 'auto' }, share: false });
+  const exclude = (await git('rev-parse', '--git-path', 'info/exclude')).stdout.trim();
+  const text = await readFile(join(root, exclude), 'utf8');
+  assert.match(text, /\/\.claude\/worktrees\//); assert.match(text, /\/\.claude\/dispatch-log\.md/);
+});
+
+test('read reports an open settings PR for the reader base', async (t) => {
+  const { root, api } = await fixture(t, true, { pending: [
+    { headRefName: 'other', url: 'https://github.com/owner/repo/pull/1' },
+    { headRefName: 'forge/settings-abc', url: 'https://github.com/owner/repo/pull/2' }
+  ] });
+  assert.equal((await api.read(root)).pending, 'https://github.com/owner/repo/pull/2');
+});
+
+test('clone checks destination and returns the inspected checkout', async (t) => {
+  const { dir, api } = await fixture(t);
+  const path = join(dir, 'clone');
+  const result = await api.clone({ slug: 'owner/repo', path });
+  assert.equal(result.slug, 'owner/repo'); assert.equal(result.path, await realpath(path));
+  await assert.rejects(api.clone({ slug: 'owner/repo', path }), /already exists/);
+});
+
+test('PR failure supplies a recovery URL without exposing command output', async (t) => {
+  const { root, api } = await fixture(t, true, { failPr: true });
+  const before = await api.read(root);
+  await assert.rejects(api.save({ path: root, version: before.version, values: { mode: 'auto' }, share: true }), (error) => {
+    assert.match(error.pr, /^https:\/\/github\.com\/owner\/repo\/compare\/main\.\.\./);
+    assert.doesNotMatch(error.message, /secret command details/); return true;
+  });
+});
+
+test('editing existing shared lenses alone does not create dev-loop settings', async (t) => {
+  const { root, api, git } = await fixture(t);
+  await mkdir(join(root, 'docs')); await writeFile(join(root, 'docs/review-lenses.md'), '# Review\n\n- old: Check old.\n');
+  await git('add', 'docs/review-lenses.md'); await git('commit', '-m', 'lenses'); await git('push');
+  const before = await api.read(root);
+  const result = await api.save({ path: root, version: before.version, values: { lenses: '- new: Check new.' }, share: true });
+  assert.notEqual((await git('cat-file', '-e', `refs/remotes/origin/${result.branch}:.claude/dev-loop.md`)).code, 0);
+});
+
+test('dev-loop lens edits preserve other Markdown sections and their lists', async (t) => {
+  const { root, api, git } = await fixture(t, true);
+  await writeFile(join(root, '.claude/dev-loop.md'), '# settings\n\n## Lenses\n- old: Old check.\n\n## Notes\n- keep: Other list.\n');
+  await git('add', '.claude/dev-loop.md'); await git('commit', '-m', 'notes'); await git('push');
+  const before = await api.read(root);
+  const result = await api.save({ path: root, version: before.version, values: { lenses: '- new: New check.' }, share: true });
+  const text = (await git('show', `refs/remotes/origin/${result.branch}:.claude/dev-loop.md`)).stdout;
+  assert.match(text, /## Notes\n- keep: Other list\./); assert.match(text, /- new: New check\./);
+});
+
+
+test('inline lens updates preserve subsequent settings and other section lists', async (t) => {
+  const { root, api, git } = await fixture(t, true);
+  await writeFile(join(root, '.claude/dev-loop.md'), 'routing: on\n## Lenses\n- old: Old check.\ntracking: off\n## Notes\n- keep: Other list.\n');
+  await git('add', '.claude/dev-loop.md'); await git('commit', '-m', 'inline'); await git('push');
+  const before = await api.read(root);
+  const result = await api.save({ path: root, version: before.version, values: { lenses: '- new: New check.' }, share: true });
+  const text = (await git('show', `refs/remotes/origin/${result.branch}:.claude/dev-loop.md`)).stdout;
+  assert.match(text, /tracking: off/); assert.match(text, /- keep: Other list/);
+});
+
+test('publishing personal settings includes known values but not unrelated text', async (t) => {
+  const { root, api, git } = await fixture(t);
+  await mkdir(join(root, '.claude')); await writeFile(join(root, '.claude/dev-loop.md'), 'routing: on\ntracking: off\nprivate: secret\n');
+  const before = await api.read(root);
+  const result = await api.save({ path: root, version: before.version, values: { mode: 'auto' }, share: true });
+  const text = (await git('show', `refs/remotes/origin/${result.branch}:.claude/dev-loop.md`)).stdout;
+  assert.match(text, /routing: on/); assert.match(text, /tracking: off/); assert.doesNotMatch(text, /private/);
+});
+
+test('never overwrite lenses tracked on the checkout but absent on the reader base', async (t) => {
+  const { root, api, git } = await fixture(t);
+  await git('checkout', '-b', 'topic'); await mkdir(join(root, 'docs'));
+  await writeFile(join(root, 'docs/review-lenses.md'), '- old: Tracked.\n');
+  await git('add', 'docs/review-lenses.md'); await git('commit', '-m', 'topic lenses');
+  const before = await api.read(root);
+  await assert.rejects(api.save({ path: root, version: before.version, values: { lenses: '- new: New.' }, share: false }), /tracked/);
+  assert.equal(await readFile(join(root, 'docs/review-lenses.md'), 'utf8'), '- old: Tracked.\n');
+});
+
+test('shared saves also exclude scratch entries locally', async (t) => {
+  const { root, api, git } = await fixture(t, true);
+  const before = await api.read(root);
+  await api.save({ path: root, version: before.version, values: { mode: 'auto' }, share: true });
+  const exclude = (await git('rev-parse', '--git-path', 'info/exclude')).stdout.trim();
+  const text = await readFile(join(root, exclude), 'utf8');
+  assert.match(text, /\/\.claude\/worktrees\//); assert.match(text, /\/\.claude\/dispatch-log\.md/);
 });
