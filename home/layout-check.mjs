@@ -1,8 +1,9 @@
 // Draws web Home's pages from a seeded server in headless Chrome at a phone width, a desktop width and a phone held sideways, and fails on the layout faults no other test sees.
-// node home/layout-check.mjs [--require] [--shots <dir>]. Exit 0: every rule holds (or no Chrome, unless --require). Exit 1: one line for each broken rule.
+// node home/layout-check.mjs [--part layout|interactions] [--require] [--shots <dir>]. Exit 0: every rule holds (or no Chrome, unless --require). Exit 1: one line for each broken rule.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { parseArgs } from "node:util";
 import zlib from "node:zlib";
 import { delimiter, join } from "node:path";
 import { createApp, serve } from "./server.js";
@@ -10,7 +11,15 @@ import { fakeCore, fakeStream, seed } from "./fake.js";
 import { emptyData } from "./load.js";
 import { MOCK_LIST } from "./model.js";
 
-const argv = process.argv.slice(2), require = argv.includes("--require"), shots = argv.includes("--shots") ? argv[argv.indexOf("--shots") + 1] : null;
+let part, require, shots;
+try {
+  ({ values: { part, require, shots } } = parseArgs({ options: { part: { type: "string" }, require: { type: "boolean" }, shots: { type: "string" } } }));
+  if (part !== undefined && !["layout", "interactions"].includes(part)) throw new Error("Unknown part");
+} catch {
+  console.error("Usage: node home/layout-check.mjs [--part layout|interactions] [--require] [--shots <dir>]");
+  process.exit(2);
+}
+
 const SIZES = [{ w: 390, h: 844 }, { w: 1280, h: 844 }, { w: 844, h: 390 }, { w: 1280, h: 500 }, { w: 390, h: 500, only: "chat" }]; // a phone, a desktop, a phone held sideways, a low desktop window, a phone with its keyboard up (only: the pages whose name ends so)
 
 const findChrome = () => {
@@ -313,31 +322,14 @@ const PAGES = [...LISTS, ["open", "/", [".hopen dl.hand"]], ["start", "/start?re
 async function main() {
   const chrome = findChrome();
   if (!chrome) { console.log("layout-check: no Chrome found, skipped"); return require ? 1 : 0; }
-  const dir = mkdtempSync(join(tmpdir(), "layout-check-")), picDir = mkdtempSync(join(tmpdir(), "layout-pictures-")), png = join(realpathSync(picDir), "shot.png"), lines = [];
-  writeFileSync(png, flatPng());
-  let server, proc, ws;
-  try {
-    const seeded = build(png, realpathSync(picDir));
-    server = await serve({ port: 0, allow: [], origin: "", app: seeded.app });
-    const base = "http://127.0.0.1:" + server.servers[0].address().port, releaseBase = "http://127.0.0.1:" + server.release[0].address().port;
-    proc = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir, "--no-first-run", "--no-sandbox", "--disable-gpu", "about:blank"], { stdio: "ignore" });
-    let port;
-    for (let i = 0; i < 300 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { port = readFileSync(join(dir, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch {} }
-    if (!port) throw new Error("Chrome did not start");
-    const pages = await (await fetch("http://127.0.0.1:" + port + "/json")).json();
-    ws = new WebSocket(pages.find((p) => p.type === "page").webSocketDebuggerUrl);
-    await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error("DevTools socket failed")); });
-    let id = 0; const wait = new Map(), events = [];
-    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } else events.push(d); };
-    const send = (method, params = {}, sessionId) => new Promise((r, j) => { wait.set(++id, (d) => (d.error ? j(new Error(method + ": " + d.error.message)) : r(d.result))); ws.send(JSON.stringify({ id, method, params, sessionId })); });
-    const run = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
-    const settle = () => run("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))"); // Preact's effects run after the next frame
-    const until = async (cond, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms && !(await run(cond))) await new Promise((r) => setTimeout(r, 50)); };
-    await send("Page.enable"); await send("Log.enable"); await send("Runtime.enable"); await send("Network.enable");
-    await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__es=0;window.EventSource=class extends EventSource{constructor(u){super(u);window.__es++}};window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')));window.__messages=[];addEventListener('message',e=>__messages.push(e.data));if(!sessionStorage['walk.saved'])Object.defineProperty(window,'caches',{value:{open:()=>Promise.reject(new Error('off'))}})" });
-    if (shots) mkdirSync(shots, { recursive: true });
-    // The track waits for an answer to a request of its own (rq9), or not.
-    const asks = (on) => { const l = seeded.files.requests, i = l.findIndex((r) => r.id === "rq9"); if (i >= 0) l.splice(i, 1); if (on) l.push({ ...l.find((r) => r.id === "rq1"), id: "rq9", run_card: "c9", questions: [{ text: "The preview is ready. Should the change include archived invoices from every account, including accounts that are no longer active?" }] }); Object.assign(seeded.run, { runState: on ? "ready" : undefined, actor: on ? "human" : undefined }); };
+  if (shots) mkdirSync(shots, { recursive: true });
+  const lines = [];
+  if (part !== "interactions") await check(chrome, layout);
+  if (part !== "layout") await check(chrome, interactions);
+  for (const l of new Set(lines)) console.log(l);
+  return lines.length ? 1 : 0;
+
+  async function layout({ seeded, asks, base, releaseBase, events, send, run, until }) {
     for (const { w: width, h: height, only = "" } of SIZES) {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 900 });
       await send("Emulation.setTouchEmulationEnabled", { enabled: width < 900 }); // a finger: pointer:coarse
@@ -394,7 +386,8 @@ async function main() {
           const frame = await run("(() => { const f = document.querySelector('.tmf'), b = f.getBoundingClientRect(), p = f.closest('.tpane').getBoundingClientRect(); return { high: b.height, wide: b.width, pane: p.width, sealed: f.contentDocument === null }; })()");
           if (frame.high < 200 || frame.wide > frame.pane + 0.5) lines.push(width + " " + label + ": the frame is " + Math.round(frame.wide) + " x " + Math.round(frame.high) + " px in a pane of " + Math.round(frame.pane));
           if (!frame.sealed) lines.push(width + " " + label + ": the frame has Home's origin");
-          await new Promise((r) => setTimeout(r, 500));
+          // The same inline script runs on load at every size. Give its message time to arrive once per embedding.
+          if (width === SIZES[0].w) await new Promise((r) => setTimeout(r, 500));
           if (await run("__messages.includes('ran')")) lines.push(width + " " + label + ": the mockup's script ran");
         }
         for (const { method, params: p } of events) {
@@ -414,6 +407,9 @@ async function main() {
         for (const l of await run("(" + overlaps + ")()")) lines.push(width + " " + label + ": " + l);
       }
     }
+  }
+
+  async function interactions({ seeded, asks, base, png, events, send, run, until, settle }) {
     // A phone: opening a row, by a tap (in the middle on the title, where that is no link) and by Enter, near the top, the middle and the end of the first, a middle and the last group, never hides a row of another group.
     await send("Emulation.setTouchEmulationEnabled", { enabled: false }); // the walks press with a mouse and keys
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
@@ -1541,6 +1537,35 @@ async function main() {
     seeded.slow.open?.();
     await until("!document.querySelector('form.start')");
     if (await run("!!document.querySelector('form.start')")) lines.push("walk: a start that worked left its dialog open");
+  }
+}
+
+async function check(chrome, walk) {
+  const dir = mkdtempSync(join(tmpdir(), "layout-check-")), picDir = mkdtempSync(join(tmpdir(), "layout-pictures-")), png = join(realpathSync(picDir), "shot.png");
+  writeFileSync(png, flatPng());
+  let server, proc, ws;
+  try {
+    const seeded = build(png, realpathSync(picDir));
+    server = await serve({ port: 0, allow: [], origin: "", app: seeded.app });
+    const base = "http://127.0.0.1:" + server.servers[0].address().port, releaseBase = "http://127.0.0.1:" + server.release[0].address().port;
+    proc = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir, "--no-first-run", "--no-sandbox", "--disable-gpu", "about:blank"], { stdio: "ignore" });
+    let port;
+    for (let i = 0; i < 300 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { port = readFileSync(join(dir, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch {} }
+    if (!port) throw new Error("Chrome did not start");
+    const pages = await (await fetch("http://127.0.0.1:" + port + "/json")).json();
+    ws = new WebSocket(pages.find((p) => p.type === "page").webSocketDebuggerUrl);
+    await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error("DevTools socket failed")); });
+    let id = 0; const wait = new Map(), events = [];
+    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } else events.push(d); };
+    const send = (method, params = {}, sessionId) => new Promise((r, j) => { wait.set(++id, (d) => (d.error ? j(new Error(method + ": " + d.error.message)) : r(d.result))); ws.send(JSON.stringify({ id, method, params, sessionId })); });
+    const run = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
+    const settle = () => run("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))"); // Preact's effects run after the next frame
+    const until = async (cond, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms && !(await run(cond))) await new Promise((r) => setTimeout(r, 50)); };
+    await send("Page.enable"); await send("Log.enable"); await send("Runtime.enable"); await send("Network.enable");
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__es=0;window.EventSource=class extends EventSource{constructor(u){super(u);window.__es++}};window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')));window.__messages=[];addEventListener('message',e=>__messages.push(e.data));if(!sessionStorage['walk.saved'])Object.defineProperty(window,'caches',{value:{open:()=>Promise.reject(new Error('off'))}})" });
+    // The track waits for an answer to a request of its own (rq9), or not.
+    const asks = (on) => { const l = seeded.files.requests, i = l.findIndex((r) => r.id === "rq9"); if (i >= 0) l.splice(i, 1); if (on) l.push({ ...l.find((r) => r.id === "rq1"), id: "rq9", run_card: "c9", questions: [{ text: "The preview is ready. Should the change include archived invoices from every account, including accounts that are no longer active?" }] }); Object.assign(seeded.run, { runState: on ? "ready" : undefined, actor: on ? "human" : undefined }); };
+    await walk({ seeded, asks, base, releaseBase, png, events, send, run, until, settle });
   } finally {
     try { ws?.close(); } catch {}
     proc?.kill();
@@ -1549,8 +1574,6 @@ async function main() {
     rmSync(picDir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // Chrome can still write there for a moment
   }
-  for (const l of new Set(lines)) console.log(l);
-  return lines.length ? 1 : 0;
 }
 
 process.exit(await main());
