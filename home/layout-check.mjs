@@ -696,6 +696,14 @@ async function main() {
       const path9 = beside ? "/?peek=/w/feat-x&tab=chat" : chat9, size9 = width + "x" + height + (beside ? "-peek" : "");
       await go(path9 + "&in=herdr", shown9);
       await run("document.querySelector('#meta').textContent = 'claude · Sonnet 5.6 · terminal · 42% of context'");
+      const placeholderOverflow = await run("(" + (() => {
+        const field = document.querySelector(".entry textarea"), original = field.placeholder;
+        field.placeholder = "Message claude… It reaches the agent when this turn ends.";
+        const overflow = field.scrollHeight - field.clientHeight;
+        field.placeholder = original;
+        return overflow;
+      }) + ")()");
+      if (placeholderOverflow > 0) lines.push("chat " + size9 + ": the empty message field scrolls by " + placeholderOverflow + " px");
       if (mobile) for (const fault of await run("(" + (() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect(), label = document.querySelector("#reconnecting");
         const height = box("#log").height, faults = [];
@@ -741,7 +749,7 @@ async function main() {
     await tap("Enter", "\r");
     await sure("Enter never stops", "document.querySelector('#stop:enabled').checkVisibility() && !document.querySelector('.pend')");
     await send("Input.insertText", { text: "Long reply ".repeat(100) });
-    await sure("a long draft scrolls and restores Send", "document.querySelector('.entry .round:enabled').checkVisibility() && document.querySelector('#stop').hidden && document.querySelector('.entry textarea').scrollHeight > 400");
+    await sure("a long draft scrolls and restores Send", "document.querySelector('.entry .round:enabled').checkVisibility() && document.querySelector('#stop').hidden && ((field) => field.scrollHeight > 400 && field.scrollHeight > field.clientHeight)(document.querySelector('.entry textarea'))");
     await run("document.querySelector('#more').click();document.querySelector('#stopDraft').focus()");
     seeded.emit(JSON.stringify({ n: 12, kind: "state", state: "idle" }));
     await sure("a disappearing Stop gives focus back", "document.activeElement.id === 'more' && !document.querySelector(':popover-open')");

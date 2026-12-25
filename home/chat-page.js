@@ -12,6 +12,7 @@ export const CHAT_CSS = themed(":root{--ok:light-dark(#10b981,#34d399);--fail:li
 .shell:focus-within{outline:1px solid var(--f-mid)}
 .entry,.chatmeta{display:flex;align-items:end;gap:4px}
 .compose .shell .entry textarea{field-sizing:content;min-width:0;flex:1;padding:8px 3px;min-height:38px;max-height:min(24dvh,168px);overflow:auto;border:0;background:transparent;font-size:16px;line-height:22px;resize:none;outline:0}
+.compose .shell .entry textarea:placeholder-shown{max-height:none}
 .entry textarea::placeholder{color:var(--f-mute)}
 #entry button{background:transparent}
 .entry button{display:grid;place-items:center;width:38px;height:38px;padding:0;border-radius:50%;color:var(--f-mid)}
