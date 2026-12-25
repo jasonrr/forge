@@ -314,10 +314,8 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false, find 
     : { label: "Clear filters", href: placeHref(clearFilters(at)) } };
   if (at.view === "done") return rows.length ? { kind: "rows", groups: [{ key: "done", rows }] }
     : { kind: "nodone", title: `Nothing was merged${where} this week.`, text: "A track shows here after its change is merged and live.", act: { label: "See what is running now", href: placeHref(toView(at, "home")) } };
-  if (!rows.length) return known ? { kind: "idle", title: "Idle", text: "A track shows here from its first prompt until it is live.", act: { label: "Start work in " + known, start: repo } }
-    : { kind: "first", title: "No agent is at work.", text: "Home shows each agent’s work in your repos, and what needs you.", act: { label: "Start work", start: null } };
   const shown = at.needs && !narrowed ? rows.filter(needsMe) : rows;
-  if (!shown.length) return { kind: "quiet", ...(why === null ? { title: "Nothing needs you." } : { title: "Can't tell what needs you.", text: why }), act: { label: "Show all tracks", href: placeHref(toNeeds(at)) } };
+  if (at.needs && !shown.length) return { kind: "quiet", ...(why === null ? { title: "Nothing needs you." } : { title: "Can't tell what needs you.", text: why }), act: { label: "Show all tracks", href: placeHref(toNeeds(at)) } };
   return { kind: "rows", groups: at.group === "status" ? byStatus(shown, at.needs || narrowed, why) : byRepo(shown, shownRepos(home, repo), at.needs || narrowed, why) };
 }
 // The Floor: the list's own groups by repository, each with its rows in six columns by phase. A row whose phase is not known stands in the first one, and says so.

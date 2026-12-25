@@ -201,11 +201,11 @@ export const WHERE_DATA = {
   "the first read failed": { home: "unreached", backlog: "unreached", done: "unreached" },
   "no repositories": { home: "norepos", backlog: "norepos", done: "norepos" },
   "the engine is down": { home: "engine", backlog: "noissues", done: "engine" },
-  "the issues are loading": { home: "first", backlog: "loading", done: "nodone" },
-  "GitHub did not answer": { home: "first", backlog: "unread", done: "nodone" },
-  "one repository's issues failed": { home: "first", backlog: null, done: "nodone" }, // that repository's heading says it
+  "the issues are loading": { home: null, backlog: "loading", done: "nodone" },
+  "GitHub did not answer": { home: null, backlog: "unread", done: "nodone" },
+  "one repository's issues failed": { home: null, backlog: null, done: "nodone" }, // that repository's heading says it
   "not known": { home: "unknown", backlog: "noissues", done: "unknown" }, // a source failed (countKnown is false)
-  "nothing to show": { home: "first", backlog: "noissues", done: "nodone" },
+  "nothing to show": { home: null, backlog: "noissues", done: "nodone" },
   rows: { home: null, backlog: null, done: null },
 };
 

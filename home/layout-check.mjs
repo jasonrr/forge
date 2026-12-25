@@ -310,7 +310,7 @@ const THUMBS = '<div class="thumb ok" role="listitem"><img alt="a.png"><button t
 const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The design was saved to docs/decisions.</p></output></div>';
 // Each page's selectors must be present once it has loaded: a 404, a load that timed out or a chat that never filled is "not drawn", not a pass.
 // The lists: Home both ways, a repository where nobody works, the Backlog of one repository and of all, and Done. "open" is Home with the row of a problem open.
-const LISTS = [["home", "/", [".hrow[data-row]", ".hrow form[action='/answer']", ".hidle"]], ["status", "/?group=status", [".hrow.hst", ".hgh .i"]], ["empty", "/?repo=/r/second-repository", ["[data-empty=idle]"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .hrow2", ".hsearch"]], ["backlogs", "/backlog", ["#bl .hgh"]], ["done", "/done", [".hdn"]]];
+const LISTS = [["home", "/", [".hrow[data-row]", ".hrow form[action='/answer']", ".hidle"]], ["status", "/?group=status", [".hrow.hst", ".hgh .i"]], ["empty", "/?repo=/r/second-repository", [".hidle h2", ".hidle a[aria-label='Start work in second-repository']"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .hrow2", ".hsearch"]], ["backlogs", "/backlog", ["#bl .hgh"]], ["done", "/done", [".hdn"]]];
 const PAGES = [...LISTS, ["open", "/", [".hopen dl.hand"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".hrow"]], ["terminal start", "/start?repo=/r/forge", [".dlg", "form.start", ".wtwo select"]], ["pictures start", "/start?repo=/r/forge", [".dlg", "form.start", ".wadd", ".wis button", ".wtwo select"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
   ...[["overview", ".tsp"], ["design", ".tms + .doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["peek design", "/?peek=/w/feat-x&tab=design", [".track .tms + .doc"]], ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .trow ~ .trow", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
   ["track asks chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".tcd form[action='/answer']"]],
@@ -803,7 +803,7 @@ async function main() {
     await go("/", drawnAs("floor")); await sure("an address that names no view takes the last choice and says so", drawnAs("floor"));
     await step("the logo on Home leaves no second entry for Back", ["a.hlogo"], drawnAs("floor", "navigation.currentEntry.key === " + JSON.stringify(await run("navigation.currentEntry.key"))));
     await step("a repo on the Floor", [".floor a.fnm", "forge"], drawnAs("floor", "document.querySelectorAll('.fline').length === 1 && location.search.includes('repo=')"));
-    await step("a repo where nobody works", ["#repos a", "second-repository"], "!!document.querySelector('[data-empty=idle]') && !!document.querySelector('[data-flip=View]') && !document.querySelector('.floor')");
+    await step("a repo where nobody works", ["#repos a", "second-repository"], drawnAs("floor", `document.querySelectorAll('.fline').length === 1 && !!document.querySelector('.fidle .hb[aria-label="Start work in second-repository"]') && !!document.querySelector('[data-flip=View]')`));
     await step("All repos", ["#repos a", "All repos"], drawnAs("floor", "document.querySelectorAll('.fline').length >= 2 && !!document.querySelector('.fidle .hb')"));
     // From the Backlog to the Floor no list and Floor take each other's place: with no row selected, the Backlog's marked row is not stored as the selected one.
     await run("sessionStorage.removeItem('forge.cur')"); await go("/", drawnAs("floor"));
@@ -1158,7 +1158,7 @@ async function main() {
       await hitFilter(".hlookup input", "document.activeElement.matches('.hlookup input')");
       await send("Input.insertText", { text: "second" });
       await sure("find a repo", "document.querySelectorAll('#repos a:not([hidden])').length === 1");
-      await hitFilter("#repos a:not([hidden])", "!!document.querySelector('[data-empty=idle]')");
+      await hitFilter("#repos a:not([hidden])", `document.querySelectorAll('.hgrp').length === 1 && !!document.querySelector('.hidle .hb[aria-label="Start work in second-repository"]')`);
       await hitFilter(".hrepos", "document.querySelector('#repos').open");
       await hitFilter("#repos a", "!!document.querySelector('.hrow')");
       await hitFilter(".hadd", "document.querySelector('#filters').open");

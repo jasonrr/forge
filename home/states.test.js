@@ -492,7 +492,7 @@ test("where: every list with every data shows rows or exactly one empty state, n
   assert.equal(lists.length, 24);
   for (const [name, data] of Object.entries(DATA3)) for (const at of lists) {
     const s = screenOf(at, data), what = `${name}, ${placeHref(at)}`;
-    if (s.kind === "rows") assert.ok(s.groups.some((g) => g.rows.length || g.failed), what);
+    if (s.kind === "rows") assert.ok(s.groups.some((g) => g.rows.length || g.failed || (at.view === "home" && (g.root && g.label || g.none))), what);
     else { assert.ok(s.title && !s.groups, what); if (s.kind !== "loading") assert.ok(s.act?.label && ["href", "again", "start"].filter((k) => k in s.act).length === 1, what); }
     if (!at.repo && !at.needs) assert.equal(s.kind, WHERE_DATA[name][at.view] ?? "rows", what);
   }
@@ -535,8 +535,8 @@ test("where: a repository whose issues could not be read is drawn with its name,
 
 test("where: the empty states with a filter, and their words", () => {
   const says = (name, over) => { const s = screenOf({ view: "home", repo: null, group: "repo", needs: false, ...over }, DATA3[name]); return [s.kind, s.title, s.text ?? null, s.act?.label ?? null, s.link?.label ?? null]; };
-  assert.deepEqual(says("rows", { repo: "/r/b" }), ["idle", "Idle", "A track shows here from its first prompt until it is live.", "Start work in b", null]);
-  assert.deepEqual(says("nothing to show", {}), ["first", "No agent is at work.", "Home shows each agent’s work in your repos, and what needs you.", "Start work", null]);
+  assert.deepEqual(screenOf({ view: "home", repo: "/r/b", group: "repo", needs: false }, DATA3.rows).groups.map((g) => [g.label, g.rows.length, g.idle]), [["b", 0, "Idle"]]);
+  assert.deepEqual(screenOf({ view: "home", repo: null, group: "repo", needs: false }, DATA3["nothing to show"]).groups.map((g) => [g.label, g.rows.length, g.idle]), [["a", 0, "Idle"], ["b", 0, "Idle"]]);
   assert.deepEqual(says("rows", { view: "done", repo: "/r/b" }), ["nodone", "Nothing was merged in b this week.", "A track shows here after its change is merged and live.", "See what is running now", null]);
   assert.deepEqual(says("nothing to show", { view: "done" }).slice(0, 2), ["nodone", "Nothing was merged this week."]);
   assert.deepEqual(says("rows", { view: "backlog", repo: "/r/b" }), ["noissues", "No open issues in b.", "You can describe the work instead.", "Start work", "Open issues on GitHub"]);

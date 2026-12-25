@@ -365,10 +365,18 @@ test("the Floor keeps the toolbar and its keys", () => {
   assert.deepEqual([floor(), page({ shape: "list" }, { width: 1650, home: HOME(FLOOR) })].map((l) => /h l left\/right/.test(keys(l))), [true, false]);
 });
 
-test("the Floor with nothing on it is the list's own empty state, with the switch beside it", () => {
-  const list = floor({}, { home: HOME([]) });
-  assert.deepEqual([one(list, "hnil").props["data-empty"], list.some((n) => has(n, "floor")), list.some((n) => n.props["data-flip"] === "View")], ["first", false, true]);
-  assert.equal(one(floor({ repo: "/r/b" }), "hnil").props["data-empty"], "idle");
+test("idle repositories stay visible on List and Floor", () => {
+  for (const [drawPage, cls] of [[page, "hidle"], [floor, "fidle"]]) {
+    const groups = (list) => list.filter((n) => has(n, cls)).map((n) => { const nodes = [n, ...walk(n.kids)]; return [txt(one(nodes, "hcnt")), one(nodes, "hb").props.href]; });
+    const list = drawPage({}, { home: HOME([]), width: 1650 });
+    assert.deepEqual(groups(list), [["Idle", "/start?repo=%2Fr%2Fa"], ["Idle", "/start?repo=%2Fr%2Fb"]]);
+    assert.equal(list.filter((n) => n.props["data-row"]).length, 0);
+    assert.equal(list.some((n) => n.props["data-flip"] === "View"), true);
+    assert.deepEqual(groups(drawPage({ repo: "/r/b" }, { home: HOME([]), width: 1650 })), [["Idle", "/start?repo=%2Fr%2Fb"]]);
+  }
+  const status = page({ group: "status" }, { home: HOME([]) });
+  assert.deepEqual(status.filter((n) => has(n, "hquiet")).map(txt), ["Nothing needs you.", "No agent is working."]);
+  assert.equal(one(page({ needs: true }, { home: HOME([]) }), "hnil").props["data-empty"], "quiet");
 });
 
 const token = (list, key) => { const n = tokens(list).find((x) => x.props["data-row"] === key); return [n, ...walk(n.kids)]; }, dos = (l) => l.filter((n) => "data-do" in n.props), formsOf = (l) => l.filter((n) => n.tag === "form").map((f) => [f.props.action, fields(f)]);
@@ -448,8 +456,6 @@ test("Done this week: the tracks that are done, each with its pull request, how 
 test("an empty state is one title, one text and one action; loading is three bars with a word for a screen reader", () => {
   const nil = (over, props) => { const l = part(page(over, props), "hnil"); return [l[0].props["data-empty"], l.filter((n) => ["a", "button"].includes(n.tag)).map((n) => [n.tag, txt(n), n.props.href ?? null])]; };
   assert.deepEqual(nil({}, { home: HOME([], { engineDown: true }) }), ["engine", [["button", "Try again", null]]]);
-  assert.deepEqual(nil({ repo: "/r/b" }), ["idle", [["a", "Start work in b", "/start?repo=%2Fr%2Fb"]]]);
-  assert.deepEqual(nil({}, { home: HOME([]) }), ["first", [["a", "Start work", "/start"]]]);
   assert.deepEqual(nil({ view: "backlog", repo: "/r/b" }), ["noissues", [["a", "Start work", "/start?repo=%2Fr%2Fb"], ["a", "Open issues on GitHub", "https://github.com/o/b/issues"]]]);
   assert.deepEqual(nil({ view: "done", repo: "/r/b" }), ["nodone", [["a", "See what is running now", "/?repo=%2Fr%2Fb"]]]);
   const wait = part(page({ view: "backlog" }, { backlogs: {} }), "hskel");
