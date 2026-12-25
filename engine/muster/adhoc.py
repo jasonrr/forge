@@ -74,7 +74,7 @@ IDLE = "The agent has been idle for "  # opens the idle page's text (reconcile)
 DESIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
 MOCKUP_NAME = re.compile(r"[a-z0-9-]+\.(?:html|md)")
 # A mockup path as a design names it, whole (a name the run cannot carry too); the text around it ends it.
-MOCKUP_PATH = re.compile(r"""(?<![\w/.-])docs/decisions/[A-Za-z0-9][A-Za-z0-9._-]*-mockup/[^\s`"')\]><,]+""")
+MOCKUP_PATH = re.compile(r"""(?<![\w/.-])docs/decisions/[A-Za-z0-9][A-Za-z0-9._-]*-mockup/[^\s`"')\]><,#?:;!…—–”’»]+""")
 
 
 WAITS = ("draft", "behind")  # GitHub can be late to show a push or a ready mark
@@ -1001,8 +1001,9 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     if design_name:  # a mockup the design names is carried or already on the base: none signed off is left behind
         carried = {f"{mockup_folder(design_name)}/{name}" for name in mockups}
         for named in MOCKUP_PATH.findall(design_text):
-            path = named.rstrip(".:;*")  # the end of a sentence or of bold text
-            if path in carried:
+            path = named.rstrip(".*")  # the end of a sentence or of bold text
+            file = path.partition("-mockup/")[2]
+            if path in carried or not file.strip(".") or set(file) & set("*{"):  # a folder or a glob: no single file
                 continue
             try:
                 core.run(["git", "-C", str(clone), "show", f"origin/{base}:{path}"])

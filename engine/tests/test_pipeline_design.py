@@ -340,6 +340,17 @@ def test_a_sentence_may_end_after_a_carried_mockup_path(env):
     assert launch(env)["pipeline"] is True
 
 
+@pytest.mark.parametrize("tail", [
+    "*.html` files", "*", "**", "...", "…", "", ".", "{a,b}.html", "a.{html,md}",
+    "a.html#top", "a.html?v=2", "a.html:12", "a.html!", "a.html;", "a.html…", "a.html—then", "a.html–then", "a.html”",
+    "a.html’s look", "a.html's look", "a.html»",
+])
+def test_text_around_a_mockup_path_is_not_part_of_its_name(env, tail):
+    mockups(env)
+    env["design"].write_text(DESIGN + f"See {MOCKUPS}/{tail} for it.\n")
+    assert launch(env)["pipeline"] is True
+
+
 def test_a_mockup_that_git_ignores_is_refused_by_name(env):
     mockups(env)
     env["ignored"] = [f"{MOCKUPS}/a.html"]
