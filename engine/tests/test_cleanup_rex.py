@@ -79,12 +79,17 @@ def test_an_analysis_workspace_from_open_to_removal(server, monkeypatch, tmp_pat
     assert json.loads(record.read_text()) == rec and rec["multiplexer"] == "rex"
     monkeypatch.delenv("MUSTER_PANE", raising=False)
     assert track.analysis_start(Namespace(terminal=rec["terminal"])) == 0
-    pane = json.loads(record.read_text())["pane"]
-    assert pane != rec["pane"]
+    saved = json.loads(record.read_text())
+    claude = saved["agent_pane"]
+    assert saved["pane"] == rec["pane"] and claude != rex.parse(rec["pane"])["block_id"]
+    del server.blocks[claude]  # Claude exited cleanly: it starts again beside the same shell
+    assert track.analysis_start(Namespace(terminal=rec["terminal"])) == 0
+    saved = json.loads(record.read_text())
+    assert saved["pane"] == rec["pane"] and saved["agent_pane"] != claude
     [target], _ = cleanup.targets()
     with pytest.raises(NotReady):
         target["check"](cleanup.clock())
-    server.blocks[rex.parse(pane)["block_id"]]["exited"] = True
+    server.blocks[saved["agent_pane"]]["exited"] = True
     now = cleanup.clock()
     fingerprint, *_ = target["check"](now)
     server.failures[("kill",)] = (0, "")  # the session stays although the command succeeded

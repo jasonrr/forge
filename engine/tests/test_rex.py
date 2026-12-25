@@ -373,6 +373,31 @@ def test_sweep_leaves_a_block_whose_end_is_not_proven(server, failure):
     assert BLOCK in server.blocks and server.sessions
 
 
+def test_a_failed_proof_leaves_the_started_claude_recorded(server, monkeypatch):
+    def unproven(*args, **options):
+        raise Unknown("rex: no proof")
+
+    monkeypatch.setattr(rex.shutil, "which", lambda name: "/bin/claude")
+    monkeypatch.setattr(rex, "track_owner", unproven)
+    rec = {**rex.open_workspace(server.cwd, "look"), "cwd": server.cwd}
+    saved = []
+    with pytest.raises(Unknown):
+        rex.analysis_start(rec, lambda: saved.append(rec["agent_pane"]))
+    assert saved == [rec["agent_pane"]]
+    with pytest.raises(Refused):
+        rex.analysis_start(rec, lambda: None)
+    assert server.made == 2  # the shell and one Claude
+
+
+def test_sweep_goes_on_past_a_session_with_an_unreadable_block(server):
+    server.add("muster-ab", block_id(1), 11)
+    server.add("muster-cd", block_id(2), 12)
+    server.blocks[block_id(2)]["exited"] = True
+    server.failures[("block", "call", "-b", block_id(1))] = (0, "{}")
+    rex.sweep(SERVER)
+    assert set(server.blocks) == {block_id(1)} and list(server.sessions.values()) == ["muster-ab"]
+
+
 def test_a_session_with_a_block_of_another_flavor_is_not_swept(server):
     sid = server.add("muster-ab", BLOCK, 7)
     server.add("muster-ab", block_id(2), 8)
@@ -390,12 +415,30 @@ def test_analysis_workspace_from_open_to_close(server, monkeypatch):
     shell = rex.parse(rec["pane"])
     assert server.blocks[shell["block_id"]]["label"] == "look"
     rex.analysis_check(rec)
-    rec["pane"] = rex.analysis_start(rec)
-    claude = rex.parse(rec["pane"])["block_id"]
-    assert claude != shell["block_id"] and server.table[rex.parse(rec["pane"])["pid"]][1] == "/bin/claude"
+    saved = []
+
+    def start():
+        rex.analysis_start(rec, lambda: saved.append(rec["agent_pane"]))
+
+    start()
+    claude = rec["agent_pane"]
+    assert saved == [claude] and claude != shell["block_id"] and rex.parse(rec["pane"]) == shell
+    assert server.table[server.blocks[claude]["pid"]][1] == "/bin/claude"
     with pytest.raises(Refused):
-        rex.analysis_start(rec)
+        start()
+    server.failures[("block", "call", "-b", claude)] = (1, "")  # its state is unknown
+    with pytest.raises(Unknown):
+        start()
+    server.failures.clear()
     rex.analysis_check(rec)
+    del server.blocks[claude]  # Claude exited cleanly and Rex closed its block
+    start()
+    claude = rec["agent_pane"]
+    assert rex.parse(rec["pane"]) == shell and claude in server.blocks
+    server.blocks[claude]["exited"] = True  # listed dead: a start closes it
+    start()
+    assert claude not in server.blocks and server.made == 4
+    claude = rec["agent_pane"]
     server.blocks[claude]["exited"] = True  # Claude exited: the workspace can still be closed
     sid = next(iter(server.sessions))
     assert rex.close_argv(rec) == ["rex", "--autostart=false", "-S", SERVER, "kill", sid]

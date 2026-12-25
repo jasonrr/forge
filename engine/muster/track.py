@@ -753,6 +753,11 @@ def analysis_start(args):
         record = json.loads((cleanup.owned_dir() / f"{handle}.json").read_text())
         if record.get("kind") != "analysis" or record.get("terminal") != handle:
             raise core.CommandError("the terminal does not match its analysis record")
+        if record.get("multiplexer") == "rex":  # the record keeps the shell's pane; Claude's block has its own key
+            multiplexers.get("rex").analysis_start(
+                record, lambda: core.save_json(cleanup.owned_dir() / f"{handle}.json", record))
+            print("Claude started in the analysis terminal.")
+            return 0
         if record.get("multiplexer") in launcher.DIRECT:
             record["pane"] = multiplexers.get(record["multiplexer"]).analysis_start(record)
             core.save_json(cleanup.owned_dir() / f"{handle}.json", record)

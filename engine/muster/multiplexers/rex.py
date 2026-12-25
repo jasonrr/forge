@@ -425,7 +425,7 @@ def verify_origin(row):
 
 
 def analysis_check(rec):
-    """Every block of the recorded session, whatever its folder, is the recorded Claude or an idle shell."""
+    """Every block of the recorded session, whatever its folder, is the started Claude (`agent_pane`) or an idle shell."""
     proof = parse(rec["pane"])
     for block_id in blocks(proof["server"], session_of(proof["server"], rec["terminal"])):
         row = observe(proof["server"], block_id)
@@ -433,14 +433,15 @@ def analysis_check(rec):
             continue
         table = processes()
         pid = row["pid"]
-        if block_id == proof["block_id"] and runs(table.get(pid, (0, ""))[1].split(), "claude"):
+        if block_id == rec.get("agent_pane") and runs(table.get(pid, (0, ""))[1].split(), "claude"):
             continue
         if not idle_shell(pid, table):
             raise NotReady("rex: a block of the analysis session is busy or its activity is unknown")
 
 
-def analysis_start(rec):
-    """Claude in a new block beside the workspace's shell: nothing is typed into the shell."""
+def analysis_start(rec, save):
+    """Claude in a new block beside the workspace's shell: nothing is typed into the shell. `rec["pane"]` stays the
+    shell's address. The Claude block's id is in `rec["agent_pane"]`, saved before any proof of it."""
     from .orca import foreground_pids
 
     row = live(rec["pane"])
@@ -450,13 +451,21 @@ def analysis_start(rec):
             or not idle_shell(row["pid"], table) or foreground_pids(shell, table) != [shell]):
         raise Refused("rex: analysis shell ownership is not proven")
     verify_origin(row)
+    server = row["server"]
+    if old := rec.get("agent_pane"):
+        done = native(server, "block", "call", "-b", old, "process")
+        if done[0] != 3:  # 3: the block is gone
+            if answer(done, "block process", running) is not None:
+                raise Refused("rex: the analysis Claude still runs")
+            native(server, "block", "close", old)
     claude = shutil.which("claude")
     if not claude:
         raise NotReady("rex: claude executable not found")
-    server = row["server"]
     block_id = answer(native(server, "run", "-s", session_of(server, rec["terminal"]), "--shell=none", "--env", "PATH",
                              "-c", rec["cwd"], "--focus=false", "--json", "--", claude),
                       "analysis start", lambda data: data["block_ids"][0])
+    rec["agent_pane"] = block_id
+    save()
     new = observe(server, block_id)
     if not new or new["origin"] != rec["terminal"] or not here(new, rec["cwd"]):
         raise Unknown("rex: new analysis process cannot be proven")
@@ -465,7 +474,6 @@ def analysis_start(rec):
         if time.monotonic() >= deadline:
             raise Unknown("rex: new analysis agent cannot be proven")
         time.sleep(0.05)
-    return key(new)
 
 
 def open_workspace(cwd, label):
@@ -530,9 +538,13 @@ def sweep(endpoint):
     """In muster's own sessions only: close each block whose program ended, which Rex still lists, then end each session
     with no block left. Best effort: a failure is logged."""
     try:
-        for session_id, label in sessions(endpoint).items():
-            if not ours(label):
-                continue
+        found = sessions(endpoint)
+    except core.CommandError as error:
+        return core.log("rex", f"sweep failed: {error}")
+    for session_id, label in found.items():
+        if not ours(label):
+            continue
+        try:
             for block_id in blocks(endpoint, session_id):
                 done = native(endpoint, "block", "call", "-b", block_id, "process")
                 if done[0] != 3 and answer(done, "block process", running) is None:  # 3: already gone
@@ -540,8 +552,8 @@ def sweep(endpoint):
             if not blocks(endpoint, session_id, every=True):
                 if native(endpoint, "kill", session_id)[0] not in (0, 3):  # 3: already ended
                     core.log("rex", f"could not end the empty session {label}")
-    except core.CommandError as error:
-        core.log("rex", f"sweep failed: {error}")
+        except core.CommandError as error:
+            core.log("rex", f"sweep failed for {label}: {error}")
 
 
 def close_tab(address):
