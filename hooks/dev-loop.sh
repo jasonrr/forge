@@ -21,6 +21,10 @@ refs="remotes/origin/main remotes/origin/HEAD remotes/origin/master remotes/upst
 for ref in $refs; do
   base="$(git rev-parse -q --verify "refs/$ref" 2>/dev/null)" && break
 done
+if [ "${1:-}" = --base ]; then
+  [ -n "${base:-}" ] && printf 'refs/%s\n' "$ref"
+  exit 0
+fi
 tracked() { git -C "$root" ls-files --error-unmatch -- ":(icase)$1" >/dev/null 2>&1; } # macOS opens .Claude as .claude
 for dir in "$(git rev-parse --show-prefix)" ""; do
   for n in $names; do

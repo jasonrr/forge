@@ -1,0 +1,173 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+
+const names = ['routing', 'tracking', 'mode', 'build-with', 'build-model', 'icon', 'codex-models', 'pi-models', 'omp-models'];
+const choices = { routing: ['on', 'off'], tracking: ['on', 'off'], mode: ['ask', 'auto', 'yolo'], 'build-with': ['full-access', 'sandboxed'], 'build-model': ['haiku', 'sonnet', 'opus', 'fable'] };
+const stale = () => Object.assign(new Error('Settings changed. Reload and try again.'), { code: 'STALE' });
+const digest = (s) => createHash('sha256').update(JSON.stringify(s)).digest('hex');
+const missing = async (path) => { try { return await readFile(path, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+const exists = async (path) => { try { return await lstat(path); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+const slugPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+function validate(values) {
+  if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('Invalid settings.');
+  for (const [key, value] of Object.entries(values)) {
+    if (![...names, 'lenses'].includes(key) || typeof value !== 'string' || value.includes('\r')) throw new Error(`Invalid ${key}.`);
+    if (key === 'lenses') {
+      if (value.split('\n').some((line) => line && !/^\s*[-*] [^:\n]+: .+$/.test(line))) throw new Error('Lenses must be Markdown list items with a name and description.');
+    } else if (value.includes('\n') || (choices[key] && value && !choices[key].includes(value))) throw new Error(`Invalid ${key}.`);
+    if (key.endsWith('-models') && value) {
+      const entries = value.split(/\s+/), seen = new Set();
+      for (const entry of entries) {
+        const match = /^(haiku|sonnet|opus|fable)=([A-Za-z0-9_.:/-]+)$/.exec(entry);
+        if (!match || seen.has(match[1]) || (key !== 'codex-models' && !/^[^/]+\/[^/]+$/.test(match[2]))) throw new Error(`Invalid ${key}.`);
+        seen.add(match[1]);
+      }
+    }
+    if (key === 'icon' && value && !/^[a-z0-9-]+$/.test(value)) throw new Error('Invalid icon.');
+  }
+}
+function parse(text, lensText) {
+  const values = Object.fromEntries(names.map((key) => [key, text.match(new RegExp(`^${key}: ([^\\n]*)$`, 'm'))?.[1] ?? '']));
+  const tracking = text.split('\n').filter((line) => /^\s*tracking(?:\s*[:=]|\s+(?:on|off)(?:\s|#|$))/.test(line));
+  values.tracking = tracking.length ? (tracking.length === 1 && tracking[0] === 'tracking: on' ? 'on' : 'off') : (values.routing === 'on' ? 'on' : 'off');
+  values.lenses = lensText !== null ? lensText.split('\n').filter((line) => /^\s*[-*] [^:]+: .+$/.test(line)).join('\n') : text.match(/^## Lenses\s*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1]?.trim() ?? '';
+  return values;
+}
+function update(text, values, oldValues) {
+  if ('routing' in values && !('tracking' in values) && !/^\s*tracking(?:\s*[:=]|\s+(?:on|off)(?:\s|#|$))/m.test(text)) values = { ...values, tracking: oldValues.tracking };
+  for (const [key, value] of Object.entries(values)) {
+    if (key === 'lenses') continue;
+    const re = new RegExp(`^${key}:.*(?:\\n|$)`, 'm');
+    const line = value ? `${key}: ${value}\n` : '';
+    text = re.test(text) ? text.replace(re, () => line) : text + (text && !text.endsWith('\n') ? '\n' : '') + line;
+  }
+  return text;
+}
+
+export function repoSettings(A, script) {
+  async function command(cmd, args, cwd, input) {
+    const result = await A.exec(cmd, args, { cwd, input });
+    if (result.code !== 0) throw new Error((result.stderr || result.stdout || `${cmd} failed`).trim());
+    return result.stdout ?? '';
+  }
+  const git = (cwd, ...args) => command('git', args, cwd);
+  const gh = (cwd, ...args) => command('gh', args, cwd);
+  async function identity(cwd, slug) {
+    await gh(cwd, 'api', 'user');
+    const repo = JSON.parse(await gh(cwd, 'repo', 'view', ...(slug ? [slug] : []), '--json', 'nameWithOwner,defaultBranchRef,url'));
+    if (!slugPattern.test(repo.nameWithOwner ?? '') || !repo.defaultBranchRef?.name || !/^https:\/\/github\.com\//.test(repo.url ?? '')) throw new Error('GitHub repository could not be verified.');
+    if (slug && repo.nameWithOwner.toLowerCase() !== slug.toLowerCase()) throw new Error('GitHub repository does not match the requested repository.');
+    return { slug: repo.nameWithOwner, base: repo.defaultBranchRef.name };
+  }
+  async function inspect({ path, slug, clone = false }) {
+    if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('Choose an absolute path.');
+    if (clone) {
+      if (!slugPattern.test(slug ?? '')) throw new Error('Enter a GitHub repository as owner/name.');
+      if (await exists(path)) throw new Error('The destination already exists.');
+      const parent = await realpath(dirname(path));
+      return { ...await identity(parent, slug), path: join(parent, basename(path)) };
+    }
+    const root = (await git(path, 'rev-parse', '--show-toplevel')).trim();
+    if (await realpath(path) !== await realpath(root)) throw new Error('Choose the root of the checkout.');
+    const remote = (await git(root, 'config', '--get', 'remote.origin.url')).trim();
+    const match = /^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(remote);
+    if (!match) throw new Error('The origin remote must be a GitHub repository.');
+    const info = await identity(root, match[1]);
+    if (slug && slug.toLowerCase() !== info.slug.toLowerCase()) throw new Error('The checkout belongs to another repository.');
+    const worktrees = await git(root, 'worktree', 'list', '--porcelain');
+    const main = worktrees.match(/^worktree (.+)$/m)?.[1] ?? root;
+    return { ...info, path: await realpath(main) };
+  }
+  async function clone({ slug, path }) {
+    const target = await inspect({ slug, path, clone: true });
+    await gh(dirname(target.path), 'repo', 'clone', target.slug, target.path);
+    return inspect({ path: target.path, slug: target.slug });
+  }
+  async function state(path) {
+    const info = await inspect({ path });
+    const worktrees = await git(info.path, 'worktree', 'list', '--porcelain');
+    const main = worktrees.match(/^worktree (.+)$/m)?.[1] ?? info.path;
+    const source = (await command('bash', [script, '--source'], info.path)).trim();
+    let ref = (await command('bash', [script, '--base'], info.path)).trim();
+    if (ref.endsWith('/HEAD')) ref = (await git(info.path, 'symbolic-ref', ref)).trim();
+    const commit = ref ? (await git(info.path, 'rev-parse', ref)).trim() : '';
+    const split = source.indexOf(':'), sourceRef = split < 0 ? '' : source.slice(0, split), file = split < 0 ? '.claude/dev-loop.md' : source.slice(split + 1);
+    const text = await command('bash', [script], info.path);
+    const lensFile = 'docs/review-lenses.md';
+    let lenses = null, sharedLenses = false;
+    if (commit) {
+      const result = await A.exec('git', ['show', `${commit}:${lensFile}`], { cwd: info.path });
+      if (result.code === 0) { lenses = result.stdout; sharedLenses = true; }
+    }
+    if (lenses === null) lenses = await missing(join(info.path, lensFile));
+    const shared = !!sourceRef;
+    return { ...info, main, source, sourceRef, file, ref, commit, text, lenses, shared, sharedLenses, values: parse(text, lenses), version: digest([source, ref, commit, text, lenses]) };
+  }
+  async function read(path) { const { version, shared, sharedLenses, values, ref, file } = await state(path); return { version, shared, sharedLenses, values, base: ref.replace(/^refs\/remotes\/origin\//, ''), file }; }
+  async function safePath(root, file) {
+    const target = join(root, file);
+    for (const part of [dirname(target), target]) if ((await exists(part))?.isSymbolicLink()) throw new Error('Settings cannot be written through a symbolic link.');
+    return target;
+  }
+  async function save({ path, version, values, share }) {
+    validate(values);
+    const current = await state(path);
+    if (current.version !== version) throw stale();
+    if (current.shared && !share) throw new Error('These settings are shared; save them through a pull request.');
+    if (current.sharedLenses && 'lenses' in values && !share) throw new Error('Review lenses are shared; save them through a pull request.');
+    const original = share && !current.shared ? '# dev loop\n' : current.text || '# dev loop\n';
+    const newText = update(original, values, share && !current.shared ? parse('', null) : current.values);
+    const lensInFile = 'lenses' in values && current.lenses !== null;
+    const lensText = lensInFile && (!share || current.sharedLenses) ? current.lenses.replace(/^\s*[-*] [^:\n]+: .*(?:\n|$)/gm, '') : '';
+    const newLenses = lensInFile ? `${lensText.trimEnd()}\n\n${values.lenses}${values.lenses ? '\n' : ''}` : '';
+    let text = newText;
+    if ('lenses' in values && !lensInFile) {
+      const section = `## Lenses\n${values.lenses}${values.lenses ? '\n' : ''}`;
+      text = /^## Lenses\s*$/m.test(text) ? text.replace(/^## Lenses\s*\n[\s\S]*?(?=^## |$(?![\s\S]))/m, () => section) : `${text}\n${section}`;
+    }
+    const target = await safePath(current.main, current.file);
+    const lensTarget = lensInFile ? await safePath(current.main, 'docs/review-lenses.md') : null;
+    if (!share) {
+      if (await exists(target) && !current.source) throw new Error('An existing settings file would be overwritten.');
+      const exclude = (await git(current.path, 'rev-parse', '--git-path', 'info/exclude')).trim();
+      const excludePath = resolve(current.path, exclude);
+      if ((await exists(excludePath))?.isSymbolicLink()) throw new Error('The local exclude file is a symbolic link.');
+      const oldExclude = await missing(excludePath) ?? '';
+      const additions = [current.file, ...(lensTarget ? ['docs/review-lenses.md'] : [])].filter((f) => !oldExclude.split('\n').includes(`/${f}`));
+      if (additions.length) await writeFile(excludePath, `${oldExclude}${oldExclude && !oldExclude.endsWith('\n') ? '\n' : ''}${additions.map((f) => `/${f}\n`).join('')}`);
+      await mkdir(dirname(target), { recursive: true });
+      if ((await state(path)).version !== version) throw stale();
+      await writeFile(target, text, 'utf8');
+      if (lensTarget) await writeFile(lensTarget, newLenses, 'utf8');
+      return {};
+    }
+    if (!current.ref.startsWith('refs/remotes/origin/') || current.ref === 'refs/remotes/origin/HEAD') throw new Error('The reader does not use a publishable origin branch.');
+    const base = current.ref.slice('refs/remotes/origin/'.length);
+    await git(current.path, 'fetch', 'origin', base);
+    if ((await git(current.path, 'rev-parse', current.ref)).trim() !== current.commit) throw stale();
+    const temp = await mkdtemp(join(tmpdir(), 'forge-settings-'));
+    const index = join(temp, 'index');
+    const indexed = (...args) => command('env', [`GIT_INDEX_FILE=${index}`, 'git', ...args], current.path);
+    try {
+      await indexed('read-tree', current.commit);
+      const add = async (file, content) => {
+        const oid = (await command('git', ['hash-object', '-w', '--stdin'], current.path, content)).trim();
+        await indexed('update-index', '--add', '--cacheinfo', `100644,${oid},${file}`);
+      };
+      await add(current.file, text);
+      if (lensInFile) await add('docs/review-lenses.md', newLenses);
+      const tree = (await indexed('write-tree')).trim();
+      const commit = (await command('git', ['commit-tree', tree, '-p', current.commit, '-m', 'Update Forge settings'], current.path)).trim();
+      const branch = `forge/settings-${randomBytes(6).toString('hex')}`;
+      await git(current.path, 'push', 'origin', `${commit}:refs/heads/${branch}`);
+      try {
+        const pr = (await gh(current.path, 'pr', 'create', '--repo', current.slug, '--base', base, '--head', branch, '--title', 'Update Forge settings', '--body', 'Update repository settings.')).trim();
+        return { pr, branch };
+      } catch (e) { throw new Error(`The branch was pushed, but the pull request could not be created: ${e.message}. Open https://github.com/${current.slug}/compare/${encodeURIComponent(base)}...${encodeURIComponent(branch)}?expand=1`); }
+    } finally { await rm(temp, { recursive: true, force: true }); }
+  }
+  return { inspect, clone, read, save };
+}
