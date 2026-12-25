@@ -309,6 +309,8 @@ test('routing and tracking edits agree with hooks even with duplicate and malfor
 
 test('personal settings and lenses check the exact original at publication and ignore recovery files', async (t) => {
   const { root, git, api, A } = await fixture(t);
+  await writeFile(join(root, '.gitignore'), '!/.claude/.forge-save-??????/\n!/docs/.forge-save-??????/\n');
+  await git('add', '.gitignore'); await git('commit', '-m', 'override local ignore rules');
   for (const [name, values] of [['.claude/dev-loop.md', { mode: 'auto' }], ['docs/review-lenses.md', { lenses: '- new: Check.' }]]) {
     const file = join(root, name);
     await mkdir(join(root, name.split('/')[0]));
@@ -322,8 +324,14 @@ test('personal settings and lenses check the exact original at publication and i
     };
     await assert.rejects(api.save({ path: root, version, values }), { code: 'STALE' });
     assert.equal(await readFile(file, 'utf8'), 'concurrent edit');
-    A.writeText = write;
+    A.writeText = async (...args) => {
+      const result = await write(...args);
+      assert.match(result.recovery, /\/\.git\/info\/\.forge-save-[^/]+\/previous.md$/);
+      assert.equal(await readFile(result.recovery, 'utf8'), 'concurrent edit');
+      return result;
+    };
     await api.save({ path: root, version: (await api.read(root)).version, values });
+    A.writeText = write;
     assert.equal((await git('status', '--porcelain', '-uall')).stdout, '');
   }
 });

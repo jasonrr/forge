@@ -46,8 +46,20 @@ test("service changes cannot swap app and release origins", async () => {
   const { saveInstalled } = await import("./service-settings.js");
   for (const allow of [[], ["you@example.org"]]) {
     const current = { enabled: true, port: 8801, allow, links: [], name: "home.ts.net", multiplexer: "relay" };
-    for (const port of [8799, 8803]) {
-      await assert.rejects(saveInstalled({}, current, { previous: current, service: { ...current, port } }, () => []), /separate/);
+    for (const port of [8799, 8803, 8811]) {
+      await assert.rejects(saveInstalled({}, current, { previous: current, service: { ...current, port } }, () => []), /separate.*8805/);
     }
   }
+});
+
+test("several permitted moves cannot put the release page on an earlier app origin", async () => {
+  const { saveInstalled } = await import("./service-settings.js");
+  let current = { enabled: true, port: 8801, allow: [], links: [], name: "", multiplexer: "relay" };
+  const A = { home: () => "/h", exec: async () => ({ code: 0, stdout: JSON.stringify(["node", "server", "--port", String(current.port), "--multiplexer", "relay"]) }) };
+  const save = (port) => saveInstalled(A, current, { previous: current, service: { ...current, port } }, () => [], async () => {});
+  for (const port of [8805, 8812]) {
+    await save(port);
+    current = { ...current, port };
+  }
+  await assert.rejects(save(8799), /separate/);
 });

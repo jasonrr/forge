@@ -162,7 +162,7 @@ export function repoSettings(A, script) {
     if ((await exists(excludePath))?.isSymbolicLink()) throw new Error('The local exclude file is a symbolic link.');
     const oldExclude = await missing(excludePath) ?? '';
     const personal = share ? [] : [...(writeSettings ? [current.file] : []), ...(lensTarget ? ['docs/review-lenses.md'] : [])];
-    const additions = ['.claude/worktrees/', '.claude/dispatch-log.md', ...personal.flatMap((file) => [file, dirname(file) + '/.forge-save-*/'])].filter((f) => !oldExclude.split('\n').includes(`/${f}`));
+    const additions = ['.claude/worktrees/', '.claude/dispatch-log.md', ...personal].filter((f) => !oldExclude.split('\n').includes(`/${f}`));
     if (additions.length) await appendFile(excludePath, '\n' + additions.map((f) => `/${f}\n`).join(''));
     if (!share) {
       if (writeSettings && await exists(target) && !current.source) throw new Error('An existing settings file would be overwritten.');
@@ -170,15 +170,13 @@ export function repoSettings(A, script) {
       if (writeSettings) await mkdir(dirname(target), { recursive: true });
       if ((await state(path)).version !== version) throw stale();
       for (const file of personal) {
-        for (const check of [file, dirname(file) + '/.forge-save-check/previous.md']) {
-          if ((await A.exec('git', ['check-ignore', '-q', '--', check], { cwd: current.path })).code !== 0) {
-            const message = `Git may show private changes in ${dirname(file)}. Check the repo’s ignore rules before saving.`;
-            throw Object.assign(new Error(message), { publicMessage: message });
-          }
+        if ((await A.exec('git', ['check-ignore', '-q', '--', file], { cwd: current.path })).code !== 0) {
+          const message = `Git may show private changes in ${dirname(file)}. Check the repo’s ignore rules before saving.`;
+          throw Object.assign(new Error(message), { publicMessage: message });
         }
       }
       async function publish(path, content, expected) {
-        const result = await A.writeText(path, content, expected);
+        const result = await A.writeText(path, content, expected, dirname(excludePath));
         if (result.concurrent || result.warning) {
           const message = `Check the saved settings in ${path}.` + (result.recovery ? ` The previous file is at ${result.recovery}.` : '');
           throw Object.assign(new Error(message), { publicMessage: message });
