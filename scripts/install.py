@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -921,6 +922,11 @@ def home_links(m):
     return [args[i + 1] for i, v in enumerate(args[:-1]) if v == "--link"]
 
 
+def tailnet_name(m):
+    """This machine's tailnet name in web Home's arguments, or None."""
+    return home_arg(m, "--name") or urlparse(home_arg(m, "--origin") or "").hostname
+
+
 def home_check(m, a):
     """Web Home loaded in launchd; the detail says its port and where it opens agents."""
     if m.run(["launchctl", "print", "gui/%d/com.forge.home" % m.uid])[0] != 0:
@@ -938,7 +944,7 @@ def home_act(m, a, ask):
         allow = ask.text("Tailscale login that may open web Home from your other devices (blank: this machine only)")
     if allow:
         args += ["--allow", allow]
-    name = home_arg(m, "--name") or urlparse(home_arg(m, "--origin") or "").hostname
+    name = tailnet_name(m)
     if name:
         args += ["--name", name]
     if home_arg(m, "--port"):
@@ -978,6 +984,158 @@ def tailnet_act(m, a, ask):
     return codes == [0, 0]
 
 
+TERMINAL_AGENT = "com.forge.person-terminal"
+# multiplexer: (its name in ~/.forge/person-terminal, the port, the ttyd line of docs/install.md). FILE is the
+# credential file. -O, -c and the one-argument sh -c form keep other web pages out of the terminals, and -d 3 keeps
+# the password out of the log: with no -d, ttyd prints it in base64 at each start.
+TERMINALS = {
+    "herdr-core": ("herdr-app", 7681, """ttyd -W -O -a -d 3 -c "$(cat FILE)" -i 127.0.0.1 -p 7681 """
+                                      """sh -c 'exec hc attach -- "$1"' sh"""),
+    "tmux": ("tmux", 7682, """env -u TMUX ttyd -W -O -a -d 3 -c "$(cat FILE)" -i 127.0.0.1 -p 7682 """
+                           """sh -c 'exec tmux attach -t "$1"' sh"""),
+    "herdr": ("herdr", 7683, """ttyd -W -O -d 3 -c "$(cat FILE)" -i 127.0.0.1 -p 7683 herdr"""),
+}
+
+
+def terminal_key(a):
+    """The multiplexer the browser terminal opens: the one that starts new work, or the first picked one with a link
+    when that one has none (Orca, Rex). None when no picked multiplexer has a link."""
+    picked = [key for key, _ in MULTIPLEXERS if key in a["multiplexers"] and key in TERMINALS]
+    return a["starts"] if a["starts"] in picked else next(iter(picked), None)
+
+
+def terminal_wanted(a):
+    """The browser terminal question was answered yes, and a picked multiplexer has a link."""
+    return bool(a.get("terminal")) and terminal_key(a) is not None
+
+
+def terminal_paths(m):
+    """The addresses file that the Link lines of multiplexers/*.md read, the credential file and the script."""
+    folder = m.home / ".forge"
+    return folder / "person-terminal", folder / "person-terminal-credential", folder / "person-terminal.sh"
+
+
+def terminal_script(m, key):
+    """The script launchd runs: wait for the credential, then become ttyd."""
+    file = shlex.quote(str(terminal_paths(m)[1]))
+    return ("#!/bin/sh\n"
+            "# The terminal in the browser (docs/install.md). scripts/install.py writes this file.\n"
+            "until [ -s %s ]; do sleep 5; done\n"
+            "exec %s\n") % (file, TERMINALS[key][2].replace("FILE", file))
+
+
+def terminal_log(m):
+    """Where launchd puts what ttyd prints."""
+    return m.home / "Library/Logs/forge-person-terminal.log"
+
+
+def terminal_plist(m):
+    """The launchd agent of the browser terminal. It names the script, never the password. launchd gives no LANG, and
+    without UTF-8 in it tmux draws _ for each character that is not ASCII."""
+    log = escaped(terminal_log(m))
+    extra = ("<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>StandardOutPath</key><string>%s</string>"
+             "<key>StandardErrorPath</key><string>%s</string>" % (log, log))
+    return plist(TERMINAL_AGENT, ["/bin/sh", str(terminal_paths(m)[2])],
+                 {"PATH": os.environ["PATH"], "HOME": str(m.home), "LANG": "en_US.UTF-8"}, extra)
+
+
+def terminal_written(m, key):
+    """Whether the script and the launchd agent on disk are, in full, what this part writes: a script made by hand can
+    lack a security flag. Only PATH may differ, because it changes from shell to shell."""
+    def no_path(text):
+        return re.sub(r"(<key>PATH</key><string>)[^<]*", r"\1", text or "")
+
+    return (m.read(terminal_paths(m)[2]) == terminal_script(m, key)
+            and no_path(m.read(agent_plist(m, TERMINAL_AGENT))) == no_path(terminal_plist(m)))
+
+
+def terminal_running(m):
+    """Whether the launchd agent's process runs now. A loaded agent whose ttyd exits at once also prints."""
+    code, text = m.run(["launchctl", "print", "gui/%d/%s" % (m.uid, TERMINAL_AGENT)])
+    return code == 0 and re.search(r"^\s*state = running$", text, re.M) is not None
+
+
+def terminal_address(m, a, port):
+    """Where the link leads: the tailnet when web Home is shared there, else this machine. None with no tailnet name."""
+    if not a["home"] or tailnet_check(m, a)[0] == "cannot":
+        return "http://127.0.0.1:%d" % port
+    name = tailnet_name(m)
+    return "https://%s:%d" % (name, port) if name else None
+
+
+def terminal_shared(m, port):
+    """Whether tailscale serve has this outside port. The line "proxy http://127.0.0.1:<port>" does not count: another
+    outside port can lead there."""
+    return re.search(r"https://\S+:%d\b" % port, m.run(["tailscale", "serve", "status"])[1]) is not None
+
+
+def terminal_check(m, a):
+    """ttyd, the credential, the exact script and agent, a running process, the share, and this multiplexer's address."""
+    key = terminal_key(a)
+    name, port, _ = TERMINALS[key]
+    if not m.which("ttyd") and not m.which("brew"):
+        return "cannot", "Terminal in the browser: ttyd comes from Homebrew, and brew is not on the PATH (https://brew.sh)"
+    addresses, credential, _ = terminal_paths(m)
+    address = terminal_address(m, a, port)
+    lines = [line.split() for line in (m.read(addresses) or "").splitlines()]
+    there = (m.which("ttyd") and m.read(credential) and terminal_written(m, key) and terminal_running(m)
+             and [line for line in lines if line[:1] == [name]] == [[name, address]]
+             and (address.startswith("http://") or terminal_shared(m, port)))
+    return present("Terminal in the browser (%s, port %d)" % (name, port), there)
+
+
+def new_password(ask):
+    """A password from the person, asked again until it is not blank."""
+    while True:
+        password = ask.password("Choose a password for the terminal in the browser (the name to type with it is forge)")
+        if password.strip():
+            return password
+        print("Type a password.")
+
+
+def terminal_stays(m):
+    """Whether the process still runs at each of five looks, one second apart. A ttyd that cannot start exits at once, and
+    launchd waits about ten seconds before it starts it again."""
+    for _ in range(5):
+        pause(1)
+        if not terminal_running(m):
+            return False
+    return True
+
+
+def terminal_act(m, a, ask):
+    """Install ttyd, keep it running with a password the person chooses, share it as web Home is, and write its address."""
+    key = terminal_key(a)
+    name, port, _ = TERMINALS[key]
+    addresses, credential, script = terminal_paths(m)
+    if not m.which("ttyd") and m.run(["brew", "install", "ttyd"], timeout=600)[0] != 0:
+        print("brew install ttyd failed")
+        return False
+    # The text of a file that is there stays; the write gives it the mode 0600.
+    m.write(credential, m.read(credential) or "forge:%s\n" % new_password(ask), 0o600)
+    m.write(script, terminal_script(m, key), 0o700)
+    m.write(terminal_log(m), "", 0o600)  # an old log can hold a password that a ttyd without -d 3 printed
+    if not load_agent(m, TERMINAL_AGENT, terminal_plist(m)):
+        print("launchctl could not start %s" % TERMINAL_AGENT)
+        return False
+    if not terminal_stays(m):
+        m.run(["launchctl", "bootout", "gui/%d/%s" % (m.uid, TERMINAL_AGENT)])  # else launchd starts it for ever
+        print("ttyd did not stay running. Look in %s. If another program holds port %d (a ttyd started by hand?), stop it. "
+              "If %s does not hold forge:<password>, delete it." % (terminal_log(m), port, credential))
+        return False
+    address = terminal_address(m, a, port)
+    if address is None:
+        print("web Home's launchd agent does not hold this machine's tailnet name")
+        return False
+    if address.startswith("https://") and not terminal_shared(m, port):
+        if m.run(["tailscale", "serve", "--bg", "--https=%d" % port, "http://127.0.0.1:%d" % port])[0] != 0:
+            print("tailscale serve could not share port %d" % port)
+            return False
+    kept = [line for line in (m.read(addresses) or "").splitlines() if line.split()[:1] != [name]]
+    m.write(addresses, "\n".join(kept + ["%s %s" % (name, address)]) + "\n")
+    return True
+
+
 def adapter_part(agent):
     """The part that installs the relay's adapter of one agent."""
     def check(m, a):
@@ -1003,6 +1161,8 @@ PARTS += [adapter_part(agent) for agent in ADAPTER_AGENTS]
 PARTS += [
     Part("tailnet", "Share web Home on the tailnet", lambda a: a["home"], tailnet_check, tailnet_act,
          needs=("home",), optional=True),
+    Part("terminal", "Set up the terminal in the browser", terminal_wanted, terminal_check, terminal_act,
+         optional=True),
     Part("srt", "Install srt", lambda a: a["sandboxed"],
          lambda m, a: present("srt, for Sandboxed runs", m.which("srt")),
          lambda m, a, ask: npm_global(m, *SRT), needs=("node",)),

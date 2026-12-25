@@ -131,13 +131,13 @@ Forge does not serve the terminal. [ttyd](https://github.com/tsl0922/ttyd) does,
 
 | Multiplexer | Keep this running | Line in `~/.forge/person-terminal` |
 |---|---|---|
-| Herdr desktop app | `ttyd -W -O -a -c forge:<password> -i 127.0.0.1 -p 7681 sh -c 'exec hc attach -- "$1"' sh` | `herdr-app <address>` |
-| tmux | `env -u TMUX ttyd -W -O -a -c forge:<password> -i 127.0.0.1 -p 7682 sh -c 'exec tmux attach -t "$1"' sh` | `tmux <address>` |
-| herdr | `ttyd -W -O -c forge:<password> -i 127.0.0.1 -p 7683 herdr`, started in a terminal outside herdr (the link opens herdr, not the one tab) | `herdr <address>` |
+| Herdr desktop app | `ttyd -W -O -a -d 3 -c forge:<password> -i 127.0.0.1 -p 7681 sh -c 'exec hc attach -- "$1"' sh` | `herdr-app <address>` |
+| tmux | `env -u TMUX ttyd -W -O -a -d 3 -c forge:<password> -i 127.0.0.1 -p 7682 sh -c 'exec tmux attach -t "$1"' sh` | `tmux <address>` |
+| herdr | `ttyd -W -O -d 3 -c forge:<password> -i 127.0.0.1 -p 7683 herdr`, started in a terminal outside herdr (the link opens herdr, not the one tab) | `herdr <address>` |
 | Orca | None. Finish the command in the Orca app. | None |
 | Rex | None. Finish the command in Rex. | None |
 
-`-W` lets you type. `-c` sets a name and a password that you choose: the browser asks for them the first time. `-O` and the password together keep another web page in your browser out of your terminals: never leave either out. `-a` lets the link name the terminal, and the `sh -c … sh` form gives the attach command that one name and nothing else from the link.
+`-W` lets you type. `-c` sets a name and a password that you choose: the browser asks for them the first time. `-O` and the password together keep another web page in your browser out of your terminals: never leave either out. `-a` lets the link name the terminal, and the `sh -c … sh` form gives the attach command that one name and nothing else from the link. `-d 3` keeps your password out of the log: without it `ttyd` prints the password, in base64 (a code that anyone can read back), each time it starts.
 
 `<address>` has no `/` at the end. On this machine only, it is `http://127.0.0.1:<port>`. For your other devices, run this once for each port you use, as for web Home, and write `https://<this machine's tailnet name>:<port>` instead:
 
