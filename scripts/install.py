@@ -1103,6 +1103,24 @@ def terminal_stays(m):
     return True
 
 
+def terminal_retire(m, key):
+    """Remove the address and the share of another multiplexer that the script on disk serves. The new script takes its
+    place in the one agent, so its link would lead nowhere. A line for a ttyd started by hand stays. Whether it worked."""
+    addresses, _, script = terminal_paths(m)
+    old = m.read(script) or ""
+    for other, (name, port, _) in TERMINALS.items():
+        if other == key or not re.search(r" -p %d\b" % port, old):
+            continue
+        if terminal_shared(m, port) and m.run(["tailscale", "serve", "--https=%d" % port, "off"])[0] != 0:
+            print("tailscale serve could not stop sharing port %d" % port)
+            return False
+        lines = (m.read(addresses) or "").splitlines()
+        kept = [line for line in lines if line.split()[:1] != [name]]
+        if kept != lines:
+            m.write(addresses, "".join(line + "\n" for line in kept))
+    return True
+
+
 def terminal_act(m, a, ask):
     """Install ttyd, keep it running with a password the person chooses, share it as web Home is, and write its address."""
     key = terminal_key(a)
@@ -1113,6 +1131,8 @@ def terminal_act(m, a, ask):
         return False
     # The text of a file that is there stays; the write gives it the mode 0600.
     m.write(credential, m.read(credential) or "forge:%s\n" % new_password(ask), 0o600)
+    if not terminal_retire(m, key):  # before the write: the old script says which port it served
+        return False
     m.write(script, terminal_script(m, key), 0o700)
     m.write(terminal_log(m), "", 0o600)  # an old log can hold a password that a ttyd without -d 3 printed
     if not load_agent(m, TERMINAL_AGENT, terminal_plist(m)):

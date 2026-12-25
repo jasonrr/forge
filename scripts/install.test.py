@@ -1467,6 +1467,27 @@ def terminal_address_keeps_the_other_lines():
 
 
 @test
+def terminal_drops_the_address_and_share_of_the_multiplexer_it_replaces():
+    a, off = dict(TERMINAL_ANSWERS, home=True), ("tailscale", "serve", "--https=7682", "off")
+    hand = "herdr http://127.0.0.1:7683\n"  # its own ttyd, started by hand: the agent never served it
+    m = terminal_machine(bins=("brew", "tailscale"), files={HOME_PLIST: FULL_PLIST, TERMINAL_FILE: hand})
+    assert terminal_act(m, terminal_answers("tmux", home=True), Script("pw"))[0] is True
+    before = dict(m.files)
+    m.runs[off] = (1, "")
+    worked, out = terminal_act(m, a, Script())
+    assert worked is False and "could not stop sharing port 7682" in out and m.files == before, (out, m.files)
+    m.ok(off)
+    assert terminal_act(m, a, Script())[0] is True
+    assert m.files[TERMINAL_FILE] == hand + "herdr-app https://mac.tail.ts.net:7681\n", m.files[TERMINAL_FILE]
+    assert off in calls_of(m, "run", "tailscale"), m.calls
+    m = terminal_machine()  # nothing was shared: no tailscale command to stop a share
+    terminal_act(m, terminal_answers("tmux"), Script("pw"))
+    assert terminal_act(m, TERMINAL_ANSWERS, Script())[0] is True
+    assert m.files[TERMINAL_FILE] == "herdr-app http://127.0.0.1:7681\n", m.files[TERMINAL_FILE]
+    assert not [argv for argv in calls_of(m, "run", "tailscale") if "off" in argv], m.calls
+
+
+@test
 def terminal_stops_at_the_first_step_that_fails():
     def fails(prefix, files=None):
         m = terminal_machine(bins=("brew", "tailscale"), files=files or {HOME_PLIST: FULL_PLIST})
