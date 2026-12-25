@@ -37,3 +37,10 @@ Evidence, verified on the person's machine on 2026-12-25 (ttyd 1.7.7, by hand, w
 ## Open questions
 
 - None.
+
+## Deviations
+
+- T1 commit a56a9c9 — deviation: none — not fixed: none
+- T2 commit 89606f6 — deviation: 1 fix round after a failed check or a review finding — not fixed: notes in the pull request comment "Task 2: notes from the review, not fixed"
+- T3 commit 6931482 — deviation: none — not fixed: none
+- T4 commit c613f14 — deviation: none — not fixed: notes in the pull request comment "Task 4: notes from the review, not fixed"
