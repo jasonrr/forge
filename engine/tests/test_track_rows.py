@@ -44,6 +44,16 @@ def test_merged(run):
     assert track.answer(run, NOW)["text"] == "Merged · PR #7"
 
 
+def test_merged_waits_for_the_release_pass(run):
+    run["repo"] = "o/r"
+    config.settings.update(repos=["o/r=/c@main"], deploy_branch=["o/r=production"])
+    pr("merged")
+    assert got(run) == ("merged", "nobody", "merged · waiting for the release pass")
+
+    config.settings["release_rule"] = ["o/r=never"]
+    assert got(run) == ("merged", "cleanup", "merged · PR #7")
+
+
 OFF = "The worktree is on detached HEAD. Expected branch feat/x"
 
 
@@ -175,7 +185,8 @@ def test_two_sessions(run):
 
 
 @pytest.mark.parametrize("state, owned, row, text", [
-    ("merged", True, ("merged", "cleanup", "merged"), "Merged · PR #7"),  # no request of its own is open
+    ("merged", True, ("merged", "nobody", "merged · waiting for the release pass"), "PR #7 merged · waiting for the release pass"),
+    ("asked", True, ("merged", "cleanup", "merged"), "Merged · PR #7"),  # no request of its own is open
     ("held", False, ("merged", "cleanup", "merged"), "⏸ PR #7 merged · held for later"),
     ("rolled-back", False, ("merged", "cleanup", "merged"), "↩️ Rolled back · PR #7 · reverted on production"),
     ("unreleased", False, ("not-released", None, "merged, not released"), "⏸ PR #7 merged · not released"),
