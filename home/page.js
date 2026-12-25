@@ -218,7 +218,7 @@ input[type=text],input[type=search]{flex:1}textarea{display:block;width:100%;hei
 .dlg.small{width:min(440px,calc(100vw - 24px));height:auto;max-height:calc(100dvh - 24px);overflow-y:auto}.dlg .bar{position:static;flex:none;padding:8px 12px;background:none}.dlg .bar h1{font-size:14px}.dlg input[type=text]{background:var(--bg)}
 .opt{display:flex;align-items:baseline;gap:8px;min-width:0;cursor:pointer}.opt .hint{flex:1;min-width:0;font-size:12px;color:var(--muted)}.opt b{font-weight:500}
 .line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pad{padding:12px 20px}.pad p{margin:0 0 10px}
-.dlg.small>form{display:block}.confirm{display:flex;flex-direction:column;gap:10px}.confirm p{margin:0}.confirm .hint{flex:none}.confirm .field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}.confirm .line{margin-top:6px}
+.dlg.small>form{display:block}.confirm{display:flex;flex-direction:column;gap:10px}.confirm p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.confirm .hint{flex:none}.confirm .field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}.confirm .line{margin-top:6px}
 #app,#page{display:contents}
 .reply:not([open]){flex:none}.reply[open]{order:9;flex:1 0 100%}.reply summary{list-style:none;color:var(--muted)}.reply summary::-webkit-details-marker{display:none}.reply form{display:flex;margin-top:8px}.reply input[type=text]{flex:1}
 button.you,.btn.you{background:var(--you);color:#161618}button.you:hover,.btn.you:hover{background:var(--you);opacity:.9}
@@ -267,7 +267,7 @@ export function reqOf(q, repo = "", releaseBase = "") {
 const confirmForm = ({ text, action, fields, label, back, code = false }) => {
   const hiddens = Object.entries(fields).flatMap(([k, v]) => [v].flat().map((x) => `<input type="hidden" name="${esc(k)}" value="${esc(x)}">`)).join("");
   const ask = code // a Release or a Roll back: the release code to type
-    ? `<label class="field">Release code<input type="password" name="code" autocomplete="off" required autofocus></label><p class="hint">Only you know this code. A tap without it releases nothing.</p>`
+    ? `<label class="field">Release code<input type="password" name="code" autocomplete="off" required autofocus></label><p class="hint">${action === "/settings-review" ? "Enter your code to authorize this change." : "Only you know this code. A tap without it releases nothing."}</p>`
     : "";
   return `<form method="post" action="${esc(action)}">${hiddens}<div class="pad confirm"><p>${esc(text)}</p>${ask}<div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}<button class="danger">${esc(label)}</button></div></div></form>`;
 };
@@ -275,10 +275,10 @@ const confirmForm = ({ text, action, fields, label, back, code = false }) => {
 export const confirmPage = (o) => layout("Confirm", `<a class="shade" href="${esc(o.back)}" aria-label="Cancel"></a><div class="dlg small"><header class="bar"><h1>Confirm</h1><span class="grow"></span>${link(o.back, "✕", "btn secondary")}</header>${confirmForm(o)}</div>`);
 
 // The release origin's page: no shade, no script. fields: a confirm; said: { title, text, tone, again } a result or a refusal.
-export const releasePage = ({ title, text, fields, label, back, code = false, said }) => {
-  const returning = title === "Release now" && said?.tone === "done";
+export const releasePage = ({ title, text, fields, label, back, code = false, said, action = "/answer", returnAfterSave = false }) => {
+  const returning = returnAfterSave || title === "Release now" && said?.tone === "done";
   return layout(title, `<div class="dlg small"><header class="bar"><h1>${esc(title)}</h1></header>${fields
-    ? confirmForm({ text, action: "/answer", fields, label, back, code })
+    ? confirmForm({ text, action, fields, label, back, code })
     : `<div class="pad confirm">${said.title ? `<p><b>${esc(said.title)}</b></p>` : ""}${said.text ? `<p>${esc(said.text)}</p>` : ""}${returning ? "<p>Returning to Home in 2 seconds.</p>" : ""}<div class="line">${said.again ? link(said.again, "Try again", "btn secondary") : ""}${link(back, "Back to Home", "btn secondary")}</div></div>`}</div>`, returning ? `<meta http-equiv="refresh" content="2;url=${esc(back)}">` : "");
 };
 

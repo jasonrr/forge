@@ -24,7 +24,7 @@ async function fixture(t, shared = false, options = {}) {
   const A = { home: () => dir, exec: async (cmd, args, opts = {}) => {
     if (cmd === 'gh') {
       if (args[0] === 'api') return { code: 0, stdout: JSON.stringify({ login: 'tester', id: 1 }), stderr: '' };
-      if (args[0] === 'repo' && args[1] === 'view') return { code: 0, stdout: JSON.stringify({ nameWithOwner: 'owner/repo', defaultBranchRef: { name: 'trunk' }, url: 'https://github.com/owner/repo' }), stderr: '' };
+      if (args[0] === 'repo' && args[1] === 'view') return { code: 0, stdout: JSON.stringify({ nameWithOwner: options.slug ?? 'owner/repo', defaultBranchRef: { name: 'trunk' }, url: 'https://github.com/owner/repo' }), stderr: '' };
       if (args[0] === 'pr' && args[1] === 'list') { assert.equal(args[args.indexOf('--limit') + 1], '1000'); return { code: 0, stdout: JSON.stringify(options.pending ?? []), stderr: '' }; }
       if (args[0] === 'pr' && args[1] === 'create') return options.failPr ? { code: 1, stdout: '', stderr: 'secret command details' } : { code: 0, stdout: 'https://github.com/owner/repo/pull/1\n', stderr: '' };
       if (args[0] === 'repo' && args[1] === 'clone') {
@@ -44,8 +44,10 @@ test('personal settings preserve unrelated text and detect stale versions', asyn
   const info = await api.inspect({ path: root });
   assert.equal(info.slug, 'owner/repo'); assert.equal(info.base, 'trunk');
   const before = await api.read(root);
+  assert.equal(before.configured, false);
   await api.save({ path: root, version: before.version, values: { routing: 'off', tracking: 'on', mode: 'auto' }, share: false });
   const after = await api.read(root);
+  assert.equal(after.configured, true);
   assert.equal(after.values.tracking, 'on'); assert.equal(after.values.mode, 'auto');
   assert.match((await git('status', '--porcelain')).stdout, /^$/);
   await assert.rejects(api.save({ path: root, version: before.version, values: { mode: 'ask' }, share: false }), { code: 'STALE' });
@@ -276,4 +278,13 @@ test('CRLF lens documents preserve unrelated sections', async (t) => {
   const result = await api.save({ path: root, version: before.version, values: { lenses: '- new: Check new.' }, share: true });
   const text = (await git('show', `refs/remotes/origin/${result.branch}:docs/review-lenses.md`)).stdout;
   assert.match(text, /## Notes\r?\n- keep: Untouched\./); assert.match(text, /- new: Check new\./);
+});
+
+test('a checkout pointing at another remote invalidates an earlier read', async (t) => {
+  const options = {};
+  const { api, root, git } = await fixture(t, false, options);
+  const before = await api.read(root);
+  options.slug = 'someone/repo';
+  await git('remote', 'set-url', 'origin', 'https://github.com/someone/repo.git');
+  assert.notEqual((await api.read(root)).version, before.version);
 });

@@ -55,7 +55,7 @@ export function makeUpdate({ exec, launchd = startedByLaunchd(), forge = at("../
   // node: the name Home was started by. execPath is one installed version, which an upgrade of node takes away.
   const boot = randomUUID(), off = launchd ? null : BY_HAND; // boot: another one tells a page that Home restarted
   let run = null, checking = null; // run: { step, done, title, hand, bad, result }
-  const job = async (update, gate) => {
+  const job = async (update, gate, homeOnly) => {
     let result = { title: "Home restarted.", hand: [], bad: false };
     const step = (text) => { run = { ...run, step: text }; };
     const stop = (title, more = []) => { run = { step: null, done: true, title, hand: [...more, ...result.hand], bad: true, result: null }; gate.open(); };
@@ -70,11 +70,13 @@ export function makeUpdate({ exec, launchd = startedByLaunchd(), forge = at("../
       }
       step("Waiting for other actions to end…");
       await gate.shut();
-      step("Restarting muster serve…");
-      try {
-        const r = await exec(...inShell(forge), { timeout: 120000, killSignal: "SIGKILL" }), { hand, any, failed } = sorted(r.stdout);
-        if (r.code !== 0) { result.hand.push(...(any ? hand : ["muster serve: the restart failed"])); result.bad ||= failed || !any; } // code 0: what else is there is the shell's own greeting
-      } catch { result.hand.push("muster serve: the restart did not end"); result.bad = true; }
+      if (!homeOnly) {
+        step("Restarting muster serve…");
+        try {
+          const r = await exec(...inShell(forge), { timeout: 120000, killSignal: "SIGKILL" }), { hand, any, failed } = sorted(r.stdout);
+          if (r.code !== 0) { result.hand.push(...(any ? hand : ["muster serve: the restart failed"])); result.bad ||= failed || !any; } // code 0: what else is there is the shell's own greeting
+        } catch { result.hand.push("muster serve: the restart did not end"); result.bad = true; }
+      }
       step("Trying the new Home code…");
       const tried = await exec(node, ["--input-type=module", "-e", "await import(process.argv[2]);", "--", "try", server], { timeout: 30000 }).catch(() => null);
       if (!tried) return stop("The new Home code could not be tried, so Home was not restarted.");
@@ -92,6 +94,6 @@ export function makeUpdate({ exec, launchd = startedByLaunchd(), forge = at("../
     check: () => (checking ??= exec(forge, ["update", "--check"], { timeout: 45000 }).then((r) => checked(r.stdout, r.stderr), () => { throw new Error("The check did not end. Try again."); }).finally(() => { checking = null; })),
     running: () => !!run && !run.done,
     // gate: shut() refuses new actions and waits for those on their way; open() ends that. The caller has checked off and running().
-    start(update, gate) { run = { step: update ? "Updating Forge…" : "Restarting…", done: false, title: null, hand: [], bad: false, result: null }; return job(update, gate); },
+    start(update, gate, { homeOnly = false } = {}) { run = { step: update ? "Updating Forge…" : "Restarting…", done: false, title: null, hand: [], bad: false, result: null }; return job(update, gate, homeOnly); },
   };
 }

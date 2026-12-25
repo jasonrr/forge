@@ -122,14 +122,14 @@ export function repoSettings(A, script) {
     }
     if (lenses === null) lenses = await missing(join(info.path, lensFile));
     const shared = !!sourceRef;
-    return { ...info, main, source, sourceRef, file, ref, commit, text, lenses, shared, sharedLenses, values: parse(text, lenses), version: digest([source, ref, commit, text, lenses]) };
+    return { ...info, main, source, sourceRef, file, ref, commit, text, lenses, shared, sharedLenses, values: parse(text, lenses), version: digest([info.slug, info.path, info.base, source, ref, commit, text, lenses]) };
   }
   async function read(path) {
-    const { version, shared, sharedLenses, values, ref, file, slug, path: root } = await state(path);
+    const { version, source, shared, sharedLenses, values, ref, file, slug, path: root } = await state(path);
     const base = ref.replace(/^refs\/remotes\/origin\//, '');
     const prs = base ? JSON.parse(await gh(root, 'pr', 'list', '--repo', slug, '--state', 'open', '--base', base, '--limit', '1000', '--json', 'headRefName,url')) : [];
     const pending = prs.find((pr) => pr.headRefName.startsWith('forge/settings-'))?.url;
-    return { version, shared, sharedLenses, values, base, file, ...(pending ? { pending } : {}) };
+    return { version, configured: !!source, shared, sharedLenses, values, base, file, ...(pending ? { pending } : {}) };
   }
   async function safePath(root, file) {
     const target = join(root, file);

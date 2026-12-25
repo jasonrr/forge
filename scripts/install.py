@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 AGENTS = (("claude", "Claude Code"), ("codex", "Codex"), ("pi", "pi"), ("omp", "omp"))
 MULTIPLEXERS = (("herdr-core", "Herdr desktop app (herdr-core)"), ("herdr", "herdr TUI"), ("orca", "Orca"), ("tmux", "tmux"))
@@ -916,12 +917,15 @@ def home_check(m, a):
 def home_act(m, a, ask):
     """Run install-home.sh, keeping the login and port an old plist holds."""
     args = ["bash", str(m.root / "scripts/install-home.sh"), "--multiplexer",
-            "herdr-app" if "herdr-core" in a["multiplexers"] else "relay"]
+            home_arg(m, "--multiplexer") or ("herdr-app" if "herdr-core" in a["multiplexers"] else "relay")]
     allow = home_arg(m, "--allow")
     if allow is None and m.which("tailscale"):
         allow = ask.text("Tailscale login that may open web Home from your other devices (blank: this machine only)")
     if allow:
         args += ["--allow", allow]
+    name = home_arg(m, "--name") or urlparse(home_arg(m, "--origin") or "").hostname
+    if name:
+        args += ["--name", name]
     if home_arg(m, "--port"):
         args += ["--port", home_arg(m, "--port")]
     for link in home_links(m):
