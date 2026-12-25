@@ -24,11 +24,11 @@ START = Path(__file__).with_name('codex-start.sh')  # a Codex with an app-server
 OWN_SERVER = re.compile(r'unix:///tmp/(fcx\.[A-Za-z0-9]+/s|muster-[0-9]+-[0-9a-f]{8}/codex-[0-9a-f]{16}\.sock)')
 
 
-def command(*args, env=None, deadline=None):
+def command(*args, env=None, deadline=None, errors=None):
     timeout = 10 if deadline is None else min(10, deadline - time.monotonic())
     if timeout <= 0:
         raise subprocess.TimeoutExpired(args, timeout)
-    return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL, env=env, timeout=timeout).strip()
+    return subprocess.check_output(args, text=True, errors=errors, stderr=subprocess.DEVNULL, env=env, timeout=timeout).strip()
 
 
 def start_time(pid, deadline=None):

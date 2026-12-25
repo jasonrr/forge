@@ -113,7 +113,8 @@ def observe(row):
 def processes():
     """{pid: (parent, process group, the terminal's foreground group, command line)} of every process."""
     table = {}
-    for line in tmux.command('ps', '-ww', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,command=').splitlines():
+    for line in tmux.command('ps', '-ww', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,command=',
+                             errors='replace').splitlines():  # any process on the machine may have non-UTF-8 arguments
         pid, parent, group, foreground, words = line.split(None, 4)
         table[int(pid)] = (int(parent), int(group), int(foreground), words)
     return table
@@ -283,7 +284,7 @@ def agents():
         if data is None:
             continue
         state = next((record['state'] for record in data['records']
-                      if within(record['owner']['pid'], pid, table)), 'idle')
+                      if within((record.get('owner') or {}).get('pid'), pid, table)), 'idle')  # no owner: nobody's
         row = row_of(identity, block, pid)
         found.append({'address': 'rex:' + json.dumps(row, separators=(',', ':')), 'kind': kinds[0], 'cwd': cwd,
                       'status': state if state in ('working', 'blocked') else 'idle', 'pid': pid})

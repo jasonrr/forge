@@ -316,6 +316,23 @@ class ListTest(unittest.TestCase):
                 self.assertEqual(json.loads(run_main('list')[1])['agents'][0]['status'], expected)
 
 
+    def test_a_record_of_nobody_is_skipped(self):
+        own = {'state': 'working', 'owner': {'pid': 7}}
+        for nobody in ({'state': 'blocked', 'owner': None}, {'state': 'blocked'}):
+            with self.subTest(nobody=nobody), native(WHOAMI, *listing({'block_id': BLOCK, 'host_id': 'h'}), PROCESS,
+                                                     done({'records': [nobody, own]}), WHOAMI):
+                code, out, err = run_main('list')
+                self.assertEqual((code, err), (0, ''))
+                self.assertEqual(json.loads(out)['agents'][0]['status'], 'working')
+
+    def test_arguments_that_are_not_utf8_do_not_fail_the_process_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'ps').write_text("#!/bin/sh\nprintf '7 1 7 7 claude \\377\\n'\n")
+            os.chmod(f'{folder}/ps', 0o755)
+            with patch.dict(os.environ, {'PATH': f"{folder}:{os.environ['PATH']}"}):
+                self.assertEqual(rex.processes(), {7: (1, 7, 7, 'claude ' + chr(0xfffd))})
+
+
 class ProgramLaunchTest(unittest.TestCase):
     def test_prints_the_address(self):
         with patch.object(rex.secrets, 'token_hex', return_value='0123abcd'), native(WHOAMI, CREATED, WHOAMI, PROCESS, *LIVE) as run:
