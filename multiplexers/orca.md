@@ -77,3 +77,16 @@ Not proven live. Run `cd "$ROOT"` and give the human your last line. Then run `o
 After moving into a worktree, resolve `../../hooks/tracking.sh` relative to this skill's `SKILL.md` to an absolute path. From the chosen checkout, run that absolute script path with bash. If muster is installed, use `--bind` when it succeeds, otherwise use `--release`. Run `muster track <mode> --multiplexer orca --pane "$ORCA_TERMINAL_HANDLE" --agent <your-agent-kind> --reporter "$$" --cwd "$(git rev-parse --show-toplevel)"`. Use `claude`, `codex`, `pi`, or `omp` for your agent kind. If muster is absent, continue without binding. If the command fails, tell the person which checkout could not be bound or released and stop the move.
 
 On explicit return, from the main checkout verify `git rev-parse --absolute-git-dir` equals `git rev-parse --path-format=absolute --git-common-dir`, then set `ROOT=$(git rev-parse --show-toplevel)`. If the check fails, stop and tell the person. Run the same reader from `"$ROOT"` and select `--bind` or `--release` as above, using `--cwd "$ROOT"`. If the command fails, tell the person why. A shell visit does not move the binding.
+
+## A command for the person
+
+Not proven live. There is no Link line: the person finishes the command in the Orca app, in the terminal titled `<name>`.
+
+**Start:**
+
+    orca terminal create --worktree "path:<folder>" --title <name> --command '<command>; echo "exit=$?"' --json
+
+`<folder>` is a checkout that Orca knows. The handle is `.result.terminal.handle`. Orca types this one line into the new terminal's own shell, which is no agent's, and nothing else is typed.
+
+- **Read:** `orca terminal read --terminal <handle> --screen --json`: `.result.terminal.tail` is the screen's lines, with a line `exit=<code>` once it ended. Without that line it still waits.
+- **End:** `orca terminal close --terminal <handle> --json`.
