@@ -1,0 +1,40 @@
+# Rex multiplexer adapter
+
+Draft for approval · 2026-12-25 · `feat/build-the-rex-multiplexer-adapter`
+
+## Problem
+
+Forge and muster cannot open an agent in Rex (the terminal multiplexer of Superlogical). Step 7 of [the adapter design](2026-12-18-multiplexer-adapters-2.md) names the work: verify server, execution host and block identity, start directly with `--shell=none`, and read the native Program Status Protocol alongside hooks. Jason chose the scope on 2026-12-25: the forge side and the engine. Web Home is a later track.
+
+## Chosen approach
+
+Copy the tmux adapter's shape, because Rex gives the same things: a direct start of an exact argv, and an identity for server, terminal and process. Only one sane approach exists, so there is no menu. Followed: the 2026-12-18 design, [no typed input](2026-12-20-agent-inbox-no-typed-input.md), and the tmux lessons in `docs/learnings.md` (one observation per answer; absent, present and unknown stay apart; never replay an uncertain start).
+
+**Facts.** Verified here on Rex 1.0.1 (API revision 31, macOS, a private server made with `rex server run --listen unix://<path> --state-dir <dir> --restore=false`):
+
+- `rex whoami --json` gives `endpoint`, `pid`, `instance_id` (one per server process), `host_id` and `started_at`.
+- `rex new <label> --shell=none -c <dir> --json -- <argv>` and `rex run -s <session> --shell=none -c <dir> --focus=false --label <l> --json -- <argv>` print `session_id`, `window_id` and `block_ids`. The argv is the block's direct child.
+- `rex block call -b <block> process` gives `child` and `foreground` with `pid`, `path`, `argv0` and `cwd`. `rex block call -b <block> program_status` gives the OSC 7501 records with `state` and `owner.pid`.
+- `rex block close <block>` exits 0. A later call on that block exits 3 (not found). A block that ends closes by itself (no `--keep-open`).
+- A block's environment has `REX_BLOCK` and `REX_BIN_DIR`. It had no `REX_SERVER` on the private server.
+
+Documented by Rex (https://www.superlogical.com/rex/docs): block and session IDs are never reused; exit codes 3 (no target) and 4 (no server); `--env` is saved with the terminal and is not for secrets.
+
+**Address.** `rex:{"server","instance_id","host_id","block_id","pid","started"}`: the endpoint, the server process, the execution host, the block, and the child process with its start time. Every action reads `whoami` and `process` again and refuses when one field changed. Exit 3 from the same `instance_id` means absent. Any other failure means unknown. A block whose `host_id` is not the server's own is refused (its process is on another machine).
+
+**Forge side.** `multiplexers/rex.md` with the usual headings (Detect, Open work, Return address, Close, One check, Track). `multiplexers/rex.py`, standard library only, with `detect <kind> <pid>`, `launch-worker` and `close`, tested by `multiplexers/rex_test.py` against a fake `rex`. Detect: `$REX_BLOCK` is set and the agent's pid descends from that block's child; an inherited variable alone proves nothing. It goes after Orca in `multiplexers/README.md`. Reports use the existing `harness.py report`. Track uses `muster track --bind` and `--release`, as Orca does. `hooks/multiplexers.test.sh` gets `rex` in `ADAPTERS` and `rex send`, `rex send-key` and `rex block call … write` in `TYPED`.
+
+**Engine.** `engine/muster/multiplexers/rex.py` meets the module contract the way `tmux.py` does: one Rex session `muster-<run>` for each run, the first prompt as the start argument, the environment through the same mode-0600 file that the child reads and removes, nothing typed. `agent()` fills `agent_status` and `reason` from a Program Status record whose owner is the agent's process, and leaves them empty when there is none; hooks stay the proof of a turn. `rex` joins `NAMES`, `configure.MULTIPLEXERS`, the `--multiplexer` choices and the installer's offer (`brew install --cask rex-app`). Starts open only for the `(kind, mode)` entries of a `PROVEN` set, held equal to `engine/tests/contract/launch/gate.json`. An entry is added only after its live check passed (`REX_LIVE=1`, private server, as `TMUX_LIVE`). Unproved entries refuse.
+
+## Cut and why
+
+- Web Home adapter: Jason's choice; later track.
+- Remote hosts (`--host`, `-S`, Tailscale): step 8 of the 2026-12-18 design.
+- `rex skill setup`: it edits the person's agent settings, and forge needs none of it.
+- A pair gate like tmux's `PAIRS`: `harness.py report` already works from any multiplexer.
+- Reviewers heading: optional; reviewers run as subagents.
+- Lua scripts and `rex events` waiters: `rex block call` reads answer every check.
+
+## Open questions
+
+The live checks must answer these, and the gate records each answer: (1) which of claude, codex, pi and omp stay the block's direct child under `--shell=none`, plain and in a role; (2) which of them send OSC 7501 by themselves; (3) whether a block of the default server has `REX_SERVER`. The Homebrew cask installed app 1.0.2 while the bundled `rex` reports 1.0.1; the gate records the version `rex version` prints.
