@@ -20,6 +20,7 @@ Also read "Agent inbox" in `hooks/AGENTS.md` before you change how `multiplexers
 - IDs are kept and passed in full, never shortened.
 - Nothing is typed into a Rex terminal: the first prompt is a start argument, and a report goes by `harness.py report`.
 - Every call passes `--autostart=false`, so the helper never starts a Rex server.
+- A `$REX_BLOCK` that Rex cannot prove means work in this session: Detect goes on to no other multiplexer, because their variables may be inherited from the Rex server.
 
 ## Track bindings
 

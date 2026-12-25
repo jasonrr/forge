@@ -148,7 +148,7 @@ class LaunchTest(unittest.TestCase):
                             agent = [*prefix, *agent]
                         self.assertEqual(list(run.call_args_list[0].args), [
                             '-S', ROW['server'], 'new', f'forge-{kind}-0123abcd', '--shell=none', '--env', 'PATH',
-                            '-c', '/tmp/w', '--json', '--', *agent])
+                            '--env', f"REX_SERVER={ROW['server']}", '-c', '/tmp/w', '--json', '--', *agent])
                         for call in run.call_args_list:
                             self.assertFalse({'send', 'send-key', 'write'} & set(call.args[:8]))
 

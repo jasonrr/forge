@@ -4,7 +4,9 @@ Checked against Rex CLI 1.0.1. `multiplexers/rex.py` is the helper for every Rex
 
 ## Detect
 
-When `$REX_BLOCK` is set, run `python3 <plugin>/multiplexers/rex.py detect <agent-kind> <agent-pid>`. The kind is `claude`, `codex`, `pi` or `omp`; as the PID pass the agent's own process, or for a Codex any process of its own tool's process chain, such as `$$` of the shell its shell tool runs. Keep the JSON it prints as this session's address. Pass each JSON argument in single quotes: in double quotes or bare, the shell removes the quotes inside it. A non-zero exit means this session is not in Rex: go on with what Detect in `README.md` says next.
+When `$REX_BLOCK` is set, run `python3 <plugin>/multiplexers/rex.py detect <agent-kind> <agent-pid>`. The kind is `claude`, `codex`, `pi` or `omp`; as the PID pass the agent's own process, or for a Codex any process of its own tool's process chain, such as `$$` of the shell its shell tool runs. Keep the JSON it prints as this session's address. Pass each JSON argument in single quotes: in double quotes or bare, the shell removes the quotes inside it. When `$REX_BLOCK` is set and Rex is not proved, work in this session: a non-zero exit proves nothing, and do not try the next multiplexer of the list in `README.md`. A proven tmux pane still wins, because `README.md` tries tmux before Rex.
+
+Detection needs the agent to be the block's own program. An agent typed into a shell block is not detected, and works in its session.
 
 A claude, pi or omp dispatcher gets its return address from the `forge_return_address` tool (in Claude Code its full name is `mcp__forge__forge_return_address`). A codex dispatcher runs `python3 <plugin>/multiplexers/harness.py address codex` (exit 1 prints `address refused: <reason>`). With no return address, work in this session and tell the human why.
 

@@ -5,6 +5,7 @@ No call here types into a terminal. A run whose agent ended by itself is not clo
 next `sweep`, which every launch and every `close_tab` makes.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -26,6 +27,7 @@ from . import (
     processes,
     program,
     runs,
+    settled,
     under,
 )
 from .herdr import wrapped_role
@@ -132,15 +134,21 @@ def sessions(endpoint):
                   lambda data: {row["session_id"]: row["label"] for row in data["sessions"]})
 
 
-def blocks(endpoint, session_id, *, every=False):
-    """The session's terminal block ids, or every block's with `every`; [] when the session is gone."""
+def host_of(endpoint):
+    return answer(native(endpoint, "whoami", "--json"), "server identity", lambda data: data["host_id"])
+
+
+def blocks(endpoint, session_id, *, every=False, host=None):
+    """The session's terminal block ids, or every block's with `every`; [] when the session is gone. With `host`, a
+    terminal block of another host is not ours and is left out."""
     done = native(endpoint, "block", "ls", "-s", session_id, "--json", "--short=false")
     if done[0] == 3:
         return []
     # Another flavor of block (not a terminal) has no process to ask about.
     return answer(done, "block list", lambda data: [
         row["block_id"] for row in data["blocks"]
-        if every or row.get("flavor", "com.superlogical.terminal").startswith("com.superlogical.terminal")])
+        if every or (row.get("flavor", "com.superlogical.terminal").startswith("com.superlogical.terminal")
+                     and (host is None or row.get("host_id", host) == host))])
 
 
 def session_of(endpoint, label):
@@ -173,6 +181,13 @@ def shell_pid(pid, table):
 def idle_shell(pid, table):
     shell = shell_pid(pid, table)
     return shell in table and program(table[shell][1]) in SHELLS and not under(shell, table)
+
+
+def restored_shell(pid, table):
+    """An idle shell started with no argument (`-zsh`, `/bin/zsh`): what a restarted Rex server puts in a restored block,
+    whose program it does not run again. A start script that is a shell has arguments, so it is never one, even between
+    two of its commands."""
+    return idle_shell(pid, table) and len(table[shell_pid(pid, table)][1].split()) == 1
 
 
 def running(data):
@@ -286,8 +301,9 @@ def kind(row):
 def panes(workspace, *, server=None):
     server = server or endpoint()
     found = []
-    for session_id in sessions(server):
-        for block_id in blocks(server, session_id):
+    listed, host = sessions(server), host_of(server)
+    for session_id in listed:
+        for block_id in blocks(server, session_id, host=host):
             row = observe(server, block_id)
             if row and here(row, workspace):
                 found.append({**row, "pane_id": key(row), "agent": kind(row)})
@@ -395,8 +411,33 @@ def launch_direct(endpoint, cwd, argv, *, session=None, name=None):
         raise Unknown("rex: invalid launch intent")
     block_id = answer(native(endpoint, "new", session, "--shell=none", "--env", "PATH", "-c", cwd, "--json", "--", *argv),
                       "create", lambda data: data["initial_windows"][0]["block_ids"][0])
-    rename(endpoint, block_id, name)  # a block still labelled by Rex is not adopted
+    try:
+        rename(endpoint, block_id, name)  # a block still labelled by Rex is not adopted
+    except core.CommandError:
+        with contextlib.suppress(core.CommandError):
+            native(endpoint, "block", "close", block_id)  # its agent has the brief and no record would name it
+        raise
     return block_id
+
+
+def end_launch(rec):
+    """End a launch that saved its intent and no pane: the one session with the intent's label. No such session, or no
+    server, is already gone; anything that cannot be proven raises Unknown."""
+    server, label = rec["rex_intent"].get("server"), rec["rex_intent"].get("session")
+    if not isinstance(server, str) or not ours(label):
+        raise Unknown("rex: invalid launch intent")
+    try:
+        found = [session_id for session_id, name in sessions(server).items() if name == label]
+    except Unknown:
+        if server_gone(server):
+            return
+        raise
+    if len(found) > 1:
+        raise Unknown("rex: the launch label names more than one session")
+    if found:
+        native(server, "kill", found[0])
+        if found[0] in sessions(server):  # absence is the proof, not the exit status of the kill
+            raise Unknown("rex: the launched session is still listed")
 
 
 def recover_direct(rec):
@@ -426,7 +467,11 @@ def verify_origin(row):
 def analysis_check(rec):
     """Every block of the recorded session, whatever its folder, is the started Claude (`agent_pane`) or an idle shell."""
     proof = parse(rec["pane"])
-    for block_id in blocks(proof["server"], session_of(proof["server"], rec["terminal"])):
+    session_id = session_of(proof["server"], rec["terminal"])
+    terminals = blocks(proof["server"], session_id)
+    if set(blocks(proof["server"], session_id, every=True)) - set(terminals):
+        raise NotReady("rex: the analysis session has a block that is not a terminal")
+    for block_id in terminals:
         row = observe(proof["server"], block_id)
         if not row:
             continue
@@ -443,12 +488,17 @@ def analysis_start(rec, save):
     shell's address. The Claude block's id is in `rec["agent_pane"]`, saved before any proof of it."""
     from .orca import foreground_pids
 
-    row = live(rec["pane"])
-    table = processes()
-    shell = shell_pid(row["pid"], table)
-    if (not here(row, rec["cwd"]) or row["origin"] != rec["terminal"]
-            or not idle_shell(row["pid"], table) or foreground_pids(shell, table) != [shell]):
-        raise Refused("rex: analysis shell ownership is not proven")
+
+    def owned_shell():
+        row = live(rec["pane"])
+        table = processes()
+        shell = shell_pid(row["pid"], table)
+        if (not here(row, rec["cwd"]) or row["origin"] != rec["terminal"]
+                or not idle_shell(row["pid"], table) or foreground_pids(shell, table) != [shell]):
+            raise Refused("rex: analysis shell ownership is not proven")
+        return row
+
+    row = settled(owned_shell, time.sleep)  # a login shell that just started still runs its start files
     verify_origin(row)
     server = row["server"]
     if old := rec.get("agent_pane"):
@@ -461,7 +511,7 @@ def analysis_start(rec, save):
     if not claude:
         raise NotReady("rex: claude executable not found")
     block_id = answer(native(server, "run", "-s", session_of(server, rec["terminal"]), "--shell=none", "--env", "PATH",
-                             "-c", rec["cwd"], "--focus=false", "--json", "--", claude),
+                             "--env", f"REX_SERVER={server}", "-c", rec["cwd"], "--focus=false", "--json", "--", claude),
                       "analysis start", lambda data: data["block_ids"][0])
     rec["agent_pane"] = block_id
     save()
@@ -534,19 +584,23 @@ def close_argv(rec):
 
 
 def sweep(endpoint):
-    """In muster's own sessions only: close each block whose program ended, which Rex still lists, then end each session
-    with no block left. Best effort: a failure is logged."""
+    """In muster's own sessions only: close each block whose program ended, which Rex still lists, and in a run's session
+    each restored shell; then end each session with no block left. Best effort: a failure is logged."""
     try:
-        found = sessions(endpoint)
+        found, host = sessions(endpoint), host_of(endpoint)
     except core.CommandError as error:
         return core.log("rex", f"sweep failed: {error}")
     for session_id, label in found.items():
         if not ours(label):
             continue
         try:
-            for block_id in blocks(endpoint, session_id):
+            for block_id in blocks(endpoint, session_id, host=host):
                 done = native(endpoint, "block", "call", "-b", block_id, "process")
-                if done[0] != 3 and answer(done, "block process", running) is None:  # 3: already gone
+                if done[0] == 3:  # already gone
+                    continue
+                child = answer(done, "block process", running)
+                # A run session is only made for one agent with no shell, so a bare shell in one is a leftover.
+                if child is None or (RUN.fullmatch(label) and restored_shell(child[0], processes())):
                     native(endpoint, "block", "close", block_id)
             if not blocks(endpoint, session_id, every=True):
                 if native(endpoint, "kill", session_id)[0] not in (0, 3):  # 3: already ended

@@ -154,9 +154,11 @@ def detect(kind, reporter):
 
 def launch_argv(endpoint, cwd, argv, label):
     """A new session whose one terminal runs argv; its block id. With --shell=none the program would get the Rex
-    server's PATH, so the caller's goes along."""
+    server's PATH, so the caller's goes along. A block has REX_SERVER only when the server's own environment has it,
+    so the address goes along too, or the worker would ask the default server."""
     try:
-        data = answer(command('-S', endpoint, 'new', label, '--shell=none', '--env', 'PATH', '-c', cwd, '--json', '--', *argv),
+        data = answer(command('-S', endpoint, 'new', label, '--shell=none', '--env', 'PATH',
+                              '--env', f'REX_SERVER={endpoint}', '-c', cwd, '--json', '--', *argv),
                       'native create')
         (block,) = data['initial_windows'][0]['block_ids']
         return block

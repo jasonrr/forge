@@ -80,6 +80,11 @@ grep -qF -- '**Track**, optional,' multiplexers/README.md || fail "multiplexers/
 # A Claude started at auto or yolo is told so (#880): one rule in the README, and each multiplexer that starts agents names it.
 grep -qxF -- '## Claude at auto or yolo' multiplexers/README.md || fail "multiplexers/README.md lacks '## Claude at auto or yolo'"
 grep -qF -- 'FORGE_NEVER_ASK=1' multiplexers/README.md || fail "multiplexers/README.md: missing FORGE_NEVER_ASK=1"
+for f in README rex; do
+  grep -qF -- 'When `$REX_BLOCK` is set and Rex is not proved, work in this session' "multiplexers/$f.md" \
+    || fail "multiplexers/$f.md: an unproved Rex block must work in this session"
+done
+grep -qF -- "the block's own program" multiplexers/rex.md || fail "multiplexers/rex.md: Detect does not say which agent is detected"
 for f in herdr-app herdr orca rex tmux; do
   grep -qF -- 'Claude at auto or yolo' "multiplexers/$f.md" || fail "multiplexers/$f.md: does not name Claude at auto or yolo"
 done

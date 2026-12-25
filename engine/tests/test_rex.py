@@ -88,7 +88,8 @@ class Rex:
         if args[0] == "kill":
             return (0, "") if self.sessions.pop(args[1], None) else (3, "")
         if args[:2] == ["block", "ls"]:
-            return ok({"blocks": [{"block_id": name, "flavor": block.get("flavor", "com.superlogical.terminal.shell")}
+            return ok({"blocks": [{"block_id": name, "flavor": block.get("flavor", "com.superlogical.terminal.shell"),
+                                  "host_id": block.get("host_id", "h")}
                                   for name, block in self.blocks.items() if block["session"] == args[3]]})
         name = args[3] if args[1] == "call" else args[2]
         block = self.blocks.get(name)
@@ -96,7 +97,7 @@ class Rex:
             return 3, ""
         if args[1] == "inspect":
             return ok({"session_id": block["session"],
-                       "block": {"block_id": name, "host_id": "h", "label": block["label"]}})
+                       "block": {"block_id": name, "host_id": block.get("host_id", "h"), "label": block["label"]}})
         if args[1] == "rename":
             block["label"] = args[3]
             return 0, ""
@@ -457,3 +458,82 @@ def test_analysis_gone_when_the_server_is_gone_else_unknown(server, monkeypatch)
         rex.analysis_gone(rec)
     monkeypatch.setattr(rex, "server_gone", lambda endpoint: True)
     assert rex.analysis_gone(rec)
+
+
+def test_analysis_start_waits_for_a_login_shell_that_is_still_starting(server, monkeypatch):
+    monkeypatch.setattr(rex.shutil, "which", lambda name: "/bin/claude")
+    monkeypatch.setattr(rex, "track_owner", lambda address, kind, reporter=None, *, role=False: {"pid": 1})
+    rec = {**rex.open_workspace(server.cwd, "look"), "cwd": server.cwd}
+    shell = rex.parse(rec["pane"])["pid"] + 500
+    server.table[900] = (shell, "path_helper")
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 3:
+            del server.table[900]
+
+    monkeypatch.setattr(rex.time, "sleep", sleep)
+    rex.analysis_start(rec, lambda: None)
+    assert waits[:3] == [0.5] * 3 and rec["agent_pane"]
+
+
+def test_analysis_start_refuses_a_shell_that_stays_busy(server, monkeypatch):
+    monkeypatch.setattr(rex.shutil, "which", lambda name: "/bin/claude")
+    rec = {**rex.open_workspace(server.cwd, "look"), "cwd": server.cwd}
+    server.table[900] = (rex.parse(rec["pane"])["pid"] + 500, "sleep 100")
+    monkeypatch.setattr(rex.time, "sleep", lambda seconds: None)
+    with pytest.raises(Refused):
+        rex.analysis_start(rec, lambda: None)
+    assert server.made == 1
+
+
+def test_analysis_claude_is_given_the_server_address(server, monkeypatch):
+    monkeypatch.setattr(rex.shutil, "which", lambda name: "/bin/claude")
+    monkeypatch.setattr(rex, "track_owner", lambda address, kind, reporter=None, *, role=False: {"pid": 1})
+    rec = {**rex.open_workspace(server.cwd, "look"), "cwd": server.cwd}
+    rex.analysis_start(rec, lambda: None)
+    (run,) = [argv for argv in server.calls if argv[4:5] == ["run"]]
+    assert run[run.index("-c") - 2:run.index("-c")] == ["--env", f"REX_SERVER={SERVER}"]
+
+
+def test_a_walk_skips_a_block_of_another_host(server):
+    server.add("muster-ab", BLOCK, 7, "-zsh")
+    server.add("work", block_id(2), 8)
+    server.blocks[block_id(2)].update(host_id="elsewhere", exited=True)
+    assert [row["origin"] for row in rex.panes(server.cwd, server=SERVER)] == ["muster-ab"]
+    assert rex.quiet(server.cwd, address=rex.key(ADDRESS))
+    server.sessions["session:1"] = "muster-cd"
+    rex.sweep(SERVER)
+    assert block_id(2) in server.blocks and "muster-cd" in server.sessions.values()
+    with pytest.raises(Unknown):  # an addressed block of another host is still refused
+        rex.observe(SERVER, block_id(2))
+
+
+def test_sweep_closes_a_restored_login_shell_of_a_run_session_only(server):
+    restored = {"muster-ab": block_id(1), "muster-analysis-cd": block_id(2), "work": block_id(3)}
+    for pid, (label, block) in enumerate(restored.items(), 11):
+        server.add(label, block, pid, login=True)
+    server.add("muster-ef", block_id(4), 14, login=True)
+    server.table[900] = (514, "sleep 100")  # its shell runs a command
+    server.add("muster-0a", block_id(5), 15, "/bin/sh -c script")  # a start script between two commands
+    server.add("muster-0b", block_id(6), 16, "claude")
+    server.add("muster-0c", block_id(7), 17, "/bin/zsh")  # Rex 1.0.1 on a private server restores it with no `login`
+    rex.sweep(SERVER)
+    assert set(server.blocks) == {block_id(n) for n in (2, 3, 4, 5, 6)}
+    assert "muster-ab" not in server.sessions.values()
+
+
+def test_a_launch_that_cannot_name_its_block_closes_it(server):
+    server.failures[("block", "rename")] = (1, "")
+    with pytest.raises(Unknown):
+        rex.launch_direct(SERVER, server.cwd, ["claude"], session="muster-ab", name="run")
+    assert server.blocks == {}
+
+
+def test_analysis_check_refuses_a_block_that_is_not_a_terminal(server):
+    rec = {**rex.open_workspace(server.cwd, "look"), "cwd": server.cwd}
+    server.add(rec["terminal"], block_id(9), 9)
+    server.blocks[block_id(9)]["flavor"] = "com.superlogical.browser"
+    with pytest.raises(NotReady):
+        rex.close_argv(rec)
