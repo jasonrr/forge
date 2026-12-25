@@ -73,7 +73,8 @@ STALLED = "The revision is not finished and its agent has stopped: "  # the text
 IDLE = "The agent has been idle for "  # opens the idle page's text (reconcile)
 DESIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
 MOCKUP_NAME = re.compile(r"[a-z0-9-]+\.(?:html|md)")
-MOCKUP_PATH = re.compile(rf"(?<![\w/.-])docs/decisions/(?:[A-Za-z0-9][A-Za-z0-9._-]*-mockup)/{MOCKUP_NAME.pattern}")
+# A mockup path as a design names it, whole (a name the run cannot carry too); the text around it ends it.
+MOCKUP_PATH = re.compile(r"""(?<![\w/.-])docs/decisions/[A-Za-z0-9][A-Za-z0-9._-]*-mockup/[^\s`"')\]><,]+""")
 
 
 WAITS = ("draft", "behind")  # GitHub can be late to show a push or a ready mark
@@ -989,16 +990,26 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         if published is not None and published != mockup:
             raise core.LaunchError(f"{path} on origin/{base} differs from the file given: "
                                    f"push the approved version first")
+        if published is None:  # muster's first commit would leave an ignored file out, with no word
+            try:
+                core.run(["git", "-C", str(clone), "check-ignore", "-q", "--", path])
+            except core.CommandError as error:
+                if not str(error).partition("\n")[0].endswith(": exit 1"):
+                    raise core.LaunchError(last_line(error)) from error
+            else:
+                raise core.LaunchError(f"git ignores {path}, so the run would not commit it: change the ignore rule")
     if design_name:  # a mockup the design names is carried or already on the base: none signed off is left behind
         carried = {f"{mockup_folder(design_name)}/{name}" for name in mockups}
-        for path in MOCKUP_PATH.findall(design_text):
+        for named in MOCKUP_PATH.findall(design_text):
+            path = named.rstrip(".:;*")  # the end of a sentence or of bold text
             if path in carried:
                 continue
             try:
                 core.run(["git", "-C", str(clone), "show", f"origin/{base}:{path}"])
             except core.CommandError:
                 raise core.LaunchError(f"the design names {path}, which the run would not carry: "
-                                       f"put it in {mockup_folder(design_name)}/") from None
+                                       f"put it in {mockup_folder(design_name)}/ (a mockup's name is lower-case letters, "
+                                       f"digits and dashes and ends .html or .md)") from None
     if plan:  # the same for the plan: a --plan launch would overwrite a newer one on the base, and merging reverts it
         try:
             published = core.run(["git", "-C", str(clone), "show", f"origin/{base}:docs/plans/{plan_name}"])

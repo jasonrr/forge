@@ -3,6 +3,7 @@ it, muster commits it with its design, then the plan's tasks run as for --plan."
 
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -53,7 +54,7 @@ def env(machine, clone, srt, tmp_path, monkeypatch):
     commit holds yet, the plan's commit takes what is staged, a comment posts once per marker, and the origin's copy
     of the design is p["origin"] and of the plan p["origin_plan"] (None: not there)."""
     p = fakes(machine, srt, monkeypatch)
-    p.update(clone=clone, design=clone["path"] / NAME, origin=None, origin_plan=None, origin_mockups={}, indexed=[],
+    p.update(clone=clone, design=clone["path"] / NAME, origin=None, origin_plan=None, origin_mockups={}, ignored=[], indexed=[],
              committed=set(), resets=0)
     clone["path"].mkdir(exist_ok=True)
     p["design"].write_text(DESIGN)
@@ -67,6 +68,10 @@ def env(machine, clone, srt, tmp_path, monkeypatch):
             if copy is None:
                 raise core.CommandError("git -C x: exit 128\nfatal: path does not exist")
             return copy
+        if argv[:2] == ["git", "-C"] and argv[3:5] == ["check-ignore", "-q"]:
+            if argv[-1] not in p["ignored"]:
+                raise core.CommandError("git -C x: exit 1\n")
+            return ""
         if argv[:2] == ["git", "-C"] and argv[3:5] == ["cat-file", "-e"]:
             if not p.get("plan_on_base"):
                 raise core.CommandError("git -C x: exit 128\nfatal: path does not exist")
@@ -317,6 +322,31 @@ def test_a_design_may_name_a_mockup_already_on_the_base(env):
 
 def test_a_longer_path_is_not_read_as_a_mockup_path(env):
     env["design"].write_text(DESIGN + "engine/docs/decisions/e-mockup/q.md x.docs/decisions/e-mockup/q.md\n")
+    assert launch(env)["pipeline"] is True
+
+
+@pytest.mark.parametrize("name", ["Track.html", "track_tab.html", "shot.png", "a.mdx", "a.html.bak"])
+def test_a_named_path_the_run_would_not_carry_is_refused_whole(env, name):
+    mockups(env)
+    env["design"].write_text(DESIGN + f"See `{MOCKUPS}/{name}` for it.\n")
+    with pytest.raises(core.LaunchError, match=re.escape(f"names {MOCKUPS}/{name}, which")):
+        launch(env)
+    assert not env["machine"]["made"]
+
+
+def test_a_sentence_may_end_after_a_carried_mockup_path(env):
+    mockups(env)
+    env["design"].write_text(DESIGN + f"The page is {MOCKUPS}/a.html.\nBold: **{MOCKUPS}/b.md**\n")
+    assert launch(env)["pipeline"] is True
+
+
+def test_a_mockup_that_git_ignores_is_refused_by_name(env):
+    mockups(env)
+    env["ignored"] = [f"{MOCKUPS}/a.html"]
+    with pytest.raises(core.LaunchError, match=f"git ignores {MOCKUPS}/a.html"):
+        launch(env)
+    assert not env["machine"]["made"]
+    env["origin_mockups"] = {"a.html": "mockup a.html\n"}  # already on the base: nothing to commit
     assert launch(env)["pipeline"] is True
 
 
