@@ -34,3 +34,4 @@ None.
 ## Deviations
 
 - T1 commit da5db4ab — deviation: Short windows use compact navigation immediately to keep at least 120 px of chat visible above the keyboard. The local layout walk also reports a Floor fit failure on the unchanged base. — not fixed: none in Track.
+- review commit 0dce926a — deviation: Keep the existing warning row above wide Chat so the log cannot obscure errors. — not fixed: none
