@@ -39,16 +39,18 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
     for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "live", "queued", "latest", "reconnecting", "said", "log", "thumbs"]) byId.set(id, el(id));
     const ids = byId, log = sc = Object.assign(byId.get("log"), { scrollTop: top, scrollHeight: height, clientHeight: client });
     byId.get("chat").dataset = { chat };
+    byId.get("chat").querySelector = () => answers.active ? {} : null;
+    byId.get("queued").querySelectorAll = () => [force];
     let copy = null; byId.get("chat").before = (n) => { copy = n; const go = n.remove; n.remove = function () { go.call(this); copy = null; log.scrollTop = 0; }; }; // a browser moves the place when the copy goes
-    const keys = [], listeners = {}, captured = [], box = { tagName: "TEXTAREA", dataset: {}, placeholder: "Message claude…", disabled: false, value: "" }, btn = { disabled: false }, place = { repo: "/r", track, chat }, classes = new Set(), attach = { hidden: false, focus() {}, querySelector: () => ({ focus() {} }) };
+    const keys = [], force = { disabled: true }, answers = { active: false }, listeners = {}, captured = [], box = { tagName: "TEXTAREA", dataset: {}, placeholder: "Message claude…", disabled: false, value: "" }, btn = { disabled: false }, place = { repo: "/r", track, chat }, classes = new Set(), attach = { hidden: false, focus() {}, querySelector: () => ({ focus() {} }) };
     const form = { action: "http://h/chat/send", box, btn, get fields() { return [["text", box.value]]; }, querySelector: (s) => (s === "textarea" ? box : s === "button.round" ? btn : { value: place[/name=(\w+)/.exec(s)[1]] }), requestSubmit() { form.asked = (form.asked ?? 0) + 1; } };
     box.form = form;
-    const root = { querySelector: (s) => (s[0] === "#" ? ids.get(s.slice(1)) ?? null : s === ".chatbox" ? { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) }, contains: (x) => x === box } : s === ".attach" ? attach : form), querySelectorAll: () => keys, addEventListener: (t, fn, o) => { listeners[t] = fn; if (o?.capture) captured.push(t); } };
+    const root = { querySelector: (s) => (s[0] === "#" ? ids.get(s.slice(1)) ?? null : s === ".chatbox" ? { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) }, contains: (x) => x === box } : s === ".attach" ? attach : s === 'form[action="/chat/answer"]' ? (answers.active ? {} : null) : form), querySelectorAll: (s) => s === 'form[action="/chat/force"] button' ? [force] : keys, addEventListener: (t, fn, o) => { listeners[t] = fn; if (o?.capture) captured.push(t); } };
     context.root = root; context.on = { onToast: (t) => { toasts.push(t); return () => { t.closed = true; }; }, onChanged: async () => { changes.n++; } };
     const unmount = vm.runInContext("mountChat(root, on)", context), es = sources.at(-1);
     const submit = (f = form) => listeners.submit({ target: f, preventDefault() { f.prevented = (f.prevented ?? 0) + 1; } });
     const thumbs = () => ids.get("thumbs").children, pasteText = (text, ...files) => { const e = { target: box, clipboardData: { files, getData: (k) => (k === "text/plain" ? text : "") }, preventDefault() { e.prevented = true; } }; listeners.paste(e); return tick().then(() => !!e.prevented); }, paste = (...files) => pasteText("", ...files);
-    return { copy: () => copy, ready: () => sources.at(-1).on.ready(), classes, attach, captured, thumbs, paste, pasteText, form, box, btn, keys, byId: ids, log, es, listeners, unmount, submit, send: (p) => sources.at(-1).on.piece({ data: JSON.stringify(p) }), open: () => sources.at(-1).on.open(),
+    return { force, answers, copy: () => copy, ready: () => sources.at(-1).on.ready(), classes, attach, captured, thumbs, paste, pasteText, form, box, btn, keys, byId: ids, log, es, listeners, unmount, submit, send: (p) => sources.at(-1).on.piece({ data: JSON.stringify(p) }), open: () => sources.at(-1).on.open(),
       type: (text) => { box.value = text; return submit(); }, bubble: () => { const b = [...(copy?.children ?? []), ...ids.get("chat").children].find((c) => /^user /.test(c.className)); return b ? [b.className, ...b.children.map((c) => c.textContent)] : null; } };
   };
   const other = (action) => ({ action: "http://h" + action, fields: [["x", "1"]] });
@@ -514,7 +516,7 @@ test("Chat puts its markup in once for each chat, keeps it when the html changes
     insertBefore(n, ref) { n.parentNode?.removeChild(n); this.childNodes.splice(ref ? this.childNodes.indexOf(ref) : this.childNodes.length, 0, n); n.parentNode = this; return n; }
     appendChild(n) { return this.insertBefore(n, null); } removeChild(n) { this.childNodes = this.childNodes.filter((x) => x !== n); n.parentNode = null; return n; } remove() { this.parentNode?.removeChild(this); }
     setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; } addEventListener() {}
-    set innerHTML(h) { this.writes.push(h); this.parts = {}; for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "log", "latest", "queued", "reconnecting", "said"]) this.parts[id] = { dataset: { chat: "a" }, scrollTop: 0, scrollHeight: 1000, clientHeight: 100, hidden: true }; }
+    set innerHTML(h) { this.writes.push(h); this.parts = {}; for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "log", "latest", "queued", "reconnecting", "said"]) this.parts[id] = { dataset: { chat: "a" }, scrollTop: 0, scrollHeight: 1000, clientHeight: 100, hidden: true, querySelectorAll: () => [], querySelector: () => null }; }
     querySelectorAll() { return []; }
     querySelector(s) { return s[0] === "#" ? this.parts?.[s.slice(1)] ?? null : this.form ??= { querySelector: () => ({ value: "/w", dataset: {} }) }; }
   }
@@ -996,4 +998,34 @@ test("a reconnect saves the change that still waited to be saved", () => {
   p.advance(1000);
   p.open();
   assert.equal(chats.get(KEY), '<div id="m-1">a</div>');
+});
+
+
+test("Force send follows replay, requests, connection and a pending post without clearing the draft", async () => {
+  const p = page(), force = p.other("/chat/force");
+  p.box.value = "draft";
+  p.send({ id: "status", html: '<div id="status" data-working></div>' });
+  assert.equal(p.force.disabled, true);
+  p.ready();
+  assert.equal(p.force.disabled, false);
+  p.answers.active = true;
+  p.send({ id: "r-1", html: '<div id="r-1"></div>' });
+  assert.equal(p.force.disabled, true);
+  await p.submit(force);
+  assert.equal(p.posts.length, 0);
+  p.answers.active = false;
+  p.send({ id: "r-1", html: '<div id="r-1">Answered</div>' });
+  assert.equal(p.force.disabled, false);
+  const done = later(p), first = p.submit(force);
+  assert.equal(p.force.disabled, true);
+  await p.submit(force);
+  assert.equal(p.posts.length, 1);
+  assert.equal(p.box.value, "draft");
+  done({ ok: true }); await first;
+  assert.equal(p.force.disabled, false);
+  p.es.on.error();
+  assert.equal(p.force.disabled, true);
+  p.send({ id: "status", html: '<div id="status"></div>' });
+  p.ready();
+  assert.equal(p.force.disabled, true);
 });

@@ -123,6 +123,7 @@ const wantsJson = (req) => String(req.headers?.accept ?? "").includes("applicati
 const CHAT = {
   "/chat/send": (f, id, pics = []) => (f.get("text")?.trim() || pics.length ? { args: ["relay", "send", id, `--text=${f.get("text") ?? ""}`, ...pics.map((p) => `--image=${p}`)] } : { empty: true }),
   "/chat/stop": (f, id) => ({ args: ["relay", "cancel", id] }),
+  "/chat/force": (f, id) => (queueToken(f.get("q")) ? { args: ["relay", "force", id, "--q", f.get("q")] } : "Bad message token."),
   "/chat/unqueue": (f, id) => (queueToken(f.get("q")) ? { args: ["relay", "unqueue", id, "--q", f.get("q")] } : "Bad message token."),
   "/chat/answer": (f, id) => {
     const request = f.get("request") ?? "", how = f.get("answer"), pick = ["relay", "answer", id, "--request", request];
@@ -696,7 +697,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const back = go("/track", { repo: form.get("repo"), path: place.track, tab: "chat" });
       await A.look();
       const here = hereOf(form), found = trackOf(here, form.get("track"));
-      if (found && ["/chat/send", "/chat/answer", "/chat/restart"].includes(path)) {
+      if (found && ["/chat/send", "/chat/force", "/chat/answer", "/chat/restart"].includes(path)) {
         const it = found.row.item, no = await core.checkWorktree({ root: it.root, path: it.path, branch: it.branch }, call);
         if (no) return answer(no);
       }

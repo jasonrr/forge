@@ -597,6 +597,7 @@ test("the chat routes run the relay command for the relay the server finds, and 
   const cases = [
     ["/chat/send", { text: "hello there" }, ["relay", "send", "ab12cd34", "--text=hello there", "--track", "/w/feat-x"]],
     ["/chat/stop", {}, ["relay", "cancel", "ab12cd34", "--track", "/w/feat-x"]],
+    ["/chat/force", { q: "741-3" }, ["relay", "force", "ab12cd34", "--q", "741-3", "--track", "/w/feat-x"]],
     ["/chat/unqueue", { q: "741-3" }, ["relay", "unqueue", "ab12cd34", "--q", "741-3", "--track", "/w/feat-x"]],
     ["/chat/answer", { request: "1700-2", answer: "allow" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--allow", "--track", "/w/feat-x"]],
     ["/chat/answer", { request: "1700-2", answer: "deny" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--deny", "--track", "/w/feat-x"]],
@@ -614,7 +615,7 @@ test("the chat routes run the relay command for the relay the server finds, and 
 });
 
 test("the chat routes refuse a bad value with 400 and run nothing; an empty text says so", async () => {
-  const bad = [["/chat/unqueue", { q: "1" }], ["/chat/unqueue", { q: "x" }], ["/chat/unqueue", { q: "-1" }], ["/chat/answer", { request: "1;rm", answer: "allow" }], ["/chat/answer", { request: "1-2", answer: "maybe" }], ["/chat/answer", { request: "1-2", answer: "choice" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "-1" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "1;x" }]];
+  const bad = [["/chat/force", { q: "1" }], ["/chat/unqueue", { q: "1" }], ["/chat/unqueue", { q: "x" }], ["/chat/unqueue", { q: "-1" }], ["/chat/answer", { request: "1;rm", answer: "allow" }], ["/chat/answer", { request: "1-2", answer: "maybe" }], ["/chat/answer", { request: "1-2", answer: "choice" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "-1" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "1;x" }]];
   for (const [path, body] of bad) {
     const { f, app } = chatSetup();
     assert.equal((await app(CHAT(path, body))).status, 400, path + JSON.stringify(body));
@@ -628,7 +629,7 @@ test("the chat routes refuse a bad value with 400 and run nothing; an empty text
 });
 
 test("a tap from a page drawn for another relay in the folder runs nothing and says the chat changed (#603)", async () => {
-  for (const [path, body] of [["/chat/send", { text: "hi" }], ["/chat/stop", {}], ["/chat/unqueue", { q: "1" }], ["/chat/answer", { request: "1-1", answer: "allow" }], ["/chat/restart", {}], ["/chat/end", {}], ["/chat/end", { confirmed: "1" }]]) {
+  for (const [path, body] of [["/chat/send", { text: "hi" }], ["/chat/stop", {}], ["/chat/force", { q: "1-1" }], ["/chat/unqueue", { q: "1" }], ["/chat/answer", { request: "1-1", answer: "allow" }], ["/chat/restart", {}], ["/chat/end", {}], ["/chat/end", { confirmed: "1" }]]) {
     for (const chat of ["old00000", null]) {
       const { f, app } = chatSetup();
       const form = new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "chat", ...body });
@@ -971,6 +972,9 @@ test("a terminal chat: send keeps newlines and names the session; stop interrupt
   assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: " " }))).body), refused("Not sent: the message is empty"));
   await a.app(TPOST("/chat/stop"));
   assert.deepEqual(mus(a.f), [["reply", "f1", "--text=one\ntwo", "--session=s1"], ["interrupt", "f1", "--session=s1"]]);
+  const force = await a.app(TPOST("/chat/force", { q: "1-1" }));
+  assert.equal(force.status, 400);
+  assert.ok(JSON.parse(force.body).said.includes("This agent runs in a terminal."));
   const e = await a.app(TPOST("/chat/end"));
   assert.equal(e.status, 400);
   assert.ok(JSON.parse(e.body).said.includes("This agent runs in a terminal."));

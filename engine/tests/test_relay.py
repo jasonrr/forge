@@ -274,6 +274,120 @@ def test_unqueue(start):
     assert "unqueued" in [e["kind"] for e in seen] and "never" not in texts(seen)
 
 
+def test_force_sends_the_selected_message_before_the_fifo_remainder(start, tmp_path):
+    picture = png(tmp_path)
+    run = idle(start, argv=IMAGES)
+    run.ask(op="send", text="SLOW")
+    run.ask(op="send", text="first")
+    run.ask(op="send", text="chosen", images=[str(picture)])
+    run.ask(op="send", text="last")
+    seen = events(run, lambda e: e["kind"] == "said" and e.get("text") == "last")
+    queued = [e["q"] for e in seen if e["kind"] == "said" and e["queued"]]
+    assert run.ask(op="force", q=queued[1])["ok"]
+    seen = events(run, lambda e: e["kind"] == "state" and e["state"] == "idle" and e["n"] > 10)
+    assert [e["q"] for e in seen if e["kind"] == "sent"] == [queued[1], queued[0], queued[2]]
+    assert [e["stop"] for e in seen if e["kind"] == "turn"].count("cancelled") == 1
+    assert texts(seen).count("Address this first, then continue the interrupted work unless this message changes the plan.\n\nchosen") == 1
+    assert f"[image image/png {b64len(100)}]" in texts(seen)
+
+
+def test_force_refusals_and_competing_stops_leave_queue_intact(tmp_path, monkeypatch):
+    run = relay.Relay("x", "fake", str(tmp_path), [], None, (), bound_track=str(tmp_path))
+    run.state, run.session, run.turn = "working", "s", True
+    run.queue = [("one", "first", []), ("two", "second", [])]
+    monkeypatch.setattr(run, "branch_refusal", lambda: None)
+    original = run.queue[:]
+    for request in ({"op": "force"}, {"op": "force", "q": "old"},
+                    {"op": "force", "q": "one", "expected_track": "/wrong"}):
+        assert not run.handle(request)["ok"]
+        assert run.queue == original and run.out.empty()
+    for entry in ({"rpc": 1}, {"rpc": 1, "form": {"late": True}}):
+        run.open["request"] = entry
+        assert not run.handle({"op": "force", "q": "one"})["ok"]
+        assert run.queue == original and run.out.empty()
+        run.open.clear()
+    monkeypatch.setattr(run, "branch_refusal", lambda: "branch changed")
+    assert run.handle({"op": "force", "q": "one"}) == {"ok": False, "why": "branch changed"}
+    assert run.queue == original and run.out.empty()
+    monkeypatch.setattr(run, "branch_refusal", lambda: None)
+    assert run.handle({"op": "cancel"})["ok"]
+    assert not run.handle({"op": "force", "q": "one"})["ok"]
+    assert run.queue == original and run.out.qsize() == 1
+
+
+def test_force_cancel_failure_and_codex_recovery(tmp_path, monkeypatch):
+    run = relay.Relay("x", "codex", str(tmp_path), [], None, ())
+    run.state, run.session, run.turn, run.unasked = "working", "s", True, True
+    run.queue = [("one", "first", [])]
+    monkeypatch.setattr(run, "branch_refusal", lambda: None)
+    monkeypatch.setattr(run, "kill", lambda: None)
+    monkeypatch.setattr(run, "save", lambda: None)
+    for _ in range(run.out.maxsize):
+        run.out.put_nowait("queued")
+    assert not run.handle({"op": "force", "q": "one"})["ok"]
+    assert run.queue == [("one", "first", [])]
+    run.gone_why = None
+    while not run.out.empty():
+        run.out.get_nowait()
+    assert run.handle({"op": "force", "q": "one"})["ok"]
+    assert not run.handle({"op": "force", "q": "one"})["ok"]
+    assert run.handle({"op": "cancel"})["ok"] and run.turn and run.out.qsize() == 1
+    assert run.handle({"op": "cancel"})["ok"]
+    assert any(e["kind"] == "turn" and e["stop"] == "cancelled" for e in run.events)
+
+
+def test_force_codex_status_completes_the_turn(tmp_path, monkeypatch):
+    run = relay.Relay("x", "codex", str(tmp_path), [], None, ())
+    run.state, run.session, run.turn, run.unasked = "working", "s", True, True
+    run.queue = [("one", "first", [])]
+    monkeypatch.setattr(run, "branch_refusal", lambda: None)
+    monkeypatch.setattr(run, "save", lambda: None)
+    assert run.handle({"op": "force", "q": "one"})["ok"]
+    run.own_turn({"_meta": {"codex": {"threadStatus": {"type": "idle"}}}})
+    assert any(e["kind"] == "turn" and e["stop"] == "cancelled" for e in run.events)
+    assert any(e["kind"] == "sent" and e["q"] == "one" for e in run.events)
+
+
+def test_force_second_stop_answers_new_request_before_codex_recovery(tmp_path, monkeypatch):
+    run = relay.Relay("x", "codex", str(tmp_path), [], None, ())
+    run.state, run.session, run.turn, run.unasked = "working", "s", True, True
+    run.queue = [("one", "first", [])]
+    monkeypatch.setattr(run, "branch_refusal", lambda: None)
+    monkeypatch.setattr(run, "save", lambda: None)
+    assert run.handle({"op": "force", "q": "one"})["ok"]
+    assert run.handle({"op": "cancel"})["ok"]
+    run.open["request"] = {"rpc": 7, "tool": None}
+    assert run.handle({"op": "cancel"})["ok"]
+    messages = [json.loads(run.out.get_nowait()) for _ in range(run.out.qsize())]
+    assert messages[1]["id"] == 7 and messages[1]["result"] == {"outcome": {"outcome": "cancelled"}}
+    assert messages[2]["method"] == "session/prompt"
+
+
+def test_second_ordinary_stop_cancels_a_new_request(tmp_path, monkeypatch):
+    run = relay.Relay("x", "fake", str(tmp_path), [], None, ())
+    run.state, run.session, run.turn = "working", "s", True
+    monkeypatch.setattr(run, "branch_refusal", lambda: None)
+    monkeypatch.setattr(run, "save", lambda: None)
+    assert run.handle({"op": "cancel"})["ok"]
+    run.open["request"] = {"rpc": 1, "tool": None}
+    assert run.handle({"op": "cancel"})["ok"]
+    assert not run.open and run.out.qsize() == 3
+
+
+def test_stop_after_force_cancels_a_new_request_without_repeating_cancel(tmp_path, monkeypatch):
+    run = relay.Relay("x", "fake", str(tmp_path), [], None, ())
+    run.state, run.session, run.turn = "working", "s", True
+    run.queue = [("one", "first", [])]
+    monkeypatch.setattr(run, "branch_refusal", lambda: None)
+    monkeypatch.setattr(run, "save", lambda: None)
+    assert run.handle({"op": "force", "q": "one"})["ok"]
+    run.open["request"] = {"rpc": 1, "tool": None}
+    assert run.handle({"op": "cancel"})["ok"]
+    assert not run.open and run.out.qsize() == 2
+    assert run.handle({"op": "cancel"})["ok"]
+    assert run.out.qsize() == 2
+
+
 @pytest.mark.parametrize("allow,option,how", [(True, "allow_once", "allowed"), (False, "reject_once", "denied")])
 def test_a_request_is_answered_with_the_once_option(start, allow, option, how):
     run = idle(start)
