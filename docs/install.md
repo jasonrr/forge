@@ -121,6 +121,31 @@ Web Home finds repositories from the multiplexer on its own machine and in `~/.f
 
 It shows runs when `muster` is set up on the same machine.
 
+## A terminal in the browser (optional)
+
+An agent sometimes needs you at a terminal: `sudo` asks for your password, or a login opens a prompt. The agent then starts the command in a terminal of its own and asks you on Home to finish it there (`/forge:terminal`). With this setup the request has a link that opens that terminal in a browser, also on your phone. Without it you open the terminal in your multiplexer.
+
+Forge does not serve the terminal. [ttyd](https://github.com/tsl0922/ttyd) does, with your multiplexer's own attach command:
+
+    brew install ttyd
+
+| Multiplexer | Keep this running | Line in `~/.forge/person-terminal` |
+|---|---|---|
+| Herdr desktop app | `ttyd -W -O -a -i 127.0.0.1 -p 7681 hc attach` | `herdr-app <address>` |
+| tmux | `ttyd -W -O -a -i 127.0.0.1 -p 7682 tmux attach -t` | `tmux <address>` |
+| herdr | `ttyd -W -O -i 127.0.0.1 -p 7683 herdr` (the link opens herdr, not the one tab) | `herdr <address>` |
+| Orca | None. Finish the command in the Orca app. | None |
+
+`-W` lets you type. `-O` refuses a connection that another web page in your browser starts: never leave it out. `-a` lets the link name the terminal.
+
+`<address>` has no `/` at the end. On this machine only, it is `http://127.0.0.1:<port>`. For your other devices, run this once for each port you use, as for web Home, and write `https://<this machine's tailnet name>:<port>` instead:
+
+    tailscale serve --bg --https=<port> http://127.0.0.1:<port>
+
+The page has no password of its own. Whoever can open the address can type in every terminal of that multiplexer, your agents' too. On the tailnet that is every device that your tailnet's access rules let reach the port: with more than one user, limit the port there or add `-c <user>:<password>` to the `ttyd` line.
+
+Checked on 25 December 2026 with ttyd 1.7.7 on `127.0.0.1`: the link and typing for the Herdr desktop app and tmux, and that `-O` refuses another origin. The `tailscale serve` line follows web Home's and was not run with `ttyd`.
+
 ## Herdr mod
 
 For the Herdr desktop app:
