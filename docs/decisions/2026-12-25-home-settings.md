@@ -26,3 +26,5 @@ None for implementation. Working copy and interaction review before merge.
 - T2 commit 6306202d — deviation: none — not fixed: none
 - T3 commit 7ff53801 — deviation: Added configured and checkout identity to repo reads so setup preserves existing choices — not fixed: none
 - T4 commit 362e0582 — deviation: Registered the Settings app in the CSS coverage test — not fixed: none
+- review commit 29c3fbb0 — deviation: Home uses its existing document writer for personal settings so concurrent saves retain the displaced file — not fixed: none
+- review commit f62b22ac — deviation: Recovery files stay in Git’s info directory to avoid repository ignore overrides. Port choices keep the app and release origins separate across successive restarts — not fixed: none
