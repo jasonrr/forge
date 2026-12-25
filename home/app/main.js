@@ -737,16 +737,16 @@ function App() {
       if (e.target.matches?.(".hlist")) scrolled = { at: listAt(), top: e.target.scrollTop };
       const track = e.target.closest?.(".track"), owner = track?.classList.contains("talks") ? track.querySelector(".clog") : track?.clientWidth >= 900 ? track.querySelector(".tpane:not([hidden])") : track?.querySelector(".tbd");
       if (owner !== e.target || track.contains(document.activeElement?.closest("input, textarea"))) return;
-      const slot = owner.querySelector("#decision"), question = slot?.firstElementChild && slot.offsetHeight > owner.clientHeight && Math.abs(slot.getBoundingClientRect().top - owner.getBoundingClientRect().top) < 40;
+      const slot = owner.querySelector("#decision"), question = slot?.firstElementChild && slot.offsetHeight > owner.clientHeight && slot.getBoundingClientRect().top - owner.getBoundingClientRect().top < 40;
       const chat = owner.classList.contains("clog"), compact = track.classList.contains("compact");
       const top = owner.scrollTop, height = owner.clientHeight;
       const distance = chat ? owner.scrollHeight - top - height : top;
       const edge = chat ? 20 : parseFloat(track.style.getPropertyValue("--fold"));
       if (!compact) {
         const header = track.querySelector(".thd").offsetHeight;
-        // A short log has no earlier lines to fill the space the header frees.
+        // Only fold with room to reveal earlier lines, or at the very start of a long log.
+        if (top > 0 && top <= header) return;
         if (chat && owner.scrollHeight - height < 160 + header) return;
-        if (!chat && top <= header) return;
       }
       if (compact === (!question && distance > (compact ? edge : 160))) return;
       track.classList.toggle("compact", !compact);

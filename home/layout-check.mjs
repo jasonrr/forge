@@ -985,6 +985,10 @@ async function main() {
     await run("document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
     seeded.run.ask = longAsk; await seeded.hooks.onChange(); await sure("the question at the tail", "!!document.querySelector('#decision button[name=text]')"); await settle();
     if (!(await run("(() => { const l = document.querySelector('#log'), q = document.querySelector('#decision'); return q.offsetHeight > l.clientHeight && Math.abs(q.getBoundingClientRect().top - l.getBoundingClientRect().top) < 45; })()"))) lines.push("peek: a reader at the tail did not follow the tall question to its start");
+    const questionTop = await run("document.querySelector('#log').scrollTop");
+    for (let i = 0; i < 3; i++) { await run("document.querySelector('#log').scrollTop += 20"); await settle(); }
+    if (!(await run("!document.querySelector('.track').classList.contains('compact') && Math.abs(document.querySelector('#log').scrollTop - " + (questionTop + 60) + ") < 2"))) lines.push("peek: scrolling inside a tall question collapsed the header or moved the reader");
+    await run("document.querySelector('#log').scrollTop = " + questionTop); await settle();
     const answer = "document.querySelector('#decision input[name=text]')", options = "document.querySelectorAll('#decision button[name=text]')";
     await run(answer + ".value = 'My custom answer'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true }))");
     await step("Plan with a question", [".tabs a", "Plan"], "!!document.querySelector('.tfo:not([open])')");
