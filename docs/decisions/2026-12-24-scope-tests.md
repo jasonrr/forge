@@ -22,3 +22,4 @@ None.
 
 - T1 commit 0c16e908 — deviation: none — not fixed: none
 - T2 commit 5e67040d — deviation: none — not fixed: none
+- T3 commit 3faa94e7 — deviation: 276710f1 followed by shared fixture coverage in 3faa94e7 — not fixed: none
