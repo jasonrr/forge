@@ -361,6 +361,15 @@ test("poll: only the polled file is read, one read at a time; the other files' r
   assert.deepEqual(reads, { a: 2, rex: 5 });
 });
 
+test("a read that lands after a later one changes nothing", async () => {
+  const waits = [];
+  const A = adapter(file("rex", "terminal", { polled: true, look: () => new Promise((r) => waits.push((status) => r({ up: true, agents: [{ ...agent, status }], folders: [] }))) }));
+  const old = A.poll(), now = A.look();
+  waits[1]("blocked"); await now;
+  waits[0]("working"); await old;
+  assert.equal(A.agents(null)[0].status, "blocked");
+});
+
 test("poll: with no polled file, nothing is read", async () => {
   await adapter(file("a", "terminal", { look: async () => assert.fail("read") })).poll();
 });

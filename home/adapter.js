@@ -54,11 +54,15 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
   const NOBODY = "No program opens that agent.";
   const kept = new Map(); // by file name: its last good agents
   const up = new Map(), dirs = new Map(); // by file name, so a read of some files leaves the others as they were
-  let relays = [], polling = null;
+  let relays = [], polling = null, reads = 0;
+  const landed = new Map(); // by file name: the number of the read it has now
   const read = async (files) => {
+    const nth = ++reads;
     const seen = await Promise.all(files.map((m) => m.look().catch(() => null)));
     seen.forEach((now, i) => {
       const { name } = files[i];
+      if (landed.get(name) > nth) return; // a read that began later has landed: this one is old
+      landed.set(name, nth);
       if (now?.agents) kept.set(name, now.agents); // a list that could not be read keeps the last one
       up.set(name, !!now?.up);
       dirs.set(name, now?.folders ?? []);

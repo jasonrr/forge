@@ -27,6 +27,7 @@ test("the file's name, place and sentences", () => {
   assert.equal(m.off, "No Rex server runs on this machine.");
   assert.equal(m.says, "Opens in a Rex block on your Mac. Has your tools and logins. You can also chat with it here.");
   assert.equal(m.eventsStartWithList, undefined);
+  assert.equal(m.polled, true); // rex events tells no change of status
 });
 
 test("look reads the helper's list as rows and folders", async () => {
