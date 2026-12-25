@@ -1203,11 +1203,12 @@ test("Track: while it loads, when it failed, when it is gone and for a row with 
   assert.deepEqual(gone.filter((n) => n.tag === "textarea").map((n) => [txt(n), n.props.readonly]), [["my text", true]]); // what was typed is still there to copy
 });
 
-test("Lists: the open track stands beside the list, or in its place with the rail on its repository", async () => {
+test("Lists: the rail keeps the list’s repo filter beside a peek and on a full track", async () => {
   const data = await trackData(), home = JSON.parse(JSON.stringify({ lanes: [], repos: [{ root: "/r/forge", label: "forge", icon: "hammer" }, { root: "/r/b", label: "b", icon: "box" }], loaded: true, countKnown: true, warns: [], links: [], picks: {}, up: true, here: { root: "/r/b" } }));
-  const draw = (frame, route) => all(html`<${Lists} at=${placeOf(routeOf("/?repo=/r/b"))} home=${home} track=${{ frame, route: routeOf(route), under: "/?repo=/r/b", screen: { kind: "track" }, data }} />`), picked = (l) => under(one(l, "nav", "hrail")).filter((n) => n.props["data-view"] === "home").map((n) => n.props.href);
+  const draw = (frame, route, from = "/?repo=/r/b") => all(html`<${Lists} at=${placeOf(routeOf(from))} home=${home} track=${{ frame, route: routeOf(route), under: from, screen: { kind: "track" }, data }} />`), picked = (l) => under(one(l, "nav", "hrail")).filter((n) => n.props["data-view"] === "home").map((n) => n.props.href);
   const peek = draw("peek", "/?repo=/r/b&peek=/w/feat-x"), page = draw("page", at("design"));
-  assert.deepEqual([peek, page].map((l) => [isClass(l, "hmain").length, isClass(l, "hbar").length, isClass(l, "track").length, l.filter((n) => n.tag === "h1").length, picked(l)]), [[1, 1, 1, 1, ["/?repo=%2Fr%2Fb"]], [0, 0, 1, 1, ["/?repo=%2Fr%2Fforge"]]]); // alone: no list, and no bars of a phone over it
+  assert.deepEqual([peek, page].map((l) => [isClass(l, "hmain").length, isClass(l, "hbar").length, isClass(l, "track").length, l.filter((n) => n.tag === "h1").length, picked(l)]), [[1, 1, 1, 1, ["/?repo=%2Fr%2Fb"]], [0, 0, 1, 1, ["/?repo=%2Fr%2Fb"]]]); // alone: no list, and no bars of a phone over it
+  assert.deepEqual(picked(draw("page", at("design"), "/")), ["/"]);
   assert.ok(under(one(page, "header", "thd")).some((n) => n.props.href === "/?repo=%2Fr%2Fb")); // back to the filter it came from
   const keys = (l) => under(one(under(one(l, "nav", "hrail")), "div", "hkeys")).filter((n) => n.tag === "kbd").map(txt);
   assert.deepEqual([keys(peek), keys(page)], [["j", "k", "Space", "Enter", "r"], ["Esc", "r"]]); // alone, the rail names only the keys that act there
