@@ -243,6 +243,135 @@ class CloseTest(unittest.TestCase):
             rex.guarded(ROW, 'claude')
 
 
+def block_of(number):
+    return f'block:01a2ad95-7d80-7261-bb46-{number:012d}'
+
+
+def listing(*blocks):
+    return [done({'sessions': [{'session_id': 'session:s', 'label': 'work'}]}), done({'blocks': list(blocks)})]
+
+
+def program(pid, cwd='/w'):
+    return done({'child': {'pid': pid, 'cwd': cwd}, 'last_exit': None})
+
+
+def records(*pairs):
+    return done({'records': [{'state': state, 'owner': {'pid': pid}} for state, pid in pairs]})
+
+
+def address_of(number, pid):
+    return 'rex:' + json.dumps({**ROW, 'block_id': block_of(number), 'pid': pid}, separators=(',', ':'))
+
+
+class ListTest(unittest.TestCase):
+    def test_only_the_agent_blocks_of_this_host_are_listed(self):
+        blocks = [{'block_id': block_of(n), 'host_id': 'h'} for n in (1, 2, 3, 4)]
+        blocks += [{'block_id': block_of(5), 'host_id': 'other'}, {'block_id': block_of(6), 'host_id': 'h', 'flavor': 'com.example.web'}]
+        table = ('7 1 7 7 claude\n8 1 8 8 claude\n81 8 8 8 node language-server\n82 8 8 8 node mcp\n'
+                 '9 1 9 9 zsh\n91 9 9 9 claude')
+        with native(WHOAMI, *listing(*blocks), program(7, '/a'), program(8, '/b'), program(9), EXITED,
+                    records(), records(), WHOAMI, table=table) as run:
+            code, out, err = run_main('list')
+        self.assertEqual((code, err, out.count('\n')), (0, '', 1))
+        self.assertEqual(json.loads(out), {'up': True, 'agents': [
+            {'address': address_of(1, 7), 'kind': 'claude', 'cwd': '/a', 'status': 'idle', 'pid': 7},
+            {'address': address_of(2, 8), 'kind': 'claude', 'cwd': '/b', 'status': 'idle', 'pid': 8}]})
+        self.assertEqual(run.call_args_list[-2].args, ('-S', ROW['server'], 'block', 'call', '-b', block_of(2), 'program_status'))
+
+    def test_no_server_is_an_empty_list_that_says_so(self):
+        for result in (done(code=4), FileNotFoundError('rex')):
+            with self.subTest(result=result), native(result):
+                self.assertEqual(run_main('list'), (0, '{"up":false,"agents":[]}\n', ''))
+
+    def test_a_failed_read_prints_no_list(self):
+        one = listing({'block_id': BLOCK, 'host_id': 'h'})
+        changed = done({'endpoint': ROW['server'], 'instance_id': 'j', 'host_id': 'h'})
+        cases = {'whoami': [done(code=1)], 'sessions': [WHOAMI, done(code=4)], 'blocks': [WHOAMI, one[0], done(code=1)],
+                 'process': [WHOAMI, *one, done(code=1)], 'status': [WHOAMI, *one, PROCESS, done(code=1)],
+                 'another server': [WHOAMI, *one, GONE, changed]}
+        for name, results in cases.items():
+            with self.subTest(name), native(*results):
+                code, out, err = run_main('list')
+                self.assertEqual((code, out, err.count('\n')), (1, '', 1))
+        with native(WHOAMI, *one, PROCESS), patch.object(rex.tmux, 'command', side_effect=subprocess.CalledProcessError(1, 'ps')):
+            code, out, err = run_main('list')
+        self.assertEqual((code, out, err.count('\n')), (1, '', 1))
+
+    def test_a_block_that_is_gone_during_the_walk_is_skipped(self):
+        one = listing({'block_id': BLOCK, 'host_id': 'h'})
+        for results in ([GONE], [PROCESS, GONE]):
+            with self.subTest(results=results), native(WHOAMI, *one, *results, WHOAMI):
+                self.assertEqual(run_main('list'), (0, '{"up":true,"agents":[]}\n', ''))
+        with native(WHOAMI, one[0], GONE, WHOAMI):
+            self.assertEqual(run_main('list'), (0, '{"up":true,"agents":[]}\n', ''))
+
+    def test_status_is_the_record_of_the_agent_or_a_descendant(self):
+        table = '7 1 7 7 claude\n8 7 8 8 helper\n9 8 9 9 helper\n20 1 20 20 other'
+        cases = [((), 'idle'), ((('working', 7),), 'working'), ((('blocked', 9),), 'blocked'), ((('idle', 7),), 'idle'),
+                 ((('done', 7),), 'idle'), ((('error', 7),), 'idle'), ((('working', 20),), 'idle'),
+                 ((('working', 20), ('blocked', 8), ('working', 7)), 'blocked')]
+        for pairs, expected in cases:
+            with self.subTest(pairs=pairs), native(WHOAMI, *listing({'block_id': BLOCK, 'host_id': 'h'}), PROCESS,
+                                                   records(*pairs), WHOAMI, table=table):
+                self.assertEqual(json.loads(run_main('list')[1])['agents'][0]['status'], expected)
+
+
+class ProgramLaunchTest(unittest.TestCase):
+    def test_prints_the_address(self):
+        with patch.object(rex.secrets, 'token_hex', return_value='0123abcd'), native(WHOAMI, CREATED, WHOAMI, PROCESS, *LIVE) as run:
+            self.assertEqual(run_main('launch', '/tmp/w', 'claude', '["claude","--","task"]'), (0, f'rex:{LITERAL}\n', ''))
+        self.assertEqual(run.call_args_list[1].args, (
+            '-S', ROW['server'], 'new', 'forge-claude-0123abcd', '--shell=none', '--env', 'PATH',
+            '--env', f"REX_SERVER={ROW['server']}", '-c', '/tmp/w', '--json', '--', 'claude', '--', 'task'))
+
+    def test_refuses_before_anything_starts(self):
+        cases = [('vim', '["vim"]'), ('claude', '{"a":1}'), ('claude', '"claude"'), ('claude', '[]'), ('claude', '["claude",""]'),
+                 ('claude', '["claude",1]'), ('claude', 'CANARY')]
+        for kind, argv in cases:
+            with self.subTest(kind=kind, argv=argv), native(WHOAMI) as run:
+                code, out, err = run_main('launch', '/tmp/w', kind, argv)
+                self.assertEqual((code, out, err.count('\n')), (1, '', 1))
+                self.assertFalse([call for call in run.call_args_list if 'new' in call.args])
+        with native(done(code=4)) as run:
+            self.assertEqual(run_main('launch', '/tmp/w', 'pi', '["pi"]')[:2], (1, ''))
+            self.assertEqual(run.call_count, 1)
+
+    def test_a_block_that_never_shows_the_kind_is_exit_2_and_one_start(self):
+        with patch.object(rex.secrets, 'token_hex', return_value='0123abcd'), \
+                native(WHOAMI, CREATED, WHOAMI, PROCESS, *LIVE, table='7 1 7 7 zsh') as run, \
+                patch.object(rex.time, 'monotonic', side_effect=[0, 99]):
+            code, out, err = run_main('launch', '/tmp/w', 'claude', '["claude"]')
+        self.assertEqual((code, out), (2, ''))
+        self.assertEqual(err, 'rex: launch outcome uncertain; inspect session forge-claude-0123abcd; direct owner unproved\n')
+        self.assertEqual(sum('new' in call.args for call in run.call_args_list), 1)
+
+
+class FocusTest(unittest.TestCase):
+    address = f'rex:{LITERAL}'
+
+    def test_focuses_the_full_block_id_on_the_rows_server(self):
+        with patch.object(rex.subprocess, 'run', side_effect=[*LIVE, done()]) as run, \
+                patch.object(rex, 'start_time', return_value=ROW['started']), \
+                patch.object(rex.tmux, 'command', return_value='7 1 7 7 claude'):
+            self.assertEqual(run_main('focus', self.address, 'claude'), (0, '', ''))
+        self.assertEqual(run.call_args.args[0], ['rex', '--autostart=false', '-S', ROW['server'], 'focus', BLOCK])
+
+    def test_a_changed_identity_is_not_focused(self):
+        other = done({'child': {'pid': 8}})
+        for address, kind, results, table in ((self.address, 'claude', [WHOAMI, INSPECT, other], '7 1 7 7 claude'),
+                                              (self.address, 'pi', LIVE, '7 1 7 7 claude'),
+                                              (self.address, 'claude', [done(code=4)], ''),
+                                              (LITERAL, 'claude', LIVE, '7 1 7 7 claude')):
+            with self.subTest(kind=kind, address=address, results=results), native(*results, table=table) as run:
+                self.assertEqual(run_main('focus', address, kind), (1, '', 'rex: identity changed\n'))
+                self.assertFalse([call for call in run.call_args_list if 'focus' in call.args])
+
+    def test_rex_says_why_it_refused(self):
+        refused = subprocess.CompletedProcess([], 1, '', 'error: no window is attached\n')
+        with native(*LIVE, refused):
+            self.assertEqual(run_main('focus', self.address, 'claude'), (1, '', 'error: no window is attached\n'))
+
+
 class CliTest(unittest.TestCase):
     address = {'kind': 'pi', 'inbox': '/tmp/m', 'pid': 11, 'started': 'later'}
 
@@ -347,6 +476,21 @@ class LiveTest(unittest.TestCase):
             rex.guarded(row, 'pi')
             self.assertEqual(rex.command('-S', endpoint, 'block', 'inspect', block, '--json').returncode, 3)
             self.assert_no_forge_session()
+
+    def test_a_launched_program_is_listed(self):
+        folder, endpoint = self.private_server()
+        os.symlink('/bin/sleep', f'{folder}/pi')
+        with patch.dict(os.environ, {'REX_SERVER': endpoint, 'PATH': f"{folder}:{os.environ['PATH']}"}):
+            code, out, err = run_main('launch', folder, 'pi', '["pi","600"]')
+            self.assertEqual((code, err), (0, ''))
+            address = out.strip()
+            row = json.loads(address.removeprefix('rex:'))
+            code, out, err = run_main('list')
+            self.assertEqual((code, err), (0, ''))
+            (found,) = json.loads(out)['agents']
+            self.assertEqual((found['address'], found['kind'], found['status'], found['pid']), (address, 'pi', 'idle', row['pid']))
+            self.assertEqual(os.path.realpath(found['cwd']), os.path.realpath(folder))
+            rex.guarded(row, 'pi')
 
     def test_launch_observe_close(self):
         folder, endpoint = self.private_server()

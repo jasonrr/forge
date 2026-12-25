@@ -41,8 +41,10 @@ def answer(done, stage):
     raise ValueError(f'rex: {stage}')
 
 
-def server(endpoint=None):
-    data = answer(command(*(['-S', endpoint] if endpoint else []), 'whoami', '--json'), 'server identity')
+def server(endpoint=None, done=None):
+    """Which server process answers; `done` is a `whoami` answer that was already read."""
+    done = done or command(*(['-S', endpoint] if endpoint else []), 'whoami', '--json')
+    data = answer(done, 'server identity')
     row = {'server': data['endpoint'], 'instance_id': data['instance_id'], 'host_id': data['host_id']}
     if not all(isinstance(value, str) and value for value in row.values()):
         raise ValueError('rex: server identity')
@@ -68,6 +70,10 @@ def block_row(identity, block):
     pid = answer(process(identity['server'], block), 'block process')['child']['pid']
     if type(pid) is not int or pid <= 1:
         raise ValueError('rex: block process')
+    return row_of(identity, block, pid)
+
+
+def row_of(identity, block, pid):
     return {**identity, 'block_id': block, 'pid': pid, 'started': start_time(pid)}
 
 
@@ -104,38 +110,52 @@ def observe(row):
     return dict(row) if started == row['started'] else None
 
 
+def processes():
+    """{pid: (parent, process group, the terminal's foreground group, command line)} of every process."""
+    table = {}
+    for line in tmux.command('ps', '-ww', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,command=').splitlines():
+        pid, parent, group, foreground, words = line.split(None, 4)
+        table[int(pid)] = (int(parent), int(group), int(foreground), words)
+    return table
+
+
+def within(pid, root, table):
+    """pid is root or a descendant of it."""
+    seen = set()
+    while pid != root and pid in table and pid not in seen:
+        seen.add(pid)
+        pid = table[pid][0]
+    return pid == root
+
+
+def program_is(row, kind, table):
+    """The block's own program runs `kind`. It says nothing about who else holds the terminal: `owned` does."""
+    words = table[row['pid']][3].split() if row['pid'] in table else []
+    if not words:
+        return False
+    program = os.path.basename(words[0])
+    return bool(program == kind or (re.fullmatch(r'node|bun|python[0-9.]*', program) and len(words) > 1
+                                    and os.path.basename(words[1]).split('.', 1)[0] == kind))
+
+
 def owned(row, kind, reporter=None):
     """The rule of tmux.py owned: the block's child is the agent, and it alone holds the terminal."""
     try:
-        table = {}
-        for line in tmux.command('ps', '-ww', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,command=').splitlines():
-            pid, parent, group, foreground, words = line.split(None, 4)
-            table[int(pid)] = (int(parent), int(group), int(foreground), words)
+        table = processes()
         root = row['pid']
-        _, group, foreground, words = table[root]
-        words = words.split()
-        program = os.path.basename(words[0])
-        direct = program == kind or (re.fullmatch(r'node|bun|python[0-9.]*', program) and len(words) > 1
-                                     and os.path.basename(words[1]).split('.', 1)[0] == kind)
-        current = int(reporter) if reporter is not None else root
-        seen = set()
-        while current != root and current in table and current not in seen:
-            seen.add(current)
-            current = table[current][0]
+        _, group, foreground, _ = table[root]
+        direct = program_is(row, kind, table)
+        reported = within(int(reporter) if reporter is not None else root, root, table)
         members = []
         for pid, (parent, pgid, _, words) in table.items():
             if kind == 'claude' and parent == root and os.path.basename(words.split()[0]) == 'caffeinate':
                 continue  # Claude's own child, which keeps the Mac awake through a turn and reads no terminal input
-            ancestor, visited = pid, set()
-            while ancestor != root and ancestor in table and ancestor not in visited:
-                visited.add(ancestor)
-                ancestor = table[ancestor][0]
-            if ancestor == root and pgid == foreground:
+            if pgid == foreground and within(pid, root, table):
                 members.append(pid)
         others = [pid for pid in members if pid != root]
         own_server = (kind == 'codex' and len(others) == 1 and table[others[0]][0] == root
                       and tmux.OWN_SERVER.fullmatch(tmux.codex_endpoint(others[0]) or '') is not None)
-        return bool(direct and current == root and foreground > 0 and group == foreground and root in members
+        return bool(direct and reported and foreground > 0 and group == foreground and root in members
                     and (not others or own_server) and observe(row) == row)
     except ERRORS:
         return False
@@ -182,6 +202,17 @@ def launch(endpoint, cwd, kind, model, brief, *, mode=None, verify=None):
         args = ['env', *(['-u', 'FORGE_NEVER_ASK'] if mode == 'ask' else ['FORGE_NEVER_ASK=1']), *args]
     label = f'forge-{kind}-{secrets.token_hex(4)}'
     block = launch_argv(endpoint, cwd, args, label)
+    row = confirmed(endpoint, block, kind, label, lambda row: owned(row, kind))
+    try:
+        if verify:
+            verify()
+    except ERRORS:
+        raise LaunchUncertain(f'{label}; dispatcher changed') from None
+    return row
+
+
+def confirmed(endpoint, block, kind, label, proved):
+    """The new block's row, once `proved` holds for it; else the launch is uncertain."""
     stage = 'server identity'
     try:
         identity = server(endpoint)
@@ -191,19 +222,92 @@ def launch(endpoint, cwd, kind, model, brief, *, mode=None, verify=None):
             try:
                 row = block_row(identity, block)
                 stage = 'direct owner unproved'
-                if owned(row, kind):
-                    break
+                if proved(row):
+                    return row
             except ERRORS:
                 pass  # the child may not be there yet
             if time.monotonic() >= end:
                 raise ValueError('rex: launch')
             time.sleep(0.05)
-        stage = 'dispatcher changed'
-        if verify:
-            verify()
-        return row
     except ERRORS:
         raise LaunchUncertain(f'{label}; {stage}') from None
+
+
+def start(cwd, kind, argv):
+    """A new block whose own program is `argv`, the whole command line; its row. Not tied to a dispatcher."""
+    argv = json.loads(argv)
+    if (kind not in KINDS or not os.path.isabs(cwd) or not isinstance(argv, list) or not argv
+            or not all(isinstance(word, str) and word for word in argv)):
+        raise ValueError('rex: invalid launch')
+    endpoint = server()['server']
+    label = f'forge-{kind}-{secrets.token_hex(4)}'
+    block = launch_argv(endpoint, cwd, argv, label)
+    return confirmed(endpoint, block, kind, label,
+                     lambda row: observe(row) == row and program_is(row, kind, processes()))
+
+
+def agents():
+    """Every terminal block of this host whose own program is an agent. A failed read raises: never a shorter list."""
+    try:
+        done = command('whoami', '--json')
+    except FileNotFoundError:
+        done = None
+    if done is None or done.returncode == 4:
+        return {'up': False, 'agents': []}
+    identity = server(done=done)
+    endpoint = identity['server']
+
+    def read(stage, *args):
+        """The answer, or None when its target is gone."""
+        done = command('-S', endpoint, *args)
+        return None if done.returncode == 3 else answer(done, stage)
+
+    running = []
+    for session in answer(command('-S', endpoint, 'ls', '--json', '--short=false'), 'session list')['sessions']:
+        listed = read('block list', 'block', 'ls', '-s', session['session_id'], '--json', '--short=false')
+        for block in (listed or {'blocks': []})['blocks']:
+            # Another flavor of block has no process to ask about.
+            if (not block.get('flavor', 'com.superlogical.terminal').startswith('com.superlogical.terminal')
+                    or block.get('host_id', identity['host_id']) != identity['host_id']):
+                continue
+            data = read('block process', 'block', 'call', '-b', block['block_id'], 'process')
+            if data is not None and not ended(data):
+                running.append((block['block_id'], data['child']['pid'], data['child'].get('cwd') or ''))
+    table = processes()
+    found = []
+    for block, pid, cwd in running:
+        kinds = [kind for kind in KINDS if program_is({'pid': pid}, kind, table)]
+        if len(kinds) != 1:
+            continue
+        data = read('program status', 'block', 'call', '-b', block, 'program_status')
+        if data is None:
+            continue
+        state = next((record['state'] for record in data['records']
+                      if within(record['owner']['pid'], pid, table)), 'idle')
+        row = row_of(identity, block, pid)
+        found.append({'address': 'rex:' + json.dumps(row, separators=(',', ':')), 'kind': kinds[0], 'cwd': cwd,
+                      'status': state if state in ('working', 'blocked') else 'idle', 'pid': pid})
+    if server(endpoint) != identity:  # a restarted server answers "gone" for every block of the old one
+        raise ValueError('rex: server changed')
+    return {'up': True, 'agents': found}
+
+
+def focus(address, kind):
+    """Bring the block to the front; 0 when Rex took it, else 1 with one line of why."""
+    try:
+        if not address.startswith('rex:') or kind not in KINDS:
+            raise ValueError('rex: address')
+        row = json.loads(address[len('rex:'):])
+        if observe(row) != row or not program_is(row, kind, processes()):
+            raise ValueError('rex: identity changed')
+    except ERRORS:
+        print('rex: identity changed', file=sys.stderr)
+        return 1
+    done = command('-S', row['server'], 'focus', row['block_id'])
+    if done.returncode:
+        print(' '.join(done.stderr.split()) or 'rex: focus refused', file=sys.stderr)
+        return 1
+    return 0
 
 
 def sweep(endpoint):
@@ -275,6 +379,12 @@ def main():
             verify()
             row = launch(dispatcher['server'], checkout, worker, model, brief, verify=verify, **options)
             print(json.dumps(row, separators=(',', ':')))
+        elif action == 'list' and not args:
+            print(json.dumps(agents(), separators=(',', ':')))
+        elif action == 'launch' and len(args) == 3:
+            print('rex:' + json.dumps(start(*args), separators=(',', ':')))
+        elif action == 'focus' and len(args) == 2:
+            return focus(*args)
         elif action == 'close' and len(args) == 2:
             guarded(json.loads(args[0]), args[1])
         elif action == 'send':
@@ -284,7 +394,7 @@ def main():
             raise ValueError('rex: invalid arguments')
     except LaunchUncertain as error:
         print(f'rex: launch outcome uncertain; inspect session {error}', file=sys.stderr)
-        return 1
+        return 2 if action == 'launch' else 1  # 2: the block may be running; the caller must not start another
     except ERRORS:
         print('rex: operation refused or outcome uncertain', file=sys.stderr)
         return 1
