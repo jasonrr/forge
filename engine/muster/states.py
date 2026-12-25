@@ -503,7 +503,7 @@ WHY = {
     ("recorded", None): "engine check facts recorded, no change made",
     ("dismissed", None): "dismissed, no change made",
     ("deciding-merge", "agent"): "the run's own agent decides the merge",
-    ("finished", "coordinator"): "the coordinator is reviewing the pull request",
+    ("finished", "coordinator"): "the pull request is due for review",
     ("finished", None): "finished, nothing to decide",
     ("finished-skipped", "human"): "ended with work skipped or its last step not finished: your decision",
     ("recommended", "human"): "reviewed: the merge is your decision",

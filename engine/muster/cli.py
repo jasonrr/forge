@@ -130,6 +130,7 @@ def setup(parser):
     assistant = p.add_subparsers(dest="assistant_command", required=True)
     assistant.add_parser("info", help="report chat availability without starting it").add_argument("scope")
     assistant.add_parser("open", help="open or resume the chat").add_argument("scope")
+    assistant.add_parser("record-review").add_argument("file")
     p = sub.add_parser("relay", help="an ACP agent held by a process, its events on a socket")
     relay = p.add_subparsers(dest="relay_command", required=True)
     p = relay.add_parser("run", help="hold one agent and serve its events until it ends")

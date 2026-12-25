@@ -255,10 +255,11 @@ def data_dir() -> Path:
     return p
 
 
-def repos() -> dict[str, tuple[Path, str, str | None]]:
+def repos(values=None) -> dict[str, tuple[Path, str, str | None]]:
     """slug -> (clone, name, base branch or None when origin's default decides)."""
+    values = settings if values is None else {**DEFAULTS, **values}
     out = {}
-    for item in settings["repos"]:
+    for item in values["repos"]:
         entry, at, base = str(item).rpartition("@")
         if not at or entry.endswith("/"):  # no suffix; "/@" starts a path segment (node_modules/@scope)
             entry, base = str(item), None
@@ -268,7 +269,7 @@ def repos() -> dict[str, tuple[Path, str, str | None]]:
         if not SLUG.match(slug):
             raise ConfigError(f"muster: repos entry {item!r} is not owner/name[=path][@base]")
         name = slug.split("/", 1)[1]
-        out[slug] = (Path(path).expanduser() if path else Path(settings["clone_root"]).expanduser() / name, name, base)
+        out[slug] = (Path(path).expanduser() if path else Path(values["clone_root"]).expanduser() / name, name, base)
     return out
 
 

@@ -375,6 +375,15 @@ class Handler(socketserver.StreamRequestHandler):
             return self.reply(no("not a request line"))
         if request.get("op") == "watch":
             return relay.watch(self.connection, request.get("expected_track"))
+        if relay.assistant_scope:
+            op = request.get("op")
+            try:
+                if op == "assistant_tool" and (not relay.proc or peer_pid(self.connection) != relay.proc.pid):
+                    return self.reply(no("This tool request did not come from the assistant."))
+                if op == "assistant_review" and peer_pid(self.connection) != server_pid(sockets() / "serve.sock"):
+                    return self.reply(no("This review request did not come from the engine sweep."))
+            except OSError:
+                return self.reply(no("The assistant request could not be verified."))
         answer = relay.handle(request)
         self.reply(answer)
         if request.get("op") == "end" and answer["ok"]:
@@ -473,6 +482,8 @@ class Relay:
         self.model = model
         self.mode, self.permission_mode = mode, None  # the launch's mode, and the agent's own permission mode
         self.assistant_scope = assistant_scope
+        self.assistant_instruction = None
+        self.assistant_review = None
         self.idle_at = time.monotonic()
         self.track = None if assistant_scope else bound_track or worktree(cwd)
         self.owner = None
@@ -522,7 +533,7 @@ class Relay:
             "turns": self.turns, "blank": self.load is None and not self.turn and not self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
             "agent_pgid": self.proc.pid if self.proc else None, "model": self.model, "mode": self.mode,
             "track": self.track, "track_version": 1, "images": True, "hook_owner": self.owner,
-            **({"assistant_scope": self.assistant_scope} if self.assistant_scope else {}),
+            **({"assistant_scope": self.assistant_scope, "review": self.assistant_review} if self.assistant_scope else {}),
             **({"pictures": str(self.pictures)} if self.pictures else {})})
 
     def refresh(self):
@@ -546,6 +557,7 @@ class Relay:
             for q, *_ in self.queue:
                 self.emit("unqueued", q=q)
             self.queue.clear()
+            self.assistant_review_finished("error")
             self.state, self.why = "gone", why
             self.emit("state", state="gone", why=why)
             self.save()
@@ -758,7 +770,7 @@ class Relay:
         self.ask_form({**form, "left": left, "content": content})
         return True
 
-    def start_turn(self, text, images=()):  # lock held
+    def start_turn(self, text, images=(), review=None):  # lock held
         blocks, gone = [], []
         for path in images:
             try:
@@ -777,7 +789,13 @@ class Relay:
             blocks = []
         if images and not text:
             text = "Picture."
+        if self.assistant_scope:
+            from . import assistant_tools
+
+            self.assistant_instruction = None if review else assistant_tools.instruction(self.assistant_scope, text)
+            self.assistant_review = review
         if not self.call("session/prompt", {"sessionId": self.session, "prompt": [{"type": "text", "text": text}, *blocks]}, self.turn_ended):
+            self.assistant_instruction = self.assistant_review = None
             return False
         self.turn = True
         return True
@@ -790,7 +808,21 @@ class Relay:
                 self.emit("notice", text=f"the agent's turn failed: {(message['error'] or {}).get('message')}")
             self.close_turn("error" if "error" in message else (message.get("result") or {}).get("stopReason", "end_turn"))
 
+    def assistant_review_finished(self, stop):  # lock held
+        if not self.assistant_review:
+            return
+        from . import assistant_reviews, runs
+
+        review, self.assistant_review = self.assistant_review, None
+        try:
+            if why := assistant_reviews.finish(self.assistant_scope, review, stop):
+                self.emit("notice", text=why)
+        except runs.ERRORS as error:
+            core.log("assistant", f"{self.assistant_scope}: review result could not be saved ({error})")
+
     def close_turn(self, stop):  # lock held
+        self.assistant_review_finished("cancelled" if self.cancellation else stop)
+        self.assistant_instruction = None
         self.emit("turn", stop=stop)
         self.turn = self.unasked = False
         self.cancellation = None
@@ -890,12 +922,32 @@ class Relay:
     def assistant_tool(self, request):
         from . import assistant
 
+        if why := self.assistant_changed():
+            return no(why)
         with self.lock:
             if self.ending or not self.turn or self.cancellation:
                 return no("The assistant has no active turn.")
-        if why := self.assistant_changed():
-            return no(why)
-        return assistant.tool(self.assistant_scope, request)
+            review = self.assistant_review
+            instruction = None
+            if request.get("tool") == "forge_message" and request.get("args") == {}:
+                # Consume before the call. A lost reply cannot authorize a second send.
+                instruction, self.assistant_instruction = self.assistant_instruction, None
+        return assistant.tool(self.assistant_scope, request, model=self.model, instruction=instruction, review=review)
+
+    def assistant_wake(self, review):  # lock held
+        from . import assistant, assistant_reviews
+
+        if self.ending or self.state != "idle" or self.turn or self.queue:
+            return {**no("The assistant chat is busy."), "busy": True}
+        current = assistant.availability(self.assistant_scope)
+        if (not current["ok"] or self.assistant_scope == "general" or current.get("model") != self.model
+                or not assistant_reviews.ACCESS <= set(current.get("access", []))):
+            return {**no("Forge Assistant review access or the model changed."), "busy": True}
+        if not self.start_turn(assistant_reviews.prompt(review), review=review):
+            return no(self.gone_why or "The assistant did not start the review.")
+        self.emit("notice", text=f"Review started for {review['pr']} at {review['head'][:12]}.")
+        self.refresh()
+        return {"ok": True, "state": "working"}
 
     # clients
     def handle(self, request):
@@ -903,9 +955,11 @@ class Relay:
         if self.assistant_scope:
             if op == "assistant_tool":
                 return self.assistant_tool(request)
-            if op not in ("status", "send", "cancel", "unqueue") and not (op == "end" and request.get("idle") is True):
+            if op not in ("status", "send", "cancel", "unqueue", "assistant_review") and not (op == "end" and request.get("idle") is True):
                 return no("This action is unavailable in Forge Assistant.")
         with self.lock:
+            if op == "assistant_review" and self.assistant_scope:
+                return self.assistant_wake(request.get("review"))
             if op == "status":
                 return {"ok": True, "state": self.state, "why": self.why, "session": self.session, "queued": len(self.queue),
                         "seq": len(self.events), "turns": self.turns}
@@ -1019,6 +1073,21 @@ class Relay:
             if self.gone_why:
                 return no(self.gone_why)
         free = self.state == "idle" and not self.queue and not self.turn
+        if self.assistant_scope and self.assistant_scope != "general" and not images:
+            from . import assistant_reviews, runs
+
+            if assistant_reviews.RETRY.fullmatch(text.strip()):
+                if not free:
+                    return no("This chat is busy. Retry the review when it is idle.")
+                try:
+                    result = assistant_reviews.retry(self.assistant_scope)
+                except runs.ERRORS as error:
+                    return no(f"The review could not be retried: {error}")
+                if result["ok"]:
+                    self.emit("said", text=text, queued=False)
+                    self.emit("notice", text="Review retry requested.")
+                    self.save()
+                return result
         if free and not self.start_turn(text, images):
             return no(self.gone_why)
         self.messages += 1

@@ -52,7 +52,7 @@ def availability(scope):
             "model": values["assistant_model"], "access": values.get("assistant_access", [])}
 
 
-def info(scope):
+def info(scope, *, include_review=True):
     """Report availability and the current relay state without starting a chat."""
     details = availability(scope)
     if not details["ok"]:
@@ -61,7 +61,16 @@ def info(scope):
     if entry.get("assistant_scope") != scope:
         entry = {}
     state = entry.get("state") if entry and track.alive(entry.get("pid"), entry.get("started")) else "gone"
-    return {**details, "state": state, "seq": entry.get("seq", 0), "why": entry.get("why")}
+    result = {**details, "state": state, "seq": entry.get("seq", 0), "why": entry.get("why")}
+    if include_review and scope != "general":
+        from . import assistant_reviews
+
+        try:
+            if assistant_reviews.due_row(scope):
+                result["review"] = assistant_reviews.status(scope, entry)
+        except runs.ERRORS:
+            pass  # the chat still opens while its run's review record is being reconciled
+    return result
 
 
 def open_chat(scope):
@@ -101,12 +110,39 @@ def changed(scope, model):
     return None
 
 
-def tool(scope, request):
-    """Dispatch a call from the Forge Assistant extension."""
-    return relay.no("Forge Assistant tools are unavailable.")
+def tool(scope, request, *, model=None, instruction=None, review=None):
+    """Dispatch a call using the relay’s trusted scope and current settings."""
+    from . import assistant_reviews, assistant_tools
+
+    name, args = request.get("tool"), request.get("args")
+    if not isinstance(name, str) or not isinstance(args, dict):
+        return relay.no("Choose a Forge Assistant tool and its arguments.")
+    handlers = {**assistant_tools.TOOLS, "forge_recommend": ("runs", assistant_reviews.recommend)}
+    if name not in handlers:
+        return relay.no("This tool is unavailable in Forge Assistant.")
+    access, handle = handlers[name]
+    try:
+        current = availability(scope)
+        if not current["ok"]:
+            return current
+        _, _, values = settings.read(config.home() / "config.toml")
+        if not values.get("assistant_enabled"):
+            return relay.no("The Forge assistant is disabled in Settings.")
+        if model is not None and values.get("assistant_model") != model:
+            return relay.no("The assistant model changed. Open the chat again to use the model in Settings.")
+        if access not in values.get("assistant_access", []):
+            return relay.no(f"{access.capitalize()} access is off in Forge Assistant Settings.")
+        return handle(scope, args, values, instruction=instruction, review=review)
+    except (*runs.ERRORS, config.ConfigError, assistant_tools.http.client.HTTPException,
+            assistant_tools.tarfile.TarError) as error:
+        return relay.no(core.display(str(error))[:600])
 
 
 def main(args):
+    if args.assistant_command == "record-review":
+        from . import assistant_reviews
+
+        return assistant_reviews.record(args.file)
     answer = info(args.scope) if args.assistant_command == "info" else open_chat(args.scope)
     print(json.dumps(answer))
     return 0 if answer["ok"] else 1

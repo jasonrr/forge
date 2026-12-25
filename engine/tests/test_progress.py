@@ -346,8 +346,8 @@ def test_told_gives_each_state_its_own_words(monkeypatch):
     assert text == "The run's own agent is answering a question" and key.startswith("asking")
     assert told(("asking", "human", None, {"ask": "human"}, 0.0), waits=[(1000.0, "Pipeline question")])[1].startswith(
         "🟡 Your decision: Pipeline question")
-    assert told(("finished", "coordinator", None, {"build": "none", "review": "due"}, 0.0), {"review": 5.0})[1] == (
-        f"🔍 Bean is reviewing {progress.pr_name(PR_URL)} · nothing to decide yet")
+    assert told(("finished", "coordinator", None, {"build": "none", "review": "due"}, 0.0),
+                {"review": 5.0})[1] == "Waiting for review"
     key, text, _ = told(("working", "session", None, {}, 0.0), {"tool": NOW - 60})
     assert key == "working" and text.startswith(progress.WORKING)
     for s in states.STATES:

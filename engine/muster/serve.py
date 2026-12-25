@@ -421,6 +421,11 @@ class Handler(socketserver.StreamRequestHandler):
             return self.reply(start(request))
         if op == "assistant_open":
             return self.reply(open_assistant(request.get("scope")))
+        if op == "assistant_reviews":
+            from . import assistant_reviews
+
+            assistant_reviews.request()
+            return self.reply({"ok": True})
         if not isinstance(id, str) or not ID.fullmatch(id) or (entry := relay.registry(id)) is None:
             return self.reply(no("no such relay"))
         if scope := entry.get("assistant_scope"):
