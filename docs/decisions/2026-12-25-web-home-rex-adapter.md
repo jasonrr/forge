@@ -45,3 +45,7 @@ Followed: learnings `home.md` (check every place alike; a list that failed is no
 1. Does `rex focus <block>` bring the Rex window to the front when the caller is outside Rex, and on which client? Not checked: on 2026-12-25 the person said yes to one check, and no Rex server ran. Open agent for Rex ships live. If the window does not come forward, that is a fault to fix, with its own issue.
 2. Does `rex events` report a change of program status, or only sessions? If only sessions, rows change at the 5 s sync.
 3. Which Orca and Herdr TUI commands focus a terminal from outside? PR 2 reads their help first.
+
+## Deviations
+
+- T1 commit 349c7074, 9c5240ed — deviation: `look()` keeps no `spaces` (nothing reads it); `follow` has no 5 s retry timer now, an ended stream starts again at the next `sync`; `stream()` holds the lines that come before the first listener (a slow file lost the first line of another) — not fixed: none
