@@ -344,6 +344,13 @@ test("a terminal chat's placeholder carries the hint while working, and a reply 
   assert.ok(tab("idle", { kind: "<i>x" }).includes("&lt;i&gt;x · terminal") && !tab("idle", { kind: "<i>x" }).includes("<i>x"));
 });
 
+test("blocked status labels can be hidden when the track has a question", () => {
+  for (const term of [false, true]) {
+    const p = pieces(chatState(), { kind: "state", state: "blocked" }, { ...place, term }).find((x) => x.id === "status");
+    assert.match(p.html, /class="rp mono waiting"/);
+  }
+});
+
 test("a terminal chat's blocked state is one row of words, once per change, and one status piece", () => {
   const s = chatState(), tp = { ...place, term: true }, blocked = { kind: "state", state: "blocked" };
   const a = pieces(s, blocked, tp);

@@ -38,7 +38,7 @@ export function savedChats(open = () => caches.open("forge.chats"), limit = 20) 
 
 // What a person typed or picked in the open part of a row and on a track. The form goes when the row closes, moves to another group or is filtered away, and when another tab or another track is shown. So each value is kept here by its form's name and its own, and put back after each draw.
 // It lasts until its form's POST ran, or Cancel for a document. kept: savedMap's, so a reload keeps it too. The chat's box has its own (chat.js), and the Start dialog too (startDrafts).
-const HOLDS = ".hopen form, .track form:not(.chatbox form)";
+const HOLDS = ".hopen form, .track form:not(.chatbox form), .track #decision form";
 export function typedOf(root, kept = savedMap("forge.typed")) {
   const box = (f) => f.type === "radio" || f.type === "checkbox", keyIn = (name, f) => JSON.stringify([name, f.name, box(f) ? f.value : null]), keyOf = (form, f) => keyIn(nameOf(form), f);
   return {

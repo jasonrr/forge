@@ -16,13 +16,13 @@ The foot is on every tab but under an open editor and over a chat, and holds the
 
 It has two frames and is one component: `page`, alone in the place of the list (no list and no floating bars; the way back leads to the list the person came from, with its filter and grouping), and `peek`, beside the list.
 
-The card (`Card`) has the state, what is asked and the row's buttons but Open agent, by the list's own `Ask` and `Acts`: it is on the Overview, and on every other tab while the track waits for the person, but not over an open editor.
+The card (`Card`) has the state, what is asked and the row's buttons but Open agent, by the list's own `Ask` and `Acts`. It is expanded first on Overview, folded first on the document tabs, and expanded at the end of the Chat log while the track waits for the person. It is not over an open editor. Needs you opens and reveals the card. The header compacts when a reader moves away from the document top or the chat tail and restores at that edge.
 
 Inside `.track` the older colour names (`--bg`, `--fg`, …) are set to the list's colours once, so the chat, the editor and the markdown need no colours of their own there.
 
 What stands in place of the track while it loads, when its load failed, when it is gone and for a row with no track is `trackScreen` in `logic.js`: never blank, never another track's data; a track that is gone shows the texts that were typed on it (`typed.of`).
 
-While the person sees less than 640 px of height (`low`, from `visualViewport`: a phone held sideways, or its keyboard is up) the card over an open chat is one line, what is asked and its choices, that a tap opens (`foldSays`), the phases go (not in a frame of 900 px or wider, where they stand beside the title) and the chat’s field keeps its full width as it grows; a card that has the focus stays open.
+While the person sees less than 640 px of height (`low`, from `visualViewport`: a phone held sideways, or its keyboard is up), the phases go (not in a frame of 900 px or wider, where they stand beside the title) and the chat’s field keeps its full width as it grows.
 
 The page ends above a phone's keyboard (`--kb`). The track fills the window at every size, so its foot and the chat's box always end at the bottom of the window; `layout-check.mjs` holds this on every tab.
 
@@ -60,7 +60,7 @@ The chat log scrolls inside the tab, adjacent tools and thoughts share a `g-N` p
 
 An omp permission is answered in the Chat tab only.
 
-A request is answered on the card of the open track (`rail.ask` in its data).
+A request is answered on the card of the open track (`rail.ask` in its data). On Chat the card occupies a slot after live activity inside the log, outside the cached transcript. A reader at the tail follows a new question to its beginning when it is taller than the log; a reader in history keeps their place. The card forms use the app’s ordinary submit and typed-value handling.
 
 `vendor/assistant-ui.LICENSE` is the licence of the chat's design.
 

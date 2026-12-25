@@ -181,9 +181,18 @@ function inPage(width, label) {
     if (facts && track.clientWidth >= 900 && visible(pane) && box(facts).left < box(pane).right - 0.5) out.push("j: the facts lie over the tab: .tfx");
     for (const e of document.querySelectorAll(width < 600 ? ".track :is(a,button,summary,select,textarea,.attach,input[type=text])" : matchMedia("(pointer:coarse)").matches ? ".track :is(button,.btn,.tabs a,.tbk,textarea,.attach)" : "x-none") /* on a phone held sideways: its controls */) if (visible(e) && !e.closest(".doc, .asst p, .asst li") /* a link in a sentence */ && box(e).height < 43.5) out.push("m: a target of " + Math.round(box(e).height) + " px, under 44: " + name(e) + " '" + e.textContent.trim().slice(0, 20) + "'");
     for (const e of document.querySelectorAll(".tft input[type=text], .compose textarea")) if (visible(e)) { const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); if (hit !== e || b.bottom > innerHeight) out.push("j: the reply box is covered or below the window: " + name(e)); }
-    const log = document.querySelector(".clog"), fold = document.querySelector(".tfo > summary");
+    const log = document.querySelector(".clog");
     if (label.endsWith("chat") && log && box(log).height < 120) out.push("j: the chat log is " + Math.round(box(log).height) + " px high, under 120: .clog"); // with the question, a phone's keyboard or both
-    if (label === "track asks chat" && !(visible(fold) ? /Merge \/ Send back$/.test(fold.textContent) : visible(document.querySelector(".tcd button")))) out.push("j: the question of the track cannot be reached over its chat: .tcd");
+    if (label === "track chat" && width >= 900) {
+      const warning = document.querySelector("[data-code-warning]");
+      if (!warning || !visible(warning) || !log || box(warning).height === 0 || box(warning).bottom > box(log).top + 0.5) out.push("j: the code warning is not visible above the chat log");
+    }
+    if (label === "track asks chat") {
+      if (!log?.querySelector(".tfo[open] .tcd form")) out.push("j: the expanded question is not in the chat scroll: .tcd");
+      const question = [...document.querySelectorAll(".track .q")].filter((e) => e.textContent.includes("archived invoices"));
+      if (question.length !== 1 || !visible(question[0])) out.push("j: the question is not visible exactly once");
+      for (const b of log?.querySelectorAll(".tcd button[name=pick]") ?? []) if (box(b).width < box(b.parentElement).width - 2) out.push("j: a choice does not fill the card");
+    }
   }
   if (label.endsWith("start")) { // at every size: the issue list can be used, and nothing is drawn over a control
     const list = document.querySelector(".wis");
@@ -328,7 +337,7 @@ async function main() {
     await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__es=0;window.EventSource=class extends EventSource{constructor(u){super(u);window.__es++}};window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')));window.__messages=[];addEventListener('message',e=>__messages.push(e.data));if(!sessionStorage['walk.saved'])Object.defineProperty(window,'caches',{value:{open:()=>Promise.reject(new Error('off'))}})" });
     if (shots) mkdirSync(shots, { recursive: true });
     // The track waits for an answer to a request of its own (rq9), or not.
-    const asks = (on) => { const l = seeded.files.requests, i = l.findIndex((r) => r.id === "rq9"); if (i >= 0) l.splice(i, 1); if (on) l.push({ ...l.find((r) => r.id === "rq1"), id: "rq9", run_card: "c9", questions: [{ text: "PR #12 is ready. Merge it?" }] }); Object.assign(seeded.run, { runState: on ? "ready" : undefined, actor: on ? "human" : undefined }); };
+    const asks = (on) => { const l = seeded.files.requests, i = l.findIndex((r) => r.id === "rq9"); if (i >= 0) l.splice(i, 1); if (on) l.push({ ...l.find((r) => r.id === "rq1"), id: "rq9", run_card: "c9", questions: [{ text: "The preview is ready. Should the change include archived invoices from every account, including accounts that are no longer active?" }] }); Object.assign(seeded.run, { runState: on ? "ready" : undefined, actor: on ? "human" : undefined }); };
     for (const { w: width, h: height, only = "" } of SIZES) {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 900 });
       await send("Emulation.setTouchEmulationEnabled", { enabled: width < 900 }); // a finger: pointer:coarse
@@ -352,6 +361,7 @@ async function main() {
           if (!(await run(drawn))) lines.push(width + " " + label + ": four pictures were not uploaded and drawn");
         }
         if (label === "track chat") {
+          if (width >= 900) await run("document.querySelector('[data-code-warning]').hidden = false");
           await run("document.querySelector('.tools > details').open = true");
           await run("document.querySelector('#chat').insertAdjacentHTML('beforeend'," + JSON.stringify(BUBBLES) + ")");
           await run("(() => { const t = document.querySelector('#thumbs'); t.insertAdjacentHTML('beforeend'," + JSON.stringify(THUMBS) + "); t.hidden = false; for (const i of t.querySelectorAll('img')) i.src = document.querySelector('.pic img').src; for (const i of document.querySelectorAll('.pic img')) { i.loading = 'eager'; i.scrollIntoView(); } })()");
@@ -946,14 +956,59 @@ async function main() {
       await new Promise((r) => setTimeout(r, 100));
       if ((await run("__posts.join()")) !== "/answer") lines.push("peek: one request was answered twice: " + what + ": " + (await run("__posts.join()")));
     }
-    // A phone whose keyboard is up: the page ends above it, the log has room, and the question is one line that opens.
+    // A phone whose keyboard is up: the page ends above it, and the expanded question shares the log.
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await go("/track?path=/w/feat-x&tab=chat", "!!document.querySelector('.chat .user') && !!document.querySelector('.tcd')");
     await run("Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - 344 }); visualViewport.dispatchEvent(new Event('resize'))");
     const over = "document.querySelector('.compose textarea').getBoundingClientRect().bottom <= 500";
-    await sure("the chat over a phone's keyboard", over + " && document.querySelector('.clog').clientHeight >= 120 && !document.querySelector('.tfo').open");
-    await run("document.querySelector('.tfo > summary').click()"); await sure("the question opens over it", over + " && document.querySelector('.tfo').open && document.querySelector('.tcd').checkVisibility()");
-    asks(false); await seeded.hooks.onChange();
+    await sure("the chat over a phone's keyboard", over + " && document.querySelector('.clog').clientHeight >= 120 && !!document.querySelector('.clog .tfo[open]')");
+    asks(false); await seeded.hooks.onChange(); await go("/track?path=/w/feat-x&tab=chat", "!!document.querySelector('.chat .user') && !document.querySelector('#decision .tfo')");
+    await run("document.activeElement.blur(); document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
+    await run("document.querySelector('#log').scrollTop = 0"); await settle();
+    const longAsk = { id: "long-ask", questions: [{ text: "Which mockup should we use for the narrow Peek and the full Track page? " + "You can mix options or describe changes. ".repeat(30), options: ["One-line question, keep the track title", "Tabs become the header and give the document maximum reading room", "Question and choices visible immediately", "Read first, answer last"] }] };
+    Object.assign(seeded.run, { runState: "asking", actor: "human", reply: true, ask: longAsk });
+    await seeded.hooks.onChange();
+    await sure("the incoming question", "!!document.querySelector('#decision button[name=text]')");
+    if (!(await run("document.querySelector('#log').scrollTop < 2 && !document.querySelector('#latest').hidden"))) lines.push("peek: an incoming question moved a reader in history or hid the jump");
+    seeded.run.ask = undefined; await seeded.hooks.onChange(); await until("!document.querySelector('#decision button[name=text]')");
+    await run("document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
+    seeded.run.ask = longAsk; await seeded.hooks.onChange(); await sure("the question at the tail", "!!document.querySelector('#decision button[name=text]')"); await settle();
+    if (!(await run("(() => { const l = document.querySelector('#log'), q = document.querySelector('#decision'); return q.offsetHeight > l.clientHeight && Math.abs(q.getBoundingClientRect().top - l.getBoundingClientRect().top) < 45; })()"))) lines.push("peek: a reader at the tail did not follow the tall question to its start");
+    const answer = "document.querySelector('#decision input[name=text]')", options = "document.querySelectorAll('#decision button[name=text]')";
+    await run(answer + ".value = 'My custom answer'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true }))");
+    await step("Plan with a question", [".tabs a", "Plan"], "!!document.querySelector('.tfo:not([open])')");
+    await step("Back to the question", [".tabs a", "Chat"], answer + "?.value === 'My custom answer'");
+    await send("Page.reload"); await until(answer + "?.value === 'My custom answer'");
+    if (!(await run(answer + "?.value === 'My custom answer'"))) lines.push("peek: custom answer was not restored after refresh");
+    await run("document.activeElement.blur(); document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
+    await run("document.querySelector('#log').scrollTop = 0"); await settle();
+    if (!(await run("document.querySelector('.track').classList.contains('compact')"))) lines.push("peek: scrolling into history did not compact the header");
+    if (!(await run("(() => { const a = document.querySelector('.tabs').getBoundingClientRect(), b = document.querySelector('.thd').getBoundingClientRect(); return a.top < b.bottom && b.top < a.bottom; })()"))) lines.push("peek: compact navigation and tabs are not on one row");
+    await run("document.querySelector('[data-question]').click()"); await settle();
+    if (!(await run("(() => { const q = document.querySelector('#decision .tfo'), l = document.querySelector('#log'), top = q.getBoundingClientRect().top, box = l.getBoundingClientRect(); return q.open && top >= box.top - 2 && top < box.bottom; })()"))) lines.push("peek: Needs you did not reveal the question in the log");
+    const last = options + "[" + options + ".length - 1]";
+    await run(last + ".scrollIntoView({block:'center'})"); await settle();
+    if (!(await run("(() => { const b = " + last + ".getBoundingClientRect(), hit = document.elementFromPoint((b.left+b.right)/2,(b.top+b.bottom)/2); return hit === " + last + " || " + last + ".contains(hit); })()"))) lines.push("peek: the last choice is covered");
+    await run("window.__answerPosts = []; { const f = window.fetch; window.fetch = (u, o) => { if (u === '/reply') __answerPosts.push(new URLSearchParams(o.body).get('text')); return f(u, o); }; } " + last + ".click()");
+    await until("__answerPosts.length > 0");
+    if (!(await run("__answerPosts.length === 1 && __answerPosts[0].includes('Read first, answer last')"))) lines.push("peek: the choice did not submit its actual answer");
+    seeded.run.ask = { ...longAsk, id: "custom-ask" }; await seeded.hooks.onChange();
+    await until("document.querySelector('#decision input[name=expectAsk]')?.value === 'custom-ask'");
+    await run(answer + ".value = 'A custom choice'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#decision form:has(input[name=text]) button').click()");
+    await until("__answerPosts.length === 2");
+    if (!(await run("__answerPosts[1] === 'A custom choice'"))) lines.push("peek: the custom answer was not submitted");
+    seeded.run.ask = { id: "two-asks", questions: [{ text: "Which layout?", options: ["One", "Two"] }, { text: "Which colour?", options: ["Dark", "Light"] }] };
+    await seeded.hooks.onChange(); await go("/track?path=/w/feat-x&tab=chat", "!!document.querySelector('#decision input[type=radio]')");
+    await run("document.querySelector('#decision input[name=q0][value=\"1\"]').click()");
+    await step("Plan with a radio choice", [".tabs a", "Plan"], "!!document.querySelector('.tfo:not([open])')");
+    await step("Back to the radio choice", [".tabs a", "Chat"], "document.querySelector('#decision input[name=q0][value=\"1\"]')?.checked");
+    await send("Page.reload"); await until("document.querySelector('#decision input[name=q0][value=\"1\"]')?.checked");
+    if (!(await run("document.querySelector('#decision input[name=q0][value=\"1\"]')?.checked"))) lines.push("peek: radio choice was not restored after refresh");
+    seeded.run.ask = { ...longAsk, id: "peek-ask" }; await seeded.hooks.onChange();
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await go("/?peek=/w/feat-x&tab=chat", "!!document.querySelector('.track.peek #decision button[name=text]')");
+    if (!(await run("(() => { const l = document.querySelector('#log'), q = l.querySelector('.tfo'), buttons = [...q.querySelectorAll('button[name=text]')]; return q.open && buttons.length === 4 && buttons.every(b => b.getBoundingClientRect().width >= b.parentElement.getBoundingClientRect().width - 2) && !document.querySelector('.track .tpane:not(:has(.chatbox)) .tfo'); })()"))) lines.push("peek: the question and its full-width choices do not share the chat log");
+    Object.assign(seeded.run, { runState: undefined, actor: undefined, reply: false, ask: undefined }); await seeded.hooks.onChange();
     // j and k pass many tracks with the Chat tab open: the streams open when the steps rest.
     await size(1280, 800); await go("/?peek=/w/feat-x&tab=chat", "!!document.querySelector('.chat .user')");
     await run("document.activeElement.blur(); window.__es = 0");

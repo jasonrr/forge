@@ -942,6 +942,14 @@ test("Track: the header has the way back, the repository, the branch, the title,
   assert.deepEqual(pane(trackTree(await trackData())).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Edit", at("design") + "&edit=1"]]);
 });
 
+test("Track: an open editor keeps the status when its question card is hidden", async () => {
+  const data = await trackData(), ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: [] }] } };
+  const list = trackTree({ ...data, rail: { ...data.rail, ask }, pane: { ...data.pane, edit: { text: "", base: "", file: "x.md", branch: "feat/x" } } });
+  assert.equal(isClass(list, "tst").length, 1);
+  assert.equal(isClass(list, "tln").length, 1);
+  assert.equal(isClass(list, "tjump").length, 0);
+});
+
 test("Track: one component in two frames: beside the list it is no main, its links keep the list's address, and it can be closed or opened full", async () => {
   const data = await trackData(), route = routeOf("/?group=status&peek=%2Fw%2Ffeat-x&tab=design"), list = trackTree(data, { route, frame: "peek" }), box = isClass(list, "track")[0], links = Object.fromEntries(under(one(list, "header", "thd")).filter((n) => n.tag === "a").map((n) => [n.props["aria-label"], n.props.href]));
   assert.deepEqual([box.tag, box.props.role, one(list, "h2", "ttt") && 1], ["section", "complementary", 1]);

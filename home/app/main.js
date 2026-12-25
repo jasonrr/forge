@@ -86,7 +86,7 @@ const left = new WeakMap();
 // part: the list (.hmain) or the open track (.track); new data waits for each alone. menus: which open menus in it count.
 // Only a field that can lose something counts: the Backlog's search box never did, and new data never draws the chat's box or the editor again.
 const isBusy = (part, menus) => busy({
-  fields: [...root.querySelectorAll(part + " :is(input, textarea)")].filter((f) => !f.closest(".hsearch, .hlookup, .chatbox, .docedit")).map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement, left: left.get(f) })),
+  fields: [...root.querySelectorAll(part + " :is(input, textarea)")].filter((f) => (!f.closest(".hsearch, .hlookup, .chatbox, .docedit") || !!f.closest("#decision"))).map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement, left: left.get(f) })),
   openMenus: root.querySelectorAll(part + " " + menus).length,
 });
 
@@ -211,7 +211,7 @@ const choose = (name, value) => {
   if (name === "repo") loadStart();
 };
 // A phone's keyboard hides the foot of the page: --kb is its height, so the Start dialog ends above it (START_CSS). Only a resize, the keyboard that comes or goes, brings the field back into sight: a person who scrolls away from it stays there. The CSP forbids a style attribute, not this.
-const seen = window.visualViewport, LOW = 640; // px of what the person sees: under it an open chat has no room for an open card and the phases (Track's low)
+const seen = window.visualViewport, LOW = 640; // px of what the person sees: Track gives the chat more room (Track's low)
 const lowNow = () => (seen ? seen.height * seen.scale : innerHeight) < LOW; // a page that is zoomed in shows less of it and is not low
 let low = lowNow();
 const keyboard = ({ type }) => {
@@ -479,6 +479,7 @@ const onSubmit = async (e) => {
 
 const onClick = (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (e.target.closest("[data-question]")) { const card = root.querySelector(".track .tpane:not([hidden]) .tfo"); if (card) { card.open = true; card.scrollIntoView({ block: "start" }); } return; }
   const picker = e.target.closest(".hpicker");
   if (picker && e.target.closest("[data-dismiss]")) return picker.close();
   if (e.target === picker) {
@@ -732,7 +733,17 @@ function App() {
       const picker = root.querySelector(".hpicker[open]");
       if (picker && (!picker.contains(document.activeElement) || !document.activeElement.checkVisibility())) visible(".hpicker[open] :is(button,input,a,summary)")?.focus();
     }));
-    root.addEventListener("scroll", (e) => { if (e.target.matches?.(".hlist")) scrolled = { at: listAt(), top: e.target.scrollTop }; }, true);
+    root.addEventListener("scroll", (e) => {
+      if (e.target.matches?.(".hlist")) scrolled = { at: listAt(), top: e.target.scrollTop };
+      const track = e.target.closest?.(".track"), owner = track?.classList.contains("talks") ? track.querySelector(".clog") : track?.clientWidth >= 900 ? track.querySelector(".tpane:not([hidden])") : track?.querySelector(".tbd");
+      if (owner !== e.target || track.contains(document.activeElement?.closest("input, textarea"))) return;
+      const slot = owner.querySelector("#decision"), question = slot?.firstElementChild && slot.offsetHeight > owner.clientHeight && Math.abs(slot.getBoundingClientRect().top - owner.getBoundingClientRect().top) < 40;
+      const distance = owner.classList.contains("clog") ? owner.scrollHeight - owner.scrollTop - owner.clientHeight : owner.scrollTop;
+      const compact = !question && distance > (track.classList.contains("compact") ? 20 : 160);
+      if (track.classList.contains("compact") === compact) return;
+      track.classList.toggle("compact", compact);
+      if (owner.classList.contains("clog") && !question && distance < 20) owner.scrollTop = owner.scrollHeight;
+    }, true);
     for (const m of [systemDark, ...wides.values()]) m.addEventListener("change", () => update({}));
     root.addEventListener("change", (e) => { if (e.target.matches("[type=radio], [type=checkbox]")) typed.note(e.target); /* a text says each change by input; its last change comes while its form is being taken away, half of it gone, and would be kept under no form's name */ if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); if (e.target.matches("input[data-pics]")) { addPictures([...e.target.files]); e.target.value = ""; /* the same file can be picked again */ } });
     document.addEventListener("paste", onPaste);
@@ -747,7 +758,7 @@ function App() {
     if (state.route.page === "start") loadStart();
   }, []);
   useEffect(() => { if (stream === followed) return; const t = setTimeout(() => follow(stream), live ? REST : 0); return () => clearTimeout(t); }, [stream]); // the rows with no track are passed too
-  useEffect(() => { for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
+  useEffect(() => { root.querySelector(".track")?.classList.remove("compact"); for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
   useEffect(() => { // after it: the mockup that a link asked for comes into view, once
     const el = wantMock && document.getElementById(wantMock.slice(1)); // an id is A-Za-z0-9._-/ and so is not encoded
     if (!el) {
@@ -806,7 +817,7 @@ function App() {
   }, [confirm, dialog, route.page, filled, dlgFailed, box?.open, box?.phase, shortcuts]); // a link that was tapped in a dialog can go with its part
   useEffect(() => { root.querySelector(".wbad")?.scrollIntoView({ block: "nearest" }); }, [said]); // a refusal can be about a question that is not on a phone's screen
   // #page stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
-  const open1 = at && { route: base, frame: frameOf(base, width), under, screen, data: track, opened: !!chatOpen, low, fold: low && !document.activeElement?.closest(".tcd"), kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
+  const open1 = at && { route: base, frame: frameOf(base, width), under, screen, data: track, opened: !!chatOpen, low, kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
   return html`<div id="page"><${Lists} at=${place} find=${findOf(list)} home=${home} backlogs=${backlogs} failed=${lost} open=${open} theme=${themeNow()} rail=${railNow()} width=${width} track=${open1} /></div>
     <${Toasts} list=${toasts} />${(pending || pendingTrack) && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ ...(pending ? { home: pending, pending: null } : {}), ...(pendingTrack ? { track: pendingTrack, pendingTrack: null } : {}) })}>New data</button>` : null}
     ${route.page === "start" ? html`<${Start} data=${start} pick=${pick} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${startKey(route.params)} draft=${!!route.params.draft} />` : null}${box?.open ? html`<${UpdateBox} box=${box} back=${hrefOf(route)} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}${shortcuts ? html`<${Shortcuts} available=${shortcuts} back=${hrefOf(route)} />` : null}`;
