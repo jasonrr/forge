@@ -49,3 +49,4 @@ Followed: learnings `home.md` (check every place alike; a list that failed is no
 ## Deviations
 
 - T1 commit 349c7074, 9c5240ed — deviation: `look()` keeps no `spaces` (nothing reads it); `follow` has no 5 s retry timer now, an ended stream starts again at the next `sync`; `stream()` holds the lines that come before the first listener (a slow file lost the first line of another) — not fixed: none
+- T2 commit 381be93a, 43b68762, b645eeed — deviation: a `program_status` record with no owner is skipped, and `ps` lines with non-UTF-8 text or U+2028 are read (each made `list` fail for as long as it was there); `tmux.command` has an optional `errors`; `list` checks the server identity again after the walk — not fixed: none
