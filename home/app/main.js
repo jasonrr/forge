@@ -741,9 +741,8 @@ function App() {
       const distance = owner.classList.contains("clog") ? owner.scrollHeight - owner.scrollTop - owner.clientHeight : owner.scrollTop;
       const compact = !question && distance > (track.classList.contains("compact") ? 20 : 160);
       if (track.classList.contains("compact") === compact) return;
-      const edge = question ? slot.getBoundingClientRect().top : null;
       track.classList.toggle("compact", compact);
-      if (owner.classList.contains("clog") && (question || distance < 20)) owner.scrollTop = question ? owner.scrollTop + slot.getBoundingClientRect().top - edge : owner.scrollHeight;
+      if (owner.classList.contains("clog") && !question && distance < 20) owner.scrollTop = owner.scrollHeight;
     }, true);
     for (const m of [systemDark, ...wides.values()]) m.addEventListener("change", () => update({}));
     root.addEventListener("change", (e) => { if (e.target.matches("[type=radio], [type=checkbox]")) typed.note(e.target); /* a text says each change by input; its last change comes while its form is being taken away, half of it gone, and would be kept under no form's name */ if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); if (e.target.matches("input[data-pics]")) { addPictures([...e.target.files]); e.target.value = ""; /* the same file can be picked again */ } });
