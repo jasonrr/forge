@@ -987,6 +987,11 @@ class Relay:
         self.messages += 1
         token = f"{self.epoch}-{self.messages}"
         self.emit("said", q=token, text=text, queued=not free, **({"images": images} if images else {}))
+        # the person's message is their answer to a late question (the row's own rule: a prompt ends a no-wait ask), from
+        # the moment it is taken, so a waiting answer can be forced (#973). An error tells Codex nothing in their name
+        for entry in [r for r in self.open.values() if self.late(r)]:
+            self.send_rpc({"id": entry["rpc"], "error": {"code": -32000, "message": "answered by a message"}})
+        self.end_requests("allowed", self.late)
         if free:
             self.refresh()
             return {"ok": True, "state": "working"}

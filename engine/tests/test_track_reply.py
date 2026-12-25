@@ -541,6 +541,16 @@ def test_nowait_question_reply_is_bound_to_all_questions_and_the_occurrence(card
     assert not box.seen
 
 
+def test_a_reply_to_a_nowait_question_ends_the_question_before_the_agent_reads_it(card, box, monkeypatch):
+    hook(monkeypatch, card, "ask", session_id="s1", address=TMUX, agent="pi", hook_event_name="PostToolUse",
+         tool_name="request_user_input_async", tool_input={"questions": [{"title": "Color?", "options": [{"label": "Blue"}]}]},
+         **box.keys)
+    ask = snap(card)["ask"]
+    assert cli.standalone(["reply", card["card"], "--text=Color? Blue", "--expect-ask", ask["id"]]) == 0
+    after = snap(card)  # #973: no prompt hook came yet (a busy agent reads the message later), and the row asks no more
+    assert after["state"] != "asking" and not after.get("ask")
+
+
 @pytest.mark.parametrize("during_lookup", [False, True])
 def test_reply_expecting_no_question_refuses_a_new_ask(card, box, monkeypatch, during_lookup):
     pi(monkeypatch, card, **box.keys)

@@ -609,6 +609,12 @@ def reply(args):
         return say("Not sent: the agent has a dialog open, or its session cannot take a message")
     pane = target["address"]["pane"]
 
+    def taken():
+        # the person answered a no-wait question with this message: the row stops asking now, not when a busy agent
+        # reads it (#973)
+        if target.get("state") == "asking":
+            answered(run["card"], target)
+
     inbox = by_inbox(target)
     if inbox:
         text = args.text.strip()
@@ -653,6 +659,7 @@ def reply(args):
                 return say(f"Not sent: {detail}")
             if outcome != "ok":
                 return say("Delivery could not be confirmed: look at the agent's terminal")
+            taken()
             busy = "Sent to the agent. It works now and takes the message when its turn ends."
             if target["agent"] == "codex":  # Codex's queue is answered only when a later turn starts (stage 3a)
                 busy += " If the turn is stopped, the message waits for the next turn."
@@ -666,8 +673,10 @@ def reply(args):
             binding["images"] = images
         if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
             mux.queue(pane, text, **binding)
+            taken()
             return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)
         mux.prompt(pane, text, **binding)
+        taken()
         return say("Sent to the agent.", 0)
     except multiplexers.Refused as error:
         return say(f"Not sent: {error}")
