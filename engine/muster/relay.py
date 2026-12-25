@@ -987,6 +987,15 @@ class Relay:
         self.messages += 1
         token = f"{self.epoch}-{self.messages}"
         self.emit("said", q=token, text=text, queued=not free, **({"images": images} if images else {}))
+        # the person's message is their answer to a late question (the row's own rule: a prompt ends a no-wait ask), from
+        # the moment it is taken, so a waiting answer can be forced (#973). An error tells Codex nothing in their name
+        # A form the person began to answer on its card stays open: the error would throw their picks away
+        def answers(r):
+            return self.late(r) and not r["form"]["content"]
+
+        for entry in [r for r in self.open.values() if answers(r)]:
+            self.send_rpc({"id": entry["rpc"], "error": {"code": -32000, "message": "answered by a message"}})
+        self.end_requests("allowed", answers)
         if free:
             self.refresh()
             return {"ok": True, "state": "working"}
@@ -1374,6 +1383,10 @@ def verb(args):
     elif command in ("unqueue", "force"):
         request["q"] = args.q
     answer = call(request, timeout=60 if command == "restart" and args.idle else 30)  # an idle restart waits for the end, then for the load
+    if command == "send" and answer.get("ok"):
+        from . import track  # lazy: track imports relay lazily too
+
+        track.relay_took(args.id)
     if command == "start" and (why := old_server(answer, args.model)):
         answer = start_again(request, args.model) if why is True else why
         if isinstance(answer, str):

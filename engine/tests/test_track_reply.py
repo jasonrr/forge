@@ -541,6 +541,42 @@ def test_nowait_question_reply_is_bound_to_all_questions_and_the_occurrence(card
     assert not box.seen
 
 
+def test_a_reply_to_a_nowait_question_ends_the_question_before_the_agent_reads_it(card, box, monkeypatch):
+    hook(monkeypatch, card, "ask", session_id="s1", address=TMUX, agent="pi", hook_event_name="PostToolUse",
+         tool_name="request_user_input_async", tool_input={"questions": [{"title": "Color?", "options": [{"label": "Blue"}]}]},
+         **box.keys)
+    ask = snap(card)["ask"]
+    assert cli.standalone(["reply", card["card"], "--text=Color? Blue", "--expect-ask", ask["id"]]) == 0
+    after = snap(card)  # #973: no prompt hook came yet (a busy agent reads the message later), and the row asks no more
+    assert after["state"] != "asking" and not after.get("ask")
+
+
+def test_a_reply_is_sent_even_when_the_end_of_its_question_cannot_be_written(card, box, monkeypatch, capsys):
+    hook(monkeypatch, card, "ask", session_id="s1", address=TMUX, agent="pi", hook_event_name="PostToolUse",
+         tool_name="request_user_input_async", tool_input={"questions": [{"title": "Color?", "options": [{"label": "Blue"}]}]},
+         **box.keys)
+
+    def full(card_id, target):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(track, "answered", full)
+    assert cli.standalone(["reply", card["card"], "--text=Blue", "--expect-ask", snap(card)["ask"]["id"]]) == 0
+    assert said(capsys) == "Sent to the agent."
+
+
+def test_a_chat_message_to_a_relay_ends_the_no_wait_question_of_its_session(card, monkeypatch):
+    relay_session(card, monkeypatch)
+    track.hooked(runs.load(card["card"]), "ask", {
+        "session_id": "s1", "address": {"multiplexer": "relay", "pane": "r1"}, "agent": "claude",
+        "hook_event_name": "PostToolUse", "tool_name": "request_user_input_async",
+        "tool_input": {"questions": [{"title": "Color?", "options": [{"label": "Blue"}]}]}})
+    assert saved(card, "s1")["state"] == "asking" and saved(card, "s1")["ask"]["nowait"]
+    track.relay_took("other")  # another relay's message ends nothing here
+    assert saved(card, "s1")["state"] == "asking"
+    track.relay_took("r1")
+    assert saved(card, "s1")["state"] == "working" and saved(card, "s1")["ask"] is None
+
+
 @pytest.mark.parametrize("during_lookup", [False, True])
 def test_reply_expecting_no_question_refuses_a_new_ask(card, box, monkeypatch, during_lookup):
     pi(monkeypatch, card, **box.keys)
