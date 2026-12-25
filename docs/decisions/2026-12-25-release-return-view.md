@@ -15,3 +15,7 @@ The view is already in the address for reloads and shared links. Carry that addr
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 6e532969 — deviation: none — not fixed: none
