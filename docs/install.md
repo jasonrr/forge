@@ -13,10 +13,11 @@ It installs uv when it is missing. Then it asks:
 - which agents you use: Claude Code, Codex, pi, omp;
 - which multiplexers you use: the Herdr desktop app, the herdr TUI, Orca, Rex, tmux; and, when you pick more than one, which one starts new work;
 - whether you want web Home;
+- when you pick the Herdr desktop app, tmux or the herdr TUI, whether you want [a terminal in the browser](#a-terminal-in-the-browser-optional);
 - whether you want Sandboxed runs;
 - when you pick the Herdr desktop app, whether you want [show](#show-optional).
 
-It lists each part as done or missing, asks once, and installs the missing parts. It can stop for a sign-in or for muster's settings. muster and its three timers are always on the list. You can run it again at any time.
+It lists each part as done or missing, asks once, and installs the missing parts. It can stop for a sign-in, for muster's settings, or for the password of the browser terminal. muster and its three timers are always on the list. You can run it again at any time.
 
 `bash scripts/install.sh --check` prints the list for the agents and multiplexers already on the machine and installs none of the parts. It still installs uv when that is missing.
 
@@ -125,19 +126,34 @@ It shows runs when `muster` is set up on the same machine.
 
 An agent sometimes needs you at a terminal: `sudo` asks for your password, or a login opens a prompt. The agent then starts the command in a terminal of its own and asks you on Home to finish it there (`/forge:terminal`). With this setup the request has a link that opens that terminal in a browser, also on your phone. Without it you open the terminal in your multiplexer.
 
+`bash scripts/install.sh` offers this step. When you say yes, it installs `ttyd` with Homebrew, asks you to choose a password, keeps `ttyd` running for the multiplexer that starts new work, and writes the address. It shares the address with your other devices when web Home is shared with them. The browser asks for the name `forge` and your password.
+
+| File | What it holds |
+|---|---|
+| `~/.forge/person-terminal-credential` | `forge:<password>`, which only you can read. To change the password, delete the file and run the script again. |
+| `~/.forge/person-terminal.sh` | The `ttyd` line. The launchd agent `com.forge.person-terminal` runs it. |
+| `~/.forge/person-terminal` | The address of each multiplexer's terminal. |
+
+To remove it, run these two lines (the second only when the port is shared), then delete the multiplexer's line in `~/.forge/person-terminal`:
+
+    launchctl bootout gui/$(id -u)/com.forge.person-terminal; rm ~/Library/LaunchAgents/com.forge.person-terminal.plist
+    tailscale serve --https=<port> off
+
+The rest of this section gives the same steps by hand. Use them for a second multiplexer. If you already run `ttyd` by hand on the same port, stop it before you run the script. The script replaces a `person-terminal.sh` that you wrote yourself.
+
 Forge does not serve the terminal. [ttyd](https://github.com/tsl0922/ttyd) does, with your multiplexer's own attach command:
 
     brew install ttyd
 
 | Multiplexer | Keep this running | Line in `~/.forge/person-terminal` |
 |---|---|---|
-| Herdr desktop app | `ttyd -W -O -a -c forge:<password> -i 127.0.0.1 -p 7681 sh -c 'exec hc attach -- "$1"' sh` | `herdr-app <address>` |
-| tmux | `env -u TMUX ttyd -W -O -a -c forge:<password> -i 127.0.0.1 -p 7682 sh -c 'exec tmux attach -t "$1"' sh` | `tmux <address>` |
-| herdr | `ttyd -W -O -c forge:<password> -i 127.0.0.1 -p 7683 herdr`, started in a terminal outside herdr (the link opens herdr, not the one tab) | `herdr <address>` |
+| Herdr desktop app | `ttyd -W -O -a -d 3 -c forge:<password> -i 127.0.0.1 -p 7681 sh -c 'exec hc attach -- "$1"' sh` | `herdr-app <address>` |
+| tmux | `env -u TMUX ttyd -W -O -a -d 3 -c forge:<password> -i 127.0.0.1 -p 7682 sh -c 'exec tmux attach -t "$1"' sh` | `tmux <address>` |
+| herdr | `ttyd -W -O -d 3 -c forge:<password> -i 127.0.0.1 -p 7683 herdr`, started in a terminal outside herdr (the link opens herdr, not the one tab) | `herdr <address>` |
 | Orca | None. Finish the command in the Orca app. | None |
 | Rex | None. Finish the command in Rex. | None |
 
-`-W` lets you type. `-c` sets a name and a password that you choose: the browser asks for them the first time. `-O` and the password together keep another web page in your browser out of your terminals: never leave either out. `-a` lets the link name the terminal, and the `sh -c … sh` form gives the attach command that one name and nothing else from the link.
+`-W` lets you type. `-c` sets a name and a password that you choose: the browser asks for them the first time. `-O` and the password together keep another web page in your browser out of your terminals: never leave either out. `-a` lets the link name the terminal, and the `sh -c … sh` form gives the attach command that one name and nothing else from the link. `-d 3` keeps your password out of the log: without it `ttyd` prints the password, in base64 (a code that anyone can read back), each time it starts.
 
 `<address>` has no `/` at the end. On this machine only, it is `http://127.0.0.1:<port>`. For your other devices, run this once for each port you use, as for web Home, and write `https://<this machine's tailnet name>:<port>` instead:
 
@@ -145,7 +161,7 @@ Forge does not serve the terminal. [ttyd](https://github.com/tsl0922/ttyd) does,
 
 Whoever has the address and the password can type in every terminal of that multiplexer, your agents' too.
 
-Checked on 25 December 2026 with ttyd 1.7.7 on `127.0.0.1`: the link and typing for the Herdr desktop app and tmux with the lines above, that `-O` refuses another origin, and that a request with no password gets a 401. The `tailscale serve` line follows web Home's and was not run with `ttyd`.
+Checked on 25 December 2026 with ttyd 1.7.7 on `127.0.0.1`: the link and typing for the Herdr desktop app and tmux with the lines above, that `-O` refuses another origin, and that a request with no password gets a 401. Through `tailscale serve`, checked for the Herdr desktop app: the password, the link and typing work, and another origin is refused.
 
 ## Herdr mod
 
