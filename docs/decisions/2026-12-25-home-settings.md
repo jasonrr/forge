@@ -25,3 +25,4 @@ None for implementation. Working copy and interaction review before merge.
 - T1 commit 1b78b7e4 — deviation: none — not fixed: none
 - T2 commit 6306202d — deviation: none — not fixed: none
 - T3 commit 7ff53801 — deviation: Added configured and checkout identity to repo reads so setup preserves existing choices — not fixed: none
+- T4 commit 362e0582 — deviation: Registered the Settings app in the CSS coverage test — not fixed: none
