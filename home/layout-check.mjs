@@ -694,6 +694,13 @@ async function main() {
     asks(false);
     const press1 = async (sel) => { const p = await run("(() => { const b = document.querySelector(" + JSON.stringify(sel) + ").getBoundingClientRect(); return { x: b.left + 4, y: b.top + 4 }; })()"); for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 }); };
     await size(1280, 420); await go("/?peek=/w/feat-x");
+    await run("document.querySelector('.track .tpane').style.minHeight = '1800px'");
+    const heading = "document.querySelector('.track .tpane h3').getBoundingClientRect().top", startY = await run(heading);
+    for (const y of [260, 150, 0]) {
+      await run("document.querySelector('.track .tbd').scrollTop = " + y); await settle();
+      if (Math.abs(startY - await run(heading) - y) > 1) lines.push("peek: the heading jumped at " + y + "px");
+    }
+    await run("document.querySelector('.track .tpane').style.minHeight = ''");
     const top9 = "document.querySelector('.track .tbd').scrollTop", same9 = shows("/w/feat-x", "document.querySelector('.cur').dataset.row.includes('c9')");
     // A key that scrolls, until the scroll has ended (scrollend): scrollTop has its last value some frames before, and Chrome drops a key that comes in between.
     const scrolls = async (key, what, ready) => { await run("window.__end = new Promise((r) => { addEventListener('scrollend', r, { capture: true, once: true }); setTimeout(r, 3000); }); 0"); await tap(...[key].flat()); await sure(what, ready); await run("window.__end.then(() => 0)"); };
@@ -960,6 +967,14 @@ async function main() {
     await sure("the chat over a phone's keyboard", over + " && document.querySelector('.clog').clientHeight >= 120 && !!document.querySelector('.clog .tfo[open]')");
     asks(false); await seeded.hooks.onChange(); await go("/track?path=/w/feat-x&tab=chat", "!!document.querySelector('.chat .user') && !document.querySelector('#decision .tfo')");
     await run("document.activeElement.blur(); document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
+    const tailGap = "(() => { const l = document.querySelector('#log'); return l.scrollHeight - l.clientHeight - l.scrollTop; })()";
+    await run("document.querySelector('#chat').style.minHeight = '1800px'");
+    for (const gap of [0, 155, 165, 20, 0]) {
+      await run("document.querySelector('#log').scrollTop += " + tailGap + " - " + gap); await settle();
+      const actual = await run(tailGap);
+      if (Math.abs(actual - gap) > 1) lines.push("track: Chat jumped from " + gap + "px to " + actual + "px above the end");
+    }
+    await run("document.querySelector('#chat').style.minHeight = ''");
     await run("document.querySelector('#log').scrollTop = 0"); await settle();
     const longAsk = { id: "long-ask", questions: [{ text: "Which mockup should we use for the narrow Peek and the full Track page? " + "You can mix options or describe changes. ".repeat(30), options: ["One-line question, keep the track title", "Tabs become the header and give the document maximum reading room", "Question and choices visible immediately", "Read first, answer last"] }] };
     Object.assign(seeded.run, { runState: "asking", actor: "human", reply: true, ask: longAsk });
@@ -970,6 +985,10 @@ async function main() {
     await run("document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
     seeded.run.ask = longAsk; await seeded.hooks.onChange(); await sure("the question at the tail", "!!document.querySelector('#decision button[name=text]')"); await settle();
     if (!(await run("(() => { const l = document.querySelector('#log'), q = document.querySelector('#decision'); return q.offsetHeight > l.clientHeight && Math.abs(q.getBoundingClientRect().top - l.getBoundingClientRect().top) < 45; })()"))) lines.push("peek: a reader at the tail did not follow the tall question to its start");
+    const questionTop = await run("document.querySelector('#log').scrollTop");
+    for (let i = 0; i < 3; i++) { await run("document.querySelector('#log').scrollTop += 20"); await settle(); }
+    if (!(await run("!document.querySelector('.track').classList.contains('compact') && Math.abs(document.querySelector('#log').scrollTop - " + (questionTop + 60) + ") < 2"))) lines.push("peek: scrolling inside a tall question collapsed the header or moved the reader");
+    await run("document.querySelector('#log').scrollTop = " + questionTop); await settle();
     const answer = "document.querySelector('#decision input[name=text]')", options = "document.querySelectorAll('#decision button[name=text]')";
     await run(answer + ".value = 'My custom answer'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true }))");
     await step("Plan with a question", [".tabs a", "Plan"], "!!document.querySelector('.tfo:not([open])')");
