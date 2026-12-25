@@ -27,11 +27,11 @@ for dir in "$(git rev-parse --show-prefix)" ""; do
     f="$dir$n"
     if [ -n "$base" ]; then
       blob="$(git cat-file --follow-symlinks --batch-check='%(objecttype) %(objectname)' <<< "$base:$f" 2>/dev/null)"
-      case "$blob" in "blob "*) git cat-file blob "${blob#blob }" | text; exit 0 ;; esac
+      case "$blob" in "blob "*) if [ "${1:-}" = --source ]; then printf 'refs/%s:%s\n' "$ref" "$f"; else git cat-file blob "${blob#blob }" | text; fi; exit 0 ;; esac
     fi
     tracked "$f" && continue                                              # tracked, but not on main
     [ -L "$root/$dir.claude" ] && tracked "$dir.claude" && continue       # the same, through a tracked link
-    [ -f "$root/$f" ] && { text 2>/dev/null < "$root/$f"; exit 0; }
+    [ -f "$root/$f" ] && { if [ "${1:-}" = --source ]; then printf ':%s\n' "$f"; else text 2>/dev/null < "$root/$f"; fi; exit 0; }
   done
 done
 exit 0
