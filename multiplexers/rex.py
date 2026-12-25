@@ -114,7 +114,7 @@ def processes():
     """{pid: (parent, process group, the terminal's foreground group, command line)} of every process."""
     table = {}
     for line in tmux.command('ps', '-ww', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,command=',
-                             errors='replace').splitlines():  # any process on the machine may have non-UTF-8 arguments
+                             errors='replace').split('\n'):  # any process may have non-UTF-8 arguments, or U+2028, where splitlines cuts
         pid, parent, group, foreground, words = line.split(None, 4)
         table[int(pid)] = (int(parent), int(group), int(foreground), words)
     return table

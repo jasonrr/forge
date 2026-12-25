@@ -325,12 +325,12 @@ class ListTest(unittest.TestCase):
                 self.assertEqual((code, err), (0, ''))
                 self.assertEqual(json.loads(out)['agents'][0]['status'], 'working')
 
-    def test_arguments_that_are_not_utf8_do_not_fail_the_process_read(self):
+    def test_unusual_arguments_do_not_fail_the_process_read(self):
         with tempfile.TemporaryDirectory() as folder:
-            Path(folder, 'ps').write_text("#!/bin/sh\nprintf '7 1 7 7 claude \\377\\n'\n")
+            Path(folder, 'ps').write_text("#!/bin/sh\nprintf '7 1 7 7 claude \\377\\342\\200\\250x\\n8 7 7 7 sh\\n'\n")
             os.chmod(f'{folder}/ps', 0o755)
             with patch.dict(os.environ, {'PATH': f"{folder}:{os.environ['PATH']}"}):
-                self.assertEqual(rex.processes(), {7: (1, 7, 7, 'claude ' + chr(0xfffd))})
+                self.assertEqual(rex.processes(), {7: (1, 7, 7, 'claude ' + chr(0xfffd) + chr(0x2028) + 'x'), 8: (7, 7, 7, 'sh')})
 
 
 class ProgramLaunchTest(unittest.TestCase):
