@@ -235,15 +235,21 @@ def change_of(run, pr):
 
 def released(run, pr):
     """{state, actor, why, text} of a run whose row shows a change of the release record, by the tables a Sandboxed run
-    uses; None with no such change, or one that nothing releases (never, closed)."""
+    uses. A merged pull request can also wait for the release pass to enroll it."""
     from . import decisions, progress, release, states  # lazy: see change_of
 
     card, change = run["card"], change_of(run, pr)
     state = change and release.AS_STATE.get(states.CHANGE.get(change["state"]))
-    if not state:
+    enrolling = change is None and pr.get("state") == "merged" and run.get("repo") and release.follows(run["repo"])
+    if not state and not enrolling:
         return None
-    actor = next(s["actor"] for s in states.STATES if s["name"] == state)
-    actor = progress.who_acts((state, actor, None, {}), [], card)  # merged: the human only while a request asks
+    actor = "cleanup"
+    if state:
+        actor = next(s["actor"] for s in states.STATES if s["name"] == state)
+        actor = progress.who_acts((state, actor, None, {}), [], card)  # merged: the human only while a request asks
+    if enrolling or (change["state"] == "merged" and actor == "cleanup"):
+        return {"state": "merged", "actor": "nobody", "why": "merged · waiting for the release pass",
+                "text": f"PR #{(change or pr)['number']} merged · waiting for the release pass"}
     if state == "not-live" and (pending := states.fallback_recording(decisions.for_run_card(card), change, run)):
         actor, why = pending
         return {"state": state, "actor": actor, "why": why, "text": why[:1].upper() + why[1:]}
@@ -298,7 +304,7 @@ def busy(card, now):
 def answer(run, now, presence=None, only=None):
     """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked.
     only: as if the session with this id were the run's one session (a chat is of one session; chat.session_of)."""
-    from . import decisions, progress, release  # lazy: these import runs
+    from . import decisions, progress  # lazy: both import runs
 
     card = run["card"]
     found, pr = sessions(card), pr_of(card)
@@ -314,9 +320,6 @@ def answer(run, now, presence=None, only=None):
     if got := released(run, pr):
         return got
     if pr.get("state") == "merged":
-        if run.get("repo") and release.awaited(card, run["repo"], n):
-            return {"state": "merged", "actor": "nobody", "why": "merged · waiting for the release pass",
-                    "text": f"PR #{n} merged · waiting for the release pass"}
         return {"state": "merged", "actor": "cleanup", "why": f"merged · PR #{n}", "text": f"Merged · PR #{n}"}
     presence = presence or worktree_presence(run)
     if presence == "unavailable":

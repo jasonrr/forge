@@ -185,7 +185,8 @@ def test_two_sessions(run):
 
 
 @pytest.mark.parametrize("state, owned, row, text", [
-    ("merged", True, ("merged", "cleanup", "merged"), "Merged · PR #7"),  # no request of its own is open
+    ("merged", True, ("merged", "nobody", "merged · waiting for the release pass"), "PR #7 merged · waiting for the release pass"),
+    ("asked", True, ("merged", "cleanup", "merged"), "Merged · PR #7"),  # no request of its own is open
     ("held", False, ("merged", "cleanup", "merged"), "⏸ PR #7 merged · held for later"),
     ("rolled-back", False, ("merged", "cleanup", "merged"), "↩️ Rolled back · PR #7 · reverted on production"),
     ("unreleased", False, ("not-released", None, "merged, not released"), "⏸ PR #7 merged · not released"),
