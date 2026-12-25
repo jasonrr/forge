@@ -31,7 +31,7 @@ class Rex:
         monkeypatch.setattr(rex, "processes", lambda: dict(self.table))
         monkeypatch.setattr(rex, "server_gone", lambda endpoint: False)
         monkeypatch.setattr(orca, "foreground_pids", lambda root, table: [root])
-        monkeypatch.setattr(orca, "cwd_pids", lambda path: {block["pid"] for block in self.blocks.values()})
+        monkeypatch.setattr(orca, "cwd_pids", lambda path: {block["pid"] for block in self.blocks.values() if not block.get("exited")})
 
     def add(self, session, block, pid, command="claude", *, label="run", cwd=None, login=False):
         """login: a login-shell block, as Rex 1.0.1 reports it on macOS; pid is `login`, the shell is pid + 500."""
@@ -89,7 +89,7 @@ class Rex:
         if args[0] == "kill":
             return (0, "") if self.sessions.pop(args[1], None) else (3, "")
         if args[:2] == ["block", "ls"]:
-            return ok({"blocks": [{"block_id": name, "flavor": "com.superlogical.terminal.shell"}
+            return ok({"blocks": [{"block_id": name, "flavor": block.get("flavor", "com.superlogical.terminal.shell")}
                                   for name, block in self.blocks.items() if block["session"] == args[3]]})
         name = args[3] if args[1] == "call" else args[2]
         block = self.blocks.get(name)
@@ -106,6 +106,8 @@ class Rex:
             return 0, ""
         if args[4] == "program_status":
             return ok({"records": block["records"]})
+        if block.get("exited"):  # Rex 1.0.1 keeps the block of an ended --shell=none program listed, with no child
+            return ok({"last_exit": {"exit_code": 1}, "home": "/h"})
         process = {"pid": block["pid"], "name": "x", "cwd": block["cwd"]}
         front = process
         if block.get("login"):
@@ -319,6 +321,41 @@ def test_close_tab_refuses_a_block_that_stays_and_a_failed_sweep_never_fails(ser
     assert server.sessions
 
 
+def test_the_block_of_an_ended_program_is_absent(server):
+    server.add("muster-ab", BLOCK, 7)
+    server.blocks[BLOCK]["exited"] = True
+    address = rex.key(ADDRESS)
+    assert rex.observe(SERVER, BLOCK, proof=ADDRESS) is None
+    assert rex.session({"pane": address}) == (False, None)
+    assert rex.panes(server.cwd, server=SERVER) == []
+    server.add("work", block_id(2), 8, "-zsh")  # one dead block, of anyone, stops no look at the others
+    assert [row["origin"] for row in rex.panes(server.cwd, server=SERVER)] == ["work"]
+    assert rex.quiet(server.cwd, address=address)
+
+
+def test_close_tab_closes_the_listed_block_of_an_ended_program_and_sweeps(server):
+    server.add("muster-ab", BLOCK, 7)
+    server.blocks[BLOCK]["exited"] = True
+    server.instance = "other"  # a restarted server: the address says nothing about this block
+    rex.close_tab(rex.key(ADDRESS))
+    assert BLOCK in server.blocks
+    server.instance = "i"
+    server.failures[("block", "close")] = (1, "")
+    with pytest.raises(NotReady):
+        rex.close_tab(rex.key(ADDRESS))
+    server.failures.clear()
+    rex.close_tab(rex.key(ADDRESS))
+    assert (server.blocks, server.sessions) == ({}, {})
+
+
+def test_a_session_with_a_block_of_another_flavor_is_not_swept(server):
+    sid = server.add("muster-ab", BLOCK, 7)
+    server.add("muster-ab", block_id(2), 8)
+    server.blocks[block_id(2)]["flavor"] = "com.superlogical.browser"
+    rex.close_tab(rex.key(ADDRESS))
+    assert server.sessions == {sid: "muster-ab"}
+
+
 def test_analysis_workspace_from_open_to_close(server, monkeypatch):
     monkeypatch.setattr(rex.shutil, "which", lambda name: "/bin/claude")
     monkeypatch.setattr(rex, "track_owner", lambda address, kind, reporter=None, *, role=False: {"pid": 1})
@@ -334,7 +371,7 @@ def test_analysis_workspace_from_open_to_close(server, monkeypatch):
     with pytest.raises(Refused):
         rex.analysis_start(rec)
     rex.analysis_check(rec)
-    del server.blocks[claude]  # Claude exited: the workspace can still be closed
+    server.blocks[claude]["exited"] = True  # Claude exited: the workspace can still be closed
     sid = next(iter(server.sessions))
     assert rex.close_argv(rec) == ["rex", "--autostart=false", "-S", SERVER, "kill", sid]
     server.blocks[shell["block_id"]]["cwd"] = "/elsewhere"

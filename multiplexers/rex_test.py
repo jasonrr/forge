@@ -30,6 +30,7 @@ WHOAMI = done({'endpoint': ROW['server'], 'instance_id': 'i', 'host_id': 'h', 'p
 INSPECT = done({'session_id': 'session:s', 'block': {'block_id': BLOCK, 'host_id': 'h'}})
 PROCESS = done({'child': {'pid': 7}, 'foreground': {'pid': 7}, 'last_exit': None})
 GONE = done(code=3)
+EXITED = done({'last_exit': {'exit_code': 1}, 'home': '/h'})  # the listed block of an ended program
 LIVE = [WHOAMI, INSPECT, PROCESS]
 CREATED = done({'session_id': 'session:s', 'initial_windows': [{'window_id': 'window:w', 'block_ids': [BLOCK]}]})
 
@@ -64,7 +65,7 @@ class ObserveTest(unittest.TestCase):
 
     def test_gone_block_or_changed_child_is_absent(self):
         other = done({'child': {'pid': 8}})
-        for results in ([WHOAMI, GONE], [WHOAMI, INSPECT, GONE], [WHOAMI, INSPECT, other]):
+        for results in ([WHOAMI, GONE], [WHOAMI, INSPECT, GONE], [WHOAMI, INSPECT, other], [WHOAMI, INSPECT, EXITED]):
             with self.subTest(results=results), native(*results):
                 self.assertIsNone(rex.observe(ROW))
         with native(*LIVE, started='later'):
@@ -74,7 +75,8 @@ class ObserveTest(unittest.TestCase):
         changed = done({'endpoint': ROW['server'], 'instance_id': 'j', 'host_id': 'h'})
         foreign = done({'session_id': 's', 'block': {'block_id': BLOCK, 'host_id': 'other'}})
         cases = ([done(code=4)], [changed], [done('CANARY')], [WHOAMI, done(code=1)], [WHOAMI, done('CANARY')],
-                 [WHOAMI, foreign], [WHOAMI, INSPECT, done(code=4)], [WHOAMI, INSPECT, done('[]')])
+                 [WHOAMI, foreign], [WHOAMI, INSPECT, done(code=4)], [WHOAMI, INSPECT, done('[]')],
+                 [WHOAMI, INSPECT, done({'last_exit': None})])
         for results in cases:
             with self.subTest(results=results), native(*results), self.assertRaisesRegex(ValueError, '^rex: [a-z ]+$'):
                 rex.observe(ROW)
@@ -200,7 +202,7 @@ class CloseTest(unittest.TestCase):
                                       {'session_id': 'session:used', 'label': 'forge-claude-0123abcd'},
                                       {'session_id': 'session:mine', 'label': 'work'}]})
         empty, used = done({'blocks': []}), done({'blocks': [{'block_id': BLOCK}]})
-        with native(*LIVE, done(), WHOAMI, GONE, sessions, empty, done(), used) as run, patch.object(rex, 'owned', return_value=True):
+        with native(*LIVE, done(), WHOAMI, GONE, GONE, sessions, empty, done(), used) as run, patch.object(rex, 'owned', return_value=True):
             rex.guarded(ROW, 'claude')
         calls = [call.args[2:] for call in run.call_args_list]
         self.assertIn(('block', 'close', BLOCK), calls)
@@ -210,9 +212,22 @@ class CloseTest(unittest.TestCase):
                                       ('block', 'ls', '-s', 'session:used', '--json', '--short=false')])
 
     def test_an_absent_block_is_closed_and_a_failed_sweep_is_ignored(self):
-        with native(WHOAMI, GONE, done('CANARY')) as run:
+        with native(WHOAMI, GONE, GONE, done('CANARY')) as run:
             rex.guarded(ROW, 'claude')
         self.assertNotIn('close', [arg for call in run.call_args_list for arg in call.args])
+
+    def test_close_closes_the_listed_block_of_an_ended_program(self):
+        sessions = done({'sessions': [{'session_id': 'session:s', 'label': 'forge-pi-0123abcd'}]})
+        for closed in (done(), GONE):
+            with self.subTest(closed=closed.returncode), \
+                    native(WHOAMI, INSPECT, EXITED, EXITED, closed, GONE, sessions, done({'blocks': []}), done()) as run:
+                rex.guarded(ROW, 'pi')
+                calls = [call.args[2:] for call in run.call_args_list]
+                self.assertIn(('block', 'close', BLOCK), calls)
+                self.assertEqual(calls[-1], ('kill', 'session:s'))
+        with native(WHOAMI, INSPECT, EXITED, EXITED, done(code=1), INSPECT), \
+                self.assertRaisesRegex(ValueError, '^rex: close uncertain$'):
+            rex.guarded(ROW, 'pi')
 
     def test_close_refuses_without_closing(self):
         changed = done({'endpoint': ROW['server'], 'instance_id': 'j', 'host_id': 'h'})
@@ -290,7 +305,8 @@ class CliTest(unittest.TestCase):
 class LiveTest(unittest.TestCase):
     """A private server of its own; the person's Rex server is never touched."""
 
-    def test_launch_observe_close(self):
+    def private_server(self):
+        """(folder, endpoint) of a new server, stopped and removed after the test."""
         folder = tempfile.mkdtemp(dir='/tmp')  # short: a socket path is at most 104 bytes on a Mac
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
         endpoint = f'unix://{folder}/s'
@@ -312,6 +328,29 @@ class LiveTest(unittest.TestCase):
         while not os.path.exists(f'{folder}/s'):
             self.assertLess(time.monotonic(), deadline, 'the private server did not start')
             time.sleep(0.05)
+        return folder, endpoint
+
+    def assert_no_forge_session(self):
+        sessions = json.loads(rex.command('ls', '--json', '--short=false').stdout)['sessions']
+        self.assertEqual([s for s in sessions if s['label'].startswith('forge-')], [])
+
+    def test_an_ended_program_is_absent_and_close_removes_its_block(self):
+        folder, endpoint = self.private_server()
+        with patch.dict(os.environ, {'REX_SERVER': endpoint}):
+            block = rex.launch_argv(endpoint, folder, ['/usr/bin/false'], 'forge-pi-0123abcd')
+            row = {**rex.server(), 'block_id': block, 'pid': 2, 'started': 'gone'}
+            deadline = time.monotonic() + 10
+            while not rex.exited(row):
+                self.assertLess(time.monotonic(), deadline, 'the program did not end')
+                time.sleep(0.05)
+            self.assertIsNone(rex.observe(row))
+            rex.guarded(row, 'pi')
+            self.assertEqual(rex.command('-S', endpoint, 'block', 'inspect', block, '--json').returncode, 3)
+            self.assert_no_forge_session()
+
+    def test_launch_observe_close(self):
+        folder, endpoint = self.private_server()
+        deadline = time.monotonic() + 10
         # A "pi" that is /bin/sleep, on the caller's PATH only: the server's PATH does not have it.
         os.symlink('/bin/sleep', f'{folder}/pi')
         with patch.dict(os.environ, {'REX_SERVER': endpoint, 'PATH': f"{folder}:{os.environ['PATH']}"}):
@@ -323,8 +362,7 @@ class LiveTest(unittest.TestCase):
             self.assertEqual(rex.observe(json.loads(json.dumps(row))), row)
             rex.guarded(row, 'pi')
             self.assertIsNone(rex.observe(row))
-            sessions = json.loads(rex.command('ls', '--json', '--short=false').stdout)['sessions']
-            self.assertEqual([s for s in sessions if s['label'].startswith('forge-')], [])
+            self.assert_no_forge_session()
 
 
 if __name__ == '__main__':

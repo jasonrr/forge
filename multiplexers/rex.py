@@ -53,6 +53,17 @@ def process(endpoint, block):
     return command('-S', endpoint, 'block', 'call', '-b', block, 'process')
 
 
+def ended(data):
+    """The `process` answer of a block Rex still lists after its program ended."""
+    return isinstance(data, dict) and 'child' not in data and bool(data.get('last_exit'))
+
+
+def exited(row):
+    """The row's block is still listed and its program has ended; observe checked the server first."""
+    done = process(row['server'], row['block_id'])
+    return done.returncode != 3 and ended(answer(done, 'block process'))
+
+
 def block_row(identity, block):
     pid = answer(process(identity['server'], block), 'block process')['child']['pid']
     if type(pid) is not int or pid <= 1:
@@ -78,7 +89,10 @@ def observe(row):
         done = process(row['server'], row['block_id'])
         if done.returncode == 3:
             return None
-        pid = answer(done, 'block process')['child']['pid']
+        data = answer(done, 'block process')
+        if ended(data):
+            return None
+        pid = data['child']['pid']
     except (KeyError, TypeError):
         raise ValueError('rex: block answer') from None
     if pid != row['pid']:
@@ -210,6 +224,10 @@ def guarded(row, kind):
             raise ValueError('rex: close uncertain')
         command('-S', row['server'], 'block', 'close', row['block_id'])
         if observe(row) is not None:  # absence is the proof, not the exit status of the close
+            raise ValueError('rex: close uncertain')
+    if exited(row):  # observe calls it absent; close it, or its session is never swept
+        command('-S', row['server'], 'block', 'close', row['block_id'])
+        if command('-S', row['server'], 'block', 'inspect', row['block_id'], '--json').returncode != 3:
             raise ValueError('rex: close uncertain')
     sweep(row['server'])
 

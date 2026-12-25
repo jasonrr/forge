@@ -1,8 +1,8 @@
 """Rex blocks are addressed by server, server process (instance), block and child process incarnation, never a label.
 
 No call here types into a terminal. Known limit: a run whose agent ended by itself is not closed by `close_tab`
-(`stopping.close_session` skips an absent pane), so its empty session stays until the next close on that server
-sweeps it.
+(`stopping.close_session` skips an absent pane), so its session and the listed block of the ended program stay until
+a `close_tab` of that address.
 """
 
 import base64
@@ -133,15 +133,15 @@ def sessions(endpoint):
                   lambda data: {row["session_id"]: row["label"] for row in data["sessions"]})
 
 
-def blocks(endpoint, session_id):
-    """The session's terminal block ids; [] when the session is gone."""
+def blocks(endpoint, session_id, *, every=False):
+    """The session's terminal block ids, or every block's with `every`; [] when the session is gone."""
     done = native(endpoint, "block", "ls", "-s", session_id, "--json", "--short=false")
     if done[0] == 3:
         return []
     # Another flavor of block (not a terminal) has no process to ask about.
     return answer(done, "block list", lambda data: [
         row["block_id"] for row in data["blocks"]
-        if row.get("flavor", "com.superlogical.terminal").startswith("com.superlogical.terminal")])
+        if every or row.get("flavor", "com.superlogical.terminal").startswith("com.superlogical.terminal")])
 
 
 def session_of(endpoint, label):
@@ -176,6 +176,25 @@ def idle_shell(pid, table):
     return shell in table and program(table[shell][1]) in SHELLS and not under(shell, table)
 
 
+def running(data):
+    """(pid, folder) of the program in a `process` answer; None when it ended and Rex still lists the block."""
+    if "child" not in data and data.get("last_exit"):
+        return None
+    return data["child"]["pid"], folder(data)
+
+
+def exited(proof):
+    """The address's block is still listed, on the same server process, and its program has ended."""
+    server = proof["server"]
+    done = native(server, "whoami", "--json")
+    if done[0] == 4 and server_gone(server):
+        return False
+    if answer(done, "server identity", lambda data: data["instance_id"]) != proof["instance_id"]:
+        return False
+    done = native(server, "block", "call", "-b", proof["block_id"], "process")
+    return done[0] != 3 and answer(done, "block process", running) is None
+
+
 def observe(endpoint, block_id, *, proof=None):
     if not valid_id(block_id):
         raise Unknown("rex: invalid block target")
@@ -198,7 +217,10 @@ def observe(endpoint, block_id, *, proof=None):
     done = native(endpoint, "block", "call", "-b", block_id, "process")
     if done[0] == 3:
         return None
-    pid, cwd = answer(done, "block process", lambda data: (data["child"]["pid"], folder(data)))
+    child = answer(done, "block process", running)
+    if child is None:
+        return None
+    pid, cwd = child
     if proof and pid != proof["pid"]:
         return None
     started = track.start_time(pid) if type(pid) is int and pid > 0 else None
@@ -508,7 +530,7 @@ def sweep(endpoint):
     """A session stays listed after its last block is gone: end each muster session that has none."""
     try:
         for session_id, label in sessions(endpoint).items():
-            if ours(label) and not blocks(endpoint, session_id):
+            if ours(label) and not blocks(endpoint, session_id, every=True):
                 if native(endpoint, "kill", session_id)[0] not in (0, 3):  # 3: already ended
                     core.log("rex", f"could not end the empty session {label}")
     except core.CommandError as error:
@@ -520,6 +542,10 @@ def close_tab(address):
     if pane(address) is not None:
         native(proof["server"], "block", "close", proof["block_id"])
         if pane(address) is not None:  # absence is the proof, not the exit status of the close
+            raise NotReady("rex: block is still present")
+    if exited(proof):
+        native(proof["server"], "block", "close", proof["block_id"])
+        if native(proof["server"], "block", "inspect", proof["block_id"], "--json")[0] != 3:
             raise NotReady("rex: block is still present")
     sweep(proof["server"])
 
