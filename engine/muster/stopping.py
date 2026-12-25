@@ -237,6 +237,12 @@ def close_session(rec):
         # herdr makes the pane with the agent and saves it just after: a Stop in between finds it by the ownership rule
         rec = {**rec, "pane": multiplexers.of(rec).labelled(rec["workspace"], rec["name"], rec["path"])}
     if not rec.get("pane"):
+        if rec.get("rex_intent"):  # Rex starts the agent with its brief before the pane is saved
+            try:
+                multiplexers.of(rec).end_launch(rec)
+            except core.CommandError as error:
+                raise RuntimeError("original session identity cannot be confirmed; inspect and close the original "
+                                   "session, then Retry stop") from error
         end_codex_server(rec)
         return
     identity = rec.get("identity")

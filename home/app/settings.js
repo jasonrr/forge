@@ -5,7 +5,7 @@ import { themeOf } from "./logic.js";
 const general = { agents: "Agents & models", github: "GitHub & approvals", folders: "Folders & branches", sandbox: "Sandbox", home: "Home" };
 const tabs = { hooks: "Hooks & skills", models: "Models & review", branch: "Branch & setup", release: "Merge & release" };
 const agents = { claude: "Claude Code", codex: "Codex", pi: "pi", omp: "omp" };
-const multiplexers = { "herdr-core": "Herdr desktop", herdr: "Herdr terminal", orca: "Orca", tmux: "tmux", relay: "In Forge (Full access only)" };
+const multiplexers = { "herdr-core": "Herdr desktop", herdr: "Herdr terminal", orca: "Orca", tmux: "tmux", rex: "Rex", relay: "In Forge (Full access only)" };
 const modes = { ask: "Ask · Check each decision", auto: "Auto · Ask before merging", yolo: "Yolo · Merge after review" };
 const approvals = {
   ask: "The agent checks with you before making decisions. You choose when to merge.",

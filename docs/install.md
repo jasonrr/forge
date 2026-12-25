@@ -11,7 +11,7 @@ On a Mac:
 It installs uv when it is missing. Then it asks:
 
 - which agents you use: Claude Code, Codex, pi, omp;
-- which multiplexers you use: the Herdr desktop app, the herdr TUI, Orca, tmux; and, when you pick more than one, which one starts new work;
+- which multiplexers you use: the Herdr desktop app, the herdr TUI, Orca, Rex, tmux; and, when you pick more than one, which one starts new work;
 - whether you want web Home;
 - whether you want Sandboxed runs;
 - when you pick the Herdr desktop app, whether you want [show](#show-optional).

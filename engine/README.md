@@ -53,7 +53,7 @@ Modules are in `muster/`.
 | Roles and the sandbox | `roles.py`, `sandbox.py`, `publish.py` | Say what each role may read, write and reach; run test commands inside those limits; commit, push and open the pull request. |
 | Pipeline | `pipeline.py`, `orchestrator.py` | Moves a run from a plan, a design or a bug through its steps. |
 | Release | `release.py` | Applies a repository's merge, release and roll back rules, and runs its live check. |
-| Multiplexer adapters | `multiplexers/` | Open, find and close agents in the herdr TUI, the Herdr desktop app, Orca, tmux or the relay. |
+| Multiplexer adapters | `multiplexers/` | Open, find and close agents in the herdr TUI, the Herdr desktop app, Orca, tmux, Rex or the relay. |
 | Agent inbox | `agent_inbox.py`, `codex_server.py` | Send a message to a running agent: a file in its inbox folder (Claude Code, pi, omp) or a request to its app-server (Codex). |
 | Relay and `muster serve` | `relay.py`, `serve.py` | Hold a Full access agent over ACP with no terminal. `muster serve` starts the relays and passes requests to them. |
 | Hook receiver | `track.py`, `events.py` | `muster track` makes the record of a Full access run; `muster hook` records what an agent's hooks report. |

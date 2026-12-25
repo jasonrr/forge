@@ -184,5 +184,87 @@
         "mode": "role"
       }
     }
+  },
+  "rex": {
+    "claude": {
+      "native": {
+        "result": "pass",
+        "version": "rex 1.0.1; claude 2.1.358",
+        "observation": "With the installed login and haiku, under --shell=none the agent's program was the block's own child in the plain start, and it sent its own OSC 7501 program status.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "pass",
+        "version": "rex 1.0.1; claude 2.1.358",
+        "observation": "With the installed login and haiku, launcher.ensure on a private server delivered the prompt as the start argument with nothing typed: one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds. The run was in a folder that Claude already trusts. The first attempt was in a repository of its own, where Claude asked to trust the folder; nobody answered, and the launch ended as delivery unknown.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "pass",
+        "version": "rex 1.0.1; claude 2.1.358",
+        "observation": "With the installed login and haiku, launcher.ensure started the exact role argv with the brief as its start argument and nothing typed, the agent, inside its own sandbox settings, was the block's own child; one receipt, the matching Stop and one reply; the role wrote inside its checkout and could not chmod or write its own settings, read the operator's credential files or write outside; a second and a third ensure from disk, one with the result marked unknown, started nothing. The run was in a folder that Claude already trusts.",
+        "mode": "role"
+      }
+    },
+    "codex": {
+      "native": {
+        "result": "pass",
+        "version": "rex 1.0.1; codex-cli 0.179.0",
+        "observation": "With the installed login and gpt-6-luna, under --shell=none the agent's program was the block's own child in the plain start, and it sent its own OSC 7501 program status.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "pass",
+        "version": "rex 1.0.1; codex-cli 0.179.0",
+        "observation": "With the installed login and gpt-6-luna, launcher.ensure on a private server delivered the prompt as the start argument with nothing typed: one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "pass",
+        "version": "rex 1.0.1; codex-cli 0.179.0",
+        "observation": "With the installed login and gpt-6-luna, launcher.ensure started the exact role argv with the brief as its start argument and nothing typed, the agent, inside its own sandbox settings, was the block's own child; one receipt, the matching Stop and one reply; the role wrote inside its checkout and could not chmod or write its own settings, read the operator's credential files or write outside; a second and a third ensure from disk, one with the result marked unknown, started nothing. The first attempt met every check but one assertion of the test, which did not expect the screen's --remote option; the test was fixed.",
+        "mode": "role"
+      }
+    },
+    "pi": {
+      "native": {
+        "result": "pass",
+        "version": "rex 1.0.1; pi 1.11.0",
+        "observation": "With the installed login and openai-codex/gpt-6-luna, under --shell=none the agent's program was the block's own child in the plain start, and it sent its own OSC 7501 program status.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "pass",
+        "version": "rex 1.0.1; pi 1.11.0",
+        "observation": "With the installed login and openai-codex/gpt-6-luna, launcher.ensure on a private server delivered the prompt as the start argument with nothing typed: one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "pass",
+        "version": "rex 1.0.1; pi 1.11.0",
+        "observation": "With the installed login and openai-codex/gpt-6-luna, launcher.ensure started the exact role argv with the brief as its start argument and nothing typed, the sandbox wrapper the block's process and the agent its one child; one receipt, the matching Stop and one reply; the role wrote inside its checkout and could not chmod or write its own settings, read the operator's credential files or write outside; a second and a third ensure from disk, one with the result marked unknown, started nothing.",
+        "mode": "role"
+      }
+    },
+    "omp": {
+      "native": {
+        "result": "pass",
+        "version": "rex 1.0.1; omp/19.8.6",
+        "observation": "With the installed login and openai-codex/gpt-6-luna, under --shell=none the agent's program was the block's own child in the plain start, and it sent its own OSC 7501 program status.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "pass",
+        "version": "rex 1.0.1; omp/19.8.6",
+        "observation": "With the installed login and openai-codex/gpt-6-luna, launcher.ensure on a private server delivered the prompt as the start argument with nothing typed: one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "pass",
+        "version": "rex 1.0.1; omp/19.8.14",
+        "observation": "With the installed login and openai-codex/gpt-6-luna, launcher.ensure started the exact role argv with the brief as its start argument and nothing typed, the sandbox wrapper the block's process and the agent its one child; one receipt, the matching Stop and one reply; the role wrote inside its checkout and could not chmod or write its own settings, read the operator's credential files or write outside; a second and a third ensure from disk, one with the result marked unknown, started nothing.",
+        "mode": "role"
+      }
+    }
   }
 }

@@ -1,6 +1,6 @@
 """multiplexers: the terminal multiplexer a run lives in, one module per multiplexer, picked by name (`multiplexer` setting).
 
-herdr is the default; orca and herdr-core are options (docs/decisions/2026-11-12-orca-host.md,
+herdr is the default; orca, herdr-core, tmux and rex are options (docs/decisions/2026-11-12-orca-host.md,
 docs/decisions/2026-11-19-herdr-core-host.md). A multiplexer module is a peer of the
 others; the contract is this docstring, no base class. Every multiplexer speaks herdr's dict
 shapes and fills only the fields it really has. A record made before this seam names no multiplexer: it is herdr's.
@@ -50,7 +50,7 @@ from pathlib import Path
 from .. import config, core
 from ..config import ConfigError
 
-NAMES = ("herdr", "orca", "herdr-core", "relay", "tmux")
+NAMES = ("herdr", "orca", "herdr-core", "relay", "tmux", "rex")
 READY = ("idle", "done")
 DELIVERED = ("working", "blocked", "done")
 SHELLS = {"zsh", "bash", "sh", "fish"}

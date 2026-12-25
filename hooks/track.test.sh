@@ -2,7 +2,7 @@
 # Runs track.sh against a scratch repo with a fake muster: what it calls, when, and that it never prints or fails.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-unset HC_TERMINAL_ID HERDR_ENV HERDR_PANE_ID ORCA_TERMINAL_HANDLE MUSTER_PANE MUSTER_RELAY FORGE_NEVER_ASK
+unset TMUX TMUX_PANE REX_BLOCK HC_TERMINAL_ID HERDR_ENV HERDR_PANE_ID ORCA_TERMINAL_HANDLE MUSTER_PANE MUSTER_RELAY FORGE_NEVER_ASK
 t="$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")"; export GIT_CEILING_DIRECTORIES="$t" TMPDIR="$t"; trap 'rm -rf "$t"' EXIT
 g="git -c user.name=t -c user.email=t@t -c commit.gpgsign=false"
 main="$t/main"; mkdir -p "$main/.claude" "$t/bin"; git -C "$main" init -q -b main
@@ -17,8 +17,11 @@ if [ "$1 $2" = "track --detect" ]; then
     touch "$DETECT_BLOCK.started"
     while [ ! -e "$DETECT_BLOCK.release" ]; do sleep 0.05; done
   fi
-  [ -n "${TMUX_DETECTED:-}" ] || exit 1
-  printf "%s\n" "$TMUX_DETECTED"
+  echo "$*" >> "$MLOG.detect"
+  found="${TMUX_DETECTED:-}"
+  [ "$3 $4" != "--multiplexer rex" ] || found="${REX_DETECTED:-}"
+  [ -n "$found" ] || exit 1
+  printf "%s\n" "$found"
   exit 0
 fi
 if [ "$1 $2" = "relay route" ]; then
@@ -211,6 +214,23 @@ addr() { fire Stop "{\"cwd\":\"$w\",\"pid\":$$}"; sed -n 2p "$log" | jq -c '.add
 [ "$(TMUX=/tmp/unused,1,0 TMUX_DETECTED=proof addr)" = '{"multiplexer":"tmux","pane":"proof"}' ] || bad "tmux address"
 [ "$(TMUX=/tmp/unused,1,0 TMUX_DETECTED=proof ORCA_TERMINAL_HANDLE=stale addr)" = '{"multiplexer":"tmux","pane":"proof"}' ] || bad "tmux beats stale orca"
 [ "$(addr)" = '"none"' ] || bad "no address"
+rex='rex:{"b":1}'; rex_address='{"multiplexer":"rex","pane":"rex:{\"b\":1}"}'
+[ "$(REX_BLOCK=b1 REX_DETECTED="$rex" addr)" = "$rex_address" ] || bad "rex address"
+grep -q "^track --detect --multiplexer rex --agent claude --reporter $$\$" "$log.detect" || bad "rex detect call: $(cat "$log.detect")"
+[ "$(REX_BLOCK=b1 REX_DETECTED="$rex" ORCA_TERMINAL_HANDLE=stale addr)" = "$rex_address" ] || bad "rex beats stale orca"
+[ "$(REX_BLOCK=b1 addr)" = '"none"' ] || bad "unproven rex has no address"
+[ "$(REX_BLOCK=b1 ORCA_TERMINAL_HANDLE=h addr)" = '{"multiplexer":"orca","pane":"h"}' ] || bad "unproven rex falls back"
+: > "$log.detect"
+[ "$(TMUX=/tmp/unused,1,0 TMUX_DETECTED=proof REX_BLOCK=b1 REX_DETECTED="$rex" addr)" = '{"multiplexer":"tmux","pane":"proof"}' ] || bad "proven tmux beats rex"
+! grep -q -- '--multiplexer rex' "$log.detect" || bad "rex tried after tmux proved"
+: > "$log.detect"
+[ "$(TMUX=/tmp/unused,1,0 REX_BLOCK=b1 REX_DETECTED="$rex" addr)" = "$rex_address" ] || bad "rex after unproven tmux"
+[ "$(sed -n 1p "$log.detect")" = "track --detect --agent claude --reporter $$" ] || bad "tmux not tried first: $(cat "$log.detect")"
+[ "$(TMUX=/tmp/unused,1,0 REX_BLOCK=b1 ORCA_TERMINAL_HANDLE=h addr)" = '{"multiplexer":"orca","pane":"h"}' ] || bad "tmux and rex unproven fall back"
+TMUX=/tmp/unused,1,0 REX_BLOCK=b1 none Stop "{\"cwd\":\"$w\",\"pid\":$$}" "neither tmux nor rex proven"
+: > "$log.detect"
+[ "$(MUSTER_RELAY=r7 RELAY_TRACK="$w" TMUX=/tmp/unused,1,0 REX_BLOCK=b1 REX_DETECTED="$rex" addr)" = '{"multiplexer":"relay","pane":"r7"}' ] || bad "relay wins over rex"
+[ ! -s "$log.detect" ] || bad "relay ran a detect"
 # a card with no kind: someone else's run
 wt feat-b; gb="$(git -C "$t/feat-b" rev-parse --absolute-git-dir)"; echo '{"card":"t_x","issue":7}' > "$gb/muster-card.json"
 none UserPromptSubmit "{\"cwd\":\"$t/feat-b\"}" "card with no kind"

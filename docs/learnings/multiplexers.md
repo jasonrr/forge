@@ -356,3 +356,9 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - An agent that Home starts for one small job in the main checkout stays open when the job is done, and the relay lets one agent run in a folder → the first "Remove worktree" worked and each later one failed with "a relay already runs in this folder". A job of fixed commands with no judgement is run by the server itself, not by an agent.
 - `git worktree remove` without force deletes new files and exits 0 when the config has `status.showUntrackedFiles=no` → pass `-c status.showUntrackedFiles=normal`.
+
+## rex-adapter (PR #972, 2026-12-25)
+
+- Rex accepts two sessions with one label → use full IDs, never labels.
+- A Rex session outlives its program → save what finds it and end it by its session ID, not only its block.
+- `rex block ls --json` needs `-s` → pass the session ID.

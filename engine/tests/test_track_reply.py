@@ -947,7 +947,7 @@ def test_hooked_keeps_the_inbox_and_takes_only_two_absolute_paths(card, box, mon
 
 
 @pytest.mark.parametrize("kind", INBOX_KIND)
-@pytest.mark.parametrize("multiplexer", ["tmux", "herdr", "herdr-core", "orca"])
+@pytest.mark.parametrize("multiplexer", ["tmux", "rex", "herdr", "herdr-core", "orca"])
 def test_a_coordinators_message_reaches_a_role_by_its_inbox(box, monkeypatch, tmp_path, capsys, multiplexer, kind):
     launch = {"pane": "p", "multiplexer": multiplexer, "kind": kind, "path": "/w", "owner": "t_1",
               "prompt": {"state": "working", "session": "s1"}, **box.keys}
