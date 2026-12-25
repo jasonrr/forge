@@ -37,8 +37,8 @@ worktrees = herdr_core.worktrees
 create_worktree = herdr_core.create_worktree
 open_worktree = herdr_core.open_worktree
 FIELDS = ("server", "instance_id", "host_id", "block_id", "pid", "started")
-# (kind, mode) routes with live evidence in tests/contract/launch/gate.json, as tmux.PROVEN; none yet.
-PROVEN = frozenset()
+# (kind, mode) routes with live evidence in tests/contract/launch/gate.json, as tmux.PROVEN.
+PROVEN = frozenset((kind, mode) for kind in ("claude", "codex", "pi", "omp") for mode in ("plain", "role"))
 # The session labels muster makes: a run's and an analysis workspace's. Only these are ever swept.
 RUN = re.compile(r"muster-[0-9a-f]+")
 ANALYSIS = re.compile(r"muster-analysis-[0-9a-f]+")

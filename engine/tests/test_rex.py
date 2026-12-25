@@ -135,7 +135,6 @@ def test_address_roundtrip_and_refuses_extra_or_missing_keys():
             rex.parse("rex:" + json.dumps(bad))
     with pytest.raises(Unknown):
         rex.parse(BLOCK)
-    assert not rex.proven("claude", "plain")
 
 
 def test_observe_present_absent_and_replaced(server):
