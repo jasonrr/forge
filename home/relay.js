@@ -14,6 +14,9 @@ const text = (r) => (r.stderr || r.stdout || "The session in Forge did not start
 
 export function relayMux(exec) {
   return {
+    name: "relay",
+    place: "forge",
+    off: "Forge can’t reach agents on this machine.",
     async look() {
       let relays = null;
       try {

@@ -726,3 +726,20 @@ test("chat stream keeps relay label through metadata updates", async () => {
   assert.match(out.join(""), /claude · Fable 5.2 · 50% of context/);
   close.forEach((fn) => fn());
 });
+
+test("a tap is remembered by the agent's address and mux: one minute later its button stays off only for that agent", async (t) => {
+  const real = Date.now;
+  t.after(() => { Date.now = real; });
+  for (const [mux, again] of [["x", 1], ["y", 2]]) {
+    let agents = [], opened = 0;
+    Date.now = real;
+    const { f, app } = setup({ run: gitOk, over: { agents: () => agents, openAgent: async (o) => { opened++; return { folder: o.folder, address: "t9", mux: "x" }; } } });
+    const tap = () => send(app, "/next", "key=t::/w/feat-x&repo=/r/forge&branch=feat/x&step=Start");
+    assert.equal((await tap()).ok, true);
+    seed(f);
+    agents = [{ address: "t9", mux, status: "working", key: "claude", cwd: "/elsewhere" }];
+    Date.now = () => real() + 61000;
+    assert.equal((await tap()).ok, again === 2, mux);
+    assert.equal(opened, again, mux);
+  }
+});

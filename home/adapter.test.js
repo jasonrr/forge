@@ -6,9 +6,12 @@ import { dirname, join } from "node:path";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, readlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
+const file = (name, place, more = {}) => ({ name, place, off: `${name} is off.`, look: async () => ({ up: true, agents: [], folders: [], spaces: [] }), ...more });
+const fsNone = { readText: async () => "", readdir: async () => [] };
+const adapter = (...muxes) => nodeAdapter({ env: { HOME: "/h" }, muxes, fs: fsNone });
 const agent = { address: "t1", status: "idle", key: "claude", cwd: "/a" };
 const mkMux = () => {
-  const m = { opened: [], look: async () => ({ up: true, agents: [agent], folders: ["/a"], spaces: [] }), kinds: async () => [], open: async (x) => { m.opened.push(x); return x; } };
+  const m = { name: "m", place: "terminal", off: "Off.", opened: [], look: async () => ({ up: true, agents: [agent], folders: ["/a"], spaces: [] }), kinds: async () => [], open: async (x) => { m.opened.push(x); return x; } };
   return m;
 };
 const fakeFs = { readText: async () => "~/code/x # mine\n", readdir: async () => { throw new Error("no"); } };
@@ -30,7 +33,7 @@ test("run: exit codes, rejections, timeout, closed stdin", async () => {
 
 test("readText: a file over the limit is refused without being read", async () => {
   let reads = 0;
-  const A = nodeAdapter({ mux: mkMux(), env, fs: { stat: async () => ({ size: 11 }), readText: async () => { reads += 1; return "text"; }, readdir: async () => [] } });
+  const A = nodeAdapter({ muxes: [mkMux()], env, fs: { stat: async () => ({ size: 11 }), readText: async () => { reads += 1; return "text"; }, readdir: async () => [] } });
   await assert.rejects(A.readText("/x", null, 10), /\/x is over the limit of 10 bytes/);
   assert.equal(reads, 0);
   assert.equal(await A.readText("/x", null, 11), "text");
@@ -38,14 +41,14 @@ test("readText: a file over the limit is refused without being read", async () =
   const dir = await mkdtemp(join(tmpdir(), "forge-limit-")); // the real file system: the default fs has stat
   try {
     await writeFile(join(dir, "f"), "12345");
-    const real = nodeAdapter({ mux: mkMux(), env });
+    const real = nodeAdapter({ muxes: [mkMux()], env });
     await assert.rejects(real.readText(join(dir, "f"), null, 4), /over the limit/);
     assert.equal(await real.readText(join(dir, "f"), null, 5), "12345");
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test("folders, agents, up", async () => {
-  const A = nodeAdapter({ exec: async () => ({ code: 1, stdout: "", stderr: "" }), mux: mkMux(), fs: fakeFs, env });
+  const A = nodeAdapter({ exec: async () => ({ code: 1, stdout: "", stderr: "" }), muxes: [mkMux()], fs: fakeFs, env });
   assert.deepEqual(A.agents(null), []);
   assert.equal(A.up(), false);
   assert.deepEqual(await A.folders(), { groups: [{ on: null, paths: ["/a"] }, { on: null, paths: ["/home/u/code/x"] }], machines: [], ready: true });
@@ -54,7 +57,7 @@ test("folders, agents, up", async () => {
   assert.equal(A.up(), true);
   assert.equal(A.home(), "/home/u");
   await assert.rejects(A.readText("/x", "mini"), /own machine/);
-  const B = nodeAdapter({ mux: mkMux(), fs: fakeFs, env });
+  const B = nodeAdapter({ muxes: [mkMux()], fs: fakeFs, env });
   await B.look();
   assert.equal(B.up(), true);
   assert.equal(B.agents(null).length, 1);
@@ -62,7 +65,7 @@ test("folders, agents, up", async () => {
 
 test("cache and openAgent", async () => {
   const mux = mkMux();
-  const A = nodeAdapter({ mux, fs: fakeFs, env });
+  const A = nodeAdapter({ muxes: [mux], fs: fakeFs, env });
   A.cache.set("k", 1);
   assert.equal(A.cache.get("k"), 1);
   A.cache.set("k", null);
@@ -74,7 +77,7 @@ test("cache and openAgent", async () => {
 });
 
 test("the core takes it", async () => {
-  const L = createLoader(nodeAdapter({ exec: async () => ({ code: 1, stdout: "", stderr: "" }), mux: mkMux(), fs: fakeFs, env }));
+  const L = createLoader(nodeAdapter({ exec: async () => ({ code: 1, stdout: "", stderr: "" }), muxes: [mkMux()], fs: fakeFs, env }));
   const r = await L.discoverRepos();
   assert.deepEqual(r.repos, []);
   assert.equal(r.ready, true);
@@ -82,26 +85,72 @@ test("the core takes it", async () => {
 
 test("a terminal list that cannot be read keeps the last agents", async () => {
   const a = { address: "t9", status: "working", key: "claude", cwd: "/w" }; let agents = [a];
-  const A = nodeAdapter({ env: { HOME: "/h" }, mux: { look: async () => ({ up: true, agents, folders: [], spaces: [] }) }, fs: { readText: async () => "", readdir: async () => [] } });
-  await A.look(); agents = null; await A.look(); assert.deepEqual(A.agents(null), [a]);
-  await A.folders(); assert.deepEqual(A.agents(null), [a]);
+  const A = adapter(file("m", "terminal", { look: async () => ({ up: true, agents, folders: [], spaces: [] }) }));
+  await A.look(); agents = null; await A.look(); assert.deepEqual(A.agents(null), [{ ...a, mux: "m" }]);
+  assert.equal(A.offOf("m"), null); // it answered: only its list was not read
+  await A.folders(); assert.deepEqual(A.agents(null), [{ ...a, mux: "m" }]);
   agents = []; await A.look(); assert.deepEqual(A.agents(null), []);
 });
 
-test("a first multiplexer that cannot be read keeps its last agents, and the second's are added once", async () => {
-  const a = { address: "t9", status: "working", key: "claude", cwd: "/w" }, b = { address: "r1", status: "idle", key: "pi", cwd: "/v", mux: "relay" };
-  let agents = null;
-  const A = nodeAdapter({ env: { HOME: "/h" }, mux: { look: async () => ({ up: true, agents, folders: [], spaces: [] }) }, also: { look: async () => ({ up: true, agents: [b], relays: [], folders: [], spaces: [] }) }, fs: { readText: async () => "", readdir: async () => [] } });
-  await A.look(); assert.deepEqual(A.agents(null), [b]);
-  agents = [a]; await A.look(); agents = null; await A.look(); await A.look();
-  assert.deepEqual(A.agents(null), [a, b]);
+test("each row has its file's name in mux", async () => {
+  const row = (address) => async () => ({ up: true, agents: [{ address, mux: "what the file said" }], folders: [`/${address}`], spaces: [] });
+  const A = adapter(file("a", "terminal", { look: row("1") }), file("b", "forge", { look: row("2") }), file("c", "terminal", { look: row("3") }));
+  await A.look();
+  assert.deepEqual(A.agents(null), [{ address: "1", mux: "a" }, { address: "2", mux: "b" }, { address: "3", mux: "c" }]);
+  assert.deepEqual((await A.folders()).groups, ["/1", "/2", "/3"].map((p) => ({ on: null, paths: [p] })));
+});
+
+test("a file that cannot be read keeps its own last agents, and is off when its look rejected", async () => {
+  let n = 0, second = async () => ({ up: true, agents: [{ address: "b1" }], folders: [], spaces: [] });
+  const A = adapter(file("a", "terminal", { look: async () => ({ up: true, agents: [{ address: `a${++n}` }], folders: [], spaces: [] }) }), file("b", "terminal", { look: () => second() }));
+  await A.look();
+  for (const [fails, off] of [[async () => ({ up: true, agents: null, folders: [], spaces: [] }), null], [async () => { throw new Error("x"); }, "b is off."]]) {
+    second = fails; await A.look();
+    assert.deepEqual(A.agents(null), [{ address: `a${n}`, mux: "a" }, { address: "b1", mux: "b" }]);
+    assert.equal(A.offOf("b"), off);
+  }
+  assert.equal(A.offOf("a"), null);
+  assert.equal(A.offOf("nobody"), "No program opens that agent.");
 });
 
 test("a relay list that cannot be read keeps the last one", async () => {
   const relays = [{ id: "r1", state: "idle" }]; let now = relays;
-  const A = nodeAdapter({ env: { HOME: "/h" }, mux: { look: async () => ({ up: true, agents: [], folders: [], spaces: [] }) }, also: { look: async () => ({ up: now !== null, agents: now && [], relays: now, folders: [], spaces: [] }) }, fs: { readText: async () => "", readdir: async () => [] } });
+  const A = adapter(file("m", "terminal"), file("relay", "forge", { look: async () => ({ up: now !== null, agents: now && [], relays: now, folders: [], spaces: [] }) }));
+  assert.deepEqual(A.relays(), []);
   await A.look(); now = null; await A.look();
   assert.deepEqual(A.relays(), relays);
+});
+
+test("focus goes to the file of that name, and to no other", async () => {
+  const focused = [], mk = (name) => file(name, "terminal", { look: async () => ({ up: true, agents: [{ address: "t1" }], folders: [], spaces: [] }), focus: async (address) => { focused.push([name, address]); } });
+  const A = adapter(mk("a"), mk("b"));
+  await A.focus("t1", "b");
+  assert.deepEqual(focused, [["b", "t1"]]);
+  await assert.rejects(A.focus("t1", "nobody"), /^Error: No program opens that agent\.$/);
+  assert.equal(focused.length, 1);
+});
+
+test("events: one stream for each file that has one, and none for a file that is followed already (#643)", async () => {
+  const asked = [], mk = (name, cmd, more) => file(name, "terminal", { events: async (stream) => { asked.push(name); return cmd && stream(cmd, []); }, ...more });
+  const A = adapter(mk("a", "true", { eventsStartWithList: true }), mk("b", null), mk("c", "true"), file("d", "terminal", { events: async () => { throw new Error("x"); } }));
+  const all = await A.events();
+  assert.deepEqual(all.map((e) => [e.name, e.skipFirst, typeof e.stream.onLine]), [["a", true, "function"], ["c", false, "function"]]);
+  asked.length = 0;
+  const rest = await A.events(new Set(["a"]));
+  assert.deepEqual([asked, rest.map((e) => e.name)], [["b", "c"], ["c"]]);
+  [...all, ...rest].forEach((e) => e.stream.stop());
+});
+
+test("openAgent says which file started the agent", async () => {
+  const A = adapter(file("a", "terminal", { open: async ({ folder }) => ({ folder, address: "t1" }) }));
+  assert.deepEqual(await A.openAgent({ folder: "/w", on: null, argv: [], task: "" }), { folder: "/w", address: "t1", mux: "a" });
+});
+
+test("the default place is the first entry's, and its starting file is the first entry of that place", async () => {
+  const down = file("a", "terminal", { look: async () => ({ up: false, agents: [], folders: [], spaces: [] }) });
+  const A = adapter(down, file("b", "terminal"), file("relay", "forge"));
+  await A.look();
+  assert.deepEqual([A.first, A.up(), A.up("terminal"), A.up("forge")], ["terminal", false, false, true]);
 });
 
 test("digest: sha1 in hex, the token of a confirm page", () => {
@@ -110,38 +159,18 @@ test("digest: sha1 in hex, the token of a confirm page", () => {
 
 test("look asks both multiplexers at once", async () => {
   let release; const gate = new Promise((r) => { release = r; }); let asked = false;
-  const A = nodeAdapter({ env: {}, mux: { look: async () => { await gate; return { up: true, agents: [], folders: [], spaces: [] }; } }, also: { look: async () => { asked = true; release(); return { agents: [] }; } }, fs: { readText: async () => "", readdir: async () => [] } });
+  const A = nodeAdapter({ env: {}, muxes: [{ name: "a", place: "terminal", look: async () => { await gate; return { up: true, agents: [], folders: [], spaces: [] }; } }, { name: "b", place: "forge", look: async () => { asked = true; release(); return { agents: [] }; } }], fs: { readText: async () => "", readdir: async () => [] } });
   await Promise.race([A.look(), new Promise((r) => setTimeout(r, 500))]);
   assert.equal(asked, true);
 });
 
-test("also: its agents are appended, and mux answers for up, kinds and openAgent when no place is named", async () => {
-  const a = { address: "t9", status: "working", key: "claude", cwd: "/w" }, b = { address: "r1", status: "idle", key: "pi", cwd: "/v", mux: "relay" };
-  const relays = [{ id: "r1" }];
-  let alsoLook = async () => ({ up: false, agents: [b], relays, folders: [], spaces: [] });
-  const mux = { look: async () => ({ up: true, agents: [a], folders: ["/f"], spaces: [] }), kinds: async () => [{ key: "k" }], open: async () => ({ address: "m" }) };
-  const A = nodeAdapter({ env: { HOME: "/h" }, mux, also: { look: () => alsoLook() }, fs: { readText: async () => "", readdir: async () => [] } });
-  assert.deepEqual(A.relays(), []);
-  await A.look();
-  assert.deepEqual(A.agents(null), [a, b]);
-  assert.deepEqual(A.relays(), relays);
-  assert.equal(A.up(), true);
-  assert.deepEqual(await A.agentKinds(null), [{ key: "k" }]);
-  assert.deepEqual(await A.openAgent({ folder: "/w", on: null, argv: [], task: "" }), { address: "m" });
-  for (const f of [async () => { throw new Error("x"); }, async () => ({ up: true, agents: null, relays: null, folders: [], spaces: [] })]) {
-    alsoLook = f; await A.look();
-    assert.deepEqual(A.agents(null), [a]);
-    assert.deepEqual(A.relays(), relays);
-  }
-});
-
 test("two openers: each place has its own up, kinds and open, and the folders of both are repositories", async () => {
-  const opened = [], mk = (name, more) => ({ look: async () => ({ up: true, agents: [], folders: [], spaces: [] }), kinds: async () => [{ key: name }], open: async (o) => { opened.push([name, o]); return { address: name }; }, ...more });
+  const opened = [], mk = (name, more) => ({ name, off: "Off.", look: async () => ({ up: true, agents: [], folders: [], spaces: [] }), kinds: async () => [{ key: name }], open: async (o) => { opened.push([name, o]); return { address: name }; }, ...more });
   let herdrUp = true;
-  const herdr = mk("herdr", { tabs: true, look: async () => ({ up: herdrUp, agents: [], folders: ["/f"], spaces: [] }) }), relay = mk("relay", { look: async () => ({ up: true, agents: [], relays: [], folders: [], spaces: [] }) });
+  const herdr = mk("herdr", { place: "terminal", look: async () => ({ up: herdrUp, agents: [], folders: ["/f"], spaces: [] }) }), relay = mk("relay", { place: "forge", look: async () => ({ up: true, agents: [], relays: [], folders: [], spaces: [] }) });
   const job = { folder: "/w", on: null, argv: ["claude"], task: "x" };
   for (const [mux, also, first] of [[herdr, relay, "terminal"], [relay, herdr, "forge"]]) {
-    const A = nodeAdapter({ env: { HOME: "/h" }, mux, also, fs: { readText: async () => "", readdir: async () => [] } });
+    const A = nodeAdapter({ env: { HOME: "/h" }, muxes: [mux, also], fs: { readText: async () => "", readdir: async () => [] } });
     assert.equal(A.first, first);
     assert.deepEqual([A.up("terminal"), A.up("forge")], [false, false]); // nobody looked yet
     herdrUp = false; await A.look();
@@ -156,7 +185,7 @@ test("two openers: each place has its own up, kinds and open, and the folders of
     assert.deepEqual(opened[1][1], { folder: "/w", argv: ["claude"], task: "x" });
     await assert.rejects(A.openAgent({ ...job, how: "moon" }), /No program opens an agent there/);
   }
-  const one = nodeAdapter({ env: { HOME: "/h" }, mux: herdr, fs: { readText: async () => "", readdir: async () => [] } });
+  const one = nodeAdapter({ env: { HOME: "/h" }, muxes: [herdr], fs: { readText: async () => "", readdir: async () => [] } });
   await one.look();
   assert.deepEqual([one.up("forge"), await one.kindsOf("forge")], [false, null]);
   await assert.rejects(one.openAgent({ ...job, how: "forge" }), /No program opens an agent there/);
@@ -262,15 +291,6 @@ test("writeText says python3 is required when the executable is missing", async 
   const a = nodeAdapter({ exec: (_cmd, args, options) => run("missing-python3-forge-test", args, options) });
   await assert.rejects(a.writeText(path, "x".repeat(1024 * 1024), null), { code: "ENOENT", message: /requires python3/ });
   assert.deepEqual(await readdir(dir), []);
-});
-
-test("events: the first multiplexer's stream, else the second's, else null (#643)", async () => {
-  const m = (s) => ({ look: async () => ({ up: true, agents: [], folders: [], spaces: [] }), events: async (stream) => s && stream(...s) });
-  const spawned = (a) => a && typeof a.onLine === "function";
-  assert.equal(await nodeAdapter({ mux: m(null), also: m(null) }).events(), null);
-  assert.equal(await nodeAdapter({ mux: m(null) }).events(), null);
-  const s = await nodeAdapter({ mux: m(null), also: m(["true", []]) }).events();
-  assert.ok(spawned(s)); s.stop();
 });
 
 test("stream: an onEnd added after the end still runs", async () => {

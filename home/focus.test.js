@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
+import { PLACES } from "./model.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const POST = (form) => rq({ method: "POST", path: "/focus", form: new URLSearchParams({ repo: "/r/forge", ...form }) });
@@ -9,6 +10,8 @@ const POST = (form) => rq({ method: "POST", path: "/focus", form: new URLSearchP
 const setup = ({ agents = [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x" }], focus, ...over } = {}) => {
   const focused = [];
   const f = fakeCore({ agents: () => agents, focus: focus ?? (async (a) => { focused.push(a); }), ...over });
+  // Each agent with no mux of its own is the Herdr file's, which is up when the terminal is.
+  f.A.offOf = over.offOf ?? (() => (f.A.up("terminal") ? null : PLACES.terminal.off));
   seed(f);
   return { focused, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" }), f };
 };
@@ -70,4 +73,32 @@ test("a focus that throws says the tab did not open", async () => {
   const { app } = setup({ focus: async () => { throw new Error("no such terminal"); } });
   await app(POST({ key: KEY }));
   assert.ok((await said(app)).includes("The tab did not open: no such terminal"));
+});
+
+test("Open agent is off by the program of the row's own agent", async () => {
+  const offOf = (mux) => (mux === "herdr-app" ? PLACES.terminal.off : null);
+  const actsOf = async (app) => (await home(app)).lanes.flatMap((l) => l.rows).find((r) => r.key === KEY).acts.map((a) => [a.label, a.off ?? null]);
+  const agent = (mux) => [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x", mux }];
+  const other = setup({ agents: agent("other"), offOf, up: () => false }); // the Herdr file, which starts in the terminal, is down
+  assert.deepEqual(await actsOf(other.app), [["Open agent", null]]);
+  await other.app(POST({ key: KEY }));
+  assert.deepEqual(other.focused, ["t3"]);
+  const herdr = setup({ agents: agent("herdr-app"), offOf });
+  assert.deepEqual(await actsOf(herdr.app), [["Open agent", "No Herdr window is open on this machine."]]);
+  await herdr.app(POST({ key: KEY }));
+  assert.deepEqual(herdr.focused, []);
+});
+
+test("POST /focus sends the agent's own mux with its address", async () => {
+  const calls = [];
+  const { app } = setup({ agents: [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x", mux: "x" }], focus: async (...a) => { calls.push(a); } });
+  await app(POST({ key: KEY, mux: "y" }));
+  assert.deepEqual(calls, [["t3", "x"]]);
+});
+
+test("a row whose agent has a mux keeps its Open tab step", async () => {
+  const { app, f } = setup({ agents: [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x", mux: "herdr-app" }] });
+  f.store.get("forge.muster.").files.runs.push({ card: "c9", backend: "files", state: "working", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main" });
+  const row = (await home(app)).lanes.flatMap((l) => l.rows).find((r) => r.key === "run::c9:/r/forge");
+  assert.deepEqual(row.acts.filter((a) => a.focus).map((a) => a.label), ["Open agent"]);
 });

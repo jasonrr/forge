@@ -1,4 +1,4 @@
-// Web Home's adapter for the Herdr desktop app: every command line of that multiplexer that home/ uses is in this file. Another multiplexer is another file with the same five functions (look, kinds, open, focus, events).
+// Web Home's adapter for the Herdr desktop app: every command line of that multiplexer that home/ uses is in this file. Another multiplexer is another file with a name, a place, its off sentence and the same five functions (look, kinds, open, focus, events).
 import { fileURLToPath } from "node:url";
 const KEYS = { "claude-code": "claude", claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
 const START = fileURLToPath(new URL("../multiplexers/codex-start.sh", import.meta.url)); // a Codex with an app-server of its own
@@ -26,7 +26,10 @@ export function herdrApp(exec, env = {}) {
     } catch { return undefined; }
   }
   return {
-    tabs: true, // the one multiplexer file that has tabs: nodeAdapter's focus goes here even when the relay opens agents
+    name: "herdr-app",
+    place: "terminal",
+    off: "No Herdr window is open on this machine.",
+    eventsStartWithList: true, // the first line of hc events is the full list, not a change
     async look() {
       const [st, hc, ls] = await Promise.all([
         exec("herdr-app", ["status"]).catch(() => null),

@@ -44,16 +44,19 @@ export function stream(cmd, args, env = process.env) {
 // The token of a confirm page (actions.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.
 export const digest = (text) => createHash("sha1").update(text).digest("hex");
 
-export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux = herdrApp(exec, env), also = null } = {}) {
+export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, muxes = [herdrApp(exec, env)] } = {}) {
   const store = new Map();
-  // The two places an agent opens: "terminal" (the Herdr app, the one with tabs) and "forge" (the relay). mux is the default of the server (--multiplexer), also the other one.
-  const place = mux.tabs ? "terminal" : "forge", second = mux.tabs ? "forge" : "terminal", muxOf = (how) => (!how || how === place ? mux : how === second ? also : null);
-  let last = { up: false, agents: [], folders: [], spaces: [] }, ups = {}, first = []; // first: the last good agents of the first multiplexer
+  // muxes: the multiplexer files. The first one's place is the default; the first file of a place in the list starts its agents. how: "terminal", "forge" or none (the default).
+  const place = muxes[0].place, starter = (how) => muxes.find((m) => m.place === (how || place)), named = (name) => muxes.find((m) => m.name === name);
+  const NOBODY = "No program opens that agent.";
+  const kept = new Map(); // by file name: its last good agents
+  let up = new Map(), folders = [], relays = [];
   const look = async () => {
-    const [now, more] = await Promise.all([mux.look(), also ? also.look().catch(() => null) : null]); // a second multiplexer that cannot be read adds nothing
-    first = now.agents ?? first;
-    ups = { [place]: !!now.up, [second]: !!more?.up };
-    last = { ...now, folders: [...(now.folders ?? []), ...(more?.folders ?? [])], agents: [...first, ...(more?.agents ?? [])], relays: now.relays ?? more?.relays ?? last.relays }; // a list that could not be read keeps the last one
+    const seen = await Promise.all(muxes.map((m) => m.look().catch(() => null)));
+    seen.forEach((now, i) => { if (now?.agents) kept.set(muxes[i].name, now.agents); }); // a list that could not be read keeps the last one
+    up = new Map(seen.map((now, i) => [muxes[i].name, !!now?.up]));
+    folders = seen.flatMap((now) => now?.folders ?? []);
+    relays = seen.find((now) => now?.relays)?.relays ?? relays;
   };
   return {
     exec,
@@ -107,18 +110,31 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     look,
     folders: async () => {
       await look();
-      return { groups: [...last.folders.map((p) => ({ on: null, paths: [p] })), ...await localFolders(fs, env.HOME, `${env.HERDR_APP_HOME ?? `${env.HOME}/.config/herdr-app`}/forge-repos`)], machines: [], ready: true };
+      return { groups: [...folders.map((p) => ({ on: null, paths: [p] })), ...await localFolders(fs, env.HOME, `${env.HERDR_APP_HOME ?? `${env.HOME}/.config/herdr-app`}/forge-repos`)], machines: [], ready: true };
     },
-    agents: (on) => (on ? [] : last.agents),
-    agentKinds: (on) => (on ? Promise.resolve(null) : mux.kinds()),
+    agents: (on) => (on ? [] : muxes.flatMap((m) => (kept.get(m.name) ?? []).map((a) => ({ ...a, mux: m.name })))),
+    agentKinds: (on) => (on ? Promise.resolve(null) : starter().kinds()),
     first: place, // the place of a start that names none
-    kindsOf: async (how) => (await muxOf(how)?.kinds()) ?? null, // the agent kinds that place can start; null: not known
-    openAgent: ({ folder, on, argv, task, how, mode }) => on ? Promise.reject(new Error("web Home starts agents on its own machine only")) : muxOf(how)?.open({ folder, argv, task, ...(mode ? { mode } : {}) }) ?? Promise.reject(new Error("No program opens an agent there.")),
-    focus: (address) => (mux.tabs ? mux : also ?? mux).focus(address), // a tab is the Herdr app's, also when the relay opens agents
+    kindsOf: async (how) => (await starter(how)?.kinds()) ?? null, // the agent kinds that place can start; null: not known
+    openAgent: async ({ folder, on, argv, task, how, mode }) => {
+      if (on) throw new Error("web Home starts agents on its own machine only");
+      const m = starter(how);
+      if (!m) throw new Error("No program opens an agent there.");
+      return { ...await m.open({ folder, argv, task, ...(mode ? { mode } : {}) }), mux: m.name };
+    },
+    offOf: (name) => { const m = named(name); return m ? (up.get(name) ? null : m.off) : NOBODY; }, // why that file's agents cannot be opened now, or null
+    focus: async (address, mux) => { // only the file that lists the agent: an address alone names none
+      const m = named(mux);
+      if (!m) throw new Error(NOBODY);
+      return m.focus(address);
+    },
     stream: (cmd, args) => stream(cmd, args, env),
-    // The agents' event stream (watch.js): the first multiplexer's, else the other's, else null.
-    events: async () => (await mux.events((c, a) => stream(c, a, env))) ?? (also ? await also.events((c, a) => stream(c, a, env)) : null),
-    up: (how) => (how ? !!ups[how] : last.up), // how: one place; none: the default one
-    relays: () => last.relays ?? [],
+    // The agents' event streams (watch.js), one for each file that has one. have: the names that are followed already; those files are not asked.
+    events: async (have = new Set()) => (await Promise.all(muxes.filter((m) => !have.has(m.name)).map(async (m) => {
+      const s = await m.events((c, a) => stream(c, a, env)).catch(() => null); // one file that fails loses no other's stream
+      return s ? { name: m.name, stream: s, skipFirst: !!m.eventsStartWithList } : null;
+    }))).filter(Boolean),
+    up: (how) => !!up.get(starter(how)?.name),
+    relays: () => relays,
   };
 }

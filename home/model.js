@@ -533,8 +533,7 @@ export function nextStep(t) {
   if (unavailable(t.run) || t.worktreeUnavailable) return null;
   if (!t.path) return { kind: "pr", label: "Open PR", url: t.pr.url };
   const a = lead(t);
-  if (a?.status === "blocked") return { kind: "focus", label: OPEN_AGENT, address: a.address };
-  if (a?.status === "working") return { kind: "focus", label: OPEN_AGENT, address: a.address };
+  if (a?.status === "blocked" || a?.status === "working") return { kind: "focus", label: OPEN_AGENT, address: a.address, mux: a.mux };
   if (t.merged) return REMOVE_STEP;
   return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start", args: INLINE } }; // /forge:start is the only begin verb: it reads the branch and routes
 }

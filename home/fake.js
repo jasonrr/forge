@@ -22,6 +22,8 @@ export function fakeCore(over = {}, run = () => ({})) {
     kindsOf: async () => [{ key: "claude", name: "Claude Code", run: ["claude"], installed: true }],
     openAgent: async (o) => { opened.push(o); return { folder: o.folder }; },
     focus: async (address) => { focused.push(address); },
+    offOf: () => null,
+    events: async () => [],
     up: () => true,
     relays: () => [],
     stream: (cmd, args) => fakeStream().make(cmd, args),

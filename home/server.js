@@ -53,11 +53,13 @@ const tapKey = (row) => (row.item.path ? `track:${row.item.path}` : row.key);
 // How web Home does each step kind of a row (model.js rowAction, STEP_KINDS): a link to the Start form, a post to /next, or nothing for what only shows a
 // Herdr window. row-action.test.js fails when a kind has no entry here.
 export const WEB_STEPS = { issue: "link", draft: "link", design: "post", remove: "post", agent: "post", tab: "focus", focus: "focus" };
-// The agent (a row of the adapter's agents) that a tab or focus step goes to, or null: the step's own address, else the track's lead agent, else the agent in the run's worktree.
+// An address alone names no agent: two multiplexers can give the same one.
+const sameAgent = (a, b) => a.address === b.address && a.mux === b.mux;
+// The agent (a row of the adapter's agents) that a tab or focus step goes to, or null: the step's own agent, else the track's lead agent, else the agent in the run's worktree.
 export function agentOf(row, step, agents) {
   if (!agents) return null;
-  const address = step.address ?? (row.item?.agents ? lead(row.item)?.address : null);
-  if (address) return agents.find((a) => a.address === address) ?? null;
+  const from = step.address ? step : row.item?.agents ? lead(row.item) : null; // address and mux from one of them, never one from each
+  if (from?.address) return agents.find((a) => sameAgent(a, from)) ?? null;
   const w = row.item?.run?.worktree;
   return w ? agents.find((a) => (a.track ?? a.cwd) === w) ?? null : null;
 }
@@ -153,9 +155,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // After that it stops only its own button (what: Pause, or the step's label), and only while the agent it opened is at work.
   // ponytail: in memory, so a restart of the server forgets it; an agent that stopped with a plain-text question reads as done. A label on the terminal when that hurts.
   const taps = new Map();
-  const tapped = (key, what, agent) => taps.set(`${key}\n${what}`, { key, what, at: Date.now(), address: agent?.address ?? null });
-  const atWork = (address) => address !== null && A.agents(null).some((a) => a.address === address && (a.status === "working" || a.status === "blocked"));
-  const started = (key, what = "") => [...taps.values()].some((t) => t.key === key && (Date.now() - t.at < 60000 || (t.what === what && atWork(t.address))));
+  const tapped = (key, what, agent) => taps.set(`${key}\n${what}`, { key, what, at: Date.now(), address: agent?.address ?? null, mux: agent?.mux });
+  const atWork = (t) => t.address !== null && A.agents(null).some((a) => sameAgent(a, t) && (a.status === "working" || a.status === "blocked"));
+  const started = (key, what = "") => [...taps.values()].some((t) => t.key === key && (Date.now() - t.at < 60000 || (t.what === what && atWork(t))));
   // The step a tap's work is at now, told to every open page: the app that sent the tap knows it by its id, and any other one ignores it. A tap with no id says nothing.
   // A page can send a tap before its stream is open, or while it opens another one: running holds each tap until its answer, and a stream that opens gets their steps (#894).
   const running = new Set(); // the stores of tap
@@ -261,9 +263,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const loop = await loopText(root), m = pickedModel(agent, rest, loop);
     return m.refused ? { refused: m.refused } : { agent, model: m.name, loop };
   };
-  const tabOff = () => (A.up("terminal") ? null : PLACES.terminal.off);
+  // Why the tab of the row's agent cannot be shown now, or null: by the program of that agent; a row with none, by the terminal's.
+  const tabOff = (lane, row, here, agents) => {
+    const step = rowAction(lane, row, here).step, a = step && agentOf(row, step, agents);
+    return a ? A.offOf(a.mux) : A.up("terminal") ? null : PLACES.terminal.off;
+  };
   const hasChat = (row) => { const c = chatOf(row); return !!c && c.state !== "gone"; };
-  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), why: PLACES[A.first].off, tab: tabOff(), started, agents: A.agents(null), extra, chat: here && row.item?.path && hasChat(row) ? trackHref(here.root, row.item.path, "chat") : null });
+  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), why: PLACES[A.first].off, tab: tabOff(lane, row, here, A.agents(null)), started, agents: A.agents(null), extra, chat: here && row.item?.path && hasChat(row) ? trackHref(here.root, row.item.path, "chat") : null });
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
@@ -909,8 +915,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = hereOf(form), key = form.get("key"), agents = A.agents(null);
       for (const lane of core.homeLanes(here).lanes) {
         const row = lane.rows.find((x) => x.key === key);
-        if (!row || actOf(lane, row, { here, up: A.up(), tab: tabOff(), agents })?.post !== "/focus") continue;
-        try { await A.focus(agentOf(row, rowAction(lane, row, here).step, agents).address); } catch (e) { return gone(`The tab did not open: ${e?.message ?? e}`); }
+        if (!row || actOf(lane, row, { here, up: A.up(), tab: tabOff(lane, row, here, agents), agents })?.post !== "/focus") continue;
+        const agent = agentOf(row, rowAction(lane, row, here).step, agents);
+        try { await A.focus(agent.address, agent.mux); } catch (e) { return gone(`The tab did not open: ${e?.message ?? e}`); }
         return home;
       }
       return gone("That row has no agent tab now. Nothing ran.");
@@ -1053,11 +1060,11 @@ function handler(app, opts) {
 
 const listen = (server, port) => new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", () => resolve(server.address().port)); });
 
-// The default place an agent opens in: what a start that names no place, the row's next step, Pause and a conflict agent use. The other one lists its agents too, and Start work can name it (how).
+// The multiplexer files. The first one's place is the default an agent opens in: what a start that names no place, the row's next step, Pause and a conflict agent use. The other one lists its agents too, and Start work can name it (how).
 export function muxes(multiplexer, exec, env) {
   if (multiplexer !== undefined && multiplexer !== "herdr-app" && multiplexer !== "relay") throw new Error("--multiplexer is herdr-app or relay");
   const app = herdrApp(exec, env), relay = relayMux(exec);
-  return multiplexer === "relay" ? { mux: relay, also: app } : { mux: app, also: relay };
+  return multiplexer === "relay" ? [relay, app] : [app, relay];
 }
 
 // --link <name>=<address>, any number of times: the other machines' web Homes, shown in Home's bar. Throws on a value that is not a name and an http(s) address.
@@ -1077,7 +1084,7 @@ export function linksOf(argv) {
 export async function serve({ port, allow = [], origin, app, multiplexer, links = [], name = "" }) {
   if (!app) {
     uploadsDir().then(({ dir }) => dir && sweep(dir)).catch(() => {}); // old pictures go; a failure stops nothing
-    const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
+    const A = nodeAdapter({ muxes: muxes(multiplexer, run, process.env) }); const core = createLoader(A);
     app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links, service: { port, allow, name: origin ? new URL(origin).hostname : name, multiplexer: multiplexer ?? "herdr-app" }, update: makeUpdate({ exec: run }) });
   }
   const local = { tailnet: false, allow: [], names: [], origins: [], release: false };

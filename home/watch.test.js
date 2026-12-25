@@ -21,9 +21,9 @@ function rig(initial = ["/a"], gone = [], up = true) {
     watches.push(w);
     return { close: () => { w.closed = true; } };
   };
-  const events = () => (r.up ? stream("hc", ["events", "--json"]) : null);
+  const events = async (have) => (r.up && !have.has("herdr-app") ? [{ name: "herdr-app", stream: stream("hc", ["events", "--json"]), skipFirst: true }] : []);
   const r = { up };
-  const f = follow({ events, watchDir, paths: () => paths, onChange: () => changes.push(1), wait: 500, retry: 5000, setTimeout: st, clearTimeout: ct });
+  const f = follow({ events, watchDir, paths: () => paths, onChange: () => changes.push(1), wait: 500, setTimeout: st, clearTimeout: ct });
   return Object.assign(r, { f, timers, streams, watches, changes, setPaths: (p) => { paths = p; }, absent });
 }
 const pending = (r) => r.timers.filter((t) => !t.cleared && !t.fired);
@@ -76,14 +76,12 @@ test("a watchDir that throws is tried again at the next sync", () => {
   assert.equal(r.watches.length, 1);
 });
 
-test("a stream that ends starts again after retry, and its first line is no change", async () => {
+test("a stream that ends starts again at the next sync, and its first line is no change", async () => {
   const r = rig(); await tick();
-  r.streams[0].push("full"); 
+  r.streams[0].push("full");
   r.streams[0].end();
-  assert.equal(r.streams.length, 1);
-  const t = pending(r)[0];
-  assert.equal(t.ms, 5000);
-  fire(t); await tick();
+  assert.equal(pending(r).length, 0);
+  r.f.sync(); await tick();
   assert.equal(r.streams.length, 2);
   r.streams[1].push("full again");
   assert.equal(pending(r).length, 0);
@@ -107,17 +105,6 @@ test("after stop nothing calls onChange; the stream and each watch are closed", 
   assert.equal(r.watches.length, 1);
 });
 
-test("a stop during the retry wait starts no new hc events", async () => {
-  const r = rig(); await tick();
-  r.streams[0].push("full");
-  r.streams[0].end();
-  const t = pending(r)[0];
-  r.f.stop();
-  assert.equal(t.cleared, true);
-  t.fn(); await tick(); // a timer that fires anyway
-  assert.equal(r.streams.length, 1);
-});
-
 test("a watch that failed (its folder removed) is opened again at the next sync", () => {
   const r = rig(["/a"]);
   r.watches[0].gone();
@@ -133,18 +120,36 @@ test("with no multiplexer up nothing is started, and no timer runs (#643)", asyn
   assert.equal(r.streams.length, 1);
 });
 
-test("a stream that ends with no line (hc absent or refused) is not started again on a timer, only at the next sync (#643)", async () => {
-  const r = rig(); await tick();
-  r.streams[0].end();
-  assert.equal(pending(r).length, 0);
-  r.f.sync(); await tick();
-  assert.equal(r.streams.length, 2);
-});
-
-test("a stop while events() is still answering stops the stream it gives", async () => {
+test("a stop while events() is still answering stops the streams it gives", async () => {
   let give;
   const s = { stopped: false, onLine: () => {}, onEnd: () => {}, stop: () => { s.stopped = true; } };
   const f = follow({ events: () => new Promise((res) => { give = res; }), watchDir: () => ({ close() {} }), paths: () => [], onChange() {} });
-  f.stop(); give(s); await tick();
+  f.stop(); give([{ name: "a", stream: s, skipFirst: true }]); await tick();
   assert.equal(s.stopped, true);
+});
+
+// Two files with a stream (skip: only the first line of "a" is a full list) and one, "none", that never has one.
+function many() {
+  const made = [], changes = [], timers = [];
+  const make = (name) => { const s = { name, lines: [], ends: [], onLine: (f) => s.lines.push(f), onEnd: (f) => s.ends.push(f), stop() {} }; made.push(s); return s; };
+  const events = async (have) => ["a", "b"].filter((n) => !have.has(n)).map((name) => ({ name, stream: make(name), skipFirst: name === "a" }));
+  const f = follow({ events, paths: () => [], onChange: () => changes.push(1), setTimeout: (fn) => { timers.push(fn); return fn; }, clearTimeout: () => {} });
+  const push = (i) => { made[i].lines.forEach((fn) => fn("line")); const n = timers.length; timers.splice(0).forEach((fn) => fn()); return n; };
+  return { f, made, changes, push };
+}
+
+test("a line on either stream is a change, and only a stream with skipFirst drops its first", async () => {
+  const m = many(); await tick();
+  assert.deepEqual([m.push(0), m.push(0)], [0, 1]);
+  assert.equal(m.push(1), 1);
+  assert.equal(m.changes.length, 2);
+});
+
+test("each sync starts only what is not followed: each stream once, and an ended one again", async () => {
+  const m = many(); await tick();
+  for (let i = 0; i < 3; i++) { m.f.sync(); await tick(); }
+  assert.deepEqual(m.made.map((s) => s.name), ["a", "b"]);
+  m.made[1].ends.forEach((fn) => fn());
+  m.f.sync(); await tick();
+  assert.deepEqual(m.made.map((s) => s.name), ["a", "b", "b"]);
 });

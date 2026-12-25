@@ -372,7 +372,7 @@ test("muxes: the relay or the Herdr app opens agents, the other one lists", asyn
   const exec = async (cmd, args) => { seen.push(cmd); return { code: 1, stdout: "", stderr: "" }; };
   for (const [v, opener] of [["relay", "muster"], [undefined, "herdr-app"], ["herdr-app", "herdr-app"]]) {
     seen.length = 0;
-    const { mux, also } = muxes(v, exec, {});
+    const [mux, also] = muxes(v, exec, {});
     await assert.rejects(mux.open({ folder: "/w", argv: ["claude"], task: "" }));
     assert.equal(seen[0], opener);
     seen.length = 0;
