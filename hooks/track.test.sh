@@ -48,6 +48,30 @@ exit 0
 EOF
 chmod +x "$t/bin/muster"; export MLOG="$log" PATH="$t/bin:$PATH"
 fail=0; bad() { echo "FAIL: $*"; fail=1; }
+# Tracking is independent of routing; absent tracking retains the legacy setting.
+mkdir -p "$t/settings/.claude"
+check_tracking() {
+  printf '%s\n' "$1" > "$t/settings/.claude/dev-loop.md"
+  (cd "$t/settings" && bash "$here/tracking.sh") >/dev/null 2>&1; rc=$?
+  [ "$rc" = "$2" ] || bad "tracking setting $1 returned $rc, expected $2"
+}
+check_tracking $'routing: on\ntracking: on' 0
+check_tracking $'routing: off\ntracking: on' 0
+check_tracking $'routing: on\ntracking: off' 1
+check_tracking $'routing: off\ntracking: off' 1
+check_tracking 'routing: on' 0
+check_tracking 'routing: off' 1
+check_tracking $'routing: on\ntracking: maybe' 1
+check_tracking $'routing: on\ntracking off' 1
+check_tracking $'routing: on\ntracking off # disabled' 1
+check_tracking $'routing: on\ntracking on' 1
+check_tracking $'routing: on\ntracking=off' 1
+check_tracking $'routing: on\ntracking = on' 1
+check_tracking $'routing: on\ntracking progress' 0
+check_tracking $'routing: on\ntracking: on\ntracking: off' 1
+rm "$t/settings/.claude/dev-loop.md"
+(cd "$t/settings" && bash "$here/tracking.sh") >/dev/null 2>&1 && bad "missing settings enabled tracking"
+
 # fire EVENT PAYLOAD: runs the script, checks silence and exit 0, then waits up to 5 s for a log
 fire() { : > "$log"; local out rc; out="$(printf '%s' "$2" | bash "$here/track.sh" "$1" 2>&1)"; rc=$?
   [ $rc -eq 0 ] || bad "exit $rc for $1"; [ -z "$out" ] || bad "output for $1: $out"
@@ -200,7 +224,7 @@ wt feat-c; gc="$(git -C "$t/feat-c" rev-parse --absolute-git-dir)"
 NOLINK=1 fire UserPromptSubmit "{\"cwd\":\"$t/feat-c\"}"; sleep 1
 [ "$(cat "$log")" = "track --cwd $t/feat-c" ] || bad "no link: only track expected: $(cat "$log")"
 [ ! -e "$gc/muster-no-track" ] || bad "marker written into the git folder"
-ls "$t"/forge-no-track-* >/dev/null 2>&1 || bad "marker missing outside the repository"
+ls "$t"/forge-no-card-* >/dev/null 2>&1 || bad "marker missing outside the repository"
 : > "$log"; printf '{"cwd":"%s"}' "$t/feat-c" | bash "$here/track.sh" Stop; sleep 1; [ ! -s "$log" ] || bad "second event reached muster"
 # a session that moved into a worktree with cd (pi, omp, Codex) keeps its first folder: its terminal's forge.track label names the worktree
 wt feat-m; printf '#!/usr/bin/env bash\n[ "$1" = get ] && printf %%s "$HCGET"\n' > "$t/bin/hc"; chmod +x "$t/bin/hc"
@@ -303,12 +327,20 @@ go="$(git -C "$t/feat-o" rev-parse --absolute-git-dir)"; [ ! -e "$go/muster-no-t
 echo '{"card":"t_1","kind":"full-access"}' > "$go/muster-card.json"
 none SubagentActivity "{\"cwd\":\"$t/feat-o\",\"agent\":\"pi\",\"skill_entry\":\"plan\"}" "skill entry with routing off"
 none UserPromptSubmit "{\"cwd\":\"$t/feat-o\",\"prompt\":\"/forge:plan\"}" "native prompt with routing off"
-# the marker stops a second dev-loop.sh run within 10 minutes
-cp -R "$here" "$t/hooks"; printf '#!/usr/bin/env bash\necho x >> "$DLOG"\nexec bash "%s/dev-loop.sh"\n' "$here" > "$t/hooks/dev-loop.sh"
-export DLOG="$t/dl"; : > "$DLOG"
-git -C "$t/off" worktree add -q -b feat-p "$t/feat-p"
-for _ in 1 2; do printf '{"cwd":"%s"}' "$t/feat-p" | bash "$t/hooks/track.sh" Stop; sleep 1; done
-[ "$(wc -l < "$DLOG")" -eq 1 ] || bad "dev-loop.sh ran $(wc -l < "$DLOG") times"
+# A settings change takes effect immediately on the same checkout.
+printf 'routing: off\ntracking: on\n' > "$t/off/.claude/dev-loop.md"
+$g -C "$t/off" add -f .claude/dev-loop.md; $g -C "$t/off" commit -qm tracking
+BOUND_TRACK="$t/feat-o" ORCA_TERMINAL_HANDLE=h fire Stop "{\"cwd\":\"$w\",\"agent\":\"pi\",\"pid\":$$}"
+grep -q '"native_track":true' "$log" || bad "tracking-on bound owner did not report"
+printf 'routing: on\ntracking: off\n' > "$t/feat-o/.claude/dev-loop.md"
+$g -C "$t/feat-o" add -f .claude/dev-loop.md; $g -C "$t/feat-o" commit -qm override
+out="$(printf '%s' "$(jq -c --arg o "$t/feat-o" '.cwd = $o' <<<"$stop")" | bash "$here/track.sh" Stop)"
+[ -n "$out" ] || bad "tracking-on Claude question was not retried"
+fire Stop "{\"cwd\":\"$t/feat-o\",\"agent\":\"pi\"}"
+grep -q '^hook stop$' "$log" || bad "tracking opt-in did not take effect"
+printf 'routing: on\ntracking: off\n' > "$t/off/.claude/dev-loop.md"
+$g -C "$t/off" add -f .claude/dev-loop.md; $g -C "$t/off" commit -qm off
+none Stop "$(jq -c --arg o "$t/feat-o" '.cwd = $o' <<<"$stop")" "tracking off with routing on does not retry"
 wt feat-d; MUSTER_PANE=1 none UserPromptSubmit "{\"cwd\":\"$t/feat-d\"}" "MUSTER_PANE"
 # a Claude session's inbox: opened after the routing check, reported once the reader wrote ready.json
 rp="$(cd "$t" && pwd -P)"; pd="$rp/data/inbox/4242"; wt feat-i

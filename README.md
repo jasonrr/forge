@@ -34,7 +34,7 @@ flowchart LR
 | Run, Sandboxed | Work that muster does with agents whose access the operating system limits, in a git worktree of its own. |
 | Pull request | A build agent opens its own. For a run, muster commits, pushes and opens it. |
 | muster commands | Web Home reads `muster status --json` and sends answers with `muster decisions answer`. |
-| hook events | `hooks/track.sh` (in pi and omp, `pi/extensions/track.ts`) reports a session's events (a prompt, a tool call, a stop) to `muster track`, when the repository's settings file `.claude/dev-loop.md` says `routing: on`. |
+| hook events | `hooks/track.sh` (in pi and omp, `pi/extensions/track.ts`) reports a session's events (a prompt, a tool call, a stop) to `muster track`, when the repository's settings file `.claude/dev-loop.md` allows tracking. `tracking: on` enables it independently of routing; absent tracking falls back to `routing: on`. |
 | Messages to a running agent (not drawn) | Web Home sends them with `muster reply` (Full access); a coordinator, an agent that uses the skill `/forge:coordinate`, sends them with `muster message` (Sandboxed). Claude Code, pi and omp get a file in the agent's inbox folder, Codex gets a request to its own app-server, and a relay agent gets it over ACP (`muster relay send`). Nothing is typed into the terminal. |
 | starts (session to build agent) | The session uses the commands in its multiplexer's file under `multiplexers/`. |
 | starts (engine to run) | `muster launch` starts it, or a label on a GitHub issue about a bug, set by the account named as approver in muster's settings. |
@@ -72,7 +72,7 @@ These are the names in Claude Code. Codex uses `$forge:plan`; pi and omp use `/s
 
 ## Full access and Sandboxed
 
-**Full access** work happens in your own agent session, or in a build agent it starts. The agent has your tools, logins and permissions. With muster installed and `routing: on` in the repository, muster keeps a record of the work, and from web Home you can send the agent a message, stop its turn or answer a permission request it is waiting on.
+**Full access** work happens in your own agent session, or in a build agent it starts. The agent has your tools, logins and permissions. With muster installed and tracking enabled in the repository, muster keeps a record of the work, and from web Home you can send the agent a message, stop its turn or answer a permission request it is waiting on.
 
 **Sandboxed** work is a run that muster starts from a design, a plan, a bug report or a brief with a test command. The operating system limits what each agent can read, write and reach, and the agent that writes the code has no GitHub login. The agents can be Claude Code, Codex, pi or omp, in the Herdr desktop app, herdr, Orca or tmux; pi and omp first need [settings](docs/muster/setup.md#codex-pi-and-omp) for their model. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.
 

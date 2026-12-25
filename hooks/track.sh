@@ -41,7 +41,7 @@ if [ "$event" = Stop ]; then
   if [ -n "$back" ]; then
     dir="$(jq -r '.cwd // empty' <<<"$payload")"
     jq -e '.kind == "full-access"' "$(git -C "${dir:-$PWD}" rev-parse --absolute-git-dir)/muster-card.json" >/dev/null \
-      && (cd "${dir:-$PWD}" && bash "$here/dev-loop.sh") | grep -q '^routing: on$' && { printf '%s\n' "$back"; exit 0; }
+      && (cd "${dir:-$PWD}" && bash "$here/tracking.sh") && { printf '%s\n' "$back"; exit 0; }
   fi
 fi
 payload="$(jq -c --arg ppid "$PPID" --arg hc "${HC_TERMINAL_ID:-}" --arg he "${HERDR_ENV:-}" --arg hp "${HERDR_PANE_ID:-}" --arg orca "${ORCA_TERMINAL_HANDLE:-}" --arg relay "${MUSTER_RELAY:-}" '
@@ -192,12 +192,12 @@ report() {
   gd="$(git -C "$cwd" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
   common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
   [ "$gd" != "$common" ] || return 0
-  no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # outside the repository: no opt-in, no write there
-  [ -z "$(find "$no" -mmin -10 2>/dev/null)" ] || return 0
-  (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$no"; return 0; }
+  (cd "$cwd" && bash "$here/tracking.sh" 2>/dev/null) || return 0
   if [ -n "$helper" ] && [ "$bound" != 1 ] && [ "$native" != 1 ]; then
     [ -f "$gd/muster-card.json" ] || return 0  # a helper in a worktree of its own: its event never makes a run
   elif [ ! -f "$gd/muster-card.json" ] && [ "$bound" != 1 ] && [ "$native" != 1 ]; then
+    no="${TMPDIR:-/tmp}/forge-no-card-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # failed card creation backoff outside the repository
+    [ -z "$(find "$no" -mmin -10 2>/dev/null)" ] || return 0
     muster track --cwd "$cwd" >/dev/null 2>&1
     [ -f "$gd/muster-card.json" ] || { : > "$no"; return 0; }
   fi
