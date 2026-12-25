@@ -45,6 +45,7 @@ export function herdrApp(exec, env = {}) {
     name: "herdr-app",
     place: "terminal",
     off: "No Herdr window is open on this machine.",
+    says: "Opens in a Herdr pane on your Mac. Has your tools and logins. You can also chat with it here.",
     eventsStartWithList: true, // the first line of hc events is the full list, not a change
     async look() {
       const [st, hc, ls] = await Promise.all([

@@ -743,3 +743,17 @@ test("a tap is remembered by the agent's address and mux: one minute later its b
     assert.equal(opened, again, mux);
   }
 });
+
+const REX = { name: "rex", off: "No Rex server runs on this machine.", says: "Opens in a Rex block." };
+test("GET /api/home with Rex as the terminal: a button that is off says Rex", async () => {
+  const { app } = setup({ over: { terminal: () => REX, up: () => false } });
+  assert.deepEqual(rowOf(await home(app), "t::/w/feat-x").acts[0], { label: "Start", off: REX.off });
+});
+
+test("GET /api/home: Open agent of a Rex row is marked raise, a Herdr row's is not", async () => {
+  const open = async (mux, up = true) => rowOf(await home(setup({ over: { agents: () => [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x", mux }], offOf: () => (up ? null : REX.off) } }).app), "t::/w/feat-x").acts.find((a) => a.label === "Open agent");
+  const focus = { key: "t::/w/feat-x", repo: "/r/forge" };
+  assert.deepEqual(await open("rex"), { label: "Open agent", focus, raise: true });
+  assert.deepEqual(await open("herdr-app"), { label: "Open agent", focus });
+  assert.deepEqual(await open("rex", false), { label: "Open agent", off: REX.off, raise: true });
+});

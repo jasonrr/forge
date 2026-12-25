@@ -102,3 +102,10 @@ test("a row whose agent has a mux keeps its Open tab step", async () => {
   const row = (await home(app)).lanes.flatMap((l) => l.rows).find((r) => r.key === "run::c9:/r/forge");
   assert.deepEqual(row.acts.filter((a) => a.focus).map((a) => a.label), ["Open agent"]);
 });
+
+test("a row whose agent is in Rex reaches the Rex file's focus", async () => {
+  const seen = [];
+  const { app } = setup({ agents: [{ address: "b7", status: "working", key: "claude", cwd: "/w/feat-x", mux: "rex" }], focus: async (address, mux) => { seen.push([address, mux]); }, offOf: () => null });
+  await app(POST({ key: KEY }));
+  assert.deepEqual(seen, [["b7", "rex"]]);
+});

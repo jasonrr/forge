@@ -1317,6 +1317,11 @@ test("Open agent: the terminal inside Herdr, the chat elsewhere, and off with it
   assert.deepEqual(actsHere([{ ...focus, chat }, stop], false), [link, stop]);
   assert.deepEqual(actsHere([{ label: OPEN_AGENT, off: "No Herdr window is open on this machine.", chat }], false), [link]);
   assert.deepEqual(actsHere([focus], false), [{ label: OPEN_AGENT, off: NOT_IN_HERDR }]);
+  // raise: the terminal program comes to the front on the Mac, so the tap still posts /focus; with a chat it is the chat link
+  const raise = { ...focus, raise: true };
+  assert.deepEqual(actsHere([raise, stop], false), [raise, stop]);
+  assert.deepEqual(actsHere([{ ...raise, chat }], false), [link]);
+  assert.deepEqual(actsHere([{ label: OPEN_AGENT, off: "No Rex server runs on this machine.", raise: true }], false), [{ label: OPEN_AGENT, off: "No Rex server runs on this machine.", raise: true }]);
   assert.deepEqual(actsHere([link], false), [link]);
 });
 

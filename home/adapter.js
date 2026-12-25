@@ -47,8 +47,10 @@ export const digest = (text) => createHash("sha1").update(text).digest("hex");
 
 export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, muxes = [herdrApp(exec, env)] } = {}) {
   const store = new Map();
-  // muxes: the multiplexer files. The first one's place is the default; the first file of a place in the list starts its agents. how: "terminal", "forge" or none (the default).
-  const place = muxes[0].place, starter = (how) => muxes.find((m) => m.place === (how || place)), named = (name) => muxes.find((m) => m.name === name);
+  // muxes: the multiplexer files. The first one's place is the default; the first file of a place in the list starts its agents, and in the Terminal place the file that setTerminal names. how: "terminal", "forge" or none (the default).
+  const place = muxes[0].place, named = (name) => muxes.find((m) => m.name === name);
+  let terminal = null;
+  const starter = (how) => { const p = how || place; return (p === "terminal" && terminal) || muxes.find((m) => m.place === p); };
   const NOBODY = "No program opens that agent.";
   const kept = new Map(); // by file name: its last good agents
   let up = new Map(), folders = [], relays = [];
@@ -116,6 +118,8 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     agents: (on) => (on ? [] : muxes.flatMap((m) => (kept.get(m.name) ?? []).map((a) => ({ ...a, mux: m.name })))),
     agentKinds: (on) => (on ? Promise.resolve(null) : starter().kinds()),
     first: place, // the place of a start that names none
+    setTerminal: (name) => { const m = named(name); if (m?.place === "terminal") terminal = m; },
+    terminal: () => starter("terminal"),
     kindsOf: async (how) => (await starter(how)?.kinds()) ?? null, // the agent kinds that place can start; null: not known
     openAgent: async ({ folder, on, argv, task, how, mode }) => {
       if (on) throw new Error("web Home starts agents on its own machine only");

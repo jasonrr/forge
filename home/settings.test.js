@@ -14,8 +14,9 @@ function fixture(first = false) {
   const state = { version, exists: !first, user: null, repos: first ? [] : [info], values: {
     repos: first ? [] : [slug + "@main"], deploy_branch: first ? [] : [slug + "=production"], live_check: [], release_rule: ["org/b=never"], role_prepare: ["org/b=make"],
   } };
-  const writes = [], calls = [], saves = [];
+  const writes = [], calls = [], saves = [], terminals = [];
   const A = {
+    setTerminal: (name) => terminals.push(name),
     home: () => "/h", cache: { set() {} }, checkCode: async (code) => code === "123" ? "ok" : "wrong",
     async exec(cmd, args, { input } = {}) {
       calls.push([cmd, ...args]);
@@ -39,8 +40,19 @@ function fixture(first = false) {
   const get = async (url = "/api/settings", app) => JSON.parse(await request(url, null, undefined, app));
   const post = async (data, app) => JSON.parse(await request("/settings", { data: JSON.stringify(data) }, undefined, app));
   const review = (url, fields) => request(url, fields, "http://localhost:1");
-  return { get, post, review, build, state, A, repositories, core, writes, calls, saves };
+  return { get, post, review, build, state, A, repositories, core, writes, calls, saves, terminals };
 }
+
+test("a settings write that can change the multiplexer names the terminal again", async () => {
+  const general = fixture();
+  general.state.values.multiplexer = "rex";
+  await general.post({ action: "general", version, values: { multiplexer: "rex" } });
+  assert.deepEqual(general.terminals, ["rex"]);
+  const first = fixture(true);
+  first.state.values.multiplexer = "rex";
+  await first.post(add);
+  assert.deepEqual(first.terminals, ["rex"]);
+});
 
 test("discovered folders stay distinct from configured repos and add checks both versions", async () => {
   const { get, post, core, saves, writes } = fixture(true);

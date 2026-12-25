@@ -308,3 +308,30 @@ test("stream: lines that come before the first listener are held for it, and the
   s.onEnd(() => seen.push("late end"));
   assert.deepEqual(seen, ["a", "b", "end", "late end"]);
 });
+
+test("setTerminal: the named terminal file starts the Terminal place; every file is still read", async () => {
+  const opened = [], mux = (name, place) => file(name, place, {
+    look: async () => ({ up: name !== "herdr-app", agents: [{ ...agent, address: name }], folders: [], spaces: [] }),
+    kinds: async () => [name], open: async () => { opened.push(name); return {}; },
+  });
+  const A = adapter(mux("herdr-app", "terminal"), mux("relay", "forge"), mux("rex", "terminal"));
+  A.setTerminal("relay"); A.setTerminal("orca"); // no terminal file of that name: nothing changes
+  assert.equal(A.terminal().name, "herdr-app");
+  A.setTerminal("rex");
+  assert.equal(A.terminal().name, "rex");
+  await A.look();
+  await A.openAgent({ how: "terminal" });
+  await A.openAgent({});
+  assert.deepEqual(opened, ["rex", "rex"]);
+  assert.deepEqual([await A.kindsOf("terminal"), await A.agentKinds(null), A.up("terminal"), A.up()], [["rex"], ["rex"], true, true]);
+  assert.deepEqual(A.agents(null).map((a) => a.mux), ["herdr-app", "relay", "rex"]);
+  assert.equal(A.first, "terminal");
+  A.setTerminal("herdr-app");
+  assert.equal(A.terminal().name, "herdr-app");
+});
+
+test("setTerminal: a default place of Forge stays", async () => {
+  const A = adapter(file("relay", "forge", { kinds: async () => ["relay"] }), file("herdr-app", "terminal"), file("rex", "terminal"));
+  A.setTerminal("rex");
+  assert.deepEqual([A.first, await A.agentKinds(null)], ["forge", ["relay"]]);
+});

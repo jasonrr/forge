@@ -770,3 +770,13 @@ test("POST /start names each saved picture to the agent, by a path the server ma
   }
   assert.equal((await start(ids)).r.toast.text.includes("At most 4 pictures in one start."), true);
 });
+
+const REX = { name: "rex", off: "No Rex server runs on this machine.", says: "Opens in a Rex block on your Mac. Has your tools and logins. You can also chat with it here." };
+test("with Rex as the terminal, the Terminal place says Rex, also when it is off", async () => {
+  const rex = async (over) => placeOf(await json(setup({ terminal: () => REX, ...over }).app, "/api/start", { repo: "/r/forge" }), "terminal");
+  assert.deepEqual([(await rex()).text, (await rex()).off], [REX.says, null]);
+  assert.equal((await rex({ up: (how) => how === "forge" })).off, REX.off);
+  const { app } = setup({ terminal: () => REX }, gitOk);
+  const r = JSON.parse((await app({ ...POST("/start", { ...scratch, agent: "claude" }), ...JSONS })).body);
+  assert.match(r.toast.title + " " + r.toast.text, /It runs in a Rex block on this machine\./);
+});
