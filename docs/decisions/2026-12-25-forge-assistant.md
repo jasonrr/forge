@@ -27,3 +27,4 @@ No second scheduler, transcript store, always-running agent per run, mode picker
 ## Deviations
 
 - T1 commit fac29ca6 — deviation: none. Setup also checks the exact provider and model because Pi-Bolt can silently select another model — not fixed: none
+- T2 commit 3788df03 — deviation: none — not fixed: none
