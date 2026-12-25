@@ -36,7 +36,7 @@ Evidence. Verified here on 2026-12-25 with ttyd 1.7.7, for the Herdr app and for
 
 Followed: root `AGENTS.md` (prefer the platform's own feature; verify each multiplexer flag against `--help`; no code of forge types into an agent's terminal, and here the terminal is new and the agent starts it), `multiplexers/AGENTS.md`, `hooks/routing.md` (ask with the question tool).
 
-Safety. The web terminal is a shell on the tailnet with no password of its own. The tailnet has one user today, and Remote Login gives the same reach. Threat: a second tailnet user or a tagged device. If one is added, put `ttyd -c <user>:<password>` on it or limit the port in the tailnet's access rules.
+Safety. The web terminal lets whoever has its address and its password type in every terminal of that multiplexer. Each `ttyd` line has a password (`-c`) and the origin check (`-O`): together they keep another web page in the person's browser out, also one that points its own name at `127.0.0.1`. The link passes one name to the attach command and nothing else.
 
 ## Cut and why
 
@@ -53,3 +53,9 @@ Safety. The web terminal is a shell on the tailnet with no password of its own. 
 
 - Claude Code, pi and omp questions reach Home as requests, which draw the link. A Codex question in a Full access run reaches Home as plain text (`run.ask`), so the address shows as text to copy. Not fixed here.
 - The herdr and Orca lines are not proven live; their sections say so.
+
+## Deviations
+
+- T1 commit 7450b2ae, fix 156e35ed — deviation: the herdr and Orca Start lines got `trap : INT` (and Orca a `sh -c` in double quotes) after review: ctrl+c at the prompt left no `exit=` line — not fixed: none
+- T2 commit 7efc8b1f, fix 442bbe21 — deviation: step 3 of the skill sends a command with any character outside a small safe set to a file, not only one with a `'`; the `skills/README.md` row got a fourth cell the plan did not give — not fixed: none
+- T3 commit 8afae7eb, fix 442bbe21 — deviation: every `ttyd` line got a password (`-c`) and the one-argument `sh -c` form after review: `-a` passed every `?arg=` to tmux, which could run a command, and `-O` alone does not stop a page that points its name at `127.0.0.1` — not fixed: none
