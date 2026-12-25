@@ -470,7 +470,7 @@ async function main() {
     await expect("document.body.innerText.includes('Saved on')", "restore default prefix");
     if (seeded.settings.saved?.values?.branch_prefix !== "muster/") lines.push("Settings: branch prefix did not reset");
     await open("?section=home");
-    await input("Local port", "8802");
+    await input("Local port", "8805");
     await save();
     await save();
     await expect("!!document.querySelector('[role=alert] button')", "compare service changes");
@@ -479,7 +479,7 @@ async function main() {
     await save();
     await save();
     await expect("document.body.innerText.includes('Saved on')", "save after comparing Home settings");
-    if (seeded.settings.saved?.service?.port !== 8802) lines.push("Settings: local port lost");
+    if (seeded.settings.saved?.service?.port !== 8805) lines.push("Settings: local port lost");
     seeded.settings.first = true;
     await open("?add=found");
     await input("GitHub approver", "pat");
