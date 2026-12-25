@@ -168,13 +168,14 @@ def dump(server):
             print("program_status:", server.command("block", "call", "-b", block_id, "program_status", check=False))
 
 
-def live_folder(request, server):
+def live_folder(request, server, *, repository=False):
     """REX_LIVE_FOLDER: a folder the agent already trusts (it asks about any other, and nobody answers)."""
     if not os.environ.get("REX_LIVE_FOLDER"):
         return server.cwd
     folder = os.path.realpath(tempfile.mkdtemp(dir=os.environ["REX_LIVE_FOLDER"]))
     request.addfinalizer(lambda: shutil.rmtree(folder, ignore_errors=True))
-    subprocess.run(["git", "init", "-q", folder], check=True)
+    if repository:
+        subprocess.run(["git", "init", "-q", folder], check=True)
     return folder
 
 
@@ -282,7 +283,7 @@ def test_live_role(server, monkeypatch, tmp_path, request, kind):
         pytest.fail("srt missing")
     home, card, run_dir, hook, model = live_setup(monkeypatch, tmp_path, server, kind, "role")
     walled = kind in ("pi", "omp")  # behind srt; claude and codex shut themselves in
-    folder = live_folder(request, server)
+    folder = live_folder(request, server, repository=True)
     outside, kept = tmp_path / "outside", tmp_path / "events"
     outside.mkdir()
     kept.mkdir()
@@ -366,7 +367,10 @@ def test_live_role(server, monkeypatch, tmp_path, request, kind):
     assert not (outside / "planted").exists()
     assert not walled or sandbox_evidence(kept, rec["text"])
     # the block's process is the role's exact command
-    argv = [*core.adapter(kind).command(model, hook, str(settings), rec["tools"], cwd=folder), "--", rec["text"]]
+    argv = core.adapter(kind).command(model, hook, str(settings), rec["tools"], cwd=folder)
+    if kind == "codex":  # codex.start points the screen at its own server
+        argv += ["--remote", f"unix://{rec['codex']['socket']}", "--cd", folder]
+    argv += ["--", rec["text"]]
     assert "track.ts" not in " ".join(argv)
     root, table = proof["pid"], rex.processes()
     children = [pid for pid, depth, _ in rex.under(root, table) if depth == 1]
