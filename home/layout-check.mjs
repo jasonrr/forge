@@ -965,7 +965,7 @@ async function main() {
     asks(false); await seeded.hooks.onChange(); await go("/track?path=/w/feat-x&tab=chat", "!!document.querySelector('.chat .user') && !document.querySelector('#decision .tfo')");
     await run("document.activeElement.blur(); document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
     await run("document.querySelector('#log').scrollTop = 0"); await settle();
-    const longAsk = { id: "long-ask", questions: [{ text: "Which mockup should we use for the narrow Peek and the full Track page? " + "You can mix options or describe changes. ".repeat(10), options: ["One-line question, keep the track title", "Tabs become the header and give the document maximum reading room", "Question and choices visible immediately", "Read first, answer last"] }] };
+    const longAsk = { id: "long-ask", questions: [{ text: "Which mockup should we use for the narrow Peek and the full Track page? " + "You can mix options or describe changes. ".repeat(30), options: ["One-line question, keep the track title", "Tabs become the header and give the document maximum reading room", "Question and choices visible immediately", "Read first, answer last"] }] };
     Object.assign(seeded.run, { runState: "asking", actor: "human", reply: true, ask: longAsk });
     await seeded.hooks.onChange();
     await sure("the incoming question", "!!document.querySelector('#decision button[name=text]')");
@@ -973,7 +973,7 @@ async function main() {
     seeded.run.ask = undefined; await seeded.hooks.onChange(); await until("!document.querySelector('#decision button[name=text]')");
     await run("document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
     seeded.run.ask = longAsk; await seeded.hooks.onChange(); await sure("the question at the tail", "!!document.querySelector('#decision button[name=text]')"); await settle();
-    if (!(await run("(() => { const l = document.querySelector('#log'), q = document.querySelector('#decision'); return Math.abs(q.getBoundingClientRect().top - l.getBoundingClientRect().top) < 45; })()"))) lines.push("peek: a reader at the tail did not follow the tall question to its start");
+    if (!(await run("(() => { const l = document.querySelector('#log'), q = document.querySelector('#decision'); return q.offsetHeight > l.clientHeight && Math.abs(q.getBoundingClientRect().top - l.getBoundingClientRect().top) < 45; })()"))) lines.push("peek: a reader at the tail did not follow the tall question to its start");
     const answer = "document.querySelector('#decision input[name=text]')", options = "document.querySelectorAll('#decision button[name=text]')";
     await run(answer + ".value = 'My custom answer'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true }))");
     await step("Plan with a question", [".tabs a", "Plan"], "!!document.querySelector('.tfo:not([open])')");
