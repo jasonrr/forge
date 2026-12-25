@@ -42,3 +42,4 @@ The live checks must answer these, and the gate records each answer: (1) which o
 ## Deviations
 
 - T1 commit d4da8fe4 — deviation: rex.py imports its ownership helpers from the sibling tmux.py and harness.py; launch takes a verify callback for the second dispatcher check; the live test uses a stand-in pi found only through the caller PATH — not fixed: none
+- T2 commit 8be7b80f — deviation: JSON arguments in rex.md are in single quotes (the plan had double quotes for the Track pane, which lose the inner quotes); on a refused Rex detect the file points back to the README rule, so the tmux unproved rule still applies; rex.py has no 12,000 byte refusal, the file gives it as an instruction — not fixed: none
