@@ -19,3 +19,7 @@ No second settings store or new inheritance rules. No raw file editor or new ser
 ## Open questions
 
 None for implementation. Working copy and interaction review before merge.
+
+## Deviations
+
+- T1 commit 1b78b7e4 — deviation: none — not fixed: none
