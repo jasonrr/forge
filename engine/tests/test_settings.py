@@ -33,7 +33,7 @@ def test_check_stale_and_preserve_comments(tmp_path, monkeypatch, capsys):
     assert path.read_text() == original
     request.pop('check')
     assert call(monkeypatch, capsys, request)[0] == 0
-    assert '# keep' in path.read_text() and 'board = "old"' in path.read_text()
+    assert '# keep' in path.read_text() and original.splitlines()[1] in path.read_text()
     assert [p.read_text() for p in tmp_path.glob('config.toml.bak-*')] == [original]
     status, response = call(monkeypatch, capsys, request)
     assert status == 1 and response['stale']
@@ -112,7 +112,7 @@ def test_unknown_existing_setting_is_refused(tmp_path, monkeypatch, capsys):
 
 def test_configure_accepts_retired_board(tmp_path, monkeypatch):
     monkeypatch.setenv('MUSTER_HOME', str(tmp_path))
-    assert configure.problem({'approver_login': 'me', 'approver_id': 7, 'repos': ['o/a']}, {'board': 'old'}) is None
+    assert configure.problem({'approver_login': 'me', 'approver_id': 7, 'repos': ['o/a']}, {"board": "old"}) is None
 
 
 def test_two_saves_at_publication_keep_one_unique_backup(tmp_path):
