@@ -466,8 +466,15 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "GET" && path === "/home.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CSS };
     if (!(path === "/release" && method === "GET") && !(path === "/answer" && method === "POST")) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Not here." };
     const get = (k) => (method === "GET" ? query : form).get(k) ?? "";
-    const id = get("id"), pick = get("pick"), back = other + homeOf(get);
+    const id = get("id"), pick = get("pick");
+    let returnPath = homeOf(get), validBack = "";
+    try {
+      const value = get("back"), base = "http://localhost", url = new URL(value, base);
+      if (value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/\\") && url.origin === base && ["/", "/backlog", "/done", "/track"].includes(url.pathname)) validBack = returnPath = url.pathname + url.search + url.hash;
+    } catch {}
+    const back = other + returnPath;
     const keep = Object.fromEntries(["id", "repo", "track", "tab", "pick"].map((k) => [k, get(k)]).filter(([, v]) => v !== ""));
+    if (validBack) keep.back = validBack;
     const page = (said) => ({ status: 200, body: releasePage({ title: RELEASE_PICKS.includes(pick) ? pick : "Release", said, back }) });
     const refuse = (text, retry = true) => page({ text, again: retry ? `/release?${new URLSearchParams(keep)}` : null });
     const ask = (confirmed, code) => core.answer(id, { picks: [pick] }, { on: null, call, confirmed, code, release: true });
@@ -481,7 +488,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (method === "GET") return show(await ask(null, null));
       // a reload of the result page posts the form again: harmless, the request is gone by then and the answer is "That request is gone…"
       // A second tap while the first runs gets the first one's result: the browser shows only the last answer, and Home shows none.
-      const key = form.toString();
+      const keyFields = new URLSearchParams(form); keyFields.delete("back");
+      const key = keyFields.toString();
       if (releasing?.key === key) return show(await releasing.answer);
       return await act(() => guard("/answer", id, async () => {
         releasing = { key, answer: ask(form.get("confirmed"), form.get("code")) };

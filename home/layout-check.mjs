@@ -818,6 +818,10 @@ async function main() {
       for (const width of [900, 1280, 390, 1280]) { await size(width, 800); await sure("typed text after a resize to " + width + ", " + path, "!!document.querySelector('.track." + (width < 1100 || path[1] === "t" ? "page" : "peek") + "') && " + box + "?.value === 'typed before'"); }
       await run("{ const f = " + box + "; f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); }");
     }
+    await size(1280, 900); await go("/?view=floor", "!!document.querySelector('.fgo a')");
+    await sure("Floor release returns to All repos", "new URL(document.querySelector('.fgo a').href).searchParams.get('back') === '/?view=floor'");
+    await step("select forge on the Floor", [".floor a.fnm", "forge"], "!!document.querySelector('.fgo a') && new URLSearchParams(location.search).get('repo') === '/r/forge'");
+    await sure("Floor release returns to the selected repo", "new URL(document.querySelector('.fgo a').href).searchParams.get('back') === location.pathname + location.search + location.hash");
     // The Floor. Its switch is there from a window of 1100 px, where each of the six columns has 145 px; an open peek takes no room from the Floor, it lies over its right end. The choice stays in the address and in the browser.
     const floorNow = "[+!!document.querySelector('.floor'), +!!document.querySelector('[data-flip=View]'), +!!document.querySelector('[data-flip=Group]'), +!!document.querySelector('.track')].join('')", keysNow = "[...document.querySelectorAll('[data-row]:not(.fopen)')].map((e) => e.dataset.row).sort().join()";
     // whole: the thing is whole inside the list's box, so the peek hides no part of it.

@@ -247,6 +247,37 @@ test("the release page asks for the code, and runs once it is right, with the re
   assert.ok(!(await said(app)).includes("Released."));
 });
 
+test("release returns to the address that opened it", async () => {
+  const { app } = relSetup("ok"), get = relGet("rel1", "Release now");
+  const back = "/?view=floor&repo=%2Fr%2Fother#row";
+  get.query.set("back", back);
+  const page = (await app(get)).body;
+  assert.ok(page.includes(`${APP}/?view=floor&amp;repo=%2Fr%2Fother#row`));
+  const result = await app(R(POST("/answer", plus(hidden(page, "/answer"), { code: "orchid-7" }))));
+  returnsHome(result.body, `${APP}/?view=floor&amp;repo=%2Fr%2Fother#row`);
+});
+
+test("release validates return addresses and keeps retry navigation", async () => {
+  const { app } = relSetup("wrong");
+  for (const value of ["https://evil.example/", "//evil.example/", "/\\evil.example/", "/release", "track", ""]) {
+    const get = relGet("rel1", "Release now"); get.query.set("back", value);
+    assert.ok((await app(get)).body.includes(`${APP}/?repo=%2Fr%2Fforge`), value);
+  }
+  const get = relGet("rel1", "Release now"), back = "/track?path=%2Fw%2Fx&tab=pr#section";
+  get.query.set("back", back);
+  const page = (await app(get)).body, fields = hidden(page, "/answer");
+  assert.equal(fields.get("back"), back);
+  const wrong = (await app(R(POST("/answer", plus(fields, { code: "wrong" }))))).body;
+  stays(wrong);
+  assert.ok(wrong.includes(`${APP}/track?path=%2Fw%2Fx&amp;tab=pr#section`));
+  const href = wrong.match(/href="([^"]+)"[^>]*>Try again/)[1].replaceAll("&amp;", "&");
+  const retry = new URL(href, "http://localhost");
+  assert.equal(retry.searchParams.get("back"), back);
+  const again = (await app(R(rq({ path: retry.pathname, query: retry.searchParams })))).body;
+  assert.equal(hidden(again, "/answer").get("back"), back);
+  assert.ok(again.includes(`${APP}/track?path=%2Fw%2Fx&amp;tab=pr#section`));
+});
+
 test("a wrong release code runs nothing, says so on the release page and offers Try again", async () => {
   const { f, app } = relSetup("wrong");
   const b = (await app(relGet("rel1", "Release now"))).body;
@@ -368,14 +399,14 @@ test("overlapping successful release answers return each browser to its own trac
   const p1 = app(R(POST("/answer", fields)));
   while (!musters(f).length) await new Promise((r) => setTimeout(r, 1));
   const tailnet = "https://home.example.ts.net";
-  const p2 = app({ ...R(POST("/answer", fields)), other: tailnet });
+  const p2 = app({ ...R(POST("/answer", plus(fields, { back: "/done?repo=other#end" }))), other: tailnet });
   open();
   const [local, remote] = await Promise.all([p1, p2]);
   const back = "/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=pr";
-  for (const [r, origin] of [[local, APP], [remote, tailnet]]) {
+  for (const [r, origin, path] of [[local, APP, back], [remote, tailnet, "/done?repo=other#end"]]) {
     assert.equal(r.status, 200);
     assert.ok(r.body.includes("Released."));
-    returnsHome(r.body, origin + back);
+    returnsHome(r.body, origin + path);
   }
   assert.equal(musters(f).length, 1);
 });

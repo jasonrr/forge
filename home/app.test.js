@@ -613,6 +613,17 @@ test("no view writes a field's state, every row is named, and only Icon and Mark
   assert.ok(fields > 10);
 });
 
+test("release choices carry the current browser address", () => {
+  globalThis.location = { pathname: "/track", search: "?path=%2Fw%2Fx&tab=pr", hash: "#here" };
+  try {
+    for (const label of ["Release now", "Roll back"]) {
+      const q = { id: "r1", questions: [{ html: "Go?", multi: false, choices: [{ label, href: "http://127.0.0.1:8803/release?id=r1&repo=%2Fr%2Fforge&pick=" + encodeURIComponent(label) }] }] };
+      const href = all(html`<${Ask} ask=${{ requests: [q] }} />`).find((n) => n.tag === "a").props.href;
+      assert.equal(new URL(href).searchParams.get("back"), "/track?path=%2Fw%2Fx&tab=pr#here");
+    }
+  } finally { delete globalThis.location; }
+});
+
 test("Ask: a choice is a button, a release choice is a link, and a request is keyed by its id", () => {
   const q = { id: "r1", kind: "build", caption: "Review", tool: null, note: null, permission: null, typed: null, cleanup: null, questions: [{ html: "<p>Go?</p>", multi: false, choices: [{ label: "Release now", hint: "", rec: true, disabled: false, href: "http://127.0.0.1:8803/release?id=r1" }, { label: "Wait", hint: "", rec: false, disabled: true }] }] };
   const v = html`<${Ask} ask=${{ requests: [q, { ...q, id: "r2" }] }} repo="/r" />`, list = all(v);

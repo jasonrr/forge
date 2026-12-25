@@ -10,6 +10,14 @@ const SVG = Object.fromEntries([...SVG_ATTRS.matchAll(/([\w-]+)="([^"]*)"/g)].ma
 export const Icon = ({ name, cls = "" }) => html`<svg class=${"i" + (cls ? " " + cls : "")} aria-hidden="true" ...${SVG} dangerouslySetInnerHTML=${{ __html: ICONS[name] }}></svg>`;
 export const Markdown = ({ tag, cls, text }) => html`<${tag} class=${cls} dangerouslySetInnerHTML=${{ __html: text }}></${tag}>`;
 
+const releaseHref = (href) => {
+  if (typeof location === "undefined") return href;
+  const url = new URL(href, location.href);
+  if (url.pathname !== "/release") return href;
+  url.searchParams.set("back", location.pathname + location.search + location.hash);
+  return url.href;
+};
+
 const Note = ({ text }) => html`<p class="note">${text}</p>`;
 // One hidden input for each value: a multi-select sends a list.
 const Hidden = ({ fields }) => Object.entries(fields).flatMap(([k, v]) => [v].flat().map((x) => html`<input type="hidden" name=${k} value=${x ?? ""} />`));
@@ -41,7 +49,7 @@ const Request = ({ q, place, quiet = false }) => {
     ? html`${q.permission.command ? html`<div><code>${q.permission.command}</code></div>` : null}${q.permission.why ? html`<div>${q.permission.why}</div>` : null}<${Post} action="/answer" fields=${fields}><${AllowDeny} /></${Post}>`
     : only
     ? html`<${Markdown} tag="div" cls="q" text=${only.html} /><${Post} action="/answer" fields=${fields}>${only.choices.map((c) => c.href
-      ? html`<a key=${c.label} class=${"btn " + (c.rec ? "rec" : "outline")} href=${c.href} title=${c.hint || null}>${c.label}</a>`
+      ? html`<a key=${c.label} class=${"btn " + (c.rec ? "rec" : "outline")} href=${releaseHref(c.href)} title=${c.hint || null}>${c.label}</a>`
       : html`<button key=${c.label} class=${c.rec ? "rec" : "outline"} name="pick" value=${c.label} title=${c.off ? null : c.hint || null} disabled=${c.disabled}>${c.label}</button>`)}</${Post}>${only.choices.map((c) => (c.off ? html`<div class=${"hints off" + (c.stuck ? " stuck" : "")}><b>${c.label} is off</b>: <${Markdown} tag="span" text=${c.off} /></div>` : c.hint ? html`<p class="hints"><b>${c.label}</b>: ${c.hint}</p>` : null))}`
     : html`<${Post} action="/answer" fields=${fields}><div class="qs">${q.questions.map((x, i) => html`<fieldset class="qb" key=${i + x.html}><${Markdown} tag="legend" cls="q" text=${x.html} />${x.choices.map((c) => html`<label class="opt" key=${c.label}><input type=${x.multi ? "checkbox" : "radio"} name=${"q" + i} value=${c.label} /><span>${c.label}${c.hint ? html`<small class="hint">${c.hint}</small>` : null}</span></label>`)}</fieldset>`)}<div class="line"><span class="grow"></span><button class="primary">Answer</button></div></div></${Post}>`;
   return html`<div class="rq">${quiet && q.kind === "question" && !q.tool && !q.note ? null : html`<div class="cap"><b>${q.caption}</b>${q.tool ? html` <code>${q.tool}</code>` : null}${q.note ? " " + q.note : null}</div>`}${main}${k
@@ -80,7 +88,7 @@ const Parts = ({ parts }) => { const said = parts.filter((p) => !p.label), named
 const RowButton = ({ button: b, row }) => {
   const cls = "hb " + (row.t.status.group === "needs" ? "pri" : row.t.status.group === "stuck" ? "key" : "flat");
   return b.kind === "post" ? html`<${Post} action=${b.action} fields=${b.fields}><button class=${cls} name=${b.name} value=${b.value} title=${b.value ?? b.label} data-do>${b.label}</button></${Post}>`
-    : b.kind === "link" ? html`<a class=${cls} href=${b.href} title=${b.label} data-do>${b.label}</a>`
+    : b.kind === "link" ? html`<a class=${cls} href=${releaseHref(b.href)} title=${b.label} data-do>${b.label}</a>`
     : b.kind === "off" ? html`<button type="button" class="hb flat" disabled title=${b.why}>${b.label}</button>`
     : html`<button type="button" class=${cls} data-open=${row.key} aria-expanded="false" title=${b.label} data-do>${b.label}</button>`;
 };
