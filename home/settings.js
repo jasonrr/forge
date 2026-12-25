@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { realpath } from "node:fs/promises";
 import { hostname } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { releasePage } from "./page.js";
@@ -22,7 +23,7 @@ const fail = (error, extra) => { throw Object.assign(new Error(error), { publicM
 const stale = () => fail("These settings changed while you were editing. Review the latest values before saving again.", { stale: true });
 const object = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const only = (v, keys) => { if (!object(v) || Object.keys(v).some((k) => !keys.includes(k))) fail("Unexpected settings. Reload and try again."); };
-const line = (s) => typeof s === "string" && !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(s);
+const line = (s) => typeof s === "string" && !/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(s);
 const slugOK = (s) => typeof s === "string" && /^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i.test(s) && !/\/\.{1,2}$/.test(s);
 const matches = (slug) => (item) => item.toLowerCase().startsWith(slug.toLowerCase() + "=");
 const valueOf = (values, key, slug) => values[key]?.find(matches(slug))?.slice(slug.length + 1).trim() || "";
@@ -38,6 +39,7 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
   const home = () => A.home();
   const absolute = (p) => {
     if (!line(p) || !(isAbsolute(p) || p.startsWith("~/"))) fail("Enter a full path or start with ~/.");
+    if (p.split("/").includes("..")) fail("Enter the full path without .. folder steps.");
     return p.startsWith("~/") ? join(home(), p.slice(2)) : p;
   };
   async function engine(request = {}) {
@@ -124,7 +126,8 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
 
   async function verifyCheckout({ path, slug }) {
     const actual = await repositories.inspect({ path, slug, clone: false }).catch(() => null);
-    if (actual?.path !== path || actual.slug !== slug) fail("Couldn’t verify the main checkout for this repo. Check its folder and GitHub origin.");
+    const root = actual && (actual.path === path || await realpath(path).catch(() => null) === actual.path);
+    if (!root || actual.slug.toLowerCase() !== slug.toLowerCase()) fail("Couldn’t verify the main checkout for this repo. Check its folder and GitHub origin.");
   }
 
   async function prepare(d, state) {
@@ -190,7 +193,7 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
       }
       for (const [key, v] of Object.entries(fields)) {
         if (!line(v) || (v && !v.trim())) fail("Enter a single line or leave the field blank to clear it.");
-        if (key.endsWith("_rule") && v !== v.trim()) fail("Choose a rule without surrounding spaces.");
+        if (key.endsWith("_rule") && !["", "ask-me", "by-itself"].includes(v) && !(key === "release_rule" && v === "never")) fail("Choose an available rule.");
         const before = valueOf(old, key, slug);
         if (before === v) continue;
         values[key] = (old[key] ?? []).filter((entry) => !matches(slug)(entry));

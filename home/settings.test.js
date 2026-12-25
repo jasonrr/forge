@@ -1,4 +1,7 @@
 import test from "node:test";
+import { mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { createApp, serve, RELEASE_CSP } from "./server.js";
 import { makeUpdate } from "./update.js";
@@ -195,4 +198,36 @@ test("a changed checkout identity blocks a reviewed checkout, base or clone fold
     assert.deepEqual(writes, []);
     assert.doesNotMatch(page, /http-equiv="refresh"/);
   }
+});
+
+test("release rules accept only the exact choices and blank clears", async () => {
+  const { post, state } = fixture();
+  for (const values of [{ release_rule: "\u0085by-itself" }, { release_rule: "unknown" }, { merge_rule: "never" },
+    { rollback_rule: "never" }, { live_check: "echo\u0090ok" }]) {
+    assert.equal((await post({ ...release, values })).ok, false);
+  }
+  state.values.release_rule.push(slug + "=ask-me");
+  for (const release_rule of ["", "never"]) assert.ok((await post({ ...release, values: { release_rule } })).location);
+});
+
+test("reject parent components before clone folder expansion can collapse a symlink", async () => {
+  const { post, writes } = fixture();
+  for (const clone_root of ["/designated/alias/..", "~/alias/../checkout"]) {
+    assert.equal((await post({ action: "general", version, values: { clone_root } })).ok, false);
+  }
+  assert.deepEqual(writes, []);
+});
+
+test("review recognizes the same checkout through a path alias and different GitHub capitalization", async (t) => {
+  const { state, repositories, post, review, writes } = fixture();
+  const dir = await mkdtemp(join(tmpdir(), "settings-checkout-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const alias = join(dir, "alias");
+  await symlink(dir, alias);
+  state.repos = [{ ...info, path: alias }];
+  state.values.repos = [slug + "=" + alias + "@main"];
+  repositories.inspect = async () => ({ ...info, slug: "Org/App", path: await realpath(dir) });
+  const { location } = await post(release);
+  await review(location, { id: new URL(location).searchParams.get("id"), code: "123" });
+  assert.equal(writes.length, 1);
 });
