@@ -9,7 +9,7 @@ Forge is skills, one hook, two pi extensions (routing and track), Web Home and a
 ## Before you change a part, read its rules
 
 - `hooks/` or `pi/`: `hooks/AGENTS.md` (the track hook, a run's phase, pi child activity, routing and the dev-loop file, what Codex loads, the agent inbox, the glossary test).
-- `multiplexers/`: `multiplexers/AGENTS.md` (Track bindings, Orca starts, tmux, a Codex that forge starts). First verify any `hc`/`herdr`/`herdr-app`/`orca` flag against `--help` or `--skill`.
+- `multiplexers/`: `multiplexers/AGENTS.md` (Track bindings, Orca starts, tmux, Rex, a Codex that forge starts). First verify any `hc`/`herdr`/`herdr-app`/`orca` flag against `--help` or `--skill`, and any `rex` flag against `rex help <command>`.
 - `skills/`: `skills/AGENTS.md` (multiplexers in a skill, model names, the track's worktree, files that are copies).
 - `scripts/`: `scripts/AGENTS.md` (the install script, `forge restart`, Show).
 - `evals/`: `evals/AGENTS.md` (behaviour tests: a real agent does past tasks with a loop step on or off; a person asks for each run).

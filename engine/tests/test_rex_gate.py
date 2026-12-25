@@ -28,3 +28,9 @@ def test_a_role_opens_only_for_a_proven_kind(monkeypatch, kind):
 def test_no_rex_row_is_not_run():
     gate = json.loads((Path(__file__).parent / "contract" / "launch" / "gate.json").read_text())["rex"]
     assert {gate[kind][mode]["result"] for kind in KINDS for mode in ("plain", "role")} <= {"pass", "fail"}
+
+
+def test_engine_agents_rules_match_the_gate():
+    text = (Path(__file__).parents[1] / "AGENTS.md").read_text()
+    section = text.split("## Rex ownership", 1)[1].split("\n## ", 1)[0]
+    assert "PROVEN" in section

@@ -28,7 +28,7 @@ flowchart LR
 | Person | Starts work, answers questions and approves designs, in web Home or in an agent session. |
 | Web Home | A web page, served by one machine, that lists the work in each repository. It can also start an agent session (Start work), in the Herdr desktop app or on the relay. |
 | muster engine | The `muster` command and its timers. It starts runs and stores their records and open questions in files. |
-| Multiplexer panes | The terminals that hold the agents. Forge works with the Herdr desktop app, herdr (its version that runs in a terminal), Orca and tmux. A fifth, the relay (part of muster), holds an agent with no terminal. |
+| Multiplexer panes | The terminals that hold the agents. Forge works with the Herdr desktop app, herdr (its version that runs in a terminal), Orca, tmux and Rex. A sixth, the relay (part of muster), holds an agent with no terminal. |
 | Agent session | Claude Code, Codex, pi or omp with the forge plugin installed. |
 | Build agent, Full access | An agent with your own tools and logins, that `/forge:plan` starts in the worktree of the work, to run `/forge:build`. It reports hook events too. |
 | Run, Sandboxed | Work that muster does with agents whose access the operating system limits, in a git worktree of its own. |
@@ -74,12 +74,12 @@ These are the names in Claude Code. Codex uses `$forge:plan`; pi and omp use `/s
 
 **Full access** work happens in your own agent session, or in a build agent it starts. The agent has your tools, logins and permissions. With muster installed and `routing: on` in the repository, muster keeps a record of the work, and from web Home you can send the agent a message, stop its turn or answer a permission request it is waiting on.
 
-**Sandboxed** work is a run that muster starts from a design, a plan, a bug report or a brief with a test command. The operating system limits what each agent can read, write and reach, and the agent that writes the code has no GitHub login. The agents can be Claude Code, Codex, pi or omp, in the Herdr desktop app, herdr, Orca or tmux; pi and omp first need [settings](docs/muster/setup.md#codex-pi-and-omp) for their model. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.
+**Sandboxed** work is a run that muster starts from a design, a plan, a bug report or a brief with a test command. The operating system limits what each agent can read, write and reach, and the agent that writes the code has no GitHub login. The agents can be Claude Code, Codex, pi or omp, in the Herdr desktop app, herdr, Orca, tmux or Rex; pi and omp first need [settings](docs/muster/setup.md#codex-pi-and-omp) for their model. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.
 
 ## Requirements
 
 - git, `gh` (logged in) and a repository with a GitHub remote.
-- A multiplexer, to start a build agent in its own pane: the Herdr desktop app, herdr, Orca or tmux. The fifth, the ACP relay, has no panes, so the skills work in the current session there, as they do with no multiplexer.
+- A multiplexer, to start a build agent in its own pane: the Herdr desktop app, herdr, Orca, tmux or Rex. The sixth, the ACP relay, has no panes, so the skills work in the current session there, as they do with no multiplexer.
 
 ## Install
 
