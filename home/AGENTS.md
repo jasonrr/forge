@@ -27,3 +27,14 @@ No control of the lock is removed without a new design. Each control, with the t
 - [Start](docs/start.md) — Read when changing the Start work dialog, `POST /start`, the agent and model picker, or how and where an agent opens.
 - [Keys](docs/keys.md) — Read when changing a key, the selection, the focus, a control of a Floor token, a confirm, or the page title.
 - [Design](docs/design.md) — Read when changing CSS, a colour, the theme, a motion, an icon's size or tone, or the layout check.
+
+## Settings API
+
+- GET /api/settings returns {version,values,exists,repos:[{slug,path,base}],user:{login,id}|null,folders:[path],service,machine,available,home}. Machine is a hostname string, home the user's absolute home directory, base nullable. Values follow engine/muster/config.py DEFAULTS. Only repos are registered. Folders are discovered roots. With no engine available, available is false and local repository editing still works.
+- GET /api/settings/repo?path= returns {version,shared,sharedLenses,values,base,file,pending?} for a known root. Base is the branch for a shared settings PR, pending a PR URL. Values are strings for routing, tracking, mode, build-with, build-model, icon, codex-models, pi-models, omp-models and lenses.
+- POST /settings uses a URLSearchParams field data containing JSON {action,...}. Errors (also on reads) give {ok:false,error,stale?,pr?,path?}. Success gives {ok:true,pr?,path?,location?,boot?} plus inspect results below. Send changed values only.
+- inspect sends {path,slug,clone} (clone boolean, path absolute or ~/..., slug optional for local). Returns {slug,path,base,repo,registered}, base the GitHub default, repo the repo read above or null before cloning, registered the existing configured path or null.
+- add sends {path,slug,clone,base,values,share,version,repoVersion,approver_login,multiplexer}. Version from machine, repoVersion from inspect.repo.version for an existing checkout. Empty values with share false keeps existing settings. Approver login and multiplexer only needed on first setup.
+- repo sends {path,version,values,share} using repo read version and boolean share. general sends {version,values} with machine keys except repos, per-repo keys and approver_id. For auto_approvers send [{login,label?,repos}] (IDs resolved on server).
+- checkout sends {slug,version,path,base,role_prepare,reviewer_model}. release sends {slug,version,values} for merge_rule, merge_paths, deploy_branch, release_rule, live_check, rollback_rule. Per-repo values are unprefixed strings, blank clears. A protected save returns location for full-page navigation to the release origin.
+- service sends {service,previous} after review. Previous is the full service read, service its edited copy. Shape {port:number,allow:[login],name:string,links:[{name,url}],multiplexer:"herdr-app"|"relay",enabled:boolean,off:string|null}. Success returns boot to follow via /api/update and address for the new Home.
