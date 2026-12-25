@@ -169,3 +169,13 @@ def test_validation_does_not_expose_commands_or_accept_bad_models_and_domains(tm
         status, response = call(monkeypatch, capsys, {'version': initial['version'], 'values': {**good, **changes}})
         assert status == 1 and 'error' in response
         assert 'secret-token-123' not in json.dumps(response)
+
+
+def test_provider_model_with_trailing_whitespace_needs_model(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('MUSTER_HOME', str(tmp_path))
+    monkeypatch.setattr(configure, 'gh_user', lambda: None)
+    _, initial = call(monkeypatch, capsys, {})
+    status, response = call(monkeypatch, capsys, {'version': initial['version'], 'values': {
+        'approver_login': 'me', 'approver_id': 7, 'repos': ['o/a'],
+        'model_names': [' pi:sonnet=provider/ ']}})
+    assert status == 1 and 'error' in response

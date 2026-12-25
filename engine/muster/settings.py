@@ -48,6 +48,7 @@ def validate(values):
             raise ValueError("auto_approvers contains a null character")
     for item in values.get("model_names", []):
         name, _, model = item.partition("=")
+        model = model.strip()
         if name.split(":", 1)[0].strip() in ("pi", "omp") and ("/" not in model or model.startswith("/") or model.endswith("/")):
             raise ValueError("pi and omp models need provider/model")
     for key in ("role_prepare_domains", "role_agent_domains"):
