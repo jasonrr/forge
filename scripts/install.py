@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 AGENTS = (("claude", "Claude Code"), ("codex", "Codex"), ("pi", "pi"), ("omp", "omp"))
-MULTIPLEXERS = (("herdr-core", "Herdr desktop app (herdr-core)"), ("herdr", "herdr TUI"), ("orca", "Orca"), ("rex", "Rex"), ("tmux", "tmux"))
+MULTIPLEXERS = (("herdr-core", "Herdr desktop app (herdr-core)"), ("herdr", "herdr TUI"), ("orca", "Orca"), ("tmux", "tmux"), ("rex", "Rex"))
 HERDR_MIN = (0, 9, 3)
 HC_MIN = (0, 1, 20)
 SHOW_URL = "https://github.com/jasonrr/show"
