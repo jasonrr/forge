@@ -15,3 +15,7 @@ No separate store, automatic migration or new protocol. The settings screen has 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commits 3b8a0d8d, eb469873 and 9d4520d4 — deviation: the reader also refuses common misspellings such as `tracking off # disabled` so a mistaken opt-out cannot inherit automatic routing — not fixed: none
