@@ -17,3 +17,7 @@ No new service, cache or checklist. No blanket skip of drafts, since yolo waits 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 0c16e908 — deviation: none — not fixed: none
