@@ -49,6 +49,7 @@ QUESTIONS = ("AskUserQuestion", "ExitPlanMode")  # a person answers these at eve
 # Claude's permission modes that decide by themselves; in the others it asks for ordinary work, and a no would stop it
 DECIDES = ("auto", "bypassPermissions", "dontAsk")
 EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice")
+ASSISTANT_IDLE = 900  # seconds to keep an idle assistant process
 START_WAIT = 60  # seconds initialize and the session call may take together
 MODEL_WAIT = 10  # seconds the model call may take; a model that is not set ends a new relay, and is a notice on a loaded session
 REQUEST_WAIT = 10  # seconds a client has to send its request line
@@ -159,7 +160,7 @@ def listing():
     legacy_deadline = time.monotonic() + 2
     for file in sorted(folder().glob("*.json")):
         entry = registry(file.stem)
-        if entry is None:
+        if entry is None or entry.get("assistant_scope"):
             continue
         if not track.alive(entry.get("pid"), entry.get("started")):
             entry["state"] = "gone"
@@ -467,11 +468,13 @@ def cancelled(entry):
 
 
 class Relay:
-    def __init__(self, id, kind, cwd, argv, load, strip, model=None, bound_track=None, mode=None):
+    def __init__(self, id, kind, cwd, argv, load, strip, model=None, bound_track=None, mode=None, assistant_scope=None):
         self.id, self.kind, self.cwd, self.argv, self.load, self.strip = id, kind, cwd, argv, load, strip
         self.model = model
         self.mode, self.permission_mode = mode, None  # the launch's mode, and the agent's own permission mode
-        self.track = bound_track or worktree(cwd)
+        self.assistant_scope = assistant_scope
+        self.idle_at = time.monotonic()
+        self.track = None if assistant_scope else bound_track or worktree(cwd)
         self.owner = None
         self.owner_at = 0
         self.report_session = load
@@ -519,6 +522,7 @@ class Relay:
             "turns": self.turns, "blank": self.load is None and not self.turn and not self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
             "agent_pgid": self.proc.pid if self.proc else None, "model": self.model, "mode": self.mode,
             "track": self.track, "track_version": 1, "images": True, "hook_owner": self.owner,
+            **({"assistant_scope": self.assistant_scope} if self.assistant_scope else {}),
             **({"pictures": str(self.pictures)} if self.pictures else {})})
 
     def refresh(self):
@@ -529,6 +533,8 @@ class Relay:
         new = ("blocked" if waits else "working" if self.turn else "starting" if self.session is None else "idle")
         if new != self.state:
             self.state, self.why = new, None
+            if new == "idle":
+                self.idle_at = time.monotonic()
             self.emit("state", state=new, why=None)
             self.save()
 
@@ -795,6 +801,12 @@ class Relay:
 
     def next_queued(self):  # lock held
         if self.queue and self.session and not self.turn and self.state != "gone" and not self.branch_refusal():
+            if self.assistant_scope and (why := self.assistant_changed()):
+                for q, *_ in self.queue:
+                    self.emit("unqueued", q=q)
+                self.queue.clear()
+                self.emit("notice", text=why)
+                return
             q, text, images = self.queue[0]
             if self.start_turn(text, images):
                 self.queue.pop(0)
@@ -870,9 +882,29 @@ class Relay:
         self.owner_at = max(self.owner_at, at)
         return {"ok": True, "track": self.track}
 
+    def assistant_changed(self):
+        from . import assistant
+
+        return assistant.changed(self.assistant_scope, self.model)
+
+    def assistant_tool(self, request):
+        from . import assistant
+
+        with self.lock:
+            if self.ending or not self.turn or self.cancellation:
+                return no("The assistant has no active turn.")
+        if why := self.assistant_changed():
+            return no(why)
+        return assistant.tool(self.assistant_scope, request)
+
     # clients
     def handle(self, request):
         op = request.get("op")
+        if self.assistant_scope:
+            if op == "assistant_tool":
+                return self.assistant_tool(request)
+            if op not in ("status", "send", "cancel", "unqueue") and not (op == "end" and request.get("idle") is True):
+                return no("This action is unavailable in Forge Assistant.")
         with self.lock:
             if op == "status":
                 return {"ok": True, "state": self.state, "why": self.why, "session": self.session, "queued": len(self.queue),
@@ -963,6 +995,11 @@ class Relay:
 
     def op_send(self, text, images=None):  # lock held
         text = clean(text) if isinstance(text, str) else ""
+        if self.assistant_scope:
+            if why := self.assistant_changed():
+                return no(why)
+            if text.lstrip().startswith(("/", "!")):
+                return no("Forge Assistant accepts chat messages. Enter your request in words.")
         if images is None:
             images = []
         if not isinstance(images, list) or not all(isinstance(p, str) for p in images):
@@ -1083,8 +1120,12 @@ class Relay:
 
     # life
     def start(self, log):
+        from . import assistant
+
         env = {k: v for k, v in os.environ.items() if k not in TERMINAL_VARS and k not in SESSION_VARS and k not in self.strip}
         env["MUSTER_RELAY"] = self.id
+        if self.assistant_scope:
+            env = assistant.environment(self.assistant_scope, self.id)
         if never_asks(self.kind, self.mode):
             env["FORGE_NEVER_ASK"] = "1"
         if self.kind == "codex":
@@ -1159,7 +1200,11 @@ class Relay:
                         why = (answer["error"] or {}).get("message") or "the agent refused it"
                 except TimeoutError:
                     why = "the agent did not answer"
-                if why and not self.load:  # the model the person picked, or nothing: the relay ends and its queued task never runs
+                if self.assistant_scope and not why:
+                    options = ((answer or {}).get("result") or {}).get("configOptions") or []
+                    if not any(option.get("id") == "model" and option.get("currentValue") == self.model for option in options):
+                        why = "the agent did not confirm the exact model"
+                if why and (not self.load or self.assistant_scope):  # the model the person picked, or nothing: the relay ends and its queued task never runs
                     raise RuntimeError(f"model {self.model} was not set: {why}")
                 if why:  # a Restart: nobody picked a model now, and the session must stay reachable when its model is retired
                     with self.lock:
@@ -1184,7 +1229,7 @@ def adapter_argv(kind, model=None):
     return list(ADAPTERS[kind])
 
 
-def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None, bound_track=None, mode=None):
+def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None, bound_track=None, mode=None, assistant_scope=None):
     """Run one relay in the calling thread until it ends: 0 after `end`, 1 when the adapter died or never started."""
     lock = os.open(folder() / (id + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
@@ -1198,13 +1243,21 @@ def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None, bound_track=
         path.unlink(missing_ok=True)  # the lock is held: no live process owns it
         server = Server(str(path), Handler)
         path.chmod(0o600)
-        relay = server.relay = Relay(id, kind, str(cwd), argv, load, strip, model, bound_track, mode)
+        relay = server.relay = Relay(id, kind, str(cwd), argv, load, strip, model, bound_track, mode, assistant_scope)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         core.log_path("relay-" + id).parent.mkdir(parents=True, exist_ok=True)
         with open(core.log_path("relay-" + id), "ab") as log:
             if relay.start(log):
                 relay.open_session()
-                relay.done.wait()
+                if assistant_scope:
+                    while not relay.done.wait(1):
+                        with relay.lock:
+                            if relay.state == "idle" and not relay.queue and time.monotonic() - relay.idle_at >= ASSISTANT_IDLE:
+                                relay.end()
+                                break
+                    relay.done.wait()
+                else:
+                    relay.done.wait()
         relay.kill() if relay.proc else None
         with relay.lock:
             for watcher, conn in relay.watchers:
@@ -1228,6 +1281,19 @@ def run(args):
     if not ID.fullmatch(args.id):
         print("muster relay: a relay id is letters, digits, - and _ (at most 24)")
         return 1
+    if scope := getattr(args, "assistant_scope", None):
+        from . import assistant
+
+        details = assistant.availability(scope)
+        if not details["ok"]:
+            print(details["why"])
+            return 1
+        _, _, cwd = assistant.paths(scope)
+        if args.id != details["id"] or args.model != details["model"] or str(cwd) != args.cwd:
+            print("The assistant configuration changed before the chat opened.")
+            return 1
+        return serve_one(args.id, "pi", cwd, assistant.launch_args(scope, args.model), args.load,
+                         model=args.model, mode="auto", assistant_scope=scope)
     argv = adapter_argv(args.kind, args.model)
     if shutil.which(argv[0]) is None:
         old = registry(args.id)
@@ -1383,7 +1449,7 @@ def verb(args):
     elif command in ("unqueue", "force"):
         request["q"] = args.q
     answer = call(request, timeout=60 if command == "restart" and args.idle else 30)  # an idle restart waits for the end, then for the load
-    if command == "send" and answer.get("ok"):
+    if command == "send" and answer.get("ok") and not (registry(args.id) or {}).get("assistant_scope"):
         from . import track  # lazy: track imports relay lazily too
 
         track.relay_took(args.id)

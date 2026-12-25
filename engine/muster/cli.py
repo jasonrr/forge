@@ -32,6 +32,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "approve": ("track", "approve"),
     "relay": ("relay", "main"),
     "chat": ("chat", "command"),
+    "assistant": ("assistant", "main"),
     "serve": ("serve", "serve"),
 }
 
@@ -125,6 +126,10 @@ def setup(parser):
     how.add_argument("--allow", action="store_true")
     how.add_argument("--deny", action="store_true")
     p.add_argument("--message", help="with --deny: the reason, sent to the agent as its next message")
+    p = sub.add_parser("assistant", help="an isolated Auto conversation for general chat or a Sandboxed run")
+    assistant = p.add_subparsers(dest="assistant_command", required=True)
+    assistant.add_parser("info", help="report chat availability without starting it").add_argument("scope")
+    assistant.add_parser("open", help="open or resume the chat").add_argument("scope")
     p = sub.add_parser("relay", help="an ACP agent held by a process, its events on a socket")
     relay = p.add_subparsers(dest="relay_command", required=True)
     p = relay.add_parser("run", help="hold one agent and serve its events until it ends")
@@ -132,6 +137,7 @@ def setup(parser):
     p.add_argument("--kind", required=True, choices=["claude", "codex", "pi", "omp"])
     p.add_argument("--cwd", required=True)
     p.add_argument("--track", help=argparse.SUPPRESS)
+    p.add_argument("--assistant-scope", help=argparse.SUPPRESS)
     p.add_argument("--load", default=None, help="an ACP session id to load instead of a new session")
     p.add_argument("--model", default=None, help="the model the agent starts with; the agent's own when not given")
     p.add_argument("--mode", default=None, choices=["ask", "auto", "yolo"],
