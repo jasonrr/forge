@@ -1361,7 +1361,11 @@ const openApp = async (t, address, home, tracks) => {
   });
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8").replace(/from "([^"]+)"/g, (_, from) => 'from "' + (from.endsWith("htm-preact.mjs") ? PREACT : from === "./motion.js" ? STILL : new URL(from, new URL("./app/main.js", import.meta.url)).href) + '"');
   await import(stub(src + "\n// page " + ++pages));
-  const settle = () => new Promise((r) => setTimeout(r, 200)); // past REST
+  const settle = async () => {
+    await new Promise(setImmediate); // let the fetches and draws queue their timers
+    t.mock.timers.tick(200); // past REST
+    await new Promise(setImmediate);
+  };
   await settle();
   const click = async (href) => {
     const u = new URL(href, at), a = { target: "", origin: u.origin, pathname: u.pathname, search: u.search, hash: u.hash, matches: () => false, hasAttribute: () => false, closest: (s) => (s === "a" ? a : null) };
@@ -1378,6 +1382,7 @@ test("main.js: a mockup's link in the chat opens the Design tab of the same fram
   const tracks = { "/w/feat-x": { chat, design }, "/w/other": { design: { ...design, place: { ...design.place, track: "/w/other" } } } };
   const once = ["m-" + ID, "start"];
 
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const app = await openApp(t, PEEK, home, tracks);
   await app.click(LINK);
   assert.equal(app.address(), "/?peek=%2Fw%2Ffeat-x&tab=design" + HASH); // the peek's tab, not the full page
