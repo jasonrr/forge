@@ -19,7 +19,7 @@ def test_a_record_names_its_multiplexer_itself_or_through_its_launch():
 
 
 def test_an_unknown_multiplexer_is_a_config_error():
-    with pytest.raises(config.ConfigError, match="multiplexer 'unknown' is not one of herdr, orca, herdr-core, relay, tmux"):
+    with pytest.raises(config.ConfigError, match="multiplexer 'unknown' is not one of herdr, orca, herdr-core, relay, tmux, rex"):
         multiplexers.get("unknown")
 
 
@@ -39,7 +39,7 @@ TYPED = ("prompt", "queue", "press", "interrupt", "width", "guarded_send", "send
 
 def test_no_terminal_multiplexer_types_into_an_agent():
     """Stage 3c: nothing is typed or pressed in an agent's terminal; only the relay (ACP, no terminal) has prompt and queue."""
-    for name in ("herdr", "orca", "herdr-core", "tmux"):
+    for name in ("herdr", "orca", "herdr-core", "tmux", "rex"):
         assert not [member for member in TYPED if hasattr(multiplexers.get(name), member)], name
     assert not hasattr(multiplexers, "Blocked")
 
@@ -106,3 +106,7 @@ def test_a_clean_line_hides_what_the_shell_exports_and_the_plain_line_does_not(s
 
 def test_tmux_is_a_multiplexer():
     assert multiplexers.get("tmux").NAME == "tmux"
+
+
+def test_rex_is_a_multiplexer():
+    assert multiplexers.get("rex").NAME == "rex"
