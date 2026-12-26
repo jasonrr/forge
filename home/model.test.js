@@ -2049,3 +2049,19 @@ test("handoffParts: no label is one part; a label inside a sentence or inside co
   assert.deepEqual(handoffParts("Verify live: `curl x` Rollback: revert"), [{ label: "Verify live", text: "`curl x`" }, { label: "Rollback", text: "revert" }]);
   assert.deepEqual(handoffParts("**Who**: Jason"), [{ label: "Who", text: "Jason" }]);
 });
+
+test("an agent whose status nobody knows: its track offers Open agent and never a second agent, and the word is open", () => {
+  const at = (status) => ({ address: status, status, mux: "tmux", cwd: "/r/.claude/worktrees/ring" });
+  const [u, i, w, b] = ["unknown", "idle", "working", "blocked"].map(at);
+  assert.deepEqual([lead({ agents: [i, u] }), lead({ agents: [u, w] }), lead({ agents: [u, b] })], [u, w, b]);
+  const open = { kind: "focus", label: "Open agent", address: "unknown", mux: "tmux" };
+  const facts = { path: "/w", agents: [u], ahead: 0, design: null, plan: null, pr: null, merged: false };
+  for (const over of [{}, { design: "d" }, { plan: "p" }, { ahead: 2 }, { pr: { isDraft: false, state: "OPEN" } }, { merged: true }, { agents: [i, u] }]) assert.deepEqual(nextStep({ ...facts, ...over }), open, JSON.stringify(over));
+  assert.equal(nextStep({ ...facts, agents: [u, b] }).address, "blocked");
+  const t = tracks(input({ agents: [u], ahead: { "/r/.claude/worktrees/ring": 2 } })).find((x) => x.branch === "feat/ring");
+  assert.equal(t.group, "hold"); // not work, and it asks nothing
+  assert.equal(t.reason, "open · 2 commits ahead · draft PR #55");
+  assert.equal(chip(t), "open");
+  assert.equal(homeRow("flight", { ...t, ahead: null, at: 0, pr: null }, 0).meta, "agent open");
+  assert.equal(trackState(t).agents[0].status, "open");
+});

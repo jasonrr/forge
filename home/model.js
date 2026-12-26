@@ -153,7 +153,9 @@ function group(t) {
 }
 
 // The Home row's / track pane's one line: what the agent says it is doing; without one, the facts on disk.
-export const lead = (t) => t.agents.find((x) => x.status === "blocked") ?? t.agents.find((x) => x.status === "working") ?? t.agents[0] ?? null;
+export const lead = (t) => t.agents.find((x) => x.status === "blocked") ?? t.agents.find((x) => x.status === "working") ?? t.agents.find((x) => x.status === "unknown") ?? t.agents[0] ?? null;
+// An agent's status as a word for a person. "unknown" (its program tells none) reads "open".
+const statusWord = (status) => (status === "unknown" ? "open" : status);
 function reason(t) {
   if (t.run) return runLine(t).join(" · ");
   const a = lead(t);
@@ -162,11 +164,11 @@ function reason(t) {
   if (t.group === "flight") return a?.msg ? `working · ${a.msg}` : "working";
   if (t.group === "done") return `merged · PR #${t.pr.number}`;
   const pr = t.pr ? `${t.pr.isDraft ? "draft " : ""}PR #${t.pr.number}` : "no PR";
-  const who = a ? `${a.status}${a.msg ? ` · ${a.msg}` : ""}` : "no agent"; // an idle or done agent is still on the track: say so, with its last message
+  const who = a ? `${statusWord(a.status)}${a.msg ? ` · ${a.msg}` : ""}` : "no agent"; // an idle or done agent is still on the track: say so, with its last message
   return [who, t.ahead == null ? null : `${t.ahead} commit${t.ahead === 1 ? "" : "s"} ahead`, pr].filter(Boolean).join(" · "); // ahead null: the count could not be read (no base ref, remote hiccup) — say nothing rather than 0
 }
 
-export function chip(t) { if (t.run?.stop) return t.run.stop.phase; const a = lead(t); return a && (a.status === "blocked" || a.status === "working") ? a.status : covered(t.run) ? t.run.runState : t.merged ? "merged" : t.run ? t.run.state : a?.status ?? "no agent"; } // the Home row's status chip: the agent that decides the group, else merged
+export function chip(t) { if (t.run?.stop) return t.run.stop.phase; const a = lead(t); return a && (a.status === "blocked" || a.status === "working") ? a.status : covered(t.run) ? t.run.runState : t.merged ? "merged" : t.run ? t.run.state : statusWord(a?.status) ?? "no agent"; } // the Home row's status chip: the agent that decides the group, else merged
 // The first message that runs forge skill `skill` in an agent, by its Herdr program key (knownAgents / AgentInfo.program):
 // Claude Code runs plugin skills as /plugin:skill, Codex as $plugin:skill, pi and omp as /skill:name. Any other agent, custom programs.json
 // keys such as claude-alt included, gets plain words, which it matches to the skill's description.
@@ -449,6 +451,7 @@ export const PLACES = {
   sandboxed: { label: "Sandboxed", text: "Works on a copy of the code with no internet and no logins. Each step is checked. Keeps going when you leave.", off: "Forge can’t reach agents on this machine." },
 };
 export const NO_KIND = "No agent that can start there is installed on this machine.";
+export const NONE_PROVEN = "No agent on this machine is proven to start there. Pick another place in Start work.";
 export const noPlace = (name) => `An agent starts it, and no place that is open now can start ${name}.`;
 export const notHere = (how, name) => `${how === "forge" ? "Forge" : "A terminal"} cannot start ${name}. Pick another agent or another place.`;
 export const NO_OPENER = "An agent starts it, and none can open now: not in a terminal and not in Forge.";
@@ -528,12 +531,13 @@ const REMOVE_STEP = { kind: "remove", label: "Remove worktree" };
 // Files git ignores (.env, build output) go with the worktree, as cleanup treats them (engine/muster/cleanup.py docstring).
 export const isEmpty = (t) => !!t?.path && !t.merged && t.ahead === 0 && !t.pr && !t.run && !(t.agents ?? []).length;
 export const OPEN_AGENT = "Open agent"; // the one word on a button that goes to an agent, in both Homes
-// A track's next step, as data: every surface draws its own button from it. blocked first, then working: the same pick as the row's chip and reason.
+// A track's next step, as data: every surface draws its own button from it. blocked first, then working, then unknown: the same pick as the row's chip and reason.
+// unknown: the agent may still work, so its button is Open agent too and no second agent starts in its worktree.
 export function nextStep(t) {
   if (unavailable(t.run) || t.worktreeUnavailable) return null;
   if (!t.path) return { kind: "pr", label: "Open PR", url: t.pr.url };
   const a = lead(t);
-  if (a?.status === "blocked" || a?.status === "working") return { kind: "focus", label: OPEN_AGENT, address: a.address, mux: a.mux };
+  if (["blocked", "working", "unknown"].includes(a?.status)) return { kind: "focus", label: OPEN_AGENT, address: a.address, mux: a.mux };
   if (t.merged) return REMOVE_STEP;
   return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start", args: INLINE } }; // /forge:start is the only begin verb: it reads the branch and routes
 }
@@ -709,7 +713,7 @@ export function trackState(t, { now = Date.now(), log = null, step, tasks = null
     step: step === undefined ? (t.path ? nextStep(t) : null) : step,
     plan: t.plan || p.total ? { done: p.done, total: p.total, current: tasks?.find((x) => !x.done)?.title ?? null } : { empty: EMPTY.plan },
     pr: t.pr ? { number: t.pr.number, state: t.merged ? "Merged" : t.run?.stopPr === "CLOSED" ? "Closed" : t.pr.isDraft || t.run?.stopPr === "OPEN" ? "Draft" : "Open", ahead: t.ahead, checks: t.pr.checks ?? null, review: REVIEW[t.pr.reviewDecision] ?? null } : { empty: EMPTY.pr },
-    agents: (t.agents ?? []).map((a) => ({ address: a.address, status: a.status, tone: AGENT_TONE[a.status] ?? "idle" })),
+    agents: (t.agents ?? []).map((a) => ({ address: a.address, status: statusWord(a.status), tone: AGENT_TONE[a.status] ?? "idle" })),
     emptyAgents: "No agent is on this track.",
     commit: !log ? { empty: "Could not read the commits." } : log.length ? { subject: log[0].subject, when: log[0].when, hash: log[0].hash, more: log.length - 1 } : { empty: EMPTY.commit },
   };
@@ -1048,7 +1052,7 @@ export function homeRow(lane, it, now = Date.now()) {
   if (a?.status === "blocked") return row("agent is waiting on you", tasks);
   if (lane === "needs" && it.pr) return row(`PR #${it.pr.number} ready for review`, age(it.at, now));
   if (a?.status === "working") return row("agent working", tasks, pr);
-  return row(a ? `agent ${a.status}` : "no agent", it.ahead ? `${it.ahead} commit${it.ahead === 1 ? "" : "s"} ahead` : null, pr, age(it.at, now));
+  return row(a ? `agent ${statusWord(a.status)}` : "no agent", it.ahead ? `${it.ahead} commit${it.ahead === 1 ? "" : "s"} ahead` : null, pr, age(it.at, now));
 }
 // An open issue of the shown repo's backlog as a row.
 export function backlogRow(i, now = Date.now()) {

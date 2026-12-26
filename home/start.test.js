@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp, actOf } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
-import { repoIcon, REFUSED, PLACES, NO_KIND, NO_OPENER, noPlace, notHere } from "./model.js";
+import { repoIcon, REFUSED, PLACES, NO_KIND, NO_OPENER, NONE_PROVEN, noPlace, notHere } from "./model.js";
 import { CSS } from "./page.js";
 import { startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, unanswered } from "./app/logic.js";
 
@@ -795,4 +795,74 @@ test("with Rex as the terminal, the Terminal place says Rex, also when it is off
   const { app } = setup({ terminal: () => REX }, gitOk);
   const r = JSON.parse((await app({ ...POST("/start", { ...scratch, agent: "claude" }), ...JSONS })).body);
   assert.match(r.toast.title + " " + r.toast.text, /It runs in a Rex block on this machine\./);
+});
+
+// An agent whose status nobody knows may still work: a second tap after a minute starts no second agent.
+test("a tap is held while the agent it opened has a status nobody knows", async (t) => {
+  const real = Date.now;
+  t.after(() => { Date.now = real; });
+  let agents = [], opened = 0;
+  const { f, app } = setup({ agents: () => agents, openAgent: async (o) => { opened++; return { folder: o.folder, address: "t9", mux: "tmux" }; } }, gitOk);
+  f.core.moved = async () => null;
+  const body = { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" };
+  await app(POST("/next", body));
+  seed(f);
+  agents = [{ address: "t9", mux: "tmux", status: "unknown", key: "claude", cwd: "/elsewhere" }];
+  Date.now = () => real() + 61000;
+  await app(POST("/next", body));
+  assert.equal(opened, 1);
+});
+
+const WHY = "Claude Code is not proven to start here.";
+const UNPROVEN = { key: "claude", name: "Claude Code", run: ["claude"], installed: false, why: WHY };
+const CODEX = { key: "codex", name: "Codex", run: ["codex"], installed: true };
+const unproven = (own, over = {}) => { const s = setup(over, gitOk); s.f.store.set("forge.agents", { "": own }); return s; };
+
+test("a kind that is not proven is shown, off, with that reason, and POST /start refuses it", async () => {
+  for (const forge of [[{ ...UNPROVEN, installed: true, why: undefined }], [CODEX]]) { // In Forge has Claude, or no place has it
+    const there = forge[0].key === "claude";
+    const make = () => unproven([UNPROVEN, CODEX], { kindsOf: async () => forge });
+    const j = await json(make().app, "/api/start", { repo: "/r/forge" });
+    const claude = (key) => placeOf(j, key).kinds.find((k) => k.key === "claude");
+    assert.equal(claude("terminal").off, WHY);
+    assert.equal(claude("forge").off, there ? null : notHere("forge", "Claude Code"));
+    assert.equal(!!claude("sandboxed"), there); // the Sandboxed place does not change
+    for (const [how, off] of [["terminal", WHY], ...(there ? [] : [["forge", notHere("forge", "Claude Code")]])]) {
+      const { f, app } = make();
+      const r = JSON.parse((await app({ ...POST("/start", { ...scratch, how, agent: "claude" }), ...JSONS })).body);
+      assert.deepEqual([r.ok, r.field, f.opened.length, f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree"))], [false, "kind", 0, false], how);
+      assert.equal(r.toast.text, off);
+    }
+  }
+});
+
+test("a place that can start no kind, each one unproven, is off with that reason; so are the server's own buttons", async () => {
+  const own = () => unproven([UNPROVEN]);
+  const j = await json(own().app, "/api/start", { repo: "/r/forge" });
+  assert.equal(placeOf(j, "terminal").off, NONE_PROVEN);
+  const other = await json(unproven([CODEX], { kindsOf: async () => [UNPROVEN] }).app, "/api/start", { repo: "/r/forge" });
+  assert.equal(placeOf(other, "forge").off, NONE_PROVEN);
+
+  const { f, app } = own();
+  const no = JSON.parse((await app({ ...POST("/start", { ...scratch, agent: "claude" }), ...JSONS })).body);
+  assert.deepEqual([no.ok, no.field, no.toast.text, f.opened.length], [false, "place", NONE_PROVEN, 0]);
+  f.core.repos[0].data.ahead = { "/w/feat-x": 0 };
+  const acts = rowOf(await home(app), "t::/w/feat-x").acts;
+  assert.deepEqual(acts.map((a) => [a.label, a.off ?? null]), [["Start", NONE_PROVEN], ["Remove worktree", null]]);
+  await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
+  assert.equal(f.opened.length, 0);
+  assert.ok((await said(app)).includes("That row has no step to start now."));
+  await app(POST("/next", acts[1].fields));
+  assert.ok((await said(app)).includes("Worktree removed."));
+  assert.equal(f.opened.length, 0);
+});
+
+test("with no kind proven for the server's own place, Pause is off and Open agent stays live", async () => {
+  const { f, app } = unproven([UNPROVEN], { agents: () => [{ address: "t3", status: "unknown", key: "claude", cwd: "/w/feat-x", mux: "tmux" }] });
+  const j = await json(app, "/api/track", { repo: "/r/forge", path: "/w/feat-x" });
+  const acts = rowOf(await home(app), "t::/w/feat-x").acts;
+  assert.deepEqual(acts.map((a) => [a.label, a.off ?? null]), [["Open agent", null]]);
+  assert.ok(JSON.stringify(j).includes(JSON.stringify({ label: "Pause → issue", off: NONE_PROVEN })), JSON.stringify(j));
+  await app(POST("/pause", { repo: "/r/forge", track: "/w/feat-x", branch: "feat/x" }));
+  assert.equal(f.opened.length, 0);
 });
