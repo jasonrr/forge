@@ -834,7 +834,7 @@ test("step, Remove worktree: Home runs git itself and starts no agent (#915)", a
   x = await tap(merged, git({ remove: no("fatal: cannot remove a locked working tree;\nuse 'remove -f -f' to override or unlock first") }));
   assert.deepEqual(x.r, { done: { text: "The worktree was not removed: cannot remove a locked working tree", bad: true } });
   x = await tap(merged, git({ "-d": no("error: the branch 'feat/x' is not fully merged\nhint: run 'git branch -D feat/x'") }));
-  assert.deepEqual(x.r, { done: { text: "Worktree removed. Branch feat/x stays: the branch 'feat/x' is not fully merged", bad: false } });
+  assert.deepEqual(x.r, { done: { text: "Worktree removed. Branch feat/x stays: the branch 'feat/x' is not fully merged", bad: false, branch: "Branch feat/x stays: the branch 'feat/x' is not fully merged" } });
   x = await tap(merged, git({ "-d": no("warning: not deleting branch 'feat/x' that is not yet merged to\n         'refs/remotes/origin/feat/x', even though it is merged to HEAD\nerror: the branch 'feat/x' is not fully merged") }));
   assert.match(x.r.done.text, /stays: the branch 'feat\/x' is not fully merged$/); // the reason, not the warning before it
   x = await tap(merged, git({ "-d": no("error: branch 'feat/x' not found") }));
@@ -846,6 +846,19 @@ test("step, Remove worktree: Home runs git itself and starts no agent (#915)", a
   assert.deepEqual(changes(x.e), both);
   x = await tap(aTrack({ ahead: 0, branch: "(detached)" }), git({}, ""), "flight", { branch: "(detached)" }); // no branch is known
   assert.deepEqual(x.r, { done: { text: "Worktree removed.", bad: false } });
+  // Its relay agents end after the folder is gone. A terminal's agent stays, and so does a relay that moved to another worktree.
+  const manned = aTrack({ merged: true, agents: [{ address: "ab12", status: "idle", mux: "relay", track: "/w/x" }, { address: "t1", status: "idle", mux: "herdr-app" }, { address: "cd34", status: "idle", mux: "relay", track: "/elsewhere" }] });
+  const relayed = (answer, over) => (cmd, args) => (cmd === "muster" && args[1] === "end" ? answer : git(over)(cmd, args)), ends = (e) => e.f.calls.filter((c) => c.cmd === "muster" && c.args[1] === "end");
+  x = await tap(manned, relayed(ok("")));
+  assert.deepEqual(x.r, { done: { text: "Worktree removed. Branch feat/x deleted.", bad: false } }); assert.deepEqual(ends(x.e).map((c) => c.args), [["relay", "end", "ab12", "--track", "/w/x"]]);
+  assert.ok(x.e.f.calls.indexOf(ends(x.e)[0]) > x.e.f.calls.findIndex((c) => c.cmd === "git" && c.args.includes("remove")));
+  x = await tap(manned, relayed(ok(""), { remove: no("fatal: '/w/x' contains modified or untracked files") })); assert.deepEqual(ends(x.e), []);
+  const alive = "Its agent did not stop: the relay did not end (muster relay end ab12)";
+  x = await tap(manned, relayed({ code: 1, stdout: "the relay did not end", stderr: "" }));
+  assert.deepEqual(x.r, { done: { text: `Worktree removed. Branch feat/x deleted. ${alive}`, bad: false, agent: alive } });
+  x = await tap(manned, relayed({ code: 1, stdout: "the relay did not end", stderr: "" }, { "-d": no("error: the branch 'feat/x' is not fully merged") }));
+  const stays = "Branch feat/x stays: the branch 'feat/x' is not fully merged";
+  assert.deepEqual(x.r, { done: { text: `Worktree removed. ${stays}. ${alive}`, bad: false, agent: alive, branch: stays } });
   assert.match((await tap(merged, git({}, "feat/other"))).r.refused, /^That worktree is now on feat\/other/);
   assert.match((await tap(aTrack({ ahead: 1 }), git(), "flight")).r.refused, /This row changed/);
 });

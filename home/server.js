@@ -110,7 +110,7 @@ function stepOf(lane, row, { here, started = () => false, agents = null }) {
   if (how !== "post") return null;
   // label: the one shown; branch: the one the row's worktree is on. Both are sent back only as a check (POST /next acts when they still hold), never as what runs.
   const it = row.item;
-  return once(tapKey(row), { label: s.label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: s.label }, ...(s.kind === "remove" ? { nokey: true } : {}) }, s.label);
+  return once(tapKey(row), { label: s.label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: s.label }, ...(s.kind === "remove" ? { nokey: true } : {}), ...(s.waiting ? { waiting: true } : {}) }, s.label);
 }
 
 // Every button of a row as data, in the order Home draws them: the step, "Remove worktree", Stop, Try again, Archive, Done. The pages draw their HTML from this list and GET /api/home sends it.
@@ -121,7 +121,7 @@ export function actsOf(lane, row, { here, up, why = NO_OPENER, tab = up ? null :
   const withChat = (a) => (chat && step?.focus ? { ...a, chat } : a);
   const a = stepOf(lane, row, { here, started, agents }), o = rowAction(lane, row, here), r = removeAct(a, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
   const off = up ? null : why, step = !a ? null : a.done ? a : a.href ? { label: a.label, cls: "btn", href: a.href } : a.post === "/focus" ? { label: a.label, focus: { ...a.fields, ...extra }, ...(a.raise ? { raise: true } : {}) }
-    : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(a.nokey ? { nokey: true } : { pick: true }) };
+    : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(a.nokey ? { nokey: true } : { pick: true }), ...(a.waiting ? { waiting: true } : {}) };
   return [withChat(offAct(step, step?.focus ? tab : off)),
     r && { ...r, fields: { ...r.fields, ...extra } },
     o.stop && { label: o.stop, post: "/stop", fields: { ...f, label: o.stop }, nokey: true },

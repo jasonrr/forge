@@ -537,6 +537,9 @@ export function nextStep(t) {
   if (unavailable(t.run) || t.worktreeUnavailable) return null;
   if (!t.path) return { kind: "pr", label: "Open PR", url: t.pr.url };
   const a = lead(t);
+  // A merged track of the engine: a question its relay agent still holds counts no more (needsWhat, relayWaiting). An agent that works, or that nobody can read, keeps Open agent.
+  const asksOld = t.merged && covered(t.run) && t.agents.some((x) => x.status === "blocked") && t.agents.every((x) => x.status === "blocked" ? x.mux === "relay" : !["working", "unknown"].includes(x.status));
+  if (asksOld) return { ...REMOVE_STEP, waiting: true };
   if (["blocked", "working", "unknown"].includes(a?.status)) return { kind: "focus", label: OPEN_AGENT, address: a.address, mux: a.mux };
   if (t.merged) return REMOVE_STEP;
   return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start", args: INLINE } }; // /forge:start is the only begin verb: it reads the branch and routes

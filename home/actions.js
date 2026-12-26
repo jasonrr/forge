@@ -29,6 +29,17 @@ async function startAgent(core, read, on, it, branch, folder, call, start) {
   try { return { done: { text: null, bad: false, folder, opened: await start() } }; }
   catch (e) { return { done: e?.uncertain ? { text: e.message, bad: true, uncertain: true } : { text: `The agent did not start: ${e?.message ?? e}`, bad: true } }; } // uncertain: the agent may run
 }
+// Stops the relay agents of a worktree that is gone: nothing on Home leads to them any more. --track: one that moved to another worktree is refused. An agent in a terminal stays: the terminal is the person's.
+async function endAgents(A, it, on) {
+  const left = [];
+  // The command stands in the line: the row is gone, so no button on Home can try again.
+  const no = (a, why) => left.push(`${why} (muster relay end ${a.address})`);
+  for (const a of (it.agents ?? []).filter((x) => x.mux === "relay" && (x.track ?? it.path) === it.path)) {
+    try { const r = await A.exec("muster", ["relay", "end", a.address, "--track", it.path], { on, timeout: 30000 }); if (r.code !== 0) no(a, (r.stdout || r.stderr || "").trim().split("\n")[0] || `muster exited ${r.code}`); }
+    catch (e) { no(a, String(e?.message ?? e)); }
+  }
+  return left.length ? `Its agent did not stop: ${left.join(" · ")}` : null;
+}
 // Removes a track's worktree and its branch with git, and no agent: one that did this stayed open in the main checkout, where the relay lets only one agent run, so every later removal was refused (#915).
 // Never --force and never -D: git keeps a worktree with unsaved files and a branch that is not merged, and Home says why. A track whose HEAD left its run's branch (tracks): the run's branch goes.
 async function removeWorktree(core, A, it, folder, on, call) {
@@ -38,11 +49,15 @@ async function removeWorktree(core, A, it, folder, on, call) {
   const git = async (...args) => { try { const r = await A.exec("git", args, { cwd: folder, on, timeout: 120000 }); const said = (r.stderr ?? "").trim(); return r.code === 0 ? null : /^(?:fatal|error): (.*?);?$/m.exec(said)?.[1] || said.split("\n")[0] || `git exited ${r.code}`; } catch (e) { return String(e?.message ?? e); } }; // null: it worked
   const kept = await git("-c", "status.showUntrackedFiles=normal", "worktree", "remove", it.path); // with that setting on "no", git would take new files along and say nothing
   if (kept) return { done: { text: `The worktree was not removed: ${/modified or untracked files/.test(kept) ? "it has changes that are not committed." : kept}`, bad: true } };
+  const agent = await endAgents(A, it, on);
+  const gone = (text, branch = null) => ({ done: { text: agent ? `${text} ${agent}` : text, bad: false, ...(agent ? { agent } : {}), ...(branch ? { branch } : {}) } });
   const b = it.run?.branch ?? it.branch;
-  if (!b || b === "(detached)") return { done: { text: "Worktree removed.", bad: false } };
+  if (!b || b === "(detached)") return gone("Worktree removed.");
   const stays = await git("branch", "-d", b);
-  if (/ not found\.?$/.test(stays ?? "")) return { done: { text: "Worktree removed.", bad: false } }; // the branch was gone already
-  return { done: { text: stays ? `Worktree removed. Branch ${b} stays: ${stays}` : `Worktree removed. Branch ${b} deleted.`, bad: false } };
+  if (/ not found\.?$/.test(stays ?? "")) return gone("Worktree removed."); // the branch was gone already
+  if (!stays) return gone(`Worktree removed. Branch ${b} deleted.`);
+  const why = `Branch ${b} stays: ${stays}`;
+  return gone(`Worktree removed. ${why}${agent && !why.endsWith(".") ? "." : ""}`, why);
 }
 export const engineActions = (A) => ({
     // One answer to a request. input: { allow } | { deny, message? } | { text } | { picks: [label | [labels]] }, or a function that gives it for the request as

@@ -361,6 +361,16 @@ test("Remove worktree is a nokey button; Start is not", async () => {
   assert.deepEqual([a.label, a.nokey], ["Remove worktree", true]);
 });
 
+test("a merged track whose relay agent holds an old question offers Remove worktree, marked waiting", async () => {
+  const { f, app } = setup({ agents: () => [{ mux: "relay", address: "ab12", status: "blocked", key: "claude", cwd: "/w/feat-x" }] }, gitOk), at = new Date().toISOString();
+  f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: at, updatedAt: at, body: "" }];
+  f.store.get("forge.muster.").files.runs.push({ card: "c3", backend: "files", kind: "full-access", runState: "live", actor: "cleanup", state: "merged", title: "X", repo: "o/forge", clone: "/r/forge", branch: "feat/x", pr: "https://github.com/o/forge/pull/5", at: Math.floor(Date.now() / 1000) });
+  const a = (await home(app)).lanes.flatMap((l) => l.rows).flatMap((r) => r.acts).find((x) => x.label === "Remove worktree");
+  assert.deepEqual([a.post, a.nokey, a.waiting], ["/next", true, true]);
+  await app(POST("/next", a.fields));
+  assert.ok(f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree") && c.args.includes("remove")), await said(app));
+});
+
 test("POST /next refuses a Start that is off now, also when the row has a live Remove worktree", async () => {
   const { f, app } = setup({ up: () => false });
   f.core.repos[0].data.ahead = { "/w/feat-x": 0 };

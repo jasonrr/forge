@@ -26,6 +26,8 @@ The model decides each row's action (`rowAction`: Answer or Reply, the row's ste
 
 Home removes a worktree itself (`removeWorktree` in `actions.js`): `git worktree remove` and `git branch -d` in the main checkout, never with force, and it opens no agent (threat: an agent that ended its work stays open in the main checkout, and the relay lets one agent run in a folder, so each later removal was refused; #915).
 
+A merged track of the engine whose relay agent only holds a question offers Remove worktree, not Open agent: that question counts no more. An agent that works, or whose state is unknown, keeps Open agent. After git removed the folder, a removal ends the track's relay agents (`muster relay end`); one that did not end is named with that command. A terminal's agent stays: the terminal is the person's.
+
 `actOf` in `server.js` only maps its step kinds (`WEB_STEPS`) to a link, a post, a button to the agent's tab (`POST /focus`, which runs the `focus` of the file that lists the agent; a relay agent's is a link to its Chat tab) or nothing, and `row-action.test.js` walks every kind of row through it.
 
 A `start-needed` row is drawn like a "design needed" row with the engine's reason, and its button "Start it with Full access" (`designStep`) opens an agent on the issue with /forge:start.
