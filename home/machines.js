@@ -1,5 +1,5 @@
 // The work of other machines (--link <name>=<address>). This server reads GET /api/home of each one and shows its rows as links to that Home.
-// It sends nothing else there, and takes only facts: no markup, form or button, and no address but its own pages and a row's https link (a pull request). Threat: a linked Home that turns bad draws a button or a script in this one.
+// It sends nothing else there, and takes only facts: no markup, form or button, and no address but its own pages and a row's https link (its pull request or its deploy, which that Home names). Threat: a linked Home that turns bad draws a button or a script in this one.
 import { httpsOnly } from "./page.js";
 
 export const LINK_TTL = 15000; // ms between two reads of one machine
@@ -36,7 +36,7 @@ export function linkedRow(row, { name, origin }) {
   const t = row?.t, lane = one(LANES, row?.lane), group = one(GROUPS, t?.status?.group);
   if (typeof row?.key !== "string" || !lane || !group) return null;
   const at = t.phase?.at, title = text(row.title) || "Untitled";
-  return { key: `@${origin} ${row.key}`, lane, machine: name, title, href: addressOf(row.href, origin, lane), url: httpsOnly(row.url), urlLabel: "Open on GitHub", root: null, card: null, acts: [], ask: null,
+  return { key: `@${origin} ${row.key}`, lane, machine: name, title, href: addressOf(row.href, origin, lane), url: httpsOnly(row.url), urlLabel: text(row.urlLabel, 60) || "Open on GitHub", root: null, card: null, acts: [], ask: null,
     deliveries: Array.isArray(row.deliveries) ? row.deliveries.map((x) => text(x)).filter(Boolean).slice(0, 5) : [],
     t: { repo: t.repo?.label ? { root: null, label: text(t.repo.label), icon: "box" } : null, branch: text(t.branch) || null, status: { group, sub: one(SUBS, t.status.sub) }, title, line: text(t.line, 2000),
       phase: Number.isInteger(at) && at >= 0 && at <= 5 ? { at, word: text(t.phase.word) } : null,
@@ -63,19 +63,22 @@ export function makeMachines({ links = [], read = fetchHome, now = Date.now }) {
       const work = home.lanes.flatMap((l) => (LANES.includes(l?.key) && Array.isArray(l.rows) ? l.rows : [])).filter((row) => row?.t).slice(0, 1000);
       m.rows = work.map((row) => ({ row: linkedRow(row, m), repo: repos.get(row.t.repo?.root) ?? null })).filter((x) => x.row);
       const lost = work.length - m.rows.length; // a status that a newer Home has: said, never left out in silence
-      Object.assign(m, { at: now(), why: null, note: home.countKnown === false ? text(home.warns?.[0]) || "a read failed" : lost ? `${lost} of its rows cannot be shown. Update Forge on both machines.` : null });
+      // Nobody had a page open there: it answers with what it had, and reads GitHub now. Its rows stay old, and the next tick reads again.
+      const cold = home.refreshing === true && (m.at === null || now() - m.at > OLD);
+      if (cold) m.tried = now() - LINK_TTL;
+      Object.assign(m, { at: cold ? m.at : now(), why: null, note: home.countKnown === false ? text(home.warns?.[0]) || "a read failed" : lost ? `${lost} of its rows cannot be shown. Update Forge on both machines.` : null });
     } catch (e) { m.why = whyOf(e); }
   })().finally(() => { m.busy = null; }));
   return {
     // Reads each machine whose last read is older than LINK_TTL (force: each one). onRead runs after each one, so a machine that hangs holds back no other.
     refresh: (onRead = () => {}, force = false) => Promise.all(all.filter((m) => force || m.tried === null || now() - m.tried >= LINK_TTL).map((m) => load(m).then(onRead))),
-    // What GET /api/home sends. repos: the server's own, { root, label, icon, url }; lanes: its own rows. A change that both machines list in Done shows once. No other row is ever left out: it may be a request.
+    // What GET /api/home sends. repos: the server's own, { root, label, icon, url }; lanes: its own rows. A change that both machines list in Done shows once, but a row with an answer that did not arrive stays. No other row is ever left out: it may be a request.
     // at: when the rows were read, only while they are old: else it would change the page at each read.
     view(repos, lanes) {
       const seen = new Set(lanes.filter((l) => l.key === "done").flatMap((l) => l.rows).filter((r) => r.t).flatMap((r) => marksOf(r, same(repos.find((x) => x.root === r.t.repo?.root)?.url))));
       return all.map((m) => {
-        const old = !!m.at && (!!m.why || now() - m.at > OLD);
-        const rows = m.rows.filter(({ row, repo }) => { const marks = row.lane === "done" ? marksOf(row, repo) : [], twice = marks.some((k) => seen.has(k)); marks.forEach((k) => seen.add(k)); return !twice; })
+        const old = m.at === null ? m.rows.length > 0 : !!m.why || now() - m.at > OLD;
+        const rows = m.rows.filter(({ row, repo }) => { const marks = row.lane === "done" ? marksOf(row, repo) : [], twice = !row.deliveries.length && marks.some((k) => seen.has(k)); marks.forEach((k) => seen.add(k)); return !twice; })
           .map(({ row, repo }) => { const own = repos.find((r) => (repo && r.url ? same(r.url) === repo : r.label === row.t.repo?.label)); return { ...row, old, t: own ? { ...row.t, repo: { root: own.root, label: own.label, icon: own.icon } } : row.t }; });
         return { name: m.name, why: m.why, note: m.note, old, at: old || m.why ? m.at : null, reading: !m.at && !m.why, rows };
       });

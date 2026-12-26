@@ -242,14 +242,16 @@ const atWork = ({ t }) => t.status.group === "work" || t.status.group === "wrap"
 export const talliesOf = (home, repo = null) => { const rows = rowsOf(home, "home", repo); return { needs: rows.filter(needsMe).length, working: rows.filter(atWork).length }; };
 const shownRepos = (home, repo) => (home?.repos ?? []).filter((r) => !repo || r.root === repo);
 // Why Home cannot know what is there (a gh that failed, a run list that is not complete), or null. Then no text says that nothing is.
-const unsure = (home) => {
+export const unsure = (home) => {
   if (home && !home.countKnown) return home.warns[0] ?? (home.loaded ? "a read failed" : "Home is still loading");
   const m = home?.machines?.find((m) => m.why || m.note || m.reading || m.old); // old with no why: nobody had a page open, and the next read is on its way
   return m ? "the work of " + m.name + " is not known" : null;
 };
+// Home has something to filter and to group: a repository here, or work of another machine.
+export const hasWork = (home) => !!home && (home.repos.length > 0 || (home.machines ?? []).some((m) => m.rows.length));
 // What Home says about a machine it reads (--link), or null when its rows are new and whole. m: an entry of home.machines.
 export const machineSays = (m, now = Date.now()) => {
-  const when = ago(m.at, now), from = !m.at ? " Its work is not shown." : ` Its rows are old: last read ${when === "now" ? "just now" : when + " ago"}.`;
+  const when = ago(m.at, now), from = !m.at ? m.old ? " Its rows are old." : " Its work is not shown." : ` Its rows are old: last read ${when === "now" ? "just now" : when + " ago"}.`;
   return m.why ? `Can’t read ${m.name}: ${m.why}${from}` : m.reading || m.old ? `Reading the work of ${m.name}…` : m.note ? `${m.name} can’t read all of its work: ${m.note}` : null;
 };
 // How many tracks need the person, as [number, what to say beside it or null]. n: talliesOf's.

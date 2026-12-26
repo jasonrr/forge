@@ -116,9 +116,9 @@ On Home and Done, typing searches the title, branch, repository and issue or pul
 
 A row of another machine shows the machine's name after its title. Its title and its one button ("Open ↗") are links to its track page on its own Home, in a new tab. A row with no track page there (a release, a cleanup) leads to the list it is in. It has no form and no open part.
 
-It stands under the repository here that has the same GitHub address, or the same name when one side does not know the address; else under a heading of its own, with no Start work. A change that both machines list in Done shows once, by its repository and pull request. No other row is left out, because it may be a request.
+It stands under the repository here that has the same GitHub address, or the same name when one side does not know the address; else under a heading of its own, with no Start work. A change that both machines list in Done shows once, by its repository and pull request (one with an answer that did not arrive stays). No other row is left out, because it may be a request.
 
-A machine that cannot be read says so in one line with the reason (`machineSays`), and its last rows stay, marked "old". Until it is read in full Home does not know what needs the person: the counts and the empty states say "Can't tell", as when a read of its own fails (`unsure`).
+A machine that cannot be read says so in one line with the reason (`machineSays`), and its last rows stay, marked "old". A Home that nobody had open answers with what it had while it reads GitHub (`refreshing`): its rows are "old" until the next read, 5 s later. Until it is read in full Home does not know what needs the person: the counts and the empty states say "Can't tell", as when a read of its own fails (`unsure`).
 
 The Backlog and Start work are for this machine only.
 

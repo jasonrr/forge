@@ -126,7 +126,7 @@ const loadHome = async (auto) => {
   applied = n; failed = false;
   if (!repo) first = home.here?.root;
   const was = state.home?.repos.map((r) => r.root).join("\n"), held = state.home && isBusy(".hmain", "details.menu.pick[open]");
-  update({ lost: false, ...(home.countKnown ? { counted: home } : {}), ...(held ? { pending: home, home: { ...state.home, codeChanged: home.codeChanged } } : { home, pending: null }) }); // counted: also while a field holds the data back; an unknown count keeps the last one
+  update({ lost: false, ...(home.countKnown && !home.machines.some((m) => m.reading) ? { counted: home } : {}), ...(held ? { pending: home, home: { ...state.home, codeChanged: home.codeChanged } } : { home, pending: null }) }); // counted: also while a field holds the data back; an unknown count keeps the last one
   if (!auto || state.route.page === "backlog" || was !== home.repos.map((r) => r.root).join("\n")) loadBacklogs();
   if ((gone || addr) && !auto && state.route === at) { // its toast shows once, and the address asks no more
     const { gone: _, auto: __, ...params } = state.route.params, route = { ...state.route, params };

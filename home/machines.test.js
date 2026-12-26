@@ -16,7 +16,7 @@ const homeOf = (lanes, more = {}) => ({ loaded: true, countKnown: true, warns: [
 
 test("a row of another Home keeps its facts and nothing that acts", () => {
   const got = linkedRow(rowOf({ acts: [{ label: "Stop" }], ask: { form: 1 }, card: { parts: [{ html: "<script>" }] }, root: "/r", urlLabel: "<b>", deliveries: ["sent", { a: 1 }] }), AT);
-  assert.deepEqual([got.acts, got.ask, got.card, got.root, got.urlLabel, got.machine], [[], null, null, null, "Open on GitHub", "studio"]);
+  assert.deepEqual([got.acts, got.ask, got.card, got.root, got.urlLabel, got.machine], [[], null, null, null, "<b>", "studio"]);
   assert.equal(got.key, "@http://studio.ts.net:4400 k1");
   assert.deepEqual([got.title, got.url, got.deliveries], ["A change", URL1, ["sent"]]);
   assert.deepEqual(got.t, tOf({ title: "A change", repo: { root: null, label: "forge", icon: "box" } }));
@@ -144,6 +144,29 @@ test("only a Done change that is listed already is left out", async () => {
   await r.machines.refresh();
   assert.deepEqual(counts(), [["needs", "flight", "done"], ["needs"]]);
   assert.deepEqual(counts(), [["needs", "flight", "done"], ["needs"]], "a second draw is the same");
+});
+
+test("a machine that nobody had open answers with old data first: its rows are old until its own read has ended", async () => {
+  const r = rig(), seen = () => [r.one().rows.length, r.one().rows[0].old, r.one().reading, r.one().at];
+  r.set(homeOf({ flight: [rowOf()] }, { refreshing: true }));
+  await r.machines.refresh();
+  assert.deepEqual(seen(), [1, true, true, null]);
+  await r.machines.refresh(); // the next tick, with no wait for LINK_TTL
+  assert.equal(r.reads.length, 2);
+  r.set(homeOf({ flight: [rowOf()] }));
+  await r.machines.refresh();
+  assert.deepEqual(seen(), [1, false, false, null]);
+  r.clock += LINK_TTL;
+  r.set(homeOf({ flight: [rowOf()] }, { refreshing: true })); // its usual read, once a minute: what it has is new enough
+  await r.machines.refresh();
+  assert.deepEqual(seen(), [1, false, false, null]);
+});
+
+test("a Done row whose answer did not arrive stays beside this Home's own row of that change", async () => {
+  const r = rig(), repos = [{ root: "/here", label: "forge", icon: "leaf", url: "https://github.com/o/r" }], mine = [{ key: "done", rows: [{ lane: "done", url: URL1, t: { repo: { root: "/here" }, pr: { number: 7 } } }] }];
+  r.set(homeOf({ done: [rowOf({ deliveries: ["Not delivered"] })] }));
+  await r.machines.refresh();
+  assert.equal(r.one(repos, mine).rows.length, 1);
 });
 
 test("two changes of one release have the same deploy address, and both stay", async () => {

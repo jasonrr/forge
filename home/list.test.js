@@ -99,6 +99,13 @@ test("the groups: by status in the page's order, by repository with what needs t
   for (const r of rows) if (iconOf(r)) assert.ok(iconOf(r) in ICONS, iconOf(r));
 });
 
+test("with no repository here and work of another machine, the filters, the search and Group are there; a total that is not known is not said", () => {
+  const list = page({}, { home: farHome([FAR("work", { lane: "flight" })], {}, { repos: [] }) });
+  assert.deepEqual([list.filter((n) => has(n, "hfilter")).length, list.filter((n) => has(n, "hsearch")).length, list.filter((n) => n.props["data-flip"] === "Group").length], [1, 1, 1]);
+  const total = (m) => page({ view: "done" }, { home: farHome([FAR("done", { lane: "done" })], m) }).filter((n) => has(n, "hresult")).length;
+  assert.equal(total({ why: "x." }), 0);
+});
+
 test("the switch List or Floor is there when only another machine has rows: a Floor always has its way back", () => {
   const row = { ...ROW(T("work"), { key: "@x a", lane: "flight" }), machine: "mini", old: false, acts: [], href: "https://mini.example/track?path=%2Fw" }, home = HOME([], { repos: [], machines: [{ name: "mini", why: null, note: null, reading: false, old: false, at: null, rows: [row] }] });
   const list = all(html`<${Lists} at=${{ ...AT, shape: "floor" }} home=${home} width=${1600} />`);

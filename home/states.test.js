@@ -487,6 +487,7 @@ const nothing = await served(), DATA3 = {
 };
 // A linked machine with a needs row and a done row, and no repository here.
 const bare = await served(() => {}, []), far = (key, lane, group) => ({ key, lane, machine: "mini", old: false, title: key, href: "https://mini.example/done", acts: [], ask: null, deliveries: [], t: { repo: { root: null, label: "far", icon: "box" }, status: { group, sub: null }, line: "", last: 1 } });
+DATA3["another machine cannot be read"] = { ...nothing, home: { ...nothing.home, machines: [{ name: "mini", why: "it did not answer in time.", note: null, old: false, at: null, reading: false, rows: [] }] } };
 DATA3["only another machine has work"] = { ...bare, home: { ...bare.home, machines: [{ name: "mini", why: null, note: null, old: false, at: null, reading: false, rows: [far("asks", "needs", "needs"), far("merged", "done", "done")] }] } };
 const lists = [...new Map([...seen3.nodes.values()].filter((n) => n.view.page === "list").map(({ view: { view, repo, group, needs } }) => [JSON.stringify([view, repo, group, needs]), { view, repo, group, needs }])).values()];
 
@@ -508,6 +509,9 @@ test("where: Home never says that nothing is there when it cannot know: it says 
   assert.deepEqual(says({}), ["Can't tell if an agent is at work.", "gh failed", "Try again"]);
   assert.deepEqual(says({ repo: "/r/b" }), ["Can't tell if an agent is at work in b.", "gh failed", "Try again"]);
   assert.deepEqual(says({ view: "done" }), ["Can't tell what was merged this week.", "gh failed", "Try again"]);
+  const far = DATA3["another machine cannot be read"], unknown = "the work of mini is not known"; // the same words for a machine that is not read
+  assert.deepEqual([says({}, far), says({ view: "done" }, far)], [["Can't tell if an agent is at work.", unknown, "Try again"], ["Can't tell what was merged this week.", unknown, "Try again"]]);
+  assert.deepEqual([needsSay(0, far.home), countOf("home", null, far.home), countOf("done", null, far.home)], [["?", "Can't tell what needs you: " + unknown], null, null]);
   // Rows are there, and none of them waits: the rest may.
   const part = { ...one, countKnown: false, warns: ["gh failed"], lanes: one.lanes.map((l) => (l.key === "needs" ? { ...l, rows: [] } : l)) };
   assert.deepEqual(says({ needs: true }, { home: part }), ["Can't tell what needs you.", "gh failed", "Show all tracks"]);
