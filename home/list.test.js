@@ -484,7 +484,8 @@ test("the foot and the notes: Refresh posts its repository, the theme switch, th
   assert.deepEqual(rail.filter((n) => has(n, "hfw")).map((n) => [txt(n), n.props["aria-pressed"], n.props["data-theme-to"]]), [["Light", "false", "light"], ["Dark", "true", null]]);
   assert.deepEqual([txt(one(rail, "halso")), rail.find((n) => n.props.target === "_blank").props.href], ["Also: mini ↗", "https://mini.example"]);
   assert.equal(txt(one(list, "hwarn")), "a · b");
-  assert.equal(txt(one(walk(one(part(list, "hlist"), "hfoot").kids), "halso")), "Also: mini ↗"); // the narrow rail has no room for them: the list's foot does
+  assert.equal(txt(one(walk(one(part(list, "hlist"), "hfoot").kids), "halso")), "Also: mini ↗");
+  assert.ok(!part(part(list, "hlist"), "hfoot").some((n) => n.tag === "button" || n.tag === "form" || n.props.href === "/settings")); // the narrow rail has no room for them: the list's foot does
   assert.match(CSS, /@media\(min-width:640px\) and \(max-width:899px\)\{\.hlist>\.hfoot:has\(\.halso\)\{display:grid/);
   assert.deepEqual([list, page()].map((l) => [l.filter((n) => n.props.id === "loading").length, l.find((n) => "data-code-warning" in n.props).props.hidden, l.filter((n) => n.tag === "main" && "data-home" in n.props).length]), [[1, false, 1], [0, true, 1]]);
   assert.ok(!list.some((n) => "style" in n.props || "checked" in n.props));
