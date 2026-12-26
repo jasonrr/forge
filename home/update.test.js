@@ -192,7 +192,7 @@ test("a failed part, and a failed restart of muster serve, are no success; a she
   assert.deepEqual(await of({ update: { code: 1, stdout: "current: Forge checkout (6fbf37b5346f)\nfailed: Claude Code (claude exited 1)\n" } }), { title: "Nothing was updated. Home restarted.", hand: ["Claude Code: claude exited 1"], bad: true });
   const relay = await of({ update: { stdout: UPDATED }, "restart relay": { code: 1, stdout: "failed: muster serve (exit 1)\n" } });
   assert.deepEqual([relay.hand, relay.bad], [["muster serve: exit 1"], true]);
-  const greeted = await of({ update: { stdout: UPDATED }, "restart relay": { stdout: "Welcome!\nrestarted: muster serve (relays keep running)\n" } });
+  const greeted = await of({ update: { stdout: UPDATED }, "restart relay": { stdout: "Welcome!\nrestarted: muster serve (relay agents keep running)\n" } });
   assert.deepEqual([greeted.hand, greeted.bad], [[], false]);
 });
 

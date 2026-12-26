@@ -39,6 +39,7 @@ UV_PIP_SELECTORS = {
 USAGE = ("usage: forge update [--check]\n"
          "       forge restart [home|relay] [--agents]\n"
          "  restart: web Home (home) and muster serve (relay), or the one named; relay agents keep running.\n"
+         "  relay also ends each Forge Assistant that is idle: its next message opens the same chat with the new code. One that is not idle is skipped.\n"
          "  --agents: also restart each relay agent that is idle; one that is not idle is skipped. Work an idle agent has in the background is stopped.")
 NATIVE_GIT_ACTIONS = {
     "claude": {tuple(CLAUDE_UPDATE[0][1:]), (*CLAUDE_UPDATE[1][1:], "--scope", "user")},
@@ -1890,6 +1891,19 @@ def restart_agents(m, muster, out):
     return ok
 
 
+def restart_assistants(m, muster, out):
+    """End each idle Forge Assistant; its next message opens the chat again. The engine prints the line for each one."""
+    status, text = m.run([muster, "relay", "end-assistants"], timeout=300)
+    if status == 2:  # argparse: an older muster has no such command
+        out("skipped: Forge Assistant (this muster is older and cannot restart it: run forge update, then this command again)")
+        return True
+    for line in text.splitlines():
+        out(line)
+    if status and not any(line.startswith("failed: ") for line in text.splitlines()):
+        out(f"failed: Forge Assistant (muster relay end-assistants exit {status})")
+    return status == 0
+
+
 def restart_relay(m, out, agents):
     muster = m.which("muster")
     if muster is None:
@@ -1899,8 +1913,9 @@ def restart_relay(m, out, agents):
     if status != 0:
         out(f"failed: muster serve ({last_line(text) or f'exit {status}'})")
         return False
-    out("restarted: muster serve" + ("" if agents else " (relays keep running)"))
-    return restart_agents(m, muster, out) if agents else True
+    out("restarted: muster serve" + ("" if agents else " (relay agents keep running)"))
+    ok = restart_assistants(m, muster, out)  # after serve: a message that opens the chat again goes through the new one
+    return restart_agents(m, muster, out) and ok if agents else ok
 
 
 def restart(argv, m, out):

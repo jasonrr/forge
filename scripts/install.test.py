@@ -2184,12 +2184,13 @@ def restart_both():
     env = _clean_agent_env()
     try:
         m = Fake(bins=["muster", "launchctl"])
-        m.ok(("launchctl", "print", H), ("launchctl", "kickstart", "-k", H), ("/bin/muster", "serve", "--restart"))
+        m.ok(("launchctl", "print", H), ("launchctl", "kickstart", "-k", H), ("/bin/muster", "serve", "--restart"),
+             ("/bin/muster", "relay", "end-assistants"))
         rows = []
         assert u.main(["restart"], m, rows.append) == 0, rows
-        assert rows == ["restarted: Web Home (com.forge.home)", "restarted: muster serve (relays keep running)"], rows
+        assert rows == ["restarted: Web Home (com.forge.home)", "restarted: muster serve (relay agents keep running)"], rows
         assert [c[1] for c in m.calls] == [("launchctl", "print", H), ("launchctl", "kickstart", "-k", H),
-                                           ("/bin/muster", "serve", "--restart")], m.calls
+                                           ("/bin/muster", "serve", "--restart"), ("/bin/muster", "relay", "end-assistants")], m.calls
     finally:
         env.stop()
 
@@ -2201,7 +2202,8 @@ def restart_one_part():
     try:
         for name, other in (("home", "/bin/muster"), ("relay", "launchctl")):
             m = Fake(bins=["muster", "launchctl"])
-            m.ok(("launchctl", "print", H), ("launchctl", "kickstart", "-k", H), ("/bin/muster", "serve", "--restart"))
+            m.ok(("launchctl", "print", H), ("launchctl", "kickstart", "-k", H), ("/bin/muster", "serve", "--restart"),
+                 ("/bin/muster", "relay", "end-assistants"))
             assert u.main(["restart", name], m, lambda _: None) == 0
             assert m.calls and not any(c[1][0] == other for c in m.calls), (name, m.calls)
     finally:
@@ -2231,6 +2233,27 @@ def restart_not_installed_and_failures_keep_going():
 
 
 @test
+def restart_assistants():
+    u = load_updater()
+    env = _clean_agent_env()
+    try:
+        done = "restarted: relay assistant-general (Forge Assistant; its next message opens the chat again)"
+        skip = "skipped: relay assistant-t_01234567 (Forge Assistant; not idle, run again when it is idle)"
+        bad = "failed: relay assistant-t_01234567 (Forge Assistant; the relay did not end)"
+        old = "skipped: Forge Assistant (this muster is older and cannot restart it: run forge update, then this command again)"
+        for answer, code, lines in (
+                ((0, f"{done}\n{skip}\n"), 0, [done, skip]), ((1, f"{done}\n{bad}\n"), 1, [done, bad]), ((2, ""), 0, [old]),
+                ((124, ""), 1, ["failed: Forge Assistant (muster relay end-assistants exit 124)"]),
+                ((1, f"{done}\n"), 1, [done, "failed: Forge Assistant (muster relay end-assistants exit 1)"])):
+            m = Fake(bins=["muster"], runs={("/bin/muster", "serve", "--restart"): (0, ""), ("/bin/muster", "relay", "end-assistants"): answer})
+            rows = []
+            assert u.main(["restart", "relay"], m, rows.append) == code, (answer, rows)
+            assert rows == ["restarted: muster serve (relay agents keep running)", *lines], rows
+    finally:
+        env.stop()
+
+
+@test
 def restart_agents():
     u = load_updater()
     env = _clean_agent_env()
@@ -2244,7 +2267,7 @@ def restart_agents():
                       relay("c3", "claude", "gone", None, "/w/feat-three"),
                       relay("d4", "claude", "idle", None, "/w/feat-four")]
             runs = {("launchctl", "print", H): (0, ""), ("launchctl", "kickstart", "-k", H): (0, ""),
-                    ("/bin/muster", "serve", "--restart"): (0, ""),
+                    ("/bin/muster", "serve", "--restart"): (0, ""), ("/bin/muster", "relay", "end-assistants"): (0, ""),
                     ("/bin/muster", "relay", "list", "--json"): listing or (0, json.dumps({"relays": relays + (
                         [relay("e5", "pi", "idle", None, "/w/feat-five")] if e5 else [])})),
                     ("/bin/muster", "relay", "restart", "a1", "--idle"): (0, ""),
@@ -2280,7 +2303,12 @@ def restart_agents():
         m = machine()
         m.runs[("/bin/muster", "serve", "--restart")] = (1, "no\n")
         assert u.main(["restart", "relay", "--agents"], m, lambda _: None) == 1
-        assert not any(c[1][1:3] == ("relay", "list") for c in m.calls)
+        assert not any(c[1][1] == "relay" for c in m.calls)
+        m = machine(e5=False)
+        m.runs[("/bin/muster", "relay", "end-assistants")] = (1, "failed: relay assistant-general (Forge Assistant; the relay did not end)\n")
+        rows = []
+        assert u.main(["restart", "relay", "--agents"], m, rows.append) == 1
+        assert rows[1].startswith("failed: relay assistant-general") and "restarted: relay a1 (claude, feat-one)" in rows, rows
         m = machine()
         rows = []
         u.main(["restart", "--agents"], m, rows.append)

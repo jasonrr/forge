@@ -24,6 +24,7 @@ def configured(monkeypatch):
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 with Path("starts").open("a") as f:
@@ -55,6 +56,8 @@ for line in sys.stdin:
             result = {"configOptions": [{"id": "model", "currentValue": params["value"]}]}
         case "session/prompt":
             Path("native-history").write_text(params["prompt"][0]["text"])
+            while Path("hold").exists():
+                time.sleep(0.02)
             result = {"stopReason": "end_turn"}
         case other:
             raise ValueError(other)
@@ -91,7 +94,9 @@ def test_assistant_scope_and_info(configured, monkeypatch):
     assert "disabled" in assistant.open_chat("general")["why"]
 
 
-def test_assistant_concurrent_open_resume_and_isolation(configured, needs_socket, monkeypatch):
+@pytest.fixture
+def threads(monkeypatch):
+    """The relays that serve starts, as threads of this process."""
     threads = []
 
     def launch(id, kind, cwd, load=None, **kwargs):
@@ -110,10 +115,14 @@ def test_assistant_concurrent_open_resume_and_isolation(configured, needs_socket
         pytest.fail("The assistant relay did not settle")
 
     monkeypatch.setattr(serve, "launch", launch)
-    monkeypatch.setattr(relay, "call", lambda request, **_: serve.open_assistant(request["scope"]))
     # Reused processes are threads here, so the finished relay's registry pid is still alive.
     alive = track.alive
     monkeypatch.setattr(track, "alive", lambda pid, began: alive(pid, began) and any(t.is_alive() for t in threads))
+    return threads
+
+
+def test_assistant_concurrent_open_resume_and_isolation(configured, needs_socket, threads, monkeypatch):
+    monkeypatch.setattr(relay, "call", lambda request, **_: serve.open_assistant(request["scope"]))
     try:
         with ThreadPoolExecutor(2) as pool:
             first, second = pool.map(assistant.open_chat, ["general", "general"])
@@ -158,3 +167,102 @@ def test_assistant_concurrent_open_resume_and_isolation(configured, needs_socket
             with contextlib.suppress(core.CommandError):
                 relay.ask(serve.sock(assistant.info("general")["id"]), {"op": "end", "idle": True})
             threads[-1].join(5)
+
+
+CARD = "t_01234567"
+
+
+@pytest.fixture
+def chats(configured, needs_socket, threads):
+    """The general chat and a run's chat, both idle, behind a real server."""
+    core.save_json(runs.run_dir(CARD) / "run.json", {})
+    server = serve.Server(str(relay.sockets() / "serve.sock"), serve.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    ids = [assistant.open_chat(scope)["id"] for scope in ("general", CARD)]
+    yield ids
+    for id in ids:
+        Path(relay.registry(id)["cwd"], "hold").unlink(missing_ok=True)
+        until(lambda id=id: relay.registry(id)["state"] in ("idle", "gone"))
+    serve.end_assistants()
+    server.shutdown()
+    server.server_close()
+    for thread in threads:
+        thread.join(5)
+
+
+def until(true):
+    for _ in range(500):
+        if true():
+            return
+        time.sleep(0.01)
+    pytest.fail("it did not happen")
+
+
+def state(id):
+    return relay.registry(id)["state"]
+
+
+def said(id):
+    seen = events(type("Watch", (), {"path": str(serve.sock(id))})(), lambda event: event.get("state") == "idle")
+    return str(seen)
+
+
+def line(word, id, why):
+    return f"{word}: relay {id} (Forge Assistant; {why})\n"
+
+
+AGAIN = "its next message opens the chat again"
+
+
+def test_end_assistants_ends_the_idle_ones_and_the_next_message_resumes_the_chat(chats, threads, capsys):
+    general, run = chats
+    assert relay.call({"op": "send", "id": general, "text": "Remember this"})["ok"]
+    until(lambda: relay.registry(general)["turns"] == 1 and state(general) == "idle")
+    assert relay.main(type("Args", (), {"relay_command": "end-assistants"})()) == 0
+    assert capsys.readouterr().out == line("restarted", general, AGAIN) + line("restarted", run, AGAIN)
+    assert [state(id) for id in chats] == ["gone", "gone"] and relay.registry(general)["session"] == "fixture-id"
+    assert serve.end_assistants() == 0 and capsys.readouterr().out == ""  # an ended one gets no line
+    assert relay.call({"op": "send", "id": general, "text": "And this"}, timeout=30)["ok"]
+    assert len(threads) == 3 and state(run) == "gone"
+    assert "Remember this" in said(general)  # the saved session was loaded
+
+
+def test_end_assistants_leaves_one_that_works_waits_or_opens(chats, capsys):
+    general, run = chats
+    Path(relay.registry(general)["cwd"], "hold").touch()
+    assert relay.call({"op": "send", "id": general, "text": "Work"})["state"] == "working"
+    assert relay.call({"op": "send", "id": general, "text": "Then this"})["state"] == "queued"
+    lock, _ = serve.locked(run, "held")  # as open_assistant holds it
+    try:
+        assert serve.end_assistants() == 0
+    finally:
+        serve.os.close(lock)
+    skip = "not idle, run again when it is idle"
+    assert capsys.readouterr().out == line("skipped", general, skip) + line("skipped", run, skip)
+    assert state(general) == "working" and relay.registry(general)["queued"] == 1 and state(run) == "idle"
+
+
+def test_end_assistants_reports_a_failure_and_tries_the_others(chats, capsys, monkeypatch):
+    general, run = chats
+    real = serve.end_idle
+
+    def end_idle(entry):
+        if entry["id"] == general:
+            raise core.CommandError("no answer")
+        return real(entry)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(serve, "end_idle", end_idle)
+        assert serve.end_assistants() == 1
+    assert capsys.readouterr().out == line("failed", general, "no answer") + line("restarted", run, AGAIN)
+    assert [state(id) for id in chats] == ["idle", "gone"]
+
+
+def test_a_message_to_an_assistant_that_is_ending_opens_it_again(chats, threads):
+    general, _ = chats
+    assert relay.ask(serve.sock(general), {"op": "end", "idle": True})["ok"]  # its registry file still says idle
+    answer = relay.call({"op": "send", "id": general, "text": "Not lost"}, timeout=30)
+    assert answer["ok"], answer
+    until(lambda: relay.registry(general)["turns"] == 1)
+    assert len(threads) == 3
+    assert Path(relay.registry(general)["cwd"], "native-history").read_text() == "Not lost"

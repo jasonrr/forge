@@ -153,6 +153,7 @@ def setup(parser):
     p.add_argument("id")
     p.add_argument("--cwd", required=True)
     relay.add_parser("route", help="resolve the relay track of the owning hook on stdin")
+    relay.add_parser("end-assistants", help="end each idle Forge Assistant; its next message opens the same chat with the installed code")
     relay.add_parser("list", help="every relay, from the registry files").add_argument("--json", action="store_true")
     for name, text in (("watch", "print the relay's events, one JSON object a line"), ("send", "send the agent a message"),
                        ("answer", "answer one of the agent's requests"), ("cancel", "cancel the running turn"),
