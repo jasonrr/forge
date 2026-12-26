@@ -132,6 +132,8 @@ The stream sends `ready` once for a connection, when the replay is over: a relay
 
 At `ready` the fresh chat takes the copy's place: a reader at the end of the log stays at the end, one above it keeps the place and gets the jump button. A reconnect uses the chat on screen as the copy. A message sent while the copy shows is not matched by a copy in the replay (`replay` in `settle`), a sent one loses its bubble only to its own words and pictures, and at `ready` the mark goes. When the agent has ended (`gone`, not changed) and no `ready` came, the copy stays with its forms taken out, and is usable (not `inert`) until a new connection opens.
 
+The page keeps the reading position of the 20 chats left last in history (`places` in `app/chat.js`; a reload forgets it), so another tab or a new mount of the chat returns there. A reader at the tail has none and returns to the tail. The position comes back with the saved copy, or at `ready` when there is no copy or it is too short. A send, a jump to the latest or a scroll before `ready` cancels that. Pieces that arrive between two paints scroll the log once, and following stops when the reader is more than 1 px above the end.
+
 The chat is saved at `ready`, then at most each 3 s while it changes, and when it unmounts with a change not yet saved. Where the browser refuses the Cache API, has none or is full, nothing is saved and a chat loads from its stream alone.
 
 Restart keeps the relay's id, so the chat opens its stream again after the app read the track.

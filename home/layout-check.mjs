@@ -1278,6 +1278,10 @@ async function main() {
     await run("document.activeElement.blur(); document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
     const tailGap = "(() => { const l = document.querySelector('#log'); return l.scrollHeight - l.clientHeight - l.scrollTop; })()";
     await run("document.querySelector('#chat').style.minHeight = '1800px'");
+    await run("document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
+    await run("(() => { const s = document.querySelector('#said'); s.textContent = 'Agent started.'; s.hidden = false; })()"); await settle();
+    if (await run(tailGap + " > 1")) lines.push("track: a line under Chat left its reader above the end");
+    await run("document.querySelector('#said').hidden = true"); await settle();
     for (const gap of [0, 155, 165, 20, 0]) {
       await run("document.querySelector('#log').scrollTop += " + tailGap + " - " + gap); await settle();
       const actual = await run(tailGap);

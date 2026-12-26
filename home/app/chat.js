@@ -8,8 +8,13 @@ const WAIT = 5000; // ms between two reopenings of the stream by itself
 const AGAIN = 1500; // ms before a picture that failed is asked for once more
 const SAVE = 3000; // ms between two savings of a chat that changes
 const questionTop = (log) => { const slot = log.querySelector("#decision"); return slot?.firstElementChild && slot.offsetHeight > log.clientHeight ? slot.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop : null; };
-const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40 || (questionTop(log) !== null && Math.abs(log.scrollTop - questionTop(log)) < 40);
-const toEnd = (log, latest) => { log.scrollTop = questionTop(log) ?? log.scrollHeight; latest.hidden = true; };
+// Allow fractional pixels, but respect even a short scroll into history or a question.
+const atEnd = (log) => {
+  if (log.scrollHeight - log.scrollTop - log.clientHeight <= 1) return true;
+  const question = questionTop(log);
+  return question !== null && Math.abs(log.scrollTop - question) <= 1;
+};
+const places = new Map(); // Same lifetime as this page, keyed like the transcript.
 
 // Text a person typed outlives its chat (another agent took the track, the engine did not answer once, the person left) and a reload of the page: what is in the box is always here too, for the track's next one.
 // A person's picture to web Home, for a chat or a start. { ok, id, said }: said is why it was not added.
@@ -41,7 +46,7 @@ let flights = 0;
 for (const key of flying.keys().reverse()) { giveBack(JSON.parse(key)[0], flying.get(key)); flying.delete(key); } // the oldest last: giveBack puts a text above the others
 
 // root holds chatTab's markup. Every listener is on root or inside it. onToast(toast): a refusal. onChanged(): the track must be read again; its promise ends when that is drawn. Gives the function that unmounts.
-export function mountChat(root, { onToast, onChanged, assistant = false }) {
+export function mountChat(root, { onToast, onChanged, assistant = false, view = {} }) {
   const el = (id) => root.querySelector("#" + id);
   const log = el("log"), chat = el("chat"), queued = el("queued"), latest = el("latest"), reconnecting = el("reconnecting"), said = el("said");
   const showSaid = ({ ok, said: text, location, launch }) => {
@@ -109,13 +114,68 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
     (id.startsWith("q-") ? queued : chat).append(div.firstElementChild);
   };
 
+  const toEnd = () => { if (restoring) return; log.scrollTop = questionTop(log) ?? log.scrollHeight; latest.hidden = true; };
   // A reader at the end of the log stays there when a picture loads late. Asked after the load, the log is taller and nobody is at its end, so the scroll keeps it: only a move up leaves the end.
   let ended = atEnd(log), top = log.scrollTop;
   log.tabIndex = -1; // a click in the log gives it the keys that scroll
-  log.onscroll = () => { const edge = atEnd(log), slot = el("decision"), r = slot?.getBoundingClientRect(), view = log.getBoundingClientRect(); ended = edge || (questionTop(log) === null && ended && log.scrollTop >= top); top = log.scrollTop; latest.hidden = edge || !!(slot?.firstElementChild && r.top < view.bottom && r.bottom > view.top); };
+  const showLatest = (edge) => {
+    const slot = el("decision");
+    if (edge || !slot?.firstElementChild) { latest.hidden = edge; return; }
+    const r = slot.getBoundingClientRect(), rect = log.getBoundingClientRect();
+    latest.hidden = r.top < rect.bottom && r.bottom > rect.top;
+  };
+  log.onscroll = () => {
+    if (!log.clientHeight || view.hidden) return;
+    if (restoring && log.scrollTop === top) return;
+    restoring = false; // nothing else scrolls the log while a place waits: the reader moved
+    const edge = atEnd(log);
+    ended = edge || (questionTop(log) === null && ended && log.scrollTop >= top);
+    top = log.scrollTop;
+    showLatest(edge);
+    places.delete(key);
+    if (!ended) { // not edge: text that came after a scroll to the end is no move of the reader
+      places.set(key, { top, compact: log.closest?.(".track")?.classList.contains("compact") });
+      if (places.size > 20) places.delete(places.keys().next().value);
+    }
+  };
+
+  // A stream can deliver many pieces between paints. Read the position before
+  // the first change and follow once, unless the reader moved in the meantime.
+  let frame = null;
+  const follow = (start, bottom) => {
+    const finish = () => {
+      frame = null;
+      if (over.signal.aborted || view.hidden || !log.clientHeight) return;
+      // Only a move up, or one inside a long question, is the reader's: typing, a picture and scroll anchoring move the log down.
+      if (log.scrollTop < start || (log.scrollTop !== start && questionTop(log) !== null)) return;
+      // Someone at the bottom of a long question has already read its start.
+      if (bottom) log.scrollTop = log.scrollHeight;
+      else toEnd();
+    };
+    if (typeof requestAnimationFrame === "function") frame = requestAnimationFrame(finish);
+    else finish();
+  };
+
+  // What takes room under the log (a reason, a keyboard) leaves a reader at its end there: at the end for the height before.
+  let high = log.clientHeight;
+  const sized = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+    const was = high;
+    high = log.clientHeight;
+    if (high && !restoring && Math.abs(log.scrollHeight - log.scrollTop - was) <= 1) log.scrollTop = log.scrollHeight;
+  }) : null;
+  sized?.observe(log);
+
+  view.drawCard = (card) => {
+    const slot = el("decision"), before = slot.textContent;
+    const stay = !view.hidden && log.clientHeight && atEnd(log);
+    render(view.hidden ? null : card, slot);
+    if (view.hidden || before === slot.textContent || !log.clientHeight) return;
+    if (stay) toEnd();
+    else showLatest(atEnd(log));
+  };
 
   const keep = () => { if (box.value.trim()) drafts.set(draftKey, box.value); else drafts.delete(draftKey); }; // after each change of the box
-  root.addEventListener("input", (e) => { if (e.target === box) { keep(); setBtn(); if (ended && log.clientHeight) toEnd(log, latest); } }, listen);
+  root.addEventListener("input", (e) => { if (e.target === box) { keep(); setBtn(); if (ended && log.clientHeight) toEnd(); } }, listen);
 
   // The pictures of the next message: { file, url, node, state: "up" | "ok" | "bad", id }. url is a blob address: it is let go when neither the row, nor the message shown at once, uses it.
   let thumbs = [], urls = [];
@@ -130,7 +190,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
     thumbs = next;
     thumbRow.replaceChildren(...thumbs.map((t) => t.node));
     thumbRow.hidden = !thumbs.length;
-    if (stay) toEnd(log, latest);
+    if (stay) toEnd();
     freeUrls();
     setBtn();
   };
@@ -168,6 +228,22 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
   // inert: an old Allow, link or form in it acts on nothing. Its ids go, because a piece is found by its id and an id belongs to one connection (#742).
   let copy = null, caught = false, saving = null, bubble = null;
   const key = "/saved-chat?" + new URLSearchParams({ repo: place("repo"), path: track, chat: chat.dataset.chat });
+  let restoring = places.has(key); // until the log is long enough for the place, or the reader moves: toEnd waits too
+  const jump = () => { restoring = false; places.delete(key); ended = true; toEnd(); };
+  view.restore = () => {
+    if (view.hidden || !log.clientHeight) return;
+    const place = places.get(key);
+    if (place) {
+      log.scrollTop = place.top;
+      if (place.compact && log.scrollTop >= place.top - 1) { // at the end of a short log the header would open again, and scroll
+        log.closest?.(".track")?.classList.add("compact");
+        log.scrollTop = place.top;
+      }
+    } else toEnd();
+    top = log.scrollTop;
+    ended = atEnd(log);
+    showLatest(ended);
+  };
   const catching = () => { reconnecting.textContent = "Catching up…"; reconnecting.hidden = false; };
   const hold = (fill) => {
     copy = document.createElement("div");
@@ -189,7 +265,8 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
     hold((c) => { c.innerHTML = old; });
     if (bubble) copy.append(bubble);
     catching();
-    if (log.clientHeight > 0) toEnd(log, latest);
+    view.restore();
+    restoring &&= places.has(key) && log.scrollTop < places.get(key).top - 1; // a copy too short for the place: ready tries again
   });
 
   // The message shown at once: settle says what becomes of it, and it is always the last child of #chat, or of the copy while that shows.
@@ -256,7 +333,11 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
     on.addEventListener("piece", (e) => {
       if (!current() || on.readyState === 2) return;
       if (!copy) reconnecting.hidden = true;
-      const stay = log.clientHeight > 0 && atEnd(log), p = JSON.parse(e.data), old = el(p.id); // no height: another tab shows, and Chat puts the place back
+      const check = !copy && !restoring && frame === null;
+      const stay = check && log.clientHeight > 0 && atEnd(log);
+      const start = stay && log.scrollTop;
+      const bottom = stay && questionTop(log) !== null && log.scrollHeight - start - log.clientHeight <= 1;
+      const p = JSON.parse(e.data), old = el(p.id);
       draw(p, old);
       const was = pending;
       move(settle(was, { piece: { ...p, known: !!old } }));
@@ -271,7 +352,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
       }
       if (p.id === "status") sendOff();
       else if (p.id.startsWith("q-") || p.id.startsWith("r-")) setBtn();
-      if (stay) toEnd(log, latest); else if (!copy) latest.hidden = false;
+      if (stay) follow(start, bottom); else if (check) showLatest(false);
       if (caught) saving ??= setTimeout(keepChat, SAVE);
     });
     // A piece's id counts from the start of its own connection, and a terminal chat's replay starts at a later event each time (the last 200).
@@ -301,9 +382,10 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
         if (bubble) chat.append(bubble);
         old.remove();
         reconnecting.hidden = true;
-        if (seen && stay) toEnd(log, latest);
+        if (seen && stay) toEnd();
         else { if (seen) log.scrollTop = at; latest.hidden = false; } // hidden by another tab: Chat's toEnd on return takes the button away for a reader who was at the end
       }
+      if (restoring) { restoring = false; view.restore(); }
       move(settle(pending, { ready: true }));
       keepChat();
     });
@@ -337,7 +419,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
     const wait = Math.max(least, last + WAIT - Date.now());
     if (wait <= 0) again(); else timer = setTimeout(again, wait);
   };
-  latest.onclick = () => toEnd(log, latest);
+  latest.onclick = jump;
 
   const sending = new Set(); // the forms with a post on its way: Enter again sends nothing (#743)
   root.addEventListener("submit", async (e) => {
@@ -364,7 +446,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
       keep();
       move({ text, pics, state: "sending", why: null, ...(copy ? { replay: true } : {}) }); // an older message of the same words in the replay must not take it
       setThumbs([]);
-      toEnd(log, latest);
+      jump();
     }
     let r, status;
     try {
@@ -399,7 +481,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
       if (!r.launch && !(f.action.endsWith("/chat/send") && !track && r.lost)) return;
     } else {
       showSaid(r);
-      if (stay) toEnd(log, latest);
+      if (stay) toEnd();
     }
     const close = onToast({ tone: "stop", title: r.lost ? "That may have been sent" : "That did not run", text: r.said, sticky: true });
     if (r.lost && send && !echoed) lostToast = close;
@@ -449,7 +531,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
   }, listen);
 
   // load and error do not bubble, so both are caught on their way down.
-  root.addEventListener("load", () => { if (ended && log.clientHeight > 0) toEnd(log, latest); }, { ...listen, capture: true });
+  root.addEventListener("load", () => { if (ended && log.clientHeight > 0) toEnd(); }, { ...listen, capture: true });
   // The first picture an agent sends in a chat can be a 404 for about a second, until Home has read the relay's record.
   root.addEventListener("error", (e) => {
     const img = e.target;
@@ -470,6 +552,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
   connect();
   return () => {
     if (saving) keepChat();
+    sized?.disconnect();
     over.abort();
     if (post.refresh === setBtn) { post.refresh = null; update(); }
     clearTimeout(timer);
@@ -481,13 +564,14 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
 
 // chat: { id, html } of GET /api/track. The parent keys it by the id, so its markup goes in once and a later html is never drawn: the stream has what is newer. hidden: another tab of the track shows.
 export function Chat({ chat, hidden, agent, card, onToast, onChanged }) {
-  const root = useRef(null), shown = useRef(!hidden), place = useRef({ end: true, top: 0 }), el = (id) => root.current?.querySelector("#" + id);
-  if (hidden && shown.current && el("log")) place.current = { end: atEnd(el("log")), top: el("log").scrollTop }; // now, before it is hidden: a hidden log has no scroll place
-  shown.current = !hidden;
-  useLayoutEffect(() => { root.current.innerHTML = chat.html; const slot = el("decision"), dispose = mountChat(root.current, { onToast, onChanged, assistant: chat.assistant }); return () => { render(null, slot); dispose(); }; }, []);
-  useLayoutEffect(() => { const slot = el("decision"), log = el("log"), stay = log.clientHeight && atEnd(log), top = log.scrollTop, before = slot.textContent; render(hidden ? null : card, slot); if (card && before !== slot.textContent && log.clientHeight) { if (stay) toEnd(log, el("latest")); else { log.scrollTop = top; el("latest").hidden = false; } } else log.scrollTop = top; });
+  const root = useRef(null), view = useRef({}), el = (id) => root.current?.querySelector("#" + id);
+  // The parent may already have changed layout by the time this tab hides.
+  // Use the last visible scroll event, not the now collapsed log.
+  view.current.hidden = hidden;
+  useLayoutEffect(() => { root.current.innerHTML = chat.html; const slot = el("decision"), dispose = mountChat(root.current, { onToast, onChanged, assistant: chat.assistant, view: view.current }); return () => { render(null, slot); dispose(); }; }, []);
+  useLayoutEffect(() => { view.current.drawCard(card); });
   const there = !!agent, off = agent?.off ?? null;
   useEffect(() => { const b = root.current.querySelector(".toagent"); b.hidden = !there; b.disabled = off !== null; b.title = off ?? ""; const why = root.current.querySelector(".whyoff"); why.hidden = off === null; why.textContent = off ?? ""; }, [there, off]); // the markup is drawn once, and the button comes and goes with the agent
-  useEffect(() => { if (!hidden) { if (place.current.end) toEnd(el("log"), el("latest")); else el("log").scrollTop = place.current.top; } }, [hidden]);
+  useLayoutEffect(() => { if (!hidden) view.current.restore(); }, [hidden]);
   return html`<div class="tpane" tabindex="-1" hidden=${hidden} ref=${root}></div>`;
 }
