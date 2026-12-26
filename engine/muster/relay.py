@@ -49,7 +49,6 @@ QUESTIONS = ("AskUserQuestion", "ExitPlanMode")  # a person answers these at eve
 # Claude's permission modes that decide by themselves; in the others it asks for ordinary work, and a no would stop it
 DECIDES = ("auto", "bypassPermissions", "dontAsk")
 EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice", "offer", "offer-ended")
-OFFER_STEPS = ("taken", "started", "refused", "lost", "declined")
 ASSISTANT_IDLE = 900  # seconds to keep an idle assistant process
 START_WAIT = 60  # seconds initialize and the session call may take together
 MODEL_WAIT = 10  # seconds the model call may take; a model that is not set ends a new relay, and is a notice on a loaded session
@@ -489,7 +488,7 @@ class Relay:
         self.assistant_review = None
         self.assistant_tools = 0  # tool calls that run now: one can outlive its cancelled turn
         self.offer = None  # the one start proposed to the person: {"offer": token, "repo", "access", "brief"}
-        self.launching = None  # the offer whose Start the person tapped, until Home says how it ended
+        self.launching = {}  # token -> an offer whose Start the person tapped, until Home says how it ended
         self.idle_at = time.monotonic()
         self.track = None if assistant_scope else bound_track or worktree(cwd)
         self.owner = None
@@ -560,7 +559,8 @@ class Relay:
             if self.state == "gone":
                 return
             self.end_requests("elsewhere")
-            self.end_launch("lost")
+            for token in list(self.launching):
+                self.op_offer(token, "lost")
             self.end_offer("ended")
             for q, *_ in self.queue:
                 self.emit("unqueued", q=q)
@@ -580,32 +580,27 @@ class Relay:
             self.emit("request-ended", request=token, how=how)
 
     def op_offer(self, token, how):  # lock held: the check and the change are one step, so an offer starts once
-        entry = self.offer if how in ("taken", "declined") else self.launching if how in OFFER_STEPS else None
-        if not entry or entry["offer"] != token:
+        if how in ("taken", "declined") and self.offer and self.offer["offer"] == token:
+            if how == "taken":
+                self.launching[token] = self.offer
+            self.offer = None
+        elif how in ("started", "refused", "lost") and token in self.launching:
+            entry = self.launching.pop(token)
+            if how == "refused" and not self.offer:  # nothing started: the person can tap again
+                self.offer = entry
+                self.emit("offer", **entry)
+                return {"ok": True}
+            how = "replaced" if how == "refused" else how
+        else:
             return no("that start is no longer open")
         self.idle_at = time.monotonic()
-        if entry is self.offer:
-            self.offer = None
-            if how == "taken":
-                self.end_launch("lost")  # Home never said how an earlier one ended
-                self.launching = entry
-            self.emit("offer-ended", offer=token, how=how)
-        elif how == "refused" and not self.offer:  # nothing started: the person can tap again
-            self.offer, self.launching = entry, None
-            self.emit("offer", **entry)
-        else:
-            self.end_launch("replaced" if how == "refused" else how)
+        self.emit("offer-ended", offer=token, how=how)
         return {"ok": True}
 
     def end_offer(self, how):  # lock held
         if self.offer:
             self.emit("offer-ended", offer=self.offer["offer"], how=how)
         self.offer = None
-
-    def end_launch(self, how):  # lock held
-        if self.launching:
-            self.emit("offer-ended", offer=self.launching["offer"], how=how)
-        self.launching = None
 
     def rested(self):  # lock held
         return (self.state == "idle" and not self.queue and not self.assistant_tools and not self.offer

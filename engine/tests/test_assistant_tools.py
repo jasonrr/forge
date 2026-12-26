@@ -381,7 +381,26 @@ def test_a_new_offer_replaces_the_open_one_and_the_end_closes_it(monkeypatch):
     propose(session, repo=REPO, brief="Fifth")
     session.finish("the relay ended")
     assert [(e["offer"], e["how"]) for e in offers(session)[-2:]] == [(fourth, "lost"), (session_offer(session, "Fifth"), "ended")]
-    assert session.offer is None and session.launching is None
+    assert session.offer is None and session.launching == {}
+
+
+def test_two_starts_at_once_keep_their_own_outcomes():
+    configured(["runs"])
+    session = general()
+
+    def step(offer, how):
+        return session.handle({"op": "offer", "offer": offer, "how": how})["ok"]
+
+    propose(session, repo=REPO, brief="First")
+    first = session.offer["offer"]
+    assert step(first, "taken")
+    propose(session, repo=REPO, brief="Second")
+    second = session.offer["offer"]
+    assert step(second, "taken") and step(second, "refused")  # Home runs one start at a time
+    assert not step(first, "taken")
+    assert step(first, "started") and session.offer["offer"] == second
+    assert [e["how"] for e in offers(session) if e["offer"] == first and "how" in e] == ["taken", "started"]
+    assert step(second, "taken") and step(second, "started") and session.launching == {}
 
 
 def test_an_open_offer_keeps_the_idle_assistant_up():

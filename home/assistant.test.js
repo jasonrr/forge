@@ -347,6 +347,11 @@ test("the outcome of a start is said again when the relay gave no answer", async
   const s = setup({ offer: () => (++calls === 2 ? new Error("timed out") : { code: 0 }) });
   assert.equal((await tap(s)).ok, true);
   assert.deepEqual(s.commands("relay"), [STEP("taken"), STEP("started"), STEP("started")]);
+  calls = 0;
+  const refused = setup({ offer: () => (++calls === 2 ? new Error("timed out") : { code: 0 }) });
+  await start(refused, "Start Full access in o/forge: Add a search");
+  assert.equal((await tap(refused)).ok, false);
+  assert.deepEqual(refused.commands("relay"), [STEP("taken"), STEP("refused")]); // once: said again, it could open an offer that a second tap launches now
 });
 
 test("a message goes to the assistant while Start on a card opens the agent", { timeout: 5000 }, async () => {

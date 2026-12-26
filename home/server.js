@@ -957,7 +957,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
             const r = await startWork(start);
             if (token) {
               const how = r.ok ? "started" : r.lost ? "lost" : "refused";
-              if (!await offer(how)) await offer(how); // no answer: safe to say twice, the relay takes the first
+              if (!await offer(how) && how !== "refused") await offer(how); // no answer: an end is safe to say twice. refused is not: a second tap may launch the offer now
             }
             const location = r.track ? trackHref(r.root, r.track) : go("/", { repo: repos[0].root }).headers.location;
             const said = r.lost ? `The start could not be confirmed. Check Home before trying again. ${r.text}` : r.chatText ?? r.text;
