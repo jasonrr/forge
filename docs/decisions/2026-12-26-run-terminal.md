@@ -35,3 +35,4 @@ None.
 ## Deviations
 
 - T1 commit e219471d — deviation: follow-ups dfd42a79 and b61829ee cover the Peek animation fixture and a multiplexer outage — not fixed: none
+- review commit e903106e — deviation: the Home adapter now distinguishes a current agent listing from a retained one, independently of window status. Terminal rejects unavailable worktrees and tmux sockets the installed browser terminal cannot target — not fixed: none
