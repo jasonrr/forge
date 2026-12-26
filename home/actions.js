@@ -37,7 +37,7 @@ async function endAgents(A, it, on) {
   for (const a of (it.agents ?? []).filter((x) => x.mux === "relay" && (x.track ?? it.path) === it.path)) {
     try {
       const r = await A.exec("muster", ["relay", "end", a.address, "--track", it.path], { on, timeout: 30000 }), said = (r.stdout || r.stderr || "").trim().split("\n")[0];
-      if (r.code !== 0 && !/no such relay|changed tracks/.test(said)) no(a, said || `muster exited ${r.code}`); // ended already, or at work in another worktree now: nothing to stop here
+      if (r.code !== 0 && !/no such relay|changed track/.test(said)) no(a, said || `muster exited ${r.code}`); // ended already, or at work in another worktree now: nothing to stop here
     } catch (e) { no(a, e?.killed ? "muster did not answer in 30 s" : String(e?.message ?? e).split("\n")[0]); }
   }
   return left.length ? `Its agent did not stop: ${left.join(" · ")}` : null;
@@ -278,5 +278,30 @@ export const engineActions = (A) => ({
         return no ? { refused: no } : removeWorktree(this, A, it, folder, on, call);
       }
       return startAgent(this, read, on, it, branch, folder, call, () => this.openAgent(folder, s.task, { agent, on, model, script, loop, ...(s.kind === "design" ? {} : { track: it }) }));
+    },
+    // Many worktrees, one after another: the check and the removal of `step` for each. picked: [{ key, branch, waiting }] as the page showed them. find(key): { lane, row } as the data has it now, or null.
+    // look(): reads the agents again, before each one. The engine is read once: a read takes seconds, and an agent that began since then shows in look().
+    // Gives { refused } (nothing ran) or { removed, kept, left }: kept, a line for each worktree that is still there; left, one for each agent that did not stop and each branch that stays.
+    async removeMany(find, picked, { on = null, call, root = null, look = async () => {} } = {}) {
+      const read = await this.loadMuster(on, call, true), no = this.unread(on, read);
+      if (no) return { refused: no };
+      const kept = [], left = []; let removed = 0;
+      for (const [i, { key, branch, waiting }] of picked.entries()) {
+        call?.say?.(`Removing worktree ${i + 1} of ${picked.length}…`);
+        let name = branch || "A track";
+        try {
+          await look();
+          const at = find(key), it = at?.row.item, s = at ? rowAction(at.lane, at.row).step : null;
+          name = at?.row.title ?? name;
+          if (s?.kind !== "remove") { kept.push(`${name}: its row changed, so nothing ran for it.`); continue; }
+          if (s.waiting && !waiting) { kept.push(`${name}: its agent has a new question.`); continue; } // the list did not show it
+          const why = await refusal(this, read, on, it, branch);
+          const r = why ? { refused: why } : await removeWorktree(this, A, it, root ?? it.root, on, null);
+          if (r.refused || r.done.bad) { kept.push(`${name}: ${(r.refused ?? r.done.text).replace("The worktree was not removed: ", "")}`); continue; }
+          removed++;
+          for (const why of [r.done.branch, r.done.agent]) if (why) left.push(`${name}: ${why}`);
+        } catch (e) { kept.push(`${name}: ${e?.message ?? e}`); }
+      }
+      return { removed, kept, left };
     },
 });

@@ -223,7 +223,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const paths = await Promise.all(ids.map((id) => pathOf(dir, id)));
     return paths.includes(null) ? { no: `Picture ${paths.indexOf(null) + 1} is missing. Remove it and add it again.` } : { paths }; // its number: the page still draws each one
   };
-  // One at a time, for what makes or changes a checkout, opens an agent or reads everything again (/start, /next, /pause, /doc, /terminal, /refresh), and for the release origin's answer.
+  // One at a time, for what makes or changes a checkout, opens an agent or reads everything again (/start, /next, /remove-worktrees, /pause, /doc, /terminal, /refresh), and for the release origin's answer.
   // refuse(text): the answer to a tap that comes while another action runs.
   const act = async (fn, refuse) => {
     if (busy) return refuse("Another action is running. Wait, then try again.");
@@ -1207,6 +1207,24 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       tapped(tapKey(at.row), label, r.done.opened);
       await fresh(here);
       tell(startedText(r.done.folder)); // after the read: a read that failed says so in the same place, and the agent did start
+      return home;
+    }, gone);
+    // Many finished worktrees at once, from the list on Done this week. Each track is the key and the branch that the page showed: a check, never a path that runs.
+    if (method === "POST" && path === "/remove-worktrees") return act(async () => {
+      const here = hereOf(form), picked = new Map();
+      for (const text of form.getAll("track")) {
+        let one = null; try { one = JSON.parse(text); } catch { /* not ours */ }
+        if (!Array.isArray(one) || one.length !== 3 || typeof one[0] !== "string" || typeof one[1] !== "string" || typeof one[2] !== "boolean") return gone("That list could not be read. Nothing ran.");
+        picked.set(one[0], { key: one[0], branch: one[1], waiting: one[2] });
+      }
+      if (!picked.size) return gone("No worktree is ticked. Nothing ran.");
+      if (picked.size > 200) return gone("That is more than 200 worktrees. Nothing ran.");
+      const find = (key) => { for (const lane of core.homeLanes(here).lanes) { const row = lane.key === "done" ? lane.rows.find((x) => x.key === key) : null; if (row) return { lane, row }; } return null; };
+      const r = await core.removeMany(find, [...picked.values()], { on: null, call, look: () => A.look() });
+      if (r.refused) return gone(r.refused);
+      await fresh(here);
+      const n = r.removed, k = r.kept.length;
+      tell({ title: (n ? `${n} worktree${n === 1 ? "" : "s"} removed.` : "No worktree was removed.") + (n && k ? ` ${k} ${k === 1 ? "was" : "were"} kept.` : ""), text: [...r.kept, ...r.left].join("\n"), bad: !n, part: k + r.left.length > 0 });
       return home;
     }, gone);
     // A refused start. The app keeps its form. A form posted with no JSON header (an old page that was left open) goes back to Start with its values in the address, and the app draws them.

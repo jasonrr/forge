@@ -63,7 +63,9 @@ It runs this checkout's `scripts/forge` by its full path, never bare `forge`. It
 
 ## What holds a second tap
 
-What holds a second tap. `act` in `server.js` runs one action at a time and refuses the second ("Another action is running"): it holds what makes or changes a checkout, opens an agent or reads everything again (`/start`, `/next`, `/pause`, `/doc`, `/terminal`, `/refresh`), and the release origin's `/answer`, which also takes the `guard` key of its request: an answer on Home and one on the release page for one request do not both run. An update (`POST /update`) holds `act` until it ends.
+What holds a second tap. `act` in `server.js` runs one action at a time and refuses the second ("Another action is running"): it holds what makes or changes a checkout, opens an agent or reads everything again (`/start`, `/next`, `/remove-worktrees`, `/pause`, `/doc`, `/terminal`, `/refresh`), and the release origin's `/answer`, which also takes the `guard` key of its request: an answer on Home and one on the release page for one request do not both run. An update (`POST /update`) holds `act` until it ends.
+
+Accepted: `/remove-worktrees` deletes folders after one confirm in the page and with no release code, because git refuses unsaved files, commits on no branch stop it, and the branch on GitHub stays. It holds `act` while it runs, so another tap that touches a checkout, Release now also, is refused until it ends.
 
 `guard` holds what only tells the engine something about one run or one request (`/answer` on the app origin, `/reply`, `/approve`, `/archive`, `/stop`, `/activated`, `/focus`): by the route and the id its form posts, so a second tap on the same one is refused with that route's own words (`STILL`) and any other tap runs at once, also beside an `act`.
 
@@ -79,7 +81,7 @@ A start that fails leaves the app's form as it is and says why at the question i
 
 A confirm page sends back a digest of the request it asked about (`confirmed`); when the request changed since, nothing runs. The loader core's `answer` makes that digest with the adapter's `digest` (sha1, `adapter.js`) and compares it; the app draws the confirm from the JSON, and the server draws a confirm page for a form of the Track page. The digest covers what the person saw; a tap with `confirmed` reads the engine again before it compares.
 
-The engine actions are `answer`, `reply`, `interrupt`, `approve`, `archive`, `activated`, `stop`, `retry`, `pause` and `step` in `actions.js`.
+The engine actions are `answer`, `reply`, `interrupt`, `approve`, `archive`, `activated`, `stop`, `retry`, `pause` and `step` in `actions.js`. `removeMany` there does the removal of `step` for many worktrees.
 
 Home reads the engine through `muster status --json`; `musterEntry` in `model.js` refuses another surface API number.
 

@@ -752,6 +752,7 @@ export function toastOf(result) {
   if (typeof result.refused === "string") return { tone: "stop", title: "That did not run", text: result.refused, sticky: true };
   const d = result.done ?? (typeof result.text === "string" ? result : null);
   if (!d) return null;
+  if (d.title) return { tone: d.bad || d.part ? "stop" : "done", title: d.title, text: d.text, sticky: !!(d.bad || d.part) };
   return d.bad ? { tone: "stop", title: "That failed", text: d.text, sticky: true } : { tone: "done", title: d.text, text: "", sticky: !!d.agent }; // agent: one still runs, and the toast holds the only copy of its command
 }
 // The step an empty tab draws as a button, or null: only an agent step (nextStep gives one only when no agent works and the track is not merged),
