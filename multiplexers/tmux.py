@@ -22,6 +22,13 @@ PROC = Path("/proc")
 START = Path(__file__).with_name('codex-start.sh')  # a Codex with an app-server of its own, in one pane
 # The two endpoints of a Codex server of its own: codex-start.sh's, and the engine's (relay.sockets(), engine plan).
 OWN_SERVER = re.compile(r'unix:///tmp/(fcx\.[A-Za-z0-9]+/s|muster-[0-9]+-[0-9a-f]{8}/codex-[0-9a-f]{16}\.sock)')
+KINDS = ('claude', 'codex', 'pi', 'omp')
+PANES = '\t'.join(('#{socket_path}', '#{pid}', '#{pane_id}', '#{pane_pid}', '#{pane_dead}', '#{pane_current_path}'))
+ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError)
+
+
+class Refused(Exception):
+    """A refusal whose one line a person may read."""
 
 
 def command(*args, env=None, deadline=None, errors=None):
@@ -51,7 +58,7 @@ def select_server(socket):
 def observe(socket, pane, deadline=None):
     if not os.path.isabs(socket) or not re.fullmatch(r'%[0-9]+', pane):
         raise ValueError('invalid tmux address')
-    output = command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
+    output = command('tmux', '-u', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
                      '-F', '#{pid}\t#{pane_id}\t#{pane_pid}\t#{pane_dead}', deadline=deadline)
     server, target, pid, dead = output.split('\t')
     if target != pane or dead != '0' or not server.isdecimal() or not pid.isdecimal():
@@ -61,6 +68,107 @@ def observe(socket, pane, deadline=None):
         raise ValueError('invalid process identity')
     return {'socket': socket, 'server_pid': server, 'server_started': start_time(server, deadline),
             'pane_id': pane, 'pid': pid, 'started': start_time(pid, deadline)}
+
+
+def processes():
+    """{pid: (parent, process group, the terminal's foreground group, command line)} of every process."""
+    table = {}
+    for line in command('ps', '-ww', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,command=',
+                        errors='replace').split('\n'):  # any process may have non-UTF-8 arguments, or U+2028, where splitlines cuts
+        pid, parent, group, foreground, words = line.split(None, 4)
+        table[int(pid)] = (int(parent), int(group), int(foreground), words)
+    return table
+
+
+def within(pid, root, table):
+    """pid is root or a descendant of it."""
+    seen = set()
+    while pid != root and pid in table and pid not in seen:
+        seen.add(pid)
+        pid = table[pid][0]
+    return pid == root
+
+
+def program_is(row, kind, table):
+    """The pane's or block's own program runs `kind`. It says nothing about who else holds the terminal: `owned` does."""
+    words = table[row['pid']][3].split() if row['pid'] in table else []
+    if not words:
+        return False
+    program = os.path.basename(words[0])
+    return bool(program == kind or (re.fullmatch(r'node|bun|python[0-9.]*', program) and len(words) > 1
+                                    and os.path.basename(words[1]).split('.', 1)[0] == kind))
+
+
+def panes():
+    """The panes of the server that tmux itself picks, each once; None when no server runs. Never starts one (-N)."""
+    end = secrets.token_hex(8)  # ends each row: a folder's name may hold a newline, but cannot hold this
+    try:  # -u: with no UTF-8 locale (Home under launchd) tmux writes _ for each other letter of a path
+        done = subprocess.run(['tmux', '-u', '-N', '-f', '/dev/null', 'list-panes', '-a', '-F', PANES + end],
+                              capture_output=True, encoding='utf-8', errors='replace', timeout=10)
+    except FileNotFoundError:
+        return None
+    if done.returncode:
+        if re.search(r'no server running|No such file or directory|Connection refused', done.stderr):
+            return None
+        if 'no current target' in done.stderr:  # a server with no session (exit-empty off)
+            return []
+        raise ValueError('pane list')
+    rows = {}
+    for line in done.stdout.split(end + '\n'):
+        if line:
+            socket, server, pane, pid, dead, cwd = line.split('\t', 5)
+            if dead == '0':
+                rows[pane] = (socket, int(server), pane, int(pid), cwd)  # a window linked into two sessions lists twice
+    return list(rows.values())
+
+
+def agents():
+    """Every live pane whose own program is an agent. A failed read raises: never a shorter list."""
+    found = panes()
+    if found is None:
+        return {'up': False, 'agents': []}
+    if not found:
+        return {'up': True, 'agents': []}
+    server = select_server(found[0][0])
+    table = processes()
+    listed = []
+    for socket, _, pane, pid, cwd in found:
+        kinds = [kind for kind in KINDS if program_is({'pid': pid}, kind, table)]
+        if len(kinds) != 1:
+            continue
+        try:
+            row = observe(socket, pane)
+        except (subprocess.CalledProcessError, ValueError):
+            continue  # the pane ended during the walk
+        if (row['server_pid'], row['server_started']) != (server['server_pid'], server['server_started']):
+            raise ValueError('server changed')
+        if row['pid'] == pid:
+            listed.append({'address': 'tmux:' + json.dumps(row, separators=(',', ':')), 'kind': kinds[0], 'cwd': cwd,
+                           'status': 'unknown', 'pid': pid})  # tmux has no status for an agent
+    if select_server(server['socket']) != server:
+        raise ValueError('server changed')
+    return {'up': True, 'agents': listed}
+
+
+def focus(address, kind):
+    """Show the pane on the terminal that was used last; 0, or 1 with one line of why."""
+    try:
+        if not address.startswith('tmux:') or kind not in KINDS:
+            raise ValueError('address')
+        row = json.loads(address[len('tmux:'):])
+        if observe(row['socket'], row['pane_id']) != row or not program_is(row, kind, processes()):
+            raise ValueError('identity changed')
+    except ERRORS:
+        raise Refused('identity changed') from None
+
+    def run(*args):
+        return command('tmux', '-u', '-N', '-S', row['socket'], '-f', '/dev/null', *args)
+
+    clients = [line.split('\t', 2) for line in run('list-clients', '-F', '#{client_control_mode}\t#{client_activity}\t#{client_name}').splitlines()]
+    clients = [(int(activity), name) for control, activity, name in clients if control != '1']
+    if not clients:
+        raise Refused('no terminal shows this tmux server now; run: tmux attach')
+    run('switch-client', '-c', max(clients)[1], '-t', row['pane_id'])
 
 
 def server_sockets(pid):
@@ -469,7 +577,6 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, mode=
     if (kind not in ('claude', 'codex', 'pi', 'omp') or not os.path.isabs(socket) or not os.path.isabs(cwd)
             or mode not in (None, 'ask', 'auto', 'yolo')):
         raise ValueError('invalid launch')
-    name = 'forge-' + secrets.token_hex(12)
     args = [kind]
     if remote is not None:
         if selected is None or kind != 'codex':
@@ -489,26 +596,44 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, mode=
     # never-ask agent started passes the variable on. `env` execs the agent, so `owned` sees the same process.
     if kind == 'claude' and mode:
         args = ['env', *(['-u', 'FORGE_NEVER_ASK'] if mode == 'ask' else ['FORGE_NEVER_ASK=1']), *args]
+    return new_session(socket, cwd, args, selected, lambda row, **options: owned(row, kind, **options), kind,
+                       observing=remote is not None)
+
+
+def tmux_words(words):
+    """`words` as tmux reads them again from the string it gets from if-shell. In single quotes it strips the indent of a
+    line, drops `# ...` lines and joins at backslash-newline, so each word goes in double quotes."""
+    escapes = str.maketrans({'\\': r'\\', '"': r'\"', '$': r'\$', '~': r'\~', '\n': r'\n', '\r': r'\r', '\t': r'\t'})
+    return ' '.join(f'"{word.translate(escapes)}"' for word in words)
+
+
+def new_session(socket, cwd, command_line, selected, proved, kind, *, path=None, observing=False):
+    """A detached session whose pane runs `command_line`; its row, once `proved` holds for it. `observing` is the
+    bounded strict startup watch of a remote Codex; `path` is the PATH the pane gets."""
+    name = 'forge-' + secrets.token_hex(12)
+    environment = [] if path is None else ['-e', f'PATH={path}']
+    create = ['new-session', '-d', '-s', name, *environment, '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *command_line]
+    metadata = ['set-option', '-pF', '-t', f'={name}:', '@forge-origin', '#{pid}/#{pane_id}/#{pane_pid}']
+    native = tmux_words(create) + ' ; ' + tmux_words(metadata)
+    if selected is not None and len(native.encode()) > 16200:  # tmux refuses a command over 16,384 bytes, if-shell's own words with it
+        raise Refused('the task is too long to start in tmux')
     stage = 'native create'
     try:
-        create = ['new-session', '-d', '-s', name, '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args]
-        metadata = ['set-option', '-pF', '-t', f'={name}:', '@forge-origin', '#{pid}/#{pane_id}/#{pane_pid}']
         if selected is None:
             pane = command('tmux', '-S', socket, '-f', '/dev/null', *create, ';', *metadata)
         else:
-            native = shlex.join(create) + ' ; ' + shlex.join(metadata)
             pane = command('tmux', '-N', '-S', socket, '-f', '/dev/null', 'if-shell', '-F',
                            f"#{{==:#{{pid}},{selected['server_pid']}}}", native, 'display-message -p forge-refused')
             if pane == 'forge-refused':
                 raise ValueError('server changed')
-        deadline = time.monotonic() + 2 if remote is not None else None
+        deadline = time.monotonic() + 2 if observing else None
         stage = 'pane observation'
         row = observe(socket, pane, deadline=deadline)
         if selected is not None and (row['server_pid'] != selected['server_pid'] or row['server_started'] != selected['server_started']):
             raise ValueError('server changed')
         stage = 'origin read'
         def read_origin():
-            return command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
+            return command('tmux', '-u', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
                            '-F', '#{session_name}\t#{pane_start_path}\t#{@forge-origin}', deadline=deadline)
 
         origin = read_origin()
@@ -528,8 +653,8 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, mode=
             raise ValueError('launch outcome uncertain')
         stage = 'direct owner unproved'
         if deadline is None:
-            end = time.monotonic() + (35 if args[0] == 'sh' else 5)  # codex-start.sh waits up to 30 s for its server
-            while not owned(row, kind):
+            end = time.monotonic() + (35 if kind == 'codex' else 5)  # codex-start.sh waits up to 30 s for its server
+            while not proved(row):
                 if time.monotonic() >= end:
                     raise ValueError('launch outcome uncertain')
                 time.sleep(0.05)
@@ -538,7 +663,7 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, mode=
         # Remote Codex can briefly have extra foreground children while starting.
         # Only the unchanged strict owner predicate can establish readiness.
         while time.monotonic() < deadline:
-            ready = owned(row, kind, deadline=deadline)
+            ready = proved(row, deadline=deadline)
             stage = 'startup identity changed'
             if observe(socket, pane, deadline=deadline) != row or read_origin() != origin:
                 raise ValueError('launch outcome uncertain')
@@ -558,6 +683,27 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, mode=
         raise ValueError('launch outcome uncertain')
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         raise LaunchUncertain(f"{name}; {stage}") from None
+
+def start(cwd, kind, argv):
+    """A new session on the running server whose pane's own program is `argv`, the whole command line; its row. Not tied
+    to a dispatcher."""
+    argv = json.loads(argv)
+    if (kind not in KINDS or not os.path.isabs(cwd) or not os.path.isdir(cwd) or not isinstance(argv, list) or not argv
+            or not all(isinstance(word, str) and word for word in argv)):
+        raise ValueError('invalid launch')
+    try:  # display-message answers on a server with no session too, where select_server has no pane to read
+        socket, pid = command('tmux', '-u', '-N', '-f', '/dev/null', 'display-message', '-p', '#{socket_path}\t#{pid}').split('\t')
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        raise Refused('no tmux server runs') from None
+    selected = {'socket': socket, 'server_pid': int(pid), 'server_started': start_time(int(pid))}
+    if len(argv) == 1:
+        argv = ['env', *argv]  # tmux gives a command of one word to a shell
+
+    def proved(row):
+        return program_is(row, kind, processes()) and observe(row['socket'], row['pane_id']) == row
+
+    return new_session(selected['socket'], cwd, argv, selected, proved, kind, path=os.environ.get('PATH', os.defpath))
+
 
 def main():
     options = {}
@@ -610,6 +756,12 @@ def main():
             verify_dispatcher(pane, dispatcher, address)
             selected = {key: pane[key] for key in ('socket', 'server_pid', 'server_started')}
             print(json.dumps(launch(pane['socket'], checkout, worker, model, brief, selected, **options), separators=(',', ':')))
+        elif len(sys.argv) == 2 and sys.argv[1] == 'list':
+            print(json.dumps(agents(), separators=(',', ':')))
+        elif len(sys.argv) == 5 and sys.argv[1] == 'launch':
+            print('tmux:' + json.dumps(start(*sys.argv[2:]), separators=(',', ':')))
+        elif len(sys.argv) == 4 and sys.argv[1] == 'focus':
+            focus(*sys.argv[2:])
         elif len(sys.argv) == 7 and sys.argv[1] == 'launch':
             print(json.dumps(launch(*sys.argv[2:], **options), separators=(',', ':')))
         elif len(sys.argv) == 2 and sys.argv[1] == 'codex-address':
@@ -641,6 +793,10 @@ def main():
         return 1
     except LaunchUncertain as error:
         print(f"tmux: launch outcome uncertain; inspect session {error}", file=sys.stderr)
+        # 2 (only `launch CWD KIND ARGV_JSON`): the pane may be running; the caller must not start another.
+        return 2 if sys.argv[1] == 'launch' and len(sys.argv) == 5 else 1
+    except Refused as error:
+        print(f'tmux: {error}', file=sys.stderr)
         return 1
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         print('tmux: operation refused or outcome uncertain', file=sys.stderr)

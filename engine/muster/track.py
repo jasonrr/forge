@@ -1421,10 +1421,25 @@ def track(args):
                 return 0
             return 1
         if getattr(args, "bind", False) or getattr(args, "resolve", False) or getattr(args, "release", False):
-            if not all((args.multiplexer, args.pane, args.agent, args.reporter)):
+            # only a resolve may name no process: Orca and herdr list agents with no pid
+            if not all((args.multiplexer, args.pane, args.agent)) or not (args.resolve or args.reporter):
                 return 2
             if args.resolve:
-                state, path = resolve_binding(args.multiplexer, args.pane, args.agent, args.reporter)
+                # Home asks every 5 s: no binding is no lookup, and a failed lookup is not logged
+                if args.reporter is None and not binding_path(args.multiplexer, args.pane).exists():
+                    return 1
+                try:
+                    if args.reporter is None:
+                        from . import multiplexers
+
+                        owner = multiplexers.get(args.multiplexer).track_owner(args.pane, args.agent)
+                    else:
+                        owner = native_owner(args.multiplexer, args.pane, args.agent, args.reporter)
+                except Exception:  # noqa: BLE001 - any failure to look is "unknown"
+                    owner = None
+                if not owner:
+                    return 3  # nobody can say now; 2 is a binding that names no track any more (released, or its worktree is gone)
+                state, path = resolve_binding(args.multiplexer, args.pane, args.agent, args.reporter, None, owner)
                 if path:
                     print(path)
                 return {"bound": 0, "absent": 1, "invalid": 2}[state]

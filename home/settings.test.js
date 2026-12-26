@@ -22,7 +22,7 @@ function fixture(first = false) {
       calls.push([cmd, ...args]);
       if (cmd === "muster") {
         const request = JSON.parse(input);
-        if (request.values && !request.check) writes.push(request.values);
+        if (request.values && !request.check) { writes.push(request.values); state.exists = true; } // as muster: a write makes the settings file
         return { code: 0, stdout: JSON.stringify(state) };
       }
       if (cmd === "gh") return { code: 0, stdout: JSON.stringify({ login: "alice", id: 42 }) };

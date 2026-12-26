@@ -20,7 +20,7 @@ export function fakeCore(over = {}, run = () => ({})) {
     agents: () => [],
     agentKinds: async () => null,
     first: "terminal",
-    terminal: () => ({ name: "herdr-app", off: PLACES.terminal.off, says: PLACES.terminal.text }),
+    terminal: () => ({ name: "herdr-app", where: "a Herdr pane", off: PLACES.terminal.off, says: PLACES.terminal.text }),
     setTerminal: () => {},
     kindsOf: async () => [{ key: "claude", name: "Claude Code", run: ["claude"], installed: true }],
     openAgent: async (o) => { opened.push(o); return { folder: o.folder }; },

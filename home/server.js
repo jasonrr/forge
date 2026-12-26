@@ -14,12 +14,15 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { assistantCommand, relayMux } from "./relay.js";
 import { rexMux } from "./rex.js";
+import { tmuxMux } from "./tmux.js";
+import { orcaMux } from "./orca.js";
+import { herdrMux } from "./herdr.js";
 import { fetchHome, makeMachines } from "./machines.js";
 import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
 import { releaseOf, age, toastOf, countKnown, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, REFUSED, modelsOf, noModels, MOCK_ID, pickedModel, lead, withLabels, slugify, sameRepo, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
+  MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, NONE_PROVEN, REFUSED, modelsOf, noModels, MOCK_ID, pickedModel, lead, withLabels, slugify, sameRepo, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -84,7 +87,7 @@ function stepOf(lane, row, { here, started = () => false, agents = null }) {
     const a = agentOf(row, s, agents);
     if (!a) return null;
     if (a.mux === "relay") return { label: OPEN_AGENT, href: trackHref(here.root, row.item.path, "chat") };
-    // raise: an agent of another terminal program than the Herdr app: the tap brings it to the front, also from a browser outside Herdr
+    // raise: an agent of another terminal program than the Herdr app: the tap shows it in its program, also from a browser outside Herdr
     return { label: OPEN_AGENT, post: "/focus", fields: { key: row.key, repo: here?.root ?? "" }, ...(a.mux && a.mux !== "herdr-app" ? { raise: true } : {}) };
   }
   if (how !== "post") return null;
@@ -121,9 +124,9 @@ const STILL = {
   "/focus": "The tab of this agent is still being opened. Wait, then look again.",
 };
 
-// The Terminal place's program, from muster's own multiplexer setting: Rex, else the Herdr app (no other one has a terminal file yet).
+// The Terminal place's program, from muster's own multiplexer setting: its own file, else the Herdr app (herdr-core, relay).
 // A read that gives no value changes nothing: one failed read must not move Terminal from Rex to the Herdr app.
-export const pickTerminal = async (A) => { const v = await multiplexerOf(A); if (v) A.setTerminal(v === "rex" ? "rex" : "herdr-app"); };
+export const pickTerminal = async (A) => { const v = await multiplexerOf(A); if (v) A.setTerminal(["rex", "tmux", "orca", "herdr"].includes(v) ? v : "herdr-app"); };
 
 // The id the app gave a tap (the form field `tap`), or null for anything that is not a UUID. It is only a label in the progress events: nothing is looked up by it.
 // Threat: a value from a form that is written into an event stream could end the event and start one of its own.
@@ -167,7 +170,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // ponytail: in memory, so a restart of the server forgets it; an agent that stopped with a plain-text question reads as done. A label on the terminal when that hurts.
   const taps = new Map();
   const tapped = (key, what, agent) => taps.set(`${key}\n${what}`, { key, what, at: Date.now(), address: agent?.address ?? null, mux: agent?.mux });
-  const atWork = (t) => t.address !== null && A.agents(null).some((a) => sameAgent(a, t) && (a.status === "working" || a.status === "blocked"));
+  const atWork = (t) => t.address !== null && A.agents(null).some((a) => sameAgent(a, t) && ["working", "blocked", "unknown"].includes(a.status)); // unknown: nobody can say it stopped
   const started = (key, what = "") => [...taps.values()].some((t) => t.key === key && (Date.now() - t.at < 60000 || (t.what === what && atWork(t))));
   // The step a tap's work is at now, told to every open page: the app that sent the tap knows it by its id, and any other one ignores it. A tap with no id says nothing.
   // A page can send a tap before its stream is open, or while it opens another one: running holds each tap until its answer, and a stream that opens gets their steps (#894).
@@ -283,7 +286,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return a ? A.offOf(a.mux) : A.up("terminal") ? null : placeWords("terminal").off;
   };
   const hasChat = (row) => { const c = chatOf(row); return !!c && c.state !== "gone"; };
-  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), why: placeWords(A.first).off, tab: tabOff(lane, row, here, A.agents(null)), started, agents: A.agents(null), extra, chat: here && row.item?.path && hasChat(row) ? trackHref(here.root, row.item.path, "chat") : null });
+  // Why the server's own place can open no agent now, or null. A list that is not known yet changes nothing.
+  const ownOff = () => {
+    if (!A.up()) return placeWords(A.first).off;
+    const kinds = core.agentList(null) ?? [];
+    return kinds.some((a) => a.why) && !kinds.some((a) => a.installed) ? NONE_PROVEN : null;
+  };
+  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: !ownOff(), why: ownOff(), tab: tabOff(lane, row, here, A.agents(null)), started, agents: A.agents(null), extra, chat: here && row.item?.path && hasChat(row) ? trackHref(here.root, row.item.path, "chat") : null });
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
@@ -326,7 +335,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
     const steps = rowActs(lane, row, here, extra), paused = started(tapKey(row), "pause");
-    const pause = !pausable(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : !A.up() ? { label: "Pause → issue", off: placeWords(A.first).off } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
+    const pause = !pausable(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : ownOff() ? { label: "Pause → issue", off: ownOff() } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
     return { lane, row, place, relay, text, detail, edit, steps, acts: [...steps, ...pause], step: rowAction(lane, row, here).step };
   };
   // The dev-loop text of a repository with no row, which only its icon needs: the text that is kept, or null. No draw waits for it: the read runs beside the draw, one at a time, and a later draw has what it gave.
@@ -438,22 +447,29 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   const onChange = async () => { await A.look().catch(() => {}); await check(); follower?.sync(); };
 
-  const startedText = (folder, how = A.first) => ({ text: `Agent started in ${folder}. ${how === "forge" ? "It runs in Forge, with no terminal window. Chat with it here." : `It runs in ${A.terminal().name === "rex" ? "a Rex block" : "a Herdr pane"} on this machine. You can also chat with it here.`}`, bad: false });
+  const startedText = (folder, how = A.first) => ({ text: `Agent started in ${folder}. ${how === "forge" ? "It runs in Forge, with no terminal window. Chat with it here." : `It runs in ${A.terminal().where} on this machine. You can also chat with it here.`}`, bad: false });
   // The agent kinds installed for the server's own place. Only a list that is not known yet gives CLAUDE; a known list with none installed is empty.
   const ownKinds = () => { const k = core.agentList(null); return k?.length ? k.filter((a) => a.installed) : [CLAUDE]; };
   const kindsNow = () => { const k = ownKinds(); return k.length ? k : [CLAUDE]; };
-  // The two places an agent opens. openerOf: the agent kinds one place can start now, and why it can start none (off), or null.
+  // The two places an agent opens. openerOf: the agent kinds one place can start now, those not proven there (unproven, each with its why), and why it can start none (off), or null.
   const HOWS = ["terminal", "forge"];
   const openerOf = async (how) => {
-    const kinds = how === A.first ? ownKinds() : ((await A.kindsOf(how).catch(() => null)) ?? []).filter((a) => a.installed);
-    return { how, kinds, off: !A.up(how) ? placeWords(how).off : kinds.length ? null : NO_KIND };
+    const all = how === A.first ? core.agentList(null) ?? [] : (await A.kindsOf(how).catch(() => null)) ?? [];
+    const kinds = how === A.first ? ownKinds() : all.filter((a) => a.installed), unproven = all.filter((a) => a.why);
+    return { how, kinds, unproven, off: !A.up(how) ? placeWords(how).off : kinds.length ? null : unproven.length ? NONE_PROVEN : NO_KIND };
   };
+  // Every kind the dialog's terminal and Forge places list: those installed for some place, then those only known as not proven. Each once.
+  const listed = (sand) => [...sand.kinds, ...sand.openers.flatMap((o) => o.unproven)].filter((a, i, all) => all.findIndex((b) => b.key === a.key) === i);
+  // Why a place cannot start a kind: that it is not proven there, when the place said so.
+  const offIn = ({ how, unproven }, a) => unproven.find((k) => k.key === a.key)?.why ?? notHere(how, a.name);
   // A Sandboxed start. kinds: every agent kind that is installed for some place, once, as the first open place knows it (#862: the server's own place alone can miss one).
+  // A draft's run opens no agent, so a kind that is only not proven in a terminal (it has a why, and is installed) counts as installed.
   // With no draft an agent opens to start the run: howOf(kind) is the place it opens in, the first one (the server's own first) that is up and can start that kind,
   // and why(kind) the reason when there is none (#859). A draft's run opens no agent, so no place's kinds hold it.
   const sandOf = async ({ draft, muster }) => {
     const openers = await Promise.all([A.first, ...HOWS.filter((how) => how !== A.first)].map(openerOf)), open = openers.filter((o) => !o.off);
-    const kinds = [...open, ...openers.filter((o) => o.off)].flatMap((o) => o.kinds).filter((a, i, all) => all.findIndex((b) => b.key === a.key) === i);
+    const unproven = draft ? openers.flatMap((o) => o.unproven).map(({ why: _, ...k }) => ({ ...k, installed: true })) : [];
+    const kinds = [...[...open, ...openers.filter((o) => o.off)].flatMap((o) => o.kinds), ...unproven].filter((a, i, all) => all.findIndex((b) => b.key === a.key) === i);
     const howOf = (a) => (draft ? null : open.find((o) => o.kinds.some((k) => k.key === a.key))?.how ?? null), why = (a) => (draft || howOf(a) ? null : noPlace(a.name));
     return { openers, kinds, howOf, why, off: !muster ? PLACES.sandboxed.off : !kinds.length ? NO_KIND : kinds.every(why) ? NO_OPENER : null };
   };
@@ -485,10 +501,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return { repo, draft, issues, text: dl?.text ?? null, places: await placesOf({ draft, muster: !!core.musterOf(null)?.starts }),
       agent: sent.agent ?? pickAgent(kindsNow())?.key, how: sent.how, way: wayOf(["full-access", "sandboxed"].includes(sent.way) ? sent.way : null, dl?.buildWith ?? null), mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null) };
   };
-  // Every place of the Start dialog, also one that is off: { key, kinds, off }. Each has every kind that is installed for some place: one it cannot start is sent off with its reason, never left out (#861).
+  // Every place of the Start dialog, also one that is off: { key, kinds, off }. Each has every kind that is installed for some place: one it cannot start is sent off with its reason, never left out (#861). Terminal and Forge also list each kind that is not proven.
   const placesOf = async ({ draft, muster }) => {
     const sand = await sandOf({ draft, muster });
-    return [...HOWS.map((how) => sand.openers.find((o) => o.how === how)).map(({ how, kinds, off }) => ({ key: how, off, kinds: sand.kinds.map((a) => kinds.find((k) => k.key === a.key) ?? { ...a, off: notHere(how, a.name) }) })),
+    return [...HOWS.map((how) => sand.openers.find((o) => o.how === how)).map((o) => ({ key: o.how, off: o.off, kinds: listed(sand).map((a) => o.kinds.find((k) => k.key === a.key) ?? { ...a, off: offIn(o, a) }) })),
       { key: "sandboxed", off: sand.off, kinds: sand.kinds.filter((a) => canStartRun({ muster: true, kind: kindFor(a.key) })).map((a) => ({ ...a, off: sand.why(a) })) }];
   };
   // Those facts as data, with the defaults: the place, the mode, and the agent kind of each place (on). The place is the wanted one, also when it is off: no other place is chosen for the person.
@@ -520,13 +536,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!HOWS.includes(named)) return back("That place is not known. Nothing started.", "place");
       // Sandboxed names no place: with no draft its agent opens in a place that is up and can start the picked kind, else the start is refused with the reason GET /api/start gave.
       const sand = sandboxed ? await sandOf({ draft: slug, muster: !!core.musterOf(null)?.starts }) : null;
-      const { kinds, off } = sand ?? await openerOf(named);
+      const opener = sand ?? await openerOf(named), { kinds, off } = opener;
       if (off) return back(off, "place");
       const agent = kinds.find((a) => a.key === form.get("agent")) ?? (form.get("agent") ? null : pickAgent(sand ? kinds.filter((a) => !sand.why(a)) : kinds) ?? CLAUDE);
       if (agent && sand?.why(agent)) return back(sand.why(agent), "kind");
       const how = (agent && sand?.howOf(agent)) || named;
-      const name = agent || sandboxed ? null : (await sandOf({ muster: true })).kinds.find((a) => a.key === form.get("agent"))?.name; // the name of a kind that is installed for the other place
-      if (!agent) return back(name ? notHere(how, name) : "That agent is not installed now. Pick again.", "kind"); // never another kind in its place: the model radio the form sent is the other kind's
+      const listedKind = agent || sandboxed ? null : listed(await sandOf({ muster: true })).find((a) => a.key === form.get("agent")); // a kind the dialog showed here, off
+      if (!agent) return back(listedKind ? offIn(opener, listedKind) : "That agent is not installed now. Pick again.", "kind"); // never another kind in its place: the model radio the form sent is the other kind's
       const dl = await core.devLoop(repo.root, null, script);
       const mode = MODES.some(([k]) => k === form.get("mode")) ? form.get("mode") : modeFor(null, dl?.fileMode ?? null);
       const sent = form.get("custom") === "1" ? form.get("model." + agent.key) || null : null, loop = dl?.text ?? null;
@@ -978,7 +994,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const p = await pickedOf(form, rootOf(was, here)); if (p.refused) return gone(p.refused);
       if (was && started(tapKey(was), "pause")) return gone("That was started already."); // the tap memory is web Home's own
       let row = null; // the loader core reads the engine first, then asks for the track: a run can own the worktree since the last read
-      const r = await core.pause(() => { row = A.up() ? rowNow() : null; return row?.item ?? null; }, { branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, script, on: null, call });
+      const r = await core.pause(() => { row = ownOff() ? null : rowNow(); return row?.item ?? null; }, { branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, script, on: null, call });
       if (r.refused) return gone(r.refused);
       if (!r.done.bad || r.done.uncertain) tapped(tapKey(row), "pause", r.done.opened); // the key of the row's next step: for a minute, Pause and the step stop each other. uncertain: the agent may run
       tell(r.done.bad ? { text: r.done.text, bad: true } : startedText(r.done.folder));
@@ -1199,8 +1215,8 @@ const listen = (server, port) => new Promise((resolve, reject) => { server.once(
 // The multiplexer files. The first one's place is the default an agent opens in: what a start that names no place, the row's next step, Pause and a conflict agent use. The others list their agents too, Start work can name a place (how), and muster's setting picks the file of the Terminal place (pickTerminal).
 export function muxes(multiplexer, exec, env) {
   if (multiplexer !== undefined && multiplexer !== "herdr-app" && multiplexer !== "relay") throw new Error("--multiplexer is herdr-app or relay");
-  const app = herdrApp(exec, env), relay = relayMux(exec), rex = rexMux(exec, env);
-  return multiplexer === "relay" ? [relay, app, rex] : [app, relay, rex];
+  const app = herdrApp(exec, env), relay = relayMux(exec), others = [rexMux, tmuxMux, orcaMux, herdrMux].map((make) => make(exec, env));
+  return multiplexer === "relay" ? [relay, app, ...others] : [app, relay, ...others];
 }
 
 // --link <name>=<address>, any number of times: the other machines' web Homes, shown in Home's bar, and their rows shown in Home (machines.js). Throws on a value that is not a name and an http(s) address.

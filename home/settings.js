@@ -35,11 +35,12 @@ const display = (key, value) => {
 };
 const diff = (key, old, next) => labels[key] + " · " + display(key, old) + " → " + display(key, next);
 
-// muster's own multiplexer setting; null: no muster, or a read that failed.
+// muster's own multiplexer setting; null: no muster, a read that failed, or no settings file (its value is then the engine's default, which nobody chose).
 export async function multiplexerOf(A) {
   try {
     const r = await A.exec("muster", ["settings"], { input: "{}" });
-    return (r.code === 0 && JSON.parse(r.stdout).values?.multiplexer) || null;
+    const out = r.code === 0 ? JSON.parse(r.stdout) : null;
+    return (out && out.exists !== false && out.values?.multiplexer) || null;
   } catch { return null; }
 }
 

@@ -98,7 +98,9 @@ A repository whose issues could not be read keeps its heading in the Backlog, wi
 
 Start work is off only with no repository or while no place can open an agent (`startOff`; `up` in `/api/home` and `/api/backlog` is true when any place, a terminal or Forge, can), never because of the engine.
 
-A button that needs the server's default place (a row's next step, Pause; not Remove worktree, which opens no agent) stays where it is while that place is down, and so does Open agent while the agent's own program does not answer (`offOf` in `adapter.js`; inside Herdr, a Herdr agent while no Herdr window is open): the server sends it as `{ label, off }`, its reason and nothing to post (`offAct` in `server.js`), the page draws it disabled, and the open part of the row says the reason in words. It is never left out.
+A button that needs the server's default place (a row's next step, Pause; not Remove worktree, which opens no agent) stays where it is while that place can open no agent (`ownOff` in `server.js`: it is down, or every agent kind installed there is not proven, `NONE_PROVEN`), and so does Open agent while the agent's own program does not answer (`offOf` in `adapter.js`; inside Herdr, a Herdr agent while no Herdr window is open): the server sends it as `{ label, off }`, its reason and nothing to post (`offAct` in `server.js`), the page draws it disabled, and the open part of the row says the reason in words. It is never left out.
+
+An agent whose program tells no status (`unknown`: tmux, and at times the Herdr TUI and Orca) reads "open" (`statusWord` in `model.js`), and its row's step is Open agent, so no second agent starts in its worktree.
 
 The pictures of the states are in `icons.js` and take their colours from classes, because the CSP refuses a `style`.
 

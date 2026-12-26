@@ -1,4 +1,5 @@
 """track: muster track makes the record of a Full access run for a linked worktree."""
+import argparse
 import json
 import os
 import subprocess
@@ -306,6 +307,20 @@ def test_native_binding_follows_explicit_moves(machine, tree, monkeypatch):
     assert track.resolve_binding("orca", "p", "codex", 42) == ("bound", str(tree["main"]))
     owner["started"] = "replacement"
     assert track.resolve_binding("orca", "p", "codex", 42) == ("absent", None)
+
+
+def test_resolve_with_no_reporter_finds_the_same_owners_binding(machine, tree, monkeypatch, capsys):
+    from muster import multiplexers
+
+    owner = {"multiplexer": "orca", "pane": "p", "pid": 42, "started": "start"}
+    monkeypatch.setattr(track, "native_owner", lambda mux, pane, kind, reporter: owner if reporter else None)
+    monkeypatch.setattr(multiplexers.get("orca"), "track_owner", lambda pane, kind, reporter=None: dict(owner))
+    args = argparse.Namespace(resolve=True, multiplexer="orca", pane="p", agent="codex", reporter=None, cwd=None)
+    assert track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    assert track.track(args) == 0
+    assert capsys.readouterr().out == f"{tree['wt']}\n"
+    owner.update(pid=43, started="new")
+    assert track.track(args) == 1
 
 
 def test_native_binding_refuses_unverified_reporter(machine, tree, monkeypatch):
