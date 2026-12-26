@@ -17,3 +17,7 @@ Keep shipped behavior unchanged. Use the existing Git fixtures and crash walks. 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 75b5f4c9 — deviation: none — not fixed: none
