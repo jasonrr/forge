@@ -66,7 +66,7 @@ General settings apply to the machine, except for the theme, which belongs to th
 | Mark an activation done | `muster activated <run> --unverified` |
 | Start a Sandboxed run | `muster launch` with `--design`, `--plan`, `--brief` or `--bug` |
 | Relay chat: send, stop, force, unqueue, answer, restart, end | `muster relay send`, `cancel`, `force`, `unqueue`, `answer`, `restart`, `end` |
-| Remove worktree | `git worktree remove` and `git branch -d`, never with force |
+| Remove worktree, Remove worktrees… | `git worktree remove` and `git branch -d`, never with force, then `muster relay end` for the track's agents in Forge |
 | Start work, Pause, a row's next step | Opens an agent through the multiplexer with the matching skill |
 | Open agent | Inside Herdr, sets the label `forge.open` on the agent's terminal and runs `agent.focus`. In another browser, opens the track's Chat tab, or is disabled with its reason when there is no live chat. For a Rex, tmux, Orca or Herdr TUI agent, shows it in that program on the Mac (in another browser, only when there is no live chat) |
 | Save a design or plan | Writes the file in the track's worktree, through `save-document.py` (needs `python3`) |

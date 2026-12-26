@@ -18,6 +18,7 @@ export function fake(run = () => ({ code: 0, stdout: "", stderr: "" }), over = {
     readText: async (path) => { throw new Error("no file " + path); },
     folders: async () => ({ groups: [], machines: [], ready: true }),
     agents: () => [],
+    missed: () => [],
     agentKinds: async () => null,
     openAgent: (o) => { opened.push(o); },
     ...over,
@@ -834,7 +835,7 @@ test("step, Remove worktree: Home runs git itself and starts no agent (#915)", a
   x = await tap(merged, git({ remove: no("fatal: cannot remove a locked working tree;\nuse 'remove -f -f' to override or unlock first") }));
   assert.deepEqual(x.r, { done: { text: "The worktree was not removed: cannot remove a locked working tree", bad: true } });
   x = await tap(merged, git({ "-d": no("error: the branch 'feat/x' is not fully merged\nhint: run 'git branch -D feat/x'") }));
-  assert.deepEqual(x.r, { done: { text: "Worktree removed. Branch feat/x stays: the branch 'feat/x' is not fully merged", bad: false } });
+  assert.deepEqual(x.r, { done: { text: "Worktree removed. Branch feat/x stays: the branch 'feat/x' is not fully merged", bad: false, branch: "Branch feat/x stays: the branch 'feat/x' is not fully merged" } });
   x = await tap(merged, git({ "-d": no("warning: not deleting branch 'feat/x' that is not yet merged to\n         'refs/remotes/origin/feat/x', even though it is merged to HEAD\nerror: the branch 'feat/x' is not fully merged") }));
   assert.match(x.r.done.text, /stays: the branch 'feat\/x' is not fully merged$/); // the reason, not the warning before it
   x = await tap(merged, git({ "-d": no("error: branch 'feat/x' not found") }));
@@ -846,15 +847,76 @@ test("step, Remove worktree: Home runs git itself and starts no agent (#915)", a
   assert.deepEqual(changes(x.e), both);
   x = await tap(aTrack({ ahead: 0, branch: "(detached)" }), git({}, ""), "flight", { branch: "(detached)" }); // no branch is known
   assert.deepEqual(x.r, { done: { text: "Worktree removed.", bad: false } });
+  // Its relay agents end after the folder is gone. A terminal's agent stays, and so does a relay that moved to another worktree.
+  const manned = aTrack({ merged: true, agents: [{ address: "ab12", status: "idle", mux: "relay", track: "/w/x" }, { address: "t1", status: "idle", mux: "herdr-app" }, { address: "cd34", status: "idle", mux: "relay", track: "/elsewhere" }] });
+  const relayed = (answer, over) => (cmd, args) => (cmd === "muster" && args[1] === "end" ? answer : git(over)(cmd, args)), ends = (e) => e.f.calls.filter((c) => c.cmd === "muster" && c.args[1] === "end");
+  x = await tap(manned, relayed(ok("")));
+  assert.deepEqual(x.r, { done: { text: "Worktree removed. Branch feat/x deleted.", bad: false } }); assert.deepEqual(ends(x.e).map((c) => c.args), [["relay", "end", "ab12", "--track", "/w/x"]]);
+  assert.ok(x.e.f.calls.indexOf(ends(x.e)[0]) > x.e.f.calls.findIndex((c) => c.cmd === "git" && c.args.includes("remove")));
+  x = await tap(manned, relayed(ok(""), { remove: no("fatal: '/w/x' contains modified or untracked files") })); assert.deepEqual(ends(x.e), []);
+  const alive = "Its agent did not stop: the relay did not end (muster relay end ab12)";
+  x = await tap(manned, relayed({ code: 1, stdout: "the relay did not end", stderr: "" }));
+  assert.deepEqual(x.r, { done: { text: `Worktree removed. Branch feat/x deleted. ${alive}`, bad: false, agent: alive } });
+  x = await tap(manned, relayed({ code: 1, stdout: "the relay did not end", stderr: "" }, { "-d": no("error: the branch 'feat/x' is not fully merged") }));
+  const stays = "Branch feat/x stays: the branch 'feat/x' is not fully merged";
+  assert.deepEqual(x.r, { done: { text: `Worktree removed. ${stays}. ${alive}`, bad: false, agent: alive, branch: stays } });
+  for (const said of ["no such relay", "This relay changed tracks. Load the track again."]) assert.equal((await tap(manned, relayed({ code: 1, stdout: said + "\n", stderr: "" }))).r.done.agent, undefined, said); // nothing of this track runs
+  x = await tap(manned, (cmd, args) => { if (cmd === "muster" && args[1] === "end") throw Object.assign(new Error("Command failed: muster relay end\nmore"), { killed: true }); return git()(cmd, args); });
+  assert.equal(x.r.done.agent, "Its agent did not stop: muster did not answer in 30 s (muster relay end ab12)");
+  // An agent that was not read, and a worktree inside this one: nothing goes.
+  for (const [item, name] of [[manned, "herdr-app"], [aTrack({ merged: true, run: { card: "c9", branch: "feat/x", runState: "live", actor: "cleanup" } }), "relay"]]) {
+    const e = engineOf([], [], git(), { missed: () => [name] }), res = await e.L.step(rowOf(item, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x" });
+    assert.equal(res.refused, "Home could not read its agent now. Nothing ran."); assert.deepEqual(changes(e), []);
+  }
+  for (const inside of [ok("worktree /r\n\nworktree /w/x\n\nworktree /w/x/.claude/worktrees/n\n"), bad]) { x = await tap(merged, git({ list: inside })); assert.match(x.r.refused, /Nothing ran\.$/); assert.deepEqual(changes(x.e), []); }
   assert.match((await tap(merged, git({}, "feat/other"))).r.refused, /^That worktree is now on feat\/other/);
   assert.match((await tap(aTrack({ ahead: 1 }), git(), "flight")).r.refused, /This row changed/);
+});
+
+test("removeMany: one read of the engine, every check for each worktree, and one that is kept stops nothing", async () => {
+  const live = { kind: "full-access", backend: "files", runState: "live", actor: "cleanup" }, relay = (status) => [{ address: "ab12", status, mux: "relay" }];
+  // git: the branch each worktree is on now; over(args, cwd) gives another answer. ends: what muster relay end gives.
+  const git = (over = () => null, ends = ok("")) => (cmd, args, opts) => {
+    if (cmd === "muster") return ends;
+    if (cmd !== "git") return bad;
+    return over(args, opts.cwd) ?? ok(args.includes("--show-current") ? `feat/${opts.cwd.split("/").pop()}\n` : "");
+  };
+  const at = (name, over = {}) => ({ lane: { key: "done" }, row: { key: name, title: name.toUpperCase(), item: aTrack({ path: `/w/${name}`, branch: `feat/${name}`, merged: true, ...over }) } });
+  const run = async (rows, keys, answer = git(), { readOk = true, waiting = false } = {}) => {
+    const e = engineOf([], [], answer, {}, readOk), said = []; let looks = 0;
+    const r = await e.L.removeMany((key) => rows.find((x) => x.row.key === key) ?? null, keys.map((key) => ({ key, branch: `feat/${key}`, waiting })),
+      { call: { ...e.f.call, say: (t) => said.push(t) }, look: async () => { looks++; } });
+    return { r, e, said, looks, removes: gitCalls(e).filter((c) => c.args.includes("remove")).map((c) => c.args.at(-1)), ends: e.sent().filter((a) => a[1] === "end") };
+  };
+  const dirty = { code: 128, stdout: "", stderr: "fatal: '/w/b' contains modified or untracked files, use --force to delete it" };
+  let x = await run([at("a"), at("b"), at("c")], ["a", "b", "c"], git((args) => (args.includes("remove") && args.at(-1) === "/w/b" ? dirty : null)));
+  assert.deepEqual(x.r, { removed: 2, kept: ["B: it has changes that are not committed."], left: [] });
+  assert.equal(x.e.reads(), 1); assert.equal(x.looks, 3);
+  assert.deepEqual(x.said, [1, 2, 3].map((n) => `Removing worktree ${n} of 3…`));
+  x = await run([at("busy", { agents: relay("working") }), at("moved")], ["gone", "busy", "moved"], git((args, cwd) => (cwd === "/w/moved" && args.includes("--show-current") ? ok("feat/other\n") : null)));
+  assert.equal(x.r.removed, 0); assert.deepEqual(x.removes, []);
+  assert.deepEqual(x.r.kept.slice(0, 2), ["feat/gone: its row changed, so nothing ran for it.", "BUSY: its row changed, so nothing ran for it."]);
+  assert.match(x.r.kept[2], /^MOVED: That worktree is now on feat\/other/);
+  const asks = at("a", { run: live, agents: relay("blocked") });
+  x = await run([asks], ["a"]); // the list did not show its question
+  assert.deepEqual(x.r, { removed: 0, kept: ["A: its agent has a new question."], left: [] }); assert.deepEqual([x.removes, x.ends], [[], []]);
+  x = await run([asks], ["a"], git(), { waiting: true });
+  assert.deepEqual(x.r, { removed: 1, kept: [], left: [] }); assert.deepEqual(x.ends, [["relay", "end", "ab12", "--track", "/w/a"]]);
+  x = await run([at("a"), at("b")], ["a", "b"], git((args, cwd) => { if (cwd === "/w/a" && args.includes("--show-current")) throw new Error("boom"); return null; }));
+  assert.equal(x.r.removed, 1); assert.match(x.r.kept[0], /^A: /); assert.deepEqual(x.removes, ["/w/b"]);
+  const e = engineOf([], [], git()), r = await e.L.removeMany(() => at("a"), [{ key: "a", branch: "feat/a", waiting: false }, { key: "b", branch: "feat/b", waiting: false }], { look: async () => { throw new Error("no window"); } });
+  assert.deepEqual(r, { removed: 0, kept: ["feat/a: no window", "feat/b: no window"], left: [] });
+  x = await run([at("a")], ["a"], git(), { readOk: false });
+  assert.match(x.r.refused, /could not be read/); assert.deepEqual([gitCalls(x.e), x.looks], [[], 0]);
+  x = await run([at("a", { agents: relay("idle") }), at("b")], ["a", "b"], git((args, cwd) => (cwd === "/r" && args.includes("-d") && args.at(-1) === "feat/b" ? { code: 1, stdout: "", stderr: "error: the branch 'feat/b' is not fully merged" } : null), { code: 1, stdout: "the relay did not end", stderr: "" }));
+  assert.deepEqual(x.r, { removed: 2, kept: [], left: ["A: Its agent did not stop: the relay did not end (muster relay end ab12)", "B: Branch feat/b stays: the branch 'feat/b' is not fully merged"] });
 });
 
 // The human's request of 2026-12-13: a part that stays in a shared file says that it can move out, and when. Do not delete the comment; move it with the code.
 test("the engine actions are in actions.js, and load.js keeps none", () => {
   const a = src("./actions.js"), l = src("./load.js");
   assert.match(a, /The engine actions of Home \(docs\/decisions\/2026-12-13-home-engine-actions\.md\)/);
-  for (const name of ["answer", "reply", "interrupt", "approve", "archive", "retry", "pause", "step"]) { assert.match(a, new RegExp(`^ +async ${name}\\(`, "m"), name); assert.doesNotMatch(l, new RegExp(`^ +async ${name}\\(`, "m"), name); }
+  for (const name of ["answer", "reply", "interrupt", "approve", "archive", "retry", "pause", "step", "removeMany"]) { assert.match(a, new RegExp(`^ +async ${name}\\(`, "m"), name); assert.doesNotMatch(l, new RegExp(`^ +async ${name}\\(`, "m"), name); }
   assert.match(l, /\.\.\.engineActions\(A\)/);
   assert.doesNotMatch(a, /from "(herdr|gpui-kit|gpui-base|fs|fs\/promises|node:[^"]*)"/); // as load.js: no module of Herdr or Node
   assert.deepEqual([...a.matchAll(/from "([^"]+)"/g)].map((m) => m[1]), ["./model.js"]); // it imports nothing but model.js

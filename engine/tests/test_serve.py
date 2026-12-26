@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import cli, core, relay, serve
+from muster import cli, core, relay, release, runs, serve, track
 
 FAKE = str(Path(__file__).with_name("fake_acp.py"))
 FIXTURE = Path(__file__).parent / "contract" / "relay" / "list.json"
@@ -816,3 +817,100 @@ def test_handler_reply_times_out_for_nonreading_client(handler, monkeypatch):
         client.close()
         thread.join(2)
         connection.close()
+
+
+@pytest.fixture
+def finished(world, tmp_path, monkeypatch):
+    """A real checkout with an idle relay in it, whose worktree is then removed the way Home removes one (git, nothing else)."""
+    main = make_repo(tmp_path / "main")
+    git = ["git", "-C", main, "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "one"], check=True)
+    tree = tmp_path / "tree"
+    subprocess.run([*git, "worktree", "add", "-q", "-b", "feat/x", str(tree)], check=True)
+    id = started(str(tree))
+    assert relay.call({"op": "send", "id": id, "text": "hello"})["ok"]
+    end = time.time() + 5
+    while relay.registry(id)["turns"] < 1 or relay.registry(id)["state"] != "idle":
+        assert time.time() < end, relay.registry(id)
+        time.sleep(0.02)
+
+    def record(card="t_1", **fields):
+        core.save_json(runs.run_dir(card) / "run.json", {
+            "card": card, "repo": "o/r", "branch": "feat/x", "kind": track.KIND, "nonce": "n", "worktree": str(tree),
+            "clone": main, "retired": {"reason": "worktree gone", "at": int(time.time()) + 1, "archived": True}, **fields})
+
+    record()
+    subprocess.run([*git, "worktree", "remove", str(tree)], check=True)
+    return id, record, [*git, "worktree", "add", "-q", str(tree), "feat/x"]
+
+
+def later():
+    return time.time() + serve.REMOVED_IDLE + 1
+
+
+def test_a_flush_ends_the_idle_relay_of_an_archived_run_whose_worktree_is_removed(finished, monkeypatch):
+    id, _, _ = finished
+    session = relay.registry(id)["session"]
+    monkeypatch.setattr(serve, "REMOVED_IDLE", -1)
+    monkeypatch.setattr(release, "tick", lambda: None)
+    runs.flush()
+    entry = relay.registry(id)
+    assert entry["state"] == "gone" and entry["why"] == "ended" and not serve.sock(id).exists()
+    assert entry["session"] == session  # the record stays, so its chat can still be found
+
+
+def test_a_relay_is_kept_while_any_proof_that_its_work_is_over_is_missing(finished):
+    id, record, add = finished
+
+    def kept(now=None):
+        serve.end_removed(later() if now is None else now)
+        return relay.registry(id)["state"] == "idle"
+
+    assert kept(time.time())  # idle for a moment only
+    record(retired=None)
+    assert kept()  # its run is not archived
+    record()
+    record("t_2", retired=None)
+    assert kept()  # another run of the same worktree goes on
+    record("t_2")
+    subprocess.run(add, check=True)
+    assert kept()  # the worktree is there again
+    subprocess.run([*add[:-4], "remove", add[-2]], check=True)
+    for card in ("t_1", "t_2"):
+        record(card, worktree="/elsewhere")
+    assert kept()  # no run names its worktree: a session a person started
+    record()
+    core.save_json(relay.folder() / f"{id}.json", {**relay.registry(id), "state": "working"})
+    serve.end_removed(later())
+    assert relay.ask(serve.sock(id), {"op": "status"})["state"] == "idle"  # recorded as at work: not asked to end
+    core.save_json(relay.folder() / f"{id}.json", {**relay.registry(id), "state": "idle"})
+    record(retired={"reason": "worktree gone", "at": 1, "archived": True})
+    assert kept()  # archived before the relay started: an earlier worktree at the same path
+    record()
+    (runs.run_dir("t_2") / "run.json").write_text("{torn")
+    assert kept()  # an unreadable run can be the one that goes on
+    record("t_2", worktree="/elsewhere")
+    core.save_json(relay.folder() / f"{id}.json", {**relay.registry(id), "cwd": add[2]})
+    assert kept()  # it started in another folder, which is still there
+    core.save_json(relay.folder() / f"{id}.json", {**relay.registry(id), "cwd": add[-2]})
+    core.save_json(relay.folder() / "0bad.json", {**relay.registry(id), "id": "0bad", "at": "x"})
+    assert not kept()  # every proof is there, and a bad record before it does not stop the sweep
+
+
+def test_a_relay_is_kept_while_git_still_has_its_worktree(finished):
+    id, record, add = finished
+    git, tree = add[:-5], Path(add[-2])
+    subprocess.run(add, check=True)
+    git_dir = Path(subprocess.run(["git", "-C", str(tree), "rev-parse", "--absolute-git-dir"], check=True, capture_output=True,
+                                  text=True).stdout.strip())
+    (git_dir / "muster-card.nonce").write_text("n\n")
+    subprocess.run([*git, "worktree", "move", str(tree), str(tree) + "-moved"], check=True)
+    serve.end_removed(later())
+    assert relay.registry(id)["state"] == "idle"  # moved, not removed
+    subprocess.run([*git, "worktree", "move", str(tree) + "-moved", str(tree)], check=True)
+    shutil.rmtree(tree)
+    serve.end_removed(later())
+    assert relay.registry(id)["state"] == "idle"  # only the folder is missing, as on an unmounted disk
+    subprocess.run([*git, "worktree", "prune"], check=True)
+    serve.end_removed(later())
+    assert relay.registry(id)["state"] == "gone"

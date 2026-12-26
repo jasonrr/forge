@@ -537,6 +537,9 @@ export function nextStep(t) {
   if (unavailable(t.run) || t.worktreeUnavailable) return null;
   if (!t.path) return { kind: "pr", label: "Open PR", url: t.pr.url };
   const a = lead(t);
+  // A merged track of the engine: a question its relay agent still holds counts no more (needsWhat, relayWaiting). An agent that works, or that nobody can read, keeps Open agent.
+  const asksOld = t.merged && covered(t.run) && t.agents.some((x) => x.status === "blocked") && t.agents.every((x) => x.status === "blocked" ? x.mux === "relay" : !["working", "unknown"].includes(x.status));
+  if (asksOld) return { ...REMOVE_STEP, waiting: true };
   if (["blocked", "working", "unknown"].includes(a?.status)) return { kind: "focus", label: OPEN_AGENT, address: a.address, mux: a.mux };
   if (t.merged) return REMOVE_STEP;
   return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start", args: INLINE } }; // /forge:start is the only begin verb: it reads the branch and routes
@@ -749,7 +752,8 @@ export function toastOf(result) {
   if (typeof result.refused === "string") return { tone: "stop", title: "That did not run", text: result.refused, sticky: true };
   const d = result.done ?? (typeof result.text === "string" ? result : null);
   if (!d) return null;
-  return d.bad ? { tone: "stop", title: "That failed", text: d.text, sticky: true } : { tone: "done", title: d.text, text: "", sticky: false };
+  if (d.title) return { tone: d.bad || d.part ? "stop" : "done", title: d.title, text: d.text, sticky: !!(d.bad || d.part) };
+  return d.bad ? { tone: "stop", title: "That failed", text: d.text, sticky: true } : { tone: "done", title: d.text, text: "", sticky: !!d.agent }; // agent: one still runs, and the toast holds the only copy of its command
 }
 // The step an empty tab draws as a button, or null: only an agent step (nextStep gives one only when no agent works and the track is not merged),
 // on an empty design tab, or an empty plan tab after a design.

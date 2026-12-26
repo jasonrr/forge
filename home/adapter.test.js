@@ -88,10 +88,11 @@ test("a terminal list that cannot be read keeps the last agents", async () => {
   const a = { address: "t9", status: "working", key: "claude", cwd: "/w" }; let agents = [a];
   const A = adapter(file("m", "terminal", { look: async () => ({ up: true, agents, folders: [], spaces: [] }) }));
   await A.look(); assert.deepEqual(A.agents(null), [{ ...a, mux: "m" }]);
-  agents = null; await A.look(); assert.deepEqual(A.agents(null), [{ ...a, mux: "m" }]);
+  assert.deepEqual(A.missed(), []);
+  agents = null; await A.look(); assert.deepEqual(A.agents(null), [{ ...a, mux: "m" }]); assert.deepEqual(A.missed(), ["m"]);
   assert.equal(A.offOf("m"), null); // it answered: only its list was not read
   await A.folders(); assert.deepEqual(A.agents(null), [{ ...a, mux: "m" }]);
-  agents = []; await A.look(); assert.deepEqual(A.agents(null), []);
+  agents = []; await A.look(); assert.deepEqual(A.agents(null), []); assert.deepEqual(A.missed(), []);
 });
 
 test("each row has its file's name in mux", async () => {

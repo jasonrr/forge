@@ -26,6 +26,8 @@ The model decides each row's action (`rowAction`: Answer or Reply, the row's ste
 
 Home removes a worktree itself (`removeWorktree` in `actions.js`): `git worktree remove` and `git branch -d` in the main checkout, never with force, and it opens no agent (threat: an agent that ended its work stays open in the main checkout, and the relay lets one agent run in a folder, so each later removal was refused; #915).
 
+A merged track of the engine whose relay agent only holds a question offers Remove worktree, not Open agent: that question counts no more. An agent that works, or whose state is unknown, keeps Open agent. After git removed the folder, a removal ends the track's relay agents (`muster relay end`); one that did not end is named with that command. A terminal's agent stays: the terminal is the person's. Nothing goes when Home could not read the track's agents at the tap (`missed` in `adapter.js`), when its agent has a question that the button did not show, or when another worktree is inside its folder.
+
 `actOf` in `server.js` only maps its step kinds (`WEB_STEPS`) to a link, a post, a button to the agent's tab (`POST /focus`, which runs the `focus` of the file that lists the agent; a relay agent's is a link to its Chat tab) or nothing, and `row-action.test.js` walks every kind of row through it.
 
 A `start-needed` row is drawn like a "design needed" row with the engine's reason, and its button "Start it with Full access" (`designStep`) opens an agent on the issue with /forge:start.
@@ -111,6 +113,8 @@ The pictures of the states are in `icons.js` and take their colours from classes
 All repos opens a searchable list with repository icons and counts for Working and Needs you. Filter offers the choices present in the rows (`filtersOf`). On a phone both pickers are bottom sheets. The filter sheet has grouping separate from filters. A tap on a selected filter's × removes it. Clear all keeps the grouping, List or Floor and an open peek.
 
 On Home and Done, typing searches the title, branch, repository and issue or pull request number. `screenOf` applies every filter before making groups. List, Floor and the keys use the same rows. `searchTracks` adds a history entry for the first edit and replaces it while typing. On a phone the search box takes the place of both bars above the keyboard. Done leaves the query in the filter row.
+
+Done this week says how many of the tracks on screen still have a worktree on this machine, with **Remove worktrees…** (`removables` in `logic.js`: a row of this machine that offers Remove worktree now; the filter and the search narrow them; no button at zero). It opens one dialog that lists them, all ticked, with one box for all. A track whose agent holds a question says so. The list stays as it was at the tap, whatever new data says. `POST /remove-worktrees` sends the ticked ones, and the server checks each again before it removes it. Design: `docs/decisions/2026-12-26-remove-finished-worktrees.md`.
 
 ## Rows of other machines
 

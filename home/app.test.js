@@ -6,7 +6,7 @@ import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { EMPTY } from "./model.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, placeHref, toView, toNeeds, clearFilters, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, placeHref, toView, toNeeds, clearFilters, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf, removables, removeWords, removeAsk } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc, UpdateBox, Shortcuts } from "./app/views.js";
@@ -166,7 +166,7 @@ test("onlyEdit: the editor of a tab opens and closes in the same place, every ot
 
 test("doing: a pressed button's own label in its doing form, and never an outcome", () => {
   for (const [label, text] of [["Merge", "Merging…"], ["Start", "Starting…"], ["Start work", "Starting…"], ["Start it with Full access", "Starting…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"],
-    ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Done", "Recording…"], ["Remove worktree", "Removing worktree…"], ["Send back", "Send back…"], ["Start over", "Start over…"], ["constructor", "constructor…"]]) assert.equal(doing(label), text, label);
+    ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Done", "Recording…"], ["Remove worktree", "Removing worktree…"], ["Remove 29 worktrees", "Removing 29 worktrees…"], ["Remove 1 worktree", "Removing 1 worktree…"], ["Send back", "Send back…"], ["Start over", "Start over…"], ["constructor", "constructor…"]]) assert.equal(doing(label), text, label);
 });
 
 // A page of plain objects: what taps.js reads of a form and its buttons.
@@ -1545,4 +1545,38 @@ for (const unavailable of [false, true]) test("An open Terminal refuses a replac
   await app.click(at("overview"));
   await app.click(at("terminal"));
   assert.deepEqual(posts, [first, "replacement"]);
+});
+
+const REMOVE = { label: "Remove worktree", post: "/next", fields: { key: "t::/w/a", repo: "/r", branch: "feat/a", step: "Remove worktree" } };
+const doneRow = (over = {}) => ({ key: "a", lane: "done", title: "A", machine: null, acts: [REMOVE], deliveries: [], t: { title: "A", repo: { label: "forge" }, pr: { number: 5 }, last: Date.now() - 3600000, status: { group: "done" } }, ...over });
+
+test("removables: the done tracks of this machine whose worktree can go", () => {
+  const rows = [doneRow(), doneRow({ machine: "mini" }), doneRow({ acts: [] }), doneRow({ acts: [{ ...REMOVE, off: "why" }] }), doneRow({ acts: [{ label: "Open agent", post: "/focus", fields: {} }] }), doneRow({ title: "B", acts: [{ ...REMOVE, waiting: true, fields: { key: "t::/w/b" } }], t: { repo: null, pr: null, last: 1 } })];
+  assert.deepEqual(removables(rows), [{ value: '["t::/w/a","feat/a",false]', title: "A", repo: "forge", ref: "#5", last: rows[0].t.last, waiting: false }, { value: '["t::/w/b","",true]', title: "B", repo: "", ref: "", last: 1, waiting: true }]);
+  assert.deepEqual([removeWords(1), removeWords(2), removeWords(0)], ["Remove 1 worktree", "Remove 2 worktrees", "Remove 0 worktrees"]);
+  assert.equal(removeAsk([doneRow({ acts: [] })], "/r"), null);
+  const ask = removeAsk([doneRow()], "/r");
+  assert.deepEqual([ask.action, ask.fields, ask.label, ask.title, ask.list.length], ["/remove-worktrees", { repo: "/r" }, "Remove 1 worktree", "Remove 1 worktree?", 1]);
+});
+
+test("Done this week says how many still have a worktree, and the button is not drawn at zero", () => {
+  const draw = (rows) => { const list = all(html`<${Lists} at=${placeOf(routeOf("/done"))} home=${{ loaded: true, countKnown: true, repos: [{ root: "/r", label: "forge" }], machines: [], links: [], warns: [], picks: {}, here: { root: "/r" }, lanes: [{ key: "done", rows }] }} />`), say = list.find((n) => String(n.props.class).startsWith("hsay")); return [txt([say, ...walk(say.kids)].find((n) => n.tag === "p")), list.some((n) => "data-remove-worktrees" in n.props)]; };
+  assert.deepEqual(draw([doneRow()]), ["1 track is done. 1 still has a worktree on this machine.", true]);
+  assert.deepEqual(draw([doneRow(), doneRow({ key: "b" }), doneRow({ key: "c", acts: [] })]), ["3 tracks are done. 2 still have a worktree on this machine.", true]);
+  assert.deepEqual(draw([doneRow({ acts: [] })]), ["Cooled: 1 track is done and needs nothing more.", false]);
+});
+
+test("Confirm with a list: every worktree ticked, one box for all, and a question said", () => {
+  const list = all(html`<${Confirm} confirm=${removeAsk([doneRow(), doneRow({ title: "B", acts: [{ ...REMOVE, waiting: true, fields: { key: "t::/w/b", branch: "feat/b" } }] })], "/r")} back="/done" />`);
+  assert.ok(list.some((n) => n.props.class === "dlg many"));
+  assert.equal(txt(list.find((n) => n.tag === "h1")), "Remove 2 worktrees?");
+  const boxes = list.filter((n) => n.tag === "input" && n.props.type === "checkbox");
+  assert.deepEqual(boxes.map((n) => [n.props.name, "data-all" in n.props, n.props.defaultChecked]), [[undefined, true, true], ["track", false, true], ["track", false, true]]);
+  assert.equal(boxes[2].props.value, '["t::/w/b","feat/b",true]');
+  assert.deepEqual(list.filter((n) => n.tag === "li").map((n) => n.key), [boxes[1].props.value, boxes[2].props.value]);
+  assert.deepEqual(list.filter((n) => n.tag === "small").map((n) => txt(n)), ["Its agent has an unanswered question"]);
+  assert.ok(txt(list.find((n) => n.props.class === "mall")).includes("All 2"));
+  assert.deepEqual(["mrp", "mrf", "mag"].map((c) => txt(list.find((n) => n.props.class === c))), ["forge", "#5", "1h"]);
+  assert.equal(txt(list.find((n) => n.tag === "button")), "Remove 2 worktrees");
+  assert.ok(all(html`<${Confirm} confirm=${{ text: "Merge now?", action: "/answer", fields: {}, label: "Merge" }} back="/" />`).some((n) => n.props.class === "dlg small"));
 });
