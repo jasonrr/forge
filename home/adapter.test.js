@@ -387,6 +387,27 @@ test("look: the first one waits for the whole read of a polled file", async () =
   assert.equal(A.agents(null).length, 1);
 });
 
+test("poll: a polled file that hangs holds up no other", async () => {
+  let status = "idle", hang = false, running = 0;
+  const A = nodeAdapter({ env: { HOME: "/h" }, fs: fsNone, wait: 10, muxes: [
+    file("orca", "terminal", { polled: true, look: async () => { if (hang) { running++; await new Promise(() => {}); } return { up: true, agents: [], folders: [] }; } }),
+    file("rex", "terminal", { polled: true, look: async () => ({ up: true, agents: [{ ...agent, status }], folders: [] }) }),
+  ] });
+  await A.look();
+  hang = true;
+  // false: a timer that ran out, so a wait that does not end fails the test and does not hang it
+  const inTime = (p) => Promise.race([p.then(() => true), new Promise((r) => setTimeout(r, 500, false).unref())]);
+  for (const next of ["working", "blocked"]) {
+    status = next;
+    assert.equal(await inTime(A.poll()), true);
+    assert.equal(A.agents(null)[0].status, next);
+  }
+  status = "done";
+  assert.equal(await inTime(A.look()), true);
+  assert.equal(A.agents(null)[0].status, "done");
+  assert.equal(running, 1);
+});
+
 test("poll: with no polled file, nothing is read", async () => {
   await adapter(file("a", "terminal", { look: async () => assert.fail("read") })).poll();
 });

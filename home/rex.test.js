@@ -24,6 +24,7 @@ test("the file's name, place and sentences", () => {
   const m = rexMux(fx(base()).exec);
   assert.equal(m.name, "rex");
   assert.equal(m.place, "terminal");
+  assert.equal(m.where, "a Rex block");
   assert.equal(m.off, "Rex does not answer on this machine.");
   assert.equal(m.says, "Opens in a Rex block on your Mac. Has your tools and logins. You can also chat with it here.");
   assert.equal(m.eventsStartWithList, undefined);

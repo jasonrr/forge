@@ -54,27 +54,27 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
   const NOBODY = "No program opens that agent.";
   const kept = new Map(); // by file name: its last good agents
   const up = new Map(), dirs = new Map(); // by file name, so a read of some files leaves the others as they were
-  let relays = [], polling = null, polled = false; // polled: the polled files have been read once
-  const read = async (files) => {
-    const seen = await Promise.all(files.map((m) => m.look().catch(() => null)));
-    seen.forEach((now, i) => {
-      const { name } = files[i];
-      if (now?.agents) kept.set(name, now.agents); // a list that could not be read keeps the last one
-      up.set(name, !!now?.up);
-      dirs.set(name, now?.folders ?? []);
-    });
-    relays = seen.find((now) => now?.relays)?.relays ?? relays;
+  let relays = [];
+  const read = async (m) => {
+    const now = await m.look().catch(() => null);
+    if (now?.agents) kept.set(m.name, now.agents); // a list that could not be read keeps the last one
+    up.set(m.name, !!now?.up);
+    dirs.set(m.name, now?.folders ?? []);
+    if (now?.relays) relays = now.relays;
   };
   // The files whose event stream does not tell every change (polled). A read can take longer than the 5 s between two calls, so one that runs is shared:
-  // a polled file is never read twice at once, so no old read lands after a new one.
-  const poll = () => (polling ??= read(muxes.filter((m) => m.polled)).catch(() => {}).finally(() => { polling = null; polled = true; }));
-  // A page, a tap and a change of another file wait here, so a polled file that hangs holds them for `wait` ms at most, with what it gave before; its read lands later.
-  const look = async () => {
-    const rest = read(muxes.filter((m) => !m.polled));
+  // a polled file is never read twice at once, so no old read lands after a new one. Each file has its own read, so one that hangs holds up no other.
+  const polling = new Map(), polled = new Set(); // by file name: the read that runs, and the files that were read once
+  // After its first read, a caller waits for a polled file for `wait` ms at most, and has what it gave before; its read lands later.
+  const pollOne = (m) => {
+    if (!polling.has(m.name)) polling.set(m.name, read(m).finally(() => { polling.delete(m.name); polled.add(m.name); }));
+    if (!polled.has(m.name)) return polling.get(m.name);
     let timer;
-    await Promise.all([rest, polled ? Promise.race([poll(), new Promise((r) => { timer = setTimeout(r, wait); })]) : poll()]);
-    clearTimeout(timer);
+    return Promise.race([polling.get(m.name), new Promise((r) => { timer = setTimeout(r, wait); })]).finally(() => clearTimeout(timer));
   };
+  const poll = async () => { await Promise.all(muxes.filter((m) => m.polled).map(pollOne)); };
+  // A page, a tap and a change of another file wait here.
+  const look = async () => { await Promise.all([...muxes.filter((m) => !m.polled).map(read), poll()]); };
   return {
     exec,
     digest,
