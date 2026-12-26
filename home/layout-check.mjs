@@ -745,8 +745,11 @@ async function main() {
         const controls = "document.querySelector('#controls')";
         if (!(await run("['a[href=\"/settings\"]','[data-shortcuts]','[data-update=open]','form[action=\"/refresh\"] button','[data-flip=Theme]'].every(s => " + controls + ".querySelector(s)?.checkVisibility())"))) lines.push("phone controls: a control is hidden");
         if (!(await run("[..." + controls + ".querySelectorAll('.hfw')].every(b => b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44)"))) lines.push("phone controls: theme target is too small");
+        const theme = await run(controls + ".querySelector('[data-theme-to]').dataset.themeTo");
         await run(controls + ".querySelector('[data-theme-to]').click()");
-        if (!(await run("document.querySelector('[data-flip=Theme] [aria-pressed=true]').textContent === 'Dark'"))) lines.push("phone controls: theme did not change");
+        await until(controls + ".querySelector('[data-flip=Theme] [aria-pressed=true]')?.textContent.toLowerCase() === '" + theme + "'");
+        if (!(await run(controls + ".querySelector('[data-flip=Theme] [aria-pressed=true]')?.textContent.toLowerCase() === '" + theme + "'"))) lines.push("phone controls: theme did not change");
+        await run(controls + ".querySelector('[data-theme-to]').click()");
         await run(controls + ".querySelector('[data-dismiss]').click()");
         if (!(await run("!document.querySelector('#controls[open]') && document.activeElement === document.querySelector('[data-picker=controls]')"))) lines.push("phone controls: close did not return focus");
         await run("document.querySelector('[data-picker=controls]').click()");
