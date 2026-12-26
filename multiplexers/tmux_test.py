@@ -4,7 +4,7 @@ import json
 import importlib.util
 import os
 import pty
-import shlex
+import re
 import shutil
 import unittest
 import tempfile
@@ -59,8 +59,8 @@ class DetectTest(unittest.TestCase):
         with patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t42/%1/11']) as run, patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
             tmux.launch('/tmp/b', '/tmp', 'codex', 'model', brief, selected)
             native = run.call_args_list[0].args[-2]
-            self.assertIn(brief, shlex.split(native))
-            self.assertEqual(shlex.split(native).count(';'), 1)
+            self.assertIn(brief, words(native))
+            self.assertEqual(words(native).count(';'), 1)
 
     def test_report_ignores_worker_context_and_does_not_retry(self):
         row = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 42, 'server_started': 'start', 'socket_path': '/tmp/s', 'socket_dev': 1, 'socket_ino': 2}
@@ -179,9 +179,9 @@ class DetectTest(unittest.TestCase):
         for kind in ('claude', 'codex', 'pi', 'omp'):
             with self.subTest(kind=kind), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t42/%1/11']) as run, patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
                 tmux.launch('/tmp/b', '/tmp', kind, 'mapped', ';', selected)
-                words = shlex.split(run.call_args_list[0].args[-2])
-                self.assertEqual(words[words.index(kind) + 1:words.index('--')], (['--dangerously-bypass-approvals-and-sandbox'] if kind == 'codex' else []) + ['--model', 'mapped'])
-                self.assertEqual(words[words.index('--') + 1:words.index('--') + 3], [';', ';'])
+                native = words(run.call_args_list[0].args[-2])
+                self.assertEqual(native[native.index(kind) + 1:native.index('--')], (['--dangerously-bypass-approvals-and-sandbox'] if kind == 'codex' else []) + ['--model', 'mapped'])
+                self.assertEqual(native[native.index('--') + 1:native.index('--') + 3], [';', ';'])
 
     def test_selected_codex_cli_uses_pinned_remote(self):
         selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
@@ -200,9 +200,9 @@ class DetectTest(unittest.TestCase):
         with patch.object(tmux.sys, 'argv', argv), patch.object(tmux, 'select_server', return_value=selected), patch.object(tmux, 'validate_codex_address', return_value=address), patch.object(tmux, 'codex_address', return_value=address), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=native) as run, patch.object(tmux, 'observe', return_value=row), contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(tmux.main(), 0)
             self.assertEqual(json.loads(out.getvalue()), row)
-            words = shlex.split(run.call_args_list[0].args[-2])
-            self.assertEqual(words[words.index('codex'):words.index(';')], ['codex', '--remote', 'unix:///tmp/pinned', '--cd', checkout, '--dangerously-bypass-approvals-and-sandbox', '--model', 'mapped', '--', 'brief'])
-            self.assertEqual(words[words.index('-c') + 1], checkout.replace('#', '##'))
+            native = words(run.call_args_list[0].args[-2])
+            self.assertEqual(native[native.index('codex'):native.index(';')], ['codex', '--remote', 'unix:///tmp/pinned', '--cd', checkout, '--dangerously-bypass-approvals-and-sandbox', '--model', 'mapped', '--', 'brief'])
+            self.assertEqual(native[native.index('-c') + 1], checkout.replace('#', '##'))
             self.assertEqual(sum(call.args[0] == 'ps' for call in run.call_args_list), 2)
             self.assertEqual(sum('new-session' in str(call.args) for call in run.call_args_list), 1)
 
@@ -798,7 +798,7 @@ class PairTest(unittest.TestCase):
         argv = ['tmux.py', 'launch-worker', json.dumps(pane), 'claude', 'A', '/tmp', 'codex', 'm', 'brief']
         with patch.object(tmux.sys, 'argv', argv), patch.object(tmux, 'verify_dispatcher'), contextlib.redirect_stdout(io.StringIO()), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t42/%1/11']) as run, patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
             self.assertEqual(tmux.main(), 0)
-            native = shlex.split(run.call_args_list[0].args[-2])
+            native = words(run.call_args_list[0].args[-2])
             expected = ['-c', '/tmp', 'sh', str(tmux.START), 'codex', '--dangerously-bypass-approvals-and-sandbox', '--model', 'm', '--', 'brief']
             self.assertEqual(native[native.index('-c'):native.index(';')], expected)
 
@@ -841,12 +841,26 @@ def done(stdout='', code=0, stderr=''):
     return subprocess.CompletedProcess([], code, stdout, stderr)
 
 
+def words(native):
+    """The words tmux reads in an if-shell string: each in double quotes, and the bare `;` between two commands."""
+    word = r'"(?:[^"\\$~\n\r\t]|\\[\\"$~nrt])*"'
+    if not re.fullmatch(f'(?:{word}|;)(?: (?:{word}|;))*', native):
+        raise AssertionError(f'not the quoted form: {native!r}')
+    plain = {'n': '\n', 'r': '\r', 't': '\t'}
+    return [';' if token == ';' else re.sub(r'\\(.)', lambda m: plain.get(m[1], m[1]), token[1:-1])
+            for token in re.findall(f'{word}|;', native)]
+
+
 class ListTest(unittest.TestCase):
     def test_reads_each_live_pane_once_from_the_server_tmux_picks(self):
-        lines = '/tmp/s\t42\t%1\t11\t0\t/w é\tx\n/tmp/s\t42\t%2\t12\t1\t/dead\n/tmp/s\t42\t%1\t11\t0\t/w é\tx\n'
-        with patch.object(tmux.subprocess, 'run', return_value=done(lines)) as run:
-            self.assertEqual(tmux.panes(), [('/tmp/s', 42, '%1', 11, '/w é\tx')])
+        lines = '/tmp/s\t42\t%1\t11\t0\t/w é\tx\ny END\n/tmp/s\t42\t%2\t12\t1\t/deadEND\n/tmp/s\t42\t%1\t11\t0\t/w é\tx\ny END\n'
+        with patch.object(tmux.subprocess, 'run', return_value=done(lines)) as run, patch.object(tmux.secrets, 'token_hex', return_value='END'):
+            self.assertEqual(tmux.panes(), [('/tmp/s', 42, '%1', 11, '/w é\tx\ny ')])
         self.assertEqual(run.call_args.args[0][:7], ['tmux', '-u', '-N', '-f', '/dev/null', 'list-panes', '-a'])
+
+    def test_a_server_with_no_session_is_up_and_empty(self):
+        with patch.object(tmux.subprocess, 'run', return_value=done(code=1, stderr='no current target\n')):
+            self.assertEqual(run_main('list'), (0, '{"up":true,"agents":[]}\n', ''))
 
     def test_no_server_or_no_tmux_is_down(self):
         for result in (done(code=1, stderr='no server running on /tmp/s'), done(code=1, stderr='error connecting to /tmp/s (No such file or directory)'),
@@ -891,12 +905,16 @@ class ListTest(unittest.TestCase):
 class ProgramLaunchTest(unittest.TestCase):
     """`launch CWD KIND ARGV_JSON`: the pane's own program is that command line."""
 
-    def launch(self, kind='pi', argv=('pi', '--', 'task'), shows=0.0, panes=(PANE,), path='/a:/b', cwd='/tmp'):
+    def launch(self, kind='pi', argv=('pi', '--', 'task'), shows=0.0, server=True, path='/a:/b', cwd='/tmp'):
         clock = [0.0]
 
         def command(*args, **kwargs):
             if 'if-shell' in args:
                 return '%1'
+            if '#{socket_path}\t#{pid}' in args:
+                if not server:
+                    raise subprocess.CalledProcessError(1, args)
+                return '/tmp/s\t42'
             return f'forge-abc\t{cwd}\t42/%1/11'
 
         def advance(seconds):
@@ -905,8 +923,7 @@ class ProgramLaunchTest(unittest.TestCase):
         def table():
             return {11: (1, 11, 11, f'/bin/{kind} x' if clock[0] >= shows else '/bin/env x')}
 
-        with patch.object(tmux, 'panes', return_value=None if panes is None else list(panes)), \
-                patch.object(tmux, 'select_server', return_value=SERVER), patch.object(tmux, 'processes', side_effect=table), \
+        with patch.object(tmux, 'start_time', return_value='then'), patch.object(tmux, 'processes', side_effect=table), \
                 patch.object(tmux, 'observe', return_value=ROW), patch.object(tmux.secrets, 'token_hex', return_value='abc'), \
                 patch.object(tmux, 'command', side_effect=command) as run, patch.dict(os.environ, {'PATH': path}), \
                 patch.object(tmux.time, 'monotonic', side_effect=lambda: clock[0]), patch.object(tmux.time, 'sleep', side_effect=advance):
@@ -917,19 +934,19 @@ class ProgramLaunchTest(unittest.TestCase):
         (call,) = [call for call in run.call_args_list if 'new-session' in call.args[-2]]
         self.assertEqual(call.args[:5], ('tmux', '-N', '-S', '/tmp/s', '-f'))
         self.assertIn('#{==:#{pid},42}', call.args)
-        return shlex.split(call.args[-2])
+        return words(call.args[-2])
 
     def test_prints_the_address_and_carries_the_callers_path(self):
         result, run = self.launch()
         self.assertEqual(result, (0, ADDRESS + '\n', ''))
-        words = self.native(run)
-        self.assertEqual(words[words.index('-e') + 1], 'PATH=/a:/b')
-        self.assertEqual(words[words.index('-c') + 2:words.index(';')], ['pi', '--', 'task'])
+        native = self.native(run)
+        self.assertEqual(native[native.index('-e') + 1], 'PATH=/a:/b')
+        self.assertEqual(native[native.index('-c') + 2:native.index(';')], ['pi', '--', 'task'])
 
     def test_one_word_is_not_given_to_a_shell(self):
         result, run = self.launch(argv=['pi'])
-        words = self.native(run)
-        self.assertEqual(words[words.index('-c') + 2:words.index(';')], ['env', 'pi'])
+        native = self.native(run)
+        self.assertEqual(native[native.index('-c') + 2:native.index(';')], ['env', 'pi'])
 
     def test_a_codex_behind_env_has_35_seconds(self):
         argv = ['env', 'A=1', 'sh', 'codex-start.sh', 'codex']
@@ -942,16 +959,23 @@ class ProgramLaunchTest(unittest.TestCase):
     def test_a_text_over_the_tmux_limit_is_refused_before_anything_is_made(self):
         result, run = self.launch(argv=['pi', '--', 'x' * 11990], path='/' + 'p' * 4499)
         self.assertEqual(result, (1, '', 'tmux: the task is too long to start in tmux\n'))
-        run.assert_not_called()
+        self.assertFalse([call for call in run.call_args_list if 'if-shell' in call.args])
+        # A newline is two bytes in the string tmux reads.
+        result, run = self.launch(argv=['pi', '--', '\n' * 8000])
+        self.assertEqual(result, (1, '', 'tmux: the task is too long to start in tmux\n'))
+
+    def test_each_word_is_quoted_for_tmux(self):
+        word = 'a\\ "b" $c ~d\n  e\r\tf #{g}; \\'
+        self.assertEqual(tmux.tmux_words(['x', word]), '"x" "a\\\\ \\"b\\" \\$c \\~d\\n  e\\r\\tf #{g}; \\\\"')
 
     def test_refuses_before_anything_starts(self):
         cases = (dict(kind='vim'), dict(argv='{"a":1}'), dict(argv='"pi"'), dict(argv=[]), dict(argv=['pi', '']), dict(argv='[1]'),
-                 dict(argv='CANARY'), dict(cwd='relative'), dict(cwd='/no/such/folder'), dict(panes=None))
+                 dict(argv='CANARY'), dict(cwd='relative'), dict(cwd='/no/such/folder'), dict(server=False))
         for case in cases:
             with self.subTest(case=case):
                 (code, out, err), run = self.launch(**case)
                 self.assertEqual((code, out, err.count('\n')), (1, '', 1))
-                run.assert_not_called()
+                self.assertFalse([call for call in run.call_args_list if 'if-shell' in call.args])
 
 
 class FocusTest(unittest.TestCase):
@@ -1049,12 +1073,44 @@ class LiveTest(unittest.TestCase):
     def test_the_words_reach_the_program_as_written(self):
         self.tmux('new-session', '-d', 'sleep', '600')
         # The fake pi is a shell, so its words can be read back from ps.
-        words = ['pi', '-c', 'sleep 600; :', 'a ## b #S #{pid} $HOME ~ "q" \'s\';']
+        lines = 'one $HOME ~\n    indented "q" \'s\'\n\ttab\n# a heading\n%if 1\nsplit \\\nline\r\n%endif\nends \\'
+        argv = ['pi', '-c', 'sleep 600; :', 'a ## b #S #{pid} $HOME ~ "q" \'s\';', lines]
         os.unlink(f'{self.folder}/pi')
         os.symlink('/bin/bash', f'{self.folder}/pi')  # not /bin/sh: on a Mac it becomes bash and loses the name
-        code, out, err = run_main('launch', self.folder, 'pi', json.dumps(words))
+        code, out, err = run_main('launch', self.folder, 'pi', json.dumps(argv))
         self.assertEqual((code, err), (0, ''))
-        self.assertEqual(tmux.process_argv(json.loads(out.removeprefix('tmux:'))['pid']), words)
+        self.assertEqual(tmux.process_argv(json.loads(out.removeprefix('tmux:'))['pid']), argv)
+
+    def test_a_brief_of_the_selected_path_arrives_whole(self):
+        self.tmux('new-session', '-d', 'sleep', '600')
+        os.unlink(f'{self.folder}/pi')
+        Path(f'{self.folder}/pi').write_text('#!/usr/bin/env node\nsetTimeout(() => {}, 600000)\n')
+        os.chmod(f'{self.folder}/pi', 0o755)
+        selected = tmux.select_server(self.tmux('display-message', '-p', '#{socket_path}'))
+        brief = 'Task:\n    indented\n\ttab\n# a heading\n%if 1\nsplit \\\nline $HOME ~\nends \\'
+        row = tmux.launch(selected['socket'], self.folder, 'pi', '', brief, selected)
+        self.assertEqual(tmux.process_argv(row['pid'])[-2:], ['--', brief])
+        sessions = self.tmux('list-sessions')
+        with self.assertRaisesRegex(tmux.LaunchUncertain, 'native create'):  # tmux: command too long
+            tmux.launch(selected['socket'], self.folder, 'pi', '', '\n' * 11000, selected)
+        self.assertEqual(self.tmux('list-sessions'), sessions)  # nothing made, nothing cut
+
+    def test_a_server_with_no_session_lists_nothing_and_takes_a_launch(self):
+        self.tmux('new-session', '-d', '-s', 'a', 'sleep', '600')
+        self.tmux('set-option', '-s', 'exit-empty', 'off')
+        self.tmux('kill-session', '-t', 'a')
+        self.assertEqual(run_main('list'), (0, '{"up":true,"agents":[]}\n', ''))
+        code, out, err = run_main('launch', self.folder, 'pi', '["pi","600"]')
+        self.assertEqual((code, err), (0, ''))
+
+    def test_a_folder_with_a_newline_does_not_break_the_list(self):
+        cwd = f'{self.folder}/a\nb'
+        os.mkdir(cwd)
+        self.tmux('new-session', '-d', '-c', cwd, 'pi', '600')
+        self.tmux('new-session', '-d', '-c', self.folder, 'pi', '600')
+        code, out, err = run_main('list')
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(sorted(agent['cwd'] for agent in json.loads(out)['agents']), [self.folder, cwd])
 
 
 if __name__ == '__main__':

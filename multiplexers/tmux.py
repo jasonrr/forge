@@ -101,17 +101,20 @@ def program_is(row, kind, table):
 
 def panes():
     """The panes of the server that tmux itself picks, each once; None when no server runs. Never starts one (-N)."""
+    end = secrets.token_hex(8)  # ends each row: a folder's name may hold a newline, but cannot hold this
     try:  # -u: with no UTF-8 locale (Home under launchd) tmux writes _ for each other letter of a path
-        done = subprocess.run(['tmux', '-u', '-N', '-f', '/dev/null', 'list-panes', '-a', '-F', PANES],
+        done = subprocess.run(['tmux', '-u', '-N', '-f', '/dev/null', 'list-panes', '-a', '-F', PANES + end],
                               capture_output=True, encoding='utf-8', errors='replace', timeout=10)
     except FileNotFoundError:
         return None
     if done.returncode:
         if re.search(r'no server running|No such file or directory|Connection refused', done.stderr):
             return None
+        if 'no current target' in done.stderr:  # a server with no session (exit-empty off)
+            return []
         raise ValueError('pane list')
     rows = {}
-    for line in done.stdout.split('\n'):
+    for line in done.stdout.split(end + '\n'):
         if line:
             socket, server, pane, pid, dead, cwd = line.split('\t', 5)
             if dead == '0':
@@ -597,6 +600,13 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, mode=
                        observing=remote is not None)
 
 
+def tmux_words(words):
+    """`words` as tmux reads them again from the string it gets from if-shell. In single quotes it strips the indent of a
+    line, drops `# ...` lines and joins at backslash-newline, so each word goes in double quotes."""
+    escapes = str.maketrans({'\\': r'\\', '"': r'\"', '$': r'\$', '~': r'\~', '\n': r'\n', '\r': r'\r', '\t': r'\t'})
+    return ' '.join(f'"{word.translate(escapes)}"' for word in words)
+
+
 def new_session(socket, cwd, command_line, selected, proved, kind, *, path=None, observing=False):
     """A detached session whose pane runs `command_line`; its row, once `proved` holds for it. `observing` is the
     bounded strict startup watch of a remote Codex; `path` is the PATH the pane gets."""
@@ -604,7 +614,7 @@ def new_session(socket, cwd, command_line, selected, proved, kind, *, path=None,
     environment = [] if path is None else ['-e', f'PATH={path}']
     create = ['new-session', '-d', '-s', name, *environment, '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *command_line]
     metadata = ['set-option', '-pF', '-t', f'={name}:', '@forge-origin', '#{pid}/#{pane_id}/#{pane_pid}']
-    native = shlex.join(create) + ' ; ' + shlex.join(metadata)
+    native = tmux_words(create) + ' ; ' + tmux_words(metadata)
     if path is not None and len(native.encode()) > 15000:  # tmux refuses a command over 16,384 bytes
         raise Refused('the task is too long to start in tmux')
     stage = 'native create'
@@ -681,10 +691,11 @@ def start(cwd, kind, argv):
     if (kind not in KINDS or not os.path.isabs(cwd) or not os.path.isdir(cwd) or not isinstance(argv, list) or not argv
             or not all(isinstance(word, str) and word for word in argv)):
         raise ValueError('invalid launch')
-    found = panes()
-    if not found:
-        raise Refused('no tmux server runs')
-    selected = select_server(found[0][0])
+    try:  # display-message answers on a server with no session too, where select_server has no pane to read
+        socket, pid = command('tmux', '-u', '-N', '-f', '/dev/null', 'display-message', '-p', '#{socket_path}\t#{pid}').split('\t')
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        raise Refused('no tmux server runs') from None
+    selected = {'socket': socket, 'server_pid': int(pid), 'server_started': start_time(int(pid))}
     if len(argv) == 1:
         argv = ['env', *argv]  # tmux gives a command of one word to a shell
 
