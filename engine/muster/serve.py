@@ -482,7 +482,7 @@ class Handler(socketserver.StreamRequestHandler):
         if not isinstance(id, str) or not ID.fullmatch(id) or (entry := relay.registry(id)) is None:
             return self.reply(no("no such relay"))
         if scope := entry.get("assistant_scope"):
-            if op not in ("watch", "status", "send", "cancel", "unqueue"):
+            if op not in ("watch", "status", "send", "cancel", "unqueue", "offer"):
                 return self.reply(no("This action is unavailable in Forge Assistant."))
             if op == "send" and (entry.get("state") == "gone" or not track.alive(entry.get("pid"), entry.get("started"))):
                 opened = open_assistant(scope)

@@ -261,3 +261,109 @@ def test_browser_serves_only_committed_assets_through_its_proxy(monkeypatch):
     assert not tool("general", "forge_browser", repo=REPO, path="../secret.html")["ok"]
     answer = tool("general", "forge_browser", repo=REPO, path="index.html")
     assert not answer["ok"] and "browser-marker" in answer.get("output", "") and "/secret" in str(answer), answer
+
+
+def general():
+    session = relay.Relay("assistant-general", "pi", "/tmp", [], None, (), model="fixture/mock", assistant_scope="general")
+    session.turn, session.state = True, "working"
+    return session
+
+
+def propose(session, **args):
+    return session.assistant_tool({"tool": "forge_propose_start", "args": args})
+
+
+def offers(session):
+    return [{k: v for k, v in e.items() if k not in ("n", "at")} for e in session.events if e["kind"].startswith("offer")]
+
+
+def test_a_proposed_start_is_checked_and_starts_nothing(monkeypatch):
+    configured(["runs"])
+    session = general()  # first: a relay reads its own start time with core.run
+    monkeypatch.setattr(core, "run", lambda *a, **k: pytest.fail("ran a command"))
+    for args, why in (
+        ({"repo": "o/other", "brief": "Fix it"}, REPO),
+        ({"brief": "Fix it"}, REPO),
+        ({"repo": REPO, "brief": " \n "}, "brief"),
+        ({"repo": REPO, "brief": 7}, "brief"),
+        ({"repo": REPO, "brief": "x" * 4001}, "4000"),
+        ({"repo": REPO, "brief": "Fix it", "access": "root"}, "Sandboxed"),
+        ({"repo": REPO, "brief": "#12\nand more"}, "alone"),
+        ({"repo": REPO, "brief": "draft web-home\nand more"}, "alone"),
+    ):
+        answer = propose(session, **args)
+        assert not answer["ok"] and why in answer["why"], args
+    assert offers(session) == []
+    assert not tool(CARD, "forge_propose_start", repo=REPO, brief="Fix it")["ok"]
+    answer = propose(session, repo=REPO.upper(), brief=" Fix it\r\nIn Safari\u202e ", access="Sandboxed")
+    assert answer["ok"] and "start" not in answer and "Nothing has started" in answer["note"]
+    [offer] = offers(session)
+    assert offer == {"kind": "offer", "offer": session.offer["offer"], "repo": REPO, "access": "Sandboxed",
+                     "brief": "Fix it\nIn Safari\\u202e"}
+    propose(session, repo=REPO, brief="#12")
+    assert offers(session)[-1]["access"] is None
+    configured([])
+    assert "Settings" in propose(session, repo=REPO, brief="Fix it")["why"]
+
+
+def test_a_stopped_turn_offers_no_start(monkeypatch):
+    configured(["runs"])
+    session, real = general(), assistant.tool
+
+    def stopped(*args, **kwargs):
+        session.cancellation = "stop"
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(assistant, "tool", stopped)
+    assert not propose(session, repo=REPO, brief="Fix it")["ok"]
+    assert offers(session) == [] and session.offer is None
+
+
+def test_an_offer_is_taken_once_and_a_refused_start_opens_it_again():
+    configured(["runs"])
+    session = general()
+    propose(session, repo=REPO, brief="Fix it")
+    token = session.offer["offer"]
+
+    def step(how, offer=token):
+        return session.handle({"op": "offer", "offer": offer, "how": how})["ok"]
+
+    assert not step("started") and not step("taken", "1-9") and not step("nonsense") and not step(None)
+    assert step("taken")
+    assert not step("taken") and not step("declined")
+    assert step("refused")
+    assert offers(session)[-1] == offers(session)[0]
+    assert step("taken") and step("started")
+    assert not step("taken") and not step("refused")
+    assert [e.get("how") for e in offers(session)] == [None, "taken", None, "taken", "started"]
+
+
+def test_a_new_offer_replaces_the_open_one_and_the_end_closes_it(monkeypatch):
+    configured(["runs"])
+    session = general()
+    monkeypatch.setattr(session, "save", lambda: None)
+    propose(session, repo=REPO, brief="First")
+    first = session.offer["offer"]
+    propose(session, repo=REPO, brief="Second")
+    assert offers(session)[1] == {"kind": "offer-ended", "offer": first, "how": "replaced"}
+    assert not session.handle({"op": "offer", "offer": first, "how": "taken"})["ok"]
+    second = session.offer["offer"]
+    assert session.handle({"op": "offer", "offer": second, "how": "taken"})["ok"]
+    propose(session, repo=REPO, brief="Third")
+    assert {"kind": "offer-ended", "offer": second, "how": "lost"} in offers(session)
+    assert not session.handle({"op": "offer", "offer": second, "how": "refused"})["ok"]
+    session.finish("the relay ended")
+    assert offers(session)[-1]["how"] == "ended" and session.offer is None
+
+
+def test_an_open_offer_keeps_the_idle_assistant_up():
+    configured(["runs"])
+    session = general()
+    propose(session, repo=REPO, brief="Fix it")
+    session.turn, session.state = False, "idle"
+    session.idle_at -= relay.ASSISTANT_IDLE
+    assert not session.rested()
+    assert session.handle({"op": "offer", "offer": session.offer["offer"], "how": "declined"})["ok"]
+    assert not session.rested()  # the answer is activity
+    session.idle_at -= relay.ASSISTANT_IDLE
+    assert session.rested()

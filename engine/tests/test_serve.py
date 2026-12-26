@@ -141,7 +141,8 @@ def test_ops_reach_their_relay_and_an_unknown_id_is_refused(world, repo):
     assert relay.call({"op": "cancel", "id": id}) == {"ok": False, "why": "no turn is running"}
     assert relay.call({"op": "unqueue", "id": id, "q": 9})["why"] == "that message is not waiting"
     assert relay.call({"op": "answer", "id": id, "request": "x-1", "allow": True})["why"] == "that request is not open"
-    for op in ("send", "answer", "cancel", "force", "unqueue", "end"):
+    assert relay.call({"op": "offer", "id": id, "offer": "1-1", "how": "taken"})["why"] == "that start is no longer open"
+    for op in ("send", "answer", "cancel", "force", "unqueue", "offer", "end"):
         assert relay.call({"op": op, "id": "nope", "text": "x"}) == {"ok": False, "why": "no such relay"}
     assert relay.call({"op": "end", "id": id}) == {"ok": True}
 
@@ -508,7 +509,7 @@ def test_serve_restart_says_why_when_the_old_server_stays(world, monkeypatch, ca
 
 @pytest.mark.parametrize("name", ["MUSTER_RELAY", "MUSTER_PANE"])
 @pytest.mark.parametrize("verb", [["send", "--text=hi"], ["answer", "--request", "1-1", "--allow"], ["answer", "--request", "1-1", "--choice", "2"],
-                                  ["unqueue", "--q", "1"], ["force", "--q", "1"], ["cancel"], ["end"], ["restart"]])
+                                  ["unqueue", "--q", "1"], ["offer", "--offer", "1-1", "--how", "taken"], ["force", "--q", "1"], ["cancel"], ["end"], ["restart"]])
 def test_an_agent_cannot_answer_or_send(name, verb, monkeypatch, capsys):
     monkeypatch.setenv(name, "1")
     monkeypatch.setattr(relay, "call", lambda *a, **k: pytest.fail("sent a request"))

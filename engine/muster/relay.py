@@ -48,7 +48,8 @@ SESSION_VARS = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_BRIDGE
 QUESTIONS = ("AskUserQuestion", "ExitPlanMode")  # a person answers these at every mode
 # Claude's permission modes that decide by themselves; in the others it asks for ordinary work, and a no would stop it
 DECIDES = ("auto", "bypassPermissions", "dontAsk")
-EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice")
+EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice", "offer", "offer-ended")
+OFFER_STEPS = ("taken", "started", "refused", "lost", "declined")
 ASSISTANT_IDLE = 900  # seconds to keep an idle assistant process
 START_WAIT = 60  # seconds initialize and the session call may take together
 MODEL_WAIT = 10  # seconds the model call may take; a model that is not set ends a new relay, and is a notice on a loaded session
@@ -487,6 +488,8 @@ class Relay:
         self.assistant_instruction = None
         self.assistant_review = None
         self.assistant_tools = 0  # tool calls that run now: one can outlive its cancelled turn
+        self.offer = None  # the one start proposed to the person: {"offer": token, "repo", "access", "brief"}
+        self.offer_taken = False  # Home launches it now
         self.idle_at = time.monotonic()
         self.track = None if assistant_scope else bound_track or worktree(cwd)
         self.owner = None
@@ -557,6 +560,7 @@ class Relay:
             if self.state == "gone":
                 return
             self.end_requests("elsewhere")
+            self.end_offer("ended")
             for q, *_ in self.queue:
                 self.emit("unqueued", q=q)
             self.queue.clear()
@@ -573,6 +577,30 @@ class Relay:
         for token in [t for t, r in self.open.items() if only is None or only(r)]:
             del self.open[token]
             self.emit("request-ended", request=token, how=how)
+
+    def end_offer(self, how):  # lock held
+        if self.offer:  # one that Home launches now has an unknown end here
+            self.emit("offer-ended", offer=self.offer["offer"], how="lost" if self.offer_taken else how)
+        self.offer, self.offer_taken = None, False
+
+    def op_offer(self, token, how):  # lock held: the check and the change are one step, so an offer starts once
+        if (how not in OFFER_STEPS or not self.offer or self.offer["offer"] != token
+                or (how in ("taken", "declined")) == self.offer_taken):
+            return no("that start is no longer open")
+        self.idle_at = time.monotonic()
+        if how == "refused":  # nothing started: the person can tap again
+            self.offer_taken = False
+            self.emit("offer", **self.offer)
+            return {"ok": True}
+        self.emit("offer-ended", offer=token, how=how)
+        self.offer_taken = how == "taken"
+        if not self.offer_taken:
+            self.offer = None
+        return {"ok": True}
+
+    def rested(self):  # lock held
+        return (self.state == "idle" and not self.queue and not self.assistant_tools and (not self.offer or self.offer_taken)
+                and time.monotonic() - self.idle_at >= ASSISTANT_IDLE)
 
     # the adapter
     def send_rpc(self, message):
@@ -937,10 +965,19 @@ class Relay:
                 instruction, self.assistant_instruction = self.assistant_instruction, None
             self.assistant_tools += 1
         try:
-            return assistant.tool(self.assistant_scope, request, model=self.model, instruction=instruction, review=review)
+            answer = assistant.tool(self.assistant_scope, request, model=self.model, instruction=instruction, review=review)
         finally:
             with self.lock:
                 self.assistant_tools -= 1
+        if start := answer.pop("start", None):
+            with self.lock:
+                if self.ending or self.state == "gone" or not self.turn or self.cancellation:
+                    return no("The assistant has no active turn.")
+                self.end_offer("replaced")
+                self.requests += 1
+                self.offer = {"offer": f"{self.epoch}-{self.requests}", **start}
+                self.emit("offer", **self.offer)
+        return answer
 
     def assistant_wake(self, review):  # lock held
         from . import assistant, assistant_reviews
@@ -963,7 +1000,7 @@ class Relay:
         if self.assistant_scope:
             if op == "assistant_tool":
                 return self.assistant_tool(request)
-            if op not in ("status", "send", "cancel", "unqueue", "assistant_review") and not (op == "end" and request.get("idle") is True):
+            if op not in ("status", "send", "cancel", "unqueue", "offer", "assistant_review") and not (op == "end" and request.get("idle") is True):
                 return no("This action is unavailable in Forge Assistant.")
         with self.lock:
             if op == "assistant_review" and self.assistant_scope:
@@ -1051,6 +1088,8 @@ class Relay:
                         self.save()
                         return {"ok": True}
                 return no("that message is not waiting")
+            if op == "offer":
+                return self.op_offer(request.get("offer"), request.get("how"))
             if op == "answer":
                 return self.op_answer(request.get("request"), request)
         return no(f"unknown op {op!r}")
@@ -1329,7 +1368,7 @@ def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None, bound_track=
                 if assistant_scope:
                     while not relay.done.wait(1):
                         with relay.lock:
-                            if relay.state == "idle" and not relay.queue and not relay.assistant_tools and time.monotonic() - relay.idle_at >= ASSISTANT_IDLE:
+                            if relay.rested():
                                 relay.end()
                                 break
                     relay.done.wait()
@@ -1493,7 +1532,7 @@ def verb(args):
     """Every verb that sends one request to the server: print the answer's why on a refusal."""
     command = args.relay_command
     request = {"op": command}
-    if command in ("send", "answer", "unqueue", "cancel", "force", "end", "restart"):
+    if command in ("send", "answer", "unqueue", "cancel", "force", "end", "restart", "offer"):
         if person_only(args):
             return 1
     if command == "start":
@@ -1507,7 +1546,7 @@ def verb(args):
             print("The calling agent does not own this relay")
             return 1
         request["cwd"] = str(Path(args.cwd).expanduser().absolute())
-    if command in ("send", "answer", "cancel", "force", "end", "unqueue", "restart") and args.track is not None:
+    if command in ("send", "answer", "cancel", "force", "end", "unqueue", "restart", "offer") and args.track is not None:
         request["expected_track"] = str(Path(args.track).resolve())
     if command == "restart" and args.idle:
         request["idle"] = True
@@ -1527,6 +1566,8 @@ def verb(args):
         request.update(request=args.request, **({"choice": args.choice} if args.choice is not None else {"allow": args.allow}))
     elif command in ("unqueue", "force"):
         request["q"] = args.q
+    elif command == "offer":
+        request.update(offer=args.offer, how=args.how)
     answer = call(request, timeout=60 if command == "restart" and args.idle else 30)  # an idle restart waits for the end, then for the load
     if command == "send" and answer.get("ok") and not (registry(args.id) or {}).get("assistant_scope"):
         from . import track  # lazy: track imports relay lazily too

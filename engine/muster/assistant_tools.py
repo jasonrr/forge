@@ -65,6 +65,27 @@ def forward(_, __, values, *, instruction, **unused):
     return {"ok": True, "delivery": "accepted", "text": core.display(output.strip())}
 
 
+def propose(scope, args, values, **unused):
+    """Check a start for the person to confirm. The relay shows it; only the person's tap in Home launches it."""
+    if scope != "general":
+        return relay.no("Starts are proposed in general chat only.")
+    repos = {slug.lower(): slug for slug in config.repos(values)}
+    repo, access, brief = args.get("repo"), args.get("access"), args.get("brief")
+    if not isinstance(repo, str) or repo.lower() not in repos:
+        return relay.no("Choose a connected repository: " + (", ".join(repos.values()) or "none is connected."))
+    if access not in (None, "Full access", "Sandboxed"):
+        return relay.no("Choose Full access or Sandboxed, or leave access out.")
+    brief = core.display(relay.clean(brief).strip(), prose=True) if isinstance(brief, str) else ""
+    if not brief:
+        return relay.no("Write a brief. Its first line is the title.")
+    if len(brief) > 4000:
+        return relay.no("The brief is over 4000 characters. Shorten it.")
+    if re.match(r"(#\d+|draft \S+)[ \t]*\n", brief):
+        return relay.no("Send an issue (#123) or a draft (draft <slug>) alone, or write a brief with a title.")
+    return {"ok": True, "start": {"repo": repos[repo.lower()], "access": access, "brief": brief},
+            "note": "The person now sees this start with a Start button. Nothing has started. Only their tap on Start launches it."}
+
+
 def selected_repo(scope, args, values):
     repos = config.repos(values)
     card_repo = runs.load(scope).get("repo") if scope != "general" else None
@@ -362,4 +383,5 @@ def browser(scope, args, values, *, review=None, **unused):
 
 
 TOOLS = {"forge_runs": ("runs", run_facts), "forge_github": ("github", github), "forge_message": ("runs", forward),
+         "forge_propose_start": ("runs", propose),
          "forge_tests": ("tests", tests), "forge_web": ("web", web), "forge_browser": ("browser", browser)}

@@ -157,7 +157,7 @@ def setup(parser):
     relay.add_parser("list", help="every relay, from the registry files").add_argument("--json", action="store_true")
     for name, text in (("watch", "print the relay's events, one JSON object a line"), ("send", "send the agent a message"),
                        ("answer", "answer one of the agent's requests"), ("cancel", "cancel the running turn"),
-                       ("unqueue", "remove a waiting message"), ("force", "interrupt for a waiting message"), ("end", "end the relay"), ("restart", "start an ended relay again")):
+                       ("unqueue", "remove a waiting message"), ("offer", "answer a start that Forge Assistant proposed"), ("force", "interrupt for a waiting message"), ("end", "end the relay"), ("restart", "start an ended relay again")):
         p = relay.add_parser(name, help=text)
         p.add_argument("id")
         p.add_argument("--track", help="refuse if the relay no longer owns this checkout")
@@ -175,6 +175,9 @@ def setup(parser):
             how.add_argument("--choice", type=int, help="the number of one answer in the request event's options")
         if name in ("unqueue", "force"):
             p.add_argument("--q", metavar="TOKEN", required=True)
+        if name == "offer":
+            p.add_argument("--offer", metavar="TOKEN", required=True)
+            p.add_argument("--how", choices=["taken", "started", "refused", "lost", "declined"], required=True)
     p = sub.add_parser("chat", help="the chat of a Full access run's terminal agent")
     chat = p.add_subparsers(dest="chat_command", required=True)
     p = chat.add_parser("watch", help="print the chat of a Full access run's terminal agent as JSON lines, then follow it")

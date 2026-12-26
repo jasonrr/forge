@@ -258,6 +258,13 @@ def test_end_assistants_reports_a_failure_and_tries_the_others(chats, capsys, mo
     assert [state(id) for id in chats] == ["idle", "gone"]
 
 
+def test_an_offer_answer_reaches_the_assistant_through_the_server(chats):
+    general, _ = chats
+    until(lambda: state(general) == "idle")
+    answer = relay.call({"op": "offer", "id": general, "offer": "1-1", "how": "taken"})
+    assert answer == {"ok": False, "why": "that start is no longer open"}
+
+
 def test_a_message_to_an_assistant_that_is_ending_opens_it_again(chats, threads):
     general, _ = chats
     assert relay.ask(serve.sock(general), {"op": "end", "idle": True})["ok"]  # its registry file still says idle

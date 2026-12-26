@@ -23,4 +23,6 @@
 {"n":23,"at":1797286832,"kind":"request","request":"1797286800-3","tool":{"toolCallId":"toolu_03","title":"ls","kind":"execute","status":"pending"},"options":[{"name":"Allow once","kind":"allow_once"},{"name":"Always allow","kind":"allow_always"},{"name":"Deny","kind":"reject_once"}]}
 {"n":24,"at":1797286833,"kind":"request-ended","request":"1797286800-3","how":"elsewhere"}
 {"n":25,"at":1797286840,"kind":"turn","stop":"cancelled"}
-{"n":26,"at":1797286841,"kind":"state","state":"gone","why":"the agent exited with code 3"}
+{"n":26,"at":1797286841,"kind":"offer","offer":"1797286800-4","repo":"o/forge","access":"Sandboxed","brief":"Fix the login page\nIn Safari"}
+{"n":27,"at":1797286842,"kind":"offer-ended","offer":"1797286800-4","how":"started"}
+{"n":28,"at":1797286843,"kind":"state","state":"gone","why":"the agent exited with code 3"}
