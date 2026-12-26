@@ -563,6 +563,42 @@ def test_merge_waits_out_an_unknown_merge_state_after_ready(world, monkeypatch):
     assert state(rid)[0] == "done" and len(world.merge_calls()) == 1
 
 
+def test_merge_refuses_a_changed_base_after_ready(world, monkeypatch):
+    readies = ready_first(world, monkeypatch)
+    plain = core.run
+
+    def run(argv, env=None, timeout=300):
+        if argv[:3] == ["gh", "pr", "view"] and readies:
+            world.pr["baseRefName"] = "dev"
+        return plain(argv, env, timeout)
+
+    monkeypatch.setattr(core, "run", run)
+    rid = build(world, {"action": "merge"})
+    decisions.execute(rid)
+    status, outcome = state(rid)
+    assert status == "failed" and "dev" in outcome and len(readies) == 1 and world.merge_calls() == []
+
+
+def test_merge_refuses_a_changed_head_on_unknown_retry(world, monkeypatch):
+    world.pr["mergeStateStatus"] = "UNKNOWN"
+    plain = world.run
+    views = []
+
+    def run(argv, env=None, timeout=300):
+        if argv[:3] == ["gh", "pr", "view"]:
+            views.append(1)
+            if len(views) == 2:
+                world.pr.update(mergeStateStatus="CLEAN", headRefOid="b" * 40)
+        return plain(argv, env, timeout)
+
+    monkeypatch.setattr(core, "run", run)
+    rid = build(world, {"action": "merge"})
+    decisions.execute(rid)
+    status, outcome = state(rid)
+    assert status == "failed" and "stale: PR moved to bbbbbbb" in outcome and len(views) == 2
+    assert world.merge_calls() == []
+
+
 def test_merge_reports_a_failed_read_after_ready_not_the_stale_draft(world, monkeypatch):
     ready_first(world, monkeypatch, unreadable=True)
     rid = build(world, {"action": "merge"})
