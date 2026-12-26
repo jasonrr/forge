@@ -485,6 +485,9 @@ const nothing = await served(), DATA3 = {
     files.runs.push({ card: "c1", backend: "files", state: "reviewed", title: "Ring", repo: "o/a", clone: "/r/a", branch: "feat/ring", base: "main" });
     files.requests.push({ id: "q1", kind: "question", backend: "files", run_card: "c1", questions: [{ text: "Retry?" }], choices: [["Retry", "Skip"]] }); }),
 };
+// A linked machine with a needs row and a done row, and no repository here.
+const bare = await served(() => {}, []), far = (key, lane, group) => ({ key, lane, machine: "mini", old: false, title: key, href: "https://mini.example/done", acts: [], ask: null, deliveries: [], t: { repo: { root: null, label: "far", icon: "box" }, status: { group, sub: null }, line: "", last: 1 } });
+DATA3["only another machine has work"] = { ...bare, home: { ...bare.home, machines: [{ name: "mini", why: null, note: null, old: false, at: null, reading: false, rows: [far("asks", "needs", "needs"), far("merged", "done", "done")] }] } };
 const lists = [...new Map([...seen3.nodes.values()].filter((n) => n.view.page === "list").map(({ view: { view, repo, group, needs } }) => [JSON.stringify([view, repo, group, needs]), { view, repo, group, needs }])).values()];
 
 test("where: every list with every data shows rows or exactly one empty state, never a blank page", () => {

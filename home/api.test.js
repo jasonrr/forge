@@ -182,7 +182,7 @@ test("GET /api/home sends only what a page reads", async () => {
     if (r.card) assert.deepEqual(Object.keys(r.card), ["parts"], r.key);
   }
   const src = ["logic", "main", "views"].map((n) => readFileSync(new URL(`./app/${n}.js`, import.meta.url), "utf8")).join("\n");
-  for (const k of Object.keys(d).filter((k) => k !== "machines")) assert.match(src, new RegExp(`\\bhome\\??\\.${k}\\b`), k); // machines: its reader is the next step of the plan
+  for (const k of Object.keys(d)) assert.match(src, new RegExp(`\\bhome\\??\\.${k}\\b`), k);
 });
 
 test("with no work the lanes are empty; a failed source is named, and its count is not known", async () => {

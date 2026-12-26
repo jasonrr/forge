@@ -230,7 +230,11 @@ const nameOf = (root, home) => home?.repos.find((r) => r.root === root)?.label ?
 
 // The rows of a view, before the filter. A row with no `t` is only an issue: the Backlog has it.
 const LANES = { home: ["needs", "flight"], done: ["done"] };
-const lanesOf = (home, view) => (home?.lanes ?? []).filter((l) => LANES[view].includes(l.key)).flatMap((l) => l.rows).filter((r) => r.t);
+const lanesOf = (home, view) => {
+  const own = (home?.lanes ?? []).filter((l) => LANES[view].includes(l.key)).flatMap((l) => l.rows), far = (home?.machines ?? []).flatMap((m) => m.rows).filter((r) => LANES[view].includes(r.lane)); // far: the rows of other machines (home/machines.js)
+  const rows = [...own, ...far].filter((r) => r.t);
+  return view === "done" && far.length ? rows.sort((a, b) => (b.t.last ?? 0) - (a.t.last ?? 0)) : rows;
+};
 const inRepo = (rows, repo) => (repo ? rows.filter((r) => r.t.repo?.root === repo) : rows);
 export const rowsOf = (home, view, repo = null) => inRepo(lanesOf(home, view), repo);
 export const needsMe = ({ t }) => t.status.group === "needs" || t.status.group === "stuck";
@@ -238,13 +242,22 @@ const atWork = ({ t }) => t.status.group === "work" || t.status.group === "wrap"
 export const talliesOf = (home, repo = null) => { const rows = rowsOf(home, "home", repo); return { needs: rows.filter(needsMe).length, working: rows.filter(atWork).length }; };
 const shownRepos = (home, repo) => (home?.repos ?? []).filter((r) => !repo || r.root === repo);
 // Why Home cannot know what is there (a gh that failed, a run list that is not complete), or null. Then no text says that nothing is.
-const unsure = (home) => (home && !home.countKnown ? home.warns[0] ?? (home.loaded ? "a read failed" : "Home is still loading") : null);
+const unsure = (home) => {
+  if (home && !home.countKnown) return home.warns[0] ?? (home.loaded ? "a read failed" : "Home is still loading");
+  const m = home?.machines?.find((m) => m.why || m.note || m.reading);
+  return m ? "the work of " + m.name + " is not known" : null;
+};
+// What Home says about a machine it reads (--link), or null when its rows are new and whole. m: an entry of home.machines.
+export const machineSays = (m, now = Date.now()) => {
+  const when = ago(m.at, now), from = !m.at ? " Its work is not shown." : ` Its rows are old: last read ${when === "now" ? "just now" : when + " ago"}.`;
+  return m.why ? `Can’t read ${m.name}: ${m.why}${from}` : m.reading ? `Reading the work of ${m.name}…` : m.note ? `${m.name} can’t read all of its work: ${m.note}` : null;
+};
 // How many tracks need the person, as [number, what to say beside it or null]. n: talliesOf's.
 export const needsSay = (n, home) => { const why = unsure(home); return why === null ? [String(n), null] : n ? [n + "+", "Can't tell if more needs you: " + why] : ["?", "Can't tell what needs you: " + why]; };
 // The number beside a view in the rail, or null while it is not known. backlogs: root -> GET /api/backlog's data, or "failed"; a root with no entry is still loading.
 export function countOf(view, repo, home, backlogs = {}) {
   if (!home) return null;
-  if (view !== "backlog") { const n = rowsOf(home, view, repo).length; return home.loaded && (n || home.countKnown) ? n : null; }
+  if (view !== "backlog") { const n = rowsOf(home, view, filterOf({ repo }, home)).length; return home.loaded && (n || unsure(home) === null) ? n : null; }
   const all = shownRepos(home, repo).map((r) => backlogs[r.root]);
   return all.length && all.every((b) => b?.total !== undefined && !b.stale) ? all.reduce((n, b) => n + b.total, 0) : null;
 }
@@ -288,7 +301,7 @@ const UNREAD = { kind: "unreached", title: "Web Home does not answer.", text: "H
 export function screenOf(at, { home = null, backlogs = {}, failed = false, find = {} }) {
   if (!home) return failed ? UNREAD : { kind: "loading", title: "Loading" };
   const repo = filterOf(at, home), known = repo && nameOf(repo, home);
-  if (!home.repos.length) return !home.loaded ? { kind: "loading", title: "Loading" } : home.engineDown ? GONE : { kind: "norepos", title: "No repos found.", text: "Add a repo to see its issues and start work in Home.", act: { label: "Add repo", href: "/settings?add=found" } };
+  if (!home.repos.length && (at.view === "backlog" || !rowsOf(home, at.view).length)) return !home.loaded ? { kind: "loading", title: "Loading" } : home.engineDown ? GONE : { kind: "norepos", title: "No repos found.", text: "Add a repo to see its issues and start work in Home.", act: { label: "Add repo", href: "/settings?add=found" } };
   if (at.view === "backlog") {
     const all = shownRepos(home, repo).map((r) => ({ ...r, b: backlogs[r.root] })), lost = (r) => r.b === "failed" || r.b.stale;
     if (all.some((r) => !r.b)) return { kind: "loading", title: "Loading issues" };
@@ -306,7 +319,7 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false, find 
   const rows = !narrowed ? all : all.filter((row) => {
     const { t } = row;
     return (!at.needs || needsMe(row)) && picks.every(({ key, value }) => value(row) === at[key]) &&
-      (!at.q || matches([t.title, t.branch, t.repo?.label, t.issue, t.pr?.number].join(" ").toLowerCase(), at.q));
+      (!at.q || matches([t.title, t.branch, t.repo?.label, t.issue, t.pr?.number, row.machine].join(" ").toLowerCase(), at.q));
   });
   if (!rows.length && !home.loaded) return { kind: "loading", title: "Loading" };
   if (!rows.length && home.engineDown) return GONE;
@@ -502,6 +515,7 @@ export function footOf({ acts, ask, chat, edit, talks }) {
 // The one button of a row, and whether the rest stands behind the row's open part, which draws today's Ask and Acts.
 // kind: "post" ({ action, fields, name?, value? }), "link" ({ href, keep?: drawn in the open row too, which has no such link }), "open" (opens the row: a question or a command must be read first) or "off" ({ why }). button null: none. more: the open part has something the button does not do.
 export function buttonOf(row, repo = "") {
+  if (row.machine) return { button: { kind: "link", label: "Open ↗", title: "Open on " + row.machine, href: row.href, out: true }, more: false }; // its own Home has the buttons
   const { requests, approve, reply, noReply } = row.ask ?? {}, step = row.acts.find((a) => !a.done && !a.nokey && !["/archive", "/retry"].includes(a.post)), rest = row.acts.filter((a) => !a.done && a !== step);
   const said = !!row.card?.parts || row.deliveries.length > 0, mine = needsMe(row), open = (label) => ({ button: { kind: "open", label }, more: false });
   if (requests) {

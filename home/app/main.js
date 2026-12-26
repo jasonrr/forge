@@ -579,7 +579,7 @@ const mark = (key, moved = false) => { // moved: the person moved the selection;
   el.scrollIntoView({ block: "nearest" });
 };
 // The rows that are drawn, as homeKey and selectedOf read them. line and column: on the Floor. path: the row's worktree, from its title's link, or null.
-const rowsNow = () => rowEls().map((e) => { const href = e.querySelector("a.htt, a.hti")?.getAttribute("href"); return { key: e.dataset.row, lane: e.dataset.lane, ...(e.dataset.column ? { line: +e.dataset.line, column: +e.dataset.column } : {}), path: (href && routeOf(href).params.path) || null }; });
+const rowsNow = () => rowEls().map((e) => { const href = e.querySelector("a.htt, a.hti")?.getAttribute("href"); return { key: e.dataset.row, lane: e.dataset.lane, ...(e.dataset.column ? { line: +e.dataset.line, column: +e.dataset.column } : {}), path: (href && routeOf(href)?.params.path) || null }; });
 const selected = () => selectedOf(rowsNow(), baseOf(state.route), read(CUR));
 // The person moved the selection: an open peek goes with it, so the row that Enter acts on is the one that is shown.
 const select = (key) => { mark(key, true); if (isList(state.route.page) && openNow()) go(toPeek(state.route, rowsNow().find((r) => r.key === key)?.path), true, true); };

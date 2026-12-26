@@ -207,6 +207,7 @@ export const WHERE_DATA = {
   "not known": { home: "unknown", backlog: "noissues", done: "unknown" }, // a source failed (countKnown is false)
   "nothing to show": { home: null, backlog: "noissues", done: "nodone" },
   rows: { home: null, backlog: null, done: null },
+  "only another machine has work": { home: null, backlog: "norepos", done: null }, // no repository here, rows of a machine
 };
 
 // --- Table 4: the Start work dialog ---
