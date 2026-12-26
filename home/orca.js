@@ -1,15 +1,17 @@
 // Web Home's file for Orca: every orca command line that home/ runs is in this file. Nothing types into a terminal here.
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { KINDS, kindsIn, mustStart, rowsOf, startLine, unsure } from "./terminal.js";
+import { KINDS, kindsIn, mustStart, noAnswer, rowsOf, startLine, unsure } from "./terminal.js";
 
 const STATUS = { working: "working", blocked: "blocked", waiting: "blocked", idle: "idle", done: "idle" };
 const quote = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
 
-export function orcaMux(exec, env = {}, { fs = { mkdtemp, writeFile }, pause = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+export function orcaMux(exec, env = {}, { fs = { mkdtemp, writeFile, rm }, pause = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const known = new Map();
+  const unseen = new Map(); // handle → kind of an agent that Home started and Orca has not listed yet
   // --environment local: ORCA_ENVIRONMENT could name another machine.
-  const call = (args, opts) => exec("orca", [...args, "--environment", "local", "--json"], { timeout: 10000, ...opts });
+  const call = (args, opts) => exec("orca", [...args, "--environment", "local", "--json"], { timeout: 10000, ...opts }).catch(noAnswer("Orca"));
   async function orca(args, opts) {
     const r = await call(args, opts);
     let out;
@@ -27,7 +29,7 @@ export function orcaMux(exec, env = {}, { fs = { mkdtemp, writeFile }, pause = (
   const none = (up, agents) => ({ up, agents, folders: [], spaces: [] });
   // Orca hides a checkout that git made until its repo shows those (engine/muster/multiplexers/orca.py open_tab does the same), and finds a new one about 16 s later.
   async function prepare(folder) {
-    const git = await exec("git", ["-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    const git = await exec("git", ["-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"]).catch(noAnswer("git"));
     if (git.code !== 0) throw new Error(git.stderr.trim() || "git refused");
     const main = dirname(git.stdout.trim());
     try {
@@ -49,11 +51,11 @@ export function orcaMux(exec, env = {}, { fs = { mkdtemp, writeFile }, pause = (
   // Orca types the line into the new terminal's shell, so the task is never in it: the line reads it from a file and removes it.
   async function lineFor({ argv, task, mode }) {
     const line = startLine({ argv, mode }).map(quote).join(" ");
-    if (typeof task !== "string" || task === "") return line;
+    if (typeof task !== "string" || task === "") return { line };
     const dir = await fs.mkdtemp(join(tmpdir(), "forge-task-"));
     const file = join(dir, "task");
     await fs.writeFile(file, task, { mode: 0o600 });
-    return `${line} -- "$(cat ${quote(file)}; rm -rf ${quote(dir)})"`;
+    return { line: `${line} -- "$(cat ${quote(file)}; rm -rf ${quote(dir)})"`, dir };
   }
   return {
     name: "orca",
@@ -76,17 +78,28 @@ export function orcaMux(exec, env = {}, { fs = { mkdtemp, writeFile }, pause = (
         const t = panes.get(a.paneKey);
         return t && KINDS.includes(a.agentType) ? [{ address: t.handle, kind: a.agentType, cwd: t.worktreePath, status: STATUS[a.state] ?? "unknown" }] : [];
       });
-      const agents = await rowsOf(exec, "orca", found);
+      // Orca can miss an agent (pi at its trust question). Its terminal is still a row, or a second tap starts another agent in that worktree.
+      for (const a of found) unseen.delete(a.address);
+      const open = new Map([...panes.values()].map((t) => [t.handle, t]));
+      for (const [address, kind] of unseen) {
+        const t = open.get(address);
+        if (t) found.push({ address, kind, cwd: t.worktreePath, status: "unknown" }); else unseen.delete(address);
+      }
+      const agents = await rowsOf(exec, "orca", found, known);
       return { up: true, agents, folders: [...new Set(agents.map((a) => a.cwd))], spaces: [] };
     },
     kinds: () => kindsIn("orca", exec, env),
     async open({ folder, argv, task, mode }) {
-      mustStart("orca", argv, "Orca");
+      const kind = mustStart("orca", argv, "Orca");
       await prepare(folder);
-      const line = await lineFor({ argv, task, mode });
+      const { line, dir } = await lineFor({ argv, task, mode });
       // One call only: a start that is not confirmed may run.
       const made = await orca(["terminal", "create", "--worktree", `path:${folder}`, "--command", line], { timeout: 30000 }).catch(() => null);
-      if (!made?.terminal?.handle) throw unsure("Orca");
+      if (!made?.terminal?.handle) {
+        if (dir) setTimeout(() => fs.rm(dir, { recursive: true, force: true }).catch(() => {}), 600000).unref(); // a line that was typed has read it by then
+        throw unsure("Orca");
+      }
+      unseen.set(made.terminal.handle, kind);
       return { folder, address: made.terminal.handle };
     },
     // A handle is never given to a second terminal, so Orca refuses a stale one.

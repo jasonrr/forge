@@ -165,3 +165,40 @@ test("the typed line gives the agent the exact task, and removes the task's fold
     assert.equal(existsSync(join(file, "..")), false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("look: an agent Home started that Orca does not list is a row while its terminal is open; one that Orca listed once is not", async () => {
+  let terminals = [term("new")], agents = [];
+  const f = fx((line) => (line.startsWith("orca terminal list") ? ok({ terminals }) : line.startsWith("orca worktree ps") ? ok({ worktrees: [{ agents }] }) : base()(line)));
+  const m = orcaMux(f.exec, {}, { fs: noFs, pause: async () => {} }), look = async () => (await m.look()).agents.map((a) => [a.address, a.key, a.cwd, a.status]);
+  assert.deepEqual(await look(), []); // a terminal that Home did not start
+  await open(m);
+  assert.deepEqual(await look(), [["term_new", "pi", "/wnew", "unknown"]]);
+  agents = [agent("new", { agentType: "pi" })];
+  assert.deepEqual(await look(), [["term_new", "pi", "/wnew", "working"]]);
+  agents = [];
+  assert.deepEqual(await look(), []); // it ended, and its shell stays
+  await open(m);
+  terminals = [];
+  assert.deepEqual(await look(), []);
+  terminals = [term("new")];
+  assert.deepEqual(await look(), []);
+});
+
+test("open: a command before the start that ran out of time is no lost start", async () => {
+  const late = Object.assign(new Error("Command failed: orca"), { killed: true, signal: "SIGTERM" });
+  for (const p of ["git -C", "repo show", "repo set", "worktree show"]) {
+    const { m, calls } = mux({ [p]: late });
+    await assert.rejects(open(m), (e) => /did not answer in time\.$/.test(e.message) && !e.killed && !e.signal && !e.uncertain);
+    assert.equal(creates(calls).length, 0);
+  }
+});
+
+test("open: the task of a start that failed is removed 10 minutes later", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const gone = [], { m } = mux({ "terminal create": no("boom") }, { fs: { ...noFs, rm: async (dir) => { gone.push(dir); } } });
+  await assert.rejects(open(m));
+  t.mock.timers.tick(599999);
+  assert.deepEqual(gone, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(gone, [join(tmpdir(), "forge-task-x")]);
+});

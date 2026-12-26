@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PROVEN, kindsIn, mustStart, startLine, trackOf } from "./terminal.js";
+import { PROVEN, kindsIn, mustStart, rowsOf, startLine, trackOf } from "./terminal.js";
 
 const gate = JSON.parse(readFileSync(new URL("../engine/tests/contract/launch/gate.json", import.meta.url), "utf8"));
 
@@ -41,4 +41,15 @@ test("trackOf leaves out --reporter with no pid", async () => {
   const exec = async (cmd, args) => { calls.push([cmd, ...args]); return { code: 0, stdout: "/w\n" }; };
   assert.equal(await trackOf(exec, "orca", { address: "a", kind: "pi" }), "/w");
   assert.deepEqual(calls, [["muster", "track", "--resolve", "--multiplexer", "orca", "--pane", "a", "--agent", "pi"]]);
+});
+
+test("rowsOf keeps an agent's track while muster cannot prove its owner, and drops it when there is no binding", async () => {
+  const known = new Map(), list = [{ address: "a", kind: "pi", cwd: "/repo", status: "idle" }];
+  const track = async (answer) => (await rowsOf(async () => { if (answer instanceof Error) throw answer; return { stdout: "", ...answer }; }, "orca", list, known))[0].track;
+  assert.equal(await track({ code: 2 }), undefined);
+  assert.equal(await track({ code: 0, stdout: "/repo/wt\n" }), "/repo/wt");
+  assert.equal(await track({ code: 2 }), "/repo/wt");
+  assert.equal(await track(new Error("killed")), "/repo/wt");
+  assert.equal(await track({ code: 1 }), undefined);
+  assert.equal(await track({ code: 2 }), undefined);
 });

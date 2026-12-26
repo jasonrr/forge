@@ -142,3 +142,10 @@ test("open: exit 1 is refused; anything else is uncertain; never a second start"
     assert.equal(starts(f.calls).length, 1);
   }
 });
+
+test("open: a herdr command before the start that ran out of time is no lost start", async () => {
+  const late = Object.assign(new Error("Command failed: herdr"), { killed: true, signal: "SIGTERM" });
+  const f = fx(base({ "pane list": late }));
+  await assert.rejects(herdrMux(f.exec).open({ folder: "/r/repo", argv: ["pi"] }), (e) => e.message === "Herdr did not answer in time." && !e.killed && !e.signal);
+  assert.equal(starts(f.calls).length, 0);
+});

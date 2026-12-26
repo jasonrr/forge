@@ -3,16 +3,17 @@ import { randomBytes } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KINDS, kindsIn, mustStart, rowsOf, startLine, unsure } from "./terminal.js";
+import { KINDS, kindsIn, mustStart, noAnswer, rowsOf, startLine, unsure } from "./terminal.js";
 
 const HARNESS = fileURLToPath(new URL("../multiplexers/harness.py", import.meta.url));
 const STATUS = { working: "working", blocked: "blocked", idle: "idle", done: "idle" };
 const gone = () => new Error("That agent is not in Herdr now.");
 
 export function herdrMux(exec, env = {}) {
+  const known = new Map();
   let terminals = new Map(); // pane id → terminal id, from the last good look
   async function herdr(args) {
-    const r = await exec("herdr", args, { timeout: 10000 });
+    const r = await exec("herdr", args, { timeout: 10000 }).catch(noAnswer("Herdr"));
     const out = JSON.parse(r.stdout || r.stderr);
     if (out.result) return out.result;
     throw Object.assign(new Error(out.error?.message || "Herdr refused"), { code: out.error?.code });
@@ -33,7 +34,7 @@ export function herdrMux(exec, env = {}) {
         return none(e.code === "server_not_running" || e.code === "ENOENT" ? [] : null);
       }
       terminals = new Map(found.map((a) => [a.pane_id, a.terminal_id]));
-      const agents = await rowsOf(exec, "herdr", found.map((a) => ({ address: a.pane_id, kind: a.agent, cwd: a.foreground_cwd || a.cwd, status: STATUS[a.agent_status] ?? "unknown" })));
+      const agents = await rowsOf(exec, "herdr", found.map((a) => ({ address: a.pane_id, kind: a.agent, cwd: a.foreground_cwd || a.cwd, status: STATUS[a.agent_status] ?? "unknown" })), known);
       return { up: true, agents, folders: [...new Set(agents.map((a) => a.cwd))], spaces: [] };
     },
     kinds: () => kindsIn("herdr", exec, env),

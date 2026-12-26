@@ -21,24 +21,31 @@ export function mustStart(mux, argv, label) {
 }
 // A terminal gets its server's environment, so an agent that may ask has FORGE_NEVER_ASK taken out.
 export const startLine = ({ argv, task, mode }) => ["env", ...(mode ? ["FORGE_NEVER_ASK=1"] : ["-u", "FORGE_NEVER_ASK"]), ...(kindOf(argv) === "codex" ? ["sh", START] : []), ...argv, ...(typeof task === "string" && task !== "" ? ["--", task] : [])];
-// The worktree that muster bound to this terminal, or "". pid: the agent's process, when the file knows it.
+// The worktree that muster bound to this terminal, "" for none, null when it cannot be told now. pid: the agent's process, when the file knows it.
 export async function trackOf(exec, mux, { address, kind, pid }) {
   try {
     const r = await exec("muster", ["track", "--resolve", "--multiplexer", mux, "--pane", address, "--agent", kind, ...(pid ? ["--reporter", String(pid)] : [])]);
-    return r.code === 0 ? r.stdout.trim() : "";
-  } catch { return ""; } // no muster
+    return r.code === 0 ? r.stdout.trim() : r.code === 1 ? "" : null;
+  } catch { return null; }
 }
 // { address, kind, cwd, status, pid? } of a program → the rows of look().
+// known: the file's own Map of address → track. An owner that cannot be proven now (an agent with a child agent) is not "no track":
+// without the last answer the worktree's row says "no agent" and starts a second one there.
 // ponytail: one muster call per agent per read, all at once; one call for all bindings if it gets slow
-export async function rowsOf(exec, mux, list) {
-  const tracks = await Promise.all(list.map((a) => trackOf(exec, mux, a)));
+export async function rowsOf(exec, mux, list, known) {
+  const tracks = await Promise.all(list.map(async (a) => (await trackOf(exec, mux, a)) ?? known.get(a.address) ?? ""));
+  known.clear();
+  list.forEach((a, i) => known.set(a.address, tracks[i]));
   return list.map((a, i) => ({ address: a.address, status: a.status, key: a.kind, cwd: a.cwd, ...(tracks[i] ? { track: tracks[i] } : {}) }));
 }
+// A command that got no answer before the start. Its error loses killed and signal, or the start reads as lost and is held as one that may run.
+export const noAnswer = (label) => (e) => { throw Object.assign(new Error(e.killed ? `${label} did not answer in time.` : e.message), { code: e.code }); };
 export const unsure = (label) => Object.assign(new Error(`${label} did not confirm the start. Look in ${label} before you start it again.`), { uncertain: true });
 
 // The file of a program whose rules are in multiplexers/<helper>, with the commands list, launch and focus.
 export function helperMux({ name, label, helper, where }, exec, env = {}) {
   const path = fileURLToPath(new URL(`../multiplexers/${helper}`, import.meta.url));
+  const known = new Map();
   let rows = new Map(), up = false; // address → kind, from the last good look: focus gets no kind from its caller
   const call = (args, opts) => exec("python3", [path, ...args], opts);
   async function listed() {
@@ -60,7 +67,7 @@ export function helperMux({ name, label, helper, where }, exec, env = {}) {
       up = !!list?.up;
       if (!list) return { up, agents: null, folders: [], spaces: [] }; // null: it could not be read, which is not "no agents"
       rows = new Map(list.agents.map((a) => [a.address, a.kind]));
-      const agents = await rowsOf(exec, name, list.agents);
+      const agents = await rowsOf(exec, name, list.agents, known);
       return { up, agents, folders: [...new Set(agents.map((a) => a.cwd))], spaces: [] };
     },
     kinds: () => kindsIn(name, exec, env),
