@@ -2389,6 +2389,29 @@ def test_cleanup_interrupted_after_the_backup_keeps_that_backup_and_removes(worl
     assert world.removed and len(list(cleanup.backups_dir().iterdir())) == 1  # the checkout did not change
 
 
+@pytest.mark.parametrize("change", ["damage", "index"])
+def test_cleanup_retry_restores_latest_work_after_backup_changes(world, change):
+    main, origin = finished_with_work(world)
+    world.fail_on = {("herdr", "worktree", "remove")}
+    window(world)
+    assert not world.removed
+    [old] = backups()
+    if change == "damage":
+        (old / "repo.bundle").write_bytes(b"")
+    else:
+        git(world.path, "add", "f.txt")  # stage the same working-tree bytes
+    before = state(world.path)
+    world.fail_on = set()
+    window(world)
+    assert world.removed and not Path(world.path).exists()
+    [fresh] = set(backups()) - {old}
+    manifest = json.loads((fresh / "manifest.json").read_text())
+    shutil.rmtree(main)
+    shutil.rmtree(origin)
+    subprocess.run(manifest["restore"], shell=True, check=True, capture_output=True)
+    assert state(world.path) == before
+
+
 def conflict(world, main):
     put(main, "app.py", "print(2)\n")
     git(main, *ME, "commit", "-qam", "main moved")
