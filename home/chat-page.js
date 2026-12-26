@@ -235,7 +235,7 @@ export function pieces(s, event, place) {
   const activity = kind === "tool_call" || kind === "tool_call_update" || kind === "agent_thought_chunk";
   const prior = activity && s.tools.get(u.toolCallId);
   const hidden = (prior && (!ev.dropped || prior.lost)) || ["usage_update", "session_info_update", "available_commands_update","current_mode_update"].includes(kind) ||
-    (ev.kind === "state" && !(place.term && ev.state === "blocked")) || ev.kind === "request-ended" || ev.kind === "offer-ended" || ev.kind === "unqueued" || ev.queued === true;
+    (ev.kind === "state" && !(place.term && ev.state === "blocked")) || ev.kind === "request-ended" || ev.kind === "offer-ended" || (ev.kind === "offer" && s.offers.has(ev.offer)) || ev.kind === "unqueued" || ev.queued === true;
   if (!hidden || stopped) {
     if (kind !== "agent_message_chunk") s.msg = null;
     if (kind !== "agent_thought_chunk") s.thought = null;

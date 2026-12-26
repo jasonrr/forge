@@ -279,7 +279,7 @@ def offers(session):
 
 def test_a_proposed_start_is_checked_and_starts_nothing(monkeypatch):
     configured(["runs"])
-    session = general()  # first: a relay reads its own start time with core.run
+    session, shown = general(), []  # first: a relay reads its own start time with core.run
     monkeypatch.setattr(core, "run", lambda *a, **k: pytest.fail("ran a command"))
     for args, why in (
         ({"repo": "o/other", "brief": "Fix it"}, REPO),
@@ -287,12 +287,17 @@ def test_a_proposed_start_is_checked_and_starts_nothing(monkeypatch):
         ({"repo": REPO, "brief": " \n "}, "brief"),
         ({"repo": REPO, "brief": 7}, "brief"),
         ({"repo": REPO, "brief": "x" * 4001}, "4000"),
+        ({"repo": REPO, "brief": "\u202e" * 1000}, "4000"),  # each is six characters when shown
         ({"repo": REPO, "brief": "Fix it", "access": "root"}, "Sandboxed"),
         ({"repo": REPO, "brief": "#12\nand more"}, "alone"),
         ({"repo": REPO, "brief": "draft web-home\nand more"}, "alone"),
     ):
         answer = propose(session, **args)
         assert not answer["ok"] and why in answer["why"], args
+    with monkeypatch.context() as patch:  # redaction is slow and holds up the relay, so a long text is refused before it
+        patch.setattr(core, "display", lambda text, **_: shown.append(len(text)) or text)
+        assert "4000" in propose(session, repo=REPO, brief="x" * 500_000)["why"]
+        assert max(shown, default=0) <= 4000
     assert offers(session) == []
     assert not tool(CARD, "forge_propose_start", repo=REPO, brief="Fix it")["ok"]
     answer = propose(session, repo=REPO.upper(), brief=" Fix it\r\nIn Safari\u202e ", access="Sandboxed")
@@ -347,6 +352,10 @@ def test_an_offer_is_taken_once_and_a_refused_start_opens_it_again():
     assert [e.get("how") for e in offers(session)] == [None, "taken", None, "taken", "started"]
 
 
+def session_offer(session, brief):
+    return next(e["offer"] for e in offers(session) if e.get("brief") == brief)
+
+
 def test_a_new_offer_replaces_the_open_one_and_the_end_closes_it(monkeypatch):
     configured(["runs"])
     session = general()
@@ -359,10 +368,20 @@ def test_a_new_offer_replaces_the_open_one_and_the_end_closes_it(monkeypatch):
     second = session.offer["offer"]
     assert session.handle({"op": "offer", "offer": second, "how": "taken"})["ok"]
     propose(session, repo=REPO, brief="Third")
-    assert {"kind": "offer-ended", "offer": second, "how": "lost"} in offers(session)
-    assert not session.handle({"op": "offer", "offer": second, "how": "refused"})["ok"]
+    third = session.offer["offer"]
+    # the launch of the second goes on beside the new offer, and its real end still arrives
+    assert session.handle({"op": "offer", "offer": second, "how": "started"})["ok"]
+    assert offers(session)[-1] == {"kind": "offer-ended", "offer": second, "how": "started"}
+    assert session.handle({"op": "offer", "offer": third, "how": "taken"})["ok"]
+    propose(session, repo=REPO, brief="Fourth")
+    assert session.handle({"op": "offer", "offer": third, "how": "refused"})["ok"]  # one open offer at a time: the new one stays
+    assert offers(session)[-1] == {"kind": "offer-ended", "offer": third, "how": "replaced"}
+    fourth = session.offer["offer"]
+    assert session.handle({"op": "offer", "offer": fourth, "how": "taken"})["ok"]
+    propose(session, repo=REPO, brief="Fifth")
     session.finish("the relay ended")
-    assert offers(session)[-1]["how"] == "ended" and session.offer is None
+    assert [(e["offer"], e["how"]) for e in offers(session)[-2:]] == [(fourth, "lost"), (session_offer(session, "Fifth"), "ended")]
+    assert session.offer is None and session.launching is None
 
 
 def test_an_open_offer_keeps_the_idle_assistant_up():

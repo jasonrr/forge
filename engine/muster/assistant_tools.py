@@ -75,10 +75,10 @@ def propose(scope, args, values, **unused):
         return relay.no("Choose a connected repository: " + (", ".join(repos.values()) or "none is connected."))
     if access not in (None, "Full access", "Sandboxed"):
         return relay.no("Choose Full access or Sandboxed, or leave access out.")
-    brief = core.display(relay.clean(brief).strip(), prose=True) if isinstance(brief, str) else ""
+    brief = relay.clean(brief).strip() if isinstance(brief, str) else ""
     if not brief:
         return relay.no("Write a brief. Its first line is the title.")
-    if len(brief) > 4000:
+    if len(brief) > 4000 or len(brief := core.display(brief, prose=True)) > 4000:  # the raw length first: redacting a long text holds up the relay
         return relay.no("The brief is over 4000 characters. Shorten it.")
     if re.match(r"(#\d+|draft \S+)[ \t]*\n", brief):
         return relay.no("Send an issue (#123) or a draft (draft <slug>) alone, or write a brief with a title.")

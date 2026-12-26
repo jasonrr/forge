@@ -808,6 +808,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           if (!scope) await A.look().catch(() => null);
           if (relay.term || (scope && track)) await refreshEngine();
           if (scope) assistantNow = await assistantInfo(scope);
+          if (scope === "general") for (const r of core.repos) if (!r.on) keptText(r.root); // a Settings save or a new repository: its line is read before the next proposed start
         };
         const refresh = async () => {
           await look();
@@ -919,6 +920,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         if (!send && !retry && !["/chat/stop", "/chat/unqueue", "/chat/decline"].includes(path)) return answer("That action is unavailable in Forge Assistant.", 400);
         if (sending.has(relay.id)) return answer("A message in this chat is still being sent.");
         sending.add(relay.id);
+        let held = true;
         try {
           const launch = send && scope === "general" && START_IN_CHAT.exec(form.get("text") ?? "");
           const token = send && form.has("offer") ? form.get("offer") : null; // Start on a proposed start, never a typed command
@@ -949,9 +951,14 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
               const took = await offer("taken");
               if (!took) await offer("refused"); // no answer, so it may be taken: nothing starts here, and the card opens again
               if (took?.code !== 0) return answer(`Nothing started: ${(took?.stdout || took?.stderr || "").split("\n").find((l) => l.trim()) ?? "Forge Assistant did not answer. Ask for it again."}`);
+              sending.delete(relay.id); // the relay holds a second Start of this offer, so Send and Stop work while the agent opens
+              held = false;
             }
             const r = await startWork(start);
-            if (token) await offer(r.ok ? "started" : r.lost ? "lost" : "refused");
+            if (token) {
+              const how = r.ok ? "started" : r.lost ? "lost" : "refused";
+              if (!await offer(how)) await offer(how); // no answer: safe to say twice, the relay takes the first
+            }
             const location = r.track ? trackHref(r.root, r.track) : go("/", { repo: repos[0].root }).headers.location;
             const said = r.lost ? `The start could not be confirmed. Check Home before trying again. ${r.text}` : r.chatText ?? r.text;
             if (!json) {
@@ -974,7 +981,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           }
           const r = await A.exec("muster", a.args);
           return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "Forge Assistant refused, and gave no reason."));
-        } finally { sending.delete(relay.id); }
+        } finally { if (held) sending.delete(relay.id); }
       }
       if (path === "/chat/retry-review") return answer("This chat has no failed review to retry.");
       if (found && ["/chat/send", "/chat/force", "/chat/answer", "/chat/restart"].includes(path)) {

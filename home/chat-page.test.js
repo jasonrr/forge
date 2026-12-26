@@ -304,6 +304,9 @@ test("an ended offer keeps its card without buttons, and the same token opens it
   }
   const [again] = pieces(s, offer, { ...general, wayOf: () => "Full access" });
   assert.deepEqual(again, first);
+  const [before] = pieces(s, chunk("I can "), general);
+  pieces(s, offer, general);
+  assert.equal(pieces(s, chunk("do that."), general)[0].id, before.id); // an offer that opens again does not cut a message in two
 });
 
 test("only an Assistant chat draws a proposed start, and an unknown token ends nothing", () => {

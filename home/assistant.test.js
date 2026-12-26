@@ -342,6 +342,28 @@ test("a refused start opens the offer again, and a lost one does not", async () 
   assert.deepEqual(lost.commands("relay"), [STEP("taken"), STEP("lost")]);
 });
 
+test("the outcome of a start is said again when the relay gave no answer", async () => {
+  let calls = 0;
+  const s = setup({ offer: () => (++calls === 2 ? new Error("timed out") : { code: 0 }) });
+  assert.equal((await tap(s)).ok, true);
+  assert.deepEqual(s.commands("relay"), [STEP("taken"), STEP("started"), STEP("started")]);
+});
+
+test("a message goes to the assistant while Start on a card opens the agent", { timeout: 5000 }, async () => {
+  const s = setup(), open = s.A.openAgent;
+  const { promise: entered, resolve: entering } = Promise.withResolvers();
+  const { promise: held, resolve: release } = Promise.withResolvers();
+  s.A.openAgent = async (args) => { entering(); await held; return open(args); };
+  const launch = tap(s);
+  await entered;
+  try {
+    assert.equal((await start(s, "Thanks")).ok, true);
+    assert.equal((await s.json("/chat/stop", { chat: GENERAL }, "POST")).ok, true);
+  } finally { release(); }
+  assert.equal((await launch).ok, true);
+  assert.equal(s.opened.length, 1);
+});
+
 test("two taps of one offer at once open one agent", async () => {
   const s = setup();
   const both = await Promise.all([tap(s), tap(s)]);

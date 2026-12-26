@@ -489,7 +489,7 @@ class Relay:
         self.assistant_review = None
         self.assistant_tools = 0  # tool calls that run now: one can outlive its cancelled turn
         self.offer = None  # the one start proposed to the person: {"offer": token, "repo", "access", "brief"}
-        self.offer_taken = False  # Home launches it now
+        self.launching = None  # the offer whose Start the person tapped, until Home says how it ended
         self.idle_at = time.monotonic()
         self.track = None if assistant_scope else bound_track or worktree(cwd)
         self.owner = None
@@ -560,6 +560,7 @@ class Relay:
             if self.state == "gone":
                 return
             self.end_requests("elsewhere")
+            self.end_launch("lost")
             self.end_offer("ended")
             for q, *_ in self.queue:
                 self.emit("unqueued", q=q)
@@ -578,28 +579,36 @@ class Relay:
             del self.open[token]
             self.emit("request-ended", request=token, how=how)
 
-    def end_offer(self, how):  # lock held
-        if self.offer:  # one that Home launches now has an unknown end here
-            self.emit("offer-ended", offer=self.offer["offer"], how="lost" if self.offer_taken else how)
-        self.offer, self.offer_taken = None, False
-
     def op_offer(self, token, how):  # lock held: the check and the change are one step, so an offer starts once
-        if (how not in OFFER_STEPS or not self.offer or self.offer["offer"] != token
-                or (how in ("taken", "declined")) == self.offer_taken):
+        entry = self.offer if how in ("taken", "declined") else self.launching if how in OFFER_STEPS else None
+        if not entry or entry["offer"] != token:
             return no("that start is no longer open")
         self.idle_at = time.monotonic()
-        if how == "refused":  # nothing started: the person can tap again
-            self.offer_taken = False
-            self.emit("offer", **self.offer)
-            return {"ok": True}
-        self.emit("offer-ended", offer=token, how=how)
-        self.offer_taken = how == "taken"
-        if not self.offer_taken:
+        if entry is self.offer:
             self.offer = None
+            if how == "taken":
+                self.end_launch("lost")  # Home never said how an earlier one ended
+                self.launching = entry
+            self.emit("offer-ended", offer=token, how=how)
+        elif how == "refused" and not self.offer:  # nothing started: the person can tap again
+            self.offer, self.launching = entry, None
+            self.emit("offer", **entry)
+        else:
+            self.end_launch("replaced" if how == "refused" else how)
         return {"ok": True}
 
+    def end_offer(self, how):  # lock held
+        if self.offer:
+            self.emit("offer-ended", offer=self.offer["offer"], how=how)
+        self.offer = None
+
+    def end_launch(self, how):  # lock held
+        if self.launching:
+            self.emit("offer-ended", offer=self.launching["offer"], how=how)
+        self.launching = None
+
     def rested(self):  # lock held
-        return (self.state == "idle" and not self.queue and not self.assistant_tools and (not self.offer or self.offer_taken)
+        return (self.state == "idle" and not self.queue and not self.assistant_tools and not self.offer
                 and time.monotonic() - self.idle_at >= ASSISTANT_IDLE)
 
     # the adapter
