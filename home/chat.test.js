@@ -106,6 +106,26 @@ test("an Assistant launch shows its Home link without waiting for a relay echo",
   assert.equal(p.sources.length, 2);
 });
 
+test("Assistant launch results reach Home after leaving chat", async () => {
+  for (const r of [
+    { ok: true, launch: true, said: "Agent started." },
+    { ok: false, lost: true, launch: true, said: "Check Home before trying again." },
+  ]) {
+    const p = page();
+    p.unmount();
+    const general = p.mount({ chat: "assistant-general", track: "", assistant: true });
+    const done = later(p);
+    const request = general.type("Start Full access in o/forge: Add a search");
+    general.unmount();
+    done(r);
+    await request;
+    assert.equal(p.posts.length, 1);
+    assert.equal(p.toasts.length, 1);
+    assert.equal(p.toasts[0].tone, r.ok ? "done" : "stop");
+    assert.ok([p.toasts[0].title, p.toasts[0].text].includes(r.said));
+  }
+});
+
 test("an uncertain Assistant launch keeps the draft and offers Home", async () => {
   const p = page();
   p.unmount();

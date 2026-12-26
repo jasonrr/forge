@@ -382,7 +382,8 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
     if (send && r.ok && r.launch) {
       bubble?.remove(); // the relay has no copy of a Start request, even during replay
       move(null);
-      if (!over.signal.aborted) showSaid(r);
+      if (over.signal.aborted) onToast({ tone: "done", title: r.said });
+      else showSaid(r);
       return;
     }
     if (r.ok || (r.lost && echoed)) {
@@ -395,9 +396,12 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
     }
     const stay = log.clientHeight > 0 && atEnd(log); // before the reason and the line below take room
     if (send && !echoed) { move(settle(pending, { refused: r.said, lost: r.lost })); giveBack(draftKey, text); if (!over.signal.aborted) setThumbs([...pics, ...thumbs]); }
-    if (assistant && over.signal.aborted) return;
-    showSaid(r);
-    if (stay) toEnd(log, latest);
+    if (assistant && over.signal.aborted) {
+      if (!r.launch && !(send && !track && r.lost)) return;
+    } else {
+      showSaid(r);
+      if (stay) toEnd(log, latest);
+    }
     const close = onToast({ tone: "stop", title: r.lost ? "That may have been sent" : "That did not run", text: r.said, sticky: true });
     if (r.lost && send && !echoed) lostToast = close;
   }, listen);
