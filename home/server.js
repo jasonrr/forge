@@ -22,7 +22,7 @@ import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.j
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
 import { releaseOf, age, toastOf, countKnown, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, NONE_PROVEN, REFUSED, modelsOf, noModels, MOCK_ID, pickedModel, lead, withLabels, slugify, sameRepo, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
+  MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, NONE_PROVEN, REFUSED, modelsOf, noModels, MOCK_ID, pickedModel, lead, withLabels, slugify, sameRepo, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines, buildWith } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -150,6 +150,7 @@ const CHAT = {
     if (["allow", "deny"].includes(how)) return { args: [...pick, `--${how}`] };
     return how === "choice" && /^\d+$/.test(f.get("choice") ?? "") ? { args: [...pick, "--choice", f.get("choice")] } : "Bad answer.";
   },
+  "/chat/decline": (f, id) => (queueToken(f.get("offer")) ? { args: ["relay", "offer", id, "--offer", f.get("offer"), "--how", "declined"] } : "Bad start token."),
   "/chat/restart": (f, id) => ({ args: ["relay", "restart", id] }),
   "/chat/end": (f, id) => ({ ask: "End this session? The agent stops and its chat is closed.", args: ["relay", "end", id] }),
 };
@@ -760,6 +761,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (site !== undefined && site !== "same-origin") return { status: 403, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Wrong site." };
       if (query.get("path")) await open(query);
       const { here, found, scope } = chatAt(query, "path");
+      // A proposed start with no run type takes its repository's build-with line, so the repositories come first: a 404 is tried again after 5 s.
+      if (scope === "general" && !core.loaded) await open(query);
+      if (scope === "general" && !core.loaded) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
       const relay = scope ? await assistantInfo(scope) : found && chatOf(found.row);
       if (!relay?.id || query.get("chat") !== relay.id) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
       if ((streams.get(relay.id) ?? 0) >= 4) return { status: 429, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Too many open chats." };
@@ -768,6 +772,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (relay.term) { // reply changes while the stream is open (the agent asks, then works): each piece reads it from the server's own current row
         Object.defineProperty(at, "reply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.reply : relay.reply; } });
         Object.defineProperty(at, "noReply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.noReply : relay.noReply; } });
+      }
+      if (scope === "general") {
+        await Promise.all(core.repos.filter((r) => !r.on).map((r) => loopText(r.root))); // never rejects: a failed read gives the kept text or null
+        at.wayOf = (name) => {
+          const repo = core.repos.find((r) => !r.on && sameRepo(r.data.nwo, name));
+          return wayOf(null, repo ? buildWith(keptText(repo.root)) : null) === "sandboxed" ? "Sandboxed" : "Full access";
+        };
       }
       return { stream: (write, onClose, closed = () => false) => {
         let timer = null, poll = null, child = null, ended = false, quiet = null, caught = false, heard = false, starting = false;
@@ -904,11 +915,14 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         if (stale()) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
         const send = path === "/chat/send", retry = path === "/chat/retry-review";
         if (retry && relay.review?.state !== "failed") return answer("This chat has no failed review to retry.");
-        if (!send && !retry && !["/chat/stop", "/chat/unqueue"].includes(path)) return answer("That action is unavailable in Forge Assistant.", 400);
+        if (!send && !retry && !["/chat/stop", "/chat/unqueue", "/chat/decline"].includes(path)) return answer("That action is unavailable in Forge Assistant.", 400);
         if (sending.has(relay.id)) return answer("A message in this chat is still being sent.");
         sending.add(relay.id);
         try {
           const launch = send && scope === "general" && START_IN_CHAT.exec(form.get("text") ?? "");
+          const token = send && form.has("offer") ? form.get("offer") : null; // Start on a proposed start, never a typed command
+          if (token !== null && (!launch || !queueToken(token))) return answer("That start could not be read. Nothing started. Ask for it again.", 400);
+          const offer = (how) => A.exec("muster", ["relay", "offer", relay.id, "--offer", token, "--how", how]).catch(() => null);
           if (launch) {
             if (form.has("image")) return answer("Send the start request without pictures, or attach them with Start work.");
             const [, access, name, brief] = launch, target = brief.trim().replaceAll("\r\n", "\n");
@@ -930,7 +944,12 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
               start.set("title", title.trim());
               start.set("brief", detail.join("\n"));
             }
+            if (token) { // taken first, and only once: a second tab, a late tap or a crash of Home never starts it again
+              const took = await offer("taken");
+              if (took?.code !== 0) return answer(`Nothing started: ${(took?.stdout || took?.stderr || "").split("\n").find((l) => l.trim()) ?? "Forge Assistant did not answer. Ask for it again."}`);
+            }
             const r = await startWork(start);
+            if (token) await offer(r.ok ? "started" : r.lost ? "lost" : "refused");
             const location = r.track ? trackHref(r.root, r.track) : go("/", { repo: repos[0].root }).headers.location;
             const said = r.lost ? `The start could not be confirmed. Check Home before trying again. ${r.text}` : r.chatText ?? r.text;
             if (!json) {
