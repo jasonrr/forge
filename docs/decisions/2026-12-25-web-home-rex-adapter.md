@@ -50,6 +50,8 @@ Followed: learnings `home.md` (check every place alike; a list that failed is no
 
 Known limits of Orca: a task that ends in newlines loses those, and a submodule gets the sentence that Orca does not know the repository.
 
+4. Does Tailscale Serve set `Tailscale-User-Login` only for a device a user owns? Yes. Answered on 2026-12-25. Documented: https://tailscale.com/kb/1312/serve. Read in the source of the installed version (1.106.7, `addTailscaleIdentityHeaders` in `ipn/ipnlocal/serve.go`): Serve deletes the header from what a client sends, and sets it only when the sender's node is not tagged. Run here against the person's other Home: a GET from this machine, which a user owns, gave 200; the same GET with a forged login gave 200 too, so the forged value did not reach Home; the tailnet port with no Serve before it gave 403. Not run: a GET from a tagged machine, because the only one was offline.
+
 ## Deviations
 
 - T1 commit 349c7074, 9c5240ed — deviation: `look()` keeps no `spaces` (nothing reads it); `follow` has no 5 s retry timer now, an ended stream starts again at the next `sync`; `stream()` holds the lines that come before the first listener (a slow file lost the first line of another) — not fixed: none
@@ -68,3 +70,11 @@ Known limits of Orca: a task that ends in newlines loses those, and a submodule 
 - T5 commit 06096917 and the `KINDS` list after it — deviation: none — not fixed: none (known limits: a task that ends in newlines loses those in Orca, because `$(cat …)` drops them; a submodule gets the sentence that Orca does not know the repository)
 - T6 commit 221f096d and the link fix after it — deviation: `open` compares the resolved folder, or each start through a link made one more workspace — not fixed: none
 - T7 commit 60795695, 5d7fe6f6 and the wording after them — deviation: the Settings text also says that In Forge keeps the Herdr app; with a draft, a kind that is not proven in a terminal counts as installed for Sandboxed — not fixed: none
+
+## Deviations of PR 3
+
+- PR 3: T1 commit 2afeec17, 7a2b249f — deviation: a Done row is known by its repository and pull request, not by its address: two changes of one release share the address of the deploy — not fixed: none
+- PR 3: T2 commit 8ac30925 — deviation: none — not fixed: none
+- PR 3: T3 commit c678a30e, a420e12c — deviation: a machine that is not read in full makes the counts and empty states say "Can't tell"; a row with no track page there (a release, a cleanup) leads to the list it is in on that Home, because no address opens such a row; the machine's name stands after the title and never shrinks away; `countOf` drops a filter for a repository that Home does not know — not fixed: none
+- PR 3: T4 commit 32674560 — deviation: none. Live run on 2026-12-25, read only, against the person's other Home: its 2 open tracks and 1 of its 101 Done rows came (this Home has the other 100), and a row's address answered with the same track there — not fixed: none
+- PR 3: review commit 886b8705 — deviation: rows of a Home that answers while it reads GitHub are "old" until the next read; a Done row whose answer did not arrive is never left out; the filters, the search and Group are there when only another machine has work — not fixed: none

@@ -90,7 +90,8 @@ test("GET /api/home gives the page's own facts", async () => {
   const { app } = setup();
   const d = await home(app);
   assert.deepEqual(d.here, { root: "/r/forge", name: "forge" });
-  assert.deepEqual(d.repos, [{ root: "/r/forge", label: "forge", icon: "hammer", counts: { working: 0, needs: 2 } }]);
+  assert.deepEqual(d.repos, [{ root: "/r/forge", label: "forge", icon: "hammer", url: null, counts: { working: 0, needs: 2 } }]);
+  assert.deepEqual(d.machines.map((m) => [m.name, m.reading, m.rows]), [["mini", true, []]]); // no page is open: nothing read it
   assert.deepEqual([d.countKnown, d.loaded, d.refreshing, d.up, d.codeChanged], [true, true, false, true, false]);
   assert.deepEqual([d.warns, d.toasts, d.links], [[], [], [{ name: "mini", url: "https://mini.example" }]]);
   assert.deepEqual(d.lanes.map((l) => l.key), ["needs", "flight", "planned", "backlog", "done"]);
@@ -173,7 +174,8 @@ test("GET /api/home sends only what a page reads", async () => {
   const { files, app } = setup();
   files.problems = [ACTIVATE];
   const d = await home(app);
-  assert.deepEqual(Object.keys(d).sort(), ["codeChanged", "countKnown", "engineDown", "here", "lanes", "links", "loaded", "picks", "refreshing", "repos", "toasts", "up", "warns"]);
+  assert.deepEqual(Object.keys(d).sort(), ["codeChanged", "countKnown", "engineDown", "here", "lanes", "links", "loaded", "machines", "picks", "refreshing", "repos", "toasts", "up", "warns"]);
+  assert.equal(d.repos[0].url, null); // the fake repository has no GitHub address
   for (const l of d.lanes) assert.deepEqual(Object.keys(l), ["key", "rows"], l.key);
   for (const r of d.lanes.flatMap((l) => l.rows)) {
     assert.deepEqual(Object.keys(r).sort(), ["acts", "ask", "card", "deliveries", "href", "key", "lane", "root", "t", "title", "url", "urlLabel"], r.key);

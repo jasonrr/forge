@@ -81,3 +81,10 @@ A refusal of `POST /start` names in `field` what it is about (`repo`, `what`, `p
 `POST /start` refuses an agent kind that the place cannot start or that is no longer installed.
 
 Under the relay, a model the agent refuses ends the relay (its task never runs), and `muster relay start` starts `muster serve` again by itself when that still runs older code.
+
+
+## Start work in Assistant chat
+
+In the general Assistant chat, send `Start Full access in owner/repo: <brief>` or `Start Sandboxed in owner/repo: <brief>`. Name a connected repo by its GitHub name. Use the first line of a brief as the title and put details on the following lines. An exact `#123` picks an open issue and `draft <slug>` picks a design or plan that Home lists. Use Start work to attach pictures to a brief.
+
+The request uses the same defaults and Start action as the form. For a Sandboxed brief or issue, the receipt says that the intake agent opened. A Sandboxed draft starts the run directly. A Full access draft opens an agent to continue it. If Home could not confirm the start, check Home before sending the request again.

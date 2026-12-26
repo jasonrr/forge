@@ -87,6 +87,8 @@ node home/layout-check.mjs            # draws the pages in headless Chrome and c
 
 `install-home.sh` takes `--allow <tailscale login>`, `--port`, `--name`, `--multiplexer herdr-app|relay` and `--link <name>=<address>`; `--remove` takes the agent out. After a change to the code, restart the server with `forge restart home`.
 
+`--link` shows the work of another machine's Home here too: each of its rows is a link that opens on that machine. This machine must be one that your Tailscale account owns, and that account must be on the other Home's `--allow` list. To see this machine's work there, give the other Home a `--link` to this one.
+
 The Update button does this from the browser: it checks for new code, then runs `forge update` and restarts `muster serve` and Home, and the page loads again. It works only in the Home that launchd started; another one says why it cannot.
 
 ## Links
