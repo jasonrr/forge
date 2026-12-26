@@ -27,3 +27,7 @@ No new daemon, shell registry or separate agent view. The multiplexer holds the 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit c3169d47 — deviation: follow-up 2dc9c8ae keeps an open tab with the visited run and checks the Git directory before launch — not fixed: none
