@@ -11,3 +11,7 @@ Option 2, approved 26 December 2026. Close an untouched nonblocking question whe
 ## Scope
 
 Plain chat still counts as an answer, so a message sent just after an unseen question appears can close it. Requiring an explicit Reply would change that behavior. The separate track row still acknowledges a send as in #973. This decision covers the relay card and Force send.
+
+## Deviations
+
+- T1 commit d7f619e5 — deviation: none — not fixed: none
