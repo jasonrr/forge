@@ -10,11 +10,9 @@ wires it). Then the flush runs twice: runs.flush, then inbox.sweep (the requests
 - the engine's answer for who acts (progress.who_acts, as test_state_walk.says): the table's actor for that state,
   and never the human with nothing to tap (no open request and no wait).
 
-A pull request that ended (merged or closed) leaves nothing for anyone to review: the table's answer is finished with
-nobody to act ("a pull request merged by hand that cleanup resolved", the finished row). The exception is a recommended
-run's closed pull request (the human's decision of 2026-12-10, "closed: A"): its build card stays open, a run problem
-says to reopen the pull request or archive the run, and a reopened pull request makes the card work again. No row of the table names a
-run whose pull request was merged by hand, and this walk adds none.
+A pull request that ended (merged or closed) leaves nothing for anyone to review: after two flushes the table's answer
+is merged or finished with nobody to act. The exception is a recommended run's closed pull request (the human's decision of 2026-12-10, "closed: A"): its build card stays open, a run
+problem says to reopen the pull request or archive the run, and a reopened pull request makes the card work again.
 
 A probe that shows a fault is xfail(strict, raises=AssertionError) with the issue it proves, or "new". Its setup and its
 event raise RuntimeError, never AssertionError, so a broken setup is an error and never reads as the fault. The issue
@@ -43,7 +41,7 @@ One fix to judge against this table: one reader of pull request facts, asked on 
 | recommended, merge queued and then closed unmerged     | holds  | #383             |
 | recommended, merge state UNKNOWN then CLEAN            | holds  | test_merge_unknown.py covers the tap (#150) |
 | revising, merged by hand                               | holds  | new              |
-| revising with a blocked role, merged by hand           | fault  | #397             |
+| revising with a blocked role, merged by hand           | holds  | #397             |
 | merging, merged by hand inside the merge call          | holds  | -                |
 | merged, a new pull request from the same branch        | holds  | -                |
 """
@@ -256,9 +254,7 @@ PROBES = [
     probe("recommended", queued_then_closed, "finished", {"coordinator"}),  # as a finished run closed unmerged is
     probe("recommended", unknown_then_clean, "recommended", {"human"}),
     probe("revising", merged_by_hand, "merged", NOBODY),
-    probe("revising-blocked", merged_by_hand, "finished", NOBODY,
-          "issue #397: after the pull request ended the wait closes, the run still reads asking, and nothing asks "
-          "the human"),
+    probe("revising-blocked", merged_by_hand, "merged", NOBODY),
     probe("recommended", merged_inside_the_merge_call, "merged", {"cleanup"}),
     probe("merged", new_pull_request_after_merge, "merged", {"cleanup"}),
 ]

@@ -20,6 +20,13 @@ from tests.test_state_walk import *  # noqa: F403 - every walk and its fixtures,
 OTHER = "Other words"
 
 
+@pytest.fixture(scope="module", autouse=True)
+def fresh_seen():
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(walk, "SEEN", set())
+        yield
+
+
 @pytest.fixture(autouse=True)
 def other_words(monkeypatch):
     """Each word a person reads in place of a fact: the outcomes, the headers, the leads and the hand-up line."""

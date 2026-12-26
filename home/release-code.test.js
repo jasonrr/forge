@@ -42,17 +42,21 @@ test("a bad code is wrong without calling exec and does not count", async () => 
   assert.equal(await check("good"), "ok");
 });
 
-test("five wrong in 15 minutes lock; the lock ends after 15 minutes", async () => {
+test("five wrong lock until more than 15 minutes after the oldest failure", async () => {
   let t = 1000;
   const results = [1, 1, 1, 1, 1, 0, 0];
   const f = fake(...results);
   const check = makeCheck(f.exec, () => t);
-  for (let i = 0; i < 5; i++) { assert.equal(await check("x"), "wrong"); t += 10; }
-  const lastWrong = t - 10;
-  assert.equal(await check("right"), "locked");
-  assert.equal(f.calls.length, 5);
-  t = lastWrong + 15 * 60 * 1000 + 1;
+  const oldest = t;
+  for (let i = 0; i < 5; i++) { assert.equal(await check("x"), "wrong"); t += 10 * 1000; }
+  for (const elapsed of [40 * 1000, 2 * 60 * 1000, 15 * 60 * 1000 - 1, 15 * 60 * 1000]) {
+    t = oldest + elapsed;
+    assert.equal(await check("right"), "locked", `elapsed ${elapsed}ms`);
+    assert.equal(f.calls.length, 5);
+  }
+  t = oldest + 15 * 60 * 1000 + 1;
   assert.equal(await check("right"), "ok");
+  assert.equal(f.calls.length, 6);
 });
 
 test("an ok empties the count", async () => {
