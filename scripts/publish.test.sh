@@ -6,7 +6,7 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")"; trap 'rm -rf "$t"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir "$t/bin"; for c in claude codex omp herdr-app; do printf '#!/bin/sh\nexit 0\n' > "$t/bin/$c"; chmod +x "$t/bin/$c"; done
 printf '#!/bin/sh\necho "$*" >> "%s"\n' "$t/codex" > "$t/bin/codex"
-printf '#!/bin/sh\necho "$*" >> "%s"\n' "$t/herdr-app" > "$t/bin/herdr-app"
+printf '#!/bin/sh\necho "$*" >> "%s"\nexit "${MOD_EXIT:-0}"\n' "$t/herdr-app" > "$t/bin/herdr-app"
 export PATH="$t/bin:$PATH"
 
 git init -q --bare -b main "$t/origin.git"
@@ -19,7 +19,20 @@ git add -A; git commit -q -m init; git push -q origin HEAD:main HEAD:production
 
 prod() { git -C "$t/origin.git" rev-parse production; }
 commit() { echo "$RANDOM" >> "$1"; git add "$1"; git commit -q -m "$1"; }
-publish() { bash scripts/publish.sh "$@" >/dev/null 2>&1; }
+publish() { bash scripts/publish.sh "$@" >"$t/publish.log" 2>&1; }
+refused() {
+  local reason=$1 expected=$2; shift 2
+  if publish "$@"; then
+    echo "publish unexpectedly succeeded: $reason" >&2
+    cat "$t/publish.log" >&2
+    exit 1
+  fi
+  if [ "$(prod)" != "$expected" ]; then
+    echo "production changed after refusal: $reason" >&2
+    cat "$t/publish.log" >&2
+    exit 1
+  fi
+}
 
 commit README; git push -q origin main
 publish; [ "$(prod)" = "$(git rev-parse HEAD)" ]
@@ -28,18 +41,27 @@ grep -qx 'plugin list -m forge' "$t/codex" # without -m, codex also reads its re
 
 before=$(prod)
 commit README; git push -q origin main
-! CI_EXIT=1 publish; [ "$(prod)" = "$before" ]
+echo dirty >> README
+refused "tracked dirt" "$before"
+git restore README
+
+echo dirty > untracked
+refused "untracked dirt" "$before"
+rm untracked
+
+MOD_EXIT=1 refused "mod check" "$before"
+CI_EXIT=1 refused "failed CI" "$before"
 
 commit README
-! publish; [ "$(prod)" = "$before" ]
+refused "main ahead of origin" "$before"
 git push -q origin main
 
 rogue=$(git commit-tree 'HEAD^{tree}' -p "$before" -m rogue)
 git push -q origin "$rogue:refs/heads/production"
-! publish; [ "$(prod)" = "$rogue" ]
+refused "production diverged" "$rogue"
 git push -q -f origin "$before:refs/heads/production"
 
-! publish patch; [ "$(prod)" = "$before" ]
+refused "argument" "$before" patch
 
 cd "$root"
 jq -e 'has("version") | not' .claude-plugin/plugin.json >/dev/null
