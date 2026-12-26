@@ -60,8 +60,8 @@ test("each tab shows its own part, and an unknown tab is the overview", async ()
   assert.deepEqual(plan.pane.tasks.map((k) => [k.done, k.title]), [[true, "First <b>thing</b>"], [false, "Second thing"]]);
   assert.ok(plan.pane.html.includes("<h1>Plan</h1>"));
   assert.ok((await tab("pr")).pane.html.includes("About <strong>it</strong>"));
-  assert.equal((await tab("issues")).pane.rows[0].url, "https://github.com/o/forge/issues/7");
-  for (const t of ["nope", "overview"]) assert.deepEqual([(await tab(t)).place.tab, (await tab(t)).pane.tasks], ["overview", plan.pane.tasks], t);
+  assert.equal((await tab("overview")).pane.issues[0].url, "https://github.com/o/forge/issues/7");
+  for (const t of ["nope", "overview", "issues"]) assert.deepEqual([(await tab(t)).place.tab, (await tab(t)).pane.tasks], ["overview", plan.pane.tasks], t);
 });
 
 test("a path that is no track of the server reads nothing and goes Home", async () => {
@@ -294,10 +294,10 @@ test("the pull request shows its checks", async () => {
   assert.deepEqual((await tk(app)).rail.state.pr.checks, { passed: 14, failed: 0, running: 1 });
 });
 
-test("an empty design tab offers the step again, an empty pr or issues tab does not, and a working agent takes it away", async () => {
+test("an empty design tab offers the step again, an empty pr or terminal tab does not, and a working agent takes it away", async () => {
   const { f, app } = setup(); noDesign(f);
   assert.equal((await tk(app)).pane.step, true);
-  for (const tab of ["pr", "issues"]) assert.equal((await tk(app, { ...at, tab })).pane.step ?? false, false, tab);
+  for (const tab of ["pr", "terminal"]) assert.equal((await tk(app, { ...at, tab })).pane.step ?? false, false, tab);
   const w = setup({ agents: [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x" }] }); noDesign(w.f);
   assert.equal((await tk(w.app)).pane.step, false);
 });
@@ -340,8 +340,8 @@ test("Home and Track display the loop phase next to activity", async () => {
 });
 
 // What tabEmpty reads of GET /api/track. has: the tabs that have something.
-const EMPTY_OF = (on, { has = [], at: phase = null, where = "terminal", group = "work", requests = [], step = false, edit = null } = {}) => tabEmpty({ tabs: ["overview", "chat", "plan", "design", "pr", "issues"].map((key) => ({ key, on: key === on, empty: key !== "overview" && !has.includes(key) })),
-  t: { phase: phase === null ? null : { at: phase }, runs: { where }, status: { group }, repo: { root: "/r/forge", label: "forge" } }, pane: { step, edit }, rail: { ask: { requests } } });
+const EMPTY_OF = (on, { has = [], at: phase = null, where = "terminal", group = "work", requests = [], step = false, edit = null } = {}) => tabEmpty({ tabs: ["overview", "chat", "terminal", "plan", "design", "pr"].map((key) => ({ key, on: key === on, empty: key !== "overview" && !has.includes(key) })),
+  t: { phase: phase === null ? null : { at: phase }, runs: { where }, status: { group }, repo: { root: "/r/forge", label: "forge" } }, pane: { step, edit, why: "No live agent." }, rail: { ask: { requests } } });
 test("an empty tab says what is missing, why, and one way on", () => {
   const says = (...a) => { const e = EMPTY_OF(...a); return [e.title, e.text, e.act.label, e.act.tab ?? e.act.href]; };
   assert.deepEqual(says("plan", { has: ["design"] }), ["No plan.", "The design comes first.", "Read the design", "design"]);
@@ -352,13 +352,13 @@ test("an empty tab says what is missing, why, and one way on", () => {
   assert.deepEqual(says("design", { at: 2 }), ["No design.", "This work went straight to the build.", "See the overview", "overview"]);
   assert.deepEqual(says("design", { has: ["chat"], at: 0 }), ["No design.", "The agent is still working on it.", "Open the chat", "chat"]);
   assert.deepEqual(says("pr", { has: ["plan"], at: 1 }), ["No pull request.", "The agent opens a draft when it starts to build.", "Read the plan", "plan"]);
-  assert.deepEqual(says("issues"), ["No linked issue.", "This track started from a brief.", "See the backlog of forge", "/backlog?repo=%2Fr%2Fforge"]);
+  assert.deepEqual(says("terminal"), ["No terminal.", "No live agent.", "See the overview", "overview"]);
   assert.deepEqual(says("chat", { where: "sandbox" }), ["No chat yet.", "The assistant opens when this run has a track.", "See the overview", "overview"]);
   assert.deepEqual(says("chat").slice(0, 2), ["No chat.", "No agent on this track can chat now."]);
   assert.deepEqual([EMPTY_OF("design", { step: true }).step, EMPTY_OF("design").step], [true, false]); // the row's step fills it
 });
 test("a tab with something to show has no empty state; an open editor is never replaced by one", () => {
-  for (const tab of ["chat", "plan", "design", "pr", "issues"]) assert.equal(EMPTY_OF(tab, { has: [tab] }), null, tab);
+  for (const tab of ["chat", "terminal", "plan", "design", "pr"]) assert.equal(EMPTY_OF(tab, { has: [tab] }), null, tab);
   assert.equal(EMPTY_OF("overview"), null);
   assert.equal(EMPTY_OF("plan", { edit: { text: "typed" } }), null); // the file went while a person edits it
 });

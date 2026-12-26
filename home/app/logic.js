@@ -488,7 +488,7 @@ export function tabEmpty({ tabs, t, pane, rail }) {
     plan: ["No plan.", at === 0 ? "The design comes first." : at === 1 ? writes + " writing it now." : small, at === 0 && has("design") ? { label: "Read the design", tab: "design" } : look],
     design: ["No design.", at === 0 ? (busy ? "The agent is still working on it." : writes + " writing it now.") : has("plan") ? "This work was small enough to start with a plan." : small, plan],
     pr: ["No pull request.", "The agent opens a draft when it starts to build.", plan],
-    issues: ["No linked issue.", "This track started from a brief.", t.repo ? { label: "See the backlog of " + t.repo.label, href: hrefOf({ page: "backlog", params: { repo: t.repo.root } }) } : over],
+    terminal: ["No terminal.", pane.why, look],
   };
   const [title, text, act] = says[tab.key];
   return { key: tab.key, title, text, act, step: !!pane.step };
