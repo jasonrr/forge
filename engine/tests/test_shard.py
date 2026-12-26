@@ -10,17 +10,24 @@ def config(part):
     return SimpleNamespace(getoption=lambda name: part, hook=SimpleNamespace(pytest_deselected=lambda items: None))
 
 
-def test_the_parts_are_the_whole_suite_and_a_grouped_module_stays_in_one(request):
-    every = list(request.session.items)
+# Five cuts the six-part CI selection again; six checks the CI split itself.
+@pytest.mark.parametrize("count", [5, 6])
+def test_the_parts_are_the_whole_suite_and_a_grouped_module_stays_in_one(request, count):
+    marker = pytest.mark.xdist_group("synthetic").mark
+    pair = [SimpleNamespace(nodeid=f"synthetic::{name}", get_closest_marker=lambda name: marker)
+            for name in ("one", "two")]
+    every = list(request.session.items) + pair
     parts = []
-    for k in range(1, 6):  # 5 parts: CI's own six have no factor in common with it, so each of these is a real cut of what CI kept
+    for k in range(1, count + 1):
         kept = list(every)
-        conftest.pytest_collection_modifyitems(config(f"{k}/5"), kept)
+        conftest.pytest_collection_modifyitems(config(f"{k}/{count}"), kept)
         parts.append(kept)
     assert sorted(map(id, sum(parts, []))) == sorted(map(id, every))
-    for part in parts:  # a group's tests are all in this part or none is
-        groups = {conftest.shard_key(i) for i in part if i.get_closest_marker("xdist_group")}
-        assert all(i in part for i in every if conftest.shard_key(i) in groups)
+    seen = set()
+    for part in parts:
+        groups = {mark.args for i in part if (mark := i.get_closest_marker("xdist_group"))}
+        assert seen.isdisjoint(groups)
+        seen.update(groups)
 
 
 @pytest.mark.parametrize("bad", ["0/4", "5/4", "x", "1/0", "1/2/3"])
