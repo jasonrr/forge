@@ -1281,3 +1281,64 @@ test("a move down before the frame, by scroll anchoring or typing, does not end 
   frames.shift()();
   assert.equal(p.log.scrollTop, p.log.scrollHeight);
 });
+
+test("what the reader does during a replay with no saved copy outlives ready", async () => {
+  const back = () => { // a reader left in history, and came back
+    const p = page({ top: 500 });
+    p.log.scrollTop = 127;
+    p.log.onscroll();
+    p.unmount();
+    const q = p.mount();
+    q.view.restore();
+    q.send(row("m-1", "old"));
+    return q;
+  };
+  const still = back();
+  still.log.scrollTop = 0;
+  still.ready();
+  assert.equal(still.log.scrollTop, 127);
+  const jumped = back();
+  jumped.byId.get("latest").onclick();
+  jumped.ready();
+  assert.equal(jumped.log.scrollTop, jumped.log.scrollHeight);
+  const sent = back();
+  await sent.type("hello");
+  const end = sent.log.scrollTop;
+  sent.ready();
+  assert.equal(sent.log.scrollTop, end);
+  const moved = back();
+  moved.log.onwheel();
+  moved.log.scrollTop = 300;
+  moved.log.onscroll();
+  moved.ready();
+  assert.equal(moved.log.scrollTop, 300);
+});
+
+test("a saved copy too short for the reading position keeps it for ready", async () => {
+  const p = await withCopy();
+  p.log.scrollTop = 400;
+  p.log.onscroll();
+  p.unmount();
+  const q = p.mount();
+  let at = 0, most = 200; // a browser holds the place inside the log
+  Object.defineProperty(q.log, "scrollTop", { get: () => at, set: (v) => { at = Math.min(v, most); } });
+  await tick();
+  q.log.onscroll();
+  assert.equal(q.log.scrollTop, 200);
+  most = 2000;
+  q.send(row("m-1", "new"));
+  q.ready();
+  assert.equal(q.log.scrollTop, 400);
+});
+
+test("a log that changes its height keeps a reader at the tail, and only that one", () => {
+  for (const top of [500, 300]) {
+    let resized, off = false;
+    const p = page({ top, extra: { ResizeObserver: class { constructor(fn) { resized = fn; } observe() {} disconnect() { off = true; } } } });
+    p.log.clientHeight = 470; // a line under the log takes its room
+    resized();
+    assert.equal(p.log.scrollTop, top === 500 ? p.log.scrollHeight : top);
+    p.unmount();
+    assert.equal(off, true);
+  }
+});

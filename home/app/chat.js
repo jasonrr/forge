@@ -155,6 +155,10 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     else finish();
   };
 
+  // What takes or gives room under the log (a reason, a keyboard, the window) leaves a reader at the tail there.
+  const sized = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (ended && !restoring && !view.hidden && log.clientHeight && questionTop(log) === null) toEnd(log, latest); }) : null;
+  sized?.observe(log);
+
   view.drawCard = (card) => {
     const slot = el("decision"), before = slot.textContent;
     const stay = !view.hidden && log.clientHeight && atEnd(log);
@@ -218,7 +222,9 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
   // inert: an old Allow, link or form in it acts on nothing. Its ids go, because a piece is found by its id and an id belongs to one connection (#742).
   let copy = null, caught = false, saving = null, bubble = null;
   const key = "/saved-chat?" + new URLSearchParams({ repo: place("repo"), path: track, chat: chat.dataset.chat });
-  let restoring = places.has(key);
+  let restoring = places.has(key); // until the log is long enough for the place, or the reader moves
+  log.onwheel = log.onpointerdown = log.onkeydown = () => { restoring = false; };
+  const jump = () => { restoring = false; places.delete(key); ended = true; toEnd(log, latest); };
   view.restore = () => {
     if (view.hidden || !log.clientHeight) return;
     const place = places.get(key);
@@ -251,8 +257,8 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     hold((c) => { c.innerHTML = old; });
     if (bubble) copy.append(bubble);
     catching();
-    restoring = false;
     view.restore();
+    restoring &&= places.has(key) && log.scrollTop < places.get(key).top - 1; // a copy too short for the place: ready tries again
   });
 
   // The message shown at once: settle says what becomes of it, and it is always the last child of #chat, or of the copy while that shows.
@@ -405,7 +411,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     const wait = Math.max(least, last + WAIT - Date.now());
     if (wait <= 0) again(); else timer = setTimeout(again, wait);
   };
-  latest.onclick = () => toEnd(log, latest);
+  latest.onclick = jump;
 
   const sending = new Set(); // the forms with a post on its way: Enter again sends nothing (#743)
   root.addEventListener("submit", async (e) => {
@@ -432,7 +438,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
       keep();
       move({ text, pics, state: "sending", why: null, ...(copy ? { replay: true } : {}) }); // an older message of the same words in the replay must not take it
       setThumbs([]);
-      toEnd(log, latest);
+      jump();
     }
     let r, status;
     try {
@@ -538,6 +544,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
   connect();
   return () => {
     if (saving) keepChat();
+    sized?.disconnect();
     over.abort();
     if (post.refresh === setBtn) { post.refresh = null; update(); }
     clearTimeout(timer);
