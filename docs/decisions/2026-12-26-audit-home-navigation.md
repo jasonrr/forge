@@ -15,3 +15,7 @@ Use existing routes and controls. No change to Home or its styling is needed.
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit dd91527f — deviation: none — not fixed: none
