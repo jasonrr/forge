@@ -157,6 +157,9 @@ test("two changes of one release have the same deploy address, and both stay", a
   r.set(homeOf({ done: [done(7, URL1), done(9)] }));
   await r.machines.refresh(undefined, true);
   assert.deepEqual(r.one(repos, mine).rows.map((x) => x.title), ["change 9"], "7 is a row of this Home, by its deploy there and its pull request here");
+  r.set(homeOf({ done: [done(7), done(9)] }, { repos: [] }));
+  await r.machines.refresh(undefined, true);
+  assert.deepEqual(r.one(repos, mine).rows.map((x) => x.title), ["change 9"], "that machine does not know the address of the repository");
 });
 
 test("a row that cannot be shown is counted", async () => {

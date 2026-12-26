@@ -45,10 +45,10 @@ export function linkedRow(row, { name, origin }) {
       pr: number(t.pr?.number) ? { number: t.pr.number, draft: t.pr.draft === true, checks: one(["passed", "failed", "running"], t.pr.checks) } : null, last: number(t.last), activity: buckets(t.activity) } };
 }
 
-// The one name of a Done row's change: its repository and pull request. A row of a release has the address of the deploy, which other changes of that release have too, so an address alone is no name for a row with a pull request.
-const markOf = (row, repo) => {
+// The names of a Done row's change: its pull request in its repository, and with its address, for a side that does not know the repository. A row of a release has the address of the deploy, which other changes of that release have too, so an address alone is a name only for a row with no pull request.
+const marksOf = (row, repo) => {
   const n = row.t.pr?.number, pr = /^(https:\/\/[^/]+\/[^/]+\/[^/]+)\/pull\/(\d+)/.exec(row.url ?? "");
-  return pr ? `${same(pr[1])}#${pr[2]}` : n && (repo || row.url) ? `${repo ?? row.url}#${n}` : row.url;
+  return pr ? [`${same(pr[1])}#${pr[2]}`] : n ? [repo, row.url].filter(Boolean).map((x) => `${x}#${n}`) : row.url ? [row.url] : [];
 };
 const same = (url) => (typeof url === "string" ? url.toLowerCase().replace(/\/$/, "") : null);
 export function makeMachines({ links = [], read = fetchHome, now = Date.now }) {
@@ -72,10 +72,10 @@ export function makeMachines({ links = [], read = fetchHome, now = Date.now }) {
     // What GET /api/home sends. repos: the server's own, { root, label, icon, url }; lanes: its own rows. A change that both machines list in Done shows once. No other row is ever left out: it may be a request.
     // at: when the rows were read, only while they are old: else it would change the page at each read.
     view(repos, lanes) {
-      const seen = new Set(lanes.filter((l) => l.key === "done").flatMap((l) => l.rows).filter((r) => r.t).map((r) => markOf(r, same(repos.find((x) => x.root === r.t.repo?.root)?.url))));
+      const seen = new Set(lanes.filter((l) => l.key === "done").flatMap((l) => l.rows).filter((r) => r.t).flatMap((r) => marksOf(r, same(repos.find((x) => x.root === r.t.repo?.root)?.url))));
       return all.map((m) => {
         const old = !!m.at && (!!m.why || now() - m.at > OLD);
-        const rows = m.rows.filter(({ row, repo }) => { const mark = row.lane === "done" && markOf(row, repo), twice = mark && seen.has(mark); if (mark) seen.add(mark); return !twice; })
+        const rows = m.rows.filter(({ row, repo }) => { const marks = row.lane === "done" ? marksOf(row, repo) : [], twice = marks.some((k) => seen.has(k)); marks.forEach((k) => seen.add(k)); return !twice; })
           .map(({ row, repo }) => { const own = repos.find((r) => (repo && r.url ? same(r.url) === repo : r.label === row.t.repo?.label)); return { ...row, old, t: own ? { ...row.t, repo: { root: own.root, label: own.label, icon: own.icon } } : row.t }; });
         return { name: m.name, why: m.why, note: m.note, old, at: old || m.why ? m.at : null, reading: !m.at && !m.why, rows };
       });
