@@ -785,3 +785,10 @@ test("Terminal follows this track’s live agent and reads setup again after ins
   Object.assign(a, { mux: "herdr-app", address: "t1b", track: "/elsewhere", cwd: PLACE.track });
   assert.match((await pane()).why, /no live/i);
 });
+
+test("Terminal declines a retained address when its multiplexer stops answering", async () => {
+  const agent = { mux: "herdr-app", address: "t7", key: "codex", cwd: PLACE.track, status: "working" };
+  const { app, f } = trackSetup({ agents: [agent], readTerminal: () => "herdr-app https://mac.example" });
+  f.A.offOf = (mux) => mux === agent.mux ? "Herdr is down." : null;
+  assert.deepEqual((await track(app, { tab: "terminal" })).pane, { kind: "terminal", why: "Herdr is down." });
+});

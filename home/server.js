@@ -372,7 +372,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const steps = rowActs(lane, row, here, extra), paused = started(tapKey(row), "pause");
     const pause = !pausable(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : ownOff() ? { label: "Pause → issue", off: ownOff() } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
     const step = rowAction(lane, row, here).step, agent = agentOf(row, step ?? {}, A.agents(null));
-    const terminal = terminalOf(agent && (agent.track ? agent.track === it.path : agent.cwd === it.path || agent.cwd?.startsWith(it.path + "/")) ? agent : null, terminalOrigins(readTerminal));
+    const current = agent && (agent.track ? agent.track === it.path : agent.cwd === it.path || agent.cwd?.startsWith(it.path + "/")) ? agent : null;
+    const why = current && A.offOf(current.mux); // The adapter retains agents when their multiplexer stops answering.
+    const terminal = why ? { why } : terminalOf(current, terminalOrigins(readTerminal));
     return { lane, row, place, relay, terminal, text, detail, edit, steps, acts: [...steps, ...pause], step };
   };
   // The dev-loop text of a repository with no row, which only its icon needs: the text that is kept, or null. No draw waits for it: the read runs beside the draw, one at a time, and a later draw has what it gave.
