@@ -961,7 +961,7 @@ class ProgramLaunchTest(unittest.TestCase):
         self.assertEqual(result, (1, '', 'tmux: the task is too long to start in tmux\n'))
         self.assertFalse([call for call in run.call_args_list if 'if-shell' in call.args])
         # A newline is two bytes in the string tmux reads.
-        result, run = self.launch(argv=['pi', '--', '\n' * 8000])
+        result, run = self.launch(argv=['pi', '--', '\n' * 8200])
         self.assertEqual(result, (1, '', 'tmux: the task is too long to start in tmux\n'))
 
     def test_each_word_is_quoted_for_tmux(self):
@@ -1091,9 +1091,17 @@ class LiveTest(unittest.TestCase):
         row = tmux.launch(selected['socket'], self.folder, 'pi', '', brief, selected)
         self.assertEqual(tmux.process_argv(row['pid'])[-2:], ['--', brief])
         sessions = self.tmux('list-sessions')
-        with self.assertRaisesRegex(tmux.LaunchUncertain, 'native create'):  # tmux: command too long
+        with self.assertRaisesRegex(tmux.Refused, 'too long'):  # refused by its length in tmux's quotes
             tmux.launch(selected['socket'], self.folder, 'pi', '', '\n' * 11000, selected)
         self.assertEqual(self.tmux('list-sessions'), sessions)  # nothing made, nothing cut
+        for size in range(16200, 15000, -20):  # the longest brief that is not refused does start
+            try:
+                row = tmux.launch(selected['socket'], self.folder, 'pi', '', 'x' * size, selected)
+                break
+            except tmux.Refused:
+                pass
+        self.assertEqual(tmux.process_argv(row['pid'])[-1], 'x' * size)
+        self.assertGreater(size, 15000)
 
     def test_a_server_with_no_session_lists_nothing_and_takes_a_launch(self):
         self.tmux('new-session', '-d', '-s', 'a', 'sleep', '600')

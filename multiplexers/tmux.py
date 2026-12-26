@@ -615,7 +615,7 @@ def new_session(socket, cwd, command_line, selected, proved, kind, *, path=None,
     create = ['new-session', '-d', '-s', name, *environment, '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *command_line]
     metadata = ['set-option', '-pF', '-t', f'={name}:', '@forge-origin', '#{pid}/#{pane_id}/#{pane_pid}']
     native = tmux_words(create) + ' ; ' + tmux_words(metadata)
-    if path is not None and len(native.encode()) > 15000:  # tmux refuses a command over 16,384 bytes
+    if selected is not None and len(native.encode()) > 16200:  # tmux refuses a command over 16,384 bytes, if-shell's own words with it
         raise Refused('the task is too long to start in tmux')
     stage = 'native create'
     try:
