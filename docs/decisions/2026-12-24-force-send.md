@@ -1,5 +1,7 @@
 # Force send a queued message (#962)
 
+> Superseded in part (2026-12-26): Force send is available while the agent works beside a nonblocking question. Blocking requests still prevent it. [Decision #976](2026-12-26-relay-question-delivery.md)
+
 ## Problem
 
 An urgent correction in Home can wait behind an entire turn and other messages. Stop alone sends the oldest message next.

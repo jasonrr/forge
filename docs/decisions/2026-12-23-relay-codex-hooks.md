@@ -1,5 +1,7 @@
 # Codex runs on the relay again
 
+> Superseded in part (2026-12-26): The relay closes an untouched nonblocking question when it starts the queued message’s turn, provided the question was open at Send. The row still acknowledges Send immediately. [Decision #976](2026-12-26-relay-question-delivery.md)
+
 > Superseded in part (2026-12-25): a question of `request_user_input_async` no longer stays open until it is answered on its card. A message from the person answers it: the relay closes it when it takes the message, also while the message waits in the queue, and `muster reply` and `muster relay send` end the row's question then. A form the person began to answer on its card stays open (#973).
 
 Date: 2026-12-23. Followed: `docs/decisions/2026-12-14-acp-relay.md` (Codex left out of the relay's kinds), `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md` (the hook trust decision for a Codex in a terminal).
