@@ -146,6 +146,19 @@ test("only a Done change that is listed already is left out", async () => {
   assert.deepEqual(counts(), [["needs", "flight", "done"], ["needs"]], "a second draw is the same");
 });
 
+test("two changes of one release have the same deploy address, and both stay", async () => {
+  const deploy = "https://github.com/o/r/actions/runs/1", r = rig(), done = (n, url = deploy) => rowOf({ key: "k" + n, title: "change " + n, url }, { pr: { number: n } });
+  const repos = [{ root: "/here", label: "forge", icon: "leaf", url: "https://github.com/o/r" }], mine = [{ key: "done", rows: [{ lane: "done", url: deploy, t: { repo: { root: "/here" }, pr: { number: 7 } } }] }];
+  for (const more of [{}, { repos: [] }]) { // with no address of the repository: an older Home there
+    r.set(homeOf({ done: [done(7), done(9)] }, more));
+    await r.machines.refresh(undefined, true);
+    assert.deepEqual(r.one(repos).rows.map((x) => x.title), ["change 7", "change 9"]);
+  }
+  r.set(homeOf({ done: [done(7, URL1), done(9)] }));
+  await r.machines.refresh(undefined, true);
+  assert.deepEqual(r.one(repos, mine).rows.map((x) => x.title), ["change 9"], "7 is a row of this Home, by its deploy there and its pull request here");
+});
+
 test("a row that cannot be shown is counted", async () => {
   const r = rig();
   r.set(homeOf({ flight: [rowOf(), rowOf({ key: "k2" }, { status: { group: "paused" } }), { key: "issue", t: null }], hold: [rowOf({}, { status: { group: "paused" } })] }));
