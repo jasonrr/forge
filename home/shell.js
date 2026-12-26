@@ -1,9 +1,19 @@
 // A name belongs to the worktree's run, even when its HEAD moves. The multiplexer keeps the shell alive.
+import { resolve } from "node:path";
 import { parseWorktrees, unavailable } from "./model.js";
 
-export function terminalFor(A, it) {
+const ownsTree = (it) => it.run?.worktreeOwn && it.run.worktree === it.path;
+
+export async function terminalFor(A, it) {
   if (!it?.path || !it.root || it.on || it.worktreeUnavailable || unavailable(it.run)) return { why: "This worktree is unavailable." };
-  return { key: A.digest(JSON.stringify([it.root, it.path, it.run?.card ?? null, it.run?.card ? null : it.branch])) };
+  const id = [it.root, it.path, it.run?.card ?? null];
+  if (ownsTree(it)) id.push(null);
+  else {
+    const directory = await A.directoryId(it.path).catch(() => null);
+    if (!directory) return { why: "This worktree is unavailable." };
+    id.push(it.branch, directory);
+  }
+  return { key: A.digest(JSON.stringify(id)) };
 }
 
 function result(r) {
@@ -46,13 +56,16 @@ export async function openShell(A, it, key, origins) {
   if (!mux) return { ok: false, why: "Set up the browser terminal with scripts/install.sh, then reload this page." };
   const git = await A.exec("git", ["worktree", "list", "--porcelain"], { cwd: it.root });
   const tree = !git.code && parseWorktrees(git.stdout).find((w) => !w.main && w.path === it.path);
-  const owned = it.run?.worktreeOwn && it.run.worktree === it.path;
-  if (!tree || (!owned && (tree.branch ?? "(detached)") !== it.branch)) return { ok: false, why: "This worktree changed or is unavailable. Reopen the track." };
+  if (!tree || (!ownsTree(it) && (tree.branch ?? "(detached)") !== it.branch)) return { ok: false, why: "This worktree changed or is unavailable. Reopen the track." };
   // Git can retain a registration after an ordinary folder or another checkout takes its place.
   const exec = (cmd, args) => A.exec(cmd, args, { cwd: it.path });
-  const checkout = await exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
-  const [top, common] = checkout.stdout.split("\n");
-  if (checkout.code || top !== it.path || common?.replace(/\/\.git$/, "") !== it.root) return { ok: false, why: "This folder is no longer the track’s worktree." };
+  const checkout = await exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--absolute-git-dir"]);
+  const [top, common, admin] = checkout.stdout.split("\n");
+  const replaced = { ok: false, why: "This folder is no longer the track’s worktree." };
+  if (checkout.code || top !== it.path || common?.replace(/\/\.git$/, "") !== it.root || !admin) return replaced;
+  // Two folders swapped within one repository still share the same common directory.
+  const backlink = await A.readText(admin + "/gitdir", null, 8192).catch(() => "");
+  if (resolve(admin, backlink.trimEnd()) !== it.path + "/.git") return replaced;
   const name = "forge-" + key.slice(0, 16), url = new URL(origins.get(mux));
   if (mux === "herdr") {
     await workspace(exec, name, it.path);

@@ -84,6 +84,10 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     checkCode: makeCheck(exec),
     cache: { get: (k) => store.get(k), set: (k, v) => { if (v === null) store.delete(k); else store.set(k, v); } },
     home: () => env.HOME,
+    async directoryId(path) {
+      const { dev, ino, birthtimeNs } = await fs.stat(path, { bigint: true });
+      return `${dev}:${ino}:${birthtimeNs}`;
+    },
     async readText(path, on = null, limit) { // limit (bytes): a file over it is not read
       if (on) throw new Error("web Home reads files on its own machine only");
       if (limit !== undefined && (await fs.stat(path)).size > limit) throw Object.assign(new Error(`${path} is over the limit of ${limit} bytes`), { code: "TOO_BIG" });

@@ -763,16 +763,17 @@ test("GET /api/home: Open agent of a Rex row is marked raise, a Herdr row's is n
   assert.deepEqual(await open("rex", false), { label: "Open agent", off: REX.off, raise: true });
 });
 
+const admin = "/r/forge/.git/worktrees/feat-x";
 const shellSetup = async ({ run, readTerminal = () => "herdr-app https://mac.example" } = {}) => {
-  const { app, f, d } = trackSetup({ run, readTerminal, relays: run ? [RELAY] : [] });
+  const { app, f, d } = trackSetup({ run, readTerminal, texts: { [admin + "/gitdir"]: "/w/feat-x/.git\n" }, relays: run ? [RELAY] : [] });
   const native = [], git = { code: 0, stdout: "worktree /r/forge\nbranch refs/heads/main\n\nworktree /w/feat-x\nbranch refs/heads/feat/x\n" };
   const exec = f.A.exec;
   f.core.loadMuster = async (_, call, force) => { assert.equal(force, true); return true; };
   f.A.exec = async (cmd, args, opts) => {
     if (cmd === "git" && args.includes("--show-toplevel")) {
       assert.equal(opts.cwd, PLACE.track);
-      assert.deepEqual(args, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
-      return { code: 0, stdout: f.checkout ?? "/w/feat-x\n/r/forge/.git\n" };
+      assert.deepEqual(args, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--absolute-git-dir"]);
+      return { code: 0, stdout: f.checkout ?? `/w/feat-x\n/r/forge/.git\n${admin}\n` };
     }
     if (cmd === "git" && args.includes("--porcelain")) { assert.equal(opts.cwd, PLACE.repo); return git; }
     if (!["hc", "env", "herdr"].includes(cmd)) return exec(cmd, args, opts);
@@ -807,6 +808,21 @@ test("Terminal in Forge opens one named shell concurrently, reuses it and starts
   live = false;
   assert.deepEqual(await open(), a);
   assert.deepEqual(native, [get, start, get, get, get, start]);
+});
+
+test("Terminal rejects a new worktree at the same path and branch", async () => {
+  const { open, pane, key, f, native } = await shellSetup();
+  f.A.directoryId = async () => "replacement";
+  assert.notEqual((await pane()).key, key);
+  assert.equal((await open()).ok, false);
+  assert.deepEqual(native, []);
+});
+
+test("Terminal rejects folders swapped between worktrees of the same repository", async () => {
+  const { open, f, native } = await shellSetup({ run: { ...FULL, worktreeOwn: true } });
+  f.A.readText = async () => "/w/other/.git\n";
+  assert.match((await open()).why, /no longer/);
+  assert.deepEqual(native, []);
 });
 
 test("Terminal rejects stale, missing, detached, unavailable and replaced targets before launch", async () => {
@@ -853,8 +869,8 @@ test("Terminal needs no agent, reports missing setup and native errors, and uses
 
 test("tmux cannot silently fall back to home for a missing path or expand # in the folder", async () => {
   const it = { root: "/repo", path: "/tree/a#S", branch: "(detached)" };
-  const A = { terminal: () => ({ name: "tmux" }), exec: async (cmd, args, opts) => {
-    if (cmd === "git" && args.includes("--show-toplevel")) return { code: 0, stdout: "/tree/a#S\n/repo/.git\n" };
+  const A = { terminal: () => ({ name: "tmux" }), readText: async () => "../../../../tree/a#S/.git\n", exec: async (cmd, args, opts) => {
+    if (cmd === "git" && args.includes("--show-toplevel")) return { code: 0, stdout: "/tree/a#S\n/repo/.git\n/repo/.git/worktrees/a\n" };
     if (cmd === "git") return { code: 0, stdout: "worktree /repo\n\nworktree /tree/a#S\ndetached\nlocked\n" };
     if (args.includes("has-session")) return { code: 1 };
     assert.equal(args.at(-1), "/tree/a##S");
@@ -866,7 +882,7 @@ test("tmux cannot silently fall back to home for a missing path or expand # in t
 
 test("Terminal refuses a registered worktree replaced by an ordinary folder or a different checkout", async () => {
   const { f, open, native } = await shellSetup();
-  for (const checkout of ["/w\n/r/forge/.git\n", "/w/feat-x\n/other/.git\n"]) {
+  for (const checkout of [`/w\n/r/forge/.git\n${admin}\n`, `/w/feat-x\n/other/.git\n${admin}\n`]) {
     f.checkout = checkout;
     assert.equal((await open()).ok, false);
     assert.deepEqual(native, []);

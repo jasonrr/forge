@@ -12,6 +12,7 @@ export function fakeCore(over = {}, run = () => ({})) {
       return { code: 1, stdout: "", stderr: "", ...v }; },
     cache: { get: (k) => store.get(k), set: (k, v) => { if (v === null) store.delete(k); else store.set(k, v); } },
     home: () => "/home/u",
+    directoryId: async (path) => path,
     readText: async (path) => { if (files.has(path)) return files.get(path); throw Object.assign(new Error("no file " + path), { code: "ENOENT" }); },
     isStale: (e) => e?.code === "STALE",
     writeText: async (path, text, expected) => { if ((files.get(path) ?? null) !== expected) throw Object.assign(new Error("stale"), { code: "STALE" }); files.set(path, text); },

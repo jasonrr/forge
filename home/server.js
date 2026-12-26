@@ -356,7 +356,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const steps = rowActs(lane, row, here, extra), paused = started(tapKey(row), "pause");
     const pause = !pausable(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : ownOff() ? { label: "Pause → issue", off: ownOff() } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
     const step = rowAction(lane, row, here).step;
-    const terminal = terminalFor(A, it);
+    const terminal = await terminalFor(A, it);
     return { lane, row, place, relay, terminal, text, detail, edit, steps, acts: [...steps, ...pause], step };
   };
   // The dev-loop text of a repository with no row, which only its icon needs: the text that is kept, or null. No draw waits for it: the read runs beside the draw, one at a time, and a later draw has what it gave.
@@ -1061,7 +1061,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const why = core.unread(null, await refreshEngine(true));
         if (why) return no(why);
         const it = trackOf(hereOf(form), track)?.row.item;
-        if (!key || it?.root !== repo || terminalFor(A, it).key !== key) return no("This track changed or is unavailable. Reopen it.");
+        if (!key || it?.root !== repo || (await terminalFor(A, it)).key !== key) return no("This track changed or is unavailable. Reopen it.");
         return answer(await openShell(A, it, key, terminalOrigins(readTerminal)));
       }, no).catch((e) => no(e.message)).finally(() => openingShells.delete(id));
       openingShells.set(id, opening);
