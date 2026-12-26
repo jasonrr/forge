@@ -15,3 +15,7 @@ Use the existing fake GitHub and clock. No live deployment or production change 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit b9e64bef — deviation: none — not fixed: none
