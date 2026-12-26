@@ -49,7 +49,7 @@ test("five wrong lock until more than 15 minutes after the oldest failure", asyn
   const check = makeCheck(f.exec, () => t);
   const oldest = t;
   for (let i = 0; i < 5; i++) { assert.equal(await check("x"), "wrong"); t += 10 * 1000; }
-  for (const elapsed of [50 * 1000, 2 * 60 * 1000, 15 * 60 * 1000 - 1, 15 * 60 * 1000]) {
+  for (const elapsed of [40 * 1000, 2 * 60 * 1000, 15 * 60 * 1000 - 1, 15 * 60 * 1000]) {
     t = oldest + elapsed;
     assert.equal(await check("right"), "locked", `elapsed ${elapsed}ms`);
     assert.equal(f.calls.length, 5);
