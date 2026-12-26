@@ -1,12 +1,9 @@
 """fail-forever walk: when an outside command never works, is the human told?
 
 Each probe makes one outside command fail on every call, then runs muster's own pass 10 times in standalone muster (the
-the data dir, no chat channel). It then asks two things:
-
-1. the human can see it: the picture `muster status --json` prints (status.snapshot) has a request, a blocked row or a
-   run problem that names the failure; and
-2. the failing command ran fewer than 10 times, or the row of 1 exists. A retry with a notice is fine; a silent retry
-   for ever is the fault.
+data dir, no chat channel). It checks that the human can see the failure in the picture `muster status --json` prints
+(status.snapshot): a request, a blocked row or a run problem names it. A retry with a notice is fine; a silent retry
+for ever is the fault.
 
 The pass is runs.flush for a run, cleanup.cleanup (five minutes apart, as cron runs it) for a worktree. The passes run
 back to back: a state's own time limit (states.STATES, 10 min or more) never passes here.
@@ -103,10 +100,8 @@ def seen(card, words):
 
 
 def told(card, words, calls):
-    """The two checks of the walk."""
-    visible = seen(card, words)
-    assert visible, f"status shows nothing about {words!r}; the command ran {calls} times in {FLUSHES} passes"
-    assert calls < FLUSHES or visible, calls
+    """Check visibility and report the command count on failure."""
+    assert seen(card, words), f"status shows nothing about {words!r}; the command ran {calls} times in {FLUSHES} passes"
 
 
 # -- gh in the pipeline ----------------------------------------------------------------------------------------------
