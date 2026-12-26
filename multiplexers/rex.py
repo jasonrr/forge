@@ -13,7 +13,7 @@ import harness
 import tmux  # the process rules a pane and a block share: start time, descent, and a Codex with a server of its own
 
 start_time = tmux.start_time
-KINDS = ('claude', 'codex', 'pi', 'omp')
+KINDS = tmux.KINDS
 FIELDS = ('server', 'instance_id', 'host_id', 'block_id', 'pid', 'started')
 SESSION = re.compile(r'forge-(claude|codex|pi|omp)-[0-9a-f]{8}')
 ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError)
@@ -110,33 +110,9 @@ def observe(row):
     return dict(row) if started == row['started'] else None
 
 
-def processes():
-    """{pid: (parent, process group, the terminal's foreground group, command line)} of every process."""
-    table = {}
-    for line in tmux.command('ps', '-ww', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,command=',
-                             errors='replace').split('\n'):  # any process may have non-UTF-8 arguments, or U+2028, where splitlines cuts
-        pid, parent, group, foreground, words = line.split(None, 4)
-        table[int(pid)] = (int(parent), int(group), int(foreground), words)
-    return table
-
-
-def within(pid, root, table):
-    """pid is root or a descendant of it."""
-    seen = set()
-    while pid != root and pid in table and pid not in seen:
-        seen.add(pid)
-        pid = table[pid][0]
-    return pid == root
-
-
-def program_is(row, kind, table):
-    """The block's own program runs `kind`. It says nothing about who else holds the terminal: `owned` does."""
-    words = table[row['pid']][3].split() if row['pid'] in table else []
-    if not words:
-        return False
-    program = os.path.basename(words[0])
-    return bool(program == kind or (re.fullmatch(r'node|bun|python[0-9.]*', program) and len(words) > 1
-                                    and os.path.basename(words[1]).split('.', 1)[0] == kind))
+processes = tmux.processes
+within = tmux.within
+program_is = tmux.program_is
 
 
 def owned(row, kind, reporter=None):

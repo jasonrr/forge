@@ -3,9 +3,12 @@ import io
 import json
 import importlib.util
 import os
+import pty
 import shlex
+import shutil
 import unittest
 import tempfile
+import time
 import struct
 import socket
 import subprocess
@@ -820,6 +823,238 @@ class PairTest(unittest.TestCase):
                         holds = holds and bool(got)
                 with self.subTest(worker=worker, dispatcher=dispatcher):
                     self.assertEqual((worker, dispatcher) in tmux.PAIRS, holds)
+
+
+ROW = {'socket': '/tmp/s', 'server_pid': 42, 'server_started': 'then', 'pane_id': '%1', 'pid': 11, 'started': 'now'}
+ADDRESS = 'tmux:{"socket":"/tmp/s","server_pid":42,"server_started":"then","pane_id":"%1","pid":11,"started":"now"}'
+SERVER = {'socket': '/tmp/s', 'server_pid': 42, 'server_started': 'then'}
+PANE = ('/tmp/s', 42, '%1', 11, '/w')
+
+
+def run_main(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with patch.object(tmux.sys, 'argv', ['tmux.py', *argv]), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        return tmux.main(), out.getvalue(), err.getvalue()
+
+
+def done(stdout='', code=0, stderr=''):
+    return subprocess.CompletedProcess([], code, stdout, stderr)
+
+
+class ListTest(unittest.TestCase):
+    def test_reads_each_live_pane_once_from_the_server_tmux_picks(self):
+        lines = '/tmp/s\t42\t%1\t11\t0\t/w é\tx\n/tmp/s\t42\t%2\t12\t1\t/dead\n/tmp/s\t42\t%1\t11\t0\t/w é\tx\n'
+        with patch.object(tmux.subprocess, 'run', return_value=done(lines)) as run:
+            self.assertEqual(tmux.panes(), [('/tmp/s', 42, '%1', 11, '/w é\tx')])
+        self.assertEqual(run.call_args.args[0][:7], ['tmux', '-u', '-N', '-f', '/dev/null', 'list-panes', '-a'])
+
+    def test_no_server_or_no_tmux_is_down(self):
+        for result in (done(code=1, stderr='no server running on /tmp/s'), done(code=1, stderr='error connecting to /tmp/s (No such file or directory)'),
+                       done(code=1, stderr='error connecting to /tmp/s (Connection refused)'), FileNotFoundError()):
+            with self.subTest(result=result), patch.object(tmux.subprocess, 'run', side_effect=[result]):
+                self.assertEqual(run_main('list'), (0, '{"up":false,"agents":[]}\n', ''))
+
+    def test_another_failure_is_exit_1_with_one_line(self):
+        with patch.object(tmux.subprocess, 'run', return_value=done(code=1, stderr='CANARY')):
+            code, out, err = run_main('list')
+        self.assertEqual((code, out, err.count('\n')), (1, '', 1))
+
+    def agents(self, panes=(PANE,), table=None, observe=None, servers=(SERVER, SERVER)):
+        table = table or {11: (1, 11, 11, '/bin/pi 600')}
+        with patch.object(tmux, 'panes', return_value=list(panes)), patch.object(tmux, 'processes', return_value=table), \
+                patch.object(tmux, 'observe', side_effect=observe or (lambda socket, pane: ROW)), \
+                patch.object(tmux, 'select_server', side_effect=list(servers)):
+            return run_main('list')
+
+    def test_lists_a_pane_whose_own_program_is_an_agent(self):
+        code, out, err = self.agents(panes=[PANE, ('/tmp/s', 42, '%2', 20, '/w')],
+                                     table={11: (1, 11, 11, '/bin/pi 600'), 20: (1, 20, 21, '-zsh'), 21: (20, 21, 21, 'claude')})
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(json.loads(out), {'up': True, 'agents': [
+            {'address': ADDRESS, 'kind': 'pi', 'cwd': '/w', 'status': 'unknown', 'pid': 11}]})
+
+    def test_a_pane_that_ends_during_the_walk_is_left_out(self):
+        for observe in (subprocess.CalledProcessError(1, 'ps'), ValueError('invalid pane observation'), lambda s, p: {**ROW, 'pid': 99}):
+            with self.subTest(observe=observe):
+                code, out, _ = self.agents(observe=observe if callable(observe) else [observe])
+                self.assertEqual((code, json.loads(out)), (0, {'up': True, 'agents': []}))
+
+    def test_a_server_that_changes_during_the_walk_is_a_failure(self):
+        cases = (dict(servers=(SERVER, {**SERVER, 'server_started': 'later'})), dict(servers=(SERVER, subprocess.CalledProcessError(1, 'tmux'))),
+                 dict(observe=lambda s, p: {**ROW, 'server_started': 'later'}))
+        for case in cases:
+            with self.subTest(case=case):
+                code, out, err = self.agents(**case)
+                self.assertEqual((code, out, err.count('\n')), (1, '', 1))
+
+
+class ProgramLaunchTest(unittest.TestCase):
+    """`launch CWD KIND ARGV_JSON`: the pane's own program is that command line."""
+
+    def launch(self, kind='pi', argv=('pi', '--', 'task'), shows=0.0, panes=(PANE,), path='/a:/b', cwd='/tmp'):
+        clock = [0.0]
+
+        def command(*args, **kwargs):
+            if 'if-shell' in args:
+                return '%1'
+            return f'forge-abc\t{cwd}\t42/%1/11'
+
+        def advance(seconds):
+            clock[0] += 1
+
+        def table():
+            return {11: (1, 11, 11, f'/bin/{kind} x' if clock[0] >= shows else '/bin/env x')}
+
+        with patch.object(tmux, 'panes', return_value=None if panes is None else list(panes)), \
+                patch.object(tmux, 'select_server', return_value=SERVER), patch.object(tmux, 'processes', side_effect=table), \
+                patch.object(tmux, 'observe', return_value=ROW), patch.object(tmux.secrets, 'token_hex', return_value='abc'), \
+                patch.object(tmux, 'command', side_effect=command) as run, patch.dict(os.environ, {'PATH': path}), \
+                patch.object(tmux.time, 'monotonic', side_effect=lambda: clock[0]), patch.object(tmux.time, 'sleep', side_effect=advance):
+            result = run_main('launch', cwd, kind, argv if isinstance(argv, str) else json.dumps(list(argv)))
+        return result, run
+
+    def native(self, run):
+        (call,) = [call for call in run.call_args_list if 'new-session' in call.args[-2]]
+        self.assertEqual(call.args[:5], ('tmux', '-N', '-S', '/tmp/s', '-f'))
+        self.assertIn('#{==:#{pid},42}', call.args)
+        return shlex.split(call.args[-2])
+
+    def test_prints_the_address_and_carries_the_callers_path(self):
+        result, run = self.launch()
+        self.assertEqual(result, (0, ADDRESS + '\n', ''))
+        words = self.native(run)
+        self.assertEqual(words[words.index('-e') + 1], 'PATH=/a:/b')
+        self.assertEqual(words[words.index('-c') + 2:words.index(';')], ['pi', '--', 'task'])
+
+    def test_one_word_is_not_given_to_a_shell(self):
+        result, run = self.launch(argv=['pi'])
+        words = self.native(run)
+        self.assertEqual(words[words.index('-c') + 2:words.index(';')], ['env', 'pi'])
+
+    def test_a_codex_behind_env_has_35_seconds(self):
+        argv = ['env', 'A=1', 'sh', 'codex-start.sh', 'codex']
+        self.assertEqual(self.launch('codex', argv, shows=8)[0][:2], (0, ADDRESS + '\n'))
+        (code, out, err), run = self.launch('pi', ['env', 'pi'], shows=8)
+        self.assertEqual((code, out), (2, ''))
+        self.assertEqual(err, 'tmux: launch outcome uncertain; inspect session forge-abc; direct owner unproved\n')
+        self.native(run)  # exactly one start
+
+    def test_a_text_over_the_tmux_limit_is_refused_before_anything_is_made(self):
+        result, run = self.launch(argv=['pi', '--', 'x' * 11990], path='/' + 'p' * 4499)
+        self.assertEqual(result, (1, '', 'tmux: the task is too long to start in tmux\n'))
+        run.assert_not_called()
+
+    def test_refuses_before_anything_starts(self):
+        cases = (dict(kind='vim'), dict(argv='{"a":1}'), dict(argv='"pi"'), dict(argv=[]), dict(argv=['pi', '']), dict(argv='[1]'),
+                 dict(argv='CANARY'), dict(cwd='relative'), dict(cwd='/no/such/folder'), dict(panes=None))
+        for case in cases:
+            with self.subTest(case=case):
+                (code, out, err), run = self.launch(**case)
+                self.assertEqual((code, out, err.count('\n')), (1, '', 1))
+                run.assert_not_called()
+
+
+class FocusTest(unittest.TestCase):
+    def focus(self, clients='0\t5\told\n1\t9\tcontrol\n0\t7\tlatest', address=ADDRESS, kind='pi', observed=ROW):
+        with patch.object(tmux, 'observe', return_value=observed), \
+                patch.object(tmux, 'processes', return_value={11: (1, 11, 11, 'pi')}), \
+                patch.object(tmux, 'command', side_effect=[clients, '']) as run:
+            return run_main('focus', address, kind), run
+
+    def test_switches_the_client_with_the_latest_activity(self):
+        result, run = self.focus()
+        self.assertEqual(result, (0, '', ''))
+        self.assertEqual(run.call_args.args[-5:], ('switch-client', '-c', 'latest', '-t', '%1'))
+
+    def test_no_client_says_how_to_attach(self):
+        for clients in ('', '1\t9\tcontrol'):
+            result, run = self.focus(clients)
+            self.assertEqual(result, (1, '', 'tmux: no terminal shows this tmux server now; run: tmux attach\n'))
+            self.assertEqual(run.call_count, 1)
+
+    def test_a_changed_identity_is_not_focused(self):
+        for case in (dict(observed={**ROW, 'pid': 12}), dict(kind='claude'), dict(address=ADDRESS[5:]), dict(address='tmux:{}')):
+            with self.subTest(case=case):
+                result, run = self.focus(**case)
+                self.assertEqual(result, (1, '', 'tmux: identity changed\n'))
+                run.assert_not_called()
+
+
+@unittest.skipUnless(shutil.which('tmux'), 'tmux is not installed')
+class LiveTest(unittest.TestCase):
+    """A private server of its own; the person's tmux server is never touched."""
+
+    def setUp(self):
+        folder = tempfile.mkdtemp(dir='/tmp')  # short: a socket path is at most 104 bytes on a Mac
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        self.folder = os.path.realpath(folder)
+        environ = patch.dict(os.environ, {'TMUX_TMPDIR': self.folder, 'PATH': f"{self.folder}:{os.environ['PATH']}"})
+        environ.start()
+        self.addCleanup(environ.stop)
+        os.environ.pop('TMUX', None)
+        os.symlink('/bin/sleep', f'{self.folder}/pi')  # a "pi" that is /bin/sleep
+        self.addCleanup(self.tmux, 'kill-server', check=False)
+
+    def tmux(self, *args, check=True):
+        return subprocess.run(['tmux', '-u', '-f', '/dev/null', *args], capture_output=True, encoding='utf-8', check=check, timeout=10).stdout.strip()
+
+    def wait(self, ready, what):
+        deadline = time.monotonic() + 10
+        while not (value := ready()):
+            self.assertLess(time.monotonic(), deadline, what)
+            time.sleep(0.05)
+        return value
+
+    def test_launch_list_focus(self):
+        self.tmux('new-session', '-d', '-s', 'shell', 'sh', '-c', f'echo "$TMUX" > {self.folder}/env; exec sleep 600')
+        cwd = f'{self.folder}/é #1'
+        os.mkdir(cwd)
+        words = ['pi', '600']
+        code, out, err = run_main('launch', cwd, 'pi', json.dumps(words))
+        self.assertEqual((code, err), (0, ''))
+        address = out.strip()
+        row = json.loads(address.removeprefix('tmux:'))
+        for locale in ({}, {'LC_ALL': 'C'}):
+            with self.subTest(locale=locale), patch.dict(os.environ, locale):
+                code, out, err = run_main('list')
+                self.assertEqual((code, err), (0, ''))
+                self.assertEqual(json.loads(out), {'up': True, 'agents': [
+                    {'address': address, 'kind': 'pi', 'cwd': cwd, 'status': 'unknown', 'pid': row['pid']}]})
+        hint = self.wait(lambda: Path(f'{self.folder}/env').read_text(), 'no $TMUX').split(',')[0]
+        self.assertEqual(row['socket'], hint)
+
+        self.assertEqual(run_main('focus', address, 'pi'),
+                         (1, '', 'tmux: no terminal shows this tmux server now; run: tmux attach\n'))
+        client, terminal = pty.fork()
+        if not client:
+            os.environ['TERM'] = 'xterm'
+            os.execvp('tmux', ['tmux', '-f', '/dev/null', 'attach', '-t', 'shell'])
+        self.addCleanup(os.waitpid, client, 0)
+        self.addCleanup(os.close, terminal)
+        self.addCleanup(self.tmux, 'kill-server', check=False)
+
+        def shown():
+            return self.tmux('list-clients', '-F', '#{pane_id}')
+
+        self.assertNotEqual(self.wait(shown, 'no client'), row['pane_id'])
+        self.assertEqual(run_main('focus', address, 'pi'), (0, '', ''))
+        self.assertEqual(shown(), row['pane_id'])
+
+        self.tmux('kill-server')
+        down = (0, '{"up":false,"agents":[]}\n', '')
+        # For a moment the ending server answers "server exited unexpectedly", which is a failure.
+        self.wait(lambda: run_main('list') == down, 'the list did not say down')
+        self.assertEqual(run_main('list'), down)  # and the first one started nothing
+
+    def test_the_words_reach_the_program_as_written(self):
+        self.tmux('new-session', '-d', 'sleep', '600')
+        # The fake pi is a shell, so its words can be read back from ps.
+        words = ['pi', '-c', 'sleep 600; :', 'a ## b #S #{pid} $HOME ~ "q" \'s\';']
+        os.unlink(f'{self.folder}/pi')
+        os.symlink('/bin/bash', f'{self.folder}/pi')  # not /bin/sh: on a Mac it becomes bash and loses the name
+        code, out, err = run_main('launch', self.folder, 'pi', json.dumps(words))
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(tmux.process_argv(json.loads(out.removeprefix('tmux:'))['pid']), words)
 
 
 if __name__ == '__main__':
