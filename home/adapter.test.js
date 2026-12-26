@@ -421,11 +421,15 @@ test("look: a polled file that hangs holds it back for a short time only, and it
   ] });
   await A.look();
   hang = true; status = "working";
-  await A.look();
+  const reading = A.look();
+  assert.equal(A.agents(null, true)[0].mux, "rex");
+  await reading;
   assert.deepEqual(A.agents(null).map((a) => [a.mux, a.status]), [["rex", "idle"], ["a", "working"]]);
+  assert.deepEqual(A.agents(null, true).map((a) => a.mux), ["a"]);
   status = "blocked";
   release(); await A.poll(); // the poll that runs is shared
   assert.equal(A.agents(null)[0].status, "blocked");
+  assert.deepEqual(A.agents(null, true), A.agents(null));
 });
 
 test("look: the first one waits for the whole read of a polled file", async () => {

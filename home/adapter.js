@@ -70,7 +70,10 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     if (!polling.has(m.name)) polling.set(m.name, read(m).finally(() => { polling.delete(m.name); polled.add(m.name); }));
     if (!polled.has(m.name)) return polling.get(m.name);
     let timer;
-    return Promise.race([polling.get(m.name), new Promise((r) => { timer = setTimeout(r, wait); })]).finally(() => clearTimeout(timer));
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => { kept.get(m.name).fresh = false; resolve(); }, wait);
+    });
+    return Promise.race([polling.get(m.name), timeout]).finally(() => clearTimeout(timer));
   };
   const poll = async () => { await Promise.all(muxes.filter((m) => m.polled).map(pollOne)); };
   // A page, a tap and a change of another file wait here.
