@@ -24,3 +24,7 @@ A model tool would require a new route back into Home's launcher. The existing c
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit d63ddaf7 — deviation: none — not fixed: none
