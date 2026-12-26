@@ -154,9 +154,8 @@ test("look: a pane id of a new server does not get the track of the old one", as
   let list = ok({ agents: [agent()] }), track = { stdout: "/wt\n" };
   const f = fx((line) => (line === "herdr agent list" ? list : line.startsWith("muster track") ? track : base()(line))), m = herdrMux(f.exec);
   assert.equal((await m.look()).agents[0].track, "/wt");
-  list = no("server_not_running");
-  await m.look();
-  list = ok({ agents: [agent()] });
   track = { code: 3 };
+  assert.equal((await m.look()).agents[0].track, "/wt"); // the same terminal
+  list = ok({ agents: [agent({ terminal_id: "t2" })] });
   assert.equal((await m.look()).agents[0].track, undefined);
 });
