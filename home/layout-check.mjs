@@ -53,11 +53,11 @@ const issue = (number, title, labels) => ({ number, title, url: "https://github.
 
 function build(png, dir) {
   const st = fakeStream(chatOf(png)), slow = { open: null }, hooks = {}, down = new Set(); // down: the places that are off (terminal, forge); slow.open: ends the engine command that a tap walk holds; hooks.onChange: what a watched file's change does; hooks.hold: a promise that GET /events waits for
-  const assistant = { enabled: true, state: {}, review: null, streams: [], sent: [] };
+  const assistant = { enabled: true, state: {}, review: null, streams: [], sent: [], ended: null }; // ended: the line that ends the proposed start
   const lines = (id) => {
     const title = id === "assistant-general" ? "General test results" : "Run test results";
     const offer = JSON.stringify({ n: 2, at: 1, kind: "offer", offer: "1-1", repo: "o/forge", access: null, brief: "Add a search to the list\nKeep the page size.\nSee " + "averylongunbrokenword".repeat(8) + "\nInclude empty results." });
-    return [upd(1, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "**" + title + "**\n\n- Passed: setup retained its provider.\n- Skipped: signed-in browser." } }), ...(id === "assistant-general" ? [offer] : [])];
+    return [upd(1, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "**" + title + "**\n\n- Passed: setup retained its provider.\n- Skipped: signed-in browser." } }), ...(id === "assistant-general" ? [offer, ...(assistant.ended ? [assistant.ended] : [])] : [])];
   };
   const assistantCommand = (args) => {
     const [area, op, target, message] = args;
@@ -500,6 +500,12 @@ async function main() {
       await need("Proposed start at " + width, "(() => { const c = document.querySelector('.chat .offer'), b = [...(c?.querySelectorAll('button') ?? [])].find((n) => n.textContent === 'Start')?.getBoundingClientRect(); return !!c && c.textContent.includes('Start this work?') && b?.width > 0 && b.left >= 0 && b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()");
       await run("document.querySelector('.chat .offer')?.scrollIntoView({ block: 'center' })");
       if (shots) writeFileSync(join(shots, "offer-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      a.ended = JSON.stringify({ n: 3, at: 1, kind: "offer-ended", offer: "1-1", how: "started", link: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x" }); // a start that worked: the card leads to it, and has no button left
+      await send("Page.navigate", { url: base + "/assistant" });
+      await need("Started link at " + width, "(() => { const c = document.querySelector('.chat .offer'), l = c?.querySelector('a[href^=\"/track?\"]'), b = l?.getBoundingClientRect(); return !!l && l.textContent === 'View run' && !c.querySelector('button') && b.width > 0 && b.left >= 0 && b.right <= innerWidth && (innerWidth >= 640 || b.height >= 44); })()");
+      await run("document.querySelector('.chat .offer')?.scrollIntoView({ block: 'center' })");
+      if (shots) writeFileSync(join(shots, "offer-started-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      a.ended = null;
       await need("No filtering in Assistant at " + width, "!document.querySelector('.hfilter, .hlist') && [...document.querySelectorAll('[data-start]')].some(n=>n.checkVisibility())");
       await run("[...document.querySelectorAll('[data-start]')].find(n=>n.checkVisibility())?.click()");
       await need("Start is separate at " + width, "!!document.querySelector('.assistant-page') && !!document.querySelector('form.start')");
@@ -527,6 +533,11 @@ async function main() {
       await need("General chat reconnect at " + width, marker("General test results") + " && " + composer + "?.value === ''");
       if (!a.sent.slice(before + 1).some(([id, text]) => id === "assistant-general" && text === "--text=General draft")) lines.push("General send did not resume at " + width);
     }
+    // A page left open through a restart of Home has the stylesheet and the app of the old code. When its stream opens again and another server answers, it loads again by itself.
+    await send("Page.navigate", { url: base });
+    await need("Home before a restart", "!!document.querySelector('.hviews [data-view=assistant]')");
+    await run("(() => { const f = window.fetch; window.fetch = (u, o) => u === '/api/update' ? Promise.resolve(new Response(JSON.stringify({ boot: 'another', off: null, run: null }))) : f(u, o); window.__old = true; document.querySelector('.hviews [data-view=assistant]').click(); })()"); // another view opens another stream, and another server answers it
+    await need("An open page loads again after a restart", "!window.__old && !!document.querySelector('#toasts')?.textContent.includes('Home restarted.')");
   }
 
   // The rows of another machine (--link), with a long title: its name is in sight in each view, and its title leads to its own Home.

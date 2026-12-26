@@ -579,7 +579,8 @@ class Relay:
             del self.open[token]
             self.emit("request-ended", request=token, how=how)
 
-    def op_offer(self, token, how):  # lock held: the check and the change are one step, so an offer starts once
+    def op_offer(self, token, how, link=None):  # lock held: the check and the change are one step, so an offer starts once
+        # link: Home's own address of what started, which the card then leads to
         if how in ("taken", "declined") and self.offer and self.offer["offer"] == token:
             if how == "taken":
                 self.launching[token] = self.offer
@@ -594,7 +595,7 @@ class Relay:
         else:
             return no("that start is no longer open")
         self.idle_at = time.monotonic()
-        self.emit("offer-ended", offer=token, how=how)
+        self.emit("offer-ended", offer=token, how=how, **({"link": link} if how == "started" and isinstance(link, str) and link else {}))
         return {"ok": True}
 
     def end_offer(self, how):  # lock held
@@ -1105,7 +1106,7 @@ class Relay:
                         return {"ok": True}
                 return no("that message is not waiting")
             if op == "offer":
-                return self.op_offer(request.get("offer"), request.get("how"))
+                return self.op_offer(request.get("offer"), request.get("how"), request.get("link"))
             if op == "answer":
                 return self.op_answer(request.get("request"), request)
         return no(f"unknown op {op!r}")
@@ -1574,7 +1575,7 @@ def verb(args):
     elif command in ("unqueue", "force"):
         request["q"] = args.q
     elif command == "offer":
-        request.update(offer=args.offer, how=args.how)
+        request.update(offer=args.offer, how=args.how, **({"link": args.link} if args.link else {}))
     answer = call(request, timeout=60 if command == "restart" and args.idle else 30)  # an idle restart waits for the end, then for the load
     if command == "send" and answer.get("ok") and not (registry(args.id) or {}).get("assistant_scope"):
         from . import track  # lazy: track imports relay lazily too
