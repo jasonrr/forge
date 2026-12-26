@@ -6,6 +6,7 @@ const START = fileURLToPath(new URL("../multiplexers/codex-start.sh", import.met
 // The kinds whose plain row passes in engine/tests/contract/launch/gate.json (terminal.test.js holds both equal). Without it Start offers a kind nobody saw start there.
 export const PROVEN = { tmux: ["claude", "codex", "pi", "omp"], rex: ["claude", "codex", "pi", "omp"], orca: ["codex", "pi", "omp"], herdr: ["pi", "omp"] };
 export const kindOf = (argv) => argv[0]?.split("/").pop();
+export const KINDS = ["claude", "codex", "pi", "omp"]; // every kind a row can have: a program lists more kinds than it is proven to start
 const notProven = (name) => `${name} is not proven there. Pick another agent or another place.`;
 
 // The kinds of this machine; one that is installed and not proven in that program counts as not installed there, with why.

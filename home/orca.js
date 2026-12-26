@@ -2,9 +2,8 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { PROVEN, kindsIn, mustStart, rowsOf, startLine, unsure } from "./terminal.js";
+import { KINDS, kindsIn, mustStart, rowsOf, startLine, unsure } from "./terminal.js";
 
-const KINDS = PROVEN.tmux; // every kind forge knows: Orca lists more kinds than it is proven to start
 const STATUS = { working: "working", blocked: "blocked", waiting: "blocked", idle: "idle", done: "idle" };
 const quote = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
 
