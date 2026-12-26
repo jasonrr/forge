@@ -37,3 +37,4 @@ None.
 ## Deviations
 
 - T1 commit 5c4db1c2 and the one after it — deviation: a toast that names an agent that did not stop stays open; a relay that is gone or works in another worktree counts as nothing to stop — not fixed: none
+- T2 commit c477ff78 and the one after it — deviation: a failed read of the agents keeps that worktree; a tap whose connection was lost leaves its message for the next page; a kept branch or a relay end that failed is named in the toast — not fixed: none
