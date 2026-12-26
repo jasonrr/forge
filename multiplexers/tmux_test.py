@@ -1119,9 +1119,14 @@ class LiveTest(unittest.TestCase):
         os.mkdir(cwd)
         self.tmux('new-session', '-d', '-c', cwd, *PI)
         self.tmux('new-session', '-d', '-c', self.folder, *PI)
-        code, out, err = run_main('list')
-        self.assertEqual((code, err), (0, ''))
-        self.assertEqual(sorted(agent['cwd'] for agent in json.loads(out)['agents']), [self.folder, cwd])
+
+        def folders():
+            code, out, err = run_main('list')
+            self.assertEqual((code, err), (0, ''))
+            return sorted(agent['cwd'] for agent in json.loads(out)['agents'])
+
+        # On Linux a pane has the server's folder until its new process has changed to its own.
+        self.wait(lambda: folders() == [self.folder, cwd], 'the folders are not listed')
 
 
 if __name__ == '__main__':
