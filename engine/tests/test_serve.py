@@ -353,10 +353,14 @@ def test_two_restarts_at_once_leave_one_relay(world, repo):
     dead_entry("r2", repo)
     relay.call({"op": "ping"})
     answers = []
-    threads = [threading.Thread(target=lambda: answers.append(relay.call({"op": "restart", "id": "r2"}))) for _ in range(2)]
+    threads = [threading.Thread(target=lambda: answers.append(relay.call({"op": "restart", "id": "r2"})), daemon=True) for _ in range(2)]
     [t.start() for t in threads]
     [t.join(15) for t in threads]
-    assert sum(a["ok"] for a in answers) == 1 and len(world.argvs) == 1
+    assert all(not t.is_alive() for t in threads)
+    assert len(answers) == 2
+    assert sum(a["ok"] is True for a in answers) == 1
+    assert sum(a["ok"] is False for a in answers) == 1
+    assert len(world.argvs) == 1
 
 
 def test_end_of_a_gone_relay_removes_its_file(world, repo):
@@ -545,11 +549,15 @@ def test_an_ended_child_is_reaped_at_the_next_request(world):
 def test_two_starts_for_one_folder_at_once_give_one_relay(world, repo):
     relay.call({"op": "ping"})
     answers = []
-    threads = [threading.Thread(target=lambda: answers.append(relay.call({"op": "start", "kind": "claude", "cwd": repo})))
+    threads = [threading.Thread(target=lambda: answers.append(relay.call({"op": "start", "kind": "claude", "cwd": repo})), daemon=True)
                for _ in range(2)]
     [t.start() for t in threads]
     [t.join(15) for t in threads]
-    assert sum(a["ok"] for a in answers) == 1 and len(world.argvs) == 1
+    assert all(not t.is_alive() for t in threads)
+    assert len(answers) == 2
+    assert sum(a["ok"] is True for a in answers) == 1
+    assert sum(a["ok"] is False for a in answers) == 1
+    assert len(world.argvs) == 1
     assert all("folder" in a["why"] for a in answers if not a["ok"])
 
 

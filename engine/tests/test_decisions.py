@@ -39,24 +39,27 @@ def test_create_and_load():
 def test_transition_success_and_refusal():
     rid = decisions.create("question", "t_1")["id"]
     req, ok = decisions.transition(rid, ("open",), "answered", answer={"Q": "A"})
-    assert ok and req["status"] == "answered" and req["answer"] == {"Q": "A"}
+    assert ok is True and req["status"] == "answered" and req["answer"] == {"Q": "A"}
     assert req["audit"][-1]["step"] == "answered"
     again, ok = decisions.transition(rid, ("open",), "answered", answer={"Q": "B"})
-    assert not ok and again["answer"] == {"Q": "A"} and len(again["audit"]) == 2
+    assert ok is False and again["answer"] == {"Q": "A"} and len(again["audit"]) == 2
 
 
-def test_two_threads_racing_get_one_winner():
+def test_eight_threads_racing_get_one_winner():
     rid = decisions.create("question", "t_1")["id"]
     wins, start = [], threading.Barrier(8)
 
     def go():
-        start.wait()
+        start.wait(timeout=5)
         wins.append(decisions.transition(rid, ("open",), "answered")[1])
 
-    threads = [threading.Thread(target=go) for _ in range(8)]
+    threads = [threading.Thread(target=go, daemon=True) for _ in range(8)]
     [t.start() for t in threads]
-    [t.join() for t in threads]
-    assert wins.count(True) == 1
+    [t.join(10) for t in threads]
+    assert all(not t.is_alive() for t in threads)
+    assert len(wins) == 8
+    assert sum(w is True for w in wins) == 1
+    assert sum(w is False for w in wins) == 7
 
 
 def test_terminal_status_archives_and_load_still_finds_it():
