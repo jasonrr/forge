@@ -722,12 +722,22 @@ function App() {
   const [{ route, home, under, backlogs, lost, open, track, assistant, gone, lostTrack, pending, pendingTrack, start, pick, dlgFailed, said, confirm, box, shortcuts, toasts }, set] = useState(state);
   const base = baseOf(route), at = openOf(base), screen = at && trackScreen({ path: at.path, data: track, gone, failed: lostTrack }), general = base.page === "assistant", stream = streamOf({ home, track, assistant: general, loading: screen?.kind === "loading", was: followed });
   const { at: place, width, floor } = shownAt(base, under, fits);
+  const shellPath = at?.tab === "terminal" ? at.path : null;
   const shellKey = track?.pane.kind === "terminal" && track.pane.key;
   useEffect(() => {
-    if (!shellKey) return;
+    if (!shellPath) {
+      if (state.shell) update({ shell: null });
+      return;
+    }
+    if (track?.pane.kind !== "terminal" || track.place.track !== shellPath) return;
     const { repo, track: path } = track.place;
+    // A refresh can replace the run at the same address. Only a new visit can open its shell.
+    if (!shellKey || state.shell?.path === path) {
+      update({ shell: { kind: "terminal", path, key: shellKey, why: "This track changed. Reopen Terminal to open its shell." } });
+      return;
+    }
     const open = async () => {
-      const shell = { kind: "terminal", key: shellKey };
+      const shell = { kind: "terminal", path, key: shellKey };
       update({ shell });
       let result;
       try {
@@ -737,8 +747,7 @@ function App() {
       if (state.shell === shell && state.track?.pane.key === shellKey) update({ shell: { ...shell, ...result, retry: open } });
     };
     open();
-    return () => update({ shell: null });
-  }, [shellKey]);
+  }, [shellPath, shellKey]);
   chatOpen = chatShown(chatOpen, track);
   onScreen = general || route.page === "track" ? null : place.view;
   useLayoutEffect(() => { // in the same step as the first draw: a tap or a key before the next frame is heard too (#948)

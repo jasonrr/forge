@@ -48,9 +48,12 @@ export async function openShell(A, it, key, origins) {
   const tree = !git.code && parseWorktrees(git.stdout).find((w) => !w.main && w.path === it.path);
   const owned = it.run?.worktreeOwn && it.run.worktree === it.path;
   if (!tree || (!owned && (tree.branch ?? "(detached)") !== it.branch)) return { ok: false, why: "This worktree changed or is unavailable. Reopen the track." };
-  const name = "forge-" + key.slice(0, 16), url = new URL(origins.get(mux));
-  // A locked registration can outlive the folder. Without cwd, tmux can silently fall back to home.
+  // Git can retain a registration after an ordinary folder or another checkout takes its place.
   const exec = (cmd, args) => A.exec(cmd, args, { cwd: it.path });
+  const checkout = await exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
+  const [top, common] = checkout.stdout.split("\n");
+  if (checkout.code || top !== it.path || common?.replace(/\/\.git$/, "") !== it.root) return { ok: false, why: "This folder is no longer the track’s worktree." };
+  const name = "forge-" + key.slice(0, 16), url = new URL(origins.get(mux));
   if (mux === "herdr") {
     await workspace(exec, name, it.path);
     return { ok: true, url: url.href, hint: "Pick the workspace " + name + " in Herdr." };

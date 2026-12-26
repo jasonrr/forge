@@ -1521,3 +1521,28 @@ test("Terminal shows the refusal and retries the same shell only on request", as
   await app.redraw();
   assert.equal(app.shell().url, "https://mac.example");
 });
+
+for (const unavailable of [false, true]) test("An open Terminal refuses a replacement at the same path" + (unavailable ? " after an outage" : ""), async (t) => {
+  const home = await homeData(), terminal = await trackData({ tab: "terminal" }), overview = await trackData({ tab: "overview" });
+  const posts = [];
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const app = await openApp(t, at("terminal"), home, { [PLACE.track]: { terminal, overview } }, ({ body }) => {
+    posts.push(body.get("key"));
+    return { ok: true, url: "https://mac.example/?arg=" + body.get("key") };
+  });
+  const first = terminal.pane.key;
+  assert.ok(app.shell().url);
+  if (unavailable) {
+    terminal.pane = { kind: "terminal", why: "This worktree is unavailable." };
+    await app.changed();
+  }
+  terminal.pane = { kind: "terminal", key: "replacement" };
+  await app.changed();
+  assert.deepEqual(posts, [first]);
+  const nodes = pane(trackTree({ ...terminal, pane: app.shell() }));
+  assert.equal(nodes.some((n) => n.tag === "iframe"), false);
+  assert.match(txt(nodes.find((n) => n.props.role === "alert")), /reopen/i);
+  await app.click(at("overview"));
+  await app.click(at("terminal"));
+  assert.deepEqual(posts, [first, "replacement"]);
+});

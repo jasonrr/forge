@@ -769,6 +769,11 @@ const shellSetup = async ({ run, readTerminal = () => "herdr-app https://mac.exa
   const exec = f.A.exec;
   f.core.loadMuster = async (_, call, force) => { assert.equal(force, true); return true; };
   f.A.exec = async (cmd, args, opts) => {
+    if (cmd === "git" && args.includes("--show-toplevel")) {
+      assert.equal(opts.cwd, PLACE.track);
+      assert.deepEqual(args, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
+      return { code: 0, stdout: f.checkout ?? "/w/feat-x\n/r/forge/.git\n" };
+    }
     if (cmd === "git" && args.includes("--porcelain")) { assert.equal(opts.cwd, PLACE.repo); return git; }
     if (!["hc", "env", "herdr"].includes(cmd)) return exec(cmd, args, opts);
     native.push([cmd, ...args]);
@@ -849,6 +854,7 @@ test("Terminal needs no agent, reports missing setup and native errors, and uses
 test("tmux cannot silently fall back to home for a missing path or expand # in the folder", async () => {
   const it = { root: "/repo", path: "/tree/a#S", branch: "(detached)" };
   const A = { terminal: () => ({ name: "tmux" }), exec: async (cmd, args, opts) => {
+    if (cmd === "git" && args.includes("--show-toplevel")) return { code: 0, stdout: "/tree/a#S\n/repo/.git\n" };
     if (cmd === "git") return { code: 0, stdout: "worktree /repo\n\nworktree /tree/a#S\ndetached\nlocked\n" };
     if (args.includes("has-session")) return { code: 1 };
     assert.equal(args.at(-1), "/tree/a##S");
@@ -856,4 +862,13 @@ test("tmux cannot silently fall back to home for a missing path or expand # in t
     return { code: 0 };
   } };
   assert.ok((await openShell(A, it, "abc", new Map([["tmux", "https://mac.example"]]))).ok);
+});
+
+test("Terminal refuses a registered worktree replaced by an ordinary folder or a different checkout", async () => {
+  const { f, open, native } = await shellSetup();
+  for (const checkout of ["/w\n/r/forge/.git\n", "/w/feat-x\n/other/.git\n"]) {
+    f.checkout = checkout;
+    assert.equal((await open()).ok, false);
+    assert.deepEqual(native, []);
+  }
 });

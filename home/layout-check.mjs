@@ -91,6 +91,7 @@ function build(png, dir) {
   (cmd, args) => cmd === "sh" && args[1] === MOCK_LIST ? { code: 0, stdout: args[3] === "/w/feat-x" ? Object.keys(MOCKS).join("\n") : "" } : cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? (assistantCommand(args) ?? (args[2] === "rq1" ? new Promise((r) => { slow.open = () => r({ code: 0, stdout: "ok" }); }) : { code: 0, stdout: "ok" })) : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   const exec = f.A.exec;
   f.A.exec = async (cmd, args, opts) => {
+    if (cmd === "git" && args.includes("--show-toplevel")) return { code: 0, stdout: opts.cwd + "\n/r/forge/.git\n" };
     if (cmd === "git" && args.includes("--porcelain")) return { code: 0, stdout: "worktree /r/forge\nbranch refs/heads/main\n\nworktree /w/feat-x\nbranch refs/heads/feat/x\n\nworktree /w/bare\nbranch refs/heads/feat/bare\n" };
     if (cmd === "hc") return { code: 0, stdout: JSON.stringify({ name: args[1], state: "live" }) };
     return exec(cmd, args, opts);
