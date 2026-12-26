@@ -44,6 +44,17 @@ for (const key of flying.keys().reverse()) { giveBack(JSON.parse(key)[0], flying
 export function mountChat(root, { onToast, onChanged, assistant = false }) {
   const el = (id) => root.querySelector("#" + id);
   const log = el("log"), chat = el("chat"), queued = el("queued"), latest = el("latest"), reconnecting = el("reconnecting"), said = el("said");
+  const showSaid = ({ ok, said: text, location, launch }) => {
+    said.textContent = text;
+    said.className = ok ? "said" : "said bad";
+    if (launch && /^\/(?:track)?\?repo=/.test(location ?? "")) {
+      const link = document.createElement("a");
+      link.href = location;
+      link.textContent = "View in Home";
+      said.append(document.createTextNode(" "), link);
+    }
+    said.hidden = false;
+  };
   const form = root.querySelector('form[action="/chat/send"]'), box = form.querySelector("textarea"), btn = form.querySelector("button.round"), place = (name) => form.querySelector(`[name=${name}]`).value;
   const thumbRow = el("thumbs"), chatbox = root.querySelector(".chatbox"), attach = root.querySelector(".attach");
   const track = place("track"), draftKey = assistant ? chat.dataset.chat : track, over = new AbortController(), listen = { signal: over.signal };
@@ -362,12 +373,19 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
       r = await answer.json();
     } catch { // no JSON: a 4xx ran nothing; a 5xx, or no answer, can be a post that ran
       r = status === 413 ? { said: unanswered(status).toast.title } : status >= 400 && status < 500 ? { said: `Nothing ran: the server refused it (${status}). Load the page again.` }
-        : { lost: true, said: "No answer came: it may have been sent. Look at the chat before you try again." };
+        : { lost: true, said: assistant && !track ? "No answer came. Check Home or this chat before trying again." : "No answer came: it may have been sent. Look at the chat before you try again." };
     }
     sending.delete(f);
     flying.delete(flight); // the answer came: it ran, or the text goes back into the box below
-    const echoed = send && !pending; // the stream has shown the message already
+    const echoed = send && !pending && !r.launch; // the stream has shown the message already
     if (send || stopping || forcing) { post.held = false; update(); }
+    if (send && r.ok && r.launch) {
+      bubble?.remove(); // the relay has no copy of a Start request, even during replay
+      move(null);
+      if (over.signal.aborted) onToast({ tone: "done", title: r.said });
+      else showSaid(r);
+      return;
+    }
     if (r.ok || (r.lost && echoed)) {
       if (send) move(settle(pending, { ok: true }));
       if (!over.signal.aborted) {
@@ -378,10 +396,12 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
     }
     const stay = log.clientHeight > 0 && atEnd(log); // before the reason and the line below take room
     if (send && !echoed) { move(settle(pending, { refused: r.said, lost: r.lost })); giveBack(draftKey, text); if (!over.signal.aborted) setThumbs([...pics, ...thumbs]); }
-    if (assistant && over.signal.aborted) return;
-    said.textContent = r.said;
-    said.hidden = false;
-    if (stay) toEnd(log, latest);
+    if (assistant && over.signal.aborted) {
+      if (!r.launch && !(send && !track && r.lost)) return;
+    } else {
+      showSaid(r);
+      if (stay) toEnd(log, latest);
+    }
     const close = onToast({ tone: "stop", title: r.lost ? "That may have been sent" : "That did not run", text: r.said, sticky: true });
     if (r.lost && send && !echoed) lostToast = close;
   }, listen);

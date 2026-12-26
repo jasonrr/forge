@@ -89,6 +89,57 @@ test("Assistant ignores pieces from a closed source across a reconnect and a con
   run.unmount();
 });
 
+test("an Assistant launch shows its Home link without waiting for a relay echo", async () => {
+  const p = page();
+  p.unmount();
+  const general = p.mount({ chat: "assistant-general", track: "", assistant: true });
+  const location = "/track?repo=%2Fr&path=%2Fw";
+  p.fetch.answer = { ok: true, launch: true, said: "Agent started.", location };
+  await general.type("Start Full access in o/forge: Add a search");
+  const receipt = general.byId.get("said");
+  assert.equal(receipt.hidden, false);
+  assert.equal(receipt.textContent, "Agent started.");
+  assert.equal(receipt.children[1].href, location);
+  assert.equal(general.bubble(), null);
+  assert.equal(general.box.value, "");
+  assert.equal(p.posts.length, 1);
+  assert.equal(p.sources.length, 2);
+});
+
+test("Assistant launch results reach Home after leaving chat", async () => {
+  for (const r of [
+    { ok: true, launch: true, said: "Agent started." },
+    { ok: false, lost: true, launch: true, said: "Check Home before trying again." },
+  ]) {
+    const p = page();
+    p.unmount();
+    const general = p.mount({ chat: "assistant-general", track: "", assistant: true });
+    const done = later(p);
+    const request = general.type("Start Full access in o/forge: Add a search");
+    general.unmount();
+    done(r);
+    await request;
+    assert.equal(p.posts.length, 1);
+    assert.equal(p.toasts.length, 1);
+    assert.equal(p.toasts[0].tone, r.ok ? "done" : "stop");
+    assert.ok([p.toasts[0].title, p.toasts[0].text].includes(r.said));
+  }
+});
+
+test("an uncertain Assistant launch keeps the draft and offers Home", async () => {
+  const p = page();
+  p.unmount();
+  const general = p.mount({ chat: "assistant-general", track: "", assistant: true });
+  const text = "Start Sandboxed in o/forge: #7";
+  p.fetch.answer = { ok: false, launch: true, lost: true, said: "The start could not be confirmed.", location: "/?repo=%2Fr" };
+  await general.type(text);
+  const receipt = general.byId.get("said");
+  assert.equal(receipt.hidden, false);
+  assert.equal(receipt.children[1].href, "/?repo=%2Fr");
+  assert.equal(general.box.value, text);
+  assert.equal(p.posts.length, 1);
+});
+
 test("a new id is appended to #chat, a known id replaces its element, empty html removes it", () => {
   const p = page();
   p.send({ id: "m-1", html: '<div id="m-1">one</div>' });
