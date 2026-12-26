@@ -114,6 +114,9 @@ Allow or Deny for the command a Codex agent of a Full access run asks to run. Ho
 A question for a person, with answers to pick from.
 _Avoid_: decision, card, Release card, review card
 
+**Offer**:
+A start that Forge Assistant proposes in the general chat, with its repository, its run type and its brief. It starts nothing until the person taps Start. One is open at a time.
+
 **Wait**:
 The request that says an agent in a run waits for a person, and what opened it.
 _Avoid_: wait card

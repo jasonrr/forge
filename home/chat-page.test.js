@@ -259,13 +259,15 @@ test("message, thought, message are three pieces in order", () => {
 
 test("pieces never throws on any JSON value, and draws no [object Object] or Infinity", () => {
   const vals = [null, 1, "abc", [], {}, [null, 1, "x"], { a: 1 }, true];
-  const kinds = ["state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice", "nope"];
+  const kinds = ["state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice", "nope", "offer", "offer-ended"];
   const ups = ["agent_message_chunk", "agent_thought_chunk", "plan", "tool_call", "tool_call_update", "usage_update", "session_info_update", "available_commands_update", "zzz"];
   const s = chatState();
   for (const v of vals) {
-    for (const k of kinds) for (const f of ["q", "text", "queued", "request", "tool", "how", "stop", "state", "why", "update"]) {
-      const out = pieces(s, { kind: k, [f]: v }, place);
-      for (const p of out) assert.ok(!p.html.includes("[object"), k + f);
+    for (const k of kinds) for (const f of ["q", "text", "queued", "request", "tool", "how", "stop", "state", "why", "update", "offer", "repo", "access", "brief"]) {
+      for (const at of [place, { ...place, assistant: "general" }]) {
+        const out = pieces(s, { kind: k, [f]: v }, at);
+        for (const p of out) assert.ok(!p.html.includes("[object"), k + f);
+      }
     }
     for (const k of ups) for (const f of ["content", "entries", "toolCallId", "title", "status", "kind", "used", "size", "model"]) {
       const out = pieces(s, upd({ sessionUpdate: k, [f]: v }), place);
@@ -275,6 +277,43 @@ test("pieces never throws on any JSON value, and draws no [object Object] or Inf
   for (const bad of [null, 1, "x", []]) pieces(s, bad, place);
   assert.ok(!pieces(s, upd({ sessionUpdate: "usage_update", used: 1, size: 1e-300 }), place)[0].html.includes("Infinity"));
   assert.ok(!pieces(s, upd({ sessionUpdate: "usage_update", used: 5, size: 1 }), place)[0].html.includes("500%"));
+});
+
+const general = { repo: "", track: "", chat: "assistant-general", assistant: "general", wayOf: () => "Sandboxed" };
+const offer = { kind: "offer", offer: "5-1", repo: "o/forge", access: null, brief: "Fix <b>login</b>\nIn Safari" };
+
+test("a proposed start draws a card whose Start sends the exact command made of the words on it", () => {
+  const [p, ...more] = pieces(chatState(), offer, general);
+  assert.equal(more.length, 0);
+  for (const part of ["Start this work?", "o/forge", "Sandboxed", "Fix &lt;b&gt;login&lt;/b&gt;\nIn Safari"]) assert.ok(p.html.includes(part), part);
+  assert.ok(!p.html.includes("<b>login"));
+  const forms = p.html.match(/<form.*?<\/form>/gs);
+  assert.equal(forms.length, 2);
+  assert.match(forms[0], /action="\/chat\/decline".*name="offer" value="5-1".*Not now/s);
+  assert.match(forms[1], /action="\/chat\/send".*name="offer" value="5-1".*>Start</s);
+  assert.ok(forms[1].includes('name="text" value="Start Sandboxed in o/forge: Fix &lt;b&gt;login&lt;/b&gt;\nIn Safari"'), forms[1]);
+});
+
+test("an ended offer keeps its card without buttons, and the same token opens it again as it was", () => {
+  const s = chatState(), [first] = pieces(s, offer, general);
+  const words = { taken: "Starting…", started: "Started", lost: "Not confirmed. Check Home.", declined: "Not started", replaced: "Replaced by a newer one", ended: "Ended", constructor: "Ended" };
+  for (const [how, word] of Object.entries(words)) {
+    const [p] = pieces(s, { kind: "offer-ended", offer: "5-1", how }, general);
+    assert.equal(p.id, first.id);
+    assert.ok(!p.html.includes("<form") && p.html.includes(`<span class="rcpt">${word}</span>`), how);
+  }
+  const [again] = pieces(s, offer, { ...general, wayOf: () => "Full access" });
+  assert.deepEqual(again, first);
+  const [before] = pieces(s, chunk("I can "), general);
+  pieces(s, offer, general);
+  assert.equal(pieces(s, chunk("do that."), general)[0].id, before.id); // an offer that opens again does not cut a message in two
+});
+
+test("only an Assistant chat draws a proposed start, and an unknown token ends nothing", () => {
+  const s = chatState();
+  assert.deepEqual(pieces(s, offer, place), []);
+  assert.deepEqual(pieces(s, { kind: "offer-ended", offer: "5-1", how: "taken" }, place), []);
+  assert.deepEqual(pieces(s, { kind: "offer-ended", offer: "9-9", how: "taken" }, general), []);
 });
 
 test("a receipt's how is a fixed check, not a property lookup", () => {

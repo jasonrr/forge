@@ -126,6 +126,50 @@ test("Assistant launch results reach Home after leaving chat", async () => {
   }
 });
 
+const card = { action: "http://h/chat/send", fields: [["offer", "5-1"], ["text", "Start Full access in o/forge: Add a search"]] };
+
+test("Start on a card shows the receipt and leaves what is typed in the box", async () => {
+  const p = page();
+  p.unmount();
+  const general = p.mount({ chat: "assistant-general", track: "", assistant: true });
+  general.box.value = "Next question";
+  const location = "/track?repo=%2Fr&path=%2Fw";
+  p.fetch.answer = { ok: true, launch: true, said: "Agent started.", location };
+  await general.submit(card);
+  const receipt = general.byId.get("said");
+  assert.equal(receipt.textContent, "Agent started.");
+  assert.equal(receipt.children[1].href, location);
+  assert.equal(general.box.value, "Next question");
+  await general.type("Next question");
+  assert.equal(p.posts.length, 2);
+});
+
+test("a card's Start answer reaches Home after leaving chat", async () => {
+  for (const r of [{ ok: true, launch: true, said: "Agent started." }, new Error("x")]) {
+    const p = page();
+    p.unmount();
+    const general = p.mount({ chat: "assistant-general", track: "", assistant: true });
+    const done = later(p);
+    const request = general.submit(card);
+    general.unmount();
+    done(r instanceof Error ? Promise.reject(r) : r);
+    await request;
+    assert.equal(p.toasts.length, 1);
+    assert.equal(p.toasts[0].tone, r instanceof Error ? "stop" : "done");
+  }
+});
+
+test("a refused card Start shows its reason and leaves the box as it was", async () => {
+  const p = page();
+  p.unmount();
+  const general = p.mount({ chat: "assistant-general", track: "", assistant: true });
+  general.box.value = "Next question";
+  p.fetch.answer = { ok: false, said: "Nothing started: that start is no longer open" };
+  await general.submit(card);
+  assert.equal(general.byId.get("said").textContent, "Nothing started: that start is no longer open");
+  assert.equal(general.box.value, "Next question");
+});
+
 test("an uncertain Assistant launch keeps the draft and offers Home", async () => {
   const p = page();
   p.unmount();

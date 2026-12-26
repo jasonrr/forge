@@ -86,7 +86,7 @@ The run chat shows Waiting for review, Review in progress, or the failure and Re
 
 ## The relay's posts and the chat id
 
-For a relay, `POST /chat/send|stop|force|unqueue|answer|restart|end` run `muster relay <verb>`; they do not go through `act`, and `/chat/end` asks first.
+For a relay, `POST /chat/send|stop|force|unqueue|answer|restart|end` run `muster relay <verb>`; they do not go through `act`, and `/chat/end` asks first. In Forge Assistant, `POST /chat/decline` (Not now on a proposed start) runs `muster relay offer`, and the `offer` field of `/chat/send` (Start on it) is described in [Start](start.md).
 
 The server resolves the relay id from its own rows or from the general Assistant page. Each chat form and `GET /chat/events` carry `chat` to confirm they still refer to that conversation. A mismatch is refused (a newer relay in the same worktree is another chat, #603). Assistant relays are independent of worktrees. Worktree relays carry `--track` as a precondition.
 

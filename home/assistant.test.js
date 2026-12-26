@@ -7,15 +7,19 @@ import { routeOf } from "./app/logic.js";
 const GENERAL = "assistant-general", RUN = "assistant-c1", WORKER = "ab12cd34";
 const track = "/w/feat-x", repo = "/r/forge";
 
-const setup = ({ sandbox = true, enabled = true, state = "idle", review = null, streamEnd = false, launch = () => ({ code: 0, stdout: JSON.stringify({ worktree: "/w/web-home" }) }) } = {}) => {
+const setup = ({ sandbox = true, enabled = true, state = "idle", review = null, streamEnd = false, launch = () => ({ code: 0, stdout: JSON.stringify({ worktree: "/w/web-home" }) }), offer = () => ({ code: 0 }),
+  lines = [], devLoop = null, auto = false } = {}) => {
   const settings = { enabled, state, review, failOpen: false };
   const line = JSON.stringify({ kind: "said", n: 1, q: 1, text: "Transcript", queued: false });
-  const stream = fakeStream([line], { end: streamEnd });
+  const stream = fakeStream([line, ...lines], { end: streamEnd });
   const session = { id: WORKER, track, state: "idle", kind: "codex" };
-  const f = fakeCore({ relays: () => [session], stream: stream.make }, (cmd, args) => {
+  const f = fakeCore({ relays: () => [session], stream: stream.make }, (cmd, args, opts) => {
     if (cmd === "git") return { code: args.includes("show-ref") ? 1 : args.includes("ls-remote") ? 2 : 0 };
     if (cmd === "gh" && args[0] === "issue" && args[1] === "list") return { code: 0, stdout: JSON.stringify([{ number: 7, title: "Seven" }]) };
+    if (cmd === "cat") return devLoop ? { code: 0, stdout: "dev-loop.sh" } : {};
+    if (cmd === "bash") return devLoop && opts.cwd === repo ? { code: 0, stdout: devLoop } : {};
     if (cmd !== "muster") return {};
+    if (args[0] === "relay" && args[1] === "offer") return offer(args);
     if (args[0] === "launch") return launch();
     const [area, op, scope] = args;
     if (area === "assistant" && op === "info") {
@@ -34,7 +38,7 @@ const setup = ({ sandbox = true, enabled = true, state = "idle", review = null, 
   const { run } = seed(f);
   f.core.refreshHome = async () => {}; // keep the fake repo inventory across starts
   Object.assign(run, { kind: sandbox ? "sandboxed" : "full-access", branch: "feat/x", worktree: track });
-  const app = createApp({ ...f, auto: false, script: "/x" });
+  const app = createApp({ ...f, auto, script: "/x" });
   const req = (path, fields = {}, method = "GET") => app({ method, path, query: new URLSearchParams(method === "GET" ? fields : {}), form: new URLSearchParams(method === "POST" ? fields : {}),
     headers: { accept: "application/json" } });
   const json = async (...args) => JSON.parse((await req(...args)).body);
@@ -297,4 +301,132 @@ test("a timed-out draft branch check leaves the launch available to retry", asyn
   assert.deepEqual(s.commands("launch"), []);
   assert.equal((await start(s, command)).ok, true);
   assert.equal(s.commands("launch").length, 1);
+});
+
+const STEP = (how) => ["relay", "offer", GENERAL, "--offer", "5-1", "--how", how];
+const tap = (s, text = "Start Full access in o/forge: Add a search", offer = "5-1", fields = {}) => start(s, text, { offer, ...fields });
+
+test("Start on a proposed start takes the offer before it opens the agent, then says started", async () => {
+  const s = setup(), open = s.A.openAgent;
+  let before;
+  s.A.openAgent = async (args) => { before = s.commands("relay"); return open(args); };
+  const r = await tap(s);
+  assert.equal(r.ok, true);
+  assert.equal(r.launch, true);
+  assert.equal(r.location, "/track?repo=%2Fr%2Fforge&path=" + encodeURIComponent("/home/u/.forge/worktrees/forge/feat-add-a-search"));
+  assert.deepEqual(before, [STEP("taken")]);
+  assert.deepEqual(s.commands("relay"), [STEP("taken"), STEP("started")]);
+  assert.equal(s.opened.length, 1);
+});
+
+test("an offer that cannot be taken starts nothing", async () => {
+  for (const [offer, why, again] of [[() => ({ code: 1, stdout: "that start is no longer open" }), /no longer open/, [STEP("taken")]], [() => new Error("spawn muster ENOENT"), /did not answer/, [STEP("taken"), STEP("refused")]]]) {
+    const s = setup({ offer });
+    const r = await tap(s);
+    assert.equal(r.ok, false);
+    assert.match(r.said, why);
+    assert.equal(s.opened.length, 0);
+    assert.deepEqual(s.commands("relay"), again);
+  }
+});
+
+test("a refused start opens the offer again, and a lost one does not", async () => {
+  const refused = setup();
+  await start(refused, "Start Full access in o/forge: Add a search");
+  assert.equal((await tap(refused)).ok, false);
+  assert.deepEqual(refused.commands("relay"), [STEP("taken"), STEP("refused")]);
+  assert.equal(refused.opened.length, 1);
+  const lost = setup();
+  lost.A.openAgent = async () => { throw Object.assign(new Error("no answer"), { uncertain: true }); };
+  assert.equal((await tap(lost)).lost, true);
+  assert.deepEqual(lost.commands("relay"), [STEP("taken"), STEP("lost")]);
+});
+
+test("the outcome of a start is said again when the relay gave no answer", async () => {
+  let calls = 0;
+  const s = setup({ offer: () => (++calls === 2 ? new Error("timed out") : { code: 0 }) });
+  assert.equal((await tap(s)).ok, true);
+  assert.deepEqual(s.commands("relay"), [STEP("taken"), STEP("started"), STEP("started")]);
+  calls = 0;
+  const refused = setup({ offer: () => (++calls === 2 ? new Error("timed out") : { code: 0 }) });
+  await start(refused, "Start Full access in o/forge: Add a search");
+  assert.equal((await tap(refused)).ok, false);
+  assert.deepEqual(refused.commands("relay"), [STEP("taken"), STEP("refused")]); // once: said again, it could open an offer that a second tap launches now
+});
+
+test("a message goes to the assistant while Start on a card opens the agent", { timeout: 5000 }, async () => {
+  const s = setup(), open = s.A.openAgent;
+  const { promise: entered, resolve: entering } = Promise.withResolvers();
+  const { promise: held, resolve: release } = Promise.withResolvers();
+  s.A.openAgent = async (args) => { entering(); await held; return open(args); };
+  const launch = tap(s);
+  await entered;
+  try {
+    assert.equal((await start(s, "Thanks")).ok, true);
+    assert.equal((await s.json("/chat/stop", { chat: GENERAL }, "POST")).ok, true);
+  } finally { release(); }
+  assert.equal((await launch).ok, true);
+  assert.equal(s.opened.length, 1);
+});
+
+test("two taps of one offer at once open one agent", async () => {
+  const s = setup();
+  const both = await Promise.all([tap(s), tap(s)]);
+  assert.equal(both.filter((r) => r.ok).length, 1);
+  assert.equal(s.opened.length, 1);
+});
+
+test("an offer that names no usable start leaves it open and starts nothing", async () => {
+  const s = setup();
+  assert.match((await tap(s, "Start Full access in o/other: Add a search")).said, /connected repository/);
+  for (const [text, token] of [["Start Full access in o/forge: Add a search", "nope"], ["Start Full access in o/forge: Add a search", ""], ["yes, start it", "5-1"]]) {
+    assert.equal((await tap(s, text, token)).ok, false);
+  }
+  assert.equal((await tap(s, "Start Full access in o/forge: Add a search", "5-1", { chat: RUN, repo, track })).ok, false);
+  assert.deepEqual(s.commands("relay"), []);
+  assert.equal(s.opened.length, 0);
+});
+
+test("Not now declines the offer", async () => {
+  const s = setup();
+  assert.equal((await s.json("/chat/decline", { chat: GENERAL, offer: "5-1" }, "POST")).ok, true);
+  assert.deepEqual(s.commands("relay"), [STEP("declined")]);
+  assert.equal((await s.req("/chat/decline", { chat: GENERAL, offer: "x" }, "POST")).status, 400);
+  assert.deepEqual(s.commands("relay"), [STEP("declined")]);
+});
+
+const OFFER = JSON.stringify({ kind: "offer", n: 2, offer: "5-1", repo: "o/forge", access: null, brief: "Add a search" });
+const drawn = async (s) => {
+  const events = await s.req("/chat/events", { chat: GENERAL });
+  const out = [], close = [];
+  events.stream((line) => out.push(line), (fn) => close.push(fn));
+  await new Promise((done) => setTimeout(done, 20));
+  close.forEach((fn) => fn());
+  return out.join("");
+};
+
+test("the general chat's card takes the repository's build-with line, else Full access", async () => {
+  const sand = setup({ lines: [OFFER], devLoop: "build-with: sandboxed\n" });
+  assert.match(await drawn(sand), /Start Sandboxed in o\/forge: Add a search/);
+  const unknown = setup({ lines: [OFFER.replace("o/forge", "o/other")], devLoop: "build-with: sandboxed\n" });
+  assert.match(await drawn(unknown), /Start Full access in o\/other: Add a search/);
+  const unset = setup({ lines: [OFFER], devLoop: "routing: on\n" });
+  assert.doesNotMatch(await drawn(unset), /could not be read/);
+  const unread = await drawn(setup({ lines: [OFFER] })); // the dev-loop file cannot be read: the card says so, it never passes the guess off as the repository's choice
+  assert.match(unread, /Start Full access in o\/forge/);
+  assert.match(unread, /own choice could not be read/);
+});
+
+test("after a restart of Home the card waits for the repositories, and is not drawn without them", async () => {
+  const late = setup({ lines: [OFFER], devLoop: "build-with: sandboxed\n", auto: true });
+  const repos = late.core.repos;
+  late.core.repos = [];
+  late.core.loaded = false;
+  late.core.refreshHome = async () => { late.core.repos = repos; late.core.loaded = true; };
+  assert.match(await drawn(late), /Start Sandboxed in o\/forge/);
+  const never = setup({ lines: [OFFER], auto: true });
+  never.core.repos = [];
+  never.core.loaded = false;
+  assert.equal((await never.req("/chat/events", { chat: GENERAL })).status, 404);
+  assert.equal(never.stream.made.length, 0);
 });

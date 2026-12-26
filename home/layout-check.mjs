@@ -53,7 +53,8 @@ function build(png, dir) {
   const assistant = { enabled: true, state: {}, review: null, streams: [], sent: [] };
   const lines = (id) => {
     const title = id === "assistant-general" ? "General test results" : "Run test results";
-    return [upd(1, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "**" + title + "**\n\n- Passed: setup retained its provider.\n- Skipped: signed-in browser." } })];
+    const offer = JSON.stringify({ n: 2, at: 1, kind: "offer", offer: "1-1", repo: "o/forge", access: null, brief: "Add a search to the list\nKeep the page size.\nSee " + "averylongunbrokenword".repeat(8) + "\nInclude empty results." });
+    return [upd(1, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "**" + title + "**\n\n- Passed: setup retained its provider.\n- Skipped: signed-in browser." } }), ...(id === "assistant-general" ? [offer] : [])];
   };
   const assistantCommand = (args) => {
     const [area, op, target, message] = args;
@@ -483,6 +484,9 @@ async function main() {
       await seeded.hooks.onChange?.();
       await run(nav + "?.click()");
       await need("Assistant results at " + width, marker("General test results"));
+      await need("Proposed start at " + width, "(() => { const c = document.querySelector('.chat .offer'), b = [...(c?.querySelectorAll('button') ?? [])].find((n) => n.textContent === 'Start')?.getBoundingClientRect(); return !!c && c.textContent.includes('Start this work?') && b?.width > 0 && b.left >= 0 && b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()");
+      await run("document.querySelector('.chat .offer')?.scrollIntoView({ block: 'center' })");
+      if (shots) writeFileSync(join(shots, "offer-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       await need("No filtering in Assistant at " + width, "!document.querySelector('.hfilter, .hlist') && [...document.querySelectorAll('[data-start]')].some(n=>n.checkVisibility())");
       await run("[...document.querySelectorAll('[data-start]')].find(n=>n.checkVisibility())?.click()");
       await need("Start is separate at " + width, "!!document.querySelector('.assistant-page') && !!document.querySelector('form.start')");
