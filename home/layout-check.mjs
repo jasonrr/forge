@@ -30,7 +30,7 @@ const findChrome = () => {
 
 // The seed: Home with a Needs-you request, the Full access track /w/feat-x (pull request, tasks, agent, relay chat), and twelve backlog issues.
 // A second repository has one issue and no track; one merged change is Done this week. Two more, harbor and quarry, have six tracks each, so that a phone's list is much longer than its screen.
-// Not drawn: a draft row with a plan, a confirm page, the plan editor. The design editor needs a run that no longer owns the tree: its page sets the run to "reviewed" and back.
+// The editors need a run that no longer owns the tree: their walk sets the run to "reviewed" and back.
 const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
 const upd = (n, update) => JSON.stringify({ n, at: 1, kind: "update", update });
 const command = "tail -15 /tmp/" + "long-directory/".repeat(24) + "run.log";
@@ -101,6 +101,7 @@ function build(png, dir) {
   };
   seed(f, { release: true }); // rel1: Home's Release now link, and the release page
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
+  d.drafts.push({ slug: "lamp", design: "docs/decisions/lamp.md", plan: "docs/plans/lamp.md" });
   d.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: "docs/plans/x.md", designText: "", mockups: Object.keys(MOCKS) };
   d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [ ] T1\n- [ ] T2\n- [ ] T3\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
   files.runs.push({ card: "c5", backend: "files", state: "waiting", title: "Released", repo: "o/forge", clone: "/r/forge", branch: "feat/live", base: "main" });
@@ -1267,6 +1268,20 @@ async function main() {
     for (let i = 0; i < 8; i++) { await tap(i < 6 ? "j" : "k", i < 6 ? "j" : "k"); await new Promise((r) => setTimeout(r, 60)); }
     await new Promise((r) => setTimeout(r, 600));
     const opened8 = await run("__es"); if (!(opened8 >= 1 && opened8 <= 2)) lines.push("peek: 8 steps of j and k opened " + opened8 + " streams, not 1 or 2");
+    // The plan editor and draft dispatch stay usable in a short phone window.
+    await size(390, 500); await go("/", "!!document.querySelector('[data-row*=lamp]')");
+    const usable = async (what, selector) => {
+      if (!(await run("(() => { const e = document.querySelector(" + JSON.stringify(selector) + "); if (!e) return false; e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return document.documentElement.scrollWidth <= innerWidth && e.contains(document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)); })()"))) lines.push("390x500: " + what + " is covered or overflows");
+    };
+    await usable("Dispatch", "[data-row*=lamp] a[href*='draft=lamp']");
+    await step("Dispatch draft", ["[data-row*=lamp] a[href*='draft=lamp']"], "location.pathname === '/start' && new URLSearchParams(location.search).get('draft') === 'lamp'");
+    seeded.run.state = "reviewed"; await go("/?peek=/w/feat-x&tab=plan", "!!document.querySelector('.ted a')");
+    await usable("Edit plan", ".ted a"); await step("Edit plan", [".ted a"], "!!document.querySelector('.docedit textarea')");
+    await sure("plan filename", "document.querySelector('.docedit [name=file]')?.value === 'docs/plans/x.md'");
+    await usable("plan text", ".docedit textarea"); await run("document.querySelector('.docedit textarea').focus()"); await send("Input.insertText", { text: "PLAN EDIT " });
+    await sure("plan takes text", "document.activeElement === document.querySelector('.docedit textarea') && document.activeElement.value.includes('PLAN EDIT ')");
+    await usable("Cancel plan", ".docedit a"); await step("Cancel plan", [".docedit a", "Cancel"], "!document.querySelector('.docedit')");
+    await size(1280, 800);
     // The editor is no place of its own: one Back leaves its tab, also with a text that is not saved, and the text is there when the tab opens again.
     seeded.run.state = "reviewed"; await go("/?peek=/w/feat-x");
     const editor = "document.querySelector('.docedit textarea')", onTab = (tab) => "new URLSearchParams(location.search).get('tab') === " + JSON.stringify(tab);
@@ -1516,6 +1531,11 @@ async function main() {
     // A tap on its way: Merge, its confirm, and Merge again. The button says so at once, follows the step, and keeps the look when the row under it is drawn again.
     const said = (text) => "(() => { const b = document.querySelector('.dlg.small button.danger'); return b?.textContent === " + JSON.stringify(text) + " && b.ariaDisabled === 'true' && b.classList.contains('going') && b.getAttribute('aria-busy') === 'true'; })()";
     await step("Merge", [".hrow form[action='/answer'] button", "Merge"], "!!document.querySelector('.dlg.small button.danger')");
+    await size(390, 500);
+    await sure("Merge confirmation focus and background", "document.activeElement.matches('.dlg.small .confirm a[data-close]') && document.querySelector('#page').inert");
+    await usable("Cancel Merge", ".dlg.small .confirm a[data-close]"); await usable("confirm Merge", ".dlg.small button.danger");
+    await step("Cancel Merge", [".dlg.small .confirm a", "Cancel"], "!document.querySelector('.dlg.small')");
+    await size(1280, 800); await step("Merge again", [".hrow form[action='/answer'] button", "Merge"], "!!document.querySelector('.dlg.small button.danger')");
     const now = await run("(() => { document.querySelector('.dlg.small button.danger').click(); return " + said("Merging…") + "; })()");
     if (!now) lines.push("walk: a pressed Merge does not say Merging… at once");
     await until(said("Merging on GitHub…"));

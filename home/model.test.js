@@ -1114,6 +1114,9 @@ test("release: a run row links to its deploy while it deploys or is not live, an
   assert.equal(row.url, "https://github.com/me/r/actions/runs/55");
   assert.equal(row.urlLabel, "Open deploy");
   assert.equal(homeRow("needs", it("not-live", "https://github.com/me/r/actions/runs/55"), 1e12).urlLabel, "Open deploy");
+  const live = homeRow("done", { ...it("live", "https://github.com/me/r/actions/runs/55"), pr: { url: "https://github.com/me/r/pull/5" } }, 1e12);
+  assert.equal(live.url, "https://github.com/me/r/pull/5");
+  assert.equal("urlLabel" in live, false);
   const plain = homeRow("flight", it("deploying", null), 1e12);
   assert.equal(plain.url, "https://github.com/me/r/pull/5");
   assert.equal("urlLabel" in plain, false);

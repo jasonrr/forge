@@ -569,7 +569,7 @@ test("POST /start refuses an agent kind that is not installed now, and starts no
   assert.equal(from(r).get("agent"), "omp");
 });
 
-test("the Start data lists the agent kinds and, for each, its models, in one order", async () => {
+test("Start lists agent kinds in order and gives a reason for an empty model list", async () => {
   const { kinds } = placeOf(await json(setup({}, withLoop(LOOP)).app, "/api/start", { repo: "/r/forge" }), "terminal");
   assert.deepEqual(kinds.map((k) => k.key), ["claude", "codex"]);
   assert.ok(kinds.every((k) => k.models.length === 0 ? typeof k.none === "string" : k.none === null));
