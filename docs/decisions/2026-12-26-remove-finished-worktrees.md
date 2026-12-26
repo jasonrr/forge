@@ -33,3 +33,7 @@ Followed: `2026-12-23-home-idle.md`, the rule that a Full access worktree is the
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 5c4db1c2 and the one after it — deviation: a toast that names an agent that did not stop stays open; a relay that is gone or works in another worktree counts as nothing to stop — not fixed: none
