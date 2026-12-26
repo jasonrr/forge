@@ -20,7 +20,7 @@ try {
   process.exit(2);
 }
 
-const SIZES = [{ w: 390, h: 844 }, { w: 1280, h: 844 }, { w: 844, h: 390 }, { w: 1280, h: 500 }, { w: 390, h: 500, only: "chat" }]; // a phone, a desktop, a phone held sideways, a low desktop window, a phone with its keyboard up (only: the pages whose name ends so)
+const SIZES = [{ w: 390, h: 844 }, { w: 360, h: 800, only: "terminal" }, { w: 1280, h: 844 }, { w: 844, h: 390 }, { w: 1280, h: 500 }, { w: 390, h: 500, only: "chat" }]; // a phone, a desktop, a phone held sideways, a low desktop window, a phone with its keyboard up (only: the pages whose name ends so)
 
 const findChrome = () => {
   const named = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"];
@@ -86,7 +86,7 @@ function build(png, dir) {
     const source = st.make(...args);
     return { ...source, onLine(fn) { emit = fn; source.onLine(fn); } };
   };
-  const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream, up: (how) => !down.has(how), agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
+  const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream, up: (how) => !down.has(how), agents: () => [{ mux: "herdr-app", address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
   (cmd, args) => cmd === "sh" && args[1] === MOCK_LIST ? { code: 0, stdout: args[3] === "/w/feat-x" ? Object.keys(MOCKS).join("\n") : "" } : cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? (assistantCommand(args) ?? (args[2] === "rq1" ? new Promise((r) => { slow.open = () => r({ code: 0, stdout: "ok" }); }) : { code: 0, stdout: "ok" })) : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f, { release: true }); // rel1: Home's Release now link, and the release page
@@ -122,7 +122,7 @@ function build(png, dir) {
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
   const check = { refused: null, from: "2c6b177", to: "6fbf37b", now: null, update: true, will: ["Forge checkout", "Claude Code plugin", "Codex plugin", "muster"], hand: ["pi: the checkout at /Users/someone/" + "long-directory/".repeat(8) + "forge has local changes; run git status there"], same: ["omp plugin"] };
   const update = { state: () => ({ boot: "b1", off: null, run: null }), check: async () => check, running: () => false, start() {} };
-  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", update, links: [{ name: "mini", url: "https://mini.example" }], readHome: async () => hooks.machine ?? { loaded: true, countKnown: true, repos: [], lanes: [] }, watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
+  const app = createApp({ readTerminal: () => "herdr-app http://127.0.0.1:1", core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", update, links: [{ name: "mini", url: "https://mini.example" }], readHome: async () => hooks.machine ?? { loaded: true, countKnown: true, repos: [], lanes: [] }, watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
   // Keep writes in memory. The server contract has its own tests with fake external commands.
   const settings = { first: false, saved: null };
   function settingsResponse(req) {
@@ -364,10 +364,10 @@ const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The desi
 // The lists: Home both ways, a repository where nobody works, the Backlog of one repository and of all, and Done. "open" is Home with the row of a problem open.
 const LISTS = [["home", "/", [".hrow[data-row]", ".hrow form[action='/answer']", ".hidle"]], ["status", "/?group=status", [".hrow.hst", ".hgh .i"]], ["empty", "/?repo=/r/second-repository", [".hidle h2", ".hidle a[aria-label='Start work in second-repository']"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .hrow2", ".hsearch"]], ["backlogs", "/backlog", ["#bl .hgh"]], ["done", "/done", [".hdn"]]];
 const PAGES = [...LISTS, ["assistant chat", "/assistant", [".assistant-page .chat .asst", ".compose form[action='/chat/send']"]], ["open", "/", [".hopen dl.hand"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".hrow"]], ["terminal start", "/start?repo=/r/forge", [".dlg", "form.start", ".wtwo select"]], ["pictures start", "/start?repo=/r/forge", [".dlg", "form.start", ".wadd", ".wis button", ".wtwo select"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
-  ...[["overview", ".tsp"], ["design", ".tms + .doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["peek design", "/?peek=/w/feat-x&tab=design", [".track .tms + .doc"]], ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .trow ~ .trow", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
+  ...[["overview", ".tsp"], ["design", ".tms + .doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["terminal", ".terminal iframe"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["peek terminal", "/?peek=/w/feat-x&tab=terminal", [".terminal iframe", ".terminal a"]], ["peek design", "/?peek=/w/feat-x&tab=design", [".track .tms + .doc"]], ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .trow ~ .trow", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
   ["track asks chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".tcd form[action='/answer']"]],
   // A track that has nothing yet: each tab says so. And one that is not there any more.
-  ...["chat", "plan", "design", "pr", "issues"].map((tab) => ["track no " + tab, "/track?repo=/r/forge&path=/w/bare&tab=" + tab, ["[data-empty=" + tab + "]"]]), ["track gone", "/track?repo=/r/forge&path=/w/nowhere", ["[data-empty=gone]", ".tbk"]],
+  ...["chat", "terminal", "plan", "design", "pr"].map((tab) => ["track no " + tab, "/track?repo=/r/forge&path=/w/bare&tab=" + tab, ["[data-empty=" + tab + "]"]]), ["track gone", "/track?repo=/r/forge&path=/w/nowhere", ["[data-empty=gone]", ".tbk"]],
   // The fifth field "release": drawn from the release server's own port.
   ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger", '[name="code"]'], "working", "release"]];
 
@@ -774,7 +774,8 @@ async function main() {
     await send("Page.reload"); await sure("the text of an answer that never came is there again", shows("/w/feat-x", reply + "?.value === " + JSON.stringify(words)));
     await run("{ const f = " + reply + "; f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.tabs a').focus(); }");
     await tap("ArrowRight"); await sure("the right arrow opens the next tab", shows("/w/feat-x", "document.activeElement.textContent === 'Chat' && document.querySelector('.tabs [aria-selected=true]').textContent === 'Chat'"));
-    await tap("End"); await sure("End opens the last tab", "document.querySelector('.tabs [aria-selected=true]').textContent.startsWith('Issues')");
+    await tap("ArrowRight"); await sure("Terminal opens in Peek", "!!document.querySelector('.terminal iframe')");
+    await tap("End"); await sure("End opens the last tab", "document.querySelector('.tabs [aria-selected=true]').textContent.startsWith('PR')");
     await tap("ArrowRight"); await sure("the right arrow goes round", "document.querySelector('.tabs [aria-selected=true]').textContent === 'Overview' && [...document.querySelectorAll('.tabs a')].filter((a) => a.tabIndex === 0).length === 1");
     // The track goes while it is open: its place says so, and leads back.
     const all = seeded.repos[0].data.worktrees, kept9 = [...all];

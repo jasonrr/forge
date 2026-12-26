@@ -924,7 +924,7 @@ test("trackDetail: reads only the open tab, and the last commits", async () => {
   assert.equal(p.text, null); assert.equal(p.error, null);
   assert.equal((await L.trackDetail(t, "pr")).text, "Full text");
   assert.ok(f.store.has("forge.gh.prbody::/r:9"));
-  assert.deepEqual((await L.trackDetail(t, "issues")).issues.map((i) => [i.number, !!i.failed, i.url]), [[5, false, "https://github.com/o/r/issues/5"], [8, true, "https://github.com/o/r/issues/8"]]); // #6 is a pull request
+  assert.deepEqual((await L.trackDetail(t, "overview")).issues.map((i) => [i.number, !!i.failed, i.url]), [[5, false, "https://github.com/o/r/issues/5"], [8, true, "https://github.com/o/r/issues/8"]]); // #6 is a pull request
 });
 
 test("trackDetail: says what it could not read", async () => {

@@ -28,6 +28,14 @@ The page ends above a phone's keyboard (`--kb`). The track fills the window at e
 
 Design: `docs/decisions/2026-12-12-web-home-track-page.md`.
 
+## Overview and Terminal
+
+Overview reads the plan and linked issues together. The issue link in Facts and old `tab=issues` addresses open Overview. Each issue shows its state or a load failure. The loader uses its GitHub cache and skips numbers that resolve to pull requests.
+
+Terminal follows Chat in both Peek and the full page. It uses Open agent’s choice from a successful agent list read. A retained run with an unavailable worktree cannot attach. The Herdr desktop app can attach even with no window open. The browser terminal uses the default tmux socket, so Home declines panes on other sockets where the same pane ID could name a different terminal. If you run ttyd yourself, point it at the same machine and default tmux server as Home. Unset both `TMUX` and `TMUX_TMPDIR` before starting ttyd. Home cannot inspect the socket behind a configured web address. In the Herdr TUI, pick the track’s tab. Pop out opens the same address in a new tab, including for first sign-in. The frame stays connected through refreshes until its address changes or you leave Terminal.
+
+Follow [the browser terminal setup](../../docs/install.md#a-terminal-in-the-browser-optional) and reload Home to give the page permission to frame the new origin.
+
 ## The Design tab
 
 The Design tab draws the design's mockups (`trackDetail(t, "design")` reads them beside the design's text) first, under the Edit button, then the text; while the editor is open it draws no mockups. When the list of a worktree's mockups cannot be read (the command fails or times out), the Design tab says "The mockups could not be listed." where they would stand, and it is not the empty state. An HTML mockup is a frame with `sandbox=""` of `GET /mockup` ([Server and safety](server-and-safety.md)), and the frame's address changes with the file's text, so a changed file loads again. A `.md` mockup is drawn by `markdown`. The tab is not empty when there are mockups and no design.

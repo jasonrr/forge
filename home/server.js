@@ -1,5 +1,6 @@
 // Web Home: Home in a browser. A node:http server on 127.0.0.1 that draws the loader core's lanes as HTML. Design: docs/decisions/2026-12-06-web-home.md.
 import { AsyncLocalStorage } from "node:async_hooks";
+import { homedir } from "node:os";
 import http from "node:http";
 import { codeChanged } from "./code-check.js";
 import { readFileSync } from "node:fs";
@@ -43,8 +44,46 @@ export function gate(req, { tailnet, allow, origins, names }) {
 
 // Every answer's policy. default-src 'none' blocks anything not named below; script-src and style-src 'self' let only Home's own scripts and styles run (no inline script or style anywhere);
 // img-src 'self' blob: loads only Home's own pictures; connect-src and form-action 'self' let a script fetch and post only to Home; base-uri 'none' stops an injected <base>;
-// frame-ancestors 'self' stops every other site framing Home. frame-src 'self' is for the one frame Home draws: the Design tab's, of GET /mockup, with an empty sandbox attribute.
+// frame-ancestors 'self' stops every other site framing Home. frame-src 'self' allows the sandboxed Design mockup. Only the app shell adds configured terminal origins.
 export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'";
+// Only an origin can go into frame-src. A wildcard or a semicolon could change the policy.
+const terminalMuxes = ["herdr-app", "tmux", "herdr"];
+function terminalOrigins(read) {
+  const origins = new Map();
+  let text;
+  try { text = read(); } catch { return origins; }
+  for (const line of text.split("\n")) {
+    const [mux, address, extra] = line.trim().split(/\s+/);
+    if (!terminalMuxes.includes(mux) || extra || !/^https?:\/\/(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d+)?\/?$/i.test(address)) continue;
+    if (!URL.canParse(address)) continue;
+    const u = new URL(address);
+    if (u.protocol === "https:" || ["localhost", "[::1]"].includes(u.hostname) || /^127\.\d+\.\d+\.\d+$/.test(u.hostname)) origins.set(mux, u.origin);
+  }
+  return origins;
+}
+function terminalOf(agent, origins) {
+  if (!agent?.address) return { why: "No live agent on this track has a terminal." };
+  const { mux, key, address } = agent;
+  if (!terminalMuxes.includes(mux)) return { why: `This agent runs in ${mux ?? "a program"} without a browser terminal.` };
+  const origin = origins.get(mux);
+  if (!origin) return { why: `Set up the browser terminal for ${mux} with scripts/install.sh, then reload this page.` };
+  const url = new URL(origin), name = key === "claude" ? "Claude" : key === "codex" ? "Codex" : key;
+  if (mux === "herdr") return { name, url: url.href, hint: "Pick this track’s tab in Herdr." };
+  let id;
+  if (mux === "herdr-app" && /^t[a-z0-9]+$/.test(address)) id = address;
+  if (mux === "tmux" && address.startsWith("tmux:")) {
+    let pane;
+    try { pane = JSON.parse(address.slice(5)); } catch { /* no usable pane */ }
+    // ttyd attaches on the default socket. Another server can reuse the same pane id.
+    const socket = `/tmp/tmux-${process.getuid()}/default`;
+    if (pane?.socket !== socket && !(process.platform === "darwin" && pane?.socket === "/private" + socket)) return { why: "The browser terminal needs the default tmux socket." };
+    id = pane.pane_id;
+    if (typeof id !== "string" || !/^%\d+$/.test(id)) id = null;
+  }
+  if (!id) return { why: "This agent has no usable terminal address." };
+  url.searchParams.set("arg", id);
+  return { name, url: url.href };
+}
 // The policy of an HTML mockup (GET /mockup), which an agent writes. sandbox takes away its origin, scripts and forms; default-src 'none' lets it load nothing but its own style and data: pictures.
 const MOCKUP_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'";
 // The release page (Release now, Roll back) runs no script, loads only Home's own CSS, posts only to itself and is framed by nobody.
@@ -158,7 +197,7 @@ const CHAT = {
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
 const SHELL = { "/settings": "Settings", "/": "Home", "/backlog": "Backlog", "/done": "Done this week", "/assistant": "Assistant", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
 const APP_FILES = ["settings.js", "theme.js", "icons.js", "logic.js", "taps.js", "chat.js", "views.js", "motion.js", "main.js"];
-export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null, service = {}, repositories, probePort, readHome = fetchHome }) {
+export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null, service = {}, repositories, probePort, readHome = fetchHome, readTerminal = () => "" }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   const machines = makeMachines({ links, read: readHome });
   // The message of a tap belongs to that tap. A POST that asked for JSON runs with a store of its own, so two at once never take each other's message; any other request uses `said`, the one-time line that the next page shows.
@@ -337,7 +376,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
     const steps = rowActs(lane, row, here, extra), paused = started(tapKey(row), "pause");
     const pause = !pausable(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : ownOff() ? { label: "Pause → issue", off: ownOff() } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
-    return { lane, row, place, relay, text, detail, edit, steps, acts: [...steps, ...pause], step: rowAction(lane, row, here).step };
+    const step = rowAction(lane, row, here).step;
+    const agent = it.worktreeUnavailable || unavailable(it.run) ? null : agentOf(row, step ?? {}, A.agents(null, true));
+    const current = agent && (agent.track ? agent.track === it.path : agent.cwd === it.path || agent.cwd?.startsWith(it.path + "/")) ? agent : null;
+    const terminal = terminalOf(current, terminalOrigins(readTerminal));
+    return { lane, row, place, relay, terminal, text, detail, edit, steps, acts: [...steps, ...pause], step };
   };
   // The dev-loop text of a repository with no row, which only its icon needs: the text that is kept, or null. No draw waits for it: the read runs beside the draw, one at a time, and a later draw has what it gave.
   const reading = new Set(); // the roots that are read now
@@ -706,7 +749,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!v.repo && (query.get("repo") || !core.loaded)) return missing("No such repository.");
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify(startData(v)) };
     }
-    if (method === "GET" && SHELL[path]) return { status: 200, body: layout(SHELL[path], '<div id="app"></div>', `<script src="/app/theme.js"></script><link rel="stylesheet" href="/chat.css"><script type="module" src="/app/${path === "/settings" ? "settings" : "main"}.js"></script>`) }; // the app's shell: main.js draws the rest from GET /api/home, /api/backlog, /api/start and /api/track
+    if (method === "GET" && SHELL[path]) {
+      const frames = [...terminalOrigins(readTerminal).values()];
+      return { status: 200, csp: frames.length ? CSP.replace("frame-src 'self'", "frame-src 'self' " + frames.join(" ")) : CSP, body: layout(SHELL[path], '<div id="app"></div>', `<script src="/app/theme.js"></script><link rel="stylesheet" href="/chat.css"><script type="module" src="/app/${path === "/settings" ? "settings" : "main"}.js"></script>`) };
+    }
     if (method === "GET" && path === "/events") {
       const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
       const site = req.headers["sec-fetch-site"];
@@ -1199,8 +1245,7 @@ const maxBody = (path) => (path === "/doc" ? MAX_DOC_BODY : UPLOADS.includes(pat
 function handler(app, opts) {
   return async (request, response) => {
     const csp = opts.release ? RELEASE_CSP : CSP;
-    // own: a route's policy. Only the mockup's takes the place of the port's.
-    const send = (status, headers, body, own) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": own === MOCKUP_CSP ? own : csp }); response.end(body); };
+    const send = (status, headers, body, own) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": opts.release ? RELEASE_CSP : own ?? CSP }); response.end(body); };
     let url;
     try { url = new URL(request.url, "http://x"); } catch { return send(400, { "content-type": "text/plain; charset=utf-8" }, "Bad address."); }
     const req = { method: request.method, path: url.pathname, query: url.searchParams, form: new URLSearchParams(""), headers: request.headers, release: opts.release === true };
@@ -1266,7 +1311,7 @@ export async function serve({ port, allow = [], origin, app, multiplexer, links 
     uploadsDir().then(({ dir }) => dir && sweep(dir)).catch(() => {}); // old pictures go; a failure stops nothing
     const A = nodeAdapter({ muxes: muxes(multiplexer, run, process.env) }); const core = createLoader(A);
     await pickTerminal(A); // before the first request, so none opens an agent in the wrong program
-    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links, service: { port, allow, name: origin ? new URL(origin).hostname : name, multiplexer: multiplexer ?? "herdr-app" }, update: makeUpdate({ exec: run }) });
+    app = createApp({ core, A, readTerminal: () => readFileSync(join(homedir(), ".forge/person-terminal"), "utf8"), script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links, service: { port, allow, name: origin ? new URL(origin).hostname : name, multiplexer: multiplexer ?? "herdr-app" }, update: makeUpdate({ exec: run }) });
   }
   const local = { tailnet: false, allow: [], names: [], origins: [], release: false };
   const servers = [http.createServer(handler(app, local))];

@@ -87,7 +87,9 @@ test("the core takes it", async () => {
 test("a terminal list that cannot be read keeps the last agents", async () => {
   const a = { address: "t9", status: "working", key: "claude", cwd: "/w" }; let agents = [a];
   const A = adapter(file("m", "terminal", { look: async () => ({ up: true, agents, folders: [], spaces: [] }) }));
-  await A.look(); agents = null; await A.look(); assert.deepEqual(A.agents(null), [{ ...a, mux: "m" }]);
+  await A.look(); assert.deepEqual(A.agents(null, true), [{ ...a, mux: "m" }]);
+  agents = null; await A.look(); assert.deepEqual(A.agents(null), [{ ...a, mux: "m" }]);
+  assert.deepEqual(A.agents(null, true), []);
   assert.equal(A.offOf("m"), null); // it answered: only its list was not read
   await A.folders(); assert.deepEqual(A.agents(null), [{ ...a, mux: "m" }]);
   agents = []; await A.look(); assert.deepEqual(A.agents(null), []);
@@ -419,11 +421,15 @@ test("look: a polled file that hangs holds it back for a short time only, and it
   ] });
   await A.look();
   hang = true; status = "working";
-  await A.look();
+  const reading = A.look();
+  assert.equal(A.agents(null, true)[0].mux, "rex");
+  await reading;
   assert.deepEqual(A.agents(null).map((a) => [a.mux, a.status]), [["rex", "idle"], ["a", "working"]]);
+  assert.deepEqual(A.agents(null, true).map((a) => a.mux), ["a"]);
   status = "blocked";
   release(); await A.poll(); // the poll that runs is shared
   assert.equal(A.agents(null)[0].status, "blocked");
+  assert.deepEqual(A.agents(null, true), A.agents(null));
 });
 
 test("look: the first one waits for the whole read of a polled file", async () => {

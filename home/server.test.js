@@ -1451,3 +1451,19 @@ test("the release origin has no update routes", async () => {
   assert.equal((await app({ ...POSTJ("/update", "act=update"), release: true })).status, 404);
   assert.deepEqual(u.starts, []);
 });
+
+test("only configured terminal origins extend the app shell’s frame policy, even after startup", portless, async () => {
+  let config = "";
+  const s = await serve({ port: 0, allow: [], origin: "", app: mk(fakeCore(), { readTerminal: () => config }) });
+  const policy = async (i = 0) => (await fetch(`http://127.0.0.1:${s.servers[i].address().port}/track`)).headers.get("content-security-policy");
+  try {
+    assert.equal(await policy(), CSP);
+    for (const bad of ["http://remote.example", "https://u:p@host", "https://host/path", "https://host/..", "https://host?", "https://host#", "https://*.example", "https://host;script-src", "https://host extra", "file:///tmp"]) {
+      config = "herdr-app " + bad;
+      assert.equal(await policy(), CSP, bad);
+    }
+    config = "herdr-app https://mac.example:7681\ntmux http://127.0.0.1:7682\nother https://not.example";
+    assert.equal(await policy(), CSP.replace("frame-src 'self'", "frame-src 'self' https://mac.example:7681 http://127.0.0.1:7682"));
+    assert.equal(await policy(1), RELEASE_CSP);
+  } finally { await s.close(); }
+});

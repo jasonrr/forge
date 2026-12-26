@@ -21,7 +21,7 @@ const rowsIn = (root) => new Map([...root.querySelectorAll(".hrow[data-row], .ft
 // track: one is drawn, beside the list or alone. peek: it is the one beside the list. leaves: this draw closes it, so a copy is kept (Preact takes the parts out of what it removes), how far its parts are scrolled, and where it stands, if it still slides in; with reduced motion nothing moves, so no copy. dialog: one is open. open: the row whose open part is drawn.
 const TOPS = ".tbd, .tpane, .clog";
 export const look = (root, place, rows = false, leaves = false) => {
-  const peek = root.querySelector(".track.peek"), copied = leaves && peek && !matchMedia("(prefers-reduced-motion:reduce)").matches ? peek : null;
+  const peek = root.querySelector(".track.peek"), copied = leaves && peek && !peek.querySelector(".terminal iframe") && !matchMedia("(prefers-reduced-motion:reduce)").matches ? peek : null;
   return { place, rows: rows ? rowsIn(root) : null, track: !!root.querySelector(".track"), peek: !!peek, leaves, copy: copied?.cloneNode(true) ?? null, from: copied ? getComputedStyle(copied).transform : null, tops: copied ? [...copied.querySelectorAll(TOPS)].map((e) => e.scrollTop) : [], dialog: !!root.querySelector(".dlg"), open: root.querySelector(".hopen")?.closest("[data-row]").dataset.row };
 };
 
