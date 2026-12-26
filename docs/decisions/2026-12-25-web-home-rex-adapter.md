@@ -59,3 +59,4 @@ Followed: learnings `home.md` (check every place alike; a list that failed is no
 
 - T1 commit 3b8a5416 — deviation: none — not fixed: none
 - T2 commit 2cbdaf81 — deviation: the track page shows `unknown` as `open` too; new server tests are in `home/start.test.js` — not fixed: none (three p3 of its review go to T7: a draft's Sandboxed start, `home/docs/lists.md`, `home/docs/start.md`)
+- T3 commit f7381579, 0deb4a6b, and the length refusal after it — deviation: tmux changed a multi-line task (indents, `# …` lines, backslash-newline) that went through `if-shell` as `shlex.join` text, also in the older `launch-selected` and `launch-worker`, so `tmux_words` quotes every word; the length limit is 16,200 bytes of that text, for the older starts too; a server with no session is an empty list and takes a start — not fixed: none
