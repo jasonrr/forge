@@ -347,7 +347,11 @@ test("the outcome of a start is said again when the relay gave no answer", async
   let calls = 0;
   const s = setup({ offer: () => (++calls === 2 ? new Error("timed out") : { code: 0 }) });
   assert.equal((await tap(s)).ok, true);
-  assert.deepEqual(s.commands("relay"), [STEP("taken"), STEP("started", AT), STEP("started")]);
+  assert.deepEqual(s.commands("relay"), [STEP("taken"), STEP("started", AT), STEP("started", AT)]); // a slow answer does not cost the card its link
+  calls = 0;
+  const old = setup({ offer: () => (++calls === 2 ? { code: 2, stderr: "unrecognized arguments: --link" } : { code: 0 }) }); // a muster that knows no --link still hears the end
+  assert.equal((await tap(old)).ok, true);
+  assert.deepEqual(old.commands("relay"), [STEP("taken"), STEP("started", AT), STEP("started")]);
   calls = 0;
   const refused = setup({ offer: () => (++calls === 2 ? new Error("timed out") : { code: 0 }) });
   await start(refused, "Start Full access in o/forge: Add a search");

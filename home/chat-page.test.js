@@ -303,9 +303,9 @@ test("an ended offer keeps its card without buttons, and the same token opens it
     assert.ok(!p.html.includes("<form") && p.html.includes(`<span class="rcpt">${word}</span>`), how);
   }
   const end = (link) => pieces(s, { kind: "offer-ended", offer: "5-1", how: "started", link }, general)[0].html;
-  assert.ok(end("/track?repo=%2Fr&path=%2Fw%2F\"x").includes('<span class="rcpt">Started</span><a href="/track?repo=%2Fr&amp;path=%2Fw%2F&quot;x">View run</a>'), end("/track?repo=%2Fr&path=%2Fw%2F\"x"));
+  assert.ok(end("/track?repo=%2Fr&path=%2Fw%2Fa-b").includes('<span class="rcpt">Started</span><a href="/track?repo=%2Fr&amp;path=%2Fw%2Fa-b">View run</a>'), end("/track?repo=%2Fr&path=%2Fw%2Fa-b"));
   assert.ok(end("/?repo=%2Fr").includes('<a href="/?repo=%2Fr">View in Home</a>'));
-  for (const bad of ["//evil.example/track?", "/\\evil.example", "https://evil.example/", "javascript:alert(1)", "", 7, null]) assert.ok(!end(bad).includes("<a "), String(bad)); // only an address of this Home
+  for (const bad of ["//evil.example/track?", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "/track?a=\tb", "/track?a=\"b", "/settings", "https://evil.example/", "javascript:alert(1)", "", 7, null]) assert.ok(!end(bad).includes("<a "), String(bad)); // only an address of this Home
   assert.ok(!pieces(s, { kind: "offer-ended", offer: "5-1", how: "lost", link: "/track?x" }, general)[0].html.includes("<a "));
   const [again] = pieces(s, offer, { ...general, wayOf: () => "Full access" });
   assert.deepEqual(again, first);

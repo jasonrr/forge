@@ -498,7 +498,7 @@ async function main() {
       await need("Proposed start at " + width, "(() => { const c = document.querySelector('.chat .offer'), b = [...(c?.querySelectorAll('button') ?? [])].find((n) => n.textContent === 'Start')?.getBoundingClientRect(); return !!c && c.textContent.includes('Start this work?') && b?.width > 0 && b.left >= 0 && b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()");
       await run("document.querySelector('.chat .offer')?.scrollIntoView({ block: 'center' })");
       if (shots) writeFileSync(join(shots, "offer-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
-      a.ended = JSON.stringify({ n: 3, at: 1, kind: "offer-ended", offer: "1-1", how: "started", link: "/track?repo=/r/forge&path=/w/feat-x" }); // a start that worked: the card leads to it, and has no button left
+      a.ended = JSON.stringify({ n: 3, at: 1, kind: "offer-ended", offer: "1-1", how: "started", link: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x" }); // a start that worked: the card leads to it, and has no button left
       await send("Page.navigate", { url: base + "/assistant" });
       await need("Started link at " + width, "(() => { const c = document.querySelector('.chat .offer'), l = c?.querySelector('a[href^=\"/track?\"]'), b = l?.getBoundingClientRect(); return !!l && l.textContent === 'View run' && !c.querySelector('button') && b.width > 0 && b.left >= 0 && b.right <= innerWidth && (innerWidth >= 640 || b.height >= 44); })()");
       await run("document.querySelector('.chat .offer')?.scrollIntoView({ block: 'center' })");
@@ -532,13 +532,10 @@ async function main() {
       if (!a.sent.slice(before + 1).some(([id, text]) => id === "assistant-general" && text === "--text=General draft")) lines.push("General send did not resume at " + width);
     }
     // A page left open through a restart of Home has the stylesheet and the app of the old code. When its stream opens again and another server answers, it loads again by itself.
-    const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: "(() => { const f = window.fetch; window.fetch = (u, o) => u === '/api/update' ? (window.__asked = true, Promise.resolve(new Response(JSON.stringify({ boot: sessionStorage.getItem('boot') ?? 'a', off: null, run: null })))) : f(u, o); })()" });
     await send("Page.navigate", { url: base });
-    await need("Home asks which server answers", "!!window.__asked && !!document.querySelector('.hviews [data-view=assistant]')");
-    await run("sessionStorage.setItem('boot', 'b'); window.__old = true; document.querySelector('.hviews [data-view=assistant]').click()"); // another view opens another stream
+    await need("Home before a restart", "!!document.querySelector('.hviews [data-view=assistant]')");
+    await run("(() => { const f = window.fetch; window.fetch = (u, o) => u === '/api/update' ? Promise.resolve(new Response(JSON.stringify({ boot: 'another', off: null, run: null }))) : f(u, o); window.__old = true; document.querySelector('.hviews [data-view=assistant]').click(); })()"); // another view opens another stream, and another server answers it
     await need("An open page loads again after a restart", "!window.__old && !!document.querySelector('#toasts')?.textContent.includes('Home restarted.')");
-    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-    await run("sessionStorage.removeItem('boot')");
   }
 
   // The rows of another machine (--link), with a long title: its name is in sight in each view, and its title leads to its own Home.

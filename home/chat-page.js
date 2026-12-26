@@ -285,7 +285,7 @@ function eventPieces(s, ev, u, kind, place) {
     }
     case "offer-ended": {
       const o = s.offers.get(str(ev.offer));
-      const link = ev.how === "started" && typeof ev.link === "string" && /^\/(?![\/\\])/.test(ev.link) ? ev.link : null; // Home's own address only: the event is data, and // or /\ would leave this origin
+      const link = ev.how === "started" && typeof ev.link === "string" && /^\/(?:track)?\?[A-Za-z0-9\-_.!~*'()%&=]*$/.test(ev.link) ? ev.link : null; // only what Home itself sends, a track or the list: the event is data, and //, /\ or a tab after the slash would leave this origin
       return o ? [piece(o.id, offerCard(o, `<span class="rcpt">${OFFER_END.get(ev.how) ?? "Ended"}</span>${link ? `<a href="${esc(link)}">${link.startsWith("/track?") ? "View run" : "View in Home"}</a>` : ""}`))] : [];
     }
     case "said": {
