@@ -216,7 +216,7 @@ function inPage(width, label) {
     if (visible(bar) !== width < 640) out.push("i: the phone's bars are " + (visible(bar) ? "" : "not ") + "drawn: #hbar");
     const rows = [...document.querySelectorAll(".hrow:not(.hon):not(:has(.hdl))")].map((r) => Math.round(box(r).height)); // an answer that did not arrive has a line of its own
     if (width < 640 && new Set(rows).size > 1) out.push("o: the rows of a phone are not of one height (" + rows.join(", ") + "): .hrow");
-    const more = [...document.querySelectorAll(".halso a")].some(visible);
+    const more = width < 640 ? visible(document.querySelector("[data-picker=controls]")) : [...document.querySelectorAll(".halso a")].some(visible);
     if (!more) out.push("i: the links to the other machines are not drawn: .halso");
     for (const t of document.querySelectorAll(".toasts")) t.remove(); // measured above
     if (width < 600) for (const e of document.querySelectorAll(".hm :is(a[href],button,input)")) if (e.type !== "hidden" && visible(e)) { // m: 44 px high to a finger, with what its ::after adds
@@ -743,7 +743,7 @@ async function main() {
         await until("!!document.querySelector('[data-picker=controls]')");
         await run("document.querySelector('[data-picker=controls]').click()");
         const controls = "document.querySelector('#controls')";
-        if (!(await run("['a[href=\"/settings\"]','[data-shortcuts]','[data-update=open]','form[action=\"/refresh\"] button','[data-flip=Theme]'].every(s => " + controls + ".querySelector(s)?.checkVisibility())"))) lines.push("phone controls: a control is hidden");
+        if (!(await run("['a[href=\"/settings\"]','[data-shortcuts]','[data-update=open]','form[action=\"/refresh\"] button','[data-flip=Theme]','.halso a'].every(s => " + controls + ".querySelector(s)?.checkVisibility())"))) lines.push("phone controls: a control is hidden");
         if (!(await run("[..." + controls + ".querySelectorAll('.hfw')].every(b => b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44)"))) lines.push("phone controls: theme target is too small");
         const theme = await run(controls + ".querySelector('[data-theme-to]').dataset.themeTo");
         await run(controls + ".querySelector('[data-theme-to]').click()");
@@ -761,7 +761,7 @@ async function main() {
         await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
         await run("document.querySelector('[data-picker=controls]').click()");
         await run(controls + ".querySelector('[data-shortcuts]').click()");
-        await until("!!document.querySelector('.shortcuts')");
+        await until("document.querySelector('.shortcuts')?.contains(document.activeElement)");
         for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
         await until("!document.querySelector('.shortcuts') && document.activeElement === document.querySelector('[data-picker=controls]')");
         if (!(await run("document.activeElement === document.querySelector('[data-picker=controls]')"))) lines.push("phone controls: Shortcuts did not return focus");
@@ -770,7 +770,7 @@ async function main() {
       await until("!!" + open);
       await run(open + "?.scrollIntoView({ block: 'center' })");
       await run(open + "?.click()");
-      await until("!!document.querySelector('.dlg [data-update=update]')");
+      await until("document.querySelector('.dlg.upd')?.contains(document.activeElement) && !!document.querySelector('.dlg [data-update=update]')");
       if (!(await run("!!document.querySelector('.dlg [data-update=update]')"))) lines.push(width + " update: the box is not drawn");
       await until("document.querySelector('.dlg.upd')?.getAnimations().length === 0"); // measure after the box eases in
       for (const l of await run("(" + inPage + ")(" + width + ",'update')")) lines.push(width + " update: " + l);
