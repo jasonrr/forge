@@ -221,7 +221,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false }) {
     if (!post.held && !post.guard && !post.refresh) posting.delete(id);
   };
   let off;
-  const forceDisabled = () => !caught || el("status")?.dataset.working === undefined || post.held || !!post.guard || !!el("status")?.dataset.stopOff || !!chat.querySelector('form[action="/chat/answer"]');
+  const forceDisabled = () => !caught || el("status")?.dataset.working === undefined || post.held || !!post.guard || !!el("status")?.dataset.stopOff;
   const setBtn = () => {
     const status = el("status")?.dataset;
     const working = status?.working !== undefined, draft = !!box.value.trim() || thumbs.length > 0;

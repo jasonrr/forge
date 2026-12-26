@@ -96,7 +96,7 @@ Stream identity includes the chat id and whether it is a terminal; ownership is 
 
 ## Send and Stop
 
-Queued relay messages offer Force send during active work when the chat is caught up and no answer is pending. It interrupts the current turn and sends that message next. A message to an agent that works beside a question it does not wait on is the answer: the relay closes that question when it takes the message, so the waiting answer can be forced (#973).
+Queued relay messages offer Force send when the chat is caught up and the agent is working, even beside a question the agent does not wait on. A blocking question or approval prevents Force send. Force send interrupts the current turn and sends that message next. When the relay starts the message’s turn, it closes untouched nonblocking questions that were open at Send. Removing a queued message leaves the card usable. Partial answers and newer questions stay open (#976).
 
 Send and Stop have separate forms and share one slot in the reply field. Working with no draft shows Stop. With words or pictures it moves to Chat options beside the send key preference and the relay’s End session. Either post holds both actions until it settles. Enter in the field can only send.
 

@@ -785,7 +785,7 @@ class Relay:
         self.requests += 1
         token = f"{self.epoch}-{self.requests}"
         last = "Done" if question["many"] and picked else "Skip"
-        self.open[token] = {"rpc": form["rpc"], "tool": form["tool"], "form": form,
+        self.open[token] = {"rpc": form["rpc"], "tool": form["tool"], "form": form, "messages": self.messages,
                             "options": [*(("choice", const) for const, _ in question["options"]), ("reject_once", last)]}
         self.emit("request", request=token, tool={"toolCallId": form["tool"], "title": question["text"] + (" (pick one or more)" if question["many"] else "")},
                   options=[*({"name": name, "kind": "choice"} for _, name in question["options"]), {"name": last, "kind": "reject_once"}])
@@ -877,7 +877,19 @@ class Relay:
             q, text, images = self.queue[0]
             if self.start_turn(text, images):
                 self.queue.pop(0)
+                self.answer_by_message(q)
                 self.emit("sent", q=q)
+
+    def answer_by_message(self, q):  # lock held
+        # A message cannot answer a question opened after Send or discard picks made on its card.
+        def answers(r):
+            return self.late(r) and not r["form"]["content"] and r["messages"] < int(q.rsplit("-", 1)[1])
+
+        for entry in self.open.values():
+            if answers(entry):
+                # An error tells Codex nothing in the person's name.
+                self.send_rpc({"id": entry["rpc"], "error": {"code": -32000, "message": "answered by a message"}})
+        self.end_requests("allowed", answers)
 
     def kill(self):
         for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, None)):
@@ -1053,7 +1065,7 @@ class Relay:
             if op == "send":
                 return self.op_send(request.get("text"), request.get("images"))
             if op == "force":
-                if not self.turn or self.state != "working" or self.open or self.cancellation:
+                if not self.turn or self.state != "working" or self.cancellation or any(not self.late(r) for r in self.open.values()):
                     return no("the turn cannot be interrupted now")
                 index = next((i for i, (q, *_) in enumerate(self.queue) if q == request.get("q")), None)
                 if index is None:
@@ -1144,15 +1156,6 @@ class Relay:
         self.messages += 1
         token = f"{self.epoch}-{self.messages}"
         self.emit("said", q=token, text=text, queued=not free, **({"images": images} if images else {}))
-        # the person's message is their answer to a late question (the row's own rule: a prompt ends a no-wait ask), from
-        # the moment it is taken, so a waiting answer can be forced (#973). An error tells Codex nothing in their name
-        # A form the person began to answer on its card stays open: the error would throw their picks away
-        def answers(r):
-            return self.late(r) and not r["form"]["content"]
-
-        for entry in [r for r in self.open.values() if answers(r)]:
-            self.send_rpc({"id": entry["rpc"], "error": {"code": -32000, "message": "answered by a message"}})
-        self.end_requests("allowed", answers)
         if free:
             self.refresh()
             return {"ok": True, "state": "working"}

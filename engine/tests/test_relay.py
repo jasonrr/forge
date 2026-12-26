@@ -301,7 +301,7 @@ def test_force_refusals_and_competing_stops_leave_queue_intact(tmp_path, monkeyp
                     {"op": "force", "q": "one", "expected_track": "/wrong"}):
         assert not run.handle(request)["ok"]
         assert run.queue == original and run.out.empty()
-    for entry in ({"rpc": 1}, {"rpc": 1, "form": {"late": True}}):
+    for entry in ({"rpc": 1}, {"rpc": 1, "form": {"late": False}}):
         run.open["request"] = entry
         assert not run.handle({"op": "force", "q": "one"})["ok"]
         assert run.queue == original and run.out.empty()
@@ -983,15 +983,42 @@ def test_a_message_leaves_open_a_late_form_the_person_began_to_answer(start):
     wait_state(run.id, "idle")
 
 
+def queued_answer(run):
+    run.ask(op="send", text="LATEWORK " + json.dumps(codex_form([["Which color?", ["Red"]]], late=True)))
+    token = events(run, lambda e: e["kind"] == "request")[-1]["request"]
+    assert run.ask(op="send", text="Red")["state"] == "queued"
+    seen = events(run, lambda e: e["kind"] == "said" and e["queued"])
+    return token, seen[-1]["q"]
+
+
+def test_removing_a_queued_answer_leaves_the_card_usable(start):
+    run = idle(start, kind="codex")
+    token, q = queued_answer(run)
+    assert run.ask(op="unqueue", q=q)["ok"]
+    assert run.ask(op="answer", request=token, choice=0)["ok"]
+
+
 def test_a_queued_answer_to_a_late_question_can_be_forced(start):
     run = idle(start, kind="codex")
-    run.ask(op="send", text="LATEWORK " + json.dumps(codex_form([["Which color?", ["Red"]]], late=True)))
-    events(run, lambda e: e["kind"] == "request")
-    assert run.ask(op="send", text="Red")["state"] == "queued"
-    seen = events(run, lambda e: e["kind"] == "request-ended")
-    q = next(e["q"] for e in seen if e["kind"] == "said" and e["text"] == "Red")
+    token, q = queued_answer(run)
     assert run.ask(op="force", q=q)["ok"]
-    events(run, lambda e: e["kind"] == "sent" and e["q"] == q)
+    seen = events(run, lambda e: turn_done(e) and e["stop"] == "end_turn")
+    assert [e["kind"] for e in seen if e["kind"] in ("turn", "request-ended", "sent")] == [
+        "turn", "request-ended", "sent", "turn"]
+    assert next(e["request"] for e in seen if e["kind"] == "request-ended") == token
+    assert next(e["q"] for e in seen if e["kind"] == "sent") == q
+    assert texts(seen).endswith("Red")
+
+
+def test_an_older_queued_message_does_not_answer_a_new_question(start):
+    run = idle(start, kind="codex")
+    run.ask(op="send", text="SLOW")
+    run.ask(op="send", text="LATE " + json.dumps(codex_form([["Which color?", ["Red"]]], late=True)))
+    run.ask(op="send", text="older")
+    assert run.ask(op="cancel")["ok"]
+    seen = events(run, lambda e: e["kind"] == "update" and "older" in json.dumps(e))
+    token = next(e["request"] for e in seen if e["kind"] == "request")
+    assert run.ask(op="answer", request=token, choice=0)["ok"]
 
 
 def test_skip_of_a_late_question_says_no(start):

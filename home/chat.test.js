@@ -1159,12 +1159,13 @@ test("Force send follows replay, requests, connection and a pending post without
   p.ready();
   assert.equal(p.force.disabled, false);
   p.answers.active = true;
-  p.send({ id: "r-1", html: '<div id="r-1"></div>' });
+  p.send({ id: "r-1", html: '<div id="r-1"><form action="/chat/answer"></form></div>' });
+  assert.equal(p.force.disabled, false);
+  p.send({ id: "status", html: '<div id="status"></div>' });
   assert.equal(p.force.disabled, true);
   await p.submit(force);
   assert.equal(p.posts.length, 0);
-  p.answers.active = false;
-  p.send({ id: "r-1", html: '<div id="r-1">Answered</div>' });
+  p.send({ id: "status", html: '<div id="status" data-working></div>' });
   assert.equal(p.force.disabled, false);
   const done = later(p), first = p.submit(force);
   assert.equal(p.force.disabled, true);
