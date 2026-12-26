@@ -801,6 +801,20 @@ def test_track_owner_rechecks_process_snapshot_after_first_start_read(monkeypatc
     assert multiplexers.track_owner('orca', 'term', 10, stale, 'codex', 12) is None
 
 
+@pytest.mark.parametrize('reparented', [12, 13])
+def test_track_owner_rechecks_reporter_and_foreground_ancestry(monkeypatch, reparented):
+    from muster import track
+
+    table = {10: (1, 'login'), 11: (10, 'codex'), 12: (11, 'hook'), 13: (11, 'foreground')}
+    monkeypatch.setattr(track, 'start_time', lambda pid: 'started')
+    monkeypatch.setattr(multiplexers, 'processes', lambda: table)
+    assert multiplexers.track_owner('orca', 'term', 10, table, 'codex', 12, [13]) == {
+        'multiplexer': 'orca', 'pane': 'term', 'pid': 11, 'started': 'started'}
+    current = {**table, reparented: (10, table[reparented][1])}
+    monkeypatch.setattr(multiplexers, 'processes', lambda: current)
+    assert multiplexers.track_owner('orca', 'term', 10, table, 'codex', 12, [13]) is None
+
+
 def test_track_owner_accepts_foreground_login_only_for_direct_agent(monkeypatch):
     from muster import track
 

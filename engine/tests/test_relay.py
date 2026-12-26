@@ -1366,21 +1366,32 @@ def test_stalled_watch_is_removed_without_blocking_replay(tmp_path):
 def test_watch_replays_more_than_live_queue_capacity(tmp_path):
     instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
     instance.emit("track", track="old")
-    for _ in range(299):
+    for _ in range(298):
         instance.emit("update")
+    instance.emit("track", track="later")
     server, client = socket.socketpair()
+    client.settimeout(5)
     thread = threading.Thread(target=instance.watch, args=(server,), daemon=True)
     thread.start()
     try:
         stream = client.makefile("rb")
         seen = [json.loads(stream.readline()) for _ in range(300)]
         assert [event["n"] for event in seen] == list(range(1, 301))
-        assert seen[0]["replay"] is True
+        assert [(seen[i]["track"], seen[i]["replay"]) for i in (0, 299)] == [("old", True), ("later", True)]
+        with instance.lock:
+            instance.emit("track", track="live")
+        live = json.loads(stream.readline())
+        assert live["kind"] == "track"
+        assert live["track"] == "live"
+        assert live["n"] == 301
+        assert live.get("replay") is not True
     finally:
         client.close()
         stream.close()
         thread.join(2)
         server.close()
+    assert not thread.is_alive()
+    assert not instance.watchers
 
 
 def test_healthy_watch_receives_finish_after_another_overflows(tmp_path, monkeypatch):
