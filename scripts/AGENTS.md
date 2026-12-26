@@ -8,7 +8,7 @@ Install script: `scripts/install.sh` installs uv when missing and runs `scripts/
 
 The optional part `terminal` sets up the terminal in the browser (design `docs/decisions/2026-12-25-browser-terminal-install-step.md`): its `ttyd` lines are `TERMINALS` in `scripts/install.py`, and the test holds them equal to `docs/install.md`. The check compares the whole script and launchd agent with what the part writes, so a changed line is written again. Never drop `-O`, `-c`, `-d 3` or the one-argument `sh -c` form from a line: they keep other web pages out of the person's terminals and the password out of the log.
 
-`forge restart [home|relay] [--agents]` (the launcher, `scripts/forge_update.py`) restarts web Home's launchd agent and `muster serve` (`muster serve --restart`); `--agents` also restarts each idle relay agent (`muster relay restart <id> --idle`), and skips one that is not idle (design `docs/decisions/2026-12-18-forge-restart.md`).
+`forge restart [home|relay] [--agents]` (the launcher, `scripts/forge_update.py`) restarts web Home's launchd agent and `muster serve` (`muster serve --restart`). After `muster serve` it ends each idle Forge Assistant (`muster relay end-assistants`, whose lines it prints as they are); its next message opens the same chat with the new code. Exit 2 from that command is an older muster: one `skipped:` line, no failure. `--agents` also restarts each idle relay agent (`muster relay restart <id> --idle`), and skips one that is not idle (design `docs/decisions/2026-12-18-forge-restart.md`).
 
 ## Show
 

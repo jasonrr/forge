@@ -93,14 +93,14 @@ If you cannot confirm all of them, stop. Otherwise run, in the shell that has `f
 
 ## Restart
 
-`"$HOME/.local/bin/forge" restart` restarts web Home (the launchd agent `com.forge.home`) and `muster serve`, so that both load the code now on disk. Relay agents keep running.
+`"$HOME/.local/bin/forge" restart` restarts web Home (the launchd agent `com.forge.home`) and `muster serve`, so that both load the code now on disk. Relay agents keep running. It also ends each idle Forge Assistant: its next message opens the same chat with the new tools. One that is not idle is skipped and named in the output.
 
 | Arguments | What it restarts |
 |---|---|
 | `restart home` | Web Home only. |
-| `restart relay` | `muster serve` only. |
+| `restart relay` | `muster serve` and each idle Forge Assistant. |
 | `restart --agents` | Both, and each idle relay agent. |
-| `restart relay --agents` | `muster serve` and each idle relay agent. |
+| `restart relay --agents` | `muster serve`, each idle Forge Assistant and each idle relay agent. |
 
 `restart home --agents` is refused, because `--agents` is about relay agents.
 

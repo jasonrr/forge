@@ -12,12 +12,13 @@ One new command of the installed launcher, in `scripts/forge_update.py`:
 
     forge restart          # both
     forge restart home     # web Home only
-    forge restart relay    # muster serve only
+    forge restart relay    # muster serve, and each idle Forge Assistant
     forge restart --agents         # both, then every running relay agent
     forge restart relay --agents   # muster serve, then every running relay agent
 
 - **home**: runs `launchctl kickstart -k gui/<uid>/com.forge.home`. When the agent is not loaded (`launchctl print` fails) it restarts nothing and says so: `not installed: Web Home (run scripts/install-home.sh, or stop and start your own server)`.
 - **relay**: runs a new engine command, `muster serve --restart`. The forge side imports nothing from `engine/`, so the stop lives in the engine: under the existing `serve-restart` lock it calls `relay.stop_server()` when a server answers, then starts a new one the way `relay.call` does (a ping). With no server up it only starts one. Relays (the agents) are their own processes and keep running; nothing is lost but the answer to a request serve carried at that moment. When `muster` is not on PATH: `not installed: muster`.
+- **Forge Assistant** (added 2026-12-25, approved by the person; with and without `--agents`, not for `forge restart home`): after serve is restarted, run `muster relay end-assistants`. An assistant loads its tools when it starts, so after an update it kept the old ones until its 15 minute idle end. The command ends each idle assistant relay (the general chat and each Sandboxed run's chat) with `serve.end_idle` and keeps its registry file; it starts nothing, because the next message opens the saved chat again (`serve.open_assistant`). It holds the lock that `open_assistant` takes, so a message sent meanwhile waits and then opens the chat. A message that reaches a relay already ending was not taken: `muster serve` opens the chat again and sends it once more. One that is not idle, still runs a tool of a stopped turn, or is being opened, is skipped, and Home's Update names it. The engine prints the lines and the launcher passes them on. A failure gives exit 1 and the others are still tried. A muster without the command (argparse exit 2) gives one `skipped:` line and does not change the exit code. Serve goes first, so the chat is opened again by the new server.
 - **--agents** (the person asked for it; off by default): after serve is restarted, read `muster relay list --json` and, for each relay whose `state` is `idle`, run a new form of an engine command, `muster relay restart <id> --idle`. Today `muster relay restart` refuses a running relay ("still running: end it first"), and `muster relay end` deletes the relay's record, so "end, then restart" cannot work from outside. With `--idle` the engine does both itself: serve asks the running relay to end only if it is idle (the relay checks its own state under its lock and answers `not idle` otherwise; a relay with a message waiting counts as not idle, because an end drops its queue), does this last, after every check that could refuse the restart, waits for its process to go, keeps the record, and starts it again with the same id, loading the agent's own session, so the chat stays. A relay in any other state but `gone`, or one that answers `not idle`, is skipped (the person chose this), with the line `skipped: relay <id> (<kind>, <folder name>; not idle, run again when it is idle)`. A skip does not change the exit code. A relay that was already ended (`gone`: its process stopped, its record and chat kept) stays ended and gets no line. One line for each restart: `restarted: relay <id> (<kind>, <folder name>)`. Any other refusal: `failed: relay <id> (<message>); if it ended, start it again: muster relay restart <id>`, and the next relay is still tried. Refused before anything runs, with exit 2 and the usage line, in two cases: `forge restart home --agents` (Home has no agents), and when `MUSTER_RELAY` or `MUSTER_PANE` is set (the command would end the agent that runs it, and `muster relay restart` refuses there).
 - A relay that still runs code from before this change does not know the idle check and ends when asked. So serve also reads the relay's recorded state first and refuses unless it is `idle` with nothing waiting; what is left is a turn that starts in the moment between that read and the end, on an old relay only.
 - A chosen name: the word is `relay` because that is what the person calls it; the help line says it restarts `muster serve` and that agents keep running.
@@ -25,7 +26,9 @@ One new command of the installed launcher, in `scripts/forge_update.py`:
 
       $ forge restart
       restarted: Web Home (com.forge.home)
-      restarted: muster serve (relays keep running)
+      restarted: muster serve (relay agents keep running)
+      restarted: relay assistant-general (Forge Assistant; its next message opens the chat again)
+      skipped: relay assistant-t_01234567 (Forge Assistant; not idle, run again when it is idle)
 
       $ forge restart relay --agents
       restarted: muster serve

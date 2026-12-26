@@ -351,6 +351,8 @@ def restart_server(args=None):
 
 TRACK_CHANGED = "This relay changed tracks. Load the track again."
 NOT_IDLE = "not idle"
+ENDING = "the relay is ending"
+ENDED = "the agent has ended"
 OLD_SERVER_SAYS = "this muster serve runs older code than the command that asked"
 
 
@@ -484,6 +486,7 @@ class Relay:
         self.assistant_scope = assistant_scope
         self.assistant_instruction = None
         self.assistant_review = None
+        self.assistant_tools = 0  # tool calls that run now: one can outlive its cancelled turn
         self.idle_at = time.monotonic()
         self.track = None if assistant_scope else bound_track or worktree(cwd)
         self.owner = None
@@ -932,7 +935,12 @@ class Relay:
             if request.get("tool") == "forge_message" and request.get("args") == {}:
                 # Consume before the call. A lost reply cannot authorize a second send.
                 instruction, self.assistant_instruction = self.assistant_instruction, None
-        return assistant.tool(self.assistant_scope, request, model=self.model, instruction=instruction, review=review)
+            self.assistant_tools += 1
+        try:
+            return assistant.tool(self.assistant_scope, request, model=self.model, instruction=instruction, review=review)
+        finally:
+            with self.lock:
+                self.assistant_tools -= 1
 
     def assistant_wake(self, review):  # lock held
         from . import assistant, assistant_reviews
@@ -966,16 +974,16 @@ class Relay:
             if "expected_track" in request and request["expected_track"] != self.track:
                 return no(TRACK_CHANGED)
             if self.ending:
-                return no("the relay is ending")
+                return no(ENDING)
             if op == "end":
-                if request.get("idle") and (self.state != "idle" or self.queue):
+                if request.get("idle") and (self.state != "idle" or self.queue or self.assistant_tools):
                     return no(NOT_IDLE)
                 self.ending = True
                 return {"ok": True}
             if self.state is None and op != "route":
                 return no("the relay is starting")
             if self.state == "gone":
-                return no("the agent has ended")
+                return no(ENDED)
             if self.gone_why and op in ("send", "cancel", "force", "answer"):
                 return no(self.gone_why)
             if op == "route":
@@ -1321,7 +1329,7 @@ def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None, bound_track=
                 if assistant_scope:
                     while not relay.done.wait(1):
                         with relay.lock:
-                            if relay.state == "idle" and not relay.queue and time.monotonic() - relay.idle_at >= ASSISTANT_IDLE:
+                            if relay.state == "idle" and not relay.queue and not relay.assistant_tools and time.monotonic() - relay.idle_at >= ASSISTANT_IDLE:
                                 relay.end()
                                 break
                     relay.done.wait()
@@ -1339,6 +1347,8 @@ def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None, bound_track=
                         pass
         return 0 if relay.ending else 1
     finally:
+        if assistant_scope:  # first: a late message then knows it was not sent (NoSocket) and opens the chat again.
+            path.unlink(missing_ok=True)  # For any other relay the socket's end is the sign that all of it ended.
         if server:
             server.shutdown()
             server.server_close()
@@ -1551,6 +1561,10 @@ def main(args):
     command = args.relay_command
     if command == "run":
         return run(args)
+    if command == "end-assistants":
+        from . import serve
+
+        return serve.end_assistants()
     if command == "route":
         try:
             payload = json.load(sys.stdin)

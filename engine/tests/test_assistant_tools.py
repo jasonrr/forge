@@ -75,6 +75,18 @@ def test_forward_requires_current_human_instruction_and_is_attempted_once(monkey
     assert calls == [(CARD, "Run the small suite.")]
 
 
+def test_an_assistant_with_a_running_tool_is_not_idle(monkeypatch):
+    configured(["runs"])
+    saved_run()
+    session = relay.Relay("assistant-" + CARD, "pi", "/tmp", [], None, (), model="fixture/mock", assistant_scope=CARD)
+    session.turn, session.state = True, "idle"
+    end = {"op": "end", "idle": True}
+    # the person stopped the turn, and the tool still runs
+    monkeypatch.setattr(assistant, "tool", lambda *args, **kwargs: session.handle(end))
+    assert session.assistant_tool({"tool": "forge_tests", "args": {}}) == relay.no("not idle")
+    assert session.handle(end) == {"ok": True}
+
+
 def test_review_rechecks_head_and_cycle_under_run_lock(monkeypatch, tmp_path):
     from muster import assistant_reviews, launcher, progress
 

@@ -198,7 +198,8 @@ def start(request):
         os.close(lock)
 
 
-def open_assistant(scope):
+def open_assistant(scope, ended=None):
+    """ended: the pid of a relay that just refused because it is ending. Its registry file can still say idle."""
     details = assistant.availability(scope)
     if not details["ok"]:
         return details
@@ -227,9 +228,10 @@ def open_assistant(scope):
             return no("The relay id belongs to another conversation.")
         running = entry and track.alive(entry.get("pid"), entry.get("started"))
         if running:
-            if entry.get("state") == "gone":
+            if entry.get("state") == "gone" or entry.get("pid") == ended:
                 if why := wait_relay_lock(id):
                     return no(why)
+                entry = relay.registry(id) or entry  # the session the relay saved as it ended
             else:
                 if entry.get("model") == details["model"]:
                     return assistant_ready(id)
@@ -248,6 +250,44 @@ def open_assistant(scope):
         return no(f"The assistant could not open this chat: {error}")
     finally:
         os.close(lock)
+
+
+def end_assistants():
+    """muster relay end-assistants: end each idle Forge Assistant relay and keep its registry file, so its next message
+    opens the same chat with the installed code. One line for each; 1 when one failed. The lock is open_assistant's, so
+    a message that comes meanwhile waits and then opens the chat again."""
+    failed = False
+    for file in sorted(relay.folder().glob("assistant-*.json")):
+        id, lock = file.stem, None
+        try:
+            path = core.lock_path(id)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            lock = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                why = relay.NOT_IDLE  # it is being opened
+            else:
+                entry = relay.registry(id) or {}
+                if (not entry.get("assistant_scope") or entry.get("state") == "gone"
+                        or not track.alive(entry.get("pid"), entry.get("started"))):
+                    continue
+                why = end_idle(entry)
+                if why and why != relay.NOT_IDLE and wait_relay_lock(id) is None:
+                    why = None  # its own idle end came first
+        except (OSError, core.CommandError) as error:
+            why = str(error)
+        finally:
+            if lock is not None:
+                os.close(lock)
+        if why is None:
+            print(f"restarted: relay {id} (Forge Assistant; its next message opens the chat again)")
+        elif why == relay.NOT_IDLE:
+            print(f"skipped: relay {id} (Forge Assistant; not idle, run again when it is idle)")
+        else:
+            print(f"failed: relay {id} (Forge Assistant; {why})")
+            failed = True
+    return 1 if failed else 0
 
 
 def assistant_ready(id):
@@ -381,6 +421,19 @@ def end(entry, expected_track=None):
     return {"ok": True}
 
 
+def assistant_send(entry, request):
+    """Send to an assistant. One that ends at this moment did not take the message, so it is opened again and asked once more."""
+    path = sock(entry["id"])
+    try:
+        answer = relay.ask(path, request)
+    except relay.NoSocket:
+        answer = no(relay.ENDED)
+    if answer.get("why") not in (relay.ENDING, relay.ENDED):
+        return answer
+    opened = open_assistant(entry["assistant_scope"], ended=entry.get("pid"))
+    return relay.ask(path, request) if opened["ok"] else opened
+
+
 def pipe(client, id, request):
     """watch: the relay's lines to the client until either side closes."""
     up = socket.socket(socket.AF_UNIX)
@@ -444,6 +497,8 @@ class Handler(socketserver.StreamRequestHandler):
         if op == "end":
             return self.reply(end(entry, request.get("expected_track")))
         try:
+            if scope and op == "send":
+                return self.reply(assistant_send(entry, request))
             self.reply(move(id, request.get("cwd")) if op == "track" else relay.ask(sock(id), request))
         except core.CommandError as error:
             self.reply(no(str(error)))

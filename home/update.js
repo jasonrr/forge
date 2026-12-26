@@ -8,10 +8,10 @@ export const startedByLaunchd = (env = process.env, parent = process.ppid) => en
 const BY_HAND = "This Home was not started by launchd, so it cannot restart itself. Stop it, then run its command again.";
 
 // The updater's lines, sorted. A state that is not known here goes to hand with its words, so nothing the updater says gets lost.
-const MOVES = ["available", "pending", "installed"], SAME = ["current"], DONE = ["updated", "restarted"], QUIET = ["observed", "compatible", "not installed", "blocked", "skipped"]; // blocked: a part that waits for the checkout, whose own line says why
+const MOVES = ["available", "pending", "installed"], SAME = ["current"], DONE = ["updated", "restarted"], QUIET = ["observed", "compatible", "not installed", "blocked"]; // blocked: a part that waits for the checkout, whose own line says why
 const CHECKOUT = "Forge checkout";
 export function sorted(text) {
-  const out = { moves: [], same: [], done: [], hand: [], checkout: null, any: false, failed: false };
+  const out = { moves: [], same: [], done: [], hand: [], skipped: [], checkout: null, any: false, failed: false };
   for (const line of text.split("\n")) {
     if (!line.trim() || /^\s/.test(line)) continue; // indented: a hint about the line above, for a terminal
     const m = /^([a-z][a-z ]*): ([^(;]+)(.*)$/.exec(line);
@@ -23,6 +23,7 @@ export function sorted(text) {
     if (MOVES.includes(state)) out.moves.push({ state, name });
     else if (SAME.includes(state)) out.same.push(name);
     else if (DONE.includes(state)) out.done.push(name);
+    else if (state === "skipped") out.skipped.push(why ? `${name}: ${why}` : name);
     else if (!QUIET.includes(state) && name !== CHECKOUT) out.hand.push(why ? `${name}: ${why}` : name);
   }
   return out;
@@ -73,7 +74,8 @@ export function makeUpdate({ exec, launchd = startedByLaunchd(), forge = at("../
       if (!homeOnly) {
         step("Restarting muster serve…");
         try {
-          const r = await exec(...inShell(forge), { timeout: 120000, killSignal: "SIGKILL" }), { hand, any, failed } = sorted(r.stdout);
+          const r = await exec(...inShell(forge), { timeout: 120000, killSignal: "SIGKILL" }), { hand, skipped, any, failed } = sorted(r.stdout);
+          result.hand.push(...skipped); // a Forge Assistant that was not idle keeps its old tools
           if (r.code !== 0) { result.hand.push(...(any ? hand : ["muster serve: the restart failed"])); result.bad ||= failed || !any; } // code 0: what else is there is the shell's own greeting
         } catch { result.hand.push("muster serve: the restart did not end"); result.bad = true; }
       }
