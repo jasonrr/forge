@@ -53,11 +53,11 @@ def test_a_conflict_runs_stop_has_no_skip(pipe):
     assert [o["description"] for o in q["options"]][-1] == lands.STOP_SAYS
 
 
-@pytest.mark.parametrize("where, role, words", [
-    ("coder", "coder", "the agent writing the code stopped."),
-    ("reviewer", "reviewer", "the agent reviewing the code stopped."),
+@pytest.mark.parametrize("role, words", [
+    ("coder", "the agent writing the code stopped."),
+    ("reviewer", "the agent reviewing the code stopped."),
 ])
-def test_a_blocked_role_is_quoted_in_plain_words(pipe, where, role, words):
+def test_a_blocked_role_is_quoted_in_plain_words(pipe, role, words):
     note = Path(pipeline.contract(run(pipe), role)["blocked"])
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text("Doing: the export\nStuck on: src/a.py:3\nNeed: the table name\nTried: grep")

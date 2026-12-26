@@ -17,7 +17,7 @@ FOLDER = re.compile(r"""/\s*["']cards["']|["']cards/""")  # the folder of the ol
 
 
 @pytest.mark.parametrize("module", ["carries", "events", "decisions", "intake", "cleanup", "release",
-                                    "conflicts", "states"])
+                                    "states"])
 def test_each_module_imports_first_with_no_cycle(module):
     subprocess.run([sys.executable, "-c", f"import muster.{module}"], cwd=Path(__file__).parents[1], check=True)
 

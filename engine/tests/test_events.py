@@ -85,7 +85,7 @@ def test_a_second_notification_while_one_is_open_makes_no_wait(machine, monkeypa
     assert stored.waits("t_abc123") == ["open"]
 
 
-def test_outside_a_muster_worktree_nothing_happens(tmp_path, monkeypatch):
+def test_notification_outside_a_muster_worktree_succeeds_with_only_git_commands(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(core, "run", lambda argv: calls.append(argv) or f"{tmp_path}\n")
     assert hook(monkeypatch, "notification") == 0
