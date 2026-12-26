@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -836,7 +837,7 @@ def finished(world, tmp_path, monkeypatch):
     def record(card="t_1", **fields):
         core.save_json(runs.run_dir(card) / "run.json", {
             "card": card, "repo": "o/r", "branch": "feat/x", "kind": track.KIND, "nonce": "n", "worktree": str(tree),
-            "clone": main, "retired": {"reason": "worktree gone", "at": 1, "archived": True}, **fields})
+            "clone": main, "retired": {"reason": "worktree gone", "at": int(time.time()) + 1, "archived": True}, **fields})
 
     record()
     subprocess.run([*git, "worktree", "remove", str(tree)], check=True)
@@ -883,4 +884,33 @@ def test_a_relay_is_kept_while_any_proof_that_its_work_is_over_is_missing(finish
     serve.end_removed(later())
     assert relay.ask(serve.sock(id), {"op": "status"})["state"] == "idle"  # recorded as at work: not asked to end
     core.save_json(relay.folder() / f"{id}.json", {**relay.registry(id), "state": "idle"})
-    assert not kept()  # every proof is there
+    record(retired={"reason": "worktree gone", "at": 1, "archived": True})
+    assert kept()  # archived before the relay started: an earlier worktree at the same path
+    record()
+    (runs.run_dir("t_2") / "run.json").write_text("{torn")
+    assert kept()  # an unreadable run can be the one that goes on
+    record("t_2", worktree="/elsewhere")
+    core.save_json(relay.folder() / f"{id}.json", {**relay.registry(id), "cwd": add[2]})
+    assert kept()  # it started in another folder, which is still there
+    core.save_json(relay.folder() / f"{id}.json", {**relay.registry(id), "cwd": add[-2]})
+    core.save_json(relay.folder() / "0bad.json", {**relay.registry(id), "id": "0bad", "at": "x"})
+    assert not kept()  # every proof is there, and a bad record before it does not stop the sweep
+
+
+def test_a_relay_is_kept_while_git_still_has_its_worktree(finished):
+    id, record, add = finished
+    git, tree = add[:-5], Path(add[-2])
+    subprocess.run(add, check=True)
+    git_dir = Path(subprocess.run(["git", "-C", str(tree), "rev-parse", "--absolute-git-dir"], check=True, capture_output=True,
+                                  text=True).stdout.strip())
+    (git_dir / "muster-card.nonce").write_text("n\n")
+    subprocess.run([*git, "worktree", "move", str(tree), str(tree) + "-moved"], check=True)
+    serve.end_removed(later())
+    assert relay.registry(id)["state"] == "idle"  # moved, not removed
+    subprocess.run([*git, "worktree", "move", str(tree) + "-moved", str(tree)], check=True)
+    shutil.rmtree(tree)
+    serve.end_removed(later())
+    assert relay.registry(id)["state"] == "idle"  # only the folder is missing, as on an unmounted disk
+    subprocess.run([*git, "worktree", "prune"], check=True)
+    serve.end_removed(later())
+    assert relay.registry(id)["state"] == "gone"

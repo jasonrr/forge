@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from . import assistant, core, relay, track
+from . import assistant, core, relay, runs, track
 from .relay import ADAPTERS, ID, PINNED
 
 which = shutil.which
@@ -332,23 +332,35 @@ def end_idle(entry, expected_track=None):
 
 
 def end_removed(now=None):
-    """End each idle relay whose work is over: every run of its worktree is archived and git no longer has the worktree.
-    Whoever removed it (Home, a skill, a person) only ran git, and Home then has no row to end the agent from. A relay
-    with no archived run is a person's own and stays. Its registry file is kept, so its session id is not lost."""
+    """End each idle relay whose work is over: its folders are gone, and the run of its worktree is archived and removed.
+    Whoever removed it (Home, a skill, a person) only ran git, and Home then has no row to end the agent from. The
+    registry file is kept, so the session id is not lost. One bad record never stops the next relay."""
     now = clock() if now is None else now
     owners = None
     for entry in relay.listing():
-        path = entry.get("track")
-        if entry.get("state") != "idle" or not path or os.path.lexists(path) or now - (entry.get("at") or now) < REMOVED_IDLE:
-            continue
-        if owners is None:
-            owners = [run for _, run in track.records(retired=True)]
-        mine = [run for run in owners if run.get("worktree") and os.path.realpath(run["worktree"]) == os.path.realpath(path)]
-        if (not mine or not all((run.get("retired") or {}).get("archived") for run in mine)
-                or not any(track.worktree_presence(run) == "removed" for run in mine)):
-            continue
-        why = end_idle(entry, path)
-        core.log("runs", f"relay {entry['id']}: " + (f"not ended, {why}" if why else "ended, its worktree is removed"))
+        try:
+            path = entry.get("track")
+            if (entry.get("state") != "idle" or not path or os.path.lexists(path) or os.path.lexists(entry["cwd"])
+                    or now - entry["at"] < REMOVED_IDLE):
+                continue
+            if owners is None:
+                owners = [json.loads(file.read_text()) for file in runs.runs_dir().glob("*/run.json")]
+            if not work_over(entry, path, owners):
+                continue
+            why = end_idle(entry, path)
+            core.log("runs", f"relay {entry['id']}: " + (f"not ended, {why}" if why else "ended, its worktree is removed"))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:  # an unreadable run may be this relay's: keep it
+            core.log("runs", f"relay {entry.get('id')}: kept, a record could not be read: {error}")
+
+
+def work_over(entry, path, owners):
+    """Every run of the relay's worktree is archived, and one that was archived after the relay started is removed. An
+    older one is of an earlier worktree at the same path: a relay with no run of its own is a person's, and stays."""
+    began = calendar.timegm(time.strptime(entry["started"], "%a %b %d %H:%M:%S %Y"))  # UTC, as in ours()
+    mine = [run for run in owners if track.is_ours(run) and os.path.realpath(run["worktree"]) == os.path.realpath(path)]
+    if not all((run.get("retired") or {}).get("archived") for run in mine):
+        return False
+    return any(run["retired"]["at"] >= began and track.worktree_presence(run) == "removed" and not track.moved(run) for run in mine)
 
 
 def wait_relay_lock(id):
