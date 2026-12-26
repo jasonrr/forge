@@ -31,3 +31,7 @@ No new terminal service or password handling. The browser connects directly to t
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit e219471d — deviation: follow-ups dfd42a79 and b61829ee cover the Peek animation fixture and a multiplexer outage — not fixed: none
