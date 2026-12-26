@@ -44,3 +44,7 @@ This extends [Start Forge work from Assistant chat](2026-12-25-allow-the-assista
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit e8c6b247 — deviation: a start proposed by a turn that has ended is refused, also when the next turn runs — not fixed: none
