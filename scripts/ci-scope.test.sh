@@ -27,9 +27,13 @@ check() {
   expect "$want" main HEAD
 }
 check '' docs/decisions/change.md
+expect "$full" main HEAD push
+expect "$full" main HEAD workflow_dispatch
 check forge docs/muster/setup.md
 check 'forge home' docs/surfaces.md
 check 'forge home' skills/start/SKILL.md
+check 'forge home' hooks/track.sh
+check 'forge home' multiplexers/herdr.md
 check 'home browser' $'home/app/a space\nengine/file.js'
 check 'home states browser' home/app/logic.js
 check 'home states browser' home/model.js
@@ -65,8 +69,6 @@ expect engine main HEAD synchronize true
 expect '' main HEAD ready_for_review false
 expect engine main HEAD synchronize false
 expect "$full" missing HEAD synchronize true 2>"$t/missing.log"
-expect "$full" '' '' push
-expect "$full" '' '' workflow_dispatch
 git checkout -q main
 change home/model.js
 expect engine main pr # only changes since the merge base

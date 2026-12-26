@@ -35,6 +35,9 @@ test("openMarks: a first sight only remembers, a changed value goes, lowest valu
   assert.deepEqual(a.go, []);
   const b = openMarks(a.seen, [T("t1", "7"), T("t2", "6"), T("t3", "9")]);
   assert.deepEqual(b.go, ["t2", "t1"]); // t3 is a first sight
+  for (const terminals of [[T("t1", "9"), T("t2", "10")], [T("t2", "10"), T("t1", "9")]]) {
+    assert.deepEqual(openMarks(new Map([["t1", null], ["t2", null]]), terminals).go, ["t1", "t2"]);
+  }
   assert.deepEqual(openMarks(b.seen, null), { seen: new Map(), go: [] });
 });
 test("init starts one look each second, and its callback looks", () => {
@@ -61,10 +64,12 @@ test("a new mark shows the agent and brings the Herdr window to the front", () =
   assert.equal(l.ran.length, 1); // the same value is no second tap
 });
 test("two new marks in one look: only the newest is shown", () => {
-  const l = looker();
-  l.look([T("t1"), T("t2")]);
-  l.look([T("t1", "9"), T("t2", "8")]);
-  assert.deepEqual(l.ran, [["agent.focus", { terminal: "t1" }]]);
+  for (const terminals of [[T("t1", "9"), T("t2", "10")], [T("t2", "10"), T("t1", "9")]]) {
+    const l = looker();
+    l.look([T("t1"), T("t2")]);
+    l.look(terminals);
+    assert.deepEqual(l.ran, [["agent.focus", { terminal: "t2" }]]);
+  }
 });
 test("a machine with no open program still shows the agent", async () => {
   const l = looker();
