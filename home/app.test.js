@@ -1350,7 +1350,7 @@ const stub = (src) => "data:text/javascript," + encodeURIComponent(src);
 const PREACT = stub(`export const html = (_, v) => v, render = (vnode) => globalThis.__page.mount(vnode), useState = (v) => globalThis.__page.state(v), useEffect = (fn, deps) => globalThis.__page.effect(fn, deps), useLayoutEffect = useEffect;`);
 const STILL = stub("export const look = () => null, play = () => {};");
 let pages = 0;
-const openApp = async (t, address, home, tracks) => {
+const openApp = async (t, address, home, tracks, terminal) => {
   const real = {}, set = (name, value) => { if (!(name in real)) real[name] = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); };
   t.after(() => { for (const [name, was] of Object.entries(real)) if (was) Object.defineProperty(globalThis, name, was); else delete globalThis[name]; });
   const at = new URL(address, "http://home"), location = { origin: at.origin, reload() {}, replace() {} };
@@ -1381,7 +1381,8 @@ const openApp = async (t, address, home, tracks) => {
   set("getSelection", () => ({ isCollapsed: true })); set("innerHeight", 800); set("innerWidth", 1200);
   set("setInterval", () => 0);
   set("EventSource", class { static OPEN = 1; static CLOSED = 2; readyState = 1; addEventListener(type, fn) { if (type === "changed") changed = fn; } close() {} });
-  set("fetch", async (url) => {
+  set("fetch", async (url, opts) => {
+    if (url === "/terminal") return { status: 200, json: () => terminal(opts) };
     const u = new URL(url, at), body = u.pathname === "/api/home" ? home : u.pathname === "/api/track" ? tracks[u.searchParams.get("path")]?.[u.searchParams.get("tab")] : null;
     return { status: body ? 200 : 404, json: async () => structuredClone(body ?? {}) };
   });
@@ -1398,7 +1399,7 @@ const openApp = async (t, address, home, tracks) => {
     listeners.click({ button: 0, detail: 1, target: a, defaultPrevented: false, preventDefault() {} });
     await settle();
   };
-  return { click, scrolled, address: () => at.pathname + at.search + at.hash, changed: async () => { changed(); await settle(); }, redraw: async () => { redraw(); await settle(); }, popstate: async () => { listeners["window popstate"](); await settle(); } };
+  return { click, scrolled, shell: () => view.shell, address: () => at.pathname + at.search + at.hash, changed: async () => { changed(); await settle(); }, redraw: async () => { redraw(); await settle(); }, popstate: async () => { listeners["window popstate"](); await settle(); } };
 };
 
 test("main.js: a mockup's link in the chat opens the Design tab of the same frame and scrolls there once", async (t) => {
@@ -1476,12 +1477,72 @@ test("track filters round trip with the open tab and stay out of Backlog", () =>
 test("Terminal in the page and Peek has an interactive frame and a matching Pop out link", async () => {
   const options = { readTerminal: () => "herdr-app https://mac.example" };
   const d = await trackData({ tab: "terminal" }, options);
+  assert.ok(d.pane.key);
+  d.pane.url = "https://mac.example/?arg=forge-123";
   for (const frame of ["page", "peek"]) {
     const nodes = pane(trackTree(d, { frame })), f = nodes.find((n) => n.tag === "iframe")?.props;
     const link = nodes.find((n) => n.tag === "a" && txt(n).includes("Pop out"))?.props;
     assert.ok(f?.title && f.sandbox == null);
-    assert.deepEqual([f.src, link.href, link.target, link.rel], ["https://mac.example/?arg=t3", f.src, "_blank", "noreferrer"]);
-    assert.match(txt(one(nodes, "div", "terminal")), /Claude · forge/);
+    assert.deepEqual([f.src, link.href, link.target, link.rel], ["https://mac.example/?arg=forge-123", f.src, "_blank", "noreferrer"]);
+    assert.match(txt(one(nodes, "div", "terminal")), /Shell · forge/);
   }
   assert.equal(trackTree(await trackData({ tab: "overview" }, options)).some((n) => n.tag === "iframe"), false);
+});
+
+test("Terminal posts once per visit, keeps the shell on refresh and ignores a late answer for a different track", async (t) => {
+  const home = await homeData(), terminal = await trackData({ tab: "terminal" });
+  const other = { ...terminal, place: { ...terminal.place, track: "/w/other" }, pane: { kind: "terminal", key: "other" } };
+  const posts = [];
+  let late;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const app = await openApp(t, at("terminal"), home, { "/w/feat-x": { terminal }, "/w/other": { terminal: other } }, ({ body }) => {
+    posts.push(Object.fromEntries(body));
+    return posts.length === 1 ? new Promise((r) => { late = r; }) : { ok: true, url: "https://other.example" };
+  });
+  await app.changed();
+  assert.deepEqual(posts, [{ ...PLACE, key: terminal.pane.key }]);
+  await app.click("/track?repo=/r/forge&path=/w/other&tab=terminal");
+  late({ ok: true, url: "https://old.example" });
+  await app.changed();
+  assert.equal(posts.length, 2);
+  assert.equal(app.shell().url, "https://other.example");
+});
+
+test("Terminal shows the refusal and retries the same shell only on request", async (t) => {
+  const home = await homeData(), terminal = await trackData({ tab: "terminal" });
+  let visits = 0;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const app = await openApp(t, at("terminal"), home, { "/w/feat-x": { terminal } }, () => ++visits === 1 ? { ok: false, why: "No server." } : { ok: true, url: "https://mac.example" });
+  await app.changed();
+  assert.equal(visits, 1);
+  const nodes = pane(trackTree({ ...terminal, pane: app.shell() }));
+  assert.equal(txt(nodes.find((n) => n.props.role === "alert")), "No server.");
+  await nodes.find((n) => n.tag === "button" && txt(n) === "Try again").props.onClick();
+  await app.redraw();
+  assert.equal(app.shell().url, "https://mac.example");
+});
+
+for (const unavailable of [false, true]) test("An open Terminal refuses a replacement at the same path" + (unavailable ? " after an outage" : ""), async (t) => {
+  const home = await homeData(), terminal = await trackData({ tab: "terminal" }), overview = await trackData({ tab: "overview" });
+  const posts = [];
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const app = await openApp(t, at("terminal"), home, { [PLACE.track]: { terminal, overview } }, ({ body }) => {
+    posts.push(body.get("key"));
+    return { ok: true, url: "https://mac.example/?arg=" + body.get("key") };
+  });
+  const first = terminal.pane.key;
+  assert.ok(app.shell().url);
+  if (unavailable) {
+    terminal.pane = { kind: "terminal", why: "This worktree is unavailable." };
+    await app.changed();
+  }
+  terminal.pane = { kind: "terminal", key: "replacement" };
+  await app.changed();
+  assert.deepEqual(posts, [first]);
+  const nodes = pane(trackTree({ ...terminal, pane: app.shell() }));
+  assert.equal(nodes.some((n) => n.tag === "iframe"), false);
+  assert.match(txt(nodes.find((n) => n.props.role === "alert")), /reopen/i);
+  await app.click(at("overview"));
+  await app.click(at("terminal"));
+  assert.deepEqual(posts, [first, "replacement"]);
 });

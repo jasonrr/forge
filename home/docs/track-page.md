@@ -32,7 +32,11 @@ Design: `docs/decisions/2026-12-12-web-home-track-page.md`.
 
 Overview reads the plan and linked issues together. The issue link in Facts and old `tab=issues` addresses open Overview. Each issue shows its state or a load failure. The loader uses its GitHub cache and skips numbers that resolve to pull requests.
 
-Terminal follows Chat in both Peek and the full page. It uses Open agent’s choice from a successful agent list read. A retained run with an unavailable worktree cannot attach. The Herdr desktop app can attach even with no window open. The browser terminal uses the default tmux socket, so Home declines panes on other sockets where the same pane ID could name a different terminal. If you run ttyd yourself, point it at the same machine and default tmux server as Home. Unset both `TMUX` and `TMUX_TMPDIR` before starting ttyd. Home cannot inspect the socket behind a configured web address. In the Herdr TUI, pick the track’s tab. Pop out opens the same address in a new tab, including for first sign-in. The frame stays connected through refreshes until its address changes or you leave Terminal.
+Terminal follows Chat in both Peek and the full page. Opening Terminal starts a shell at the worktree root with your permissions, even for a run In Forge or a track without an agent. It edits the same files as the run. Chat and Open agent still reach the agent. An unavailable worktree cannot open a shell.
+
+Pop out opens the same shell in a new tab, including for first sign-in. Page updates keep the frame connected. Leaving Terminal keeps commands running. Come back to reconnect, or type `exit` to end the shell and open a new one on the next visit.
+
+Home uses the selected terminal when configured for browser access, then tries the configured Herdr desktop app, tmux or Herdr TUI in that order. In the TUI, pick the workspace named above the terminal. If you run ttyd yourself, use the same machine and default tmux server as Home. Unset both `TMUX` and `TMUX_TMPDIR` before starting ttyd. Home cannot inspect the socket behind a configured web address.
 
 Follow [the browser terminal setup](../../docs/install.md#a-terminal-in-the-browser-optional) and reload Home to give the page permission to frame the new origin.
 

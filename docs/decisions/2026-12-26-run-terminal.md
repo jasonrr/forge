@@ -1,4 +1,5 @@
 # Open a run’s terminal in Home
+> Superseded in part (2026-12-26): Terminal now opens a reusable worktree shell. See [A shell in the run’s worktree](2026-12-26-worktree-shell.md).
 
 ## Problem
 

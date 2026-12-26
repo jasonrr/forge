@@ -2,6 +2,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { homedir } from "node:os";
 import http from "node:http";
+import { terminalFor, openShell } from "./shell.js";
 import { codeChanged } from "./code-check.js";
 import { readFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
@@ -60,29 +61,6 @@ function terminalOrigins(read) {
     if (u.protocol === "https:" || ["localhost", "[::1]"].includes(u.hostname) || /^127\.\d+\.\d+\.\d+$/.test(u.hostname)) origins.set(mux, u.origin);
   }
   return origins;
-}
-function terminalOf(agent, origins) {
-  if (!agent?.address) return { why: "No live agent on this track has a terminal." };
-  const { mux, key, address } = agent;
-  if (!terminalMuxes.includes(mux)) return { why: `This agent runs in ${mux ?? "a program"} without a browser terminal.` };
-  const origin = origins.get(mux);
-  if (!origin) return { why: `Set up the browser terminal for ${mux} with scripts/install.sh, then reload this page.` };
-  const url = new URL(origin), name = key === "claude" ? "Claude" : key === "codex" ? "Codex" : key;
-  if (mux === "herdr") return { name, url: url.href, hint: "Pick this track’s tab in Herdr." };
-  let id;
-  if (mux === "herdr-app" && /^t[a-z0-9]+$/.test(address)) id = address;
-  if (mux === "tmux" && address.startsWith("tmux:")) {
-    let pane;
-    try { pane = JSON.parse(address.slice(5)); } catch { /* no usable pane */ }
-    // ttyd attaches on the default socket. Another server can reuse the same pane id.
-    const socket = `/tmp/tmux-${process.getuid()}/default`;
-    if (pane?.socket !== socket && !(process.platform === "darwin" && pane?.socket === "/private" + socket)) return { why: "The browser terminal needs the default tmux socket." };
-    id = pane.pane_id;
-    if (typeof id !== "string" || !/^%\d+$/.test(id)) id = null;
-  }
-  if (!id) return { why: "This agent has no usable terminal address." };
-  url.searchParams.set("arg", id);
-  return { name, url: url.href };
 }
 // The policy of an HTML mockup (GET /mockup), which an agent writes. sandbox takes away its origin, scripts and forms; default-src 'none' lets it load nothing but its own style and data: pictures.
 const MOCKUP_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'";
@@ -245,7 +223,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const paths = await Promise.all(ids.map((id) => pathOf(dir, id)));
     return paths.includes(null) ? { no: `Picture ${paths.indexOf(null) + 1} is missing. Remove it and add it again.` } : { paths }; // its number: the page still draws each one
   };
-  // One at a time, for what makes or changes a checkout, opens an agent or reads everything again (/start, /next, /pause, /doc, /refresh), and for the release origin's answer.
+  // One at a time, for what makes or changes a checkout, opens an agent or reads everything again (/start, /next, /pause, /doc, /terminal, /refresh), and for the release origin's answer.
   // refuse(text): the answer to a tap that comes while another action runs.
   const act = async (fn, refuse) => {
     if (busy) return refuse("Another action is running. Wait, then try again.");
@@ -278,6 +256,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     },
   });
   const RESTARTS = "Home is restarting. Nothing ran.";
+  const openingShells = new Map(); // duplicate visits share the start before act can refuse a second one
   // What only tells the engine something about one run or one request (STILL's routes) is held by its own id: a second tap on the same one is refused, and any other tap runs at once, also beside an act.
   const inFlight = new Set(); // "<route>:<id>"
   const guard = async (path, id, fn, refuse) => {
@@ -377,9 +356,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const steps = rowActs(lane, row, here, extra), paused = started(tapKey(row), "pause");
     const pause = !pausable(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : ownOff() ? { label: "Pause → issue", off: ownOff() } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
     const step = rowAction(lane, row, here).step;
-    const agent = it.worktreeUnavailable || unavailable(it.run) ? null : agentOf(row, step ?? {}, A.agents(null, true));
-    const current = agent && (agent.track ? agent.track === it.path : agent.cwd === it.path || agent.cwd?.startsWith(it.path + "/")) ? agent : null;
-    const terminal = terminalOf(current, terminalOrigins(readTerminal));
+    const terminal = await terminalFor(A, it);
     return { lane, row, place, relay, terminal, text, detail, edit, steps, acts: [...steps, ...pause], step };
   };
   // The dev-loop text of a repository with no row, which only its icon needs: the text that is kept, or null. No draw waits for it: the read runs beside the draw, one at a time, and a later draw has what it gave.
@@ -472,7 +449,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (engineRead) return engineRead;
     if (!force && Date.now() - engineAt < 5000) return Promise.resolve();
     engineAt = Date.now();
-    engineRead = core.loadMuster(null, call, true).catch(() => {}).finally(() => { engineRead = null; });
+    engineRead = core.loadMuster(null, call, true).catch(() => false).finally(() => { engineRead = null; });
     return engineRead;
   };
   const readMachines = (force) => machines.refresh(() => check(), force); // the other machines (--link); a read holds back nothing else
@@ -1075,6 +1052,21 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return home;
     }, gone);
     const json = wantsJson(req), answer = (value) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(value) });
+    if (method === "POST" && path === "/terminal") {
+      const key = form.get("key"), track = form.get("track"), repo = form.get("repo"), id = JSON.stringify([repo, track, key]);
+      if (openingShells.has(id)) return openingShells.get(id);
+      const no = (why) => answer({ ok: false, why });
+      const opening = act(async () => {
+        await engineRead;
+        const why = core.unread(null, await refreshEngine(true));
+        if (why) return no(why);
+        const it = trackOf(hereOf(form), track)?.row.item;
+        if (!key || it?.root !== repo || (await terminalFor(A, it)).key !== key) return no("This track changed or is unavailable. Reopen it.");
+        return answer(await openShell(A, it, key, terminalOrigins(readTerminal)));
+      }, no).catch((e) => no(e.message)).finally(() => openingShells.delete(id));
+      openingShells.set(id, opening);
+      return opening;
+    }
     if (method === "POST" && path === "/doc") return act(async () => {
       await A.look();
       // A refusal loses nothing: the app keeps its editor and shows the reason; a plain form post gets the reason as text.

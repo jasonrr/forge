@@ -44,7 +44,10 @@ const chatOf = (png) => [
 ];
 // Two mockups of the track: a page whose script must not run (it would post "ran" to Home's page), and markdown with a fenced line that must not widen the pane.
 const MOCKS = { "x-mockup/page.html": '<!doctype html><style>body{margin:0;padding:16px;font:16px sans-serif;color:#124}</style><h1>MOCKUP-SEED</h1><script>parent.postMessage("ran", "*")</script>', "x-mockup/note.md": "# A note\n\n- one\n- two\n\n```sh\n" + "run --a-long-flag ".repeat(14) + "\n```\n" };
-const FILES = { ...Object.fromEntries(Object.entries(MOCKS).map(([id, text]) => ["/w/feat-x/docs/decisions/" + id, text])), "/w/feat-x/docs/decisions/x.md": "# The design\n\nOne margin on a phone.\n\n- one\n- two\n", "/w/feat-x/docs/plans/x.md": "# Plan\n\n## Task 1\n**First**\n\n## Task 2\n**Second**\n\n## Task 3\n**Third**\n" };
+const FILES = {
+  "/r/forge/.git/worktrees/feat-x/gitdir": "/w/feat-x/.git",
+  "/r/forge/.git/worktrees/bare/gitdir": "/w/bare/.git",
+  ...Object.fromEntries(Object.entries(MOCKS).map(([id, text]) => ["/w/feat-x/docs/decisions/" + id, text])), "/w/feat-x/docs/decisions/x.md": "# The design\n\nOne margin on a phone.\n\n- one\n- two\n", "/w/feat-x/docs/plans/x.md": "# Plan\n\n## Task 1\n**First**\n\n## Task 2\n**Second**\n\n## Task 3\n**Third**\n" };
 const LONG = "A backlog title that runs on and on so that it has to wrap on a phone and still keep its margin, and then goes past one hundred and twenty characters";
 const issue = (number, title, labels) => ({ number, title, url: "https://github.com/o/forge/issues/" + number, createdAt: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })), author: null, body: "" });
 
@@ -89,6 +92,13 @@ function build(png, dir) {
   const f = fakeCore({ checkCode: async () => "ok", openAgent: (o) => new Promise((r) => { slow.open = () => r({ folder: o.folder }); }), relays: () => [RELAY], stream, up: (how) => !down.has(how), agents: () => [{ mux: "herdr-app", address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
   (cmd, args) => cmd === "sh" && args[1] === MOCK_LIST ? { code: 0, stdout: args[3] === "/w/feat-x" ? Object.keys(MOCKS).join("\n") : "" } : cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? (assistantCommand(args) ?? (args[2] === "rq1" ? new Promise((r) => { slow.open = () => r({ code: 0, stdout: "ok" }); }) : { code: 0, stdout: "ok" })) : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
+  const exec = f.A.exec;
+  f.A.exec = async (cmd, args, opts) => {
+    if (cmd === "git" && args.includes("--show-toplevel")) return { code: 0, stdout: opts.cwd + "\n/r/forge/.git\n/r/forge/.git/worktrees/" + opts.cwd.split("/").at(-1) + "\n" };
+    if (cmd === "git" && args.includes("--porcelain")) return { code: 0, stdout: "worktree /r/forge\nbranch refs/heads/main\n\nworktree /w/feat-x\nbranch refs/heads/feat/x\n\nworktree /w/bare\nbranch refs/heads/feat/bare\n" };
+    if (cmd === "hc") return { code: 0, stdout: JSON.stringify({ name: args[1], state: "live" }) };
+    return exec(cmd, args, opts);
+  };
   seed(f, { release: true }); // rel1: Home's Release now link, and the release page
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
   d.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: "docs/plans/x.md", designText: "", mockups: Object.keys(MOCKS) };
@@ -367,7 +377,7 @@ const PAGES = [...LISTS, ["assistant chat", "/assistant", [".assistant-page .cha
   ...[["overview", ".tsp"], ["design", ".tms + .doc"], ["plan", ".ttk li"], ["pr", ".tpane .row .ref"], ["terminal", ".terminal iframe"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["peek terminal", "/?peek=/w/feat-x&tab=terminal", [".terminal iframe", ".terminal a"]], ["peek design", "/?peek=/w/feat-x&tab=design", [".track .tms + .doc"]], ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .trow ~ .trow", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
   ["track asks chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".tcd form[action='/answer']"]],
   // A track that has nothing yet: each tab says so. And one that is not there any more.
-  ...["chat", "terminal", "plan", "design", "pr"].map((tab) => ["track no " + tab, "/track?repo=/r/forge&path=/w/bare&tab=" + tab, ["[data-empty=" + tab + "]"]]), ["track gone", "/track?repo=/r/forge&path=/w/nowhere", ["[data-empty=gone]", ".tbk"]],
+  ["track bare terminal", "/track?repo=/r/forge&path=/w/bare&tab=terminal", [".terminal iframe"]], ...["chat", "plan", "design", "pr"].map((tab) => ["track no " + tab, "/track?repo=/r/forge&path=/w/bare&tab=" + tab, ["[data-empty=" + tab + "]"]]), ["track gone", "/track?repo=/r/forge&path=/w/nowhere", ["[data-empty=gone]", ".tbk"]],
   // The fifth field "release": drawn from the release server's own port.
   ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger", '[name="code"]'], "working", "release"]];
 
