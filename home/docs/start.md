@@ -6,11 +6,24 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 `adapter.js` is web Home's adapter for the loader core (`load.js`): commands through `node:child_process`, a cache in memory, one machine (every `on` is null).
 
-A multiplexer has one file in `home/`, with `name`, `place`, `off` (why its agents cannot be opened while it does not answer) and five functions (`look`, `kinds`, `open`, `focus`, `events`). A terminal file also has `says`, the text of the Terminal place. Optional: `polled` (its events do not tell every change, so it is also read each 5 s while a page is open) and `eventsStartWithList` (the first line of its stream is the full list, not a change). The server loads three: `herdr-app.js` (every command line of the Herdr desktop app), `relay.js` (the relay) and `rex.js` (Rex). `rex.js` holds no Rex rule: it reads and drives Rex through `multiplexers/rex.py`, runs `rex events` for its event stream and `muster track --resolve` for each agent's track, and takes the agent kinds from the shared `agentKinds`. The server lists the agents of all three, takes their repositories and follows their event streams. The adapter keeps each file's last good list: a file gives `agents: null` for a list it could not read, which is not "no agents".
+A multiplexer has one file in `home/`, with `name`, `place`, `off` (why its agents cannot be opened while it does not answer) and five functions (`look`, `kinds`, `open`, `focus`, `events`). A terminal file also has `says`, the text of the Terminal place, and `where`, what a started agent runs in ("a Herdr pane"; the started text says it). Optional: `polled` (its events do not tell every change, so it is also read each 5 s while a page is open) and `eventsStartWithList` (the first line of its stream is the full list, not a change). The server loads six: `herdr-app.js` (every command line of the Herdr desktop app), `relay.js` (the relay), `rex.js` (Rex), `tmux.js` (tmux), `orca.js` (every `orca` command line) and `herdr.js` (the Herdr TUI). `home/terminal.js` holds what the terminal files share: the kinds each program is proven to start (`PROVEN`), the start line, each agent's track (`muster track --resolve`) and the file of a program that has a helper. `rex.js` and `tmux.js` hold no rule of their program: they read and drive it through `multiplexers/rex.py` and `tmux.py`; `rex.js` also runs `rex events` for its event stream. The server lists the agents of all six, takes their repositories and follows their event streams. The adapter keeps each file's last good list: a file gives `agents: null` for a list it could not read, which is not "no agents".
 
-Every agent row carries `mux`, the name of its file, and an action goes to that file only. Open agent is off by the row's own program. Outside Herdr, a Rex row's Open agent leads to the chat when the track has one, else it brings the block to the front.
+A kind is started in a terminal only when its `plain` row passes in `engine/tests/contract/launch/gate.json` (`PROVEN`; `terminal.test.js` holds both equal). One that is installed and not proven in that program is listed in the dialog, off, with the reason "… is not proven there"; when every installed kind is like that, the place is off (`NONE_PROVEN`).
 
-The adapter names the two places an agent opens: `terminal` and `forge` (the relay, "In Forge" to a person). The `terminal` place is the file that muster's `multiplexer` setting names (`rex`), else the Herdr app; the server reads the setting when it starts and after a settings write, and a read that fails changes nothing. `up(how)`, `kindsOf(how)` and `openAgent({ how })` ask one place; without `how` the default one answers. `--multiplexer herdr-app|relay` on `server.js` (and on `scripts/install-home.sh`) names the default place: `/next`, Pause, a conflict agent and a start that names no place open there.
+tmux has no status for an agent, and herdr can answer `unknown`. Such an agent reads "open", its row's step is Open agent, and no second agent starts in its worktree.
+
+Every agent row carries `mux`, the name of its file, and an action goes to that file only. Open agent is off by the row's own program. Outside Herdr, the Open agent of a Rex, tmux, Orca or Herdr TUI row leads to the chat when the track has one, else it shows the agent in its program ([Track page](track-page.md)).
+
+The adapter names the two places an agent opens: `terminal` and `forge` (the relay, "In Forge" to a person). The `terminal` place is the file that muster's `multiplexer` setting names:
+
+| muster's `multiplexer` | Terminal is |
+| --- | --- |
+| `rex`, `tmux`, `orca` | that program |
+| `herdr` (also a settings file with no `multiplexer` line, which reads as `herdr`) | the Herdr TUI: muster opens its own runs there too |
+| `herdr-core`, `relay`, any other value | the Herdr app |
+| no settings file (`muster settings` says `exists: false`) | the Herdr app: nobody chose the default |
+
+The server reads the setting when it starts and after a settings write, and a read that fails changes nothing. `up(how)`, `kindsOf(how)` and `openAgent({ how })` ask one place; without `how` the default one answers. `--multiplexer herdr-app|relay` on `server.js` (and on `scripts/install-home.sh`) names the default place: `/next`, Pause, a conflict agent and a start that names no place open there.
 
 A kind whose hooks-fire fails in `engine/tests/contract/relay/gate.json` is not in the relay's kinds.
 
@@ -57,7 +70,7 @@ A Sandboxed start from an issue or a brief keeps the model and says that it is t
 
 With no draft, an agent opens to start the run, and only in a place that is up and can start the picked agent kind (the server's default place first, `sandOf` in `server.js`; #859): in `GET /api/start` a kind that no such place can start is sent in the Sandboxed place with `off`, its reason, and is never the picked one, and `POST /start` refuses it with the same reason.
 
-The kinds of Sandboxed are those that are installed for some place, not only for the server's default one (#862). A Sandboxed start from a draft opens no agent, so no place's kinds hold it.
+The kinds of Sandboxed are those that are installed for some place, not only for the server's default one (#862). A Sandboxed start from a draft opens no agent, so no place's kinds hold it, and a kind that is only not proven in a terminal counts as installed for it.
 
 `GET /api/start` gives every place (`places`: Terminal, In Forge, Sandboxed) with its words, `off` (the reason it can start nothing now, or null) and `kinds`: every agent kind that is installed for some place, where one that this place cannot start has `off`, its reason (`notHere`, `noPlace` in `model.js`; #861).
 
