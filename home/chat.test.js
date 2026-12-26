@@ -1307,7 +1307,6 @@ test("what the reader does during a replay with no saved copy outlives ready", a
   sent.ready();
   assert.equal(sent.log.scrollTop, end);
   const moved = back();
-  moved.log.onwheel();
   moved.log.scrollTop = 300;
   moved.log.onscroll();
   moved.ready();
@@ -1329,6 +1328,18 @@ test("a saved copy too short for the reading position keeps it for ready", async
   q.send(row("m-1", "new"));
   q.ready();
   assert.equal(q.log.scrollTop, 400);
+});
+
+test("a changed height follows a reader at the end of a long question, and not one whose reading grew", () => {
+  for (const question of [true, false]) {
+    let resized;
+    const p = page({ top: 1100, height: 1600, extra: { ResizeObserver: class { constructor(fn) { resized = fn; } observe() {} disconnect() {} } } });
+    if (question) p.log.querySelector = () => ({ firstElementChild: {}, offsetHeight: 1000, getBoundingClientRect: () => ({ top: 500 - p.log.scrollTop, bottom: 1500 - p.log.scrollTop }) });
+    else p.log.scrollHeight = 1900; // they opened a group: no scroll event tells of it
+    p.log.clientHeight = 470;
+    resized();
+    assert.equal(p.log.scrollTop, question ? p.log.scrollHeight : 1100);
+  }
 });
 
 test("a log that changes its height keeps a reader at the tail, and only that one", () => {
