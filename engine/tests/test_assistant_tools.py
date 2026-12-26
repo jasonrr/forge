@@ -352,6 +352,20 @@ def test_an_offer_is_taken_once_and_a_refused_start_opens_it_again():
     assert [e.get("how") for e in offers(session)] == [None, "taken", None, "taken", "started"]
 
 
+def test_a_started_offer_keeps_the_address_of_what_started_and_no_other_end_does():
+    configured(["runs"])
+    session = general()
+    propose(session, repo=REPO, brief="Fix it")
+    token = session.offer["offer"]
+    assert session.handle({"op": "offer", "offer": token, "how": "taken"})["ok"]
+    assert session.handle({"op": "offer", "offer": token, "how": "started", "link": "/track?repo=r&path=p"})["ok"]
+    assert offers(session)[-1] == {"kind": "offer-ended", "offer": token, "how": "started", "link": "/track?repo=r&path=p"}
+    propose(session, repo=REPO, brief="Next")
+    token = session.offer["offer"]
+    assert session.handle({"op": "offer", "offer": token, "how": "declined", "link": "/x"})["ok"]
+    assert offers(session)[-1] == {"kind": "offer-ended", "offer": token, "how": "declined"}
+
+
 def session_offer(session, brief):
     return next(e["offer"] for e in offers(session) if e.get("brief") == brief)
 

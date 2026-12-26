@@ -728,7 +728,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     }
     if (method === "GET" && SHELL[path]) {
       const frames = [...terminalOrigins(readTerminal).values()];
-      return { status: 200, csp: frames.length ? CSP.replace("frame-src 'self'", "frame-src 'self' " + frames.join(" ")) : CSP, body: layout(SHELL[path], '<div id="app"></div>', `<script src="/app/theme.js"></script><link rel="stylesheet" href="/chat.css"><script type="module" src="/app/${path === "/settings" ? "settings" : "main"}.js"></script>`) };
+      return { status: 200, csp: frames.length ? CSP.replace("frame-src 'self'", "frame-src 'self' " + frames.join(" ")) : CSP, body: layout(SHELL[path], '<div id="app"></div>', `<meta name="forge-boot" content="${esc(update?.state().boot ?? "")}"><script src="/app/theme.js"></script><link rel="stylesheet" href="/chat.css"><script type="module" src="/app/${path === "/settings" ? "settings" : "main"}.js"></script>`) };
     }
     if (method === "GET" && path === "/events") {
       const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
@@ -948,7 +948,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           const launch = send && scope === "general" && START_IN_CHAT.exec(form.get("text") ?? "");
           const token = send && form.has("offer") ? form.get("offer") : null; // Start on a proposed start, never a typed command
           if (token !== null && (!launch || !queueToken(token))) return answer("That start could not be read. Nothing started. Ask for it again.", 400);
-          const offer = (how) => A.exec("muster", ["relay", "offer", relay.id, "--offer", token, "--how", how]).catch(() => null);
+          const offer = (how, link) => A.exec("muster", ["relay", "offer", relay.id, "--offer", token, "--how", how, ...(link ? ["--link", link] : [])]).catch(() => null);
           if (launch) {
             if (form.has("image")) return answer("Send the start request without pictures, or attach them with Start work.");
             const [, access, name, brief] = launch, target = brief.trim().replaceAll("\r\n", "\n");
@@ -978,11 +978,15 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
               held = false;
             }
             const r = await startWork(start);
-            if (token) {
-              const how = r.ok ? "started" : r.lost ? "lost" : "refused";
-              if (!await offer(how) && how !== "refused") await offer(how); // no answer: an end is safe to say twice. refused is not: a second tap may launch the offer now
-            }
             const location = r.track ? trackHref(r.root, r.track) : go("/", { repo: repos[0].root }).headers.location;
+            if (token) {
+              const how = r.ok ? "started" : r.lost ? "lost" : "refused", link = r.ok ? location : null; // link: the card then leads to what started
+              let told = await offer(how, link);
+              if (how !== "refused") { // an end is safe to say twice. refused is not: a second tap may launch the offer now
+                if (!told) told = await offer(how, link); // no answer
+                if (link && told?.code === 2) await offer(how); // a muster that knows no --link (argparse exits 2): the end counts more than the link
+              }
+            }
             const said = r.lost ? `The start could not be confirmed. Check Home before trying again. ${r.text}` : r.chatText ?? r.text;
             if (!json) {
               tell({ text: said, bad: !r.ok });

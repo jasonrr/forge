@@ -303,7 +303,8 @@ test("a timed-out draft branch check leaves the launch available to retry", asyn
   assert.equal(s.commands("launch").length, 1);
 });
 
-const STEP = (how) => ["relay", "offer", GENERAL, "--offer", "5-1", "--how", how];
+const STEP = (how, link) => ["relay", "offer", GENERAL, "--offer", "5-1", "--how", how, ...(link ? ["--link", link] : [])];
+const AT = "/track?repo=%2Fr%2Fforge&path=" + encodeURIComponent("/home/u/.forge/worktrees/forge/feat-add-a-search"); // where the started track is: the card's link
 const tap = (s, text = "Start Full access in o/forge: Add a search", offer = "5-1", fields = {}) => start(s, text, { offer, ...fields });
 
 test("Start on a proposed start takes the offer before it opens the agent, then says started", async () => {
@@ -315,7 +316,7 @@ test("Start on a proposed start takes the offer before it opens the agent, then 
   assert.equal(r.launch, true);
   assert.equal(r.location, "/track?repo=%2Fr%2Fforge&path=" + encodeURIComponent("/home/u/.forge/worktrees/forge/feat-add-a-search"));
   assert.deepEqual(before, [STEP("taken")]);
-  assert.deepEqual(s.commands("relay"), [STEP("taken"), STEP("started")]);
+  assert.deepEqual(s.commands("relay"), [STEP("taken"), STEP("started", AT)]);
   assert.equal(s.opened.length, 1);
 });
 
@@ -346,7 +347,11 @@ test("the outcome of a start is said again when the relay gave no answer", async
   let calls = 0;
   const s = setup({ offer: () => (++calls === 2 ? new Error("timed out") : { code: 0 }) });
   assert.equal((await tap(s)).ok, true);
-  assert.deepEqual(s.commands("relay"), [STEP("taken"), STEP("started"), STEP("started")]);
+  assert.deepEqual(s.commands("relay"), [STEP("taken"), STEP("started", AT), STEP("started", AT)]); // a slow answer does not cost the card its link
+  calls = 0;
+  const old = setup({ offer: () => (++calls === 2 ? { code: 2, stderr: "unrecognized arguments: --link" } : { code: 0 }) }); // a muster that knows no --link still hears the end
+  assert.equal((await tap(old)).ok, true);
+  assert.deepEqual(old.commands("relay"), [STEP("taken"), STEP("started", AT), STEP("started")]);
   calls = 0;
   const refused = setup({ offer: () => (++calls === 2 ? new Error("timed out") : { code: 0 }) });
   await start(refused, "Start Full access in o/forge: Add a search");
