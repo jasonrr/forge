@@ -2084,12 +2084,12 @@ def test_a_deploy_run_that_still_runs_is_waited_for(deploying, released):
 
 def test_no_deploy_run_waits_five_minutes_then_goes_to_the_check(deploying, released):
     released()
-    later(deploying, 4)
+    deploying.clock[0] = T0 + 299
     release.follow("o/r", release.load("o/r"))
-    assert deploy()["state"] == "following" and "checking_at" not in deploy()
-    later(deploying, 6)
+    assert deploy()["state"] == "following" and "checking_at" not in deploy() and live_checks(deploying) == []
+    deploying.clock[0] = T0 + 300
     release.follow("o/r", release.load("o/r"))
-    assert (deploy()["state"], deploy()["checking_at"], deploy()["run"]) == ("checking", T0 + 360, None)
+    assert (deploy()["state"], deploy()["checking_at"], deploy()["run"]) == ("checking", T0 + 300, None)
 
 
 def test_a_passing_check_marks_every_carried_change_live_once(deploying, released, monkeypatch):
