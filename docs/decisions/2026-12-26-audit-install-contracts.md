@@ -15,3 +15,7 @@ Leave CI policy, migration behavior and the mod unchanged. Test against scratch 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit d57d2e02 — deviation: none — not fixed: none
