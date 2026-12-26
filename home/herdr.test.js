@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { herdrMux } from "./herdr.js";
 
 const ok = (result) => ({ stdout: JSON.stringify({ result }) });
@@ -104,6 +106,17 @@ test("open starts once, in the workspace whose pane is in the folder", async () 
   assert.deepEqual(s.slice(2, 5), ["herdr-start", "w3", "/r/repo"]);
   assert.match(s[5], /^forge-pi-[0-9a-f]{8}$/);
   assert.deepEqual(s.slice(6), ["--", "env", "-u", "FORGE_NEVER_ASK", "pi", "--", "-do it"]);
+});
+
+test("open finds the workspace of a folder that is named through a link", async () => {
+  const real = realpathSync(mkdtempSync(join(tmpdir(), "herdr-"))), link = `${real}/link`;
+  symlinkSync(real, link);
+  try {
+    const f = fx(base({ "pane list": ok({ panes: [{ workspace_id: "w3", cwd: real }] }) }));
+    await herdrMux(f.exec).open({ folder: link, argv: ["pi"] });
+    assert.equal(f.calls.some((c) => c[1] === "workspace"), false);
+    assert.equal(starts(f.calls)[0][3], "w3");
+  } finally { rmSync(real, { recursive: true }); }
 });
 
 test("open makes a workspace named after the folder when no pane is there", async () => {

@@ -1,5 +1,6 @@
 // Web Home's file for the Herdr TUI, the Herdr that runs in a terminal. The Herdr desktop app is herdr-app.js. Nothing types into a terminal here.
 import { randomBytes } from "node:crypto";
+import { realpath } from "node:fs/promises";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KINDS, kindsIn, mustStart, rowsOf, startLine, unsure } from "./terminal.js";
@@ -38,7 +39,8 @@ export function herdrMux(exec, env = {}) {
     kinds: () => kindsIn("herdr", exec, env),
     async open({ folder, argv, task, mode }) {
       const kind = mustStart("herdr", argv, "Herdr");
-      const pane = (await herdr(["pane", "list"])).panes.find((p) => p.cwd === folder);
+      const real = await realpath(folder).catch(() => folder); // herdr gives the resolved path
+      const pane = (await herdr(["pane", "list"])).panes.find((p) => p.cwd === real);
       // A workspace made here stays when the start is refused: the next try finds it.
       const workspace = pane?.workspace_id ?? (await herdr(["workspace", "create", "--cwd", folder, "--label", basename(folder), "--no-focus"])).workspace.workspace_id;
       const label = `forge-${kind}-${randomBytes(4).toString("hex")}`;
