@@ -334,7 +334,8 @@ def end_idle(entry, expected_track=None):
 def end_removed(now=None):
     """End each idle relay whose work is over: its folders are gone, and the run of its worktree is archived and removed.
     Whoever removed it (Home, a skill, a person) only ran git, and Home then has no row to end the agent from. The
-    registry file is kept, so the session id is not lost. One bad record never stops the next relay."""
+    registry file is kept, so the session id is not lost. One bad relay record never stops the
+    next relay. A run record that cannot be read keeps them all: it can be the run that goes on."""
     now = clock() if now is None else now
     owners = None
     for entry in relay.listing():

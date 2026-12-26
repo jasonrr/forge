@@ -110,7 +110,7 @@ function stepOf(lane, row, { here, started = () => false, agents = null }) {
   if (how !== "post") return null;
   // label: the one shown; branch: the one the row's worktree is on. Both are sent back only as a check (POST /next acts when they still hold), never as what runs.
   const it = row.item;
-  return once(tapKey(row), { label: s.label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: s.label }, ...(s.kind === "remove" ? { nokey: true } : {}), ...(s.waiting ? { waiting: true } : {}) }, s.label);
+  return once(tapKey(row), { label: s.label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: s.label, ...(s.waiting ? { waiting: "1" } : {}) }, ...(s.kind === "remove" ? { nokey: true } : {}), ...(s.waiting ? { waiting: true } : {}) }, s.label);
 }
 
 // Every button of a row as data, in the order Home draws them: the step, "Remove worktree", Stop, Try again, Archive, Done. The pages draw their HTML from this list and GET /api/home sends it.
@@ -1205,7 +1205,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { const acts = rowActs(lane, row, here), own = acts.find((a) => a.label === label); at = (own ? own.post === "/next" : acts.some((a) => a.post === "/next")) ? { lane, row } : null; return at; } }
         return null;
       };
-      const r = await core.step(find, { label, branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });
+      const r = await core.step(find, { label, branch: form.get("branch") ?? "", waiting: form.get("waiting") === "1", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) { if (r.done.uncertain) tapped(tapKey(at.row), label); tell({ text: r.done.text, bad: true }); return home; }
       if (r.done.text) { await fresh(here); tell(r.done); return home; } // Home did the step itself (Remove worktree)
@@ -1225,9 +1225,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!picked.size) return gone("No worktree is ticked. Nothing ran.");
       if (picked.size > 200) return gone("That is more than 200 worktrees. Nothing ran.");
       const find = (key) => { for (const lane of core.homeLanes(here).lanes) { const row = lane.key === "done" ? lane.rows.find((x) => x.key === key) : null; if (row) return { lane, row }; } return null; };
-      // A read that fails leaves the agents as they were: one that began to work since then would lose its folder.
-      const look = async () => { await A.look(); if (!A.up("forge") && A.agents(null).some((a) => a.mux === "relay")) throw new Error("the agents could not be read, so nothing ran for it."); };
-      const r = await core.removeMany(find, [...picked.values()], { on: null, call, look });
+      const r = await core.removeMany(find, [...picked.values()], { on: null, call, look: () => A.look() });
       if (r.refused) return gone(r.refused);
       await fresh(here);
       const n = r.removed, k = r.kept.length;

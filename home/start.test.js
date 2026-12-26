@@ -369,6 +369,8 @@ test("a merged track whose relay agent holds an old question offers Remove workt
   assert.deepEqual([a.post, a.nokey, a.waiting], ["/next", true, true]);
   const [line, ...more] = removables((await home(app)).lanes.find((l) => l.key === "done").rows);
   assert.deepEqual([line.value, line.ref, line.waiting, more], [JSON.stringify([a.fields.key, "feat/x", true]), "#5", true, []]);
+  const { waiting, ...old } = a.fields; await app(POST("/next", old)); // the button as it was drawn before the question
+  assert.match(await said(app), /has a new question/); assert.ok(!f.calls.some((c) => c.args.includes("remove")));
   await app(POST("/next", a.fields));
   assert.ok(f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree") && c.args.includes("remove")), await said(app));
 });
@@ -393,8 +395,8 @@ test("POST /remove-worktrees removes each picked worktree of a merged track, and
   assert.match(r.toast.text, /feat.y.*: it has changes that are not committed\./i);
   g = two({}, "/w/feat-y"); await g.app({ ...POST("/remove-worktrees", ["x", "y"].map((n) => ["track", pick(n)])), ...JSONS, gone: () => true }); // the phone lost its connection
   assert.match(await said(g.app), /1 was kept\. .*not committed/); assert.equal(await said(g.app), ""); // the next page says it, once
-  g = two({ up: () => false, agents: () => [{ mux: "relay", address: "ab12", status: "idle", key: "claude", cwd: "/w/feat-x" }] }); r = await post(g.app, [pick("x")]); // the read of the agents failed
-  assert.equal(r.ok, false); assert.match(r.toast.text, /could not be read/); assert.deepEqual(removes(g.f), []);
+  g = two({ missed: () => ["relay"], agents: () => [{ mux: "relay", address: "ab12", status: "idle", key: "claude", cwd: "/w/feat-x" }] }); r = await post(g.app, [pick("x")]); // the read of the agents failed
+  assert.equal(r.ok, false); assert.match(r.toast.text, /could not read its agent now/); assert.deepEqual(removes(g.f), []);
   g = two({}, "/w/feat-x"); r = await post(g.app, [pick("x")]);
   assert.deepEqual([r.ok, r.toast.title], [false, "No worktree was removed."]);
   for (const [tracks, why] of [[[], "No worktree is ticked."], [["{"], "could not be read"], [['["a","b"]'], "could not be read"], [['["a","b",1]'], "could not be read"], [Array.from({ length: 201 }, (_, i) => pick(i)), "more than 200"]]) {

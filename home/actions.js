@@ -45,8 +45,13 @@ async function endAgents(A, it, on) {
 // Removes a track's worktree and its branch with git, and no agent: one that did this stayed open in the main checkout, where the relay lets only one agent run, so every later removal was refused (#915).
 // Never --force and never -D: git keeps a worktree with unsaved files and a branch that is not merged, and Home says why. A track whose HEAD left its run's branch (tracks): the run's branch goes.
 async function removeWorktree(core, A, it, folder, on, call) {
+  // An agent whose state is an old one may work in that folder now. The relay is asked for any run of the engine: one that began since the last good read is in no list.
+  const missed = A.missed();
+  if ((it.agents ?? []).some((a) => missed.includes(a.mux)) || (it.run && missed.includes("relay"))) return { refused: "Home could not read its agent now. Nothing ran." };
   const held = await core.git(["rev-list", "-n", "1", "HEAD", "--not", "--remotes", "--branches"], it.path, on);
   if (!held.ok || held.out) return { refused: held.ok ? "That worktree holds commits that are on no branch. Nothing ran." : "The commits of that worktree could not be read. Nothing ran." };
+  const all = await core.git(["worktree", "list", "--porcelain"], folder, on); // git deletes a worktree inside an ignored folder of this one, and its unsaved files, and says nothing
+  if (!all.ok || all.out.split("\n").some((l) => l.startsWith(`worktree ${it.path}/`))) return { refused: all.ok ? "Another worktree is inside that one. Nothing ran." : "The worktrees could not be read. Nothing ran." };
   call?.say?.("Removing the worktree…");
   const git = async (...args) => { try { const r = await A.exec("git", args, { cwd: folder, on, timeout: 120000 }); const said = (r.stderr ?? "").trim(); return r.code === 0 ? null : /^(?:fatal|error): (.*?);?$/m.exec(said)?.[1] || said.split("\n")[0] || `git exited ${r.code}`; } catch (e) { return String(e?.message ?? e); } }; // null: it worked
   const kept = await git("-c", "status.showUntrackedFiles=normal", "worktree", "remove", it.path); // with that setting on "no", git would take new files along and say nothing
@@ -268,12 +273,13 @@ export const engineActions = (A) => ({
     // label: the step's label the surface showed (a row that now offers another step runs nothing). branch: the branch it showed, for a row with a worktree.
     // root: the main checkout that a design start and a removal work from (default: the item's). done: as for pause; a removal gives its line as text, and no opened.
     // script: the path of hooks/dev-loop.sh (openAgent). agent, model: the pick in the ▾ menu, or null for the track's agent and that kind's own model.
-    async step(find, { label, branch = "", agent = null, model = null, on = null, call, root = null, script = null, loop = null } = {}) {
+    async step(find, { label, branch = "", waiting = false, agent = null, model = null, on = null, call, root = null, script = null, loop = null } = {}) {
       const read = await this.loadMuster(on, call, true), at = find(), a = at ? rowAction(at.lane, at.row) : null, s = a ? (a.remove && a.remove.label === label ? a.remove : a.step) : null;
       if (!s || !STEPS.includes(s.kind)) return { refused: "That row has no step to start now." };
       if (s.label !== label) return { refused: `This row changed. It now shows “${s.label}”. Nothing ran.` };
       const it = at.row.item, folder = s.kind === "agent" ? s.path : root ?? it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
       if (s.kind === "remove") {
+        if (s.waiting && !waiting) return { refused: "Its agent has a new question. Nothing ran." }; // the button was drawn before it
         const no = await refusal(this, read, on, it, branch);
         return no ? { refused: no } : removeWorktree(this, A, it, folder, on, call);
       }

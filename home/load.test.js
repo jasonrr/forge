@@ -18,6 +18,7 @@ export function fake(run = () => ({ code: 0, stdout: "", stderr: "" }), over = {
     readText: async (path) => { throw new Error("no file " + path); },
     folders: async () => ({ groups: [], machines: [], ready: true }),
     agents: () => [],
+    missed: () => [],
     agentKinds: async () => null,
     openAgent: (o) => { opened.push(o); },
     ...over,
@@ -862,6 +863,12 @@ test("step, Remove worktree: Home runs git itself and starts no agent (#915)", a
   for (const said of ["no such relay", "This relay changed tracks. Load the track again."]) assert.equal((await tap(manned, relayed({ code: 1, stdout: said + "\n", stderr: "" }))).r.done.agent, undefined, said); // nothing of this track runs
   x = await tap(manned, (cmd, args) => { if (cmd === "muster" && args[1] === "end") throw Object.assign(new Error("Command failed: muster relay end\nmore"), { killed: true }); return git()(cmd, args); });
   assert.equal(x.r.done.agent, "Its agent did not stop: muster did not answer in 30 s (muster relay end ab12)");
+  // An agent that was not read, and a worktree inside this one: nothing goes.
+  for (const [item, name] of [[manned, "herdr-app"], [aTrack({ merged: true, run: { card: "c9", branch: "feat/x", runState: "live", actor: "cleanup" } }), "relay"]]) {
+    const e = engineOf([], [], git(), { missed: () => [name] }), res = await e.L.step(rowOf(item, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x" });
+    assert.equal(res.refused, "Home could not read its agent now. Nothing ran."); assert.deepEqual(changes(e), []);
+  }
+  for (const inside of [ok("worktree /r\n\nworktree /w/x\n\nworktree /w/x/.claude/worktrees/n\n"), bad]) { x = await tap(merged, git({ list: inside })); assert.match(x.r.refused, /Nothing ran\.$/); assert.deepEqual(changes(x.e), []); }
   assert.match((await tap(merged, git({}, "feat/other"))).r.refused, /^That worktree is now on feat\/other/);
   assert.match((await tap(aTrack({ ahead: 1 }), git(), "flight")).r.refused, /This row changed/);
 });

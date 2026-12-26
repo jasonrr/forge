@@ -452,6 +452,7 @@ const onSubmit = async (e) => {
   const sent = sentOf(form), sentAs = nameOf(form), rowKey = (request ?? form).closest("[data-row]")?.dataset.row, tap = crypto.randomUUID();
   taps.begin(tap, form, by); // the look of the tap, before anything is awaited; every button of the form is off
   if (confirm) running = confirm;
+  if (confirm?.list) for (const box of form.querySelectorAll("input[type=checkbox]")) box.disabled = true; // the ticks are sent: one more would change nothing
   if (start) { starting = form; form.inert = true; update({ said: null }); } // inert: what is typed now would go with the form. said: the last refusal goes, and the button alone says the step
   const result = await send(action, body, tap);
   taps.end(tap, result.ok); // directly after the answer, whatever it is; a question that was answered stays off
@@ -579,7 +580,6 @@ const openRemovals = (from) => {
 };
 // A tick of that list. It is written to the page only, never to state.confirm: answered compares that object, and the focus moves when it changes.
 const tick = (box) => {
-  if (state.confirm === running) return;
   const dlg = box.closest(".dlg"), all = dlg.querySelector("[data-all]"), boxes = [...dlg.querySelectorAll("input[name=track]")];
   if (box === all) for (const b of boxes) b.checked = all.checked;
   const n = boxes.filter((b) => b.checked).length, button = dlg.querySelector("button.danger");

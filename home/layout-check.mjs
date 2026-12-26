@@ -781,6 +781,7 @@ async function main() {
       await settle(); if (await run("!!window.__removed")) lines.push(width + " remove: Enter on a tick sends the list");
       await run(red + ".click()"); await must("the POST runs", "!!window.__removed");
       if ((await run("JSON.stringify(window.__posted)")) !== JSON.stringify([kept])) lines.push(width + " remove: the POST does not hold exactly the ticked track: " + await run("JSON.stringify(window.__posted)"));
+      await must("no tick can change while it runs", "document.querySelectorAll('.dlg.many input:disabled').length === 3");
       await escape(); await must("Escape does not close it while it runs", "!!document.querySelector('.dlg.many') && " + red + ".classList.contains('going')");
       await run("window.__removed()"); await must("it is closed after the answer", "!document.querySelector('.dlg')");
     }

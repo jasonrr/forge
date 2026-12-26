@@ -54,10 +54,11 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
   const NOBODY = "No program opens that agent.";
   const kept = new Map(); // by file name: its last good agents
   const up = new Map(), dirs = new Map(); // by file name, so a read of some files leaves the others as they were
-  let relays = [];
+  let relays = [], missed = []; // missed: the files whose agents the last look did not read: they are as they were
+  const failed = new Set();
   const read = async (m) => {
     const now = await m.look().catch(() => null);
-    if (now?.agents) kept.set(m.name, now.agents);
+    if (now?.agents) { kept.set(m.name, now.agents); failed.delete(m.name); } else failed.add(m.name);
     up.set(m.name, !!now?.up);
     dirs.set(m.name, now?.folders ?? []);
     if (now?.relays) relays = now.relays;
@@ -77,7 +78,7 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
   };
   const poll = async () => { await Promise.all(muxes.filter((m) => m.polled).map(pollOne)); };
   // A page, a tap and a change of another file wait here.
-  const look = async () => { await Promise.all([...muxes.filter((m) => !m.polled).map(read), poll()]); };
+  const look = async () => { await Promise.all([...muxes.filter((m) => !m.polled).map(read), poll()]); missed = muxes.map((m) => m.name).filter((name) => failed.has(name) || polling.has(name)); };
   return {
     exec,
     digest,
@@ -162,6 +163,7 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
       const s = await m.events((c, a) => stream(c, a, env)).catch(() => null); // one file that fails loses no other's stream
       return s ? { name: m.name, stream: s, skipFirst: !!m.eventsStartWithList } : null;
     }))).filter(Boolean),
+    missed: () => missed,
     up: (how) => !!up.get(starter(how)?.name),
     relays: () => relays,
   };
