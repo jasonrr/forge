@@ -149,3 +149,14 @@ test("open: a herdr command before the start that ran out of time is no lost sta
   await assert.rejects(herdrMux(f.exec).open({ folder: "/r/repo", argv: ["pi"] }), (e) => e.message === "Herdr did not answer in time." && !e.killed && !e.signal);
   assert.equal(starts(f.calls).length, 0);
 });
+
+test("look: a pane id of a new server does not get the track of the old one", async () => {
+  let list = ok({ agents: [agent()] }), track = { stdout: "/wt\n" };
+  const f = fx((line) => (line === "herdr agent list" ? list : line.startsWith("muster track") ? track : base()(line))), m = herdrMux(f.exec);
+  assert.equal((await m.look()).agents[0].track, "/wt");
+  list = no("server_not_running");
+  await m.look();
+  list = ok({ agents: [agent()] });
+  track = { code: 3 };
+  assert.equal((await m.look()).agents[0].track, undefined);
+});

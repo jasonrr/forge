@@ -65,6 +65,7 @@ export function orcaMux(exec, env = {}, { fs = { mkdtemp, writeFile, rm }, pause
     says: "Opens in an Orca terminal on your Mac. Has your tools and logins. You can also chat with it here.",
     polled: true, // Orca has no command that streams changes
     async look() {
+      const waiting = [...unseen]; // before the read: one that starts during it is not in these lists
       let terms, ps;
       try {
         [terms, ps] = await Promise.all([orca(["terminal", "list", "--limit", "10000"]), orca(["worktree", "ps", "--limit", "10000"])]);
@@ -79,10 +80,10 @@ export function orcaMux(exec, env = {}, { fs = { mkdtemp, writeFile, rm }, pause
         return t && KINDS.includes(a.agentType) ? [{ address: t.handle, kind: a.agentType, cwd: t.worktreePath, status: STATUS[a.state] ?? "unknown" }] : [];
       });
       // Orca can miss an agent (pi at its trust question). Its terminal is still a row, or a second tap starts another agent in that worktree.
-      for (const a of found) unseen.delete(a.address);
+      const listed = new Set(found.map((a) => a.address));
       const open = new Map([...panes.values()].map((t) => [t.handle, t]));
-      for (const [address, kind] of unseen) {
-        const t = open.get(address);
+      for (const [address, kind] of waiting) {
+        const t = !listed.has(address) && open.get(address);
         if (t) found.push({ address, kind, cwd: t.worktreePath, status: "unknown" }); else unseen.delete(address);
       }
       const agents = await rowsOf(exec, "orca", found, known);

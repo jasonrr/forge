@@ -70,7 +70,7 @@ Known limits of Orca: a task that ends in newlines loses those, and a submodule 
 - T5 commit 06096917 and the `KINDS` list after it — deviation: none — not fixed: none (known limits: a task that ends in newlines loses those in Orca, because `$(cat …)` drops them; a submodule gets the sentence that Orca does not know the repository)
 - T6 commit 221f096d and the link fix after it — deviation: `open` compares the resolved folder, or each start through a link made one more workspace — not fixed: none
 - T7 commit 60795695, 5d7fe6f6 and the wording after them — deviation: the Settings text also says that In Forge keeps the Herdr app; with a draft, a kind that is not proven in a terminal counts as installed for Sandboxed — not fixed: none
-- review commit 45e012e0 — deviation: an agent keeps its last known track while muster cannot prove its owner (exit 2), also in Rex; an agent that Home started in Orca and Orca never listed is a row with status `unknown` while its terminal is open; a command before the start that runs out of time is a plain failure, not a lost start; the task file of a failed Orca start is removed after 10 minutes — not fixed: none
+- review commit 45e012e0 — deviation: an agent keeps its last known track while muster cannot prove its owner (a new exit 3 of `track --resolve`; the hook treats it as 2), also in Rex; an agent that Home started in Orca and Orca never listed is a row with status `unknown` while its terminal is open; a command before the start that runs out of time is a plain failure, not a lost start; the task file of a failed Orca start is removed after 10 minutes — not fixed: none
 
 ## Deviations of PR 3
 

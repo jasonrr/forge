@@ -21,11 +21,11 @@ export function mustStart(mux, argv, label) {
 }
 // A terminal gets its server's environment, so an agent that may ask has FORGE_NEVER_ASK taken out.
 export const startLine = ({ argv, task, mode }) => ["env", ...(mode ? ["FORGE_NEVER_ASK=1"] : ["-u", "FORGE_NEVER_ASK"]), ...(kindOf(argv) === "codex" ? ["sh", START] : []), ...argv, ...(typeof task === "string" && task !== "" ? ["--", task] : [])];
-// The worktree that muster bound to this terminal, "" for none, null when it cannot be told now. pid: the agent's process, when the file knows it.
+// The worktree that muster bound to this terminal, "" for none, null when nobody can say now (exit 3). pid: the agent's process, when the file knows it.
 export async function trackOf(exec, mux, { address, kind, pid }) {
   try {
     const r = await exec("muster", ["track", "--resolve", "--multiplexer", mux, "--pane", address, "--agent", kind, ...(pid ? ["--reporter", String(pid)] : [])]);
-    return r.code === 0 ? r.stdout.trim() : r.code === 1 ? "" : null;
+    return r.code === 0 ? r.stdout.trim() : r.code === 3 ? null : "";
   } catch { return null; }
 }
 // { address, kind, cwd, status, pid? } of a program → the rows of look().

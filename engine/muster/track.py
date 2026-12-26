@@ -1425,17 +1425,20 @@ def track(args):
             if not all((args.multiplexer, args.pane, args.agent)) or not (args.resolve or args.reporter):
                 return 2
             if args.resolve:
-                owner = None
-                if args.reporter is None:
-                    from . import multiplexers
+                # Home asks every 5 s: no binding is no lookup, and a failed lookup is not logged
+                if args.reporter is None and not binding_path(args.multiplexer, args.pane).exists():
+                    return 1
+                try:
+                    if args.reporter is None:
+                        from . import multiplexers
 
-                    # Home asks every 5 s: no binding is no lookup, and a failed lookup is not logged
-                    if not binding_path(args.multiplexer, args.pane).exists():
-                        return 1
-                    try:
                         owner = multiplexers.get(args.multiplexer).track_owner(args.pane, args.agent)
-                    except Exception:  # noqa: BLE001 - any failure to look is "unknown"
-                        return 2
+                    else:
+                        owner = native_owner(args.multiplexer, args.pane, args.agent, args.reporter)
+                except Exception:  # noqa: BLE001 - any failure to look is "unknown"
+                    owner = None
+                if not owner:
+                    return 3  # nobody can say now; 2 is a binding that names no track any more (released, or its worktree is gone)
                 state, path = resolve_binding(args.multiplexer, args.pane, args.agent, args.reporter, None, owner)
                 if path:
                     print(path)

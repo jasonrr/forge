@@ -228,9 +228,13 @@ def test_track_resolve_with_no_reporter(monkeypatch, tmp_path):
     assert track.track(parse(["track", "--resolve", *identity])) == 1
     assert not calls
     binding.write_text("{}")
-    assert track.track(parse(["track", "--resolve", *identity])) == 2
+    assert track.track(parse(["track", "--resolve", *identity])) == 3
     assert calls == [("p", "codex", None)] and not logged
     monkeypatch.setattr(multiplexers.get("orca"), "track_owner", lambda *args: None)
+    assert track.track(parse(["track", "--resolve", *identity])) == 3
+    # a binding that was released: muster knows that this terminal has no track
+    monkeypatch.setattr(multiplexers.get("orca"), "track_owner", lambda *args: {"pid": 7})
+    binding.write_text('{"owner": {"pid": 7}, "track": "/gone", "at": 1, "released": true}')
     assert track.track(parse(["track", "--resolve", *identity])) == 2
     for missing in (identity[2:], identity[:2] + identity[4:], identity[:4]):
         assert track.track(parse(["track", "--resolve", *missing])) == 2
@@ -246,6 +250,9 @@ def test_track_binding_cli_contract(monkeypatch, capsys):
     from muster import track
 
     identity = ["--multiplexer", "orca", "--pane", "p", "--agent", "codex", "--reporter", "42"]
+    monkeypatch.setattr(track, "native_owner", lambda *args: None)
+    assert track.track(parse(["track", "--resolve", *identity])) == 3
+    monkeypatch.setattr(track, "native_owner", lambda *args: {"pid": 42})
     monkeypatch.setattr(track, "resolve_binding", lambda *args: ("bound", "/checkout"))
     assert track.track(parse(["track", "--resolve", *identity])) == 0
     assert capsys.readouterr().out == "/checkout\n"

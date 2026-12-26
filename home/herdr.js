@@ -31,7 +31,9 @@ export function herdrMux(exec, env = {}) {
       try {
         found = (await herdr(["agent", "list"])).agents.filter((a) => KINDS.includes(a.agent));
       } catch (e) {
-        return none(e.code === "server_not_running" || e.code === "ENOENT" ? [] : null);
+        if (e.code !== "server_not_running" && e.code !== "ENOENT") return none(null);
+        known.clear(); // a new server gives the pane ids again
+        return none([]);
       }
       terminals = new Map(found.map((a) => [a.pane_id, a.terminal_id]));
       const agents = await rowsOf(exec, "herdr", found.map((a) => ({ address: a.pane_id, kind: a.agent, cwd: a.foreground_cwd || a.cwd, status: STATUS[a.agent_status] ?? "unknown" })), known);

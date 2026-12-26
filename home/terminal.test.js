@@ -43,13 +43,16 @@ test("trackOf leaves out --reporter with no pid", async () => {
   assert.deepEqual(calls, [["muster", "track", "--resolve", "--multiplexer", "orca", "--pane", "a", "--agent", "pi"]]);
 });
 
-test("rowsOf keeps an agent's track while muster cannot prove its owner, and drops it when there is no binding", async () => {
+test("rowsOf keeps an agent's track while muster cannot prove its owner, and drops it when there is no track", async () => {
   const known = new Map(), list = [{ address: "a", kind: "pi", cwd: "/repo", status: "idle" }];
   const track = async (answer) => (await rowsOf(async () => { if (answer instanceof Error) throw answer; return { stdout: "", ...answer }; }, "orca", list, known))[0].track;
-  assert.equal(await track({ code: 2 }), undefined);
-  assert.equal(await track({ code: 0, stdout: "/repo/wt\n" }), "/repo/wt");
-  assert.equal(await track({ code: 2 }), "/repo/wt");
-  assert.equal(await track(new Error("killed")), "/repo/wt");
-  assert.equal(await track({ code: 1 }), undefined);
-  assert.equal(await track({ code: 2 }), undefined);
+  const bound = { code: 0, stdout: "/repo/wt\n" };
+  assert.equal(await track({ code: 3 }), undefined);
+  for (const none of [{ code: 1 }, { code: 2 }]) { // 2: the binding was released, or its worktree is gone
+    assert.equal(await track(bound), "/repo/wt");
+    assert.equal(await track({ code: 3 }), "/repo/wt");
+    assert.equal(await track(new Error("killed")), "/repo/wt");
+    assert.equal(await track(none), undefined);
+    assert.equal(await track({ code: 3 }), undefined);
+  }
 });

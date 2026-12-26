@@ -202,3 +202,15 @@ test("open: the task of a start that failed is removed 10 minutes later", async 
   t.mock.timers.tick(1);
   assert.deepEqual(gone, [join(tmpdir(), "forge-task-x")]);
 });
+
+test("look: a start during a read keeps its row for the next read", async () => {
+  let go, terminals = [];
+  const f = fx((line) => (line.startsWith("orca terminal list") ? ok({ terminals }) : line.startsWith("orca worktree ps") ? ok({ worktrees: [] }) : base()(line)));
+  const exec = async (cmd, args, o) => { const r = await f.exec(cmd, args, o); if (args[1] === "ps" && !go) await new Promise((done) => { go = done; }); return r; };
+  const m = orcaMux(exec, {}, { fs: noFs, pause: async () => {} }), first = m.look();
+  await open(m);
+  go();
+  assert.deepEqual((await first).agents, []);
+  terminals = [term("new")];
+  assert.equal((await m.look()).agents.length, 1);
+});
