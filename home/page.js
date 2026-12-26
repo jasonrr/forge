@@ -234,6 +234,12 @@ input[type=text],input[type=search]{flex:1}textarea{display:block;width:100%;hei
 .opt{display:flex;align-items:baseline;gap:8px;min-width:0;cursor:pointer}.opt .hint{flex:1;min-width:0;font-size:12px;color:var(--muted)}.opt b{font-weight:500}
 .line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pad{padding:12px 20px}.pad p{margin:0 0 10px}
 .dlg.small>form{display:block}.confirm{display:flex;flex-direction:column;gap:10px}.confirm p{margin:0;white-space:break-spaces;overflow-wrap:anywhere}.confirm .hint{flex:none}.confirm .field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}.confirm .line{margin-top:6px}
+.hrm{display:flex;max-width:920px;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}.hrm p{margin:0}@media(max-width:639px){.hrm .hb{min-height:44px}}
+.dlg.many>form{display:flex;flex:1;flex-direction:column;min-height:0}.many .confirm{min-height:0}.many .confirm>*{flex:none}.many ul{margin:0;padding:0;overflow-y:auto;list-style:none}.many .confirm>ul{flex:0 1 auto;min-height:0}.many li{border-top:1px solid var(--border)}
+.many li label{display:grid;grid-template-columns:13px minmax(0,1fr) auto 48px 32px;gap:11px;align-items:start;min-height:36px;padding:8px 0;cursor:pointer}.mall{display:flex;gap:11px;align-items:center;min-height:36px;margin:0 -20px -10px;padding:0 20px;border-top:1px solid var(--border);background:var(--raised);font-weight:600;cursor:pointer}
+.many input[type=checkbox]{width:13px;height:13px}.many li input{margin-top:2px}.mti{overflow-wrap:anywhere}.mti small{display:block;color:var(--you)}.mrp,.mrf,.mag{color:var(--muted)}.mag{text-align:right}
+@media(min-width:521px){.dlg.many{width:min(620px,calc(100vw - 24px));height:auto;max-height:calc(100dvh - 24px)}}
+@media(max-width:520px){.many li label{grid-template-columns:13px minmax(0,1fr) 44px;min-height:44px}.mrp,.mag{display:none}.mall{min-height:44px;margin-inline:calc(-1*var(--s-4));padding-inline:var(--s-4)}}
 #app,#page{display:contents}
 .reply:not([open]){flex:none}.reply[open]{order:9;flex:1 0 100%}.reply summary{list-style:none;color:var(--muted)}.reply summary::-webkit-details-marker{display:none}.reply form{display:flex;margin-top:8px}.reply input[type=text]{flex:1}
 button.you,.btn.you{background:var(--you);color:#161618}button.you:hover,.btn.you:hover{background:var(--you);opacity:.9}

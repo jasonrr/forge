@@ -129,6 +129,8 @@ function build(png, dir) {
   d.worktrees.push({ path: "/w/bare", branch: "feat/bare", main: false }); d.docs["/w/bare"] = { design: null, plan: null, designText: null };
   d.worktrees.push({ path: "/w/done", branch: "feat/done", main: false }); d.docs["/w/done"] = { design: null, plan: null, designText: null };
   d.prs.push({ id: "P13", number: 13, title: "A change that is merged", body: "", url: "https://github.com/o/forge/pull/13", isDraft: false, state: "MERGED", mergedAt: new Date().toISOString(), headRefName: "feat/done" });
+  d.worktrees.push({ path: "/w/done-2", branch: "feat/done-2", main: false }); d.docs["/w/done-2"] = { design: null, plan: null, designText: null };
+  d.prs.push({ id: "P14", number: 14, title: "A second change that is merged, with a title that is long enough to wrap in the list of worktrees on a phone and in the dialog", body: "", url: "https://github.com/o/forge/pull/14", isDraft: false, state: "MERGED", mergedAt: new Date().toISOString(), headRefName: "feat/done-2" });
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
   const check = { refused: null, from: "2c6b177", to: "6fbf37b", now: null, update: true, will: ["Forge checkout", "Claude Code plugin", "Codex plugin", "muster"], hand: ["pi: the checkout at /Users/someone/" + "long-directory/".repeat(8) + "forge has local changes; run git status there"], same: ["omp plugin"] };
@@ -742,6 +744,34 @@ async function main() {
       const at = await run("(({ x, y, width, height }) => [x + width / 2, y + height / 2])(" + open + ".getBoundingClientRect())");
       for (const clickCount of [1, 2]) { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount }); await new Promise((r) => setTimeout(r, 90)); }
       if (!(await run("!!document.querySelector('.dlg')"))) lines.push(width + " update: a double tap closes the box again");
+    }
+    // The list of finished worktrees on Done this week: its ticks, its one box for all, Escape and the focus, and a POST with what is ticked, which keeps the dialog until the answer.
+    for (const width of [1280, 390]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 900 });
+      await send("Page.navigate", { url: base + "/done" });
+      const button = "document.querySelector('button[data-remove-worktrees]')", red = "document.querySelector('.dlg.many button.danger')", box = (i) => "document.querySelectorAll('.dlg.many input[name=track]')[" + i + "]", all = "document.querySelector('.dlg.many [data-all]')";
+      const must = async (what, cond) => { await until(cond); if (!(await run(cond))) lines.push(width + " remove: " + what); };
+      const escape = async () => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await settle(); };
+      const open = async () => { await run(button + "?.click()"); await must("the list opens with 2 ticked lines", "document.querySelectorAll('.dlg.many input[name=track]:checked').length === 2 && " + red + "?.textContent === 'Remove 2 worktrees'"); await until("document.querySelector('.dlg.many').getAnimations().length === 0"); };
+      await must("the button is there", "!!" + button);
+      await open();
+      for (const l of await run("(" + inPage + ")(" + width + ",'remove')")) lines.push(width + " remove: " + l);
+      if (shots) writeFileSync(join(shots, "remove-" + width + "x844.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      await run(box(0) + ".click()");
+      await must("one unticked: the red button, the heading and All say so", red + ".textContent === 'Remove 1 worktree' && document.querySelector('.dlg.many h1').textContent === 'Remove 1 worktree?' && " + all + ".indeterminate");
+      await run(all + ".click()"); await must("All ticks every line", "document.querySelectorAll('.dlg.many input[name=track]:checked').length === 2");
+      await run(all + ".click()"); await must("nothing ticked: the red button is off", red + ".disabled && !document.querySelector('.dlg.many input[name=track]:checked')");
+      await escape(); await must("Escape closes it and the focus is on the button again", "!document.querySelector('.dlg') && document.activeElement === " + button);
+      await open();
+      await run("(() => { const f = window.fetch; window.fetch = (u, o) => (u === '/remove-worktrees' ? new Promise((done) => { window.__posted = [...o.body].filter(([k]) => k === 'track').map(([, v]) => v); window.__removed = () => done(new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json' } })); }) : f(u, o)); })()");
+      const kept = await run(box(1) + ".value");
+      await run(box(0) + ".click()"); await run(box(1) + ".focus()");
+      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+      await settle(); if (await run("!!window.__removed")) lines.push(width + " remove: Enter on a tick sends the list");
+      await run(red + ".click()"); await must("the POST runs", "!!window.__removed");
+      if ((await run("JSON.stringify(window.__posted)")) !== JSON.stringify([kept])) lines.push(width + " remove: the POST does not hold exactly the ticked track: " + await run("JSON.stringify(window.__posted)"));
+      await escape(); await must("Escape does not close it while it runs", "!!document.querySelector('.dlg.many') && " + red + ".classList.contains('going')");
+      await run("window.__removed()"); await must("it is closed after the answer", "!document.querySelector('.dlg')");
     }
     for (const width of [1650, 1280, 1100, 1099, 390]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 900 });
@@ -1458,7 +1488,7 @@ async function main() {
     await size(390, 600);
     await sure("narrowing hides no draft issue filter", "!document.querySelector('.hsearch').checkVisibility() && " + issuesShown + " === 12");
     await size(390, 600); await go("/backlog?repo=/r/forge", "document.querySelectorAll('#bl li').length === 12");
-    await sure("Done counts across repos", "document.querySelector('.hviews [data-view=done] .num')?.textContent === '1'");
+    await sure("Done counts across repos", "document.querySelector('.hviews [data-view=done] .num')?.textContent === '2'");
     await hitFilter(".hglass", editing); await send("Input.insertText", { text: "number 2" });
     await hitFilter(".htop h1", "document.querySelector('.hviews').checkVisibility() && !document.querySelector('.hsearch [name=q]').value && document.querySelectorAll('#bl li:not([hidden])').length === 12");
     await hitFilter(".hrepos", "document.querySelector('#repos').open");

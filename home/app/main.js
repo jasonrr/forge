@@ -1,6 +1,6 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect, useLayoutEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, takeable, pairsOf, withPicture, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, toTab, trackScreen, chatShown, streamOf, actsHere } from "./logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, takeable, pairsOf, withPicture, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, toTab, trackScreen, chatShown, streamOf, actsHere, screenOf, removeAsk, removeWords } from "./logic.js";
 import { Assistant, Lists, Toasts, Confirm, Start, UpdateBox, Shortcuts } from "./views.js";
 import { drafts as chatDrafts, pastedFrom, uploadPicture } from "./chat.js";
 import { tapsOf, held, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
@@ -358,7 +358,7 @@ const popUp = (patch) => {
   box(patch);
   say({ tone: "stop", title: patch.said, text: [patch.phase === "reload" ? "Load the page again when you have sent it." : "", ...(patch.hand ?? [])].filter(Boolean).join(" · "), sticky: true });
 };
-let opener = null, startOpen = false, boxOpen = false, shortcutsOpen = false; // the link that opened Start work (or the button that opened the Update box), and whether each is drawn
+let opener = null, startOpen = false, boxOpen = false, shortcutsOpen = false, removalsOpen = false; // the link that opened Start work (or the button that opened the Update box or the list of worktrees), and whether each is drawn
 // Start work closed, whatever closed it: the focus goes back to what opened it, else (that is gone, hidden, or it was opened by an address) to the page's heading.
 const focusBack = () => {
   if (opener?.isConnected) opener.focus();
@@ -514,6 +514,8 @@ const onClick = (e) => {
   }
   const help = e.target.closest("button[data-shortcuts]");
   if (help) return openShortcuts(help);
+  const many = e.target.closest("button[data-remove-worktrees]");
+  if (many) return openRemovals(many);
   const b = e.target.closest("button[data-open], button[data-theme-to], button[data-rail-to]");
   if (b?.dataset.themeTo) return setTheme(b.dataset.themeTo);
   if (b?.dataset.railTo) return setRail(b.dataset.railTo);
@@ -567,6 +569,27 @@ const openShortcuts = (from) => {
   update({ shortcuts: shortcutActions() });
 };
 
+// The list of the finished tracks that still have a worktree, made from the rows on screen (Done this week).
+const openRemovals = (from) => {
+  if (dialogOn(state)) return;
+  const rows = screenOf(shownAt(baseOf(state.route), state.under, fits).at, { home: state.home }).groups?.[0].rows ?? [], confirm = removeAsk(rows, state.home?.here?.root ?? "");
+  if (!confirm) return;
+  opener = from;
+  update({ confirm });
+};
+// A tick of that list. It is written to the page only, never to state.confirm: answered compares that object, and the focus moves when it changes.
+const tick = (box) => {
+  if (state.confirm === running) return;
+  const dlg = box.closest(".dlg"), all = dlg.querySelector("[data-all]"), boxes = [...dlg.querySelectorAll("input[name=track]")];
+  if (box === all) for (const b of boxes) b.checked = all.checked;
+  const n = boxes.filter((b) => b.checked).length, button = dlg.querySelector("button.danger");
+  all.checked = n === boxes.length;
+  all.indeterminate = n > 0 && n < boxes.length;
+  button.disabled = !n;
+  button.firstChild.nodeValue = removeWords(n); // the text nodes are Preact's own: they stay
+  dlg.querySelector("h1").firstChild.nodeValue = removeWords(n) + "?";
+};
+
 // Home's keys. The selection is the row's key in sessionStorage, so a load and new data keep it.
 const rowEls = () => [...root.querySelectorAll("[data-row]:not(.fopen)")].filter((e) => !e.hidden); // a row that the search box hides is not walked; .fopen is the open part of a token of the Floor
 const mark = (key, moved = false) => { // moved: the person moved the selection; only then is it stored and scrolled to, so data that drops the row for a moment does not forget it
@@ -601,7 +624,7 @@ const onTabKey = (e, tab) => {
 const onKey = (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
   if (root.querySelector(".hpicker[open]")) return;
-  if (dialogOn(state)) { if (e.key === "Escape") { e.preventDefault(); closeDialog(); } if (e.key === "Enter" && e.target.matches?.(".wq")) e.preventDefault(); return; } // Enter in the issue search would press Start
+  if (dialogOn(state)) { if (e.key === "Escape") { e.preventDefault(); closeDialog(); } if (e.key === "Enter" && e.target.matches?.(".wq")) e.preventDefault(); if (e.key === "Enter" && e.target.matches?.(".dlg.many input")) e.preventDefault(); return; } // Enter in the issue search would press Start, and on a tick of the list of worktrees it would remove them
   const at = (sel) => e.target.closest?.(sel) ?? null, tab = at("[role=tab]"), search = at(".hsearch input");
   if (search && e.key === "Escape") {
     if (!search.value) { e.preventDefault(); finishSearch(); }
@@ -802,7 +825,7 @@ function App() {
       }
     }, true);
     for (const m of [systemDark, ...wides.values()]) m.addEventListener("change", () => update({}));
-    root.addEventListener("change", (e) => { if (e.target.matches("[type=radio], [type=checkbox]")) typed.note(e.target); /* a text says each change by input; its last change comes while its form is being taken away, half of it gone, and would be kept under no form's name */ if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); if (e.target.matches("input[data-pics]")) { addPictures([...e.target.files]); e.target.value = ""; /* the same file can be picked again */ } });
+    root.addEventListener("change", (e) => { if (e.target.matches(".dlg.many input[type=checkbox]")) tick(e.target); if (e.target.matches("[type=radio], [type=checkbox]")) typed.note(e.target); /* a text says each change by input; its last change comes while its form is being taken away, half of it gone, and would be kept under no form's name */ if (e.target.matches("select[data-pick], [type=checkbox][data-pick]")) pickBy(e.target); if (e.target.matches("input[data-pics]")) { addPictures([...e.target.files]); e.target.value = ""; /* the same file can be picked again */ } });
     document.addEventListener("paste", onPaste);
     for (const type of ["dragover", "drop"]) document.addEventListener(type, onDrag);
     setInterval(() => {
@@ -868,6 +891,8 @@ function App() {
     boxOpen = !!box?.open;
     if (shortcutsOpen && !shortcuts && !dialog) focusBack();
     shortcutsOpen = !!shortcuts;
+    if (removalsOpen && !dialog) focusBack();
+    removalsOpen = !!confirm?.list;
     if (confirm) root.querySelector(".dlg:not(.upd) .line [data-close]").focus(); // the Update box is drawn before it
     else if (dialog && !root.querySelector(".dlg").contains(document.activeElement)) (root.querySelector(".dlg [data-first]") ?? root.querySelector(".dlg [data-close]")).focus(); // Start's text box, else what closes the dialog
     if (dialog && filled) root.querySelector(".wis [aria-pressed=true]")?.scrollIntoView({ block: "nearest" }); // the issue it was opened for

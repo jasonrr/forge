@@ -335,6 +335,13 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false, find 
   if (at.needs && !shown.length) return { kind: "quiet", ...(why === null ? { title: "Nothing needs you." } : { title: "Can't tell what needs you.", text: why }), act: { label: "Show all tracks", href: placeHref(toNeeds(at)) } };
   return { kind: "rows", groups: at.group === "status" ? byStatus(shown, at.needs || narrowed, why) : byRepo(shown, shownRepos(home, repo), at.needs || narrowed, why) };
 }
+// The done tracks whose worktree can go, as the list's lines. A track of another machine has no acts here. value: what the page showed, for POST /remove-worktrees to check.
+export const removables = (rows) => rows.flatMap((row) => { const a = row.machine ? null : row.acts.find((x) => x.label === "Remove worktree" && x.post === "/next" && !x.off);
+  return a ? [{ value: JSON.stringify([a.fields.key, a.fields.branch ?? "", !!a.waiting]), title: row.title, repo: row.t.repo?.label ?? "", ref: row.t.pr?.number ? `#${row.t.pr.number}` : "", last: row.t.last, waiting: !!a.waiting }] : []; });
+export const removeWords = (n) => `Remove ${n} worktree${n === 1 ? "" : "s"}`;
+// The confirm that main.js opens for them: it is made here and not by the server, and it stays as it was when it opened, whatever the page reads meanwhile.
+export const removeAsk = (rows, repo) => { const list = removables(rows); return list.length ? { action: "/remove-worktrees", fields: { repo }, label: removeWords(list.length), title: removeWords(list.length) + "?",
+  text: "This deletes each folder, and its branch when git says it is merged, and stops its agent in Forge. A folder with changes that are not committed is kept. Files that git ignores, such as .env, go with their folder.", list } : null; };
 // The Floor: the list's own groups by repository, each with its rows in six columns by phase. A row whose phase is not known stands in the first one, and says so.
 export const columnOf = (row) => row.t.phase?.at ?? 0;
 export const floorOf = (groups) => groups.map((g) => ({ ...g, columns: PHASES.map((_, i) => g.rows.filter((r) => columnOf(r) === i)) }));

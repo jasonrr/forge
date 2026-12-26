@@ -8,7 +8,7 @@ import { fakeCore, seed } from "./fake.js";
 import { orcaMux } from "./orca.js";
 import { repoIcon, REFUSED, PLACES, NO_KIND, NO_OPENER, NONE_PROVEN, noPlace, notHere } from "./model.js";
 import { CSS } from "./page.js";
-import { startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, unanswered } from "./app/logic.js";
+import { startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, unanswered, removables } from "./app/logic.js";
 
 const here = { root: "/r/forge", on: null };
 const setup = (over = {}, run, pictures) => {
@@ -367,6 +367,8 @@ test("a merged track whose relay agent holds an old question offers Remove workt
   f.store.get("forge.muster.").files.runs.push({ card: "c3", backend: "files", kind: "full-access", runState: "live", actor: "cleanup", state: "merged", title: "X", repo: "o/forge", clone: "/r/forge", branch: "feat/x", pr: "https://github.com/o/forge/pull/5", at: Math.floor(Date.now() / 1000) });
   const a = (await home(app)).lanes.flatMap((l) => l.rows).flatMap((r) => r.acts).find((x) => x.label === "Remove worktree");
   assert.deepEqual([a.post, a.nokey, a.waiting], ["/next", true, true]);
+  const [line, ...more] = removables((await home(app)).lanes.find((l) => l.key === "done").rows);
+  assert.deepEqual([line.value, line.ref, line.waiting, more], [JSON.stringify([a.fields.key, "feat/x", true]), "#5", true, []]);
   await app(POST("/next", a.fields));
   assert.ok(f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree") && c.args.includes("remove")), await said(app));
 });

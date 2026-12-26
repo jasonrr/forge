@@ -114,6 +114,8 @@ All repos opens a searchable list with repository icons and counts for Working a
 
 On Home and Done, typing searches the title, branch, repository and issue or pull request number. `screenOf` applies every filter before making groups. List, Floor and the keys use the same rows. `searchTracks` adds a history entry for the first edit and replaces it while typing. On a phone the search box takes the place of both bars above the keyboard. Done leaves the query in the filter row.
 
+Done this week says how many of the tracks on screen still have a worktree on this machine, with **Remove worktrees…** (`removables` in `logic.js`: a row of this machine that offers Remove worktree now; the filter and the search narrow them; no button at zero). It opens one dialog that lists them, all ticked, with one box for all. A track whose agent holds a question says so. The list stays as it was at the tap, whatever new data says. `POST /remove-worktrees` sends the ticked ones, and the server checks each again before it removes it. Design: `docs/decisions/2026-12-26-remove-finished-worktrees.md`.
+
 ## Rows of other machines
 
 `machines` in `/api/home` has one entry for each `--link`, with its rows (`machines.js`). `lanesOf` in `logic.js` is the one place that puts them with this machine's rows, so the lists, the Floor, the filters, the search and the counts all have them. `rowAt` reads `lanes` only: a worktree of another machine can have the same path as one here.
