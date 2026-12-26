@@ -99,6 +99,12 @@ test("the groups: by status in the page's order, by repository with what needs t
   for (const r of rows) if (iconOf(r)) assert.ok(iconOf(r) in ICONS, iconOf(r));
 });
 
+test("the switch List or Floor is there when only another machine has rows: a Floor always has its way back", () => {
+  const row = { ...ROW(T("work"), { key: "@x a", lane: "flight" }), machine: "mini", old: false, acts: [], href: "https://mini.example/track?path=%2Fw" }, home = HOME([], { repos: [], machines: [{ name: "mini", why: null, note: null, reading: false, old: false, at: null, rows: [row] }] });
+  const list = all(html`<${Lists} at=${{ ...AT, shape: "floor" }} home=${home} width=${1600} />`);
+  assert.deepEqual([list.filter((n) => has(n, "floor")).length, list.filter((n) => n.props["data-flip"] === "View").length], [1, 1]);
+});
+
 test("startOff: Start work is off with its reason when there is nothing to start in, or no place can open an agent; an engine that does not answer turns nothing off", () => {
   assert.equal(startOff(HOME([])), null);
   assert.equal(startOff(HOME([], { engineDown: true })), null); // a Full access start needs no engine
@@ -577,6 +583,7 @@ test("a machine that is not read in full: nothing is said to be quiet, and one l
     [{ why: "it did not answer in time.", at: 1e12 - 5 * 60000 }, "Can’t read mini: it did not answer in time. Its rows are old: last read 5m ago."],
     [{ why: "x.", at: 1e12 }, "Can’t read mini: x. Its rows are old: last read just now."],
     [{ reading: true }, "Reading the work of mini…"],
+    [{ old: true, at: 1e12 - 3600000 }, "Reading the work of mini…"], // nobody had a page open: the next read is on its way
     [{ note: "a read failed" }, "mini can’t read all of its work: a read failed"],
   ]) {
     const m1 = { name: "mini", why: null, note: null, reading: false, at: null, ...m };

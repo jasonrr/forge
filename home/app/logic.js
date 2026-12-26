@@ -244,13 +244,13 @@ const shownRepos = (home, repo) => (home?.repos ?? []).filter((r) => !repo || r.
 // Why Home cannot know what is there (a gh that failed, a run list that is not complete), or null. Then no text says that nothing is.
 const unsure = (home) => {
   if (home && !home.countKnown) return home.warns[0] ?? (home.loaded ? "a read failed" : "Home is still loading");
-  const m = home?.machines?.find((m) => m.why || m.note || m.reading);
+  const m = home?.machines?.find((m) => m.why || m.note || m.reading || m.old); // old with no why: nobody had a page open, and the next read is on its way
   return m ? "the work of " + m.name + " is not known" : null;
 };
 // What Home says about a machine it reads (--link), or null when its rows are new and whole. m: an entry of home.machines.
 export const machineSays = (m, now = Date.now()) => {
   const when = ago(m.at, now), from = !m.at ? " Its work is not shown." : ` Its rows are old: last read ${when === "now" ? "just now" : when + " ago"}.`;
-  return m.why ? `Can’t read ${m.name}: ${m.why}${from}` : m.reading ? `Reading the work of ${m.name}…` : m.note ? `${m.name} can’t read all of its work: ${m.note}` : null;
+  return m.why ? `Can’t read ${m.name}: ${m.why}${from}` : m.reading || m.old ? `Reading the work of ${m.name}…` : m.note ? `${m.name} can’t read all of its work: ${m.note}` : null;
 };
 // How many tracks need the person, as [number, what to say beside it or null]. n: talliesOf's.
 export const needsSay = (n, home) => { const why = unsure(home); return why === null ? [String(n), null] : n ? [n + "+", "Can't tell if more needs you: " + why] : ["?", "Can't tell what needs you: " + why]; };
@@ -450,7 +450,7 @@ export const toggled = (route, path) => (openOf(route) ? toClosed(route) : path 
 export const selectedOf = (rows, route, saved) => { const { path } = openOf(route) ?? {}; return path ? rows.find((r) => r.path === path)?.key ?? "" : saved; }; // "": the open track has no row here, so no row is selected and Enter does nothing
 // What stands where the track is drawn: the track itself or one screen that says why not, so it is never blank and never another track. data: GET /api/track's last answer for this track. gone: the server said that it is not there. failed: the last read got no answer.
 export function trackScreen({ path, data = null, gone = false, failed = false }) {
-  if (!path) return { kind: "none", title: "Nothing to show here.", text: "This row has no track page. What you can do with it is in the row." };
+  if (!path) return { kind: "none", title: "Nothing to show here.", text: "This row has no track page on this machine. What you can do with it is in the row." };
   if (gone) return { kind: "gone", title: "This track is gone.", text: "It was paused, merged or removed." };
   if (data) return { kind: "track" };
   return failed ? { kind: "failed", title: "Could not load the track.", text: "Web Home did not answer." } : { kind: "loading", title: "Loading" };
