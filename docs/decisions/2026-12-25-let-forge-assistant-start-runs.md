@@ -49,3 +49,4 @@ None.
 
 - T1 commit e8c6b247 — deviation: a start proposed by a turn that has ended is refused, also when the next turn runs — not fixed: none
 - T2 commit 52ff1c9c — deviation: Start uses the primary button style; the run type says so when the repository's own line could not be read; an unanswered take opens the offer again — not fixed: none
+- review commit ffdb211a — deviation: a start that is being launched keeps its own outcome when a newer one is proposed (refused then reads as replaced); Send and Stop work while a tapped start opens its agent; a long brief is refused before redaction; an unanswered outcome is said twice — not fixed: none
