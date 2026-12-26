@@ -1275,6 +1275,11 @@ test("nextStep: pr, focus, remove, agent", () => {
   assert.equal(nextStep(t({ agents: [{ status: "working", address: "t1" }] })).label, "Open agent");
   const m = t({ merged: true }); s = nextStep(m);
   assert.deepEqual(s, { kind: "remove", label: "Remove worktree" });
+  const live = { kind: "full-access", backend: "files", runState: "live", actor: "cleanup" }, relay = (status) => ({ status, address: "r1", mux: "relay" });
+  assert.deepEqual(nextStep(t({ merged: true, run: live, agents: [relay("blocked")] })), { kind: "remove", label: "Remove worktree", waiting: true });
+  assert.equal(nextStep(t({ merged: true, run: live, agents: [relay("blocked"), { status: "done", address: "t1", mux: "herdr-app" }] })).kind, "remove");
+  for (const o of [{ agents: [relay("blocked"), relay("working")] }, { agents: [relay("blocked"), { status: "unknown", address: "t9", mux: "tmux" }] }, { agents: [{ status: "blocked", address: "t1", mux: "herdr-app" }] }, { agents: [relay("blocked")], run: null }, { agents: [relay("blocked")], merged: false }])
+    assert.equal(nextStep(t({ merged: true, run: live, ...o })).kind, "focus", JSON.stringify(o));
   s = nextStep(t({})); assert.equal(s.kind, "agent"); assert.equal(s.label, nextLabel5(t({}))); assert.deepEqual(s.task, { skill: "start", args: "--build-in current-session" });
 });
 
@@ -1661,6 +1666,11 @@ test("toastOf: refused, failed and done results; a confirm or nothing is no toas
   assert.deepEqual(toastOf({ done: { text: "Sent", bad: false } }), { tone: "done", title: "Sent", text: "", sticky: false });
   assert.deepEqual(toastOf({ text: "Sent" }), { tone: "done", title: "Sent", text: "", sticky: false });
   assert.deepEqual(toastOf({ text: "boom", bad: true }), { tone: "stop", title: "That failed", text: "boom", sticky: true });
+  assert.equal(toastOf({ done: { text: "Worktree removed. Its agent did not stop: x", bad: false, agent: "Its agent did not stop: x" } }).sticky, true);
+  const many = { title: "2 worktrees removed. 1 was kept.", text: "X: why" };
+  assert.deepEqual(toastOf({ ...many, part: true }), { tone: "stop", ...many, sticky: true });
+  assert.deepEqual(toastOf(many), { tone: "done", ...many, sticky: false });
+  assert.deepEqual(toastOf({ ...many, bad: true }), { tone: "stop", ...many, sticky: true });
   for (const x of [{ confirm: "Merge now?" }, null, undefined, {}, 3]) assert.equal(toastOf(x), null);
 });
 test("EMPTY: the words of the empty places", () => {

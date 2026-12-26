@@ -110,7 +110,7 @@ function stepOf(lane, row, { here, started = () => false, agents = null }) {
   if (how !== "post") return null;
   // label: the one shown; branch: the one the row's worktree is on. Both are sent back only as a check (POST /next acts when they still hold), never as what runs.
   const it = row.item;
-  return once(tapKey(row), { label: s.label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: s.label }, ...(s.kind === "remove" ? { nokey: true } : {}) }, s.label);
+  return once(tapKey(row), { label: s.label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: s.label, ...(s.waiting ? { waiting: "1" } : {}) }, ...(s.kind === "remove" ? { nokey: true } : {}), ...(s.waiting ? { waiting: true } : {}) }, s.label);
 }
 
 // Every button of a row as data, in the order Home draws them: the step, "Remove worktree", Stop, Try again, Archive, Done. The pages draw their HTML from this list and GET /api/home sends it.
@@ -121,7 +121,7 @@ export function actsOf(lane, row, { here, up, why = NO_OPENER, tab = up ? null :
   const withChat = (a) => (chat && step?.focus ? { ...a, chat } : a);
   const a = stepOf(lane, row, { here, started, agents }), o = rowAction(lane, row, here), r = removeAct(a, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
   const off = up ? null : why, step = !a ? null : a.done ? a : a.href ? { label: a.label, cls: "btn", href: a.href } : a.post === "/focus" ? { label: a.label, focus: { ...a.fields, ...extra }, ...(a.raise ? { raise: true } : {}) }
-    : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(a.nokey ? { nokey: true } : { pick: true }) };
+    : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(a.nokey ? { nokey: true } : { pick: true }), ...(a.waiting ? { waiting: true } : {}) };
   return [withChat(offAct(step, step?.focus ? tab : off)),
     r && { ...r, fields: { ...r.fields, ...extra } },
     o.stop && { label: o.stop, post: "/stop", fields: { ...f, label: o.stop }, nokey: true },
@@ -223,7 +223,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const paths = await Promise.all(ids.map((id) => pathOf(dir, id)));
     return paths.includes(null) ? { no: `Picture ${paths.indexOf(null) + 1} is missing. Remove it and add it again.` } : { paths }; // its number: the page still draws each one
   };
-  // One at a time, for what makes or changes a checkout, opens an agent or reads everything again (/start, /next, /pause, /doc, /terminal, /refresh), and for the release origin's answer.
+  // One at a time, for what makes or changes a checkout, opens an agent or reads everything again (/start, /next, /remove-worktrees, /pause, /doc, /terminal, /refresh), and for the release origin's answer.
   // refuse(text): the answer to a tap that comes while another action runs.
   const act = async (fn, refuse) => {
     if (busy) return refuse("Another action is running. Wait, then try again.");
@@ -656,6 +656,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
   // A POST that asked for JSON gets JSON: what the page flow would redirect, ask or draw. Its toast travels in the answer, so the next page does not show it again.
   // It runs inside the tap's own store: a tap that said nothing of its own worked, and an older message that waits in `said` stays for the next page.
+  // gone(): the connection of the tap was lost, so nobody got its answer. Its message then waits in `said` too: after a long tap it is the only word of what was kept.
   const asJson = (r) => {
     if (r.headers?.["content-type"] === JSON_HEAD["content-type"]) return r;
     const json = (body) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(body) });
@@ -666,7 +667,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const answer = async (req) => {
     if (req.method !== "POST" || req.release || !wantsJson(req)) return route(req);
     const own = { said: null, id: tapId(req.form.get("tap")), step: null };
-    running.add(own); try { return await tap.run(own, async () => asJson(await route(req))); } finally { running.delete(own); }
+    running.add(own); try { return await tap.run(own, async () => asJson(await route(req))); } finally { if (own.said && req.gone?.()) said = own.said; running.delete(own); }
   };
   // An update or a restart passes a shut gate: while a run is on it only answers ok, so a second device follows the same work. A check would start a command that the restart cuts off.
   return async (req) => {
@@ -1204,13 +1205,31 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { const acts = rowActs(lane, row, here), own = acts.find((a) => a.label === label); at = (own ? own.post === "/next" : acts.some((a) => a.post === "/next")) ? { lane, row } : null; return at; } }
         return null;
       };
-      const r = await core.step(find, { label, branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });
+      const r = await core.step(find, { label, branch: form.get("branch") ?? "", waiting: form.get("waiting") === "1", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) { if (r.done.uncertain) tapped(tapKey(at.row), label); tell({ text: r.done.text, bad: true }); return home; }
       if (r.done.text) { await fresh(here); tell(r.done); return home; } // Home did the step itself (Remove worktree)
       tapped(tapKey(at.row), label, r.done.opened);
       await fresh(here);
       tell(startedText(r.done.folder)); // after the read: a read that failed says so in the same place, and the agent did start
+      return home;
+    }, gone);
+    // Many finished worktrees at once, from the list on Done this week. Each track is the key and the branch that the page showed: a check, never a path that runs.
+    if (method === "POST" && path === "/remove-worktrees") return act(async () => {
+      const here = hereOf(form), picked = new Map();
+      for (const text of form.getAll("track")) {
+        let one = null; try { one = JSON.parse(text); } catch { /* not ours */ }
+        if (!Array.isArray(one) || one.length !== 3 || typeof one[0] !== "string" || typeof one[1] !== "string" || typeof one[2] !== "boolean") return gone("That list could not be read. Nothing ran.");
+        picked.set(one[0], { key: one[0], branch: one[1], waiting: one[2] });
+      }
+      if (!picked.size) return gone("No worktree is ticked. Nothing ran.");
+      if (picked.size > 200) return gone("That is more than 200 worktrees. Nothing ran.");
+      const find = (key) => { for (const lane of core.homeLanes(here).lanes) { const row = lane.key === "done" ? lane.rows.find((x) => x.key === key) : null; if (row) return { lane, row }; } return null; };
+      const r = await core.removeMany(find, [...picked.values()], { on: null, call, look: () => A.look() });
+      if (r.refused) return gone(r.refused);
+      await fresh(here);
+      const n = r.removed, k = r.kept.length;
+      tell({ title: (n ? `${n} worktree${n === 1 ? "" : "s"} removed.` : "No worktree was removed.") + (n && k ? ` ${k} ${k === 1 ? "was" : "were"} kept.` : ""), text: [...r.kept, ...r.left].join("\n"), bad: !n, part: k + r.left.length > 0 });
       return home;
     }, gone);
     // A refused start. The app keeps its form. A form posted with no JSON header (an old page that was left open) goes back to Start with its values in the address, and the app draws them.
@@ -1244,7 +1263,7 @@ function handler(app, opts) {
     const send = (status, headers, body, own) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": opts.release ? RELEASE_CSP : own ?? CSP }); response.end(body); };
     let url;
     try { url = new URL(request.url, "http://x"); } catch { return send(400, { "content-type": "text/plain; charset=utf-8" }, "Bad address."); }
-    const req = { method: request.method, path: url.pathname, query: url.searchParams, form: new URLSearchParams(""), headers: request.headers, release: opts.release === true };
+    const req = { method: request.method, path: url.pathname, query: url.searchParams, form: new URLSearchParams(""), headers: request.headers, release: opts.release === true, gone: () => response.destroyed };
     const no = gate(req, opts);
     if (no) return send(no.status, { "content-type": "text/plain; charset=utf-8" }, no.body);
     // a local server's gate has checked that the host is its own name: 127.0.0.1 or localhost

@@ -471,6 +471,12 @@ def flush(args=None):
         track.sweep()
     except Exception as error:  # noqa: BLE001 - the Full access sweep never stops a flush
         log(f"track sweep: {error}")
+    try:
+        from . import serve  # lazy: serve imports track, which imports runs
+
+        serve.end_removed()  # after the sweep, which archives the run of a removed worktree
+    except Exception as error:  # noqa: BLE001 - a relay left behind never stops a flush
+        log(f"relay sweep: {error}")
     release.tick()  # never raises; in a repo with no rule set it reads local files only
     from . import assistant, inbox, relay  # lazy: only this needs them
 

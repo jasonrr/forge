@@ -269,7 +269,7 @@ test("POST /refresh waits its turn behind a start", async () => {
 test("a tap refused as busy keeps its repository", async () => {
   const { app, first, go } = await slowStart();
   const form = new URLSearchParams("repo=/r/forge&issue=8");
-  for (const path of ["/refresh", "/next", "/answer", "/reply", "/approve", "/archive", "/activated", "/stop", "/focus", "/pause"]) assert.equal((await app(rq({ method: "POST", path, form }))).headers.location, "/?repo=%2Fr%2Fforge", path);
+  for (const path of ["/refresh", "/next", "/answer", "/reply", "/approve", "/archive", "/activated", "/stop", "/focus", "/pause", "/remove-worktrees"]) assert.equal((await app(rq({ method: "POST", path, form }))).headers.location, "/?repo=%2Fr%2Fforge", path);
   assert.equal((await app(rq({ method: "POST", path: "/start", form }))).headers.location, "/start?repo=%2Fr%2Fforge&issue=8");
   go(); await first;
 });

@@ -200,6 +200,12 @@ def worktree_presence(run):
     return "unavailable"
 
 
+def moved(run):
+    """Whether git still holds the run's worktree at another path: `git worktree move` keeps the git dir, and its nonce."""
+    common = git_path(Path(run.get("clone") or run["launch"]["clone"]), "--git-common-dir")
+    return any(file.read_text().strip() == run["nonce"] for file in common.glob("worktrees/*/muster-card.nonce"))
+
+
 def branch_refusal(run):
     """Explain why this worktree cannot take a terminal action on the recorded branch."""
     try:

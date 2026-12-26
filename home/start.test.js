@@ -8,7 +8,7 @@ import { fakeCore, seed } from "./fake.js";
 import { orcaMux } from "./orca.js";
 import { repoIcon, REFUSED, PLACES, NO_KIND, NO_OPENER, NONE_PROVEN, noPlace, notHere } from "./model.js";
 import { CSS } from "./page.js";
-import { startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, unanswered } from "./app/logic.js";
+import { startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, unanswered, removables } from "./app/logic.js";
 
 const here = { root: "/r/forge", on: null };
 const setup = (over = {}, run, pictures) => {
@@ -359,6 +359,60 @@ test("Remove worktree is a nokey button; Start is not", async () => {
   g.f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: at, updatedAt: at, body: "" }];
   const a = rowOf(await home(g.app), "t::/w/feat-x").acts[0];
   assert.deepEqual([a.label, a.nokey], ["Remove worktree", true]);
+});
+
+test("a merged track whose relay agent holds an old question offers Remove worktree, marked waiting", async () => {
+  const { f, app } = setup({ agents: () => [{ mux: "relay", address: "ab12", status: "blocked", key: "claude", cwd: "/w/feat-x" }] }, gitOk), at = new Date().toISOString();
+  f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: at, updatedAt: at, body: "" }];
+  f.store.get("forge.muster.").files.runs.push({ card: "c3", backend: "files", kind: "full-access", runState: "live", actor: "cleanup", state: "merged", title: "X", repo: "o/forge", clone: "/r/forge", branch: "feat/x", pr: "https://github.com/o/forge/pull/5", at: Math.floor(Date.now() / 1000) });
+  const a = (await home(app)).lanes.flatMap((l) => l.rows).flatMap((r) => r.acts).find((x) => x.label === "Remove worktree");
+  assert.deepEqual([a.post, a.nokey, a.waiting], ["/next", true, true]);
+  const [line, ...more] = removables((await home(app)).lanes.find((l) => l.key === "done").rows);
+  assert.deepEqual([line.value, line.ref, line.waiting, more], [JSON.stringify([a.fields.key, "feat/x", true]), "#5", true, []]);
+  const { waiting, ...old } = a.fields; await app(POST("/next", old)); // the button as it was drawn before the question
+  assert.match(await said(app), /has a new question/); assert.ok(!f.calls.some((c) => c.args.includes("remove")));
+  await app(POST("/next", a.fields));
+  assert.ok(f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree") && c.args.includes("remove")), await said(app));
+});
+
+test("POST /remove-worktrees removes each picked worktree of a merged track, and keeps the rest with a reason", async () => {
+  const at = new Date().toISOString(), pr = (n, branch) => ({ number: n, title: branch, url: `https://github.com/o/forge/pull/${n}`, state: "MERGED", isDraft: false, headRefName: branch, mergedAt: at, updatedAt: at, body: "" });
+  // Two merged tracks, /w/feat-x and /w/feat-y. refuse: the path git keeps.
+  const two = (over = {}, refuse) => {
+    const g = setup(over, (cmd, args) => (cmd === "git" && args.includes("remove") && args.at(-1) === refuse ? { code: 128, stderr: "fatal: it contains modified or untracked files" } : { code: cmd === "git" || cmd === "muster" ? 0 : 1 })), d = g.f.core.repos[0].data;
+    d.worktrees.push({ path: "/w/feat-y", branch: "feat/y", main: false }); d.docs["/w/feat-y"] = d.docs["/w/feat-x"]; d.ages["/w/feat-y"] = d.ages["/w/feat-x"]; d.ahead["/w/feat-y"] = 1;
+    d.prs = [pr(5, "feat/x"), pr(6, "feat/y")];
+    return g;
+  };
+  const pick = (name, waiting = false) => JSON.stringify([`t::/w/feat-${name}`, `feat/${name}`, waiting]);
+  const post = async (app, tracks) => JSON.parse((await app({ ...POST("/remove-worktrees", [["repo", "/r/forge"], ...tracks.map((t) => ["track", t])]), ...JSONS })).body);
+  const removes = (f) => f.calls.filter((c) => c.cmd === "git" && c.args.includes("remove")).map((c) => c.args.at(-1));
+  let g = two(), r = await post(g.app, [pick("x"), pick("y"), pick("x")]); // the same track twice goes once
+  assert.deepEqual([r.ok, r.toast], [true, { tone: "done", title: "2 worktrees removed.", text: "", sticky: false }]);
+  assert.deepEqual(removes(g.f), ["/w/feat-x", "/w/feat-y"]); assert.equal(g.f.opened.length, 0);
+  g = two({}, "/w/feat-y"); r = await post(g.app, [pick("x"), pick("y")]);
+  assert.deepEqual([r.ok, r.toast.title, r.toast.tone], [true, "1 worktree removed. 1 was kept.", "stop"]);
+  assert.match(r.toast.text, /feat.y.*: it has changes that are not committed\./i);
+  g = two({}, "/w/feat-y"); await g.app({ ...POST("/remove-worktrees", ["x", "y"].map((n) => ["track", pick(n)])), ...JSONS, gone: () => true }); // the phone lost its connection
+  assert.match(await said(g.app), /1 was kept\. .*not committed/); assert.equal(await said(g.app), ""); // the next page says it, once
+  g = two({ missed: () => ["relay"], agents: () => [{ mux: "relay", address: "ab12", status: "idle", key: "claude", cwd: "/w/feat-x" }] }); r = await post(g.app, [pick("x")]); // the read of the agents failed
+  assert.equal(r.ok, false); assert.match(r.toast.text, /could not read its agent now/); assert.deepEqual(removes(g.f), []);
+  g = two({}, "/w/feat-x"); r = await post(g.app, [pick("x")]);
+  assert.deepEqual([r.ok, r.toast.title], [false, "No worktree was removed."]);
+  for (const [tracks, why] of [[[], "No worktree is ticked."], [["{"], "could not be read"], [['["a","b"]'], "could not be read"], [['["a","b",1]'], "could not be read"], [Array.from({ length: 201 }, (_, i) => pick(i)), "more than 200"]]) {
+    g = two(); r = await post(g.app, tracks);
+    assert.equal(r.ok, false); assert.ok((r.toast.title + r.toast.text).includes(why), why); assert.deepEqual(g.f.calls.filter((c) => c.cmd === "git"), []);
+  }
+  g = two(); g.f.core.repos[0].data.prs = []; g.f.core.repos[0].data.ahead["/w/feat-x"] = 0; // an empty track offers Remove worktree on Home, and is not done
+  r = await post(g.app, [pick("x"), pick("gone")]);
+  assert.equal(r.ok, false); assert.deepEqual(removes(g.f), []);
+  g = two({ agents: () => [{ mux: "relay", address: "ab12", status: "blocked", key: "claude", cwd: "/w/feat-x" }] });
+  g.f.store.get("forge.muster.").files.runs.push({ card: "c3", backend: "files", kind: "full-access", runState: "live", actor: "cleanup", state: "merged", title: "X", repo: "o/forge", clone: "/r/forge", branch: "feat/x", pr: "https://github.com/o/forge/pull/5", at: Math.floor(Date.now() / 1000) });
+  r = await post(g.app, [pick("x", true)]);
+  assert.equal(r.ok, true, r.toast.text);
+  const end = g.f.calls.findIndex((c) => c.cmd === "muster" && c.args[1] === "end");
+  assert.deepEqual(g.f.calls[end]?.args, ["relay", "end", "ab12", "--track", "/w/feat-x"]);
+  assert.ok(end > g.f.calls.findIndex((c) => c.cmd === "git" && c.args.includes("remove")));
 });
 
 test("POST /next refuses a Start that is off now, also when the row has a live Remove worktree", async () => {

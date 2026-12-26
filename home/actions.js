@@ -29,20 +29,42 @@ async function startAgent(core, read, on, it, branch, folder, call, start) {
   try { return { done: { text: null, bad: false, folder, opened: await start() } }; }
   catch (e) { return { done: e?.uncertain ? { text: e.message, bad: true, uncertain: true } : { text: `The agent did not start: ${e?.message ?? e}`, bad: true } }; } // uncertain: the agent may run
 }
+// Stops the relay agents of a worktree that is gone: nothing on Home leads to them any more. --track: one that moved to another worktree is refused. An agent in a terminal stays: the terminal is the person's.
+async function endAgents(A, it, on) {
+  const left = [];
+  // The command stands in the line: the row is gone, so no button on Home can try again.
+  const no = (a, why) => left.push(`${why} (muster relay end ${a.address})`);
+  for (const a of (it.agents ?? []).filter((x) => x.mux === "relay" && (x.track ?? it.path) === it.path)) {
+    try {
+      const r = await A.exec("muster", ["relay", "end", a.address, "--track", it.path], { on, timeout: 30000 }), said = (r.stdout || r.stderr || "").trim().split("\n")[0];
+      if (r.code !== 0 && !/no such relay|changed track/.test(said)) no(a, said || `muster exited ${r.code}`); // ended already, or at work in another worktree now: nothing to stop here
+    } catch (e) { no(a, e?.killed ? "muster did not answer in 30 s" : String(e?.message ?? e).split("\n")[0]); }
+  }
+  return left.length ? `Its agent did not stop: ${left.join(" · ")}` : null;
+}
 // Removes a track's worktree and its branch with git, and no agent: one that did this stayed open in the main checkout, where the relay lets only one agent run, so every later removal was refused (#915).
 // Never --force and never -D: git keeps a worktree with unsaved files and a branch that is not merged, and Home says why. A track whose HEAD left its run's branch (tracks): the run's branch goes.
 async function removeWorktree(core, A, it, folder, on, call) {
+  // An agent whose state is an old one may work in that folder now. The relay is asked for any run of the engine: one that began since the last good read is in no list.
+  const missed = A.missed();
+  if ((it.agents ?? []).some((a) => missed.includes(a.mux)) || (it.run && missed.includes("relay"))) return { refused: "Home could not read its agent now. Nothing ran." };
   const held = await core.git(["rev-list", "-n", "1", "HEAD", "--not", "--remotes", "--branches"], it.path, on);
   if (!held.ok || held.out) return { refused: held.ok ? "That worktree holds commits that are on no branch. Nothing ran." : "The commits of that worktree could not be read. Nothing ran." };
+  const all = await core.git(["worktree", "list", "--porcelain"], folder, on); // git deletes a worktree inside an ignored folder of this one, and its unsaved files, and says nothing
+  if (!all.ok || all.out.split("\n").some((l) => l.startsWith(`worktree ${it.path}/`))) return { refused: all.ok ? "Another worktree is inside that one. Nothing ran." : "The worktrees could not be read. Nothing ran." };
   call?.say?.("Removing the worktree…");
   const git = async (...args) => { try { const r = await A.exec("git", args, { cwd: folder, on, timeout: 120000 }); const said = (r.stderr ?? "").trim(); return r.code === 0 ? null : /^(?:fatal|error): (.*?);?$/m.exec(said)?.[1] || said.split("\n")[0] || `git exited ${r.code}`; } catch (e) { return String(e?.message ?? e); } }; // null: it worked
   const kept = await git("-c", "status.showUntrackedFiles=normal", "worktree", "remove", it.path); // with that setting on "no", git would take new files along and say nothing
   if (kept) return { done: { text: `The worktree was not removed: ${/modified or untracked files/.test(kept) ? "it has changes that are not committed." : kept}`, bad: true } };
+  const agent = await endAgents(A, it, on);
+  const gone = (text, branch = null) => ({ done: { text: agent ? `${text} ${agent}` : text, bad: false, ...(agent ? { agent } : {}), ...(branch ? { branch } : {}) } });
   const b = it.run?.branch ?? it.branch;
-  if (!b || b === "(detached)") return { done: { text: "Worktree removed.", bad: false } };
+  if (!b || b === "(detached)") return gone("Worktree removed.");
   const stays = await git("branch", "-d", b);
-  if (/ not found\.?$/.test(stays ?? "")) return { done: { text: "Worktree removed.", bad: false } }; // the branch was gone already
-  return { done: { text: stays ? `Worktree removed. Branch ${b} stays: ${stays}` : `Worktree removed. Branch ${b} deleted.`, bad: false } };
+  if (/ not found\.?$/.test(stays ?? "")) return gone("Worktree removed."); // the branch was gone already
+  if (!stays) return gone(`Worktree removed. Branch ${b} deleted.`);
+  const why = `Branch ${b} stays: ${stays}`;
+  return gone(`Worktree removed. ${why}${agent && !why.endsWith(".") ? "." : ""}`, why);
 }
 export const engineActions = (A) => ({
     // One answer to a request. input: { allow } | { deny, message? } | { text } | { picks: [label | [labels]] }, or a function that gives it for the request as
@@ -251,15 +273,41 @@ export const engineActions = (A) => ({
     // label: the step's label the surface showed (a row that now offers another step runs nothing). branch: the branch it showed, for a row with a worktree.
     // root: the main checkout that a design start and a removal work from (default: the item's). done: as for pause; a removal gives its line as text, and no opened.
     // script: the path of hooks/dev-loop.sh (openAgent). agent, model: the pick in the ▾ menu, or null for the track's agent and that kind's own model.
-    async step(find, { label, branch = "", agent = null, model = null, on = null, call, root = null, script = null, loop = null } = {}) {
+    async step(find, { label, branch = "", waiting = false, agent = null, model = null, on = null, call, root = null, script = null, loop = null } = {}) {
       const read = await this.loadMuster(on, call, true), at = find(), a = at ? rowAction(at.lane, at.row) : null, s = a ? (a.remove && a.remove.label === label ? a.remove : a.step) : null;
       if (!s || !STEPS.includes(s.kind)) return { refused: "That row has no step to start now." };
       if (s.label !== label) return { refused: `This row changed. It now shows “${s.label}”. Nothing ran.` };
       const it = at.row.item, folder = s.kind === "agent" ? s.path : root ?? it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
       if (s.kind === "remove") {
+        if (s.waiting && !waiting) return { refused: "Its agent has a new question. Nothing ran." }; // the button was drawn before it
         const no = await refusal(this, read, on, it, branch);
         return no ? { refused: no } : removeWorktree(this, A, it, folder, on, call);
       }
       return startAgent(this, read, on, it, branch, folder, call, () => this.openAgent(folder, s.task, { agent, on, model, script, loop, ...(s.kind === "design" ? {} : { track: it }) }));
+    },
+    // Many worktrees, one after another: the check and the removal of `step` for each. picked: [{ key, branch, waiting }] as the page showed them. find(key): { lane, row } as the data has it now, or null.
+    // look(): reads the agents again, before each one. The engine is read once: a read takes seconds, and an agent that began since then shows in look().
+    // Gives { refused } (nothing ran) or { removed, kept, left }: kept, a line for each worktree that is still there; left, one for each agent that did not stop and each branch that stays.
+    async removeMany(find, picked, { on = null, call, root = null, look = async () => {} } = {}) {
+      const read = await this.loadMuster(on, call, true), no = this.unread(on, read);
+      if (no) return { refused: no };
+      const kept = [], left = []; let removed = 0;
+      for (const [i, { key, branch, waiting }] of picked.entries()) {
+        call?.say?.(`Removing worktree ${i + 1} of ${picked.length}…`);
+        let name = branch || "A track";
+        try {
+          await look();
+          const at = find(key), it = at?.row.item, s = at ? rowAction(at.lane, at.row).step : null;
+          name = at?.row.title ?? name;
+          if (s?.kind !== "remove") { kept.push(`${name}: its row changed, so nothing ran for it.`); continue; }
+          if (s.waiting && !waiting) { kept.push(`${name}: its agent has a new question.`); continue; } // the list did not show it
+          const why = await refusal(this, read, on, it, branch);
+          const r = why ? { refused: why } : await removeWorktree(this, A, it, root ?? it.root, on, null);
+          if (r.refused || r.done.bad) { kept.push(`${name}: ${(r.refused ?? r.done.text).replace("The worktree was not removed: ", "")}`); continue; }
+          removed++;
+          for (const why of [r.done.branch, r.done.agent]) if (why) left.push(`${name}: ${why}`);
+        } catch (e) { kept.push(`${name}: ${e?.message ?? e}`); }
+      }
+      return { removed, kept, left };
     },
 });

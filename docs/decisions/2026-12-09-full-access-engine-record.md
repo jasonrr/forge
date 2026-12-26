@@ -1,5 +1,7 @@
 # A Full access run has an engine record
 
+> Superseded in part (2026-12-26): cleanup never ends an agent of this kind. `muster flush` ends an idle relay after its run is archived and its worktree is removed (`serve.end_removed`).
+
 > Superseded in part (2026-12-25): tracking consent is independent of routing; absent `tracking:` retains the former routing-based default.
 
 > Superseded in part (2026-12-23): a hook that only reports. A Claude's Stop with a plain-text question is blocked once, so that the agent asks it in its dialog (`hooks/AGENTS.md`).
