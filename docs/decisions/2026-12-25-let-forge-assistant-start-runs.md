@@ -48,3 +48,4 @@ None.
 ## Deviations
 
 - T1 commit e8c6b247 — deviation: a start proposed by a turn that has ended is refused, also when the next turn runs — not fixed: none
+- T2 commit 52ff1c9c — deviation: Start uses the primary button style; the run type says so when the repository's own line could not be read; an unanswered take opens the offer again — not fixed: none
