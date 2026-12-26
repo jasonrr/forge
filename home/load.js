@@ -346,7 +346,7 @@ export function createLoader(A) {
     },
     // A draft's Sandboxed start: the engine makes the worktree (through its multiplexer), the card and the pane. It always runs on files, where Home can answer.
     // The engine removes the draft it took.
-    async draftRun({ root, on, draft, agent, mode, say, call }) {
+    async draftRun({ root, on, draft, agent, mode, say, call, willLaunch }) {
       say("Reading the draft…");
       const branch = draftBranch(draft.plan ? await A.readText(`${root}/${draft.plan}`, on) : null, draft.slug);
       if (await this.hasBranch(root, on, branch) || await this.onOrigin(root, on, branch)) return { ok: false, message: `The branch ${branch} already exists. Name another in the plan's header.` }; // the engine's worktree code would reuse its work or refuse after making a card
@@ -354,6 +354,7 @@ export function createLoader(A) {
       if (!m?.starts) return { ok: false, message: "Nothing on this machine can start a run now. Pick Terminal or In Forge." };
       say("Starting the run…");
       const [cmd, args] = musterCmd(runArgv({ root, branch, title, from, file, kind: kindFor(agent.key), mode: m.has.includes("mode") ? mode : null }));
+      willLaunch?.();
       const r = await A.exec(cmd, args, { cwd: root, on, timeout: 600000 }); // it returns once the first role has its brief
       if (r.code !== 0) return { ok: false, message: (r.stderr || r.stdout || "The run did not start.").trim().split("\n").pop().replace(/^muster launch: /, "") };
       let launched; try { launched = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { // the run exists: a second Start would launch a duplicate

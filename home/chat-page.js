@@ -378,10 +378,10 @@ export const chatTab = ({ place, relay }) => {
   const normal = `Message ${place.assistant ? "the assistant" : relay.kind}…${term && c.hint ? " " + c.hint : ""}`, ph = off ?? normal;
   const dis = off === null ? "" : " disabled", working = relay.state === "working";
   const stopOff = working && !c?.stop ? "" : " disabled";
-  const intro = place.assistant === "general" ? "Ask about connected projects or request a test." : place.assistant ? "Ask about this run, or say “Tell the worker to …” to send an instruction." : term ? EMPTY.chatTextTerm : EMPTY.chatText(relay.kind);
+  const intro = place.assistant === "general" ? "Ask about connected projects, request a test, or say “Start Sandboxed in owner/repo: #123” to start work." : place.assistant ? "Ask about this run, or say “Tell the worker to …” to send an instruction." : term ? EMPTY.chatTextTerm : EMPTY.chatText(relay.kind);
   return `<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>${esc(EMPTY.chatTitle)}</h3><p>${esc(intro)}</p></div><div id="chat" class="chat" data-chat="${esc(relay.id)}"></div>${liveHtml("")}<div id="decision"></div></div>
 <button type="button" id="latest" class="jump" hidden>Jump to latest</button>
-<div class="compose"><p class="said bad" id="said" hidden></p><div id="queued" class="qlist"></div>${statusHtml(relay.state, relay.why, term ? tp : place)}
+<div class="compose"><p class="said bad" id="said" role="status" hidden></p><div id="queued" class="qlist"></div>${statusHtml(relay.state, relay.why, term ? tp : place)}
 <form id="interrupt" hidden method="post" action="/chat/stop">${hidden(place)}</form>
 <div class="chatmeta">${metaPiece(chatState(relay)).html}<span class="mono" id="reconnecting" role="status" hidden>Reconnecting…</span></div>
 <div class="shell"><form method="post" action="/chat/send">${hidden(place)}<div id="thumbs" class="thumbs" role="list" hidden></div><div class="entry" id="entry">
