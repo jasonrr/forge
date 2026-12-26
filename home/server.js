@@ -545,8 +545,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script, loop, how, mode });
           return done(startedText(repo.root, how).text, opened, null, "Opened an agent to continue the draft.");
         }
-        opening = true;
-        const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say, call });
+        const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say, call, willLaunch: () => { opening = true; } });
         if (r.ok === false) return back(r.message);
         return done(r.message ?? `The run started on the branch ${r.branch}. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.`, null, r.worktree);
       }

@@ -278,3 +278,23 @@ test("Assistant reports a refused engine launch and links to Home", async () => 
   assert.equal(s.commands("launch").length, 1);
   assert.deepEqual(s.commands("relay"), []);
 });
+
+test("a timed-out draft branch check leaves the launch available to retry", async () => {
+  const s = setup(), exec = s.A.exec;
+  let fail = true;
+  s.A.exec = async (cmd, args, opts) => {
+    if (fail && cmd === "git" && args.includes("ls-remote")) {
+      fail = false;
+      throw Object.assign(new Error("branch check timed out"), { killed: true, signal: "SIGTERM" });
+    }
+    return exec(cmd, args, opts);
+  };
+  const command = "Start Sandboxed in o/forge: draft web-home";
+  const receipt = await start(s, command);
+  assert.equal(receipt.ok, false);
+  assert.equal(receipt.lost, undefined);
+  assert.equal(receipt.said, "branch check timed out");
+  assert.deepEqual(s.commands("launch"), []);
+  assert.equal((await start(s, command)).ok, true);
+  assert.equal(s.commands("launch").length, 1);
+});
