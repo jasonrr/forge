@@ -11,7 +11,7 @@ const Q = (extra = "at=track") => rq({ path: "/events", query: new URLSearchPara
 const HOME = () => rq({ path: "/events", query: new URLSearchParams("repo=/r/forge&at=home") });
 
 // A track with a design file that a test changes through files.design. git answers the HEAD log path; a test gives another run to change it.
-const setup = ({ changedCode = () => false, watch = true, run = () => ({}), git = { code: 0, stdout: "/r/forge/.git/worktrees/feat-x/logs/HEAD\n" } } = {}) => {
+const setup = ({ changedCode = () => false, watch = true, links = [], readHome, run = () => ({}), git = { code: 0, stdout: "/r/forge/.git/worktrees/feat-x/logs/HEAD\n" } } = {}) => {
   const files = { design: "# One" }, follows = [], timers = [];
   const f = fakeCore({ readText: async (p) => { if (p === "/w/feat-x/docs/decisions/x.md") return files.design; throw new Error("no file " + p); } },
     (cmd, args) => (cmd === "git" && args.includes("--git-path") ? git : run(cmd, args)));
@@ -21,7 +21,7 @@ const setup = ({ changedCode = () => false, watch = true, run = () => ({}), git 
   const every = (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length - 1; };
   const never = (id) => { timers[id].cleared = true; };
   const loads = []; const load = f.core.loadMuster; f.core.loadMuster = async (...a) => { loads.push(a); return load(...a); };
-  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x", watch: watch ? fw : null, every, never, changedCode });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x", watch: watch ? fw : null, every, never, changedCode, links, readHome });
   return { f, app, files, follows, timers, loads };
 };
 const open = async (app, req = Q()) => {
@@ -394,4 +394,26 @@ test("the 5 s timer: a multiplexer read that hangs holds back no news of the eng
   await wait(30);
   assert.equal(changes(c), before + 1);
   c.close();
+});
+
+test("a stream says changed when a machine's rows change, and not after a read that gave the same", async () => {
+  let at = 0, let_, answer, fail = false;
+  const held = new Promise((r) => { let_ = r; }), real = Date.now;
+  const t = { status: { group: "work", sub: null }, repo: { root: "/r", label: "forge" }, line: "Building" };
+  answer = () => ({ loaded: true, countKnown: true, repos: [], lanes: [{ key: "flight", rows: [{ key: "k", lane: "flight", title: "A change", t }] }] });
+  Date.now = () => real() + at; // before createApp: the machines take the clock then
+  try {
+    const s = setup({ links: [{ name: "studio", url: "https://studio.example:8802" }], readHome: async () => { await held; if (fail) throw new Error("down"); return answer(); } });
+    const c = await open(s.app, HOME()), tick = async () => { at += 20000; await s.timers[0].fn(); await wait(20); return changes(c); };
+    assert.equal(changes(c), 1); // the first digest's
+    let_(); await wait(20);
+    assert.equal(changes(c), 2);
+    assert.equal(await tick(), 2);
+    t.line = "Testing";
+    assert.equal(await tick(), 3);
+    fail = true;
+    assert.equal(await tick(), 4);
+    assert.equal(await tick(), 4);
+    c.close();
+  } finally { Date.now = real; }
 });

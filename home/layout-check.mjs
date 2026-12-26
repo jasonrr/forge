@@ -121,7 +121,7 @@ function build(png, dir) {
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
   const check = { refused: null, from: "2c6b177", to: "6fbf37b", now: null, update: true, will: ["Forge checkout", "Claude Code plugin", "Codex plugin", "muster"], hand: ["pi: the checkout at /Users/someone/" + "long-directory/".repeat(8) + "forge has local changes; run git status there"], same: ["omp plugin"] };
   const update = { state: () => ({ boot: "b1", off: null, run: null }), check: async () => check, running: () => false, start() {} };
-  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", update, links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", update, links: [{ name: "mini", url: "https://mini.example" }], readHome: async () => hooks.machine ?? { loaded: true, countKnown: true, repos: [], lanes: [] }, watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
   // Keep writes in memory. The server contract has its own tests with fake external commands.
   const settings = { first: false, saved: null };
   function settingsResponse(req) {
@@ -376,7 +376,7 @@ async function main() {
   if (shots) mkdirSync(shots, { recursive: true });
   const lines = [];
   if (part !== "interactions") await check(chrome, layout);
-  if (part !== "layout") { await check(chrome, assistantWalk); await check(chrome, interactions); await check(chrome, settingsWalk); }
+  if (part !== "layout") { await check(chrome, assistantWalk); await check(chrome, interactions); await check(chrome, settingsWalk); await check(chrome, machinesWalk); }
   for (const l of new Set(lines)) console.log(l);
   return lines.length ? 1 : 0;
 
@@ -510,6 +510,34 @@ async function main() {
       await need("General chat reconnect at " + width, marker("General test results") + " && " + composer + "?.value === ''");
       if (!a.sent.slice(before + 1).some(([id, text]) => id === "assistant-general" && text === "--text=General draft")) lines.push("General send did not resume at " + width);
     }
+  }
+
+  // The rows of another machine (--link), with a long title: its name is in sight in each view, and its title leads to its own Home.
+  async function machinesWalk({ seeded, base, events, send, run, until, settle }) {
+    const row = (key, lane, group, title) => ({ key, lane, title, href: "/track?repo=%2Fr&path=%2Fw%2F" + key, url: null, deliveries: [], t: { repo: { root: "/m/forge", label: "forge" }, branch: "feat/" + key, status: { group, sub: group === "needs" ? "answer" : null }, line: "it says what it does", phase: { at: 2, word: "Building" }, plan: null, issue: 636, runs: { where: "terminal", model: null }, pr: null, last: Date.now(), activity: null } });
+    seeded.hooks.machine = { loaded: true, countKnown: true, repos: [{ root: "/m/forge", label: "forge", url: null }], lanes: [{ key: "needs", rows: [row("far-asks", "needs", "needs", "A very long title of work on the other machine that must not push its name out of the row, however narrow the window is")] }, { key: "flight", rows: [row("far-works", "flight", "work", "Works there")] }, { key: "done", rows: [row("far-done", "done", "done", "Merged there, with a title that is also long enough to fill the whole line of a list")] }] };
+    for (const [width, path] of [[390, "/"], [390, "/done"], [1280, "/"], [1280, "/?view=floor"], [1280, "/done"]]) {
+      const what = "machine " + width + " " + path + ": ";
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 900 });
+      await send("Emulation.setTouchEmulationEnabled", { enabled: width < 900 });
+      events.length = 0;
+      await send("Page.navigate", { url: base + path });
+      await until("!!document.querySelector('[data-row*=far-] .hmc')", 7000);
+      await settle();
+      const seen = await run("(() => { const rows = [...document.querySelectorAll('[data-row*=far-]')]; return { n: rows.length, names: rows.filter((r) => { const m = r.querySelector('.hmc'), b = m?.getBoundingClientRect(), o = r.getBoundingClientRect(); return m?.checkVisibility() && m.textContent === '· mini' && b.width > 20 && b.left >= o.left - 0.5 && b.right <= o.right + 0.5; }).length, away: rows.filter((r) => r.querySelector('a.htt, a.hti')?.href.startsWith('https://mini.example/')).length }; })()");
+      if (seen.n !== (path === "/done" ? 1 : 2) || seen.names !== seen.n || seen.away !== seen.n) lines.push(what + "rows " + seen.n + ", with the name in sight " + seen.names + ", with a link to its Home " + seen.away);
+      for (const l of await run("(" + overlaps + ")()")) lines.push(what + l);
+      // Enter's link opens a new tab, which would take the window from the walk: held after the app's own handlers.
+      await run("window.__out = ''; addEventListener('click', (e) => { window.__out = e.target.closest('a')?.href ?? ''; e.preventDefault(); })");
+      const key = async (name, code, text) => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: name, windowsVirtualKeyCode: code, ...(type === "keyDown" ? { text } : {}) }); };
+      for (let i = 0; i < 60 && !(await run("!!document.querySelector('.cur[data-row*=far-]')")); i++) await key("j", 74, "j");
+      await key("Enter", 13, "\r");
+      await settle();
+      if (path !== "/done" && !(await run("window.__out.startsWith('https://mini.example/')"))) lines.push(what + "Enter on its row does not open its Home");
+      for (const { method, params: p } of events) if (method === "Runtime.exceptionThrown") lines.push(what + "script: " + p.exceptionDetails.exception?.description);
+      if (shots) writeFileSync(join(shots, ("machine " + width + " " + path).replace(/[^\w]+/g, "-") + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+    }
+    seeded.hooks.machine = null;
   }
 
   async function settingsWalk({ seeded, base, send, run, until }) {

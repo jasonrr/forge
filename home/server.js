@@ -14,6 +14,7 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { assistantCommand, relayMux } from "./relay.js";
 import { rexMux } from "./rex.js";
+import { fetchHome, makeMachines } from "./machines.js";
 import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
@@ -153,8 +154,9 @@ const CHAT = {
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
 const SHELL = { "/settings": "Settings", "/": "Home", "/backlog": "Backlog", "/done": "Done this week", "/assistant": "Assistant", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
 const APP_FILES = ["settings.js", "theme.js", "icons.js", "logic.js", "taps.js", "chat.js", "views.js", "motion.js", "main.js"];
-export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null, service = {}, repositories, probePort }) {
+export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null, service = {}, repositories, probePort, readHome = fetchHome }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
+  const machines = makeMachines({ links, read: readHome });
   // The message of a tap belongs to that tap. A POST that asked for JSON runs with a store of its own, so two at once never take each other's message; any other request uses `said`, the one-time line that the next page shows.
   const tap = new AsyncLocalStorage(); // { said, id, step }: id is the tap id the app sent, or null; step is the last step that say told, or none
   const told = () => (tap.getStore() ?? { said }).said;
@@ -372,9 +374,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       card: row.item?.problem ? { parts: problemParts(row.item.problem.text) } : null, deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
     const lanes = view.lanes.map((lane) => ({ key: lane.key, rows: lane.rows.map(rowData(lane)) }));
     const facts = lanes.flatMap((l) => l.rows.map((r) => r.t));
+    const own = repos.map((r) => ({ ...r, url: httpsOnly(core.repos.find((x) => x.root === r.root)?.data.repoUrl), counts: repoCounts(r.root, facts) }));
     return {
-      countKnown: countKnown(view), here: here && { root: here.root, name: here.root.split("/").pop() }, repos: repos.map((r) => ({ ...r, counts: repoCounts(r.root, facts) })),
-      loaded: !!view.loaded, refreshing: !!view.refreshing, up: !!view.up, codeChanged: !!view.codeChanged, warns: [...view.errs, ...view.musterErrs], engineDown: !!A.cache.get(MUSTER)?.files?.error, links: view.links,
+      countKnown: countKnown(view), here: here && { root: here.root, name: here.root.split("/").pop() }, repos: own,
+      loaded: !!view.loaded, refreshing: !!view.refreshing, up: !!view.up, codeChanged: !!view.codeChanged, warns: [...view.errs, ...view.musterErrs], engineDown: !!A.cache.get(MUSTER)?.files?.error, links: view.links, machines: machines.view(own, lanes),
       toasts: [toastOf(view.said)].filter(Boolean), picks: Object.fromEntries([...texts].map(([root, text]) => [root, pickRows(offered(text))])),
       lanes,
     };
@@ -419,10 +422,12 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     engineRead = core.loadMuster(null, call, true).catch(() => {}).finally(() => { engineRead = null; });
     return engineRead;
   };
+  const readMachines = (force) => machines.refresh(() => check(), force); // the other machines (--link); a read holds back nothing else
   const startTimers = () => {
+    readMachines().catch(() => {});
     // ponytail: the engine is read each 5 s while a page is open. A watch on its data dir was tried in the plan and cut: the dir holds every run's sandbox, changes without stop, and its layout is the engine's own. Upgrade when muster can say "changed" itself.
     timers = [
-      every(() => Promise.all([refreshEngine().then(check), A.poll().then(check).then(() => follower?.sync())]), 5000), // each on its own: a multiplexer that hangs holds back no news of the engine. poll: a multiplexer whose events do not tell every change; sync: a multiplexer that came up since is followed (#643)
+      every(() => Promise.all([refreshEngine().then(check), A.poll().then(check).then(() => follower?.sync()), readMachines()]), 5000), // each on its own: a multiplexer that hangs holds back no news of the engine. poll: a multiplexer whose events do not tell every change; sync: a multiplexer that came up since is followed (#643)
 
       every(async () => {
         if (auto) for (const root of new Set([...pageStreams].map((s) => hereOf(s.query)?.root))) { const here = root && { root, on: null }; if (here && Date.now() - last > GH_TTL) refresh(here); }
@@ -1012,6 +1017,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "POST" && path === "/refresh") return act(async () => {
       const here = hereOf(form);
       core.force = true;
+      readMachines(true).catch(() => {});
       await refresh(here);
       if (core.force) await refresh(here);
       const it = trackOf(here, place.track)?.row.item;
@@ -1197,7 +1203,7 @@ export function muxes(multiplexer, exec, env) {
   return multiplexer === "relay" ? [relay, app, rex] : [app, relay, rex];
 }
 
-// --link <name>=<address>, any number of times: the other machines' web Homes, shown in Home's bar. Throws on a value that is not a name and an http(s) address.
+// --link <name>=<address>, any number of times: the other machines' web Homes, shown in Home's bar, and their rows shown in Home (machines.js). Throws on a value that is not a name and an http(s) address.
 export function linksOf(argv) {
   const out = [];
   argv.forEach((a, i) => {

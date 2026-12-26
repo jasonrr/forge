@@ -1,7 +1,7 @@
 // The list views: the rules of a row (logic.js) and what the components draw (views.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { doing, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, NOWHERE, screenOf, countOf, filtersOf, talliesOf, rowsOf, floorOf, PHASES } from "./app/logic.js";
+import { doing, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, NOWHERE, screenOf, countOf, filtersOf, talliesOf, rowsOf, floorOf, PHASES, rowAt, needsSay, machineSays } from "./app/logic.js";
 import { ICONS } from "./app/icons.js";
 import { askFor, CSS } from "./page.js";
 import { ListRow, Lists, Icon, Markdown } from "./app/views.js";
@@ -97,6 +97,19 @@ test("the groups: by status in the page's order, by repository with what needs t
   assert.deepEqual(by({ repo: "/r/a", group: "status", needs: true }).map(([l]) => l), ["Answer", "Release", "Stuck"]);
   assert.deepEqual([talliesOf(home), talliesOf(home, "/r/a"), rowsOf(home, "home").length], [{ needs: 4, working: 3 }, { needs: 3, working: 2 }, 8]);
   for (const r of rows) if (iconOf(r)) assert.ok(iconOf(r) in ICONS, iconOf(r));
+});
+
+test("with no repository here and work of another machine, the filters, the search and Group are there; a total that is not known is not said", () => {
+  const list = page({}, { home: farHome([FAR("work", { lane: "flight" })], {}, { repos: [] }) });
+  assert.deepEqual([list.filter((n) => has(n, "hfilter")).length, list.filter((n) => has(n, "hsearch")).length, list.filter((n) => n.props["data-flip"] === "Group").length], [1, 1, 1]);
+  const total = (m) => page({ view: "done" }, { home: farHome([FAR("done", { lane: "done" })], m) }).filter((n) => has(n, "hresult")).length;
+  assert.equal(total({ why: "x." }), 0);
+});
+
+test("the switch List or Floor is there when only another machine has rows: a Floor always has its way back", () => {
+  const row = { ...ROW(T("work"), { key: "@x a", lane: "flight" }), machine: "mini", old: false, acts: [], href: "https://mini.example/track?path=%2Fw" }, home = HOME([], { repos: [], machines: [{ name: "mini", why: null, note: null, reading: false, old: false, at: null, rows: [row] }] });
+  const list = all(html`<${Lists} at=${{ ...AT, shape: "floor" }} home=${home} width=${1600} />`);
+  assert.deepEqual([list.filter((n) => has(n, "floor")).length, list.filter((n) => n.props["data-flip"] === "View").length], [1, 1]);
 });
 
 test("startOff: Start work is off with its reason when there is nothing to start in, or no place can open an agent; an engine that does not answer turns nothing off", () => {
@@ -529,4 +542,66 @@ test("track filters intersect before grouping and leave global counts alone", ()
   const done = HOME([], { lanes: [{ key: "done", rows: [row] }] });
   assert.deepEqual(show({ view: "done", q: "#846" }, done).groups[0].rows, [row]);
   assert.equal(show({ view: "done", q: "missing" }, done).kind, "nomatch");
+});
+
+// A row of another machine, as machines.js gives it: facts and a link to its own Home, no act.
+const FAR = (group, over = {}) => ROW(T(group, group === "needs" ? "answer" : null), { key: "@https://mini.example " + group, root: null, machine: "mini", old: false, title: "Far " + group, href: "https://mini.example/track?repo=%2Fr%2Fa&path=%2Fw%2Fx", ...over });
+const farHome = (rows, m = {}, over = {}) => HOME([], { machines: [{ name: "mini", why: null, note: null, old: false, at: null, reading: false, rows, ...m }], ...over });
+
+test("a machine's row counts in the lists, by repository and status; rowAt never gives it", () => {
+  const rows = [FAR("needs"), FAR("work", { lane: "flight" }), FAR("done", { lane: "done" })], home = farHome(rows);
+  assert.deepEqual([rowsOf(home, "home").length, rowsOf(home, "done").length, rowsOf(home, "home", "/r/a").length, rowsOf(home, "home", "/r/b").length], [2, 1, 2, 0]);
+  assert.deepEqual(talliesOf(home), { needs: 1, working: 1 });
+  assert.deepEqual([countOf("home", null, home), countOf("done", "/r/a", home)], [2, 1]);
+  assert.deepEqual(screenOf({ ...AT, group: "status" }, { home }).groups.map((g) => g.label), ["Answer", "Working"]);
+  assert.equal(screenOf({ ...AT, q: "mini" }, { home }).groups[0].rows.length, 2);
+  assert.equal(rowAt(home, "/w/x"), null);
+  const local = ROW(T("work"), { key: "local" });
+  assert.equal(rowAt({ ...home, lanes: [{ key: "flight", rows: [local] }] }, "/w/x"), local);
+  const none = HOME([], { repos: [], machines: home.machines });
+  assert.equal(screenOf(AT, { home: none }).kind, "rows");
+  assert.equal(screenOf({ ...AT, view: "backlog" }, { home: none }).kind, "norepos");
+});
+
+test("Done: the rows of this and of other machines stand by the time of their last change", () => {
+  const at = (key, last) => ROW(T("done", null, { last }), { key, lane: "done" }), home = farHome([{ ...FAR("done", { lane: "done" }), key: "new", t: T("done", null, { last: 3 }) }], {}, { lanes: [{ key: "done", rows: [at("a", 4), at("b", 2)] }] });
+  assert.deepEqual(rowsOf(home, "done").map((r) => r.key), ["a", "new", "b"]);
+});
+
+test("a row of a machine is a link to its own Home, with the machine's name and nothing that acts", () => {
+  const acts = (list) => list.filter((n) => n.tag === "form" || n.tag === "button" || has(n, "hopen"));
+  const link = (list, c) => { const a = one(list, c); return [a.tag, a.props.href.startsWith("https://mini.example/"), a.props.target, a.props.rel]; };
+  const row = FAR("needs"), list = draw(row, { open: false });
+  assert.deepEqual(link(list, "htt"), ["a", true, "_blank", "noreferrer"]);
+  assert.equal(txt(one(list, "hmc")), "· mini");
+  assert.equal(txt(one(draw({ ...row, old: true }), "hmc")), "· mini, old");
+  assert.deepEqual([one(list, "hb").tag, txt(one(list, "hb")), one(list, "hb").props.target, one(list, "hb").props.href], ["a", "Open ↗", "_blank", row.href]);
+  assert.deepEqual(acts(list), []);
+  const token = tokens(floor({}, { home: farHome([FAR("needs", { t: T("needs", "answer", { phase: { at: 2, word: "Building" } }) })]) }))[0];
+  assert.deepEqual([link(walk(token.kids), "htt")[2], txt(one(walk(token.kids), "hmc")), acts(walk(token.kids))], ["_blank", "· mini", []]);
+  const done = page({ view: "done" }, { home: farHome([FAR("done", { lane: "done", deliveries: ["Not delivered"] })]) }), line = walk(done.find((n) => has(n, "hdn")).kids);
+  assert.deepEqual([link(line, "hti"), txt(one(line, "hmc")), acts(line)], [["a", true, "_blank", "noreferrer"], "· mini", []]);
+});
+
+test("a machine that is not read in full: nothing is said to be quiet, and one line names it", () => {
+  const work = ROW(T("wrap"), { key: "wrap" });
+  for (const [m, says] of [
+    [{ why: "it did not answer in time." }, "Can’t read mini: it did not answer in time. Its work is not shown."],
+    [{ why: "it did not answer in time.", at: 1e12 - 5 * 60000 }, "Can’t read mini: it did not answer in time. Its rows are old: last read 5m ago."],
+    [{ why: "x.", at: 1e12 }, "Can’t read mini: x. Its rows are old: last read just now."],
+    [{ reading: true }, "Reading the work of mini…"],
+    [{ old: true, at: 1e12 - 3600000 }, "Reading the work of mini…"], // nobody had a page open: the next read is on its way
+    [{ note: "a read failed" }, "mini can’t read all of its work: a read failed"],
+  ]) {
+    const m1 = { name: "mini", why: null, note: null, reading: false, at: null, ...m };
+    assert.equal(machineSays(m1, 1e12), says);
+    const home = farHome([], m, { lanes: [{ key: "needs", rows: [work] }] });
+    assert.deepEqual(needsSay(0, home), ["?", "Can't tell what needs you: the work of mini is not known"]);
+    assert.equal(countOf("done", null, home), null);
+    const list = page({}, { home }), said = list.filter((n) => has(n, "hwarn"));
+    assert.deepEqual(said.map((n) => [n.props["data-machine"], txt(n)]), [["mini", says]]);
+    for (const at of [{}, { group: "status" }, { needs: true }]) assert.doesNotMatch(txt({ kids: page(at, { home }) }), /Nothing needs you|No agent is working|Idle/);
+  }
+  assert.equal(machineSays({ name: "mini", why: null, note: null, reading: false, at: null }), null);
+  assert.equal(page({}, { home: farHome([FAR("needs")]) }).filter((n) => has(n, "hwarn")).length, 0);
 });
