@@ -490,12 +490,29 @@ test("the foot and the notes: Refresh posts its repository, the theme switch, th
   assert.ok(!list.some((n) => "style" in n.props || "checked" in n.props));
 });
 
-test("Update has a button in the rail's foot, in the phone footer and at the code warning", () => {
+test("phone controls are in a named header picker on every list", () => {
+  for (const view of ["home", "backlog", "done"]) {
+    const list = page({ view }, { home: HOME([], { links: [{ name: "mini", url: "https://mini.example" }] }) });
+    const trigger = part(list, "htop").find((n) => n.props["data-picker"] === "controls");
+    assert.equal(trigger?.props["aria-haspopup"], "dialog");
+    assert.ok(trigger.props["aria-label"]);
+    const sheet = walk([list.find((n) => n.tag === "dialog" && n.props.id === "controls")]);
+    assert.equal(sheet[0].props["aria-label"], "Home controls");
+    assert.ok(sheet.some((n) => n.props.href === "/settings"));
+    assert.ok(sheet.some((n) => "data-shortcuts" in n.props));
+    assert.ok(sheet.some((n) => n.props["data-update"] === "open"));
+    assert.deepEqual(fields(sheet.find((n) => n.tag === "form" && n.props.action === "/refresh")), { repo: "/r/a" });
+    assert.ok(sheet.some((n) => "data-theme-to" in n.props));
+    assert.ok(sheet.some((n) => n.props.href === "https://mini.example"));
+  }
+});
+
+test("Update has a button in the rail's foot, in the phone sheet and at the code warning", () => {
   const list = page({}, { home: HOME(TWO, { codeChanged: true }) });
   const opens = (l) => l.filter((n) => n.tag === "button" && n.props["data-update"] === "open").map((n) => n.props["aria-label"] ?? txt(n));
   assert.deepEqual(opens(part(list, "hrail")), ["Update Forge"]);
   assert.deepEqual(opens(part(list, "htop")), []);
-  assert.deepEqual(opens(part(part(list, "hlist"), "hfoot")), ["Update Forge"]);
+  assert.deepEqual(opens(walk([list.find((n) => n.props.id === "controls")])), ["Update Forge"]);
   assert.deepEqual(opens(walk([list.find((n) => "data-code-warning" in n.props)])), ["Update or restart"]);
 });
 

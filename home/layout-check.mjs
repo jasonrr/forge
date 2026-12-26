@@ -738,7 +738,19 @@ async function main() {
     for (const width of [1280, 390]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 900 });
       await send("Page.navigate", { url: base + "/" });
-      const open = "[...document.querySelectorAll('button[data-update=open]')].find((b) => b.offsetParent !== null)";
+      const open = width < 640 ? "document.querySelector('#controls button[data-update=open]')" : "[...document.querySelectorAll('button[data-update=open]')].find((b) => b.offsetParent !== null)";
+      if (width < 640) {
+        await until("!!document.querySelector('[data-picker=controls]')");
+        await run("document.querySelector('[data-picker=controls]').click()");
+        const controls = "document.querySelector('#controls')";
+        if (!(await run("['a[href=\"/settings\"]','[data-shortcuts]','[data-update=open]','form[action=\"/refresh\"] button','[data-flip=Theme]'].every(s => " + controls + ".querySelector(s)?.checkVisibility())"))) lines.push("phone controls: a control is hidden");
+        await run(controls + ".querySelector('[data-shortcuts]').click()");
+        await until("!!document.querySelector('.shortcuts')");
+        for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        await until("!document.querySelector('.shortcuts') && document.activeElement === document.querySelector('[data-picker=controls]')");
+        if (!(await run("document.activeElement === document.querySelector('[data-picker=controls]')"))) lines.push("phone controls: Shortcuts did not return focus");
+        await run("document.querySelector('[data-picker=controls]').click()");
+      }
       await until("!!" + open);
       await run(open + "?.scrollIntoView({ block: 'center' })");
       await run(open + "?.click()");
@@ -748,9 +760,10 @@ async function main() {
       for (const l of await run("(" + inPage + ")(" + width + ",'update')")) lines.push(width + " update: " + l);
       if (shots) writeFileSync(join(shots, "update-" + width + "x844.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-      const closed = "!document.querySelector('.dlg') && document.activeElement === " + open; // the focus comes after the draw
+      const closed = "!document.querySelector('.dlg') && document.activeElement === " + (width < 640 ? "document.querySelector('[data-picker=controls]')" : open); // the focus comes after the draw
       await until(closed);
       if (!(await run(closed))) lines.push(width + " update: Escape does not close the box and put the focus back on its button");
+      if (width < 640) { await run("document.querySelector('[data-picker=controls]').click()"); }
       // A double tap: the second one lands where the box now is, on the shade or on ✕, and leaves it open.
       const at = await run("(({ x, y, width, height }) => [x + width / 2, y + height / 2])(" + open + ".getBoundingClientRect())");
       for (const clickCount of [1, 2]) { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount }); await new Promise((r) => setTimeout(r, 90)); }

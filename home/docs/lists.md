@@ -72,7 +72,7 @@ The peek is 410 px wide. The rail has icons only when the person chose that with
 
 A step of j, k or a tab's arrows replaces the address, a tap adds one. The way back brings the list's scroll place again (`keepScroll`).
 
-Under 900 px the width alone rules: the rail has icons only and its button is not drawn. Under 640 px the bars take its place, and every target there is 44 px high.
+Under 900 px the width alone rules: the rail has icons only and its button is not drawn. Under 640 px the bars take its place, and every target there is 44 px high. The header opens a Home controls sheet with Settings, Shortcuts, Update, Refresh, the theme switch and links to other machines. Closing it returns focus to the header button, including after Shortcuts and Update.
 
 ## A row and its open part
 
