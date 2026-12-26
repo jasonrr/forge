@@ -211,6 +211,37 @@ cli.main(argparse.Namespace(muster_command="tick"))
                 proc.wait()
 
 
+def test_track_resolve_with_no_reporter(monkeypatch, tmp_path):
+    from muster import core, multiplexers, track
+
+    calls, logged = [], []
+    binding = tmp_path / "binding.json"
+    monkeypatch.setattr(track, "binding_path", lambda *args: binding)
+    monkeypatch.setattr(core, "log", lambda *args: logged.append(args))
+
+    def lookup(pane, kind, reporter=None):
+        calls.append((pane, kind, reporter))
+        raise core.CommandError("gone")
+
+    monkeypatch.setattr(multiplexers.get("orca"), "track_owner", lookup)
+    identity = ["--multiplexer", "orca", "--pane", "p", "--agent", "codex"]
+    assert track.track(parse(["track", "--resolve", *identity])) == 1
+    assert not calls
+    binding.write_text("{}")
+    assert track.track(parse(["track", "--resolve", *identity])) == 2
+    assert calls == [("p", "codex", None)] and not logged
+    monkeypatch.setattr(multiplexers.get("orca"), "track_owner", lambda *args: None)
+    assert track.track(parse(["track", "--resolve", *identity])) == 2
+    for missing in (identity[2:], identity[:2] + identity[4:], identity[:4]):
+        assert track.track(parse(["track", "--resolve", *missing])) == 2
+    with pytest.raises(SystemExit) as refused:
+        parse(["track", "--resolve", "--multiplexer", "nope", *identity[2:]])
+    assert refused.value.code == 2
+    assert track.track(parse(["track", "--bind", "--cwd", "/checkout", *identity])) == 2
+    assert track.track(parse(["track", "--release", "--cwd", "/checkout", *identity])) == 2
+    assert not logged
+
+
 def test_track_binding_cli_contract(monkeypatch, capsys):
     from muster import track
 
