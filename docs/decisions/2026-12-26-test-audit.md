@@ -17,3 +17,7 @@ No changes to shipped behavior, CI infrastructure or live services. Lower-priori
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 84bd8aaf — deviation: none — not fixed: none
