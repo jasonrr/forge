@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { run, nodeAdapter, stream } from "./adapter.js";
 import { createLoader } from "./load.js";
+import { muxes } from "./server.js";
 import { dirname, join } from "node:path";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, readlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -328,6 +329,54 @@ test("setTerminal: the named terminal file starts the Terminal place; every file
   assert.equal(A.first, "terminal");
   A.setTerminal("herdr-app");
   assert.equal(A.terminal().name, "herdr-app");
+});
+
+test("all six adapters at once: equal addresses never mix, a failed program loses only its own, an unknown name is refused", async () => {
+  const calls = [], out = (v) => ({ code: 0, stdout: JSON.stringify(v), stderr: "" });
+  const row = { address: "same", kind: "claude", cwd: "/a", status: "idle" };
+  let broken = "";
+  const exec = async (cmd, args) => {
+    const line = [cmd === "python3" ? args[0].split("/").pop() : cmd, ...(cmd === "python3" ? args.slice(1) : args)].join(" ");
+    calls.push(line);
+    if (broken && line.startsWith(broken)) return { code: 1, stdout: "", stderr: "no" };
+    if (line === "hc ls --json") return out({ terminals: [{ address: "same", state: "live", cwd: "/a", agent: "claude" }] });
+    if (line === "herdr-app ls") return out({ spaces: [] });
+    if (line === "muster relay list --json") return out({ relays: [{ id: "same", state: "idle", kind: "claude", cwd: "/a" }] });
+    if (line === "rex.py list" || line === "tmux.py list") return out({ up: true, agents: [row] });
+    if (line.startsWith("orca terminal list")) return out({ ok: true, result: { terminals: [{ handle: "same", tabId: "t", leafId: "l", worktreePath: "/a", executionHostId: "local", connected: true }] } });
+    if (line.startsWith("orca worktree ps")) return out({ ok: true, result: { worktrees: [{ agents: [{ paneKey: "t:l", agentType: "claude", state: "idle" }] }] } });
+    if (line.startsWith("orca ")) return out({ ok: true, result: {} });
+    if (line === "herdr agent list") return out({ result: { agents: [{ pane_id: "same", terminal_id: "T", agent: "claude", cwd: "/a", agent_status: "idle" }] } });
+    if (line.startsWith("herdr agent get")) return out({ result: { agent: { terminal_id: "T" } } });
+    if (line.startsWith("herdr ")) return out({ result: {} });
+    if (cmd === "muster") return { code: 1, stdout: "", stderr: "" };
+    return out({});
+  };
+  const all = muxes(undefined, exec, {}), A = nodeAdapter({ env: { HOME: "/h" }, muxes: all, fs: fsNone });
+  const names = ["herdr-app", "relay", "rex", "tmux", "orca", "herdr"], rows = () => A.agents(null).map((a) => [a.mux, a.address]);
+  await A.look();
+  assert.deepEqual(rows(), names.map((n) => [n, "same"]));
+
+  const focus = {
+    "herdr-app": [/^hc label same forge\.open=\d+$/, /^herdr-app do agent\.focus --terminal same$/], relay: [],
+    rex: [/^rex\.py focus same claude$/], tmux: [/^tmux\.py focus same claude$/],
+    orca: [/^orca terminal switch --terminal same --environment local --json$/], herdr: [/^herdr agent get same$/, /^herdr agent focus same$/],
+  };
+  for (const name of names) {
+    calls.length = 0;
+    if (name === "relay") await assert.rejects(A.focus("same", name), /has no tab/);
+    else await A.focus("same", name);
+    assert.equal(calls.length, focus[name].length, `${name}: ${calls}`);
+    focus[name].forEach((re, i) => assert.match(calls[i], re, name));
+  }
+  calls.length = 0;
+  await assert.rejects(A.focus("same", "zellij"), /No program opens that agent/);
+  assert.equal(calls.length, 0);
+
+  broken = "tmux.py";
+  await A.look();
+  assert.deepEqual(rows(), names.map((n) => [n, "same"])); // its own last row stays
+  assert.deepEqual(names.filter((n) => A.offOf(n)), ["tmux"]);
 });
 
 test("setTerminal: a default place of Forge stays", async () => {

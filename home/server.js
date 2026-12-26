@@ -14,6 +14,9 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { assistantCommand, relayMux } from "./relay.js";
 import { rexMux } from "./rex.js";
+import { tmuxMux } from "./tmux.js";
+import { orcaMux } from "./orca.js";
+import { herdrMux } from "./herdr.js";
 import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
@@ -120,9 +123,9 @@ const STILL = {
   "/focus": "The tab of this agent is still being opened. Wait, then look again.",
 };
 
-// The Terminal place's program, from muster's own multiplexer setting: Rex, else the Herdr app (no other one has a terminal file yet).
+// The Terminal place's program, from muster's own multiplexer setting: its own file, else the Herdr app (herdr-core, relay).
 // A read that gives no value changes nothing: one failed read must not move Terminal from Rex to the Herdr app.
-export const pickTerminal = async (A) => { const v = await multiplexerOf(A); if (v) A.setTerminal(v === "rex" ? "rex" : "herdr-app"); };
+export const pickTerminal = async (A) => { const v = await multiplexerOf(A); if (v) A.setTerminal(["rex", "tmux", "orca", "herdr"].includes(v) ? v : "herdr-app"); };
 
 // The id the app gave a tap (the form field `tap`), or null for anything that is not a UUID. It is only a label in the progress events: nothing is looked up by it.
 // Threat: a value from a form that is written into an event stream could end the event and start one of its own.
@@ -438,7 +441,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   const onChange = async () => { await A.look().catch(() => {}); await check(); follower?.sync(); };
 
-  const startedText = (folder, how = A.first) => ({ text: `Agent started in ${folder}. ${how === "forge" ? "It runs in Forge, with no terminal window. Chat with it here." : `It runs in ${A.terminal().name === "rex" ? "a Rex block" : "a Herdr pane"} on this machine. You can also chat with it here.`}`, bad: false });
+  const startedText = (folder, how = A.first) => ({ text: `Agent started in ${folder}. ${how === "forge" ? "It runs in Forge, with no terminal window. Chat with it here." : `It runs in ${A.terminal().where} on this machine. You can also chat with it here.`}`, bad: false });
   // The agent kinds installed for the server's own place. Only a list that is not known yet gives CLAUDE; a known list with none installed is empty.
   const ownKinds = () => { const k = core.agentList(null); return k?.length ? k.filter((a) => a.installed) : [CLAUDE]; };
   const kindsNow = () => { const k = ownKinds(); return k.length ? k : [CLAUDE]; };
@@ -454,11 +457,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // Why a place cannot start a kind: that it is not proven there, when the place said so.
   const offIn = ({ how, unproven }, a) => unproven.find((k) => k.key === a.key)?.why ?? notHere(how, a.name);
   // A Sandboxed start. kinds: every agent kind that is installed for some place, once, as the first open place knows it (#862: the server's own place alone can miss one).
+  // A draft's run opens no agent, so a kind that is only not proven in a terminal (it has a why, and is installed) counts as installed.
   // With no draft an agent opens to start the run: howOf(kind) is the place it opens in, the first one (the server's own first) that is up and can start that kind,
   // and why(kind) the reason when there is none (#859). A draft's run opens no agent, so no place's kinds hold it.
   const sandOf = async ({ draft, muster }) => {
     const openers = await Promise.all([A.first, ...HOWS.filter((how) => how !== A.first)].map(openerOf)), open = openers.filter((o) => !o.off);
-    const kinds = [...open, ...openers.filter((o) => o.off)].flatMap((o) => o.kinds).filter((a, i, all) => all.findIndex((b) => b.key === a.key) === i);
+    const unproven = draft ? openers.flatMap((o) => o.unproven).map(({ why: _, ...k }) => ({ ...k, installed: true })) : [];
+    const kinds = [...[...open, ...openers.filter((o) => o.off)].flatMap((o) => o.kinds), ...unproven].filter((a, i, all) => all.findIndex((b) => b.key === a.key) === i);
     const howOf = (a) => (draft ? null : open.find((o) => o.kinds.some((k) => k.key === a.key))?.how ?? null), why = (a) => (draft || howOf(a) ? null : noPlace(a.name));
     return { openers, kinds, howOf, why, off: !muster ? PLACES.sandboxed.off : !kinds.length ? NO_KIND : kinds.every(why) ? NO_OPENER : null };
   };
@@ -1155,8 +1160,8 @@ const listen = (server, port) => new Promise((resolve, reject) => { server.once(
 // The multiplexer files. The first one's place is the default an agent opens in: what a start that names no place, the row's next step, Pause and a conflict agent use. The others list their agents too, Start work can name a place (how), and muster's setting picks the file of the Terminal place (pickTerminal).
 export function muxes(multiplexer, exec, env) {
   if (multiplexer !== undefined && multiplexer !== "herdr-app" && multiplexer !== "relay") throw new Error("--multiplexer is herdr-app or relay");
-  const app = herdrApp(exec, env), relay = relayMux(exec), rex = rexMux(exec, env);
-  return multiplexer === "relay" ? [relay, app, rex] : [app, relay, rex];
+  const app = herdrApp(exec, env), relay = relayMux(exec), others = [rexMux, tmuxMux, orcaMux, herdrMux].map((make) => make(exec, env));
+  return multiplexer === "relay" ? [relay, app, ...others] : [app, relay, ...others];
 }
 
 // --link <name>=<address>, any number of times: the other machines' web Homes, shown in Home's bar. Throws on a value that is not a name and an http(s) address.

@@ -115,7 +115,7 @@ function machineFields(section, state, v, edit) {
     <h2>Agent defaults for automated runs</h2>
     ${f("agent_kind", "Default agent", "Used for work started by GitHub labels. In Home you can pick an agent each time.", agents)}
     ${f("agent_model", "Default model for " + agents[v.agent_kind], "Leave blank to use the model you set in " + agents[v.agent_kind] + ".")}
-    ${f("multiplexer", "Terminal multiplexer", "Where automated runs open. With Rex, a terminal agent that you start in Home opens there too. Existing sessions stay where they are.", multiplexers)}
+    ${f("multiplexer", "Terminal multiplexer", "Where automated runs open. A terminal agent that you start in Home opens there too. Existing sessions stay where they are.", multiplexers)}
     ${f("coordinator_name", "Name in progress updates", "For example, “Coordinator is reviewing”.")}
     <h2>Models for sandboxed work</h2><p>A plan can specify a model by name. An agent’s own mapping wins over a shared one. Claude Code uses the names directly. For pi and omp, include the provider, for example openai/gpt-5.4.</p>
     ${mappings(v, edit, false)}

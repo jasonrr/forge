@@ -372,8 +372,9 @@ test("muxes: the relay or the Herdr app opens agents, the other one lists", asyn
   const exec = async (cmd, args) => { seen.push(cmd); return { code: 1, stdout: "", stderr: "" }; };
   for (const [v, opener] of [["relay", "muster"], [undefined, "herdr-app"], ["herdr-app", "herdr-app"]]) {
     seen.length = 0;
-    const [mux, also, rex] = muxes(v, exec, {});
-    assert.deepEqual([rex.name, rex.place], ["rex", "terminal"]);
+    const all = muxes(v, exec, {}), [mux, also] = all;
+    assert.deepEqual(all.map((m) => m.name), [...(v === "relay" ? ["relay", "herdr-app"] : ["herdr-app", "relay"]), "rex", "tmux", "orca", "herdr"]);
+    assert.ok(all.slice(2).every((m) => m.place === "terminal"));
     await assert.rejects(mux.open({ folder: "/w", argv: ["claude"], task: "" }));
     assert.equal(seen[0], opener);
     seen.length = 0;
@@ -383,12 +384,13 @@ test("muxes: the relay or the Herdr app opens agents, the other one lists", asyn
   assert.throws(() => muxes("orca", exec, {}), /--multiplexer is herdr-app or relay/);
 });
 
-test("pickTerminal: muster's multiplexer setting names the terminal, anything else is the Herdr app, and a read that gives none changes nothing", async () => {
+test("pickTerminal: muster's multiplexer setting names the terminal (herdr-core and relay: the Herdr app; no settings file: the Herdr app), and a read that gives none changes nothing", async () => {
   const named = async (exec) => { let got; await pickTerminal({ exec, setTerminal: (n) => { got = n; } }); return got; };
-  const says = (v) => async (cmd, args, { input }) => { assert.deepEqual([cmd, args, input], ["muster", ["settings"], "{}"]); return { code: 0, stdout: JSON.stringify({ values: { multiplexer: v } }) }; };
-  assert.equal(await named(says("rex")), "rex");
-  for (const v of ["herdr-core", "herdr", "orca", "tmux", "relay"]) assert.equal(await named(says(v)), "herdr-app", v);
+  const says = (v, exists = true) => async (cmd, args, { input }) => { assert.deepEqual([cmd, args, input], ["muster", ["settings"], "{}"]); return { code: 0, stdout: JSON.stringify({ values: { multiplexer: v }, exists }) }; };
+  for (const v of ["rex", "tmux", "orca", "herdr"]) assert.equal(await named(says(v)), v, v);
+  for (const v of ["herdr-core", "relay"]) assert.equal(await named(says(v)), "herdr-app", v);
   assert.equal(await named(says(undefined)), undefined);
+  assert.equal(await named(says("herdr", false)), undefined); // no settings file: "herdr" is the engine's default, nobody chose it
   assert.equal(await named(async () => ({ code: 1, stdout: "" })), undefined); // a failed read
   assert.equal(await named(async () => { throw new Error("ENOENT"); }), undefined); // no muster: the Herdr app stays, the start value
   // serve() builds the real adapter, so its own call is held by its text: it comes before the app that answers the first request
