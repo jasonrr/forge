@@ -320,13 +320,13 @@ test("Start on a proposed start takes the offer before it opens the agent, then 
 });
 
 test("an offer that cannot be taken starts nothing", async () => {
-  for (const [offer, why] of [[() => ({ code: 1, stdout: "that start is no longer open" }), /no longer open/], [() => new Error("spawn muster ENOENT"), /did not answer/]]) {
+  for (const [offer, why, again] of [[() => ({ code: 1, stdout: "that start is no longer open" }), /no longer open/, [STEP("taken")]], [() => new Error("spawn muster ENOENT"), /did not answer/, [STEP("taken"), STEP("refused")]]]) {
     const s = setup({ offer });
     const r = await tap(s);
     assert.equal(r.ok, false);
     assert.match(r.said, why);
     assert.equal(s.opened.length, 0);
-    assert.deepEqual(s.commands("relay"), [STEP("taken")]);
+    assert.deepEqual(s.commands("relay"), again);
   }
 });
 
@@ -383,6 +383,11 @@ test("the general chat's card takes the repository's build-with line, else Full 
   assert.match(await drawn(sand), /Start Sandboxed in o\/forge: Add a search/);
   const unknown = setup({ lines: [OFFER.replace("o/forge", "o/other")], devLoop: "build-with: sandboxed\n" });
   assert.match(await drawn(unknown), /Start Full access in o\/other: Add a search/);
+  const unset = setup({ lines: [OFFER], devLoop: "routing: on\n" });
+  assert.doesNotMatch(await drawn(unset), /could not be read/);
+  const unread = await drawn(setup({ lines: [OFFER] })); // the dev-loop file cannot be read: the card says so, it never passes the guess off as the repository's choice
+  assert.match(unread, /Start Full access in o\/forge/);
+  assert.match(unread, /own choice could not be read/);
 });
 
 test("after a restart of Home the card waits for the repositories, and is not drawn without them", async () => {

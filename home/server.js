@@ -766,6 +766,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (scope === "general" && !core.loaded) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
       const relay = scope ? await assistantInfo(scope) : found && chatOf(found.row);
       if (!relay?.id || query.get("chat") !== relay.id) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
+      if (scope === "general") await Promise.all(core.repos.filter((r) => !r.on).map((r) => loopText(r.root))); // never rejects: a failed read gives the kept text or null
       if ((streams.get(relay.id) ?? 0) >= 4) return { status: 429, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Too many open chats." };
       const { root, branch, path } = found?.row.item ?? {}, track = found?.chatOnly ?? path;
       const at = { repo: found ? here?.root ?? "" : "", track: track ?? "", chat: relay.id, branch, assistant: scope, repoUrl: core.repos.find(r => r.root === root)?.data.repoUrl, ...(relay.term ? { term: true, interrupt: relay.interrupt, reply: relay.reply, noReply: relay.noReply } : {}) };
@@ -774,10 +775,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         Object.defineProperty(at, "noReply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.noReply : relay.noReply; } });
       }
       if (scope === "general") {
-        await Promise.all(core.repos.filter((r) => !r.on).map((r) => loopText(r.root))); // never rejects: a failed read gives the kept text or null
         at.wayOf = (name) => {
           const repo = core.repos.find((r) => !r.on && sameRepo(r.data.nwo, name));
-          return wayOf(null, repo ? buildWith(keptText(repo.root)) : null) === "sandboxed" ? "Sandboxed" : "Full access";
+          const text = repo ? keptText(repo.root) : null;
+          return text === null ? null : wayOf(null, buildWith(text)) === "sandboxed" ? "Sandboxed" : "Full access"; // null: the line could not be read, and the card says so
         };
       }
       return { stream: (write, onClose, closed = () => false) => {
@@ -946,6 +947,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
             }
             if (token) { // taken first, and only once: a second tab, a late tap or a crash of Home never starts it again
               const took = await offer("taken");
+              if (!took) await offer("refused"); // no answer, so it may be taken: nothing starts here, and the card opens again
               if (took?.code !== 0) return answer(`Nothing started: ${(took?.stdout || took?.stderr || "").split("\n").find((l) => l.trim()) ?? "Forge Assistant did not answer. Ask for it again."}`);
             }
             const r = await startWork(start);
