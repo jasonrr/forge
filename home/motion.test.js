@@ -42,14 +42,17 @@ test("each motion is under 250 ms and changes only transform and opacity; with r
   assert.ok(src.indexOf("prefers-reduced-motion:reduce") > 0 && src.indexOf("prefers-reduced-motion:reduce") < src.indexOf("movesOf(was, now, moving))"));
 });
 
-test("look: the peek is copied only for a draw that closes it, and not with reduced motion", (t) => {
+test("look: the peek is copied only for a draw that closes it, unless it has a live terminal or motion is reduced", (t) => {
   let reduced = false;
   globalThis.matchMedia = () => ({ matches: reduced });
   globalThis.getComputedStyle = () => ({ transform: "none" });
   t.after(() => { delete globalThis.matchMedia; delete globalThis.getComputedStyle; });
-  const peek = { cloneNode: () => "copy", querySelectorAll: () => [] }, root = { querySelector: (s) => (s === ".track.peek" ? peek : null) };
+  const peek = { cloneNode: () => "copy", querySelector: () => null, querySelectorAll: () => [] }, root = { querySelector: (s) => (s === ".track.peek" ? peek : null) };
   assert.deepEqual([look(root, "/", false, true).copy, look(root, "/", false, false).copy], ["copy", null]);
   reduced = true;
+  assert.equal(look(root, "/", false, true).copy, null);
+  reduced = false;
+  peek.querySelector = (s) => s === ".terminal iframe" ? {} : null;
   assert.equal(look(root, "/", false, true).copy, null);
 });
 
