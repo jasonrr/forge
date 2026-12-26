@@ -54,3 +54,7 @@ Followed: learnings `home.md` (check every place alike; a list that failed is no
 - T4 commit 44a8c4cb and the settings text after it — deviation: the setting is read in `serve()`, so an app test runs no `muster`; an off Rex button keeps `raise`, so a browser outside Herdr shows Rex's own reason; the Settings text of the multiplexer says that Rex is also the Terminal program — not fixed: none
 - T5 commit 5d967501, 97c788ed and the timer fix after it — deviation: code was added, because the 5 s timer read no agents, so a Rex status would have waited 60 s or more: a file with `polled` (Rex) is read on that timer (`A.poll()`), and a read that lands after a later one changes nothing — not fixed: none
 - review commit 6f20d92a — deviation: a Rex start that is not confirmed holds its button for a minute and is not told as "did not start"; a failed read of muster's settings changes no terminal (the plan said the Herdr app); a read waits 2 s at most for a Rex that hangs; the off sentence is "Rex does not answer on this machine.", because a failed list is not "no server"; an agent at mode ask starts with `env -u FORGE_NEVER_ASK` — not fixed: none
+
+## Deviations of PR 2
+
+- T1 commit 3b8a5416 — deviation: none — not fixed: none
