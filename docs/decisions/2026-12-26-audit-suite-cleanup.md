@@ -15,3 +15,7 @@ Keep checks delegated to helpers and distinct invalid inputs. Leave the unresolv
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 1e4b92cf — deviation: none — not fixed: none
