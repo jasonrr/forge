@@ -318,6 +318,15 @@ def test_a_stopped_turn_offers_no_start(monkeypatch):
     assert not propose(session, repo=REPO, brief="Fix it")["ok"]
     assert offers(session) == [] and session.offer is None
 
+    def next_turn(*args, **kwargs):
+        session.turns, session.cancellation = session.turns + 1, None  # the stopped turn closed and the next message runs
+        return real(*args, **kwargs)
+
+    session.cancellation = None
+    monkeypatch.setattr(assistant, "tool", next_turn)
+    assert not propose(session, repo=REPO, brief="Fix it")["ok"]
+    assert offers(session) == [] and session.offer is None
+
 
 def test_an_offer_is_taken_once_and_a_refused_start_opens_it_again():
     configured(["runs"])

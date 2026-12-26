@@ -958,7 +958,7 @@ class Relay:
         with self.lock:
             if self.ending or not self.turn or self.cancellation:
                 return no("The assistant has no active turn.")
-            review = self.assistant_review
+            review, turn = self.assistant_review, self.turns
             instruction = None
             if request.get("tool") == "forge_message" and request.get("args") == {}:
                 # Consume before the call. A lost reply cannot authorize a second send.
@@ -971,7 +971,7 @@ class Relay:
                 self.assistant_tools -= 1
         if start := answer.pop("start", None):
             with self.lock:
-                if self.ending or self.state == "gone" or not self.turn or self.cancellation:
+                if self.ending or self.state == "gone" or not self.turn or self.cancellation or self.turns != turn:
                     return no("The assistant has no active turn.")
                 self.end_offer("replaced")
                 self.requests += 1
