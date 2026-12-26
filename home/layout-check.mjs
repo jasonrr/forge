@@ -121,7 +121,7 @@ function build(png, dir) {
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
   const check = { refused: null, from: "2c6b177", to: "6fbf37b", now: null, update: true, will: ["Forge checkout", "Claude Code plugin", "Codex plugin", "muster"], hand: ["pi: the checkout at /Users/someone/" + "long-directory/".repeat(8) + "forge has local changes; run git status there"], same: ["omp plugin"] };
   const update = { state: () => ({ boot: "b1", off: null, run: null }), check: async () => check, running: () => false, start() {} };
-  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", update, links: [{ name: "mini", url: "https://mini.example" }], watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", update, links: [{ name: "mini", url: "https://mini.example" }], readHome: async () => hooks.machine ?? { loaded: true, countKnown: true, repos: [], lanes: [] }, watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
   // Keep writes in memory. The server contract has its own tests with fake external commands.
   const settings = { first: false, saved: null };
   function settingsResponse(req) {

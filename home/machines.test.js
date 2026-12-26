@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { makeMachines, fetchHome, linkedRow, whyOf, LINK_TTL, GROUPS, SUBS } from "./machines.js";
 import { ROW_STATUS, STATUSES } from "./states.js";
+import { createApp, serve } from "./server.js";
+import { fakeCore, seed } from "./fake.js";
 
 const AT = { name: "studio", origin: "http://studio.ts.net:4400" };
 const URL1 = "https://github.com/o/r/pull/7";
@@ -149,4 +151,78 @@ test("a row that cannot be shown is counted", async () => {
   r.set(homeOf({ flight: [rowOf(), rowOf({ key: "k2" }, { status: { group: "paused" } }), { key: "issue", t: null }], hold: [rowOf({}, { status: { group: "paused" } })] }));
   await r.machines.refresh();
   assert.deepEqual([r.one().rows.length, r.one().note], [1, "1 of its rows cannot be shown. Update Forge on both machines."]);
+});
+
+// Two Homes whose machines have the same terminal ids and paths. links: who each one reads; readHome answers with the other app's own /api/home.
+const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
+const A_AT = "https://laptop.example:8802", B_AT = "https://studio.example:8802";
+const twoHomes = () => {
+  const homes = {}, clock = { on: null };
+  for (const [name, at, other, far] of [["a", A_AT, "studio", "b"], ["b", B_AT, "laptop", "a"]]) {
+    const focused = [], f = fakeCore({ agents: () => [{ address: "t1", mux: "herdr-app", cwd: "/w/feat-x", track: "/w/feat-x", key: "claude", status: "working" }], focus: async (a) => { focused.push(a); } });
+    seed(f);
+    const h = { at, focused, reads: 0, streams: 0 };
+    h.app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", watch: (o) => ({ ...o, sync() {}, stop() {} }), every: (fn, ms) => { if (ms === 5000) h.tick = fn; return 0; }, never() {},
+      links: [{ name: other, url: name === "a" ? B_AT : A_AT }], readHome: async () => { h.reads++; return JSON.parse((await homes[far].app(rq({ path: "/api/home", query: new URLSearchParams("auto=1") }))).body); } });
+    homes[name] = h;
+  }
+  return homes;
+};
+const openHome = async (app) => {
+  const r = await app(rq({ path: "/events", query: new URLSearchParams("repo=/r/forge&at=home") })), closers = [];
+  r.stream(() => {}, (fn) => closers.push(fn));
+  await new Promise((go) => setTimeout(go, 20));
+  return () => closers.forEach((fn) => fn());
+};
+const homeData = async (app) => JSON.parse((await app(rq({ path: "/api/home", query: new URLSearchParams("repo=/r/forge") }))).body);
+const focus = async (app, key) => app(rq({ method: "POST", path: "/focus", form: new URLSearchParams({ repo: "/r/forge", key }), headers: { accept: "application/json" } }));
+
+test("two Homes with equal terminal ids and equal paths stay apart", async () => {
+  const { a, b } = twoHomes(), close = await openHome(a.app);
+  const d = await homeData(a.app), rows = d.machines[0].rows, own = d.lanes.flatMap((l) => l.rows), key = "t::/w/feat-x";
+  assert.ok(rows.some((r) => r.key === `@${B_AT} ${key}`), "B's track is there");
+  assert.ok(own.some((r) => r.key === key));
+  for (const r of rows) {
+    assert.ok(!own.some((o) => o.key === r.key), r.key);
+    assert.deepEqual([r.acts, r.ask], [[], null]);
+    assert.ok(r.href.startsWith(B_AT + "/"), r.href);
+  }
+  const no = JSON.parse((await focus(a.app, `@${B_AT} ${key}`)).body);
+  assert.equal(no.ok, false);
+  assert.match(no.toast.text, /no agent tab now/); // the answer for a key that no row here has
+  assert.deepEqual([a.focused, b.focused], [[], []]);
+  await focus(a.app, key);
+  assert.deepEqual([a.focused, b.focused], [["t1"], []]);
+  close();
+});
+
+test("two Homes that link to each other: only an open page reads, and a machine's rows are never passed on", async () => {
+  const { a, b } = twoHomes();
+  await homeData(a.app);
+  assert.deepEqual([a.reads, b.reads], [0, 0]);
+  const closeA = await openHome(a.app);
+  assert.deepEqual([a.reads, b.reads], [1, 0]);
+  const closeB = await openHome(b.app);
+  assert.ok((await homeData(b.app)).machines[0].rows.length, "B holds A's rows");
+  await a.app(rq({ method: "POST", path: "/refresh" })); // reads B again, now that B has rows of A
+  await new Promise((go) => setTimeout(go, 20));
+  assert.equal(a.reads, 2);
+  const rows = (await homeData(a.app)).machines[0].rows;
+  assert.ok(rows.length);
+  for (const r of rows) assert.ok(r.key.startsWith(`@${B_AT} `) && !r.key.includes(A_AT), r.key);
+  closeA(); closeB();
+});
+
+test("fetchHome passes the lock as Tailscale Serve sets it, and is refused without a login", async (t) => {
+  const f = fakeCore();
+  seed(f);
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
+  let s;
+  try { s = await serve({ port: 0, allow: ["a@b.co"], origin: "https://x.example:8802", app }); } catch (e) { if (e.code === "EPERM" || e.code === "EACCES") return t.skip("no local port can be opened here (a sandbox); CI runs this test"); throw e; }
+  const port = s.servers[1].address().port;
+  const proxy = createServer((req, res) => request({ port, host: "127.0.0.1", method: req.method, path: req.url, headers: { ...req.headers, "tailscale-user-login": "a@b.co" } }, (up) => { res.writeHead(up.statusCode, up.headers); up.pipe(res); }).end());
+  await new Promise((r) => proxy.listen(0, "127.0.0.1", r));
+  t.after(async () => { proxy.closeAllConnections(); proxy.close(); await s.close(); });
+  assert.ok((await fetchHome(`http://127.0.0.1:${proxy.address().port}`)).lanes.length);
+  await assert.rejects(fetchHome(`http://127.0.0.1:${port}`), { status: 403 });
 });
