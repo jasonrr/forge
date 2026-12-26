@@ -15,3 +15,7 @@ Keep these tests local. No real agent, terminal or changed delivery behavior is 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 34e63b3f — deviation: none — not fixed: none
