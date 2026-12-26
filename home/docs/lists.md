@@ -110,6 +110,18 @@ All repos opens a searchable list with repository icons and counts for Working a
 
 On Home and Done, typing searches the title, branch, repository and issue or pull request number. `screenOf` applies every filter before making groups. List, Floor and the keys use the same rows. `searchTracks` adds a history entry for the first edit and replaces it while typing. On a phone the search box takes the place of both bars above the keyboard. Done leaves the query in the filter row.
 
+## Rows of other machines
+
+`machines` in `/api/home` has one entry for each `--link`, with its rows (`machines.js`). `lanesOf` in `logic.js` is the one place that puts them with this machine's rows, so the lists, the Floor, the filters, the search and the counts all have them. `rowAt` reads `lanes` only: a worktree of another machine can have the same path as one here.
+
+A row of another machine shows the machine's name after its title. Its title and its one button ("Open ↗") are links to its track page on its own Home, in a new tab. A row with no track page there (a release, a cleanup) leads to the list it is in. It has no form and no open part.
+
+It stands under the repository here that has the same GitHub address, or the same name when one side does not know the address; else under a heading of its own, with no Start work. A change that both machines list in Done shows once, by its repository and pull request. No other row is left out, because it may be a request.
+
+A machine that cannot be read says so in one line with the reason (`machineSays`), and its last rows stay, marked "old". Until it is read in full Home does not know what needs the person: the counts and the empty states say "Can't tell", as when a read of its own fails (`unsure`).
+
+The Backlog and Start work are for this machine only.
+
 ## Backlog and repositories
 
 The Backlog of every repository is read by the app, one `/api/backlog` call for each (`loadBacklogs` in `main.js`): on the first load, when the Backlog is opened, on another search or filter, after an action, on `changed` while the Backlog is open or when the list of repositories changed, and on the minute timer (the rail shows the count, beside a track too). A repository that did not answer keeps the rows it has for the same search, else it shows as `failed`.

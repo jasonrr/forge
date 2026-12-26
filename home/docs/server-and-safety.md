@@ -101,7 +101,17 @@ While a field has text or focus, or an agent menu is open, that part of the page
 
 ## Links
 
-Links: `--link <name>=<address>` on `server.js` and `scripts/install-home.sh` (`linksOf`, which the install script runs on each `--link` before it writes the plist; it refuses an address with a user name or password); the server reads nothing from the other Home, and `scripts/install.py` hands the held links back on a rerun (`home_links`).
+Links: `--link <name>=<address>` on `server.js` and `scripts/install-home.sh` (`linksOf`, which the install script runs on each `--link` before it writes the plist; it refuses an address with a user name or password); `scripts/install.py` hands the held links back on a rerun (`home_links`).
+
+The rows of another machine (`machines.js`, #636). While a page has a stream open, the server reads `GET /api/home?auto=1` of each link every 15 s, and at once after Refresh. It sends that Home nothing else. No GET starts a read, so two Homes that link to each other do not make each other read without end. The rows go out in `machines` of `/api/home`, never in `lanes`, so no route here finds one: every action runs on the machine that owns the row.
+
+The read passes the other Home's lock as the person who owns this machine. Tailscale Serve sets `Tailscale-User-Login` for a machine that a user owns and never for a tagged one, and it replaces a login that a client sends (documented: https://tailscale.com/kb/1312/serve; the check is in `docs/decisions/2026-12-25-web-home-rex-adapter.md`).
+
+- Threat: a linked Home that turns bad draws a button, a form or a script in this one. Held by `linkedRow`: it takes typed facts only, no markup and no action. A row's addresses are that Home's own pages and one https link (its pull request).
+- Threat: a redirect sends the read to another address. It is refused.
+- Threat: an answer that is huge or never ends. At most 8 MiB and 10 s; the machines are read each on its own.
+- Accepted: each account on this Home's allow list sees the titles and the status of the linked Home's work, also an account that is not on that Home's own list. To act, it must open that Home, whose lock decides.
+- Accepted: a Home that nobody opened for a while answers with what it had and reads GitHub then, so its first rows can be older than they look, until the next read.
 
 ## Saving a document
 

@@ -97,7 +97,7 @@ function machineFields(section, state, v, edit) {
       <h2>${machine}</h2>${service.off && note(service.off)}
       <fieldset disabled=${!service.enabled}>
       ${f("multiplexer", "Start work in", "The first choice in Start work when both are available.", { "herdr-app": "Terminal", relay: "In Forge" })}
-      <h2>Links to other Homes</h2><p>Open another machine’s Home in a separate tab. The two machines keep their settings separate.</p>
+      <h2>Links to other Homes</h2><p>Show another machine’s work here. Its rows open that machine’s Home in a separate tab. The two machines keep their settings separate.</p>
       ${v.links.map((item, i) => {
         const change = (patch) => edit("links", v.links.map((l, j) => j === i ? { ...item, ...patch } : l));
         return html`<div>${field("Name", "", item.name, (name) => change({ name }), null, { required: true })}
