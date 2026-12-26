@@ -7,13 +7,16 @@ import { routeOf } from "./app/logic.js";
 const GENERAL = "assistant-general", RUN = "assistant-c1", WORKER = "ab12cd34";
 const track = "/w/feat-x", repo = "/r/forge";
 
-const setup = ({ sandbox = true, enabled = true, state = "idle", review = null, streamEnd = false } = {}) => {
+const setup = ({ sandbox = true, enabled = true, state = "idle", review = null, streamEnd = false, launch = () => ({ code: 0, stdout: JSON.stringify({ worktree: "/w/web-home" }) }) } = {}) => {
   const settings = { enabled, state, review, failOpen: false };
   const line = JSON.stringify({ kind: "said", n: 1, q: 1, text: "Transcript", queued: false });
   const stream = fakeStream([line], { end: streamEnd });
   const session = { id: WORKER, track, state: "idle", kind: "codex" };
   const f = fakeCore({ relays: () => [session], stream: stream.make }, (cmd, args) => {
+    if (cmd === "git") return { code: args.includes("show-ref") ? 1 : args.includes("ls-remote") ? 2 : 0 };
+    if (cmd === "gh" && args[0] === "issue" && args[1] === "list") return { code: 0, stdout: JSON.stringify([{ number: 7, title: "Seven" }]) };
     if (cmd !== "muster") return {};
+    if (args[0] === "launch") return launch();
     const [area, op, scope] = args;
     if (area === "assistant" && op === "info") {
       const data = settings.enabled ? { ok: true, scope, id: "assistant-" + scope, state: settings.state, model: "openai/test", seq: 1,
@@ -29,6 +32,7 @@ const setup = ({ sandbox = true, enabled = true, state = "idle", review = null, 
     return {};
   });
   const { run } = seed(f);
+  f.core.refreshHome = async () => {}; // keep the fake repo inventory across starts
   Object.assign(run, { kind: sandbox ? "sandboxed" : "full-access", branch: "feat/x", worktree: track });
   const app = createApp({ ...f, auto: false, script: "/x" });
   const req = (path, fields = {}, method = "GET") => app({ method, path, query: new URLSearchParams(method === "GET" ? fields : {}), form: new URLSearchParams(method === "POST" ? fields : {}),
@@ -140,4 +144,137 @@ test("a run replacement ends its old stream before another piece can be sent", a
   assert.deepEqual(out, ['event: gone\ndata: {"changed":true}\n\n']);
   assert.equal(source.stopped, true);
   for (const close of closers) close();
+});
+
+
+const start = (s, text, fields = {}) => s.json("/chat/send", { chat: GENERAL, text, ...fields }, "POST");
+const homeLink = "/?repo=%2Fr%2Fforge";
+
+test("Assistant starts a Full access brief in the usual worktree and shares Start work's duplicate check", async () => {
+  const s = setup();
+  const worktree = "/home/u/.forge/worktrees/forge/feat-add-a-search";
+  const command = "Start Full access in O/Forge: Add a search\r\nKeep the page size.\r\nInclude empty results.";
+  const r = await start(s, command);
+  assert.equal(r.ok, true);
+  assert.match(r.said, /Agent started/);
+  assert.equal(r.location, "/track?repo=%2Fr%2Fforge&path=" + encodeURIComponent(worktree));
+  assert.equal(s.opened.length, 1);
+  assert.equal(s.opened[0].folder, worktree);
+  assert.match(s.opened[0].task, /Add a search\n\nKeep the page size.\nInclude empty results.\n\n--mode ask --build-with full-access --build-in current-session$/);
+  const duplicate = await s.json("/start", { repo, title: "Add a search", way: "full-access" }, "POST");
+  assert.equal(duplicate.ok, false);
+  assert.match(duplicate.toast.text, /started already/);
+  assert.equal(s.opened.length, 1);
+  assert.deepEqual(s.commands("relay"), []);
+});
+
+test("chat and Start work cannot open agents concurrently", { timeout: 5000 }, async () => {
+  const s = setup(), open = s.A.openAgent;
+  const { promise: entered, resolve: entering } = Promise.withResolvers();
+  const { promise: held, resolve: release } = Promise.withResolvers();
+  s.A.openAgent = async (args) => { entering(); await held; return open(args); };
+  const launch = start(s, "Start Full access in o/forge: Add a search");
+  await entered;
+  try {
+    const duplicate = await s.json("/start", { repo, title: "Add a search", way: "full-access" }, "POST");
+    assert.equal(duplicate.ok, false);
+    assert.match(duplicate.toast.text, /Another action is running/);
+  } finally { release(); }
+  assert.equal((await launch).ok, true);
+  assert.equal(s.opened.length, 1);
+});
+
+test("Assistant opens Sandboxed intake for an issue and launches a Sandboxed draft directly", async () => {
+  const s = setup();
+  const issue = await start(s, "Start Sandboxed in o/forge: #7");
+  assert.equal(issue.ok, true);
+  assert.match(issue.said, /intake agent for #7/);
+  assert.equal(issue.location, homeLink);
+  assert.equal(s.opened.length, 1);
+  assert.equal(s.opened[0].folder, repo);
+  assert.match(s.opened[0].task, /#7 --mode ask --sandboxed --agent claude$/);
+  const draft = await start(s, "Start Sandboxed in o/forge: draft web-home");
+  assert.equal(draft.ok, true);
+  assert.match(draft.said, /run started on the branch feat\/web-home/i);
+  assert.equal(draft.location, "/track?repo=%2Fr%2Fforge&path=%2Fw%2Fweb-home");
+  assert.equal(s.opened.length, 1);
+  assert.equal(s.commands("launch").length, 1);
+  assert.ok(s.commands("launch")[0].includes("docs/decisions/2026-12-06-web-home.md"));
+  assert.deepEqual(s.commands("relay"), []);
+});
+
+test("Assistant opens a Full access draft's agent in the repo before a track exists", async () => {
+  const s = setup();
+  const r = await start(s, "Start Full access in o/forge: draft web-home");
+  assert.equal(r.ok, true);
+  assert.match(r.said, /continue the draft/);
+  assert.equal(r.location, homeLink);
+  assert.equal(s.opened.length, 1);
+  assert.equal(s.opened[0].folder, repo);
+});
+
+test("Assistant refuses unsafe or unknown launch targets and keeps ordinary chat on the relay", async () => {
+  const s = setup();
+  const command = "Start Sandboxed in o/forge: #7";
+  for (const [text, fields, reason] of [
+    [command, { chat: RUN }, /chat changed/],
+    [command, { image: "x" }, /picture/i],
+    ["Start Sandboxed in o/other: #7", {}, /connected repository/i],
+    ["Start Sandboxed in o/forge: #0", {}, /issue number/],
+    ["Start Sandboxed in o/forge: #9007199254740992", {}, /issue number/],
+    ["Start Sandboxed in o/forge: #8", {}, /issue/i],
+    ["Start Sandboxed in o/forge: draft missing", {}, /draft/i],
+    ["Start Sandboxed in o/forge:  ", {}, /brief/i],
+  ]) {
+    const r = await start(s, text, fields);
+    assert.equal(r.ok, false, text);
+    assert.match(r.said, reason, text);
+  }
+  s.core.repos.push({ ...s.core.repos[0], root: "/r/other" });
+  assert.match((await start(s, command)).said, /more than one|ambiguous/i);
+  s.settings.enabled = false;
+  assert.match((await start(s, command)).said, /disabled/);
+  s.settings.enabled = true;
+  for (const text of ['"' + command + '"', "Example: " + command]) assert.equal((await start(s, text)).ok, true);
+  assert.equal((await start(s, command, { repo, track, chat: RUN })).ok, true);
+  assert.equal(s.commands("relay").length, 3);
+  assert.equal(s.opened.length, 0);
+  assert.deepEqual(s.commands("launch"), []);
+});
+
+test("Assistant holds the Start work key when an opener or launch loses its acknowledgement", async () => {
+  const killed = Object.assign(new Error("launch timed out"), { killed: true, signal: "SIGTERM" });
+  for (const failure of [killed, Object.assign(new Error("opener did not confirm"), { uncertain: true })]) {
+    const s = setup();
+    let attempts = 0;
+    s.A.openAgent = async () => { attempts++; throw failure; };
+    const command = "Start Full access in o/forge: Add a search";
+    const r = await start(s, command);
+    assert.equal(r.ok, false);
+    assert.equal(r.lost, true);
+    assert.equal(r.location, homeLink);
+    assert.match((await start(s, command)).said, /started already/);
+    assert.equal(attempts, 1);
+  }
+
+  const s = setup({ launch: () => killed });
+  const r = await start(s, "Start Sandboxed in o/forge: draft web-home");
+  assert.equal(r.ok, false);
+  assert.equal(r.lost, true);
+  assert.equal(r.location, homeLink);
+  const duplicate = await s.json("/start", { repo, draft: "web-home", way: "sandboxed" }, "POST");
+  assert.equal(duplicate.ok, false);
+  assert.match(duplicate.toast.text, /started already/);
+  assert.equal(s.commands("launch").length, 1);
+});
+
+test("Assistant reports a refused engine launch and links to Home", async () => {
+  const s = setup({ launch: () => ({ code: 1, stderr: "muster launch: first role did not take its brief" }) });
+  const receipt = await start(s, "Start Sandboxed in o/forge: draft web-home");
+  assert.equal(receipt.ok, false);
+  assert.equal(receipt.lost, undefined);
+  assert.equal(receipt.said, "first role did not take its brief");
+  assert.equal(receipt.location, homeLink);
+  assert.equal(s.commands("launch").length, 1);
+  assert.deepEqual(s.commands("relay"), []);
 });

@@ -18,7 +18,7 @@ import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.j
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
 import { releaseOf, age, toastOf, countKnown, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, REFUSED, modelsOf, noModels, MOCK_ID, pickedModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
+  MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, REFUSED, modelsOf, noModels, MOCK_ID, pickedModel, lead, withLabels, slugify, sameRepo, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -133,6 +133,7 @@ const JSON_HEAD = { "content-type": "application/json" };
 const wantsJson = (req) => String(req.headers?.accept ?? "").includes("application/json");
 
 // The chat's routes: each gives { args } to run, { empty }, { ask, args } (asks first), or a string (a bad value: 400).
+const START_IN_CHAT = /^Start (Full access|Sandboxed) in ([a-z0-9-]+\/[a-z0-9._-]+):([\s\S]*)$/i;
 const CHAT = {
   "/chat/send": (f, id, pics = []) => (f.get("text")?.trim() || pics.length ? { args: ["relay", "send", id, `--text=${f.get("text") ?? ""}`, ...pics.map((p) => `--image=${p}`)] } : { empty: true }),
   "/chat/stop": (f, id) => ({ args: ["relay", "cancel", id] }),
@@ -500,6 +501,79 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // An API's answer for what is not there. While the first load still runs nobody knows, so it is not a 404: the app offers Try again.
   const missing = (error, status = 404, more = {}) => { const known = core.loaded; return { status: known ? status : 503, headers: JSON_HEAD, body: JSON.stringify(known ? { error, ...more } : { error: "Home is still loading." }) }; };
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
+  const startWork = (form) => act(async () => {
+    let key = null, opening = false;
+    const back = (text, field, leave = false) => ({ ok: false, text, field, leave });
+    try {
+      await A.look();
+      const repo = repoOf(form);
+      if (!repo) return back("That repository is not known now. Nothing started.", "repo");
+      const slug = form.get("draft"), from = form.get("from");
+      key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : `scratch:${repo.root}:${slugify((form.get("title") ?? "").trim()) || (form.get("title") ?? "").trim()}`;
+      if (key && started(key)) return back("That was started already.", "what", true);
+      const sandboxed = form.get("way") === "sandboxed", named = (!sandboxed && form.get("how")) || A.first; // the place that was picked, "terminal" or "forge"; none: the server's own
+      if (!HOWS.includes(named)) return back("That place is not known. Nothing started.", "place");
+      // Sandboxed names no place: with no draft its agent opens in a place that is up and can start the picked kind, else the start is refused with the reason GET /api/start gave.
+      const sand = sandboxed ? await sandOf({ draft: slug, muster: !!core.musterOf(null)?.starts }) : null;
+      const { kinds, off } = sand ?? await openerOf(named);
+      if (off) return back(off, "place");
+      const agent = kinds.find((a) => a.key === form.get("agent")) ?? (form.get("agent") ? null : pickAgent(sand ? kinds.filter((a) => !sand.why(a)) : kinds) ?? CLAUDE);
+      if (agent && sand?.why(agent)) return back(sand.why(agent), "kind");
+      const how = (agent && sand?.howOf(agent)) || named;
+      const name = agent || sandboxed ? null : (await sandOf({ muster: true })).kinds.find((a) => a.key === form.get("agent"))?.name; // the name of a kind that is installed for the other place
+      if (!agent) return back(name ? notHere(how, name) : "That agent is not installed now. Pick again.", "kind"); // never another kind in its place: the model radio the form sent is the other kind's
+      const dl = await core.devLoop(repo.root, null, script);
+      const mode = MODES.some(([k]) => k === form.get("mode")) ? form.get("mode") : modeFor(null, dl?.fileMode ?? null);
+      const sent = form.get("custom") === "1" ? form.get("model." + agent.key) || null : null, loop = dl?.text ?? null;
+      const pm = sent ? pickedModel(agent, sent, loop) : { name: null }; // the name must still start the model the page showed
+      if (pm.refused) return back(pm.refused, "model");
+      const model = pm.name;
+      if (sandboxed && !canStartRun({ muster: !!core.musterOf(null)?.starts, kind: kindFor(agent.key) })) return back(REFUSED, "kind");
+      const done = async (text, opened, track = null, chatText = text) => {
+        if (key) tapped(key, "", key.startsWith("scratch:") ? null : opened); // the same title later can be other work
+        await fresh({ root: repo.root, on: null });
+        return { ok: true, text, root: repo.root, track, chatText };
+      };
+      if (slug) {
+        const draft = draftOf(repo, slug);
+        if (!draft) return back("That draft is gone.", undefined, true);
+        const bad = await core.checkDraft({ root: repo.root, on: null, draft, call });
+        if (bad) return back(bad);
+        if (!sandboxed) {
+          say("Opening the agent…");
+          opening = true;
+          const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script, loop, how, mode });
+          return done(startedText(repo.root, how).text, opened, null, "Opened an agent to continue the draft.");
+        }
+        opening = true;
+        const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say, call });
+        if (r.ok === false) return back(r.message);
+        return done(r.message ?? `The run started on the branch ${r.branch}. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.`, null, r.worktree);
+      }
+      let issue = null;
+      if (from === "issue") {
+        const all = await core.loadIssues(repo.root, null);
+        if (!all) return back("gh unavailable — try again.", "what");
+        issue = all.find((i) => i.number === Number(form.get("issue"))) ?? null;
+      }
+      const title = issue ? issue.title : (form.get("title") ?? "").trim();
+      if (!title) return back("Pick an issue or type a title.", "what");
+      const kept = await pathsOf(form.getAll("image"), "start");
+      if (kept.no) return back(kept.no, "what");
+      const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
+        brief: (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call, pictures: kept.paths });
+      if (!p.ok) return back(p.message, p.field);
+      if (!sandboxed) say("Opening the agent…"); // a Sandboxed start said it in prepareStart
+      opening = true;
+      const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop, how, mode });
+      return done(startedText(p.path, how).text, opened, sandboxed ? null : p.path,
+        sandboxed ? `Opened an intake agent for ${issue ? "#" + issue.number : title}.` : undefined);
+    } catch (e) {
+      const lost = !!(e?.uncertain || (opening && (e?.killed || e?.signal || e?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")));
+      if (lost && key) tapped(key, ""); // the agent may run: hold Start as after a start
+      return { ...back(String(e?.message ?? e)), lost };
+    }
+  }, (text) => ({ ok: false, text }));
   let releasing = null; // the release answer that runs now: { key, answer }
   // The release origin: the release page and its stylesheet, nothing else. Every outcome is a 200 page of its own and never the server's `said`, so the app origin shows no toast for it.
   // Threat: a release server that served the whole app would let a script in any page reach the release code's page. Controls: RELEASE_CSP, this route list, and core.answer's `release` flag.
@@ -792,7 +866,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     }
     // A picture for a start, which has no chat to name. Not through act or guard: four pictures upload at once.
     if (method === "POST" && path === "/start/upload") return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await saved(req.body)) };
-    // The chat's buttons. Not through act (a slow Start work would refuse an Allow tap) and not through guard: a second tap is safe (the relay refuses a token that has ended).
+    // Relay chat buttons bypass act so a slow Start work cannot refuse an Allow tap. An Assistant start uses the shared Start work action.
     // The relay is the server's own find (relayOf), never the form's. The form's chat (the relay the page was drawn for) is only compared with it:
     // a newer relay in the same worktree is another chat, and a tap meant for the old one runs nothing (#603).
     if (method === "POST" && CHAT[path]) {
@@ -814,6 +888,37 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         if (sending.has(relay.id)) return answer("A message in this chat is still being sent.");
         sending.add(relay.id);
         try {
+          const launch = send && scope === "general" && START_IN_CHAT.exec(form.get("text") ?? "");
+          if (launch) {
+            if (form.has("image")) return answer("Send the start request without pictures, or attach them with Start work.");
+            const [, access, name, brief] = launch, target = brief.trim().replaceAll("\r\n", "\n");
+            if (!target) return answer("Name an issue, a draft or write a brief.");
+            if (!core.loaded) await open(form);
+            if (!core.loaded) return answer("Home is still loading.");
+            const repos = core.repos.filter((r) => !r.on && sameRepo(r.data.nwo, name));
+            if (repos.length !== 1) return answer(repos.length ? "More than one local checkout matches that repository." : "Choose a connected repository.");
+            const start = new URLSearchParams({ repo: repos[0].root, way: access.toLowerCase() === "sandboxed" ? "sandboxed" : "full-access" });
+            if (/^#\d+$/.test(target)) {
+              const n = Number(target.slice(1));
+              if (!Number.isSafeInteger(n) || n < 1) return answer("Choose a valid issue number.");
+              start.set("from", "issue");
+              start.set("issue", n);
+            } else if (/^draft [^\s]+$/.test(target)) {
+              start.set("draft", target.slice(6));
+            } else {
+              const [title, ...detail] = target.split("\n");
+              start.set("title", title.trim());
+              start.set("brief", detail.join("\n"));
+            }
+            const r = await startWork(start);
+            const location = r.track ? trackHref(r.root, r.track) : go("/", { repo: repos[0].root }).headers.location;
+            const said = r.lost ? `The start could not be confirmed. Check Home before trying again. ${r.text}` : r.chatText ?? r.text;
+            if (!json) {
+              tell({ text: said, bad: !r.ok });
+              return back;
+            }
+            return { status: 200, headers: JSON_HEAD, body: JSON.stringify({ ok: r.ok, launch: true, said, location, ...(r.lost ? { lost: true } : {}) }) };
+          }
           const { no, paths: pics } = await pathsOf(send ? form.getAll("image") : [], "message");
           if (no) return answer(no);
           const a = CHAT[path](form, relay.id, pics);
@@ -1025,70 +1130,15 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return go("/start", encodeURIComponent(brief).length > 8000 ? sent : { ...sent, brief }); // Node refuses an address near 16 KB (431): then the reason shows and the brief is gone
     };
     const no = json ? back : gone; // a refusal that leads the page Home: the app's form gets the reason
-    if (method === "POST" && path === "/start") return act(async () => {
-      let key = null;
-      try {
-        await A.look();
-        const repo = repoOf(form);
-        if (!repo) return json ? back("That repository is not known now. Nothing started.", "repo") : go("/start");
-        const slug = form.get("draft"), from = form.get("from");
-        key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : `scratch:${repo.root}:${slugify((form.get("title") ?? "").trim()) || (form.get("title") ?? "").trim()}`;
-        if (key && started(key)) return no("That was started already.", "what");
-        const sandboxed = form.get("way") === "sandboxed", named = (!sandboxed && form.get("how")) || A.first; // the place that was picked, "terminal" or "forge"; none: the server's own
-        if (!HOWS.includes(named)) return back("That place is not known. Nothing started.", "place");
-        // Sandboxed names no place: with no draft its agent opens in a place that is up and can start the picked kind, else the start is refused with the reason GET /api/start gave.
-        const sand = sandboxed ? await sandOf({ draft: slug, muster: !!core.musterOf(null)?.starts }) : null;
-        const { kinds, off } = sand ?? await openerOf(named);
-        if (off) return back(off, "place");
-        const agent = kinds.find((a) => a.key === form.get("agent")) ?? (form.get("agent") ? null : pickAgent(sand ? kinds.filter((a) => !sand.why(a)) : kinds) ?? CLAUDE);
-        if (agent && sand?.why(agent)) return back(sand.why(agent), "kind");
-        const how = (agent && sand?.howOf(agent)) || named;
-        const name = agent || sandboxed ? null : (await sandOf({ muster: true })).kinds.find((a) => a.key === form.get("agent"))?.name; // the name of a kind that is installed for the other place
-        if (!agent) return back(name ? notHere(how, name) : "That agent is not installed now. Pick again.", "kind"); // never another kind in its place: the model radio the form sent is the other kind's
-        const dl = await core.devLoop(repo.root, null, script);
-        const mode = MODES.some(([k]) => k === form.get("mode")) ? form.get("mode") : modeFor(null, dl?.fileMode ?? null);
-        const sent = form.get("custom") === "1" ? form.get("model." + agent.key) || null : null, loop = dl?.text ?? null;
-        const pm = sent ? pickedModel(agent, sent, loop) : { name: null }; // the name must still start the model the page showed
-        if (pm.refused) return back(pm.refused, "model");
-        const model = pm.name;
-        if (sandboxed && !canStartRun({ muster: !!core.musterOf(null)?.starts, kind: kindFor(agent.key) })) return back(REFUSED, "kind");
-        const done = async (text, opened) => {
-          if (key) tapped(key, "", key.startsWith("scratch:") ? null : opened); // the same title later can be other work
-          await fresh({ root: repo.root, on: null });
-          tell({ text, bad: false }); // after the read: a read that failed says so in the same place, and the agent did start
-          return go("/", { repo: repo.root });
-        };
-        if (slug) {
-          const draft = draftOf(repo, slug);
-          if (!draft) return no("That draft is gone.");
-          const bad = await core.checkDraft({ root: repo.root, on: null, draft, call });
-          if (bad) return back(bad);
-          if (!sandboxed) { say("Opening the agent…"); const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script, loop, how, mode }); return done(startedText(repo.root, how).text, opened); }
-          const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say, call });
-          if (r.ok === false) return back(r.message);
-          return done(r.message ?? `The run started on the branch ${r.branch}. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.`);
-        }
-        let issue = null;
-        if (from === "issue") {
-          const all = await core.loadIssues(repo.root, null);
-          if (!all) return back("gh unavailable — try again.", "what");
-          issue = all.find((i) => i.number === Number(form.get("issue"))) ?? null;
-        }
-        const title = issue ? issue.title : (form.get("title") ?? "").trim();
-        if (!title) return back("Pick an issue or type a title.", "what");
-        const kept = await pathsOf(form.getAll("image"), "start");
-        if (kept.no) return back(kept.no, "what");
-        const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
-          brief: (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call, pictures: kept.paths });
-        if (!p.ok) return back(p.message, p.field);
-        if (!sandboxed) say("Opening the agent…"); // a Sandboxed start said it in prepareStart
-        const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop, how, mode });
-        return done(startedText(p.path, how).text, opened);
-      } catch (e) {
-        if (e?.uncertain && key) tapped(key, ""); // the agent may run: hold Start as after a start
-        return back(String(e?.message ?? e));
+    if (method === "POST" && path === "/start") {
+      const r = await startWork(form);
+      if (r.ok) {
+        tell({ text: r.text, bad: false });
+        return go("/", { repo: r.root });
       }
-    }, back);
+      if (!json && r.field === "repo") return go("/start");
+      return (r.leave ? no : back)(r.text, r.field);
+    }
     return { status: 404, body: link("/", "Home") };
   };
 }
