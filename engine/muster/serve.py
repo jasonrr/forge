@@ -23,6 +23,7 @@ which = shutil.which
 SETTLE_WAIT = 20  # seconds in all a start with a model waits to hear that the model was refused (under the client's 30); after that the chat says it
 SOCKET_WAIT = 10  # seconds a new relay's socket may take to answer (the agent's own start is the relay's to time)
 END_WAIT = 5  # seconds a relay may take to go after `end`
+REMOVED_IDLE = 1800  # seconds a relay stays idle before end_removed ends it, as cleanup.IDLE
 clock, sleep = time.time, time.sleep  # tests replace both
 PACKAGES = {"claude-agent-acp": "@agentclientprotocol/claude-agent-acp", "codex-acp": "@agentclientprotocol/codex-acp",
             "pi-acp": "pi-acp"}
@@ -328,6 +329,26 @@ def end_idle(entry, expected_track=None):
     if not answer.get("ok"):
         return answer.get("why") or "the relay refused to end"
     return wait_relay_lock(id)
+
+
+def end_removed(now=None):
+    """End each idle relay whose work is over: every run of its worktree is archived and git no longer has the worktree.
+    Whoever removed it (Home, a skill, a person) only ran git, and Home then has no row to end the agent from. A relay
+    with no archived run is a person's own and stays. Its registry file is kept, so its session id is not lost."""
+    now = clock() if now is None else now
+    owners = None
+    for entry in relay.listing():
+        path = entry.get("track")
+        if entry.get("state") != "idle" or not path or os.path.lexists(path) or now - (entry.get("at") or now) < REMOVED_IDLE:
+            continue
+        if owners is None:
+            owners = [run for _, run in track.records(retired=True)]
+        mine = [run for run in owners if run.get("worktree") and os.path.realpath(run["worktree"]) == os.path.realpath(path)]
+        if (not mine or not all((run.get("retired") or {}).get("archived") for run in mine)
+                or not any(track.worktree_presence(run) == "removed" for run in mine)):
+            continue
+        why = end_idle(entry, path)
+        core.log("runs", f"relay {entry['id']}: " + (f"not ended, {why}" if why else "ended, its worktree is removed"))
 
 
 def wait_relay_lock(id):
