@@ -15,3 +15,7 @@ B needs a permanent row and C keeps the whole grid on screen. Neither ships. Reu
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit f3f1e6ec — deviation: none — not fixed: none
