@@ -1004,6 +1004,9 @@ class FocusTest(unittest.TestCase):
                 run.assert_not_called()
 
 
+PI = ['pi', '-c', 'sleep 600; :']  # the live tests' agent
+
+
 @unittest.skipUnless(shutil.which('tmux'), 'tmux is not installed')
 class LiveTest(unittest.TestCase):
     """A private server of its own; the person's tmux server is never touched."""
@@ -1016,7 +1019,9 @@ class LiveTest(unittest.TestCase):
         environ.start()
         self.addCleanup(environ.stop)
         os.environ.pop('TMUX', None)
-        os.symlink('/bin/sleep', f'{self.folder}/pi')  # a "pi" that is /bin/sleep
+        # A "pi" that is bash: /bin/sleep can be one binary for all tools on Linux, which picks the tool by its name, and
+        # /bin/sh becomes bash on a Mac and loses the name.
+        os.symlink('/bin/bash', f'{self.folder}/pi')
         self.addCleanup(self.tmux, 'kill-server', check=False)
 
     def tmux(self, *args, check=True):
@@ -1033,7 +1038,7 @@ class LiveTest(unittest.TestCase):
         self.tmux('new-session', '-d', '-s', 'shell', 'sh', '-c', f'echo "$TMUX" > {self.folder}/env; exec sleep 600')
         cwd = f'{self.folder}/é #1'
         os.mkdir(cwd)
-        words = ['pi', '600']
+        words = PI
         code, out, err = run_main('launch', cwd, 'pi', json.dumps(words))
         self.assertEqual((code, err), (0, ''))
         address = out.strip()
@@ -1075,8 +1080,6 @@ class LiveTest(unittest.TestCase):
         # The fake pi is a shell, so its words can be read back from ps.
         lines = 'one $HOME ~\n    indented "q" \'s\'\n\ttab\n# a heading\n%if 1\nsplit \\\nline\r\n%endif\nends \\'
         argv = ['pi', '-c', 'sleep 600; :', 'a ## b #S #{pid} $HOME ~ "q" \'s\';', lines]
-        os.unlink(f'{self.folder}/pi')
-        os.symlink('/bin/bash', f'{self.folder}/pi')  # not /bin/sh: on a Mac it becomes bash and loses the name
         code, out, err = run_main('launch', self.folder, 'pi', json.dumps(argv))
         self.assertEqual((code, err), (0, ''))
         self.assertEqual(tmux.process_argv(json.loads(out.removeprefix('tmux:'))['pid']), argv)
@@ -1108,14 +1111,14 @@ class LiveTest(unittest.TestCase):
         self.tmux('set-option', '-s', 'exit-empty', 'off')
         self.tmux('kill-session', '-t', 'a')
         self.assertEqual(run_main('list'), (0, '{"up":true,"agents":[]}\n', ''))
-        code, out, err = run_main('launch', self.folder, 'pi', '["pi","600"]')
+        code, out, err = run_main('launch', self.folder, 'pi', json.dumps(PI))
         self.assertEqual((code, err), (0, ''))
 
     def test_a_folder_with_a_newline_does_not_break_the_list(self):
         cwd = f'{self.folder}/a\nb'
         os.mkdir(cwd)
-        self.tmux('new-session', '-d', '-c', cwd, 'pi', '600')
-        self.tmux('new-session', '-d', '-c', self.folder, 'pi', '600')
+        self.tmux('new-session', '-d', '-c', cwd, *PI)
+        self.tmux('new-session', '-d', '-c', self.folder, *PI)
         code, out, err = run_main('list')
         self.assertEqual((code, err), (0, ''))
         self.assertEqual(sorted(agent['cwd'] for agent in json.loads(out)['agents']), [self.folder, cwd])
