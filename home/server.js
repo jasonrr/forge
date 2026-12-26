@@ -656,6 +656,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
   // A POST that asked for JSON gets JSON: what the page flow would redirect, ask or draw. Its toast travels in the answer, so the next page does not show it again.
   // It runs inside the tap's own store: a tap that said nothing of its own worked, and an older message that waits in `said` stays for the next page.
+  // gone(): the connection of the tap was lost, so nobody got its answer. Its message then waits in `said` too: after a long tap it is the only word of what was kept.
   const asJson = (r) => {
     if (r.headers?.["content-type"] === JSON_HEAD["content-type"]) return r;
     const json = (body) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(body) });
@@ -666,7 +667,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const answer = async (req) => {
     if (req.method !== "POST" || req.release || !wantsJson(req)) return route(req);
     const own = { said: null, id: tapId(req.form.get("tap")), step: null };
-    running.add(own); try { return await tap.run(own, async () => asJson(await route(req))); } finally { running.delete(own); }
+    running.add(own); try { return await tap.run(own, async () => asJson(await route(req))); } finally { if (own.said && req.gone?.()) said = own.said; running.delete(own); }
   };
   // An update or a restart passes a shut gate: while a run is on it only answers ok, so a second device follows the same work. A check would start a command that the restart cuts off.
   return async (req) => {
@@ -1220,7 +1221,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!picked.size) return gone("No worktree is ticked. Nothing ran.");
       if (picked.size > 200) return gone("That is more than 200 worktrees. Nothing ran.");
       const find = (key) => { for (const lane of core.homeLanes(here).lanes) { const row = lane.key === "done" ? lane.rows.find((x) => x.key === key) : null; if (row) return { lane, row }; } return null; };
-      const r = await core.removeMany(find, [...picked.values()], { on: null, call, look: () => A.look() });
+      // A read that fails leaves the agents as they were: one that began to work since then would lose its folder.
+      const look = async () => { await A.look(); if (!A.up("forge") && A.agents(null).some((a) => a.mux === "relay")) throw new Error("the agents could not be read, so nothing ran for it."); };
+      const r = await core.removeMany(find, [...picked.values()], { on: null, call, look });
       if (r.refused) return gone(r.refused);
       await fresh(here);
       const n = r.removed, k = r.kept.length;
@@ -1258,7 +1261,7 @@ function handler(app, opts) {
     const send = (status, headers, body, own) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": opts.release ? RELEASE_CSP : own ?? CSP }); response.end(body); };
     let url;
     try { url = new URL(request.url, "http://x"); } catch { return send(400, { "content-type": "text/plain; charset=utf-8" }, "Bad address."); }
-    const req = { method: request.method, path: url.pathname, query: url.searchParams, form: new URLSearchParams(""), headers: request.headers, release: opts.release === true };
+    const req = { method: request.method, path: url.pathname, query: url.searchParams, form: new URLSearchParams(""), headers: request.headers, release: opts.release === true, gone: () => response.destroyed };
     const no = gate(req, opts);
     if (no) return send(no.status, { "content-type": "text/plain; charset=utf-8" }, no.body);
     // a local server's gate has checked that the host is its own name: 127.0.0.1 or localhost
