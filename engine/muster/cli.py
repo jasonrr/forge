@@ -178,6 +178,7 @@ def setup(parser):
         if name == "offer":
             p.add_argument("--offer", metavar="TOKEN", required=True)
             p.add_argument("--how", choices=["taken", "started", "refused", "lost", "declined"], required=True)
+            p.add_argument("--link", metavar="ADDRESS", help="with --how started: the address in Home of what started")
     p = sub.add_parser("chat", help="the chat of a Full access run's terminal agent")
     chat = p.add_subparsers(dest="chat_command", required=True)
     p = chat.add_parser("watch", help="print the chat of a Full access run's terminal agent as JSON lines, then follow it")

@@ -640,11 +640,20 @@ const onKey = (e) => {
 };
 
 let live = null, followed = null; // followed: the address of the stream
+// A page that stays open through a restart of Home keeps the stylesheet and the app of the old code, and the new server draws parts they do not know (a card with no padding). So each time the stream opens, also after a break, the page asks which server answers, and loads again for another one, as the page that ran the update does.
+let boot = null;
+const sameHome = async () => {
+  const now = await updateState(), was = boot;
+  if (!now?.boot || polling) return; // polling: this page runs the update, and its own loop says the end
+  boot = now.boot;
+  if (was && was !== boot) restarted({ title: "Home restarted.", hand: [], bad: false });
+};
 // The server says "changed" on each stream once it has its first digest, also after a break: what changed before it is read then.
 const follow = (url) => {
   live?.close();
   followed = url;
   live = url && new EventSource(url);
+  live?.addEventListener("open", sameHome);
   live?.addEventListener("changed", () => load(true));
   live?.addEventListener("progress", (e) => { // every page gets every tap's steps: taps.step knows this page's own
     const { tap, text } = JSON.parse(e.data);
