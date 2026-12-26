@@ -31,3 +31,4 @@ None.
 ## Deviations
 
 - T1 commit c3169d47 — deviation: follow-up 2dc9c8ae keeps an open tab with the visited run and checks the Git directory before launch — not fixed: none
+- review commit 8f0eadce — deviation: check the Git backlink to reject swapped folders and include directory identity so a replacement worktree without an owning run gets a fresh shell — not fixed: none
