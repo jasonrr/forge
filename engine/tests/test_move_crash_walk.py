@@ -32,15 +32,17 @@ CASES = [pytest.param(pair, k, id=f"{'-'.join(pair)}-{k}", marks=[pytest.mark.xf
 
 
 def killer(monkeypatch, a, b, k):
-    """Patch states.finish to raise Died at kill point k of the first move a -> b. Returns the card it killed, in a list."""
+    """Patch states.finish to raise Died at kill point k of the first move a -> b. Returns the killed card and the first match, each in a list."""
     real_finish, real_write = states.finish, states.write_state
     killed = []
+    matched = []
 
     def finish(card):
         state = states.stored(card) or {}
         pending = state.get("next")
-        if killed or pending is None or pending["to"] != b or a not in ("any", state.get("name")):
+        if matched or pending is None or pending["to"] != b or a not in ("any", state.get("name")):
             return real_finish(card)
+        matched.append((card, pending["n"], len(pending["effects"])))
         if k == 0:
             killed.append(card)
             raise Died("muster died after next was saved")
@@ -57,7 +59,7 @@ def killer(monkeypatch, a, b, k):
         finally:
             monkeypatch.setattr(states, "write_state", real_write)
     monkeypatch.setattr(states, "finish", finish)
-    return killed
+    return killed, matched
 
 
 @pytest.mark.parametrize(("pair", "k"), CASES)
@@ -66,17 +68,20 @@ def test_a_death_at_each_kill_point_is_finished_by_the_next_flush(pair, k, reque
         pytest.skip(str(why))
     walk = getattr(test_state_walk, test_state_walk.WALKED[pair])
     args = {name: request.getfixturevalue(name) for name in inspect.signature(walk).parameters}
-    killed = killer(monkeypatch, *pair, k)
+    killed, matched = killer(monkeypatch, *pair, k)
     try:
         walk(**args)
     except Died:
         pass
-    if not killed:
-        assert k, f"{walk.__name__} never made the move {pair[0]} > {pair[1]} through states.move"
+    assert matched, f"{walk.__name__} never made the move {pair[0]} > {pair[1]} through states.move"
+    [(card, number, effects)] = matched
+    assert set(range(effects + 1)) <= set(KILLS), (pair, effects, KILLS)
+    if k > effects:
         pytest.skip("past the move's last effect")
-    [card] = killed
+    assert killed, f"{pair} did not interrupt at point {k}"
     again()
     stored, facts = states.stored(card), states.facts(states.read(card))
+    assert stored["count"] >= number, (stored, number)
     assert stored["next"] is None and states.fits(stored["name"], facts), (stored, facts)
     one({"card": card})
 
