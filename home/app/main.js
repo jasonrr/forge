@@ -848,7 +848,7 @@ function App() {
     if (state.route.page === "start") loadStart();
   }, []);
   useEffect(() => { if (stream === followed) return; const t = setTimeout(() => follow(stream), live ? REST : 0); return () => clearTimeout(t); }, [stream]); // the rows with no track are passed too
-  useEffect(() => { root.querySelector(".track")?.classList.remove("compact"); for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
+  useLayoutEffect(() => { root.querySelector(".track:not(.talks)")?.classList.remove("compact"); for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
   useEffect(() => { // after it: the mockup that a link asked for comes into view, once
     const el = wantMock && document.getElementById(wantMock.slice(1)); // an id is A-Za-z0-9._-/ and so is not encoded
     if (!el) {

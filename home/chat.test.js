@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { settle, unanswered, sendable, takeable } from "./app/logic.js";
+import { chatState, pieces } from "./chat-page.js";
 import { Chat } from "./app/chat.js";
 import { savedMap, savedChats } from "./app/taps.js";
 import { html, render } from "./vendor/htm-preact.mjs";
@@ -46,11 +47,11 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
     const form = { action: "http://h/chat/send", box, btn, get fields() { return [["text", box.value]]; }, querySelector: (s) => (s === "textarea" ? box : s === "button.round" ? btn : { value: place[/name=(\w+)/.exec(s)[1]] }), requestSubmit() { form.asked = (form.asked ?? 0) + 1; } };
     box.form = form;
     const root = { querySelector: (s) => (s[0] === "#" ? ids.get(s.slice(1)) ?? null : s === ".chatbox" ? { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) }, contains: (x) => x === box } : s === ".attach" ? attach : s === 'form[action="/chat/answer"]' ? (answers.active ? {} : null) : form), querySelectorAll: (s) => s === 'form[action="/chat/force"] button' ? [force] : keys, addEventListener: (t, fn, o) => { listeners[t] = fn; if (o?.capture) captured.push(t); } };
-    context.root = root; context.on = { onToast: (t) => { toasts.push(t); return () => { t.closed = true; }; }, onChanged: async () => { changes.n++; }, assistant };
+    context.root = root; context.on = { view: {}, onToast: (t) => { toasts.push(t); return () => { t.closed = true; }; }, onChanged: async () => { changes.n++; }, assistant };
     const unmount = vm.runInContext("mountChat(root, on)", context), es = sources.at(-1);
     const submit = (f = form) => listeners.submit({ target: f, preventDefault() { f.prevented = (f.prevented ?? 0) + 1; } });
     const thumbs = () => ids.get("thumbs").children, pasteText = (text, ...files) => { const e = { target: box, clipboardData: { files, getData: (k) => (k === "text/plain" ? text : "") }, preventDefault() { e.prevented = true; } }; listeners.paste(e); return tick().then(() => !!e.prevented); }, paste = (...files) => pasteText("", ...files);
-    return { force, answers, copy: () => copy, ready: () => sources.at(-1).on.ready(), classes, attach, captured, thumbs, paste, pasteText, form, box, btn, keys, byId: ids, log, es, listeners, unmount, submit, send: (p) => sources.at(-1).on.piece({ data: JSON.stringify(p) }), open: () => sources.at(-1).on.open(),
+    return { view: context.on.view, force, answers, copy: () => copy, ready: () => sources.at(-1).on.ready(), classes, attach, captured, thumbs, paste, pasteText, form, box, btn, keys, byId: ids, log, es, listeners, unmount, submit, send: (p) => sources.at(-1).on.piece({ data: JSON.stringify(p) }), open: () => sources.at(-1).on.open(),
       type: (text) => { box.value = text; return submit(); }, bubble: () => { const b = [...(copy?.children ?? []), ...ids.get("chat").children].find((c) => /^user /.test(c.className)); return b ? [b.className, ...b.children.map((c) => c.textContent)] : null; } };
   };
   const other = (action) => ({ action: "http://h" + action, fields: [["x", "1"]] });
@@ -681,13 +682,15 @@ test("Chat puts its markup in once for each chat, keeps it when the html changes
     assert.deepEqual([node.writes, open.length, log.scrollTop], [["<p>one</p>"], 1, 1000]);
     await draw("a", "<p>two</p>", false);
     assert.deepEqual([box.firstChild === node, node.writes.length, open.length], [true, 1, 1]);
-    log.scrollTop = 300;
+    log.scrollTop = 300; log.onscroll();
+    log.clientHeight = 0; // the parent has already changed layout
     await draw("a", "<p>three</p>", true);
     assert.equal(node.hidden, true);
+    log.clientHeight = 100;
     log.scrollTop = 0; // what a browser may do to a hidden box
     await draw("a", "<p>three</p>", false);
     assert.deepEqual([node.hidden, log.scrollTop], [false, 300]);
-    log.scrollTop = 900; // the bottom
+    log.scrollTop = 900; log.onscroll(); // the bottom
     await draw("a", "", true);
     log.scrollHeight = 2000; node.parts.latest.hidden = false; // the agent wrote more
     await draw("a", "", false);
@@ -1179,4 +1182,102 @@ test("Force send follows replay, requests, connection and a pending post without
   p.send({ id: "status", html: '<div id="status"></div>' });
   p.ready();
   assert.equal(p.force.disabled, true);
+});
+
+test("small moves away from the tail or into a question survive incoming activity", () => {
+  for (const question of [false, true]) {
+    const p = page({ top: question ? 520 : 480, height: question ? 1600 : 1000 });
+    if (question) {
+      const slot = { firstElementChild: {}, offsetHeight: 1000, getBoundingClientRect: () => ({ top: 500 - p.log.scrollTop, bottom: 1500 - p.log.scrollTop }) };
+      p.log.querySelector = () => slot;
+      p.byId.set("decision", slot);
+    }
+    p.log.onscroll();
+    const top = p.log.scrollTop;
+    for (const id of ["g-1", "g-1", "m-2", "m-3"]) {
+      p.send(row(id, "update"));
+      assert.equal(p.log.scrollTop, top);
+      assert.equal(p.byId.get("latest").hidden, question);
+    }
+  }
+});
+
+test("a burst follows once before paint and yields to scrolling", () => {
+  const frames = [];
+  const p = page({ top: 500, extra: { requestAnimationFrame: fn => frames.push(fn) } });
+  const state = chatState({ kind: "codex" }), place = { repo: "/r", track: "/w" };
+  for (let i = 0; i < 25; i++) {
+    const message = { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Checking messages" } };
+    const tool = { sessionUpdate: "tool_call", toolCallId: String(i), title: "Read sample", kind: "execute", status: "completed" };
+    for (const update of [message, tool]) {
+      for (const piece of pieces(state, { kind: "update", update }, place)) p.send(piece);
+    }
+  }
+  assert.equal(frames.length, 1);
+  frames.shift()();
+  assert.equal(p.log.scrollTop, p.log.scrollHeight);
+  p.send(row("m-51", "more"));
+  p.log.scrollTop = 150;
+  p.log.onscroll();
+  frames.shift()();
+  assert.equal(p.log.scrollTop, 150);
+});
+
+test("returning to a conversation restores history through cache and replay", async () => {
+  const p = await withCopy();
+  p.log.scrollTop = 127;
+  p.log.onscroll();
+  p.unmount();
+  const q = p.mount();
+  await tick();
+  assert.equal(q.log.scrollTop, 127);
+  q.send(row("m-1", "new"));
+  q.ready();
+  assert.equal(q.log.scrollTop, 127);
+});
+
+test("a new question follows only at the tail, then updates leave the reader inside it", () => {
+  for (const top of [500, 120]) {
+    const p = page({ top, extra: { render(text, slot) {
+      slot.textContent = text;
+      slot.firstElementChild = {};
+      slot.offsetHeight = 900;
+      p.log.scrollHeight = 1900;
+    } } });
+    const slot = { textContent: "", getBoundingClientRect: () => ({ top: 1000 - p.log.scrollTop, bottom: 1900 - p.log.scrollTop }) };
+    p.byId.set("decision", slot);
+    p.log.querySelector = () => slot;
+    p.view.drawCard("Which version should we use?");
+    assert.equal(p.log.scrollTop, top === 500 ? 1000 : top);
+    if (top === 500) p.log.scrollTop += 20;
+    const reading = p.log.scrollTop;
+    p.view.drawCard("Which version should we use? Two options");
+    assert.equal(p.log.scrollTop, reading);
+    p.log.scrollTop = 1400;
+    p.send(row("g-2", "tool finished"));
+    assert.equal(p.log.scrollTop, p.log.scrollHeight);
+  }
+});
+
+test("a stream that outruns the scroll event keeps its reader at the tail on return", () => {
+  const frames = [];
+  const p = page({ top: 500, extra: { requestAnimationFrame: fn => frames.push(fn) } });
+  p.send(row("m-1", "one"));
+  frames.shift()();
+  p.log.scrollTop = p.log.scrollHeight - p.log.clientHeight; // what a browser makes of it
+  p.send(row("m-2", "two")); // before the browser tells of that scroll
+  p.log.onscroll();
+  p.unmount();
+  const q = p.mount();
+  q.view.restore();
+  assert.equal(q.log.scrollTop, q.log.scrollHeight);
+});
+
+test("a move down before the frame, by scroll anchoring or typing, does not end the follow", () => {
+  const frames = [];
+  const p = page({ top: 500, extra: { requestAnimationFrame: fn => frames.push(fn) } });
+  p.send(row("m-1", "one"));
+  p.log.scrollTop = 560;
+  frames.shift()();
+  assert.equal(p.log.scrollTop, p.log.scrollHeight);
 });
