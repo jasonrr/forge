@@ -341,7 +341,7 @@ test("Home and Track display the loop phase next to activity", async () => {
 
 // What tabEmpty reads of GET /api/track. has: the tabs that have something.
 const EMPTY_OF = (on, { has = [], at: phase = null, where = "terminal", group = "work", requests = [], step = false, edit = null } = {}) => tabEmpty({ tabs: ["overview", "chat", "terminal", "plan", "design", "pr"].map((key) => ({ key, on: key === on, empty: key !== "overview" && !has.includes(key) })),
-  t: { phase: phase === null ? null : { at: phase }, runs: { where }, status: { group }, repo: { root: "/r/forge", label: "forge" } }, pane: { step, edit, why: "No live agent." }, rail: { ask: { requests } } });
+  t: { phase: phase === null ? null : { at: phase }, runs: { where }, status: { group }, repo: { root: "/r/forge", label: "forge" } }, pane: { step, edit, why: "This worktree is unavailable." }, rail: { ask: { requests } } });
 test("an empty tab says what is missing, why, and one way on", () => {
   const says = (...a) => { const e = EMPTY_OF(...a); return [e.title, e.text, e.act.label, e.act.tab ?? e.act.href]; };
   assert.deepEqual(says("plan", { has: ["design"] }), ["No plan.", "The design comes first.", "Read the design", "design"]);
@@ -352,7 +352,7 @@ test("an empty tab says what is missing, why, and one way on", () => {
   assert.deepEqual(says("design", { at: 2 }), ["No design.", "This work went straight to the build.", "See the overview", "overview"]);
   assert.deepEqual(says("design", { has: ["chat"], at: 0 }), ["No design.", "The agent is still working on it.", "Open the chat", "chat"]);
   assert.deepEqual(says("pr", { has: ["plan"], at: 1 }), ["No pull request.", "The agent opens a draft when it starts to build.", "Read the plan", "plan"]);
-  assert.deepEqual(says("terminal"), ["No terminal.", "No live agent.", "See the overview", "overview"]);
+  assert.deepEqual(says("terminal"), ["No terminal.", "This worktree is unavailable.", "See the overview", "overview"]);
   assert.deepEqual(says("chat", { where: "sandbox" }), ["No chat yet.", "The assistant opens when this run has a track.", "See the overview", "overview"]);
   assert.deepEqual(says("chat").slice(0, 2), ["No chat.", "No agent on this track can chat now."]);
   assert.deepEqual([EMPTY_OF("design", { step: true }).step, EMPTY_OF("design").step], [true, false]); // the row's step fills it

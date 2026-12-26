@@ -318,7 +318,7 @@ export function trackParts({ place, row, detail, relay = null, terminal, step, e
   // Each tab: its name, the small count beside it, and whether it has nothing to show (tabEmpty in app/logic.js then says why).
   const count = it.progress?.total ? it.progress : it.run?.tasks; // as the Plan column of the list
   const mocked = (tab === "design" ? detail.mockups : it.mockups)?.length; // the open Design tab has the fresh list; a row's can be 60 s old
-  const about = { overview: ["Overview", "", false], chat: ["Chat", "", !relay], plan: ["Plan", count?.total ? `${count.done}/${count.total}` : "", !it.plan], design: ["Design", "", !it.design && !mocked && !detail.mockupsError], pr: ["PR", it.pr ? "#" + it.pr.number : "", !it.pr], terminal: ["Terminal", "", !terminal?.url] };
+  const about = { overview: ["Overview", "", false], chat: ["Chat", "", !relay], plan: ["Plan", count?.total ? `${count.done}/${count.total}` : "", !it.plan], design: ["Design", "", !it.design && !mocked && !detail.mockupsError], pr: ["PR", it.pr ? "#" + it.pr.number : "", !it.pr], terminal: ["Terminal", "", !terminal?.key] };
   const editable = !it.worktreeUnavailable && !unavailable(it.run) && !ownsTree(it.run, it.merged) && detail.text !== null && (tab === "design" || tab === "plan") && !!it[tab] && !detail.text.includes("\r");
   const tasks = tab === "plan" || tab === "overview" ? planTasks(detail.text, it.pr?.body) : null, html = detail.text === null ? null : markdown(detail.text);
   const mockup = ({ id, name, kind, text, error }) => error ? { id, name, kind, error } : kind === "md" ? { id, name, kind, html: markdown(text) }

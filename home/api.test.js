@@ -1,6 +1,7 @@
 // GET /api/home (Home as data) and the JSON answer of every POST: what the app in the browser reads.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { openShell } from "./shell.js";
 import { createApp, actsOf } from "./server.js";
 import { readFileSync } from "node:fs";
 import { RELEASE_ELSEWHERE, repoIcon } from "./model.js";
@@ -539,7 +540,7 @@ const MERGE = { id: "rq9", kind: "build", backend: "files", run_card: "c9", ques
 test("GET /api/track: the bar, the tabs, the design and the rail", async () => {
   const { app } = trackSetup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }), d = await track(app);
   assert.deepEqual([d.title, d.sub, d.place, d.error, d.toasts, d.refreshing, d.codeChanged, d.chat], ["Feature x", "forge · feat/x", { ...PLACE, tab: "design" }, null, [], false, false, null]);
-  assert.deepEqual(d.tabs.map((t) => [t.key, t.label, t.count, t.on, t.empty]), [["overview", "Overview", "", false, false], ["chat", "Chat", "", false, true], ["terminal", "Terminal", "", false, true], ["plan", "Plan", "1/2", false, false], ["design", "Design", "", true, false], ["pr", "PR", "#12", false, false]]);
+  assert.deepEqual(d.tabs.map((t) => [t.key, t.label, t.count, t.on, t.empty]), [["overview", "Overview", "", false, false], ["chat", "Chat", "", false, true], ["terminal", "Terminal", "", false, false], ["plan", "Plan", "1/2", false, false], ["design", "Design", "", true, false], ["pr", "PR", "#12", false, false]]);
   assert.deepEqual({ ...d.pane, html: "" }, { kind: "doc", html: "", editable: true, edit: null, tasks: [], mockups: [], step: false });
   assert.ok(d.pane.html.includes("<h1>The design</h1>") && d.pane.html.includes("<strong>bold</strong>"));
   const s = d.rail.state;
@@ -611,7 +612,7 @@ test("GET /api/track: an empty tab is marked as empty, and only the one the step
   const { d, app } = trackSetup({ docs: { design: null, plan: null, designText: "" } });
   d.prs = [];
   assert.deepEqual((await track(app)).pane, { kind: "doc", html: null, editable: false, edit: null, tasks: [], mockups: [], step: true });
-  for (const tab of ["chat", "terminal", "plan", "pr"]) { const t = await track(app, { tab }); assert.deepEqual([t.tabs.find((x) => x.on).empty, !!t.pane.step], [true, false], tab); }
+  for (const tab of ["chat", "plan", "pr"]) { const t = await track(app, { tab }); assert.deepEqual([t.tabs.find((x) => x.on).empty, !!t.pane.step], [true, false], tab); }
   assert.equal((await track(app, { tab: "pr" })).pane.row, null);
 });
 
@@ -762,47 +763,97 @@ test("GET /api/home: Open agent of a Rex row is marked raise, a Herdr row's is n
   assert.deepEqual(await open("rex", false), { label: "Open agent", off: REX.off, raise: true });
 });
 
-test("Terminal follows this track’s live agent and reads setup again after installation", async () => {
-  let setup = "";
-  const a = { mux: "herdr-app", address: "t1b", key: "codex", cwd: "/elsewhere", track: PLACE.track, status: "working" };
-  const { app } = trackSetup({ agents: [a], readTerminal: () => setup }), pane = async () => (await track(app, { tab: "terminal" })).pane;
-  assert.match((await pane()).why, /set up/i);
-  setup = "herdr-app https://mac.example:7681\ntmux http://127.0.0.1:7682\nherdr http://localhost:7683";
-  assert.equal((await pane()).url, "https://mac.example:7681/?arg=t1b");
-  const socket = `/tmp/tmux-${process.getuid()}/default`, paneAt = (socket, pane_id = "%12") => "tmux:" + JSON.stringify({ socket, pane_id });
-  Object.assign(a, { mux: "tmux", address: paneAt(socket) });
-  assert.equal((await pane()).url, "http://127.0.0.1:7682/?arg=%2512");
-  if (process.platform === "darwin") {
-    a.address = paneAt("/private" + socket);
-    assert.equal((await pane()).url, "http://127.0.0.1:7682/?arg=%2512");
+const shellSetup = async ({ run, readTerminal = () => "herdr-app https://mac.example" } = {}) => {
+  const { app, f, d } = trackSetup({ run, readTerminal, relays: run ? [RELAY] : [] });
+  const native = [], git = { code: 0, stdout: "worktree /r/forge\nbranch refs/heads/main\n\nworktree /w/feat-x\nbranch refs/heads/feat/x\n" };
+  const exec = f.A.exec;
+  f.core.loadMuster = async (_, call, force) => { assert.equal(force, true); return true; };
+  f.A.exec = async (cmd, args, opts) => {
+    if (cmd === "git" && args.includes("--porcelain")) { assert.equal(opts.cwd, PLACE.repo); return git; }
+    if (!["hc", "env", "herdr"].includes(cmd)) return exec(cmd, args, opts);
+    native.push([cmd, ...args]);
+    return f.respond(cmd, args);
+  };
+  const pane = async () => (await track(app, { tab: "terminal" })).pane;
+  const { key } = await pane();
+  assert.match(key, /^[a-f0-9]{40}$/);
+  assert.deepEqual(native, []);
+  return { f, d, native, git, key, pane, name: "forge-" + key.slice(0, 16), open: (over) => send(app, "/terminal", { ...PLACE, key, ...over }) };
+};
+
+test("Terminal in Forge opens one named shell concurrently, reuses it and starts again after exit", async () => {
+  const { f, d, native, git, key, name, pane, open } = await shellSetup({ run: { ...FULL, worktreeOwn: true } });
+  let live = false;
+  f.respond = (_, args) => {
+    if (args[0] === "get" && !live) return { code: 3, stderr: '{"error":{"kind":"not_found"}}' };
+    live = true;
+    return { code: 0, stdout: JSON.stringify({ name, state: "live", address: "t3" }) };
+  };
+  const a = { ok: true, url: "https://mac.example/?arg=" + name };
+  const get = ["hc", "get", name], start = ["hc", "run", "--bg", "--rm", "--no-notify", "--no-parent", "--name", name, "--cwd", PLACE.track];
+  assert.deepEqual(await Promise.all([open({ cwd: "/", command: "evil", mux: "tmux", url: "https://evil.example" }), open()]), [a, a]);
+  assert.deepEqual(native, [get, start]);
+  for (const branch of [null, "changed"]) {
+    d.worktrees[1].branch = branch;
+    git.stdout = git.stdout.replace(/(branch refs\/heads\/feat\/x|detached)\n$/, branch ? "branch refs/heads/changed\n" : "detached\n");
+    assert.equal((await pane()).key, key);
+    assert.deepEqual(await open(), a);
   }
-  for (const address of [paneAt(socket + "-other"), paneAt("/other" + socket), paneAt(), paneAt(socket, "%2&arg=x"), "tmux:bad", "t1b"]) {
-    a.address = address;
-    assert.ok((await pane()).why);
-  }
-  Object.assign(a, { mux: "herdr", address: "pane" });
-  assert.equal((await pane()).url, "http://localhost:7683/");
-  assert.match((await pane()).hint, /pick|choose/i);
-  a.mux = "relay";
-  assert.ok((await pane()).why);
-  a.mux = "orca";
-  assert.match((await pane()).why, /orca/i);
-  Object.assign(a, { mux: "herdr-app", address: "t1b", track: "/elsewhere", cwd: PLACE.track });
-  assert.match((await pane()).why, /no live/i);
+  live = false;
+  assert.deepEqual(await open(), a);
+  assert.deepEqual(native, [get, start, get, get, get, start]);
 });
 
-test("Terminal needs a current agent list even with a window, and works without a window", async () => {
-  const agent = { mux: "herdr-app", address: "t7", key: "codex", cwd: PLACE.track, status: "working" };
-  const { app, f } = trackSetup({ agents: [agent], readTerminal: () => "herdr-app https://mac.example" });
-  f.A.offOf = () => "No window.";
-  assert.equal((await track(app, { tab: "terminal" })).pane.url, "https://mac.example/?arg=t7");
-  f.A.offOf = () => null;
-  f.A.agents = (_, fresh) => fresh ? [] : [agent];
-  assert.match((await track(app, { tab: "terminal" })).pane.why, /no live/i);
+test("Terminal rejects stale, missing, detached, unavailable and replaced targets before launch", async () => {
+  const { open, git, native, f } = await shellSetup();
+  for (const over of [{ key: "" }, { track: "run:f1" }, { track: "/" }, { repo: "/elsewhere" }]) assert.equal((await open(over)).ok, false);
+  git.stdout = git.stdout.replace("branch refs/heads/feat/x", "detached");
+  assert.equal((await open()).ok, false);
+  git.stdout = "";
+  assert.equal((await open()).ok, false);
+  assert.deepEqual([native, f.opened], [[], []]);
+  for (const change of [{ card: "replacement" }, { worktreePresence: "unavailable" }, null]) {
+    const s = await shellSetup({ run: { ...FULL, worktreeOwn: true } });
+    s.f.core.loadMuster = async () => {
+      if (!change) return false;
+      Object.assign(s.f.store.get("forge.muster.").files.runs.at(-1), change);
+      return true;
+    };
+    assert.equal((await s.open()).ok, false);
+    assert.deepEqual(s.native, []);
+  }
 });
 
-test("Terminal never attaches a retained run to a new agent in the same folder", async () => {
-  const agent = { mux: "herdr-app", address: "t7", key: "codex", cwd: PLACE.track, status: "working" };
-  const { app } = trackSetup({ run: { ...FULL, worktreePresence: "unavailable" }, agents: [agent], readTerminal: () => "herdr-app https://mac.example" });
-  assert.match((await track(app, { tab: "terminal" })).pane.why, /no live/i);
+test("Terminal needs no agent, reports missing setup and native errors, and uses exact tmux sessions", async () => {
+  let config = "";
+  const { open, f, name, native } = await shellSetup({ readTerminal: () => config });
+  assert.match((await open()).why, /set up/i);
+  config = "tmux http://localhost:7682\nherdr-app https://mac.example";
+  f.respond = () => ({ code: 1, stderr: "Permission denied" });
+  assert.match((await open()).why, /Permission denied/);
+  assert.deepEqual(native.splice(0), [["hc", "get", name]]);
+  f.A.terminal = () => ({ name: "tmux" });
+  f.respond = (_, args) => ({ code: args.includes("has-session") ? 1 : 0, stderr: "" });
+  assert.equal((await open()).url, "http://localhost:7682/?arg=%3D" + name);
+  const tmux = ["env", "-u", "TMUX", "-u", "TMUX_TMPDIR", "tmux", "-L", "default"];
+  assert.deepEqual(native.splice(0), [[...tmux, "has-session", "-t", "=" + name], [...tmux, "new-session", "-d", "-s", name, "-c", PLACE.track]]);
+  config = "herdr http://localhost:7683";
+  let workspaces = [];
+  f.respond = (_, args) => ({ code: 0, stdout: JSON.stringify({ result: args[1] === "list" ? { workspaces } : { workspace: { workspace_id: "w1" } } }) });
+  assert.match((await open()).hint, new RegExp(name));
+  workspaces = [{ label: name }];
+  assert.equal((await open()).url, "http://localhost:7683/");
+  assert.deepEqual(native, [["herdr", "workspace", "list"], ["herdr", "workspace", "create", "--cwd", PLACE.track, "--label", name, "--no-focus"], ["herdr", "workspace", "list"]]);
+});
+
+test("tmux cannot silently fall back to home for a missing path or expand # in the folder", async () => {
+  const it = { root: "/repo", path: "/tree/a#S", branch: "(detached)" };
+  const A = { terminal: () => ({ name: "tmux" }), exec: async (cmd, args, opts) => {
+    if (cmd === "git") return { code: 0, stdout: "worktree /repo\n\nworktree /tree/a#S\ndetached\nlocked\n" };
+    if (args.includes("has-session")) return { code: 1 };
+    assert.equal(args.at(-1), "/tree/a##S");
+    assert.equal(opts.cwd, it.path);
+    return { code: 0 };
+  } };
+  assert.ok((await openShell(A, it, "abc", new Map([["tmux", "https://mac.example"]]))).ok);
 });

@@ -722,6 +722,23 @@ function App() {
   const [{ route, home, under, backlogs, lost, open, track, assistant, gone, lostTrack, pending, pendingTrack, start, pick, dlgFailed, said, confirm, box, shortcuts, toasts }, set] = useState(state);
   const base = baseOf(route), at = openOf(base), screen = at && trackScreen({ path: at.path, data: track, gone, failed: lostTrack }), general = base.page === "assistant", stream = streamOf({ home, track, assistant: general, loading: screen?.kind === "loading", was: followed });
   const { at: place, width, floor } = shownAt(base, under, fits);
+  const shellKey = track?.pane.kind === "terminal" && track.pane.key;
+  useEffect(() => {
+    if (!shellKey) return;
+    const { repo, track: path } = track.place;
+    const open = async () => {
+      const shell = { kind: "terminal", key: shellKey };
+      update({ shell });
+      let result;
+      try {
+        const body = new URLSearchParams({ repo, track: path, key: shellKey });
+        result = await (await fetch("/terminal", { method: "POST", headers: JSON_HEAD, body })).json();
+      } catch { result = { why: UNREACHED }; }
+      if (state.shell === shell && state.track?.pane.key === shellKey) update({ shell: { ...shell, ...result, retry: open } });
+    };
+    open();
+    return () => update({ shell: null });
+  }, [shellKey]);
   chatOpen = chatShown(chatOpen, track);
   onScreen = general || route.page === "track" ? null : place.view;
   useLayoutEffect(() => { // in the same step as the first draw: a tap or a key before the next frame is heard too (#948)
@@ -848,7 +865,8 @@ function App() {
   }, [confirm, dialog, route.page, filled, dlgFailed, box?.open, box?.phase, shortcuts]); // a link that was tapped in a dialog can go with its part
   useEffect(() => { root.querySelector(".wbad")?.scrollIntoView({ block: "nearest" }); }, [said]); // a refusal can be about a question that is not on a phone's screen
   // #page stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
-  const open1 = at && { route: base, frame: frameOf(base, width), under, screen, data: track, opened: !!chatOpen, low, kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
+  const data = shellKey && state.shell?.key === shellKey ? { ...track, pane: state.shell } : track;
+  const open1 = at && { route: base, frame: frameOf(base, width), under, screen, data, opened: !!chatOpen, low, kept: gone ? [...typed.of(at.path), chatDrafts.get(at.path)].filter(Boolean) : [], onToast: say, onChanged: () => load(true) };
   const chrome = { home, backlogs, theme: themeNow(), rail: railNow(), width };
   return html`<div id="page">${general ? html`<${Assistant} ...${chrome} chat=${assistant} onToast=${say} onChanged=${loadAssistant} />` : html`<${Lists} ...${chrome} at=${place} find=${findOf(list)} failed=${lost} open=${open} track=${open1} />`}</div>
     <${Toasts} list=${toasts} />${(pending || pendingTrack) && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ ...(pending ? { home: pending, pending: null } : {}), ...(pendingTrack ? { track: pendingTrack, pendingTrack: null } : {}) })}>New data</button>` : null}
