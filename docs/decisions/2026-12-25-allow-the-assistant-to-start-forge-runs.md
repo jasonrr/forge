@@ -28,3 +28,4 @@ None.
 ## Deviations
 
 - T1 commit d63ddaf7 — deviation: none — not fixed: none
+- review commit bcb9c9ee — deviation: Home shows the launch outcome in a notification when the chat has closed — not fixed: none
