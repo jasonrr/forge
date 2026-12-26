@@ -32,7 +32,7 @@ Design: `docs/decisions/2026-12-12-web-home-track-page.md`.
 
 Overview reads the plan and linked issues together. The issue link in Facts and old `tab=issues` addresses open Overview. Each issue shows its state or a load failure. The loader uses its GitHub cache and skips numbers that resolve to pull requests.
 
-Terminal follows Chat in both Peek and the full page. It uses Open agent’s live agent for this track. The Herdr desktop app and tmux attach directly. In the Herdr TUI, pick the track’s tab. Pop out opens the same address in a new tab, including for first sign-in. The frame stays connected through refreshes until its address changes or you leave Terminal.
+Terminal follows Chat in both Peek and the full page. It uses Open agent’s choice from a successful agent list read. A retained run with an unavailable worktree cannot attach. The Herdr desktop app can attach even with no window open. The browser terminal uses the default tmux socket, so Home declines panes on other sockets where the same pane ID could name a different terminal. In the Herdr TUI, pick the track’s tab. Pop out opens the same address in a new tab, including for first sign-in. The frame stays connected through refreshes until its address changes or you leave Terminal.
 
 Follow [the browser terminal setup](../../docs/install.md#a-terminal-in-the-browser-optional) and reload Home to give the page permission to frame the new origin.
 

@@ -769,9 +769,14 @@ test("Terminal follows this track’s live agent and reads setup again after ins
   assert.match((await pane()).why, /set up/i);
   setup = "herdr-app https://mac.example:7681\ntmux http://127.0.0.1:7682\nherdr http://localhost:7683";
   assert.equal((await pane()).url, "https://mac.example:7681/?arg=t1b");
-  Object.assign(a, { mux: "tmux", address: 'tmux:{"pane_id":"%12"}' });
+  const socket = `/tmp/tmux-${process.getuid()}/default`, paneAt = (socket, pane_id = "%12") => "tmux:" + JSON.stringify({ socket, pane_id });
+  Object.assign(a, { mux: "tmux", address: paneAt(socket) });
   assert.equal((await pane()).url, "http://127.0.0.1:7682/?arg=%2512");
-  for (const address of ['tmux:{"pane_id":"%2&arg=x"}', "tmux:bad", "t1b"]) {
+  if (process.platform === "darwin") {
+    a.address = paneAt("/private" + socket);
+    assert.equal((await pane()).url, "http://127.0.0.1:7682/?arg=%2512");
+  }
+  for (const address of [paneAt(socket + "-other"), paneAt("/other" + socket), paneAt(), paneAt(socket, "%2&arg=x"), "tmux:bad", "t1b"]) {
     a.address = address;
     assert.ok((await pane()).why);
   }
@@ -786,9 +791,18 @@ test("Terminal follows this track’s live agent and reads setup again after ins
   assert.match((await pane()).why, /no live/i);
 });
 
-test("Terminal declines a retained address when its multiplexer stops answering", async () => {
+test("Terminal needs a current agent list even with a window, and works without a window", async () => {
   const agent = { mux: "herdr-app", address: "t7", key: "codex", cwd: PLACE.track, status: "working" };
   const { app, f } = trackSetup({ agents: [agent], readTerminal: () => "herdr-app https://mac.example" });
-  f.A.offOf = (mux) => mux === agent.mux ? "Herdr is down." : null;
-  assert.deepEqual((await track(app, { tab: "terminal" })).pane, { kind: "terminal", why: "Herdr is down." });
+  f.A.offOf = () => "No window.";
+  assert.equal((await track(app, { tab: "terminal" })).pane.url, "https://mac.example/?arg=t7");
+  f.A.offOf = () => null;
+  f.A.agents = (_, fresh) => fresh ? [] : [agent];
+  assert.match((await track(app, { tab: "terminal" })).pane.why, /no live/i);
+});
+
+test("Terminal never attaches a retained run to a new agent in the same folder", async () => {
+  const agent = { mux: "herdr-app", address: "t7", key: "codex", cwd: PLACE.track, status: "working" };
+  const { app } = trackSetup({ run: { ...FULL, worktreePresence: "unavailable" }, agents: [agent], readTerminal: () => "herdr-app https://mac.example" });
+  assert.match((await track(app, { tab: "terminal" })).pane.why, /no live/i);
 });

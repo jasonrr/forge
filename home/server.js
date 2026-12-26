@@ -72,7 +72,12 @@ function terminalOf(agent, origins) {
   let id;
   if (mux === "herdr-app" && /^t[a-z0-9]+$/.test(address)) id = address;
   if (mux === "tmux" && address.startsWith("tmux:")) {
-    try { id = JSON.parse(address.slice(5))?.pane_id; } catch { /* no usable pane */ }
+    let pane;
+    try { pane = JSON.parse(address.slice(5)); } catch { /* no usable pane */ }
+    // ttyd attaches on the default socket. Another server can reuse the same pane id.
+    const socket = `/tmp/tmux-${process.getuid()}/default`;
+    if (pane?.socket !== socket && !(process.platform === "darwin" && pane?.socket === "/private" + socket)) return { why: "The browser terminal needs the default tmux socket." };
+    id = pane.pane_id;
     if (typeof id !== "string" || !/^%\d+$/.test(id)) id = null;
   }
   if (!id) return { why: "This agent has no usable terminal address." };
@@ -371,10 +376,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
     const steps = rowActs(lane, row, here, extra), paused = started(tapKey(row), "pause");
     const pause = !pausable(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : ownOff() ? { label: "Pause → issue", off: ownOff() } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
-    const step = rowAction(lane, row, here).step, agent = agentOf(row, step ?? {}, A.agents(null));
+    const step = rowAction(lane, row, here).step;
+    const agent = it.worktreeUnavailable || unavailable(it.run) ? null : agentOf(row, step ?? {}, A.agents(null, true));
     const current = agent && (agent.track ? agent.track === it.path : agent.cwd === it.path || agent.cwd?.startsWith(it.path + "/")) ? agent : null;
-    const why = current && A.offOf(current.mux); // The adapter retains agents when their multiplexer stops answering.
-    const terminal = why ? { why } : terminalOf(current, terminalOrigins(readTerminal));
+    const terminal = terminalOf(current, terminalOrigins(readTerminal));
     return { lane, row, place, relay, terminal, text, detail, edit, steps, acts: [...steps, ...pause], step };
   };
   // The dev-loop text of a repository with no row, which only its icon needs: the text that is kept, or null. No draw waits for it: the read runs beside the draw, one at a time, and a later draw has what it gave.

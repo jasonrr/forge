@@ -57,7 +57,7 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
   let relays = [];
   const read = async (m) => {
     const now = await m.look().catch(() => null);
-    if (now?.agents) kept.set(m.name, now.agents); // a list that could not be read keeps the last one
+    kept.set(m.name, { agents: now?.agents ?? kept.get(m.name)?.agents ?? [], fresh: !!now?.agents });
     up.set(m.name, !!now?.up);
     dirs.set(m.name, now?.folders ?? []);
     if (now?.relays) relays = now.relays;
@@ -131,7 +131,11 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
       const folders = muxes.flatMap((m) => dirs.get(m.name) ?? []);
       return { groups: [...folders.map((p) => ({ on: null, paths: [p] })), ...await localFolders(fs, env.HOME, `${env.HERDR_APP_HOME ?? `${env.HOME}/.config/herdr-app`}/forge-repos`)], machines: [], ready: true };
     },
-    agents: (on) => (on ? [] : muxes.flatMap((m) => (kept.get(m.name) ?? []).map((a) => ({ ...a, mux: m.name })))),
+    agents: (on, freshOnly = false) => on ? [] : muxes.flatMap((m) => {
+      const list = kept.get(m.name);
+      if (!list || freshOnly && !list.fresh) return [];
+      return list.agents.map((a) => ({ ...a, mux: m.name }));
+    }),
     agentKinds: (on) => (on ? Promise.resolve(null) : starter().kinds()),
     first: place, // the place of a start that names none
     setTerminal: (name) => { const m = named(name); if (m?.place === "terminal") terminal = m; },
