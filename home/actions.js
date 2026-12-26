@@ -35,8 +35,10 @@ async function endAgents(A, it, on) {
   // The command stands in the line: the row is gone, so no button on Home can try again.
   const no = (a, why) => left.push(`${why} (muster relay end ${a.address})`);
   for (const a of (it.agents ?? []).filter((x) => x.mux === "relay" && (x.track ?? it.path) === it.path)) {
-    try { const r = await A.exec("muster", ["relay", "end", a.address, "--track", it.path], { on, timeout: 30000 }); if (r.code !== 0) no(a, (r.stdout || r.stderr || "").trim().split("\n")[0] || `muster exited ${r.code}`); }
-    catch (e) { no(a, String(e?.message ?? e)); }
+    try {
+      const r = await A.exec("muster", ["relay", "end", a.address, "--track", it.path], { on, timeout: 30000 }), said = (r.stdout || r.stderr || "").trim().split("\n")[0];
+      if (r.code !== 0 && !/no such relay|changed tracks/.test(said)) no(a, said || `muster exited ${r.code}`); // ended already, or at work in another worktree now: nothing to stop here
+    } catch (e) { no(a, e?.killed ? "muster did not answer in 30 s" : String(e?.message ?? e).split("\n")[0]); }
   }
   return left.length ? `Its agent did not stop: ${left.join(" · ")}` : null;
 }

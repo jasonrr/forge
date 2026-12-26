@@ -859,6 +859,9 @@ test("step, Remove worktree: Home runs git itself and starts no agent (#915)", a
   x = await tap(manned, relayed({ code: 1, stdout: "the relay did not end", stderr: "" }, { "-d": no("error: the branch 'feat/x' is not fully merged") }));
   const stays = "Branch feat/x stays: the branch 'feat/x' is not fully merged";
   assert.deepEqual(x.r, { done: { text: `Worktree removed. ${stays}. ${alive}`, bad: false, agent: alive, branch: stays } });
+  for (const said of ["no such relay", "This relay changed tracks. Load the track again."]) assert.equal((await tap(manned, relayed({ code: 1, stdout: said + "\n", stderr: "" }))).r.done.agent, undefined, said); // nothing of this track runs
+  x = await tap(manned, (cmd, args) => { if (cmd === "muster" && args[1] === "end") throw Object.assign(new Error("Command failed: muster relay end\nmore"), { killed: true }); return git()(cmd, args); });
+  assert.equal(x.r.done.agent, "Its agent did not stop: muster did not answer in 30 s (muster relay end ab12)");
   assert.match((await tap(merged, git({}, "feat/other"))).r.refused, /^That worktree is now on feat\/other/);
   assert.match((await tap(aTrack({ ahead: 1 }), git(), "flight")).r.refused, /This row changed/);
 });

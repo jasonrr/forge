@@ -1666,6 +1666,7 @@ test("toastOf: refused, failed and done results; a confirm or nothing is no toas
   assert.deepEqual(toastOf({ done: { text: "Sent", bad: false } }), { tone: "done", title: "Sent", text: "", sticky: false });
   assert.deepEqual(toastOf({ text: "Sent" }), { tone: "done", title: "Sent", text: "", sticky: false });
   assert.deepEqual(toastOf({ text: "boom", bad: true }), { tone: "stop", title: "That failed", text: "boom", sticky: true });
+  assert.equal(toastOf({ done: { text: "Worktree removed. Its agent did not stop: x", bad: false, agent: "Its agent did not stop: x" } }).sticky, true);
   for (const x of [{ confirm: "Merge now?" }, null, undefined, {}, 3]) assert.equal(toastOf(x), null);
 });
 test("EMPTY: the words of the empty places", () => {
