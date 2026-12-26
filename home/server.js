@@ -86,7 +86,7 @@ function stepOf(lane, row, { here, started = () => false, agents = null }) {
     const a = agentOf(row, s, agents);
     if (!a) return null;
     if (a.mux === "relay") return { label: OPEN_AGENT, href: trackHref(here.root, row.item.path, "chat") };
-    // raise: an agent of another terminal program than the Herdr app: the tap brings it to the front, also from a browser outside Herdr
+    // raise: an agent of another terminal program than the Herdr app: the tap shows it in its program, also from a browser outside Herdr
     return { label: OPEN_AGENT, post: "/focus", fields: { key: row.key, repo: here?.root ?? "" }, ...(a.mux && a.mux !== "herdr-app" ? { raise: true } : {}) };
   }
   if (how !== "post") return null;
