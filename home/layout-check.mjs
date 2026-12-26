@@ -216,7 +216,7 @@ function inPage(width, label) {
     if (visible(bar) !== width < 640) out.push("i: the phone's bars are " + (visible(bar) ? "" : "not ") + "drawn: #hbar");
     const rows = [...document.querySelectorAll(".hrow:not(.hon):not(:has(.hdl))")].map((r) => Math.round(box(r).height)); // an answer that did not arrive has a line of its own
     if (width < 640 && new Set(rows).size > 1) out.push("o: the rows of a phone are not of one height (" + rows.join(", ") + "): .hrow");
-    const more = [...document.querySelectorAll(".halso a")].some(visible);
+    const more = width < 640 ? visible(document.querySelector("[data-picker=controls]")) : [...document.querySelectorAll(".halso a")].some(visible);
     if (!more) out.push("i: the links to the other machines are not drawn: .halso");
     for (const t of document.querySelectorAll(".toasts")) t.remove(); // measured above
     if (width < 600) for (const e of document.querySelectorAll(".hm :is(a[href],button,input)")) if (e.type !== "hidden" && visible(e)) { // m: 44 px high to a finger, with what its ::after adds
@@ -738,19 +738,48 @@ async function main() {
     for (const width of [1280, 390]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 900 });
       await send("Page.navigate", { url: base + "/" });
-      const open = "[...document.querySelectorAll('button[data-update=open]')].find((b) => b.offsetParent !== null)";
+      const open = width < 640 ? "document.querySelector('#controls button[data-update=open]')" : "[...document.querySelectorAll('button[data-update=open]')].find((b) => b.offsetParent !== null)";
+      if (width < 640) {
+        await until("!!document.querySelector('[data-picker=controls]')");
+        await run("document.querySelector('[data-picker=controls]').click()");
+        const controls = "document.querySelector('#controls')";
+        if (!(await run("['a[href=\"/settings\"]','[data-shortcuts]','[data-update=open]','form[action=\"/refresh\"] button','[data-flip=Theme]','.halso a'].every(s => " + controls + ".querySelector(s)?.checkVisibility())"))) lines.push("phone controls: a control is hidden");
+        if (!(await run("[..." + controls + ".querySelectorAll('.hfw')].every(b => b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44)"))) lines.push("phone controls: theme target is too small");
+        const theme = await run(controls + ".querySelector('[data-theme-to]').dataset.themeTo");
+        await run(controls + ".querySelector('[data-theme-to]').click()");
+        await until(controls + ".querySelector('[data-flip=Theme] [aria-pressed=true]')?.textContent.toLowerCase() === '" + theme + "'");
+        if (!(await run(controls + ".querySelector('[data-flip=Theme] [aria-pressed=true]')?.textContent.toLowerCase() === '" + theme + "'"))) lines.push("phone controls: theme did not change");
+        await run(controls + ".querySelector('[data-theme-to]').click()");
+        await run(controls + ".querySelector('[data-dismiss]').click()");
+        if (!(await run("!document.querySelector('#controls[open]') && document.activeElement === document.querySelector('[data-picker=controls]')"))) lines.push("phone controls: close did not return focus");
+        await run("document.querySelector('[data-picker=controls]').click()");
+        await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 844, deviceScaleFactor: 1, mobile: true });
+        if (!(await run("document.documentElement.scrollWidth <= innerWidth && document.querySelector('#controls').scrollWidth <= document.querySelector('#controls').clientWidth"))) lines.push("phone controls: narrow width overflows");
+        await send("Emulation.setDeviceMetricsOverride", { width: 640, height: 844, deviceScaleFactor: 1, mobile: true });
+        await until("!document.querySelector('#controls[open]')");
+        if (!(await run("!document.querySelector('#controls[open]')"))) lines.push("phone controls: resize did not close the sheet");
+        await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
+        await run("document.querySelector('[data-picker=controls]').click()");
+        await run(controls + ".querySelector('[data-shortcuts]').click()");
+        await until("document.querySelector('.shortcuts')?.contains(document.activeElement)");
+        for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        await until("!document.querySelector('.shortcuts') && document.activeElement === document.querySelector('[data-picker=controls]')");
+        if (!(await run("document.activeElement === document.querySelector('[data-picker=controls]')"))) lines.push("phone controls: Shortcuts did not return focus");
+        await run("document.querySelector('[data-picker=controls]').click()");
+      }
       await until("!!" + open);
       await run(open + "?.scrollIntoView({ block: 'center' })");
       await run(open + "?.click()");
-      await until("!!document.querySelector('.dlg [data-update=update]')");
+      await until("document.querySelector('.dlg.upd')?.contains(document.activeElement) && !!document.querySelector('.dlg [data-update=update]')");
       if (!(await run("!!document.querySelector('.dlg [data-update=update]')"))) lines.push(width + " update: the box is not drawn");
       await until("document.querySelector('.dlg.upd')?.getAnimations().length === 0"); // measure after the box eases in
       for (const l of await run("(" + inPage + ")(" + width + ",'update')")) lines.push(width + " update: " + l);
       if (shots) writeFileSync(join(shots, "update-" + width + "x844.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-      const closed = "!document.querySelector('.dlg') && document.activeElement === " + open; // the focus comes after the draw
+      const closed = "!document.querySelector('.dlg') && document.activeElement === " + (width < 640 ? "document.querySelector('[data-picker=controls]')" : open); // the focus comes after the draw
       await until(closed);
       if (!(await run(closed))) lines.push(width + " update: Escape does not close the box and put the focus back on its button");
+      if (width < 640) { await run("document.querySelector('[data-picker=controls]').click()"); }
       // A double tap: the second one lands where the box now is, on the shade or on ✕, and leaves it open.
       const at = await run("(({ x, y, width, height }) => [x + width / 2, y + height / 2])(" + open + ".getBoundingClientRect())");
       for (const clickCount of [1, 2]) { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount }); await new Promise((r) => setTimeout(r, 90)); }

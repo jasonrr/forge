@@ -514,7 +514,7 @@ const onClick = (e) => {
     return;
   }
   const help = e.target.closest("button[data-shortcuts]");
-  if (help) return openShortcuts(help);
+  if (help) return openShortcuts(picker?.id === "controls" ? root.querySelector('[data-picker="controls"]') : help);
   const many = e.target.closest("button[data-remove-worktrees]");
   if (many) return openRemovals(many);
   const b = e.target.closest("button[data-open], button[data-theme-to], button[data-rail-to]");
@@ -523,7 +523,7 @@ const onClick = (e) => {
   if (b?.dataset.open) { select(b.dataset.open); return update({ open: state.open === b.dataset.open ? null : b.dataset.open }); } // the row a person opens is the selected one: Enter never acts on another
   const up = e.target.closest("button[data-update]");
   if (up) {
-    if (up.dataset.update === "open") { opener = up; return openUpdate(); }
+    if (up.dataset.update === "open") { opener = picker?.id === "controls" ? root.querySelector('[data-picker="controls"]') : up; return openUpdate(); }
     return up.dataset.update === "reload" ? location.reload() : runUpdate(up.dataset.update);
   }
   const unpic = e.target.closest("button[data-unpic]");
@@ -729,7 +729,7 @@ const openPicker = (button) => {
   const picker = document.getElementById(button.dataset.picker);
   picker.style.setProperty("--left", button.getBoundingClientRect().left + "px");
   for (const d of picker.querySelectorAll("details")) d.open = false;
-  const box = picker.querySelector("input");
+  const box = picker.querySelector(".hlookup input");
   if (box) { box.value = ""; findRepo(box); }
   button.focus();
   picker.showModal();
@@ -805,6 +805,7 @@ function App() {
       restoreHiddenSearch();
       if (state.shortcuts) update({ shortcuts: shortcutActions() });
       const picker = root.querySelector(".hpicker[open]");
+      if (picker?.id === "controls" && innerWidth >= 640) return picker.close();
       if (picker && (!picker.contains(document.activeElement) || !document.activeElement.checkVisibility())) visible(".hpicker[open] :is(button,input,a,summary)")?.focus();
     }));
     root.addEventListener("scroll", (e) => {

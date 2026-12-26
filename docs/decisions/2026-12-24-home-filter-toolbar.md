@@ -1,5 +1,7 @@
 # Filter the current view in Home
 
+> Superseded in part (2026-12-26): phone Home controls moved to the header sheet.
+
 ## Problem
 
 Listing repos in the rail makes them look like destinations. Search only has a place in Backlog.

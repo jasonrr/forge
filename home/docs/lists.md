@@ -72,7 +72,7 @@ The peek is 410 px wide. The rail has icons only when the person chose that with
 
 A step of j, k or a tab's arrows replaces the address, a tap adds one. The way back brings the list's scroll place again (`keepScroll`).
 
-Under 900 px the width alone rules: the rail has icons only and its button is not drawn. Under 640 px the bars take its place, and every target there is 44 px high.
+Under 900 px the width alone rules: the rail has icons only and its button is not drawn. Under 640 px the bars take its place, and every target there is 44 px high. The header opens a Home controls sheet with Settings, Shortcuts, Update, Refresh, the theme switch and links to other machines. Closing it returns focus to the header button, including after Shortcuts and Update.
 
 ## A row and its open part
 
@@ -151,7 +151,7 @@ The app's own rules, each from a fault a review found:
 
 ## Update and restart
 
-Update (`UpdateButton` in `views.js`) is in the rail's foot, in the list footer on a phone, and in the code warning. Its box (`UpdateBox`) has these phases: `checking`, `ready` (what is new, and Update and restart, or Restart), `running` (the step; Close leaves the work on), `failed` (the reason; a button again where a retry can run) and `reload` (Home runs again, and a Start work text or a picture in a chat would be lost by a reload, so the person loads the page). `main.js` asks `GET /api/update` each second while a run is on, loads the page again when `boot` changes, and opens the box by itself for `failed` and `reload`, but never over a confirm or an open Start dialog: then it says it in a toast.
+Update (`UpdateButton` in `views.js`) is in the rail's foot, in the phone header sheet, and in the code warning. Its box (`UpdateBox`) has these phases: `checking`, `ready` (what is new, and Update and restart, or Restart), `running` (the step; Close leaves the work on), `failed` (the reason; a button again where a retry can run) and `reload` (Home runs again, and a Start work text or a picture in a chat would be lost by a reload, so the person loads the page). `main.js` asks `GET /api/update` each second while a run is on, loads the page again when `boot` changes, and opens the box by itself for `failed` and `reload`, but never over a confirm or an open Start dialog: then it says it in a toast.
 
 ## The state map
 

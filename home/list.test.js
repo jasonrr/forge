@@ -484,18 +484,36 @@ test("the foot and the notes: Refresh posts its repository, the theme switch, th
   assert.deepEqual(rail.filter((n) => has(n, "hfw")).map((n) => [txt(n), n.props["aria-pressed"], n.props["data-theme-to"]]), [["Light", "false", "light"], ["Dark", "true", null]]);
   assert.deepEqual([txt(one(rail, "halso")), rail.find((n) => n.props.target === "_blank").props.href], ["Also: mini ↗", "https://mini.example"]);
   assert.equal(txt(one(list, "hwarn")), "a · b");
-  assert.equal(txt(one(walk(one(part(list, "hlist"), "hfoot").kids), "halso")), "Also: mini ↗"); // the narrow rail has no room for them: the list's foot does
+  assert.equal(txt(one(walk(one(part(list, "hlist"), "hfoot").kids), "halso")), "Also: mini ↗");
+  assert.ok(!part(part(list, "hlist"), "hfoot").some((n) => n.tag === "button" || n.tag === "form" || n.props.href === "/settings")); // the narrow rail has no room for them: the list's foot does
   assert.match(CSS, /@media\(min-width:640px\) and \(max-width:899px\)\{\.hlist>\.hfoot:has\(\.halso\)\{display:grid/);
   assert.deepEqual([list, page()].map((l) => [l.filter((n) => n.props.id === "loading").length, l.find((n) => "data-code-warning" in n.props).props.hidden, l.filter((n) => n.tag === "main" && "data-home" in n.props).length]), [[1, false, 1], [0, true, 1]]);
   assert.ok(!list.some((n) => "style" in n.props || "checked" in n.props));
 });
 
-test("Update has a button in the rail's foot, in the phone footer and at the code warning", () => {
+test("phone controls are in a named header picker on every list", () => {
+  for (const view of ["home", "backlog", "done"]) {
+    const list = page({ view }, { home: HOME([], { links: [{ name: "mini", url: "https://mini.example" }] }) });
+    const trigger = part(list, "htop").find((n) => n.props["data-picker"] === "controls");
+    assert.equal(trigger?.props["aria-haspopup"], "dialog");
+    assert.ok(trigger.props["aria-label"]);
+    const sheet = walk([list.find((n) => n.tag === "dialog" && n.props.id === "controls")]);
+    assert.equal(sheet[0].props["aria-label"], "Home controls");
+    assert.ok(sheet.some((n) => n.props.href === "/settings"));
+    assert.ok(sheet.some((n) => "data-shortcuts" in n.props));
+    assert.ok(sheet.some((n) => n.props["data-update"] === "open"));
+    assert.deepEqual(fields(sheet.find((n) => n.tag === "form" && n.props.action === "/refresh")), { repo: "/r/a" });
+    assert.ok(sheet.some((n) => "data-theme-to" in n.props));
+    assert.ok(sheet.some((n) => n.props.href === "https://mini.example"));
+  }
+});
+
+test("Update has a button in the rail's foot, in the phone sheet and at the code warning", () => {
   const list = page({}, { home: HOME(TWO, { codeChanged: true }) });
   const opens = (l) => l.filter((n) => n.tag === "button" && n.props["data-update"] === "open").map((n) => n.props["aria-label"] ?? txt(n));
   assert.deepEqual(opens(part(list, "hrail")), ["Update Forge"]);
   assert.deepEqual(opens(part(list, "htop")), []);
-  assert.deepEqual(opens(part(part(list, "hlist"), "hfoot")), ["Update Forge"]);
+  assert.deepEqual(opens(walk([list.find((n) => n.props.id === "controls")])), ["Update Forge"]);
   assert.deepEqual(opens(walk([list.find((n) => "data-code-warning" in n.props)])), ["Update or restart"]);
 });
 
