@@ -642,7 +642,7 @@ const onKey = (e) => {
 let live = null, followed = null; // followed: the address of the stream
 // A page that stays open through a restart of Home keeps the stylesheet and the app of the old code, and the new server draws parts they do not know (a card with no padding). So each time the stream opens, also after a break, the page asks which server answers, and loads again for another one, as the page that ran the update does.
 const sameHome = async () => {
-  const mine = () => polling || state.box?.phase === "reload"; // this page runs the update: its own loop says the end, and its box keeps the steps left to do by hand
+  const mine = () => polling || state.box?.phase === "reload" || !!state.box?.hand?.length; // this page runs the update: its own loop says the end, and its box keeps the steps left to do by hand, also after an update that failed
   const BOOT = document.querySelector("meta[name=forge-boot]")?.content; // the server that sent this page
   if (!BOOT || mine()) return;
   const now = await updateState();

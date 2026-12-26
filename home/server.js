@@ -984,7 +984,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
               let told = await offer(how, link);
               if (how !== "refused") { // an end is safe to say twice. refused is not: a second tap may launch the offer now
                 if (!told) told = await offer(how, link); // no answer
-                if (link && told && told.code !== 0) await offer(how); // a muster that knows no --link: the end counts more than the link
+                if (link && told?.code === 2) await offer(how); // a muster that knows no --link (argparse exits 2): the end counts more than the link
               }
             }
             const said = r.lost ? `The start could not be confirmed. Check Home before trying again. ${r.text}` : r.chatText ?? r.text;
