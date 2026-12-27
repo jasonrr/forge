@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import unquote, urlsplit
@@ -18,7 +19,7 @@ from xml.parsers.expat import ExpatError
 
 from install import AGENTS, CLAUDE_UPDATE, HC_MIN, HERDR_MIN, RELEASE_VERSION, SERVICE
 from install import Machine as InstallMachine
-from install import adapter_pins, herdr_app_installed, orca_bin, show_dir, version
+from install import package_revision, adapter_pins, herdr_app_installed, orca_bin, show_dir, version
 
 OFFICIAL_URL = "https://github.com/jasonrr/forge.git"
 OFFICIAL_ORIGINS = {
@@ -316,6 +317,25 @@ def sync_main(m, path, expected, check, out, label, validate_target=None):
 
 def checkout(m, refs, check, out):
     """Update only the checkout that contains this copy of the updater."""
+    if m.root == m.share.resolve() / "app" and not (m.root / ".git").exists():
+        from forge_package import install
+        before, target = package_revision(m.root), refs.get("production")
+        if not before or not target or m.root.is_symlink():
+            out("unknown: Forge package (cannot verify the installed or released revision)")
+            return "unknown", None, None
+        if before == target:
+            out(f"current: Forge package ({before[:12]})")
+            return "current", before, before
+        if check:
+            out(f"available: Forge package ({before[:12]} → {target[:12]})")
+            return "pending", before, target
+        try:
+            backup = install(m.root, target, before)
+        except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+            out(f"failed: Forge package update ({exc})")
+            return "failed", before, None
+        out(f"updated: Forge package ({before[:12]} → {target[:12]})\n  Previous files kept in {backup}")
+        return "updated", before, target
     return sync_main(m, m.root, refs.get("main"), check, out, "Forge checkout")
 
 
@@ -352,6 +372,8 @@ def changed_paths(m, before, after):
         return None
     if before == after:
         return ()
+    if m.root == m.share.resolve() / "app" and not (m.root / ".git").exists():
+        return None
     status, text = m.run(["git", "diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "--no-renames",
                           before, after,
                           "--", *HOME_PATHS, *(path for paths in MOD_PATHS.values() for path in paths), *MUSTER_PATHS], cwd=m.root)
@@ -858,6 +880,11 @@ def verify_production(found, before, selected, reread, *, hint=""):
     raise PluginProblem("unknown", f"disk revision not verified against official production{hint}")
 
 
+def report_files(root):
+    # Older plugin revisions predate the report skill.
+    return ("scripts/report.py",) if (root / "skills/report/SKILL.md").is_file() else ()
+
+
 def claude_install(p, home):
     rec = one_record(record_list(p.inventory("plugin", "list", "--json")), "id", FORGE_ID)
     if rec is None:
@@ -869,7 +896,7 @@ def claude_install(p, home):
     path = resolved(rec.get("installPath"))
     if path != home / "plugins/cache/forge/forge" / version or not path.is_dir():
         raise PluginProblem("manual", "cannot verify the user Forge cache")
-    for rel in (".claude-plugin/plugin.json", "hooks/claude-hooks.json", "hooks/session-start.sh", "skills/start/SKILL.md"):
+    for rel in (".claude-plugin/plugin.json", "hooks/claude-hooks.json", "hooks/session-start.sh", "skills/start/SKILL.md", *report_files(path)):
         item = path / rel
         if resolved(item) != item or not item.is_file() or not item.stat().st_size:
             raise PluginProblem("manual", "Claude Code cache is missing Forge payload; manually reinstall Forge")
@@ -1171,7 +1198,7 @@ def codex_payload(home, snapshot, version):
     manifest = json_file(snapshot / ".codex-plugin/plugin.json")
     if (not isinstance(manifest, dict) or manifest.get("version") != version
             or resolved(cache) != cache or not all(
-                same_payload(snapshot / tree, cache / tree) for tree in CODEX_TREES)):
+                same_payload(snapshot / tree, cache / tree) for tree in (*CODEX_TREES, *report_files(snapshot)))):
         raise PluginProblem("manual", "installed payload differs from the verified snapshot" + CODEX_REINSTALL)
 
 

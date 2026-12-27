@@ -10,6 +10,10 @@ The optional part `terminal` sets up the terminal in the browser (design `docs/d
 
 `forge restart [home|relay] [--agents]` (the launcher, `scripts/forge_update.py`) restarts web Home's launchd agent and `muster serve` (`muster serve --restart`). After `muster serve` it ends each idle Forge Assistant (`muster relay end-assistants`, whose lines it prints as they are); its next message opens the same chat with the new code. Exit 2 from that command is an older muster: one `skipped:` line, no failure. `--agents` also restarts each idle relay agent (`muster relay restart <id> --idle`), and skips one that is not idle (design `docs/decisions/2026-12-18-forge-restart.md`).
 
+## Released archive
+
+`scripts/forge_package.py` is the standalone macOS bootstrap and the updater’s archive installer. A package lives at `~/.local/share/forge/app` with a `.forge-revision` file naming the production commit. Keep unrelated files in the parent folder, including the updater lock, untouched. A developer checkout continues to use main. Exercise both paths in scratch homes with `python3 scripts/package.test.py`, `python3 scripts/install.test.py` and `bash scripts/check-engine-install.sh`.
+
 ## Show
 
 Show: the show tool (charts and pages beside an agent in the Herdr desktop app) is its own repository, `jasonrr/show` (design `docs/decisions/2026-12-21-split-show.md`), and no forge file holds its code. Forge knows only its address and its folder, `~/.local/share/show`: `scripts/install.py` has the optional part `show` (offered with the Herdr desktop app) that clones or pulls it and runs its `install.sh`, and `forge update` (`show_update` in `scripts/forge_update.py`) does the same when the folder exists. Forge does not detect show at run time; without it an agent has no show tool and answers in text.

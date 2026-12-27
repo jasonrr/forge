@@ -28,6 +28,18 @@ HC_MIN = (0, 1, 20)
 SHOW_URL = "https://github.com/jasonrr/show"
 
 
+def package_revision(root):
+    """The production commit recorded when unpacking a Forge release."""
+    marker = root / ".forge-revision"
+    try:
+        if marker.is_symlink() or not marker.is_file():
+            return None
+        data = marker.read_bytes()
+    except OSError:
+        return None
+    return data[:-1].decode("ascii") if re.fullmatch(rb"[0-9a-f]{40}\n", data) else None
+
+
 class Machine:
     """The only code that touches the machine. Tests pass a fake with the same attributes and methods."""
 
@@ -41,6 +53,10 @@ class Machine:
         arm = os.uname().machine in ("arm64", "aarch64")
         self.arch = "arm64" if arm or self.run(["sysctl", "-n", "hw.optional.arm64"])[1].strip() == "1" else "x64"
         here = Path(__file__).resolve().parent
+        if not (here.parent / ".git").exists():
+            self.root = here.parent
+            self.primary_root = self.root if self.root == self.share.resolve() / "app" and package_revision(self.root) else None
+            return
         common = self._git_common_dir(here)
         self.root = common.parent if common else here.parent
         # The fallback is useful to other Parts, but does not prove where to leave a permanent link.
@@ -249,9 +265,25 @@ def settings_path(m):
 
 
 def setting(m, name):
-    """The value of the line `name = "value"` in muster's settings, or None."""
-    found = re.search(r'^' + re.escape(name) + r'\s*=\s*"([^"]*)"', m.read(settings_path(m)) or "", re.M)
-    return found.group(1) if found else None
+    """Read the top-level string from muster settings."""
+    text = m.read(settings_path(m)) or ""
+    if sys.version_info >= (3, 11):
+        import tomllib
+        try:
+            value = tomllib.loads(text).get(name)
+        except tomllib.TOMLDecodeError:
+            return None
+        return value if isinstance(value, str) else None
+    # Python 3.9 and 3.10 have no tomllib. Only the simple names and values used by configure.
+    found = re.search(r"""^[ \t]*(["']?)""" + re.escape(name) + r"""\1\s*=\s*(["'])(.*?)\2""", text, re.M)
+    return found[3] if found else None
+
+
+def configured_destination(m):
+    """An existing settings file defaults to herdr. A new installation has no preference."""
+    if m.read(settings_path(m)) is None:
+        return None
+    return setting(m, "multiplexer") or "herdr"
 
 
 def orca_bin(m):
@@ -260,15 +292,20 @@ def orca_bin(m):
     return m.which("orca") or (app if m.exists(app) else None)
 
 
+def detected_terminals(m):
+    """The terminal integrations found without starting a session."""
+    there = {"herdr-core": m.which("hc"), "herdr": m.which("herdr"), "orca": orca_bin(m),
+             "rex": m.which("rex"), "tmux": m.which("tmux")}
+    return [key for key, _ in MULTIPLEXERS if there[key]]
+
+
 def survey(m):
     """What is on the machine, as default answers."""
-    there = {"herdr-core": m.which("hc"), "herdr": m.which("herdr"), "orca": orca_bin(m), "rex": m.which("rex"), "tmux": m.which("tmux")}
-    starts = setting(m, "multiplexer")
     return {
         "assistant": m.exists(assistant_folder(m) / "bin/pi"),
         "agents": [key for key, _ in AGENTS if m.which(key)],
-        "multiplexers": [key for key, _ in MULTIPLEXERS if there[key]],
-        "starts": starts if starts in there else None,
+        "multiplexers": detected_terminals(m),
+        "starts": configured_destination(m),
         "home": m.exists(m.home / "Library/LaunchAgents/com.forge.home.plist"),
         "terminal": m.exists(agent_plist(m, TERMINAL_AGENT)),
         "sandboxed": bool(m.which("srt")),
@@ -303,19 +340,33 @@ def ask_answers(m, ask, found):
     """The questions, each starting from what is on the machine. The browser terminal question comes only with a
     multiplexer that has a link, the show question only with the Herdr desktop app."""
     agents = pick(ask, "Which agents will you use?", agent_labels(m), found["agents"])
-    multiplexers = pick(ask, "Which multiplexers will you use?", labelled(MULTIPLEXERS, found["multiplexers"]),
-                        found["multiplexers"])
+    multiplexers = ask.checkbox("Which terminal integrations will you use? Leave empty for relay (Full access).",
+                                labelled(MULTIPLEXERS, found["multiplexers"]), found["multiplexers"])
     picked = [(key, name) for key, name in MULTIPLEXERS if key in multiplexers]
-    if len(picked) == 1:
-        starts = picked[0][0]
-    else:
-        default = found["starts"] if found["starts"] in multiplexers else picked[0][0]
-        starts = ask.select("Which one starts new work?", picked, default)
+    saved = found["starts"]
+    starts = saved if saved in multiplexers else next(iter(multiplexers), "relay")
+    if len(picked) > 1:
+        starts = ask.select("Which one starts new work?", picked, starts)
+    if saved and saved != starts and not ask.confirm(f"Change where new work starts from {saved} to {starts}?", False):
+        starts = saved
+    if starts == "relay":
+        print("The relay starts Full access runs without a terminal multiplexer.")
     home = ask.confirm("Web Home, to see and drive work from a browser or phone?", found["home"])
     terminal = any(key in TERMINALS for key in multiplexers) and ask.confirm(
         "A terminal in the browser, to finish a command an agent cannot run (a sudo password, a login) "
         "from Home or your phone?", found["terminal"])
     sandboxed = ask.confirm("Sandboxed runs (agents shut in, with no network)?", found["sandboxed"])
+    if sandboxed and starts == "relay":
+        print("Sandboxed roles need a terminal to run the sandbox wrapper. The relay supports Full access only.")
+        choices = [*MULTIPLEXERS, ("relay", "Keep relay and skip Sandboxed runs")]
+        target = ask.select("Where should new work start?", choices, next(iter(multiplexers), "relay"))
+        if target == "relay" or (saved and saved != target and not ask.confirm(
+                f"Change where new work starts from {saved} to {target}?", False)):
+            sandboxed = False
+        else:
+            starts = target
+            if target not in multiplexers:
+                multiplexers.append(target)
     show = "herdr-core" in multiplexers and ask.confirm(
         "Show, to draw charts and pages beside an agent in the Herdr desktop app?", found["show"])
     reconfigure_assistant = False
@@ -682,17 +733,23 @@ def mods_check(m, a):
     mods = Path(m.env("HERDR_APP_HOME") or m.home / ".config/herdr-app") / "mods"
     src = m.root / "herdr/mods"
     name = "Herdr mod: forge-open"
-    there = m.readlink(mods / "forge-open") == str(src / "forge-open")
-    if there and (m.readlink(mods / "forge-show") or "").rstrip("/") == str(src / "forge-show"):
+    dst = mods / "forge-open"
+    target = m.readlink(dst)
+    if target is None and not m.exists(dst):
+        return "missing", name
+    actual = m.physical_dir(dst) if target is not None else None
+    if actual is None or actual != m.physical_dir(src / "forge-open"):
+        return "cannot", f"{name} ({dst} already exists and will not be replaced)"
+    if (m.readlink(mods / "forge-show") or "").rstrip("/") == str(src / "forge-show"):
         return "missing", f"{name} (retire old forge-show link)"
-    legacy = m.readlink(mods / "forge") if there else None
+    legacy = m.readlink(mods / "forge")
     if legacy:
         parent, leaf = os.path.split(legacy.rstrip("/"))
         if leaf == "forge":
             actual = m.physical_dir(mods / parent)
             if actual is not None and actual == m.physical_dir(src):
                 return "missing", f"{name} (retire legacy Home link)"
-    return present(name, there)
+    return "done", name
 
 
 def show_dir(m):
@@ -765,7 +822,7 @@ def muster_check(m, a):
     if not m.which("muster"):
         return "missing", "muster command"
     py = Path(m.run(["uv", "tool", "dir"])[1].strip()) / "hermes-muster" / "bin" / "python"
-    prompts = m.run([str(py), "-c", "from muster import config; print(config.PROMPTS)"])[1].strip()
+    prompts = m.run([str(py), "-I", "-c", "from muster import config; print(config.PROMPTS)"])[1].strip()
     if prompts != str(m.root / "engine" / "prompts"):
         return "old", "muster command (reads another checkout)"
     return "done", "muster command"
@@ -779,13 +836,17 @@ def muster_act(m, a, ask):
 
 def settings_match(m, a):
     """Whether the settings name the multiplexer that starts work and one of the agents (missing lines: defaults)."""
-    starts, agent = setting(m, "multiplexer") or "herdr", setting(m, "agent_kind") or "claude"
-    return starts == a["starts"] and agent in a["agents"]
+    starts, agent = configured_destination(m), setting(m, "agent_kind") or "claude"
+    return starts is not None and starts == a["starts"] and agent in a["agents"]
 
 
 def settings_check(m, a):
     """muster's settings: readable by muster tick, and matching the answers."""
-    ok = a["starts"] is not None and m.run(["muster", "tick", "--dry-run"], timeout=180)[0] in (0, 1)
+    starts = a["starts"]
+    if (starts and starts != "relay" and "multiplexers" in a
+            and starts not in a["multiplexers"] and starts not in detected_terminals(m)):
+        return "cannot", f"Saved destination {starts} was not found. Select it to install it or change where work starts."
+    ok = starts is not None and m.run(["muster", "tick", "--dry-run"], timeout=180)[0] in (0, 1)
     ok = ok and settings_match(m, a)
     return ("done" if ok else "missing"), "muster settings (%s)" % settings_path(m)
 
@@ -870,7 +931,7 @@ def timers_act(m, a, ask):
 
 
 def forge_check(m, a):
-    """Only accept the launcher from the primary checkout at the fixed install path."""
+    """Only accept the launcher from the package or primary checkout at the fixed install path."""
     src = m.primary_root / "scripts/forge" if m.primary_root is not None else None
     dst = m.bin / "forge"
     if (src is None or not m.executable_file(src)
@@ -942,14 +1003,21 @@ def adapter_pins(m):
 
 def npm_has(m, package, version):
     """Whether npm's global folder holds this version of the package."""
-    return ("%s@%s" % (package, version)) in m.run(["npm", "ls", "-g", "--depth=0"])[1]
+    result = parsed(m.run(["npm", "ls", "-g", "--depth=0", "--json"])[1])
+    dependencies = result.get("dependencies") if isinstance(result, dict) else None
+    entry = dependencies.get(package) if isinstance(dependencies, dict) else None
+    return isinstance(entry, dict) and entry.get("version") == version
 
 
 def npm_global(m, package, version, command):
     """Install the package globally and link its command into m.bin, where muster looks (core.prepare_env)."""
     if m.run(["npm", "i", "-g", "%s@%s" % (package, version)], timeout=600)[0] != 0:
         return False
-    src = Path(m.run(["npm", "prefix", "-g"])[1].strip()) / "bin" / command
+    code, output = m.run(["npm", "prefix", "-g"])
+    prefix = Path(output.partition("\n")[0])
+    if code or not prefix.is_absolute():
+        return False
+    src = prefix / "bin" / command
     return m.bin / command == src or linked(m, command, src)
 
 
@@ -1311,7 +1379,7 @@ def adapter_part(agent):
             package, pinned, command = adapter_pins(m)[agent]
         except ValueError as error:
             return "cannot", "Relay adapters: " + str(error)
-        return present("Relay adapter: %s %s" % (command, pinned), npm_has(m, package, pinned))
+        return present("Relay adapter: %s %s" % (command, pinned), npm_has(m, package, pinned) and bool(m.which(command)))
 
     def act(m, a, ask):
         try:
@@ -1321,7 +1389,7 @@ def adapter_part(agent):
         return npm_global(m, *pin)
 
     return Part("adapter-" + agent, "Install the relay's adapter for " + NAMES[agent],
-                lambda a: a["home"] and agent in a["agents"], check, act, needs=("node",))
+                lambda a: (a["home"] or a["starts"] == "relay") and agent in a["agents"], check, act, needs=("node",))
 
 
 PARTS += [Part("home", "Install web Home", lambda a: a["home"], home_check, home_act, needs=("node",))]
@@ -1354,6 +1422,15 @@ def last_check(m, out):
     return False
 
 
+def next_step(m, a):
+    """Give a working entry point for this installation."""
+    if a["home"]:
+        print("Open web Home at http://127.0.0.1:%s" % (home_arg(m, "--port") or 8801))
+    for agent in a["agents"]:
+        command = {"claude": "/forge:report", "codex": "$forge:report"}.get(agent, "/skill:report")
+        print(f"In {NAMES[agent]}, open your project and run {command} in your conversation.")
+
+
 def main(argv, ask=None, m=None):
     """Check, ask, list, then do the missing parts after one yes. 0 fully running, 1 not, 2 usage, 130 stopped."""
     m = m or Machine()
@@ -1363,7 +1440,7 @@ def main(argv, ask=None, m=None):
         return 2
     if "--check" in argv or (ask is None and not sys.stdin.isatty()):
         a = survey(m)
-        a["starts"] = a["starts"] or next(iter(a["multiplexers"]), None)
+        a["starts"] = a["starts"] or next(iter(a["multiplexers"]), "relay")
         rows = listing(m, a)
         show(rows, print)
         # show is an optional part that is "old" on every check (it is pulled each run): that is not a missing thing
@@ -1374,6 +1451,7 @@ def main(argv, ask=None, m=None):
         rows = listing(m, a)
         show(rows, print)
         if all(settled(row) for row in rows):
+            next_step(m, a)
             print("Forge is fully running.")
             return 0
         n = sum(1 for _, state, _ in rows if state in ("missing", "old"))
@@ -1388,6 +1466,7 @@ def main(argv, ask=None, m=None):
         print("Not finished: " + ", ".join(titles) + ". Run this again after fixing them.")
         return 1
     restart = " Restart Claude Code, or run /reload-plugins." if "claude" in a["agents"] else ""
+    next_step(m, a)
     print("Forge is fully running." + restart)
     return 0
 

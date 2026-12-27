@@ -15,7 +15,7 @@ done
 [ -z "$home_url" ] || [[ "$home_url" =~ ^https?://[^[:space:]?#]+$ ]] || usage # the origin and an optional path: web-home.sh appends its own
 root="$(cd "$(dirname "$0")/.." && pwd)"
 stable="$root"
-if common="$(for name in ${!GIT_@}; do unset "$name"; done; git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
+if [ -e "$root/.git" ] && common="$(for name in ${!GIT_@}; do unset "$name"; done; git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
   stable="${common%/.git}"
 fi
 app="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
@@ -25,13 +25,15 @@ for mod in forge-open; do
   dst="$app/mods/$mod"
   [ -f "$src/main.js" ] || { echo "install-herdr-mod: $src/main.js missing" >&2; exit 1; }
   mkdir -p "$app/mods"
-  linked=
-  if [ -L "$dst" ]; then
-    if [ "$(readlink "$dst")" = "$src" ]; then linked=1; echo "install-herdr-mod: $mod already linked"; else rm "$dst"; fi
-  elif [ -e "$dst" ]; then
-    mv "$dst" "$app/$mod-mod.bak-$(date +%Y%m%d%H%M%S)" # out of mods/, or Herdr loads the backup as a second mod
+  if [ -L "$dst" ] && [ "$dst" -ef "$src" ]; then
+    echo "install-herdr-mod: $mod already linked"
+  elif [ -L "$dst" ] || [ -e "$dst" ]; then
+    echo "install-herdr-mod: $dst already exists and will not be replaced" >&2
+    exit 1
+  else
+    ln -s "$src" "$dst"
+    echo "install-herdr-mod: $dst -> $src"
   fi
-  [ -n "$linked" ] || { ln -s "$src" "$dst"; echo "install-herdr-mod: $dst -> $src"; }
 done
 
 # The show tool moved to https://github.com/jasonrr/show. Retire this checkout's old forge-show link, and only that link:
