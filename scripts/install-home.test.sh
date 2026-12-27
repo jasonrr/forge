@@ -3,6 +3,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; checkout="$here/.."
 t="$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")"; trap 'rm -rf "$t"' EXIT
+t="$(cd "$t" && pwd)"
 fail() { echo "install-home.test.sh: $*" >&2; exit 1; }
 mkdir -p "$t/bin" "$t/a&b" "$t/empty"; export TS_FAIL=
 printf '#!/bin/sh\necho "$*" >> "%s/launchctl.log"\n[ "$1" != print ]\n' "$t" > "$t/bin/launchctl"
@@ -75,5 +76,14 @@ run --remove || fail "remove: exit $?"
 has "$t/out" 'To stop sharing it: tailscale serve --https=<port + 1> off, then tailscale serve --https=<port + 3> off'
 [ ! -e "$plist" ] || fail "plist left after --remove"
 has "$t/launchctl.log" bootout
+
+package="$t/home/.local/share/forge/app"
+mkdir -p "$package/scripts" "$package/home"
+cp "$here/install-home.sh" "$package/scripts/"
+touch "$package/home/server.js"
+printf '%040d\n' 1 >"$package/.forge-revision"
+git init -q "$t/caller"
+(cd "$t/caller" && HOME="$t/home" PATH="$t/bin:$PATH" FORGE_HOME_ROOT= bash "$package/scripts/install-home.sh" >"$t/out")
+has "$plist" "$package/home/server.js"
 
 echo "install-home.test.sh: OK"

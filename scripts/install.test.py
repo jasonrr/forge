@@ -543,6 +543,38 @@ def forge_worktree():
 
 
 @test
+def forge_launcher_from_package():
+    with forge_worktree() as (primary, source, run_git):
+        root = Path.home() / ".local/share/forge/app"
+        (root / "scripts").mkdir(parents=True)
+        shutil.copy2(source, root / "scripts/forge")
+        marker = root / ".forge-revision"
+        marker.write_text(COMMIT + "\n")
+        with patch.object(install, "__file__", str(root / "scripts/install.py")):
+            m = install.Machine()
+            assert m.root == m.primary_root == root
+            assert install.forge_act(m, {}, Script())
+            assert install.forge_check(m, {})[0] == "done"
+            launcher = m.bin / "forge"
+            launcher.unlink()
+            launcher.symlink_to(source)
+            assert not install.forge_act(m, {}, Script())
+            assert launcher.resolve() == source
+            run_git("init", "-q", str(Path.home()))
+            for bad in ("", "v1", COMMIT + "\nextra", COMMIT):
+                marker.write_text(bad)
+                assert install.Machine().primary_root is None
+            marker.unlink()
+            assert install.Machine().primary_root is None
+            marker.write_text(COMMIT + "\n")
+            assert install.Machine().primary_root == root
+            stage = primary.parent / "stage"
+            root.rename(stage)
+            root.symlink_to(stage)
+            assert install.Machine().primary_root is None
+
+
+@test
 def forge_launcher_uses_the_primary_checkout_not_the_track():
     part = find("forge")
     with forge_worktree() as (primary, source, _):
