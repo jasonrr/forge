@@ -16,7 +16,7 @@ def test_assistant_settings_roundtrip(tmp_path, monkeypatch, capsys):
     path.write_text('repos = ["o/a"]\napprover_login = "me"\napprover_id = 7\n')
     _, initial = call(monkeypatch, capsys, {})
     assert initial["values"]["assistant_enabled"] is False
-    values = {"assistant_enabled": True, "assistant_model": "openai/gpt-5.4", "assistant_access": ["runs", "tests"]}
+    values = {"assistant_enabled": True, "assistant_model": "openai/gpt-5.4", "assistant_access": ["runs", "project", "tests"]}
     request = {"version": initial["version"], "values": values}
     before = path.read_text()
     for change in ({"assistant_enabled": "true"}, {"assistant_model": "gpt-5.4"}, {"assistant_model": ""},

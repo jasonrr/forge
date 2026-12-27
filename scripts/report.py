@@ -129,10 +129,65 @@ PAGE = "pageInfo{hasNextPage endCursor}"
 READ_ERRORS = (OSError, ValueError, subprocess.TimeoutExpired)
 
 
+def default_remote(remotes):
+    return "origin" if "origin" in remotes else remotes[0] if len(remotes) == 1 else None
+
+
+def recent(result, remote):
+    path = result["here"]
+    gaps = result["limitations"]
+    result.update(recent=[], recent_ref=None)
+    try:
+        options = guarded_options(path) + ["-c", "log.showSignature=false", "-c", "core.hooksPath=/dev/null"]
+        if git(path, "rev-parse", "--is-shallow-repository") != "false":
+            raise ValueError("shallow history")
+        branches = {h["branch"] for h in result["heads"]}
+        remote = remote or default_remote(git(path, "remote").splitlines())
+        prefix = f"refs/remotes/{remote or 'origin'}/"
+        target = git(path, "symbolic-ref", "-q", "--", prefix + "HEAD", optional=True)
+        base = result.get("github", {}).get("base") or {}
+        default = base.get("name")
+        if not default and target.startswith(prefix) and git(
+            path, "rev-parse", "--verify", "--quiet", target, optional=True
+        ):
+            default = target[len(prefix):]
+        if default in branches:
+            ref = "refs/heads/" + default
+        else:
+            ref = next(("refs/heads/" + b for b in ("main", "master") if b in branches), "HEAD")
+            gaps.append(f"local default branch unavailable, using fallback {ref}")
+        result["recent_ref"] = ref
+        log = git(
+            path, *options, "log", "--first-parent", "-6", "--no-patch", "--no-notes", "--no-decorate",
+            "--format=%H%x00%s", "-z", ref, "--",
+        )
+        if ref.startswith("refs/heads/"):
+            tip = log.partition("\0")[0]
+            branch = ref.removeprefix("refs/heads/")
+            tracking = prefix + branch
+            tracked = git(path, "rev-parse", "--verify", "--quiet", tracking, optional=True)
+            if tracked and tracked != tip:
+                gaps.append(f"recent history: {ref} differs from {tracking} ({tracked})")
+            if base and base["name"] == branch and base["oid"] != tip:
+                gaps.append(f"recent history: {ref} differs from GitHub default ({base['oid']})")
+        fields = iter(log.removesuffix("\0").split("\0"))
+        for revision, subject in zip(fields, fields):
+            names = git(
+                path, *options, "diff-tree", "--root", "--diff-merges=first-parent", "--no-commit-id",
+                "--name-only", "--no-ext-diff", "--no-textconv", "--no-renames", "-r", "-z", revision, "--",
+            )
+            paths = names.split("\0")[:-1]
+            if len(paths) > 30 or len(subject) > 300:
+                gaps.append(f"recent change truncated at {revision}")
+            result["recent"].append({"revision": revision, "subject": subject[:300], "paths": paths[:30]})
+    except READ_ERRORS as e:
+        gaps.append(f"recent history unavailable: {e}")
+
+
 def remote_identity(path, remote):
     remotes = git(path, "remote").splitlines()
     if not remote:
-        remote = "origin" if "origin" in remotes else remotes[0] if len(remotes) == 1 else None
+        remote = default_remote(remotes)
     if remote not in remotes:
         raise ValueError("choose a configured --remote")
     url = git(path, "remote", "get-url", "--", remote)
@@ -430,6 +485,7 @@ def github(result, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
+    parser.add_argument("--recent", action="store_true")
     parser.add_argument("--github", action="store_true")
     parser.add_argument("--remote")
     parser.add_argument("--hostname", default="github.com", help="expected GitHub server for this remote")
@@ -454,6 +510,8 @@ def main():
         except READ_ERRORS as e:
             print(ascii(str(e)), file=sys.stderr)
             result["limitations"].append(str(e))
+    if args.recent:
+        recent(result, args.remote)
     print(json.dumps(result))
 
 

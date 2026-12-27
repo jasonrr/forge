@@ -428,3 +428,238 @@ def test_an_open_offer_keeps_the_idle_assistant_up():
     assert not session.rested()  # the answer is activity
     session.idle_at -= relay.ASSISTANT_IDLE
     assert session.rested()
+
+
+@pytest.mark.parametrize("ask", ["release", "waiting"])
+def test_report_reads_records_again_for_each_question(capsys, ask):
+    from muster import cli, release
+
+    configured(["runs"])
+    with (config.home() / "config.toml").open("a") as file:
+        file.write('approver_login = "me"\napprover_id = 7\n')
+    saved_run(design="D.md", plan="P.md", state={"name": "working"}, pipeline_state={"tasks": [
+        {"n": 1, "state": "done", "rounds": 2, "p3": []}]}, launch={"secret": "private inbox"})
+    saved_run(OTHER, title="another run")
+    saved_run("t_abcdef03", repo="else/where", title="unrelated")
+    core.save_json(runs.run_dir("t_abcdef04") / "run.json", None)
+    decisions.create("build", CARD, head=HEAD, recommended="merge", review="Looks good", summary="Ready")
+    change = dict(sha=HEAD, card="t_abcdef05", number=42, branch="production", state="held", deploy=None)
+    request = decisions.create("question", change["card"], release=dict(
+        ask=ask, repo=REPO, branch="production", sha=HEAD, changes=[dict(number=42, title="Ship", sha=HEAD),
+        dict(number=None, title="Earlier", sha="a" * 40)]))
+    record = dict(repo=REPO, branch="production", base="main", deploy=None, standing=request["id"], changes=[change], ci={HEAD: {"kind": "passed"}})
+    if ask == "release":
+        record["standing"] = None
+        change.update(state="asked", request=request["id"])
+    core.save_json(release.path(REPO), record)
+    assert cli.standalone(["report", REPO]) == 0
+    packet = json.loads(capsys.readouterr().out)
+    assert packet["repository"] == REPO and packet["root"] == str(config.repos()[REPO][0].resolve())
+    assert packet["gaps"] and all(word in str(packet) for word in ("Looks good", "D.md", "P.md", "2 fix rounds", "passed"))
+    assert "private inbox" not in str(packet) and "unrelated" not in str(packet)
+    assert cli.standalone(["report", "else/where"]) != 0
+    scoped = tool(CARD, "forge_report")
+    assert CARD in str(scoped) and OTHER not in str(scoped) and request["id"] not in str(scoped)
+    assert not tool(CARD, "forge_report", repo=next(r for r in config.repos() if r != REPO))["ok"]
+    assert not tool("general", "forge_report", repo="else/where")["ok"]
+
+    def report():
+        return tool("general", "forge_report", repo=REPO)
+
+    before = report()
+    assert request["id"] in str(before["runs"]) and "Earlier" in str(before["runs"])
+    assert before["instructions"] == assistant.EXTENSION.with_name("report.md").read_text()
+    assert "project" in str(before["gaps"])
+    change.update(state="released")
+    record["deploy"] = {"change_shas": [HEAD], "run": {"url": "https://example.com/deploy"}}
+    core.save_json(release.path(REPO), record)
+    after = report()
+    assert request["id"] not in str(after) and "example.com/deploy" in str(after)
+    assert "live" in str(after["runs"]) and "unknown" in str(after["runs"])
+    assert decisions.load(request["id"])["status"] == "open"
+    change.update(state="live", live_at=321)
+    core.save_json(release.path(REPO), record)
+    assert "321" in str(report()["runs"])
+    configured([])
+    assert "runs" not in report() and "local" not in report()
+
+
+def test_report_installed_reader_and_project_boundary(monkeypatch):
+    configured(["project"])
+    saved_run()
+    root = config.repos()[REPO][0]
+    (root / "scripts").mkdir()
+    (root / "scripts/report.py").write_text("raise SystemExit(1)")
+    (root / "private").write_text("private bytes")
+    core.run(["git", "-C", str(root), "-c", "user.name=test", "-c", "user.email=a@b",
+              "commit", "--allow-empty", "-m", "Improve reports"])
+    head = core.run(["git", "-C", str(root), "rev-parse", "HEAD"])
+    for i in range(150):
+        (root / ".git/refs/heads" / ("feature-" + str(i))).write_text(head)
+    result = tool(CARD, "forge_report", path="/")
+    assert "Improve reports" in result["local"]["output"] and len(result["local"]["output"]) <= 12000
+    assert result["local"]["truncated"] and "private bytes" not in str(result) and "runs" not in result
+    nested = root / "scripts"
+    monkeypatch.setitem(config.settings, "repos", [f"{REPO}={nested}"])
+    configured(["project", "runs"])
+    partial = tool(CARD, "forge_report")
+    assert CARD in str(partial["runs"]) and "local" not in partial and "Improve reports" not in str(partial)
+    assert partial["gaps"]
+
+
+@pytest.mark.parametrize("failure", [None, "{}", "broken"])
+def test_report_partial_reader(monkeypatch, failure):
+    configured(["runs", "project"])
+    saved_run()
+    original = core.run
+
+    def run(argv, **kwargs):
+        if "--recent" not in argv:
+            return original(argv, **kwargs)
+        if failure is None:
+            raise core.CommandError("timed out")
+        return failure
+
+    monkeypatch.setattr(core, "run", run)
+    result = tool(CARD, "forge_report")
+    assert CARD in str(result["runs"]) and "local" not in result and result["gaps"]
+
+
+def test_report_targeted_review(monkeypatch):
+    configured(["github"])
+    assert "forge_github" in str(tool("general", "forge_report", repo=REPO))
+
+    def read(argv, **kwargs):
+        assert "reviewDecision" in argv[-1] and "reviews" in argv[-1]
+        return json.dumps({"headRefOid": HEAD, "reviewDecision": "APPROVED",
+                           "reviews": [{"commit": {"oid": "a"*40}}, {"commit": {"oid": HEAD}}, {}]})
+
+    monkeypatch.setattr(core, "run", read)
+    answer = tool("general", "forge_github", kind="pr", number=42, repo=REPO)
+    assert [r["on_head"] for r in json.loads(answer["output"])["reviews"]] == [False, True, None]
+
+
+def test_report_keeps_active_work_ahead_of_recent_retirements():
+    configured(["runs"])
+    saved_run(state={"name": "working"})
+    for i in range(30):
+        saved_run(f"t_{i:08x}", kind="full-access", retired={"archived": True})
+    packet = json.loads(tool("general", "forge_report", repo=REPO)["runs"]["output"])
+    assert packet["runs"][0]["card"] == CARD
+    assert packet["older_runs_omitted"] == 25 and len(packet["runs"]) == 6
+    assert all(r["ended"] for r in packet["runs"][1:])
+
+
+def test_report_large_release_keeps_identity_and_denies_moved_branch():
+    from muster import release
+
+    configured(["runs"])
+    req = decisions.create("question", CARD, release=dict(
+        ask="release", repo=REPO, branch="production", sha=HEAD,
+        changes=[dict(title=f"Entry {n}", sha=f"{n:040x}") for n in range(150)]))
+    record = dict(repo=REPO, branch="production", base="main", deploy=None, changes=[
+        dict(card=CARD, sha=HEAD, state="asked", request=req["id"])])
+    core.save_json(release.path(REPO), record)
+    result = tool("general", "forge_report", repo=REPO)["runs"]
+    assert result["truncated"] and "production" in result["output"] and HEAD in result["output"]
+    record["branch"] = "staging"
+    core.save_json(release.path(REPO), record)
+    assert req["id"] not in str(tool("general", "forge_report", repo=REPO))
+
+
+def test_report_uses_only_checks_saved_for_the_reviewed_head(monkeypatch):
+    from muster import track
+
+    configured(["runs"])
+    saved_run()
+    req = decisions.create("build", CARD, run={"repo": REPO, "kind": "full-access", "base": "main"},
+                           actions=["merge"], recommended="merge", review="Looks good", head=HEAD)
+    monkeypatch.setattr(track, "record_presence", lambda *_: pytest.fail("presence probe"))
+    monkeypatch.setattr(core, "run", lambda *_a, **_kw: pytest.fail("refresh"))
+
+    def report():
+        return json.loads(tool("general", "forge_report", repo=REPO)["runs"]["output"])["requests"][0]
+
+    decisions.reading(req, {"headRefOid": HEAD, "mergeStateStatus": "DIRTY", "statusCheckRollup": []})
+    blocked = report()
+    assert blocked["checks"]["verdict"] == "no" and "conflicts with main" in str(blocked)
+    assert "recommended" not in blocked
+    decisions.reading(req, {"headRefOid": HEAD, "mergeStateStatus": "CLEAN", "statusCheckRollup": []})
+    assert report()["recommended"] == "merge"
+    decisions.update(req["id"], head="a" * 40)
+    stale = report()
+    assert stale["checks"] == "unknown" and "recommended" not in stale and "passed" not in str(stale)
+
+
+def test_report_prioritizes_release_and_active_work_over_long_reviews():
+    from muster import release
+
+    configured(["runs"])
+    saved_run(title="Still working")
+    for i in range(2):
+        decisions.create("build", CARD, rid=f"{i:016x}", head=HEAD, review="Good. " * 1100, summary="Summary. " * 800)
+    req = decisions.create("question", CARD, rid="f"*16, release=dict(
+        ask="release", repo=REPO, branch="production", sha=HEAD, changes=[dict(title="Ready", sha=HEAD)]))
+    core.save_json(release.path(REPO), dict(repo=REPO, branch="production", base="main", deploy=None, changes=[
+        dict(card=CARD, sha=HEAD, state="asked", request=req["id"])]))
+    result = tool("general", "forge_report", repo=REPO)["runs"]
+    assert "Still working" in result["output"] and "production" in result["output"]
+    packet = json.loads(result["output"])
+    assert packet["requests"][0]["id"] == req["id"]
+    assert packet["requests"][1]["review"].startswith("Good.") and packet["gaps"]
+
+
+def test_report_respects_stop_cleanup_and_answered_questions():
+    from muster import stopping
+
+    configured(["runs"])
+    saved_run()
+    saved_run(OTHER)
+    decisions.create("build", CARD, recommended="merge", head=HEAD)
+    decisions.create("stop", CARD, rid=stopping.rid_of(CARD), status="executing")
+    decisions.create("question", OTHER, questions=[{"text": "Proceed?"}], partial={"0": "Yes"})
+    cleanup = decisions.create("cleanup", CARD)
+    rows = json.loads(tool("general", "forge_report", repo=REPO)["runs"]["output"])["requests"]
+    assert [r["id"] for r in rows] == [cleanup["id"]]
+
+
+def test_report_cli_redacts_before_serializing_hidden_characters(capsys):
+    from muster import cli
+
+    configured(["runs"])
+    with (config.home() / "config.toml").open("a") as file:
+        file.write('approver_login = "me"\napprover_id = 7\n')
+    saved_run(title="soft\u00adhyphen password=very-long-and-secret-value")
+    assert cli.standalone(["report", REPO]) == 0
+    title = json.loads(capsys.readouterr().out)["runs"][0]["title"]
+    assert "soft" in title and "hyphen" in title and "secret-value" not in title
+
+
+def test_report_shows_own_saved_block_even_while_state_is_working():
+    configured(["runs"])
+    block = {"kind": "needs_input", "text": "Choose which behavior to keep"}
+    saved_run(state={"name": "working"}, blocked={**block, "extra": "private field"})
+    saved_run(OTHER, blocked={"kind": "capability", "text": "other run"})
+    packet = json.loads(tool(CARD, "forge_report")["runs"]["output"])
+    assert packet["runs"][0]["blocked"] == block and "other run" not in str(packet)
+
+
+def test_report_redacts_full_decision_before_shortening(capsys):
+    from muster import cli
+
+    configured(["runs"])
+    with (config.home() / "config.toml").open("a") as file:
+        file.write('approver_login = "me"\napprover_id = 7\n')
+    saved_run()
+    decisions.create("question", CARD, summary="x" * 574 + " password=very-long-and-secret-value")
+    assert cli.standalone(["report", REPO]) == 0
+    for packet in (capsys.readouterr().out, tool(CARD, "forge_report")["runs"]["output"]):
+        assert "very-long" not in packet and "[redacted]" in packet
+
+
+def test_report_limits_evidence_after_redaction():
+    configured(["runs"])
+    saved_run(title=" password=very-long-and-secret-value" * 350, branch="visible-after-redaction")
+    answer = tool(CARD, "forge_report")["runs"]
+    assert not answer["truncated"] and len(answer["output"]) <= 12000
+    assert "very-long" not in answer["output"] and "visible-after-redaction" in answer["output"]

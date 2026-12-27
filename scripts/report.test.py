@@ -47,6 +47,81 @@ class Report(unittest.TestCase):
         self.stderr = p.stderr
         return json.loads(p.stdout)
 
+    def test_recent(self):
+        self.assertNotIn("recent", self.report())
+        self.git("branch", "-m", "stable")
+        self.git("update-ref", "refs/remotes/origin/stable", self.first)
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/stable")
+        self.git("switch", "-c", "topic")
+        name = "-odd\nname\t"
+        (self.root / name).write_text("private-content-947")
+        self.git("add", ".")
+        self.git("commit", "-m", "topic")
+        self.git("switch", "stable")
+        self.git("merge", "--no-ff", "-m", "ship", "topic")
+        tip = self.git("rev-parse", "HEAD")
+        self.git("switch", "topic")
+        self.git("config", "log.showSignature", "true")
+        self.git("config", "diff.external", "false")
+        r = self.report("--recent")
+        self.assertEqual(r["recent_ref"], "refs/heads/stable")
+        self.assertEqual(r["recent"], [
+            {"revision": tip, "subject": "ship", "paths": [name]},
+            {"revision": self.first, "subject": "first", "paths": ["tracked"]},
+        ])
+        self.assertNotIn("private-content-947", str(r))
+
+    def test_sole_remote_default(self):
+        self.git("remote", "add", "upstream", "git@github.com:one/app.git")
+        self.git("branch", "-m", "stable")
+        self.git("update-ref", "refs/remotes/upstream/stable", self.first)
+        self.git("symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/stable")
+        self.git("switch", "-c", "topic")
+        self.assertEqual(self.report("--recent")["recent_ref"], "refs/heads/stable")
+
+    def test_recent_local_tip_differs(self):
+        self.github()
+        self.git("switch", "-c", "topic")
+        self.git("commit", "--allow-empty", "-m", "new change")
+        tip = self.git("rev-parse", "HEAD")
+        tracking = "refs/remotes/origin/main"
+        self.git("update-ref", tracking, tip)
+        for symbolic in (False, True):
+            with self.subTest(symbolic=symbolic):
+                if symbolic:
+                    self.git("symbolic-ref", "refs/remotes/origin/HEAD", tracking)
+                r = self.report("--recent")
+                self.assertEqual(r["recent"][0]["revision"], self.first)
+                self.assertIn("refs/heads/main differs from " + tracking, str(r["limitations"]))
+        self.git("update-ref", tracking, self.first)
+        self.assertFalse(self.report("--recent")["limitations"])
+        self.env["BASE"] = tip
+        self.assertIn("refs/heads/main differs from GitHub", str(self.report("--github", "--recent")["limitations"]))
+
+    def test_dangling_default(self):
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/old")
+        r = self.report("--recent")
+        self.assertEqual(r["recent_ref"], "refs/heads/main")
+        self.assertIn("fallback", str(r["limitations"]))
+
+    def test_recent_limits(self):
+        for i in range(6):
+            self.git("commit", "--allow-empty", "-m", str(i))
+        for i in range(40):
+            (self.root / str(i)).touch()
+        self.git("add", ".")
+        self.git("commit", "-m", "many files")
+        r = self.report("--recent")
+        self.assertEqual(len(r["recent"]), 6)
+        self.assertEqual(len(r["recent"][0]["paths"]), 30)
+        self.assertIn("fallback", str(r["limitations"]))
+        self.assertIn("truncated", str(r["limitations"]))
+        shallow = self.home / "shallow"
+        self.git("clone", "--depth=1", self.root.as_uri(), shallow)
+        r = self.report("--recent", cwd=shallow)
+        self.assertIn("shallow", str(r["limitations"]))
+        self.assertFalse(r["recent"])
+
     def test_inventory(self):
         linked = self.home / "linked\nfolder"
         self.git("worktree", "add", "-b", "topic", linked)
@@ -121,13 +196,15 @@ class Report(unittest.TestCase):
         self.file.write_text("changed")
         self.git("config", "filter.x.clean", driver)
         self.git("config", "core.fsmonitor", driver)
+        self.assertEqual(self.report("--recent")["recent"], [])
         self.assertIsNone(self.report()["checkouts"][0]["edits"])
         self.git("config", "--unset", "filter.x.clean")
         self.git("config", "remote.origin.promisor", "true")
         self.git("config", "remote.origin.url", "fake::somewhere")
         shutil.copy(driver, self.home / "git-remote-fake")
         (self.root / ".git/objects" / self.first[:2] / self.first[2:]).unlink()
-        r = self.report()
+        r = self.report("--recent")
+        self.assertFalse(r["recent"])
         self.assertIsNone(r["checkouts"][0]["edits"])
         self.assertTrue(r["limitations"])
         self.assertFalse(marker.exists())

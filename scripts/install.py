@@ -1281,7 +1281,7 @@ ASSISTANT_URL = ("https://github.com/opensec-git/Pi-Bolt/releases/download/pi-bo
                  + ASSISTANT_VERSION + "/" + ASSISTANT_ARCHIVE)
 ASSISTANT_SHA256 = "e1513c66b9900cfdff4791bf5a8b469f8ae14612a03d4906e11c4d3f4e52d3c9"
 ASSISTANT_ACCESS = [
-    ("runs", "Forge runs"), ("github", "GitHub"), ("tests", "Local tests"),
+    ("runs", "Forge runs"), ("project", "Local project"), ("github", "GitHub"), ("tests", "Local tests"),
     ("browser", "Browser"), ("web", "Public web"),
 ]
 

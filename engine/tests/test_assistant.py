@@ -273,3 +273,8 @@ def test_a_message_to_an_assistant_that_is_ending_opens_it_again(chats, threads)
     until(lambda: relay.registry(general)["turns"] == 1)
     assert len(threads) == 3
     assert Path(relay.registry(general)["cwd"], "native-history").read_text() == "Not lost"
+
+
+def test_project_report_registered():
+    source = assistant.EXTENSION.read_text()
+    assert '["forge_report"' in source and "how are we doing" in source.lower()

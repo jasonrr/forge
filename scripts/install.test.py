@@ -4917,6 +4917,7 @@ def assistant_working_setup_can_change_provider():
             m.runs[("muster", "settings")] = (0, json.dumps({"version": "next", "values": request["values"]}))
         return original_run(argv, **kwargs)
 
+    assert ("project", "Local project") in install.ASSISTANT_ACCESS
     m.run = run
     for reconfigure in (False, True):
         ask = Script(["claude"], ["orca"], False, False, reconfigure,

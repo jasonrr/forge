@@ -5,6 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 # "<the shared path>=<its source under engine/>"
 pairs=(
+  skills/report/standard.md=engine/muster/report.md
+  scripts/report.py=engine/muster/report.py
   skills/brainstorm/standard.md=engine/prompts/standards/design.md
   skills/review-branch/standard.md=engine/prompts/standards/review.md
   skills/build/standard.md=engine/prompts/standards/implement.md

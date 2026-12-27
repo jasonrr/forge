@@ -596,6 +596,17 @@ def checks_of(req):
     return {"head": got["head"], "result": got["result"], "at": got.get("at", 0)}
 
 
+def checks_for_report(req):
+    """Saved checks and whether they support merge advice, without probing a live worktree."""
+    got = checks_file(req)
+    if not req.get("head") or got.get("head") != req["head"]:
+        return {}, False
+    keys = ("head", "state", "result", "verdict", "failed", "waiting", "at")
+    facts = {key: got[key] for key in keys if isinstance(got.get(key), (str, int, float))}
+    clear = got.get("verdict") == "green" and got.get("state") in MERGEABLE and not got.get("failed")
+    return facts, clear
+
+
 def verdict_of(req):
     """(verdict, failed) of the saved reading of the request's own head (reading): verdict green, wait or no
     (release.checks), and failed the name of the check that did not pass, or None (a merge state such as BEHIND is no

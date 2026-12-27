@@ -130,7 +130,7 @@ def tool(scope, request, *, model=None, instruction=None, review=None):
             return relay.no("The Forge assistant is disabled in Settings.")
         if model is not None and values.get("assistant_model") != model:
             return relay.no("The assistant model changed. Open the chat again to use the model in Settings.")
-        if access not in values.get("assistant_access", []):
+        if access is not None and access not in values.get("assistant_access", []):
             return relay.no(f"{access.capitalize()} access is off in Forge Assistant Settings.")
         return handle(scope, args, values, instruction=instruction, review=review)
     except (*runs.ERRORS, config.ConfigError, assistant_tools.http.client.HTTPException,

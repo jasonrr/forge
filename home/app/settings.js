@@ -126,6 +126,7 @@ function machineFields(section, state, v, edit) {
     <h3>Access</h3><p>These choices apply to Assistant and Sandboxed run chats.</p>
     ${[
       ["runs", "Forge runs", "Read progress, message agents and record reviews."],
+      ["project", "Local project", "Read branches, worktrees, changed paths and recent commits for reports."],
       ["github", "GitHub", "Read issues, pull requests and checks for connected repos."],
       ["tests", "Local tests", "Run commands in a temporary copy without your logins."],
       ["browser", "Browser", "Test pages in a separate browser profile."],
