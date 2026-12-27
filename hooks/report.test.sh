@@ -15,7 +15,7 @@ cp scripts/report.py "$tmp/plugin/scripts/"
 git init -q "$tmp/my project"
 cd "$tmp/my project"
 standard="$tmp/plugin/skills/report/standard.md"
-for rule in "say so and stop" "Release now" "drop that recommendation" "feedback" "unknown" "on request"; do
+for rule in "say so and stop" "Release now" "drop that recommendation" "feedback" "unverified outcomes" "unknown" "on request"; do
   grep -Fq "$rule" "$standard"
 done
 touch "untracked file"

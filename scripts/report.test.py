@@ -71,6 +71,14 @@ class Report(unittest.TestCase):
         ])
         self.assertNotIn("private-content-947", str(r))
 
+    def test_sole_remote_default(self):
+        self.git("remote", "add", "upstream", "git@github.com:one/app.git")
+        self.git("branch", "-m", "stable")
+        self.git("update-ref", "refs/remotes/upstream/stable", self.first)
+        self.git("symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/stable")
+        self.git("switch", "-c", "topic")
+        self.assertEqual(self.report("--recent")["recent_ref"], "refs/heads/stable")
+
     def test_dangling_default(self):
         self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/old")
         r = self.report("--recent")

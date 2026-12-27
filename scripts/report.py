@@ -129,6 +129,10 @@ PAGE = "pageInfo{hasNextPage endCursor}"
 READ_ERRORS = (OSError, ValueError, subprocess.TimeoutExpired)
 
 
+def default_remote(remotes):
+    return "origin" if "origin" in remotes else remotes[0] if len(remotes) == 1 else None
+
+
 def recent(result, remote):
     path = result["here"]
     gaps = result["limitations"]
@@ -138,6 +142,7 @@ def recent(result, remote):
         if git(path, "rev-parse", "--is-shallow-repository") != "false":
             raise ValueError("shallow history")
         branches = {h["branch"] for h in result["heads"]}
+        remote = remote or default_remote(git(path, "remote").splitlines())
         prefix = f"refs/remotes/{remote or 'origin'}/"
         target = git(path, "symbolic-ref", "-q", "--", prefix + "HEAD", optional=True)
         default = (result.get("github", {}).get("base") or {}).get("name")
@@ -172,7 +177,7 @@ def recent(result, remote):
 def remote_identity(path, remote):
     remotes = git(path, "remote").splitlines()
     if not remote:
-        remote = "origin" if "origin" in remotes else remotes[0] if len(remotes) == 1 else None
+        remote = default_remote(remotes)
     if remote not in remotes:
         raise ValueError("choose a configured --remote")
     url = git(path, "remote", "get-url", "--", remote)
