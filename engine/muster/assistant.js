@@ -5,6 +5,7 @@ const number = { type: "integer", minimum: 1 };
 const choice = (...values) => ({ type: "string", enum: values });
 
 const tools = [
+  ["forge_report", "Read project evidence", "For project reports, how are we doing, where to focus, or follow-up proof, read fresh evidence each time. Use the returned instructions. In general chat supply owner/repo. Reporting permits no action.", { repo: string }],
   ["forge_runs", "Read Forge runs", "Read the current run or, in general chat, list connected runs. Supply a card to narrow the result.", { card: string }],
   ["forge_github", "Read GitHub evidence", "Read an issue, pull request and checks, or patch in a connected repository. Omit the number to list recent issues or PRs.", { repo: string, kind: choice("issue", "pr", "diff"), number }, ["kind"]],
   ["forge_tests", "Run local tests", "Run a requested test command inside a disposable committed snapshot with a fresh home and no network. Report unavailable dependencies and failed checks.", { repo: string, command: string }, ["command"]],

@@ -22,6 +22,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "plan": ("pipeline", "check"),
     "release-code": ("release_code", "check"),
     "release": ("release", "reopen"),
+    "report": ("report_facts", "main"),
     "status": ("status", "main"),
     "track": ("track", "track"),
     "reply": ("track", "reply"),
@@ -206,6 +207,7 @@ def setup(parser):
     p = plan.add_parser("check", help="exit 0 when `launch --plan` would accept the file, 1 with the reason when not")
     p.add_argument("file")
     p.add_argument("--json", action="store_true")
+    sub.add_parser("report", help="read saved evidence for a connected repository as JSON").add_argument("repo")
     sub.add_parser("release", help="reopen the Release request for waiting changes; deploys nothing").add_argument("repo")
     p = sub.add_parser("release-code", help="the release code web Home asks for")
     code = p.add_subparsers(dest="release_code_command", required=True)

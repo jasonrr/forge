@@ -13,6 +13,7 @@ test("Settings has an app shell and its own script, with the usual theme", async
     const r = await app({ method: "GET", path, query: new URLSearchParams(), form: new URLSearchParams(), headers: {} });
     assert.equal(r.status, 200);
     if (path === "/settings") assert.match(r.body, /theme.js.*settings.js/s);
+    else assert.match(r.body, /"project", "Local project"/);
   }
 });
 
@@ -67,7 +68,7 @@ test("several permitted moves cannot put the release page on an earlier app orig
 test("general settings forward assistant model and access to muster", async () => {
   const { settings } = await import("./settings.js");
   const calls = [];
-  const values = { assistant_enabled: true, assistant_model: "openai/gpt-5.4", assistant_access: ["runs", "tests"] };
+  const values = { assistant_enabled: true, assistant_model: "openai/gpt-5.4", assistant_access: ["runs", "project", "tests"] };
   const A = { exec: async (_cmd, _args, { input }) => {
     calls.push(JSON.parse(input));
     return { code: 0, stdout: JSON.stringify({ version: "v", values: {}, repos: [] }) };

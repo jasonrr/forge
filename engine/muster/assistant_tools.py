@@ -12,6 +12,7 @@ import shlex
 import shutil
 import socket
 import ssl
+import sys
 import tarfile
 import threading
 from html.parser import HTMLParser
@@ -125,13 +126,43 @@ def evidence(value, source):
             "truncated": truncated or len(text) > OUTPUT}
 
 
+def report(scope, args, values, **unused):
+    from . import report_facts
+
+    slug, root = selected_repo(scope, args, values)
+    access = values.get("assistant_access", [])
+    gaps = [f"{key} access is off in Settings" for key in ("runs", "project", "github") if key not in access]
+    answer = {"ok": True, "instructions": Path(__file__).with_name("report.md").read_text(), "gaps": gaps}
+    if "github" in access:
+        answer["github"] = "Use forge_github for relevant issues, PRs, checks and patches. Verify reviews against head."
+    if "runs" in access:
+        answer["runs"] = evidence(report_facts.project(slug, scope), "Saved Forge records")
+    if "project" in access:
+        try:
+            # Git otherwise walks up to a parent checkout after the connected checkout loses .git.
+            here = core.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"], env=SYSTEM_ENV, timeout=5)
+            if here.removesuffix("\n") != str(root):
+                raise ValueError
+            reader = Path(__file__).resolve().with_name("report.py")
+            data = json.loads(core.run([sys.executable, "-I", str(reader), str(root), "--recent"],
+                                       env=SYSTEM_ENV, timeout=30))
+            if data["here"] != str(root) or not all(isinstance(data[k], list) for k in
+                                                    ("recent", "limitations", "heads", "checkouts")):
+                raise ValueError
+            answer["local"] = evidence({key: data[key] for key in
+                                        ("limitations", "recent_ref", "recent", "checkouts", "heads")}, "Local Git")
+        except runs.ERRORS:
+            gaps.append("Local Git read unavailable or checkout changed")
+    return answer
+
+
 def github(scope, args, values, **unused):
     slug, _ = selected_repo(scope, args, values)
     kind, number = args.get("kind"), args.get("number")
     if kind not in ("issue", "pr", "diff") or (number is not None and (type(number) is not int or number < 1)):
         return relay.no("Choose an issue or PR, or a diff with a PR number.")
     fields = ("number,title,state,url,body,comments" if kind == "issue"
-              else f"number,title,body,comments,{decisions.PR_FIELDS},{decisions.CHECK_FIELDS}")
+              else f"number,title,reviewDecision,reviews,{decisions.PR_FIELDS},{decisions.CHECK_FIELDS},body,comments")
     command = ["gh", "issue" if kind == "issue" else "pr"]
     if kind == "diff":
         if number is None:
@@ -143,7 +174,14 @@ def github(scope, args, values, **unused):
     else:
         command += ["view", f"https://github.com/{slug}/{'issues' if kind == 'issue' else 'pull'}/{number}", "--json", fields]
     output = core.run(command, timeout=20)
-    return evidence(output if kind == "diff" else json.loads(output),
+    if kind != "diff":
+        output = json.loads(output)
+    if kind == "pr" and number:
+        head = output.get("headRefOid")
+        for review in output.get("reviews") or []:
+            commit = (review.get("commit") or {}).get("oid")
+            review["on_head"] = commit == head if commit and head else None
+    return evidence(output,
                     f"{slug} {kind}" + (f" #{number}" if number else ""))
 
 
@@ -382,6 +420,6 @@ def browser(scope, args, values, *, review=None, **unused):
         return {**evidence(output, source), "scope": coverage}
 
 
-TOOLS = {"forge_runs": ("runs", run_facts), "forge_github": ("github", github), "forge_message": ("runs", forward),
+TOOLS = {"forge_report": (None, report), "forge_runs": ("runs", run_facts), "forge_github": ("github", github), "forge_message": ("runs", forward),
          "forge_propose_start": ("runs", propose),
          "forge_tests": ("tests", tests), "forge_web": ("web", web), "forge_browser": ("browser", browser)}

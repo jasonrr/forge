@@ -40,7 +40,7 @@ DEFAULTS = {
     "model_names": [],  # ["sonnet=gpt-6.2-sol"]: what haiku, sonnet, opus mean for a role or pipeline on another kind
 }
 settings = dict(DEFAULTS)  # a module global; cli.main fills it; tests assign into it
-ASSISTANT_ACCESS = ("runs", "github", "tests", "browser", "web")
+ASSISTANT_ACCESS = ("runs", "project", "github", "tests", "browser", "web")
 ASSISTANT_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._:-]*)+")
 AUTO_LABEL = "automatic-approval"  # an auto_approvers entry's label when it names none
 AUTO_KEYS = {"login", "id", "label", "repos"}
@@ -87,7 +87,7 @@ def validate_assistant(values):
         raise ConfigError("muster: assistant_model needs an exact provider/model")
     if (not isinstance(access, list) or any(item not in ASSISTANT_ACCESS for item in access)
             or len(access) != len(set(access))):
-        raise ConfigError("muster: assistant_access must list distinct choices from runs, github, tests, browser, web")
+        raise ConfigError("muster: assistant_access must list distinct choices from runs, project, github, tests, browser, web")
 
 
 def muster_bin() -> str:
