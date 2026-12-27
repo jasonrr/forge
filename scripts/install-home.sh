@@ -33,7 +33,14 @@ fi
 
 node=$(command -v node) || { echo "install-home.sh: node is not on the PATH" >&2; exit 1; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-root="${FORGE_HOME_ROOT:-$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")}"
+if [ -n "${FORGE_HOME_ROOT:-}" ]; then
+  root="$FORGE_HOME_ROOT"
+elif [ "$here" = "$HOME/.local/share/forge/app" ] && [ -f "$here/.forge-revision" ]; then
+  root="$here"
+else
+  common="$(for name in ${!GIT_@}; do unset "$name"; done; git -C "$here" rev-parse --path-format=absolute --git-common-dir)"
+  root="${common%/.git}"
+fi
 server="$root/home/server.js"
 [ -f "$server" ] || { echo "install-home.sh: $server is not there yet; merge and pull the main checkout first" >&2; exit 1; }
 

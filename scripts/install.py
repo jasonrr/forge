@@ -28,6 +28,18 @@ HC_MIN = (0, 1, 20)
 SHOW_URL = "https://github.com/jasonrr/show"
 
 
+def package_revision(root):
+    """The production commit recorded when unpacking a Forge release."""
+    marker = root / ".forge-revision"
+    try:
+        if marker.is_symlink() or not marker.is_file():
+            return None
+        data = marker.read_bytes()
+    except OSError:
+        return None
+    return data[:-1].decode("ascii") if re.fullmatch(rb"[0-9a-f]{40}\n", data) else None
+
+
 class Machine:
     """The only code that touches the machine. Tests pass a fake with the same attributes and methods."""
 
@@ -41,6 +53,10 @@ class Machine:
         arm = os.uname().machine in ("arm64", "aarch64")
         self.arch = "arm64" if arm or self.run(["sysctl", "-n", "hw.optional.arm64"])[1].strip() == "1" else "x64"
         here = Path(__file__).resolve().parent
+        if not (here.parent / ".git").exists():
+            self.root = here.parent
+            self.primary_root = self.root if self.root == self.share.resolve() / "app" and package_revision(self.root) else None
+            return
         common = self._git_common_dir(here)
         self.root = common.parent if common else here.parent
         # The fallback is useful to other Parts, but does not prove where to leave a permanent link.
@@ -765,7 +781,7 @@ def muster_check(m, a):
     if not m.which("muster"):
         return "missing", "muster command"
     py = Path(m.run(["uv", "tool", "dir"])[1].strip()) / "hermes-muster" / "bin" / "python"
-    prompts = m.run([str(py), "-c", "from muster import config; print(config.PROMPTS)"])[1].strip()
+    prompts = m.run([str(py), "-I", "-c", "from muster import config; print(config.PROMPTS)"])[1].strip()
     if prompts != str(m.root / "engine" / "prompts"):
         return "old", "muster command (reads another checkout)"
     return "done", "muster command"
@@ -870,7 +886,7 @@ def timers_act(m, a, ask):
 
 
 def forge_check(m, a):
-    """Only accept the launcher from the primary checkout at the fixed install path."""
+    """Only accept the launcher from the package or primary checkout at the fixed install path."""
     src = m.primary_root / "scripts/forge" if m.primary_root is not None else None
     dst = m.bin / "forge"
     if (src is None or not m.executable_file(src)

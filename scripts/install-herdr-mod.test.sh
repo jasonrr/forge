@@ -35,6 +35,17 @@ git -C "$repo" worktree remove "$wt"
 for mod in forge-open; do [ -f "$app/mods/$mod/main.js" ] && [ "$(readlink "$app/mods/$mod")" = "$repo/herdr/mods/$mod" ] || fail "stable $mod"; done
 node -e 'const fs=require("fs"); const a=JSON.parse(fs.readFileSync(process.argv[1])).global["cmd-shift-h"].args.argv; if(a[1]!==process.argv[2] || !fs.existsSync(a[1])) process.exit(1)' "$app/keys.json" "$repo/scripts/web-home.sh" || fail 'stable key'
 echo 'ok stable checkout paths'
+# A package under a home tracked in Git must never select that repository's scripts.
+package="$HOME/.local/share/forge/app"
+mkdir -p "$package" "$tmp/package-app"
+cp -R "$repo/scripts" "$repo/herdr" "$package/"
+printf '%040d\n' 1 >"$package/.forge-revision"
+git init -q "$HOME"
+cp -R "$repo/scripts" "$repo/herdr" "$HOME/"
+printf '{}' >"$tmp/package-app/keys.json"
+(cd "$repo" && HERDR_APP_HOME="$tmp/package-app" bash "$package/scripts/install-herdr-mod.sh" >/dev/null)
+[ "$(readlink "$tmp/package-app/mods/forge-open")" = "$package/herdr/mods/forge-open" ] || fail "package mod"
+grep -qF "$package/scripts/web-home.sh" "$tmp/package-app/keys.json" || fail "package key"
 check new-home '{}' cmd-shift-h "$(web "$local_url" home)"
 [ "$(ls -A "$tmp/new-home/mods")" = 'forge-open' ] || fail 'fresh install must link only forge-open'
 for mod in forge-open; do

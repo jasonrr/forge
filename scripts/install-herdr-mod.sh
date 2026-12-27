@@ -15,7 +15,7 @@ done
 [ -z "$home_url" ] || [[ "$home_url" =~ ^https?://[^[:space:]?#]+$ ]] || usage # the origin and an optional path: web-home.sh appends its own
 root="$(cd "$(dirname "$0")/.." && pwd)"
 stable="$root"
-if common="$(for name in ${!GIT_@}; do unset "$name"; done; git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
+if [ -e "$root/.git" ] && common="$(for name in ${!GIT_@}; do unset "$name"; done; git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
   stable="${common%/.git}"
 fi
 app="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
