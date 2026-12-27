@@ -31,10 +31,38 @@ git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm initi
 git -C "$repo" worktree add -q -b test "$wt"
 printf '{}' >"$app/keys.json"
 HERDR_APP_HOME="$app" bash "$wt/scripts/install-herdr-mod.sh" >/dev/null
+dst="$app/mods/forge-open"
+rm "$dst"
+ln -s ../../repo/herdr/mods/forge-open "$dst"
+for checkout in "$repo" "$wt"; do
+  HERDR_APP_HOME="$app" bash "$checkout/scripts/install-herdr-mod.sh" >/dev/null
+  [ "$(readlink "$dst")" = ../../repo/herdr/mods/forge-open ] || fail 'equivalent link replaced'
+done
 git -C "$repo" worktree remove "$wt"
-for mod in forge-open; do [ -f "$app/mods/$mod/main.js" ] && [ "$(readlink "$app/mods/$mod")" = "$repo/herdr/mods/$mod" ] || fail "stable $mod"; done
+for mod in forge-open; do [ -f "$app/mods/$mod/main.js" ] && [ "$app/mods/$mod" -ef "$repo/herdr/mods/$mod" ] || fail "stable $mod"; done
 node -e 'const fs=require("fs"); const a=JSON.parse(fs.readFileSync(process.argv[1])).global["cmd-shift-h"].args.argv; if(a[1]!==process.argv[2] || !fs.existsSync(a[1])) process.exit(1)' "$app/keys.json" "$repo/scripts/web-home.sh" || fail 'stable key'
 echo 'ok stable checkout paths'
+for kind in directory dangling live; do
+  app="$tmp/occupied-$kind"
+  dst="$app/mods/forge-open"
+  mkdir -p "$app/mods"
+  printf '{}' >"$app/keys.json"
+  ln -s "$stable/herdr/mods/forge-show" "$app/mods/forge-show"
+  case "$kind" in
+    directory) mkdir "$dst"; touch "$dst/custom" ;;
+    dangling) ln -s "$tmp/missing" "$dst" ;;
+    live) ln -s "$repo" "$dst" ;;
+  esac
+  if out="$(HERDR_APP_HOME="$app" bash "$here/install-herdr-mod.sh" 2>&1)"; then fail "accepted $kind"; fi
+  [[ "$out" = *"$dst"* ]] || fail "unnamed conflict: $out"
+  [ "$(cat "$app/keys.json")" = '{}' ] && [ -L "$app/mods/forge-show" ] || fail "changed keys or legacy link"
+  case "$kind" in
+    directory) [ -f "$dst/custom" ] && [ ! -L "$dst" ] ;;
+    dangling) [ "$(readlink "$dst")" = "$tmp/missing" ] ;;
+    live) [ "$(readlink "$dst")" = "$repo" ] ;;
+  esac || fail "changed $kind"
+done
+echo 'ok occupied forge-open'
 check new-home '{}' cmd-shift-h "$(web "$local_url" home)"
 [ "$(ls -A "$tmp/new-home/mods")" = 'forge-open' ] || fail 'fresh install must link only forge-open'
 for mod in forge-open; do
