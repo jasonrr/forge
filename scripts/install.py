@@ -267,13 +267,19 @@ def orca_bin(m):
     return m.which("orca") or (app if m.exists(app) else None)
 
 
+def detected_terminals(m):
+    """The terminal integrations found without starting a session."""
+    there = {"herdr-core": m.which("hc"), "herdr": m.which("herdr"), "orca": orca_bin(m),
+             "rex": m.which("rex"), "tmux": m.which("tmux")}
+    return [key for key, _ in MULTIPLEXERS if there[key]]
+
+
 def survey(m):
     """What is on the machine, as default answers."""
-    there = {"herdr-core": m.which("hc"), "herdr": m.which("herdr"), "orca": orca_bin(m), "rex": m.which("rex"), "tmux": m.which("tmux")}
     return {
         "assistant": m.exists(assistant_folder(m) / "bin/pi"),
         "agents": [key for key, _ in AGENTS if m.which(key)],
-        "multiplexers": [key for key, _ in MULTIPLEXERS if there[key]],
+        "multiplexers": detected_terminals(m),
         "starts": configured_destination(m),
         "home": m.exists(m.home / "Library/LaunchAgents/com.forge.home.plist"),
         "terminal": m.exists(agent_plist(m, TERMINAL_AGENT)),
@@ -325,6 +331,17 @@ def ask_answers(m, ask, found):
         "A terminal in the browser, to finish a command an agent cannot run (a sudo password, a login) "
         "from Home or your phone?", found["terminal"])
     sandboxed = ask.confirm("Sandboxed runs (agents shut in, with no network)?", found["sandboxed"])
+    if sandboxed and starts == "relay":
+        print("Sandboxed roles need a terminal to run the sandbox wrapper. The relay supports Full access only.")
+        choices = [*MULTIPLEXERS, ("relay", "Keep relay and skip Sandboxed runs")]
+        target = ask.select("Where should new work start?", choices, next(iter(multiplexers), "relay"))
+        if target == "relay" or (saved and saved != target and not ask.confirm(
+                f"Change where new work starts from {saved} to {target}?", False)):
+            sandboxed = False
+        else:
+            starts = target
+            if target not in multiplexers:
+                multiplexers.append(target)
     show = "herdr-core" in multiplexers and ask.confirm(
         "Show, to draw charts and pages beside an agent in the Herdr desktop app?", found["show"])
     reconfigure_assistant = False
@@ -800,7 +817,11 @@ def settings_match(m, a):
 
 def settings_check(m, a):
     """muster's settings: readable by muster tick, and matching the answers."""
-    ok = a["starts"] is not None and m.run(["muster", "tick", "--dry-run"], timeout=180)[0] in (0, 1)
+    starts = a["starts"]
+    if (starts and starts != "relay" and "multiplexers" in a
+            and starts not in a["multiplexers"] and starts not in detected_terminals(m)):
+        return "cannot", f"Saved destination {starts} was not found. Select it to install it or change where work starts."
+    ok = starts is not None and m.run(["muster", "tick", "--dry-run"], timeout=180)[0] in (0, 1)
     ok = ok and settings_match(m, a)
     return ("done" if ok else "missing"), "muster settings (%s)" % settings_path(m)
 
@@ -957,14 +978,21 @@ def adapter_pins(m):
 
 def npm_has(m, package, version):
     """Whether npm's global folder holds this version of the package."""
-    return ("%s@%s" % (package, version)) in m.run(["npm", "ls", "-g", "--depth=0"])[1]
+    result = parsed(m.run(["npm", "ls", "-g", "--depth=0", "--json"])[1])
+    dependencies = result.get("dependencies") if isinstance(result, dict) else None
+    entry = dependencies.get(package) if isinstance(dependencies, dict) else None
+    return isinstance(entry, dict) and entry.get("version") == version
 
 
 def npm_global(m, package, version, command):
     """Install the package globally and link its command into m.bin, where muster looks (core.prepare_env)."""
     if m.run(["npm", "i", "-g", "%s@%s" % (package, version)], timeout=600)[0] != 0:
         return False
-    src = Path(m.run(["npm", "prefix", "-g"])[1].strip()) / "bin" / command
+    code, output = m.run(["npm", "prefix", "-g"])
+    prefix = Path(output.partition("\n")[0])
+    if code or not prefix.is_absolute():
+        return False
+    src = prefix / "bin" / command
     return m.bin / command == src or linked(m, command, src)
 
 
@@ -1336,7 +1364,7 @@ def adapter_part(agent):
         return npm_global(m, *pin)
 
     return Part("adapter-" + agent, "Install the relay's adapter for " + NAMES[agent],
-                lambda a: a["home"] and agent in a["agents"], check, act, needs=("node",))
+                lambda a: (a["home"] or a["starts"] == "relay") and agent in a["agents"], check, act, needs=("node",))
 
 
 PARTS += [Part("home", "Install web Home", lambda a: a["home"], home_check, home_act, needs=("node",))]
@@ -1369,6 +1397,16 @@ def last_check(m, out):
     return False
 
 
+def next_step(m, a):
+    """Give a working entry point for this installation."""
+    if a["home"]:
+        print("Open web Home at http://127.0.0.1:%s" % (home_arg(m, "--port") or 8801))
+    else:
+        agent = a["agents"][0]
+        command = {"claude": "/forge:start", "codex": "$forge:start"}.get(agent, "/skill:start")
+        print(f"In {NAMES[agent]}, run {command} in your conversation.")
+
+
 def main(argv, ask=None, m=None):
     """Check, ask, list, then do the missing parts after one yes. 0 fully running, 1 not, 2 usage, 130 stopped."""
     m = m or Machine()
@@ -1389,6 +1427,7 @@ def main(argv, ask=None, m=None):
         rows = listing(m, a)
         show(rows, print)
         if all(settled(row) for row in rows):
+            next_step(m, a)
             print("Forge is fully running.")
             return 0
         n = sum(1 for _, state, _ in rows if state in ("missing", "old"))
@@ -1403,6 +1442,7 @@ def main(argv, ask=None, m=None):
         print("Not finished: " + ", ".join(titles) + ". Run this again after fixing them.")
         return 1
     restart = " Restart Claude Code, or run /reload-plugins." if "claude" in a["agents"] else ""
+    next_step(m, a)
     print("Forge is fully running." + restart)
     return 0
 
