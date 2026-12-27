@@ -642,3 +642,24 @@ def test_report_shows_own_saved_block_even_while_state_is_working():
     saved_run(OTHER, blocked={"kind": "capability", "text": "other run"})
     packet = json.loads(tool(CARD, "forge_report")["runs"]["output"])
     assert packet["runs"][0]["blocked"] == block and "other run" not in str(packet)
+
+
+def test_report_redacts_full_decision_before_shortening(capsys):
+    from muster import cli
+
+    configured(["runs"])
+    with (config.home() / "config.toml").open("a") as file:
+        file.write('approver_login = "me"\napprover_id = 7\n')
+    saved_run()
+    decisions.create("question", CARD, summary="x" * 574 + " password=very-long-and-secret-value")
+    assert cli.standalone(["report", REPO]) == 0
+    for packet in (capsys.readouterr().out, tool(CARD, "forge_report")["runs"]["output"]):
+        assert "very-long" not in packet and "[redacted]" in packet
+
+
+def test_report_limits_evidence_after_redaction():
+    configured(["runs"])
+    saved_run(title=" password=very-long-and-secret-value" * 350, branch="visible-after-redaction")
+    answer = tool(CARD, "forge_report")["runs"]
+    assert not answer["truncated"] and len(answer["output"]) <= 12000
+    assert "very-long" not in answer["output"] and "visible-after-redaction" in answer["output"]

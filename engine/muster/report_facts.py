@@ -45,7 +45,10 @@ def pending(req, rec, scope, gaps):
                                                    or checks.get("state") not in decisions.MERGEABLE or checks.get("failed")):
             del row["recommended"]
     for key in ("summary", "review", "ask"):
-        if isinstance(row.get(key), str) and len(row[key]) > 600:
+        if not isinstance(row.get(key), str):
+            continue
+        row[key] = core.display(row[key])
+        if len(row[key]) > 600:
             row[key] = row[key][:600] + "…"
             gaps.append("Long decision details shortened")
     rel = req.get("release") or {}

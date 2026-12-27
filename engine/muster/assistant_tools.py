@@ -136,7 +136,7 @@ def report(scope, args, values, **unused):
     if "github" in access:
         answer["github"] = "Use forge_github for relevant issues, PRs, checks and patches. Verify reviews against head."
     if "runs" in access:
-        answer["runs"] = evidence(report_facts.project(slug, scope), "Saved Forge records")
+        answer["runs"] = evidence(report_facts.displayed(report_facts.project(slug, scope)), "Saved Forge records")
     if "project" in access:
         try:
             # Git otherwise walks up to a parent checkout after the connected checkout loses .git.
@@ -149,8 +149,8 @@ def report(scope, args, values, **unused):
             if data["here"] != str(root) or not all(isinstance(data[k], list) for k in
                                                     ("recent", "limitations", "heads", "checkouts")):
                 raise ValueError
-            answer["local"] = evidence({key: data[key] for key in
-                                        ("limitations", "recent_ref", "recent", "checkouts", "heads")}, "Local Git")
+            local = {key: data[key] for key in ("limitations", "recent_ref", "recent", "checkouts", "heads")}
+            answer["local"] = evidence(report_facts.displayed(local), "Local Git")
         except runs.ERRORS:
             gaps.append("Local Git read unavailable or checkout changed")
     return answer
