@@ -17,3 +17,9 @@ No report store, schedule, permanent project registration or terminal migration.
 ## Open questions
 
 How many of the suggested decisions help a maintainer on an unfamiliar project? Measure this with people before adding periodic reports.
+
+## Deviations
+
+- review commit b33450da — deviation: require the person to confirm a GitHub Enterprise hostname before sending branch names to a host named by the project. — not fixed: none
+- review commit b33450da — deviation: reuse Home's atomic exchange for package updates so an interrupted update leaves the launcher available. — not fixed: none
+- review commit ced2bc8b — deviation: extend the installed plugin checks to include the reader alongside the new skill. — not fixed: none
