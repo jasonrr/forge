@@ -79,6 +79,25 @@ class Report(unittest.TestCase):
         self.git("switch", "-c", "topic")
         self.assertEqual(self.report("--recent")["recent_ref"], "refs/heads/stable")
 
+    def test_recent_local_tip_differs(self):
+        self.github()
+        self.git("switch", "-c", "topic")
+        self.git("commit", "--allow-empty", "-m", "new change")
+        tip = self.git("rev-parse", "HEAD")
+        tracking = "refs/remotes/origin/main"
+        self.git("update-ref", tracking, tip)
+        for symbolic in (False, True):
+            with self.subTest(symbolic=symbolic):
+                if symbolic:
+                    self.git("symbolic-ref", "refs/remotes/origin/HEAD", tracking)
+                r = self.report("--recent")
+                self.assertEqual(r["recent"][0]["revision"], self.first)
+                self.assertIn("refs/heads/main differs from " + tracking, str(r["limitations"]))
+        self.git("update-ref", tracking, self.first)
+        self.assertFalse(self.report("--recent")["limitations"])
+        self.env["BASE"] = tip
+        self.assertIn("refs/heads/main differs from GitHub", str(self.report("--github", "--recent")["limitations"]))
+
     def test_dangling_default(self):
         self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/old")
         r = self.report("--recent")

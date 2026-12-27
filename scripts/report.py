@@ -145,7 +145,8 @@ def recent(result, remote):
         remote = remote or default_remote(git(path, "remote").splitlines())
         prefix = f"refs/remotes/{remote or 'origin'}/"
         target = git(path, "symbolic-ref", "-q", "--", prefix + "HEAD", optional=True)
-        default = (result.get("github", {}).get("base") or {}).get("name")
+        base = result.get("github", {}).get("base") or {}
+        default = base.get("name")
         if not default and target.startswith(prefix) and git(
             path, "rev-parse", "--verify", "--quiet", target, optional=True
         ):
@@ -160,6 +161,15 @@ def recent(result, remote):
             path, *options, "log", "--first-parent", "-6", "--no-patch", "--no-notes", "--no-decorate",
             "--format=%H%x00%s", "-z", ref, "--",
         )
+        if ref.startswith("refs/heads/"):
+            tip = log.partition("\0")[0]
+            branch = ref.removeprefix("refs/heads/")
+            tracking = prefix + branch
+            tracked = git(path, "rev-parse", "--verify", "--quiet", tracking, optional=True)
+            if tracked and tracked != tip:
+                gaps.append(f"recent history: {ref} differs from {tracking} ({tracked})")
+            if base and base["name"] == branch and base["oid"] != tip:
+                gaps.append(f"recent history: {ref} differs from GitHub default ({base['oid']})")
         fields = iter(log.removesuffix("\0").split("\0"))
         for revision, subject in zip(fields, fields):
             names = git(
