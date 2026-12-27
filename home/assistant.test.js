@@ -67,6 +67,20 @@ test("after a normal end the chat shows no error, and the next message opens the
   assert.deepEqual(calls.map((a) => a.slice(0, 3)), [["assistant", "open", "general"], ["relay", "send", GENERAL]]);
 });
 
+test("an assistant killed at work tells an open page why, and one that ended normally shows no error", async () => {
+  for (const [why, shown] of [["the assistant stopped unexpectedly", true], ["ended", false]]) {
+    const s = setup({ state: "gone", why, streamEnd: true, lines: [JSON.stringify({ kind: "state", n: 2, state: "working", why: null })] });
+    const events = await s.req("/chat/events", { chat: GENERAL }), out = [], closers = [];
+    events.stream((line) => out.push(line), (fn) => closers.push(fn));
+    await new Promise((done) => setTimeout(done, 30));
+    closers.forEach((fn) => fn());
+    const status = out.filter((l) => l.startsWith("event: piece")).map((l) => JSON.parse(l.split("data: ")[1])).filter((p) => p.id === "status").at(-1).html;
+    assert.doesNotMatch(status, /data-working/);
+    assert.equal(status.includes("The assistant paused") && status.includes(why), shown);
+    assert.equal(out.at(-1), "event: gone\ndata: {}\n\n");
+  }
+});
+
 test("a Sandboxed run keeps its own chat and the existing review decision when its worker is gone", async () => {
   const s = setup({ state: "gone", review: { state: "failed", why: "Review failed at the provider." } });
   s.A.relays = () => [];

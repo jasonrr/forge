@@ -52,6 +52,9 @@ def availability(scope):
             "model": values["assistant_model"], "access": values.get("assistant_access", [])}
 
 
+KILLED = "the assistant stopped unexpectedly before it finished"  # its process died and could not save a reason
+
+
 def info(scope, *, include_review=True):
     """Report availability and the current relay state without starting a chat."""
     details = availability(scope)
@@ -61,7 +64,8 @@ def info(scope, *, include_review=True):
     if entry.get("assistant_scope") != scope:
         entry = {}
     state = entry.get("state") if entry and track.alive(entry.get("pid"), entry.get("started")) else "gone"
-    result = {**details, "state": state, "seq": entry.get("seq", 0), "why": entry.get("why")}
+    why = KILLED if state == "gone" and entry.get("state") in ("starting", "working", "blocked") else entry.get("why")
+    result = {**details, "state": state, "seq": entry.get("seq", 0), "why": why}
     if include_review and scope != "general":
         from . import assistant_reviews
 

@@ -392,7 +392,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     // The browser reconnects by itself, and a reconnect replays every piece. A source it closed for good (a 403, 404 or 429) does not.
     // After a Home restart the first answer can be a 404 (its data is not loaded): the chat reads the track and tries again after 5 s.
     on.addEventListener("error", () => { if (!current()) return; caught = false; setBtn(); reconnecting.textContent = "Reconnecting…"; reconnecting.hidden = false; if (on.readyState === 2) reopen(WAIT); });
-    // The relay ended: the status piece says so; asking again would only start a watch that ends at once.
+    // The relay ended: the status piece says so, except for an assistant that ended normally; asking again would only start a watch that ends at once.
     // changed: the chat of this track is another one now, and no piece says so: this chat's forms would only be refused (#603).
     on.addEventListener("gone", (e) => {
       if (!current()) return;
