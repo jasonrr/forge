@@ -23,7 +23,7 @@ flowchart LR
 
 | Skill | Takes | Leaves behind | Asks the person |
 |---|---|---|---|
-| `report` | A project folder, defaulting to the current one. | A read-only inventory and evidence for decisions in this conversation. | Which repository or remote, when ambiguous. |
+| `report` | A project folder, defaulting to the current one. | A read-only judgment on progress and where to focus next, with proof on request. | Which repository or remote, when ambiguous. |
 | `start` | An issue number or URL, or a short brief, with optional flags (`--mode`, `--sandboxed`, `--agent`, `--<setting> <value>`). | Nothing of its own. It reads the issue and the branch, says its route in one line and runs debug, brainstorm, plan or build. A paused branch is resumed. In a multiplexer with a window it starts an agent in a new worktree to run the skill. | Where the work runs (Full access or Sandboxed), for a small job, when a run can start. |
 | `brainstorm` | A request. | A design file in `docs/decisions/`, not committed: build commits it. Started in the main checkout, it first makes the track's worktree and branch under `.claude/worktrees/<slug>`. | The design's questions, in rounds; approval of the design; then where the work runs. |
 | `plan` | An approved design file. | A plan file in `docs/plans/`. Started in the main checkout, it first makes the worktree. In a multiplexer with a window it can start a build agent in the worktree. | At mode `ask`, whether to start a build agent or build in the session, and the build model. |
@@ -72,6 +72,8 @@ These files are copies of files under `engine/`. Edit the source, copy it again,
 | `skills/review-branch/standard.md`, `skills/build/review-standard.md`, `skills/plan/review-standard.md`, `skills/coordinate/standard.md` | `engine/prompts/standards/review.md` |
 | `skills/build/standard.md` | `engine/prompts/standards/implement.md` |
 | `skills/plan/standard.md` | `engine/prompts/standards/plan-format.md` |
+| `skills/report/standard.md` | `engine/muster/report.md` |
+| `scripts/report.py` | `engine/muster/report.py` |
 | `skills/debug/standard.md` | `engine/prompts/standards/debug.md` |
 | `skills/coordinate/SKILL.md` | `engine/skills/coordinate/SKILL.md` |
 | `hooks/inbox.js` | `engine/muster/claude_inbox/hooks/inbox.js` |

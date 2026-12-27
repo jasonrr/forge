@@ -47,4 +47,14 @@ PYTHON
 "$UV_TOOL_BIN_DIR/forge" update --help >/dev/null
 "$UV_TOOL_BIN_DIR/muster" launch --help >/dev/null
 "$UV_TOOL_DIR/hermes-muster/bin/python" -I -c 'from muster import config; assert (config.PROMPTS / "role-coder.md").read_text()'
+"$UV_TOOL_DIR/hermes-muster/bin/python" -I - "$app" <<'PYTHON'
+import sys
+from pathlib import Path
+from muster import report
+
+app = Path(sys.argv[1])
+reader = Path(report.__file__)
+assert reader.read_bytes() == (app / "scripts/report.py").read_bytes()
+assert reader.with_suffix(".md").read_bytes() == (app / "skills/report/standard.md").read_bytes()
+PYTHON
 echo "check-engine-install: ok"

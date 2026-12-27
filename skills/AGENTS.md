@@ -26,6 +26,8 @@ What the `## Track` heading of a multiplexer file does: `multiplexers/AGENTS.md`
 
 Shared files: `bash hooks/standards.test.sh`. Each `skills/*/standard.md` and `skills/*/review-standard.md`, and the three files of `skills/coordinate/`, is a copy of a file under `engine/` (`docs/decisions/2026-11-29-symlink-proof.md` says `copy`). Edit the source under `engine/`, then copy it again; this test fails until it is.
 
+The report reader and its guidance come from `engine/muster/report.py` and `engine/muster/report.md`. Copy them to `scripts/report.py` and `skills/report/standard.md` after editing. Keep the reader standalone for Python 3.9+.
+
 ## Does a step still help?
 
 `bash scripts/eval.sh` runs past tasks with a loop step on or off. Only when a person asks: `evals/AGENTS.md`.

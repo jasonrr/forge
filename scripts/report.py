@@ -129,6 +129,46 @@ PAGE = "pageInfo{hasNextPage endCursor}"
 READ_ERRORS = (OSError, ValueError, subprocess.TimeoutExpired)
 
 
+def recent(result, remote):
+    path = result["here"]
+    gaps = result["limitations"]
+    result.update(recent=[], recent_ref=None)
+    try:
+        options = guarded_options(path) + ["-c", "log.showSignature=false", "-c", "core.hooksPath=/dev/null"]
+        if git(path, "rev-parse", "--is-shallow-repository") != "false":
+            raise ValueError("shallow history")
+        branches = {h["branch"] for h in result["heads"]}
+        prefix = f"refs/remotes/{remote or 'origin'}/"
+        target = git(path, "symbolic-ref", "-q", "--", prefix + "HEAD", optional=True)
+        default = (result.get("github", {}).get("base") or {}).get("name")
+        if not default and target.startswith(prefix) and git(
+            path, "rev-parse", "--verify", "--quiet", target, optional=True
+        ):
+            default = target[len(prefix):]
+        if default in branches:
+            ref = "refs/heads/" + default
+        else:
+            ref = next(("refs/heads/" + b for b in ("main", "master") if b in branches), "HEAD")
+            gaps.append(f"local default branch unavailable, using fallback {ref}")
+        result["recent_ref"] = ref
+        log = git(
+            path, *options, "log", "--first-parent", "-6", "--no-patch", "--no-notes", "--no-decorate",
+            "--format=%H%x00%s", "-z", ref, "--",
+        )
+        fields = iter(log.removesuffix("\0").split("\0"))
+        for revision, subject in zip(fields, fields):
+            names = git(
+                path, *options, "diff-tree", "--root", "--diff-merges=first-parent", "--no-commit-id",
+                "--name-only", "--no-ext-diff", "--no-textconv", "--no-renames", "-r", "-z", revision, "--",
+            )
+            paths = names.split("\0")[:-1]
+            if len(paths) > 30 or len(subject) > 300:
+                gaps.append(f"recent change truncated at {revision}")
+            result["recent"].append({"revision": revision, "subject": subject[:300], "paths": paths[:30]})
+    except READ_ERRORS as e:
+        gaps.append(f"recent history unavailable: {e}")
+
+
 def remote_identity(path, remote):
     remotes = git(path, "remote").splitlines()
     if not remote:
@@ -430,6 +470,7 @@ def github(result, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
+    parser.add_argument("--recent", action="store_true")
     parser.add_argument("--github", action="store_true")
     parser.add_argument("--remote")
     parser.add_argument("--hostname", default="github.com", help="expected GitHub server for this remote")
@@ -454,6 +495,8 @@ def main():
         except READ_ERRORS as e:
             print(ascii(str(e)), file=sys.stderr)
             result["limitations"].append(str(e))
+    if args.recent:
+        recent(result, args.remote)
     print(json.dumps(result))
 
 

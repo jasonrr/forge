@@ -4,7 +4,7 @@
 
 Keep your current terminal and coding agent. [Install just the plugin](docs/install.md#install-by-hand), then open the project you want to inspect. Use `$forge:report` in Codex, `/forge:report` in Claude Code or `/skill:report` in pi or omp. You don't need a Forge checkout, a multiplexer, Home or project setup.
 
-The report checks local work with Git and Python 3.9+. With a signed-in GitHub CLI, it also checks pull requests, including your drafts without a local checkout. Ask for a local report to skip GitHub. Your agent reads the evidence using its usual permissions and provider.
+The report checks active work and recent changes against your goals and suggests where to focus next. Ask for the inventory or detailed evidence as a follow-up. Local checks use Git and Python 3.9+. With a signed-in GitHub CLI, it also checks pull requests, including your drafts without a local checkout. For a matching connected project it can also check muster for pending decisions and release results. Ask for a local report to skip GitHub and muster. Your agent reads the evidence using its usual permissions and provider.
 
 > **Example** — The checkout has edits made since the previous PR was merged. The deployment note mentions a direct upload. Its configuration is absent from the main revision checked. Compare the live module before the next upload.
 
