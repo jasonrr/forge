@@ -199,6 +199,86 @@ def ask_again_on_no_agent():
 
 
 @test
+def optional_terminals_and_saved_destination():
+    m = Fake()
+    ask = Script(["claude"], [], False, False)
+    a, output = printed(lambda: install.ask_answers(m, ask, install.survey(m)))
+    assert a["starts"] == "relay" and not a["multiplexers"] and "Full access" in output
+    assert not a["show"] and not a["terminal"] and not ask.answers
+    assert not install.settings_match(m, dict(a, starts="herdr"))
+    for config, saved in (("", "herdr"), ('multiplexer = "herdr-core"', "herdr-core"),
+                          ("multiplexer = 'relay'", "relay")):
+        m = settings_machine(0, config)
+        m.bins.update(["tmux", "claude"])
+        found = install.survey(m)
+        assert found["starts"] == saved and found["multiplexers"] == ["tmux"], found
+        for switch in (False, True):
+            ask = Script(["claude"], ["tmux"], switch, False, False, False)
+            a = install.ask_answers(m, ask, found)
+            assert a["starts"] == ("tmux" if switch else saved), a
+            assert saved in ask.asked[2] and "tmux" in ask.asked[2]
+            assert install.settings_match(m, a) == (not switch)
+        with parts(find("muster-settings")):
+            code, output = whole(m, Script(), ["--check"])
+            assert code == (0 if saved == "relay" else 1) and "None" not in output, output
+            if saved != "relay":
+                assert saved in output and "cannot" in output, output
+                m.calls.clear()
+                code, output = whole(m, Script(["claude"], [], False, False, False))
+                assert code == 1 and not calls_of(m, "hand"), output
+
+
+@test
+def whole_relay_without_home():
+    m = bare_machine()
+    effects_for(m, "relay", "omp")
+    answers = (["omp"], [], False, False)
+    code, output = whole(m, Script(*answers, True))
+    assert code == 0 and 'multiplexer "relay"' in output and 'None' not in output, output
+    m.calls.clear()
+    assert whole(m, Script(*answers))[0] == 0 and not calls_of(m, "hand")
+    assert whole(m, Script(), ["--check"])[0] == 0
+
+
+@test
+def relay_installs_each_adapter_and_checks_the_result():
+    pins = json.loads(REQUIREMENTS.read_text())["adapters"]
+    for agent, invocation in (("claude", "/forge:start"), ("codex", "$forge:start"),
+                              ("pi", "/skill:start"), ("omp", "/skill:start")):
+        for home in (False, True):
+            m = bare_machine()
+            effects_for(m, "relay", agent)
+            answers = ([agent], [], home, False)
+            prompts = (["anthropic"] if agent == "pi" else []) + ([""] if home else [])
+            code, out = whole(m, Script(*answers, True, *prompts))
+            assert code == 0, out
+            expected = ["%s@%s" % tuple(pins[agent][:2])] if agent in pins else []
+            assert [call[-1] for call in calls_of(m, "run", "npm", "i", "-g")] == expected, out
+            assert ("http://127.0.0.1:8801" if home else invocation) in out, out
+            if home:
+                assert install.home_arg(m, "--multiplexer") == "relay"
+            m.calls.clear()
+            assert whole(m, Script(*answers))[0] == 0 and not calls_of(m, "run", "npm", "i")
+            assert whole(m, Script(), ["--check"])[0] == 0
+    m = bare_machine()  # configure writes herdr-core even after relay was requested
+    code, out = whole(m, Script(["claude"], [], False, False, True))
+    assert code == 1 and "Write muster's settings ... failed" in out, out
+
+
+@test
+def sandboxed_requires_a_terminal():
+    m = Fake()
+    ask = Script(["claude"], [], True, True, "tmux")
+    a, output = printed(lambda: install.ask_answers(m, ask, install.survey(m)))
+    assert a["home"] and a["sandboxed"] and a["starts"] == "tmux" and a["multiplexers"] == ["tmux"]
+    assert "Sandboxed" in output and "terminal" in output
+    m = settings_machine(0, 'multiplexer = "relay"')
+    ask = Script(["claude"], [], False, True, "orca", False)
+    a, _ = printed(lambda: install.ask_answers(m, ask, install.survey(m)))
+    assert not a["sandboxed"] and not a["multiplexers"] and a["starts"] == "relay"
+
+
+@test
 def work_fails_skips_and_lets_optional_be():
     acted = []
 
@@ -1208,7 +1288,7 @@ def listing_home_parts():
 
 @test
 def npm_global_links_into_local_bin():
-    m = Fake(runs={("npm", "i", "-g"): (0, ""), ("npm", "prefix", "-g"): (0, "/h/.local/share/forge/node\n")})
+    m = Fake(runs={("npm", "i", "-g"): (0, ""), ("npm", "prefix", "-g"): (0, "/h/.local/share/forge/node\nnpm warn diagnostic\n")})
     assert find("adapter-pi").act(m, HOME_ANSWERS, Script()) is True
     assert calls_of(m, "run", "npm", "i") == [("npm", "i", "-g", "pi-acp@0.0.36")], m.calls
     assert m.links["/h/.local/bin/pi-acp"] == "/h/.local/share/forge/node/bin/pi-acp", m.links
@@ -1219,10 +1299,11 @@ def npm_global_links_into_local_bin():
 
 @test
 def adapter_check_reads_npm_ls():
-    m = Fake(runs={("npm", "ls", "-g"): (0, "/x/lib\n+-- @agentclientprotocol/claude-agent-acp@0.117.1\n")})
-    assert find("adapter-claude").check(m, HOME_ANSWERS) == ("done", "Relay adapter: claude-agent-acp 0.117.1")
-    m = Fake(runs={("npm", "ls", "-g"): (0, "/x/lib\n+-- @agentclientprotocol/claude-agent-acp@0.110.0\n")})
-    assert find("adapter-claude").check(m, HOME_ANSWERS)[0] == "missing"
+    for version, state in (("0.117.1", "done"), ("0.117.10", "missing"), ("0.110.0", "missing")):
+        deps = {"@agentclientprotocol/claude-agent-acp": {"version": version}}
+        output = json.dumps({"dependencies": deps}) + "\nnpm warn @agentclientprotocol/claude-agent-acp@0.117.1"
+        m = Fake(runs={("npm", "ls", "-g", "--depth=0", "--json"): (0, output)})
+        assert find("adapter-claude").check(m, HOME_ANSWERS) == (state, "Relay adapter: claude-agent-acp 0.117.1")
 
 
 @test
@@ -1659,7 +1740,10 @@ def booted(fake, argv):
 
 def npm_installed(fake, argv):
     """npm i -g: the package now shows in npm ls -g."""
-    fake.runs[("npm", "ls", "-g")] = (0, fake.runs[("npm", "ls", "-g")][1] + argv[-1] + "\n")
+    package, version = argv[-1].rsplit("@", 1)
+    result = json.loads(fake.runs[("npm", "ls", "-g")][1])
+    result.setdefault("dependencies", {})[package] = {"version": version}
+    fake.runs[("npm", "ls", "-g")] = (0, json.dumps(result))
 
 
 def effects_for(fake, multiplexer, agent):
@@ -1670,7 +1754,7 @@ def effects_for(fake, multiplexer, agent):
     node, gh = "node-v26.15.0-darwin-arm64.tar.gz", "gh_2.107.0_macOS_arm64.zip"
     fake.runs.update({("curl", "-sI"): (0, "https://github.com/cli/cli/releases/tag/v2.107.0"),
                       ("npm", "prefix", "-g"): (0, "/h/.local/share/forge/node\n"), ("uv", "tool", "dir"): (0, "/t\n"),
-                      ("node", "--version"): (0, "v26.15.0"), ("npm", "ls", "-g"): (0, ""),
+                      ("node", "--version"): (0, "v26.15.0"), ("npm", "ls", "-g"): (0, "{}"),
                       ("git", "ls-remote"): (0, "e83191e6aaaa" + "0" * 28 + "\trefs/heads/production\n")})
     fake.files.update({"/tmp/t/index.json": NODE_INDEX, "/tmp/t/SHASUMS256.txt": "ab" * 32 + "  " + node,
                        "/tmp/t/gh_2.107.0_checksums.txt": "ab" * 32 + "  " + gh + "\n"})
