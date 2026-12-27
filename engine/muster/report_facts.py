@@ -33,16 +33,12 @@ def run_row(card, run, file):
 def pending(req, rec, scope, gaps):
     row = fields(req, "id run_card kind created_at pr head recommended summary review cycle ask")
     if req["kind"] == "build":
-        # One checks_file snapshot keeps the verdict and merge state together without probing a live worktree.
-        checks = decisions.checks_file(req)
-        if not req.get("head") or checks.get("head") != req["head"]:
-            checks = {}
-        row["checks"] = fields(checks, "head state result verdict failed waiting at") or "unknown"
+        checks, clear = decisions.checks_for_report(req)
+        row["checks"] = checks or "unknown"
         if checks.get("state") in decisions.STUCK_STATE:
             base = (req.get("run") or {}).get("base") or req.get("base") or "its base branch"
             row["blocked"] = decisions.STUCK_STATE[checks["state"]].format(base=base)
-        if row.get("recommended") == "merge" and (checks.get("verdict") != "green"
-                                                   or checks.get("state") not in decisions.MERGEABLE or checks.get("failed")):
+        if row.get("recommended") == "merge" and not clear:
             del row["recommended"]
     for key in ("summary", "review", "ask"):
         if not isinstance(row.get(key), str):
