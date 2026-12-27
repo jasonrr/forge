@@ -28,3 +28,4 @@ None for this design.
 
 - T1 commit d65eeb23 — deviation: none — not fixed: none
 - T2 commit 21b4e8c4 — deviation: added CLI wiring coverage and kept check interpretation in decisions.py to respect record ownership — not fixed: none
+- review commit 20568f71 — deviation: report known differences between local and remote branch tips so readers can judge whether recent history is current — not fixed: none
