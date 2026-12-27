@@ -1,6 +1,6 @@
 # Skills
 
-A skill is a Markdown file of instructions, `SKILL.md`, that an agent harness loads when the person or the routing block names it. Forge has eleven, one folder each under `skills/`. Four of them are the steps of the loop: brainstorm, plan, build and review-branch. The skills hold no multiplexer commands: a skill that uses a multiplexer reads [`multiplexers/README.md`](../multiplexers/README.md) to find the commands of the one it runs in.
+A skill is a Markdown file of instructions, `SKILL.md`, that an agent harness loads when the person or the routing block names it. Forge has twelve, one folder each under `skills/`. Four of them are the steps of the loop: brainstorm, plan, build and review-branch. The skills hold no multiplexer commands: a skill that uses a multiplexer reads [`multiplexers/README.md`](../multiplexers/README.md) to find the commands of the one it runs in.
 
 ```mermaid
 flowchart LR
@@ -23,6 +23,7 @@ flowchart LR
 
 | Skill | Takes | Leaves behind | Asks the person |
 |---|---|---|---|
+| `report` | A project folder, defaulting to the current one. | A read-only inventory and evidence for decisions in this conversation. | Which repository or remote, when ambiguous. |
 | `start` | An issue number or URL, or a short brief, with optional flags (`--mode`, `--sandboxed`, `--agent`, `--<setting> <value>`). | Nothing of its own. It reads the issue and the branch, says its route in one line and runs debug, brainstorm, plan or build. A paused branch is resumed. In a multiplexer with a window it starts an agent in a new worktree to run the skill. | Where the work runs (Full access or Sandboxed), for a small job, when a run can start. |
 | `brainstorm` | A request. | A design file in `docs/decisions/`, not committed: build commits it. Started in the main checkout, it first makes the track's worktree and branch under `.claude/worktrees/<slug>`. | The design's questions, in rounds; approval of the design; then where the work runs. |
 | `plan` | An approved design file. | A plan file in `docs/plans/`. Started in the main checkout, it first makes the worktree. In a multiplexer with a window it can start a build agent in the worktree. | At mode `ask`, whether to start a build agent or build in the session, and the build model. |

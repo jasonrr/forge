@@ -30,6 +30,10 @@ Enter the exact model ID in `provider/model` form. Setup asks for the providerâ€
 
 ## Install by hand
 
+For a first report, install your agent's plugin below and open your own project. Try `$forge:report` (Codex), `/forge:report` (Claude Code) or `/skill:report` (pi and omp). If the skill isn't listed, check the plugin version and open a fresh session without stopping existing work. No Forge checkout or routing opt-in is required. Existing project settings still apply.
+
+Git and Python 3.9+ give the local inventory. Without Python the agent can only list the branch and checkouts. A signed-in `gh` adds GitHub evidence. Ask for local results only to skip GitHub. Like other conversation content, file names and selected evidence are visible to your agent provider. No live deployment check runs.
+
 | Harness | Commands | Branch |
 |---|---|---|
 | Claude Code | `claude plugin marketplace add jasonrr/forge`<br/>`claude plugin install forge@forge` | `production` |

@@ -1,5 +1,15 @@
 # Forge
 
+## Try a project report
+
+Keep your current terminal and coding agent. [Install just the plugin](docs/install.md#install-by-hand), then open the project you want to inspect. Use `$forge:report` in Codex, `/forge:report` in Claude Code or `/skill:report` in pi or omp. You don't need a Forge checkout, a multiplexer, Home or project setup.
+
+The report checks local work with Git and Python 3.9+. With a signed-in GitHub CLI, it also checks pull requests, including your drafts without a local checkout. Ask for a local report to skip GitHub. Your agent reads the evidence using its usual permissions and provider.
+
+> **Example** — The checkout has edits made since the previous PR was merged. The deployment note mentions a direct upload. Its configuration is absent from the main revision checked. Compare the live module before the next upload.
+
+## How Forge works
+
 Forge is a set of skills, hooks and a web page (web Home) for work done with coding agents. Its skills take a request to a reviewed pull request in four steps, each run by an agent in a harness (Claude Code, Codex, pi or omp). muster, in `engine/`, is a Python command that runs the same steps in sandboxed agents, keeps a record of each run and holds the questions a person must answer. Forge works without muster.
 
 ```mermaid
@@ -43,7 +53,7 @@ flowchart LR
 
 | Part | Folder | What it does | Needs |
 |---|---|---|---|
-| Skills | [`skills/`](skills/README.md) | Eleven skills: the four steps of the loop and seven others. | git, `gh` |
+| Skills | [`skills/`](skills/README.md) | Twelve skills, including a read-only project report. | git, `gh` |
 | Hooks and pi extensions | [`hooks/`](hooks/README.md), `pi/extensions/` | Give a session the routing rules and report its events to muster. | `muster` and `jq` to report events; nothing more for routing |
 | Multiplexer adapters | [`multiplexers/`](multiplexers/README.md) | One file for each multiplexer, with the commands the skills use to open, address and close an agent's pane. | The multiplexer |
 | Web Home | [`home/`](home/README.md) | Shows work in each repository, and takes answers, replies and new work. | Node; `gh`; `muster` for runs |
@@ -61,6 +71,8 @@ flowchart LR
 
 The other skills:
 
+- `/forge:report` checks work in your existing project without starting a track or changing your setup.
+
 - `/forge:start` takes an issue or a short brief and picks the skill to run.
 - `/forge:debug` finds the root cause of a bug before any fix.
 - `/forge:pause` records where the work stopped in an issue, closes the draft pull request and removes the worktree. The branch stays.
@@ -77,10 +89,10 @@ These are the names in Claude Code. Codex uses `$forge:plan`; pi and omp use `/s
 
 **Sandboxed** work is a run that muster starts from a design, a plan, a bug report or a brief with a test command. The operating system limits what each agent can read, write and reach, and the agent that writes the code has no GitHub login. The agents can be Claude Code, Codex, pi or omp, in the Herdr desktop app, herdr, Orca, tmux or Rex; pi and omp first need [settings](docs/muster/setup.md#codex-pi-and-omp) for their model. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.
 
-## Requirements
+## Requirements for the development loop
 
 - git, `gh` (logged in) and a repository with a GitHub remote.
-- A multiplexer, to start a build agent in its own pane: the Herdr desktop app, herdr, Orca, tmux or Rex. The sixth, the ACP relay, has no panes, so the skills work in the current session there, as they do with no multiplexer.
+- To start a build agent in its own pane, choose the Herdr desktop app, herdr, Orca, tmux or Rex. The sixth, the ACP relay, has no panes, so the skills work in the current session there, as they do with no multiplexer.
 
 ## Install
 
