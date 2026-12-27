@@ -23,3 +23,7 @@ Separate prompts invite drift. A skill-only change leaves Home unable to answer.
 ## Open questions
 
 None for this design.
+
+## Deviations
+
+- T1 commit d65eeb23 — deviation: none — not fixed: none
