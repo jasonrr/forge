@@ -213,6 +213,17 @@ test("state draws the status piece, and gone ends every open request", () => {
   assert.ok(pieces(s, { kind: "notice", text: "a <b>" }, place)[0].html.includes("a &lt;b&gt;"));
 });
 
+test("an assistant that ended normally shows no error, live or reloaded, and a failure shows its reason", () => {
+  const at = { ...place, assistant: "general" }, relay = { id: at.chat, state: "gone", kind: "Forge assistant" };
+  const drawn = (why) => [pieces(chatState(), { kind: "state", state: "gone", why }, at).find((p) => p.id === "status").html, chatTab({ place: at, relay: { ...relay, why } })];
+  for (const html of drawn("ended")) {
+    assert.ok(html.includes('<div id="status"></div>'));
+    assert.doesNotMatch(html, /errb|The assistant paused/);
+  }
+  assert.doesNotMatch(drawn("ended")[1], /<textarea[^>]* disabled/);
+  for (const html of drawn("the agent exited with code <3>")) assert.match(html, /class="errb" id="status".*The assistant paused.*the agent exited with code &lt;3&gt;/);
+});
+
 test("usage and session info change only meta, and the command list draws nothing", () => {
   const s = chatState();
   assert.deepEqual(pieces(s, upd({ sessionUpdate: "usage_update", used: 50, size: 200 }), place).map((p) => p.id), ["meta"]);

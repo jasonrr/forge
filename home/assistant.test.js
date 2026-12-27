@@ -7,7 +7,7 @@ import { routeOf } from "./app/logic.js";
 const GENERAL = "assistant-general", RUN = "assistant-c1", WORKER = "ab12cd34";
 const track = "/w/feat-x", repo = "/r/forge";
 
-const setup = ({ sandbox = true, enabled = true, state = "idle", review = null, streamEnd = false, launch = () => ({ code: 0, stdout: JSON.stringify({ worktree: "/w/web-home" }) }), offer = () => ({ code: 0 }),
+const setup = ({ sandbox = true, enabled = true, state = "idle", why = null, review = null, streamEnd = false, launch = () => ({ code: 0, stdout: JSON.stringify({ worktree: "/w/web-home" }) }), offer = () => ({ code: 0 }),
   lines = [], devLoop = null, auto = false } = {}) => {
   const settings = { enabled, state, review, failOpen: false };
   const line = JSON.stringify({ kind: "said", n: 1, q: 1, text: "Transcript", queued: false });
@@ -23,7 +23,7 @@ const setup = ({ sandbox = true, enabled = true, state = "idle", review = null, 
     if (args[0] === "launch") return launch();
     const [area, op, scope] = args;
     if (area === "assistant" && op === "info") {
-      const data = settings.enabled ? { ok: true, scope, id: "assistant-" + scope, state: settings.state, model: "openai/test", seq: 1,
+      const data = settings.enabled ? { ok: true, scope, id: "assistant-" + scope, state: settings.state, why, model: "openai/test", seq: 1,
         ...(scope !== "general" && settings.review ? { review: settings.review } : {}) }
         : { ok: false, why: "The Forge assistant is disabled in Settings." };
       return { code: data.ok ? 0 : 1, stdout: JSON.stringify(data) };
@@ -56,6 +56,29 @@ test("Assistant has a general chat independent of repositories and opening its p
   assert.match(data.chat.html, /Message the assistant/);
   assert.doesNotMatch(data.chat.html, /End session|name="text"[^>]*disabled/);
   assert.deepEqual(s.commands("assistant", "relay"), [["assistant", "info", "general"]]);
+});
+
+test("after a normal end the chat shows no error, and the next message opens the same chat and goes to it", async () => {
+  const s = setup({ state: "gone", why: "ended" });
+  const { chat } = await s.json("/api/assistant");
+  assert.doesNotMatch(chat.html, /The assistant paused|name="text"[^>]*disabled/);
+  assert.equal((await s.json("/chat/send", { repo: "", track: "", chat: chat.id, text: "Go on" }, "POST")).ok, true);
+  const calls = s.commands("assistant", "relay").filter((a) => a[1] !== "info");
+  assert.deepEqual(calls.map((a) => a.slice(0, 3)), [["assistant", "open", "general"], ["relay", "send", GENERAL]]);
+});
+
+test("an assistant killed at work tells an open page why, and one that ended normally shows no error", async () => {
+  for (const [why, shown] of [["the assistant stopped unexpectedly", true], ["ended", false]]) {
+    const s = setup({ state: "gone", why, streamEnd: true, lines: [JSON.stringify({ kind: "state", n: 2, state: "working", why: null })] });
+    const events = await s.req("/chat/events", { chat: GENERAL }), out = [], closers = [];
+    events.stream((line) => out.push(line), (fn) => closers.push(fn));
+    await new Promise((done) => setTimeout(done, 30));
+    closers.forEach((fn) => fn());
+    const status = out.filter((l) => l.startsWith("event: piece")).map((l) => JSON.parse(l.split("data: ")[1])).filter((p) => p.id === "status").at(-1).html;
+    assert.doesNotMatch(status, /data-working/);
+    assert.equal(status.includes("The assistant paused") && status.includes(why), shown);
+    assert.equal(out.at(-1), "event: gone\ndata: {}\n\n");
+  }
 });
 
 test("a Sandboxed run keeps its own chat and the existing review decision when its worker is gone", async () => {

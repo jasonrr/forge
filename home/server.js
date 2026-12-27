@@ -876,9 +876,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           clearTimeout(quiet); // no ready during the look, for a relay that may still run
           await look();
           if (!check()) return;
+          const now = current();
+          if (now.state === "gone" && !relay.term) pieces(state, { kind: "state", state: "gone", why: now.why }, at).forEach(push); // a relay that was killed sent no last state
           flush();
           if (ended) return;
-          const now = current();
           if (now.state === "gone") ready();
           cleanup();
           write(now.state === "gone" ? "event: gone\ndata: {}\n\n" : "", true);

@@ -94,6 +94,23 @@ def test_assistant_scope_and_info(configured, monkeypatch):
     assert "disabled" in assistant.open_chat("general")["why"]
 
 
+def test_info_says_why_an_assistant_that_was_killed_at_work_is_gone(configured):
+    id = assistant.info("general")["id"]
+    for saved, why in (("working", assistant.KILLED), ("blocked", assistant.KILLED), ("starting", assistant.KILLED),
+                       ("idle", None)):  # idle: nothing was lost, and the next message opens the chat again
+        core.save_json(relay.folder() / (id + ".json"),
+                       {"id": id, "assistant_scope": "general", "pid": 2**22 + 1, "started": "then", "state": saved, "why": None})
+        info = assistant.info("general")
+        assert (info["state"], info["why"]) == ("gone", why)
+
+
+def test_a_chat_that_ends_normally_as_it_is_opened_is_ready(configured):
+    id = assistant.info("general")["id"]
+    for why, ok in (("ended", True), ("the agent exited with code 1", False)):  # a send to an ended one opens it again
+        core.save_json(relay.folder() / (id + ".json"), {"id": id, "state": "gone", "why": why})
+        assert serve.assistant_ready(id)["ok"] is ok
+
+
 @pytest.fixture
 def threads(monkeypatch):
     """The relays that serve starts, as threads of this process."""
@@ -221,6 +238,7 @@ def test_end_assistants_ends_the_idle_ones_and_the_next_message_resumes_the_chat
     assert relay.main(type("Args", (), {"relay_command": "end-assistants"})()) == 0
     assert capsys.readouterr().out == line("restarted", general, AGAIN) + line("restarted", run, AGAIN)
     assert [state(id) for id in chats] == ["gone", "gone"] and relay.registry(general)["session"] == "fixture-id"
+    assert relay.registry(general)["why"] == "ended"  # Home reads this word as a normal end (statusHtml in home/chat-page.js)
     assert serve.end_assistants() == 0 and capsys.readouterr().out == ""  # an ended one gets no line
     assert relay.call({"op": "send", "id": general, "text": "And this"}, timeout=30)["ok"]
     assert len(threads) == 3 and state(run) == "gone"

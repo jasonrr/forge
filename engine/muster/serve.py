@@ -293,7 +293,7 @@ def end_assistants():
 
 def assistant_ready(id):
     entry = relay.registry(id) or {}
-    if entry.get("state") in ("idle", "working", "blocked"):
+    if entry.get("state") in ("idle", "working", "blocked") or entry.get("why") == "ended":  # assistant_send opens an ended one again
         return {"ok": True, "id": id}
     return no(entry.get("why") or "The assistant is still starting.")
 
