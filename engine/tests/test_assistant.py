@@ -221,6 +221,7 @@ def test_end_assistants_ends_the_idle_ones_and_the_next_message_resumes_the_chat
     assert relay.main(type("Args", (), {"relay_command": "end-assistants"})()) == 0
     assert capsys.readouterr().out == line("restarted", general, AGAIN) + line("restarted", run, AGAIN)
     assert [state(id) for id in chats] == ["gone", "gone"] and relay.registry(general)["session"] == "fixture-id"
+    assert relay.registry(general)["why"] == "ended"  # Home reads this word as a normal end (statusHtml in home/chat-page.js)
     assert serve.end_assistants() == 0 and capsys.readouterr().out == ""  # an ended one gets no line
     assert relay.call({"op": "send", "id": general, "text": "And this"}, timeout=30)["ok"]
     assert len(threads) == 3 and state(run) == "gone"

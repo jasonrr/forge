@@ -130,7 +130,8 @@ const statusHtml = (state, why, place) => {
   if (place.term) return termStatus(state, place);
   const f = fields(place);
   if (state === "working") return '<div id="status" data-working></div>';
-  if (state === "gone" && place.assistant) return why ? `<div class="errb" id="status">${I.err}<div><b>The assistant paused</b><small>${esc(why)}</small></div></div>` : '<div id="status"></div>';
+  // "ended" is the relay's word (relay.py) for a normal end: idle, or `forge restart`. The next message opens the same chat, so there is nothing to say.
+  if (state === "gone" && place.assistant) return why && why !== "ended" ? `<div class="errb" id="status">${I.err}<div><b>The assistant paused</b><small>${esc(why)}</small></div></div>` : '<div id="status"></div>';
   if (state === "gone") return `<div class="errb" id="status">${I.err}<div><b>The agent has ended</b><small>${esc(why ?? "")}</small></div><span class="grow"></span>${post("/chat/restart", f, "Restart", "pill sm")}</div>`;
   if (state === "blocked" || state === "starting") return `<div class="stop" id="status"><span class="rp mono${state === "blocked" ? " waiting" : ""}">${state === "blocked" ? "waiting for you" : "starting"}</span></div>`;
   return '<div id="status"></div>';
