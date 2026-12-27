@@ -35,7 +35,7 @@ node=$(command -v node) || { echo "install-home.sh: node is not on the PATH" >&2
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [ -n "${FORGE_HOME_ROOT:-}" ]; then
   root="$FORGE_HOME_ROOT"
-elif [ "$here" = "$HOME/.local/share/forge/app" ] && [ -f "$here/.forge-revision" ]; then
+elif [ "$here" -ef "$HOME/.local/share/forge/app" ] && [ ! -L "$HOME/.local/share/forge/app" ] && [ -f "$here/.forge-revision" ]; then
   root="$here"
 else
   common="$(for name in ${!GIT_@}; do unset "$name"; done; git -C "$here" rev-parse --path-format=absolute --git-common-dir)"

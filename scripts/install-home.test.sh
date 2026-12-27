@@ -83,7 +83,8 @@ cp "$here/install-home.sh" "$package/scripts/"
 touch "$package/home/server.js"
 printf '%040d\n' 1 >"$package/.forge-revision"
 git init -q "$t/caller"
-(cd "$t/caller" && HOME="$t/home" PATH="$t/bin:$PATH" FORGE_HOME_ROOT= bash "$package/scripts/install-home.sh" >"$t/out")
+ln -s "$t/home" "$t/home-link"
+(cd "$t/caller" && HOME="$t/home-link" PATH="$t/bin:$PATH" FORGE_HOME_ROOT= bash "$package/scripts/install-home.sh" >"$t/out")
 has "$plist" "$package/home/server.js"
 
 echo "install-home.test.sh: OK"
