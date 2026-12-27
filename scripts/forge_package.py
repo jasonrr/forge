@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -37,13 +38,19 @@ def unpack(path, target, revision):
             if mode & 0o111:
                 dest.chmod(0o755)
     for required in ("scripts/forge", "scripts/install.sh", "scripts/install.py", "scripts/forge_update.py",
-                     "scripts/forge_package.py", "scripts/forge-requirements.json", "home/server.js",
+                     "scripts/forge_package.py", "scripts/forge-requirements.json", "home/server.js", "home/save-document.py",
                      "engine/pyproject.toml", "engine/prompts/role-coder.md", "herdr/mods/forge-open/main.js"):
         if not (target / required).is_file():
             raise ValueError(f"incomplete release, missing {required}")
     if not os.access(target / "scripts/forge", os.X_OK):
         raise ValueError("release launcher is not executable")
     (target / ".forge-revision").write_text(revision + "\n")
+
+
+def exchange(staged, app):
+    # The standalone bootstrap never updates. The installed copy can reuse Home’s directory swap.
+    swap = runpy.run_path(str(Path(__file__).resolve().parents[1] / "home/save-document.py"))["exchange"]
+    swap(staged, app)
 
 
 def install(app, revision, previous=None):
@@ -63,12 +70,8 @@ def install(app, revision, previous=None):
             raise ValueError("installation changed during download")
         # Keep the old tree intact, including any local changes.
         backup = Path(tempfile.mkdtemp(prefix="previous-", dir=app.parent)) / "app"
-        app.rename(backup)
-        try:
-            staged.rename(app)
-        except BaseException:
-            backup.rename(app)
-            raise
+        staged.rename(backup)
+        exchange(backup, app)
         return backup
 
 

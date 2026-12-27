@@ -69,7 +69,7 @@ def edits(path):
         "--porcelain=v1",
         "-z",
         "--untracked-files=all",
-        "--ignore-submodules=all",
+        "--ignore-submodules=dirty",
     )
     fields = iter(status.split("\0"))
     changes = []
@@ -212,7 +212,7 @@ def collect(g, heads, pages, prs):
             record = {"scope": scope, "page": page, "next": None}
             if error or "hasNextPage" not in info:
                 record.update(error=error or "missing page", next=page)
-                print(scope, record["error"], file=sys.stderr)
+                print(ascii(scope), ascii(record["error"]), file=sys.stderr)
             elif info["hasNextPage"]:
                 record["next"] = page + 1
                 if info.get("endCursor"):
@@ -384,6 +384,8 @@ def github(result, args):
         "unresolved": [],
     }
     g["hostname"], g["repository"] = remote_identity(result["here"], args.remote)
+    if g["hostname"] != args.hostname.lower():
+        raise ValueError(f"local only: confirm GitHub Enterprise hostname {g['hostname']} before using --hostname")
     owner, name = g["repository"].split("/")
     data, failed = graphql(
         g,
@@ -430,6 +432,7 @@ def main():
     parser.add_argument("project", type=Path)
     parser.add_argument("--github", action="store_true")
     parser.add_argument("--remote")
+    parser.add_argument("--hostname", default="github.com", help="expected GitHub server for this remote")
     parser.add_argument("--page", type=int)
     parser.add_argument("--head")
     parser.add_argument("--pr", type=int)
@@ -444,12 +447,12 @@ def main():
     try:
         result = inventory(args.project)
     except READ_ERRORS as e:
-        parser.error(str(e))
+        parser.error(ascii(str(e)))
     if args.github:
         try:
             github(result, args)
         except READ_ERRORS as e:
-            print(e, file=sys.stderr)
+            print(ascii(str(e)), file=sys.stderr)
             result["limitations"].append(str(e))
     print(json.dumps(result))
 

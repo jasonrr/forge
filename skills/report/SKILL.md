@@ -15,7 +15,7 @@ Show meaningful local findings promptly. Include the primary checkout, conflicts
 
 ## Reconcile
 
-Unless asked for local results only, run the same reader with `--github`. Respect a selected remote with `--remote NAME`. If identity is ambiguous, give local facts first, then ask which remote. Retain the selected remote on all later calls. Use coverage to say exactly which reads failed or have another page. Use `--page N` for personal PRs or `--head REF --page N` for one local head as needed. Deduplicate by repository and PR number. Stop with a partial report when a source is unavailable.
+Unless asked for local results only, run the same reader with `--github`. Use github.com by default. For another hostname, keep results local unless the person confirms that GitHub Enterprise server. Pass the confirmed name with `--hostname NAME` on each call. Respect a selected remote with `--remote NAME`. If identity is ambiguous, give local facts first, then ask which remote. Retain the selected remote on all later calls. Use coverage to say exactly which reads failed or have another page. Use `--page N` for personal PRs or `--head REF --page N` for one local head as needed. Deduplicate by repository and PR number. Stop with a partial report when a source is unavailable.
 
 Use the reader's integration evidence. A merged tip does not settle subsequent edits, deployment or verification. A different head on a reused name, a closed PR, or a similar title alone settles nothing. Keep open work that has no checkout. Group multiple checkouts of the same change, retaining their separate edits. Do not recommend deleting a branch.
 
@@ -35,4 +35,4 @@ Lead with up to three decisions and the reason each matters. Give links or paths
 - “No decisions surfaced in the records checked.”
 - “Two tracked files changed. GitHub was unavailable, so PR status is unknown.”
 
-Show proof on request. A report does not authorize acting. If asked to continue, recheck the branch, worktree ownership and edits before handing off. Only a verified Forge pause issue takes the resume path in the start skill.
+Show proof on request. A report does not authorize acting. If asked to continue, recheck the branch, worktree ownership and edits before starting work. Only a verified Forge pause issue takes the resume path in the start skill.

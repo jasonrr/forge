@@ -206,7 +206,7 @@ def optional_terminals_and_saved_destination():
     assert a["starts"] == "relay" and not a["multiplexers"] and "Full access" in output
     assert not a["show"] and not a["terminal"] and not ask.answers
     assert not install.settings_match(m, dict(a, starts="herdr"))
-    for config, saved in (("", "herdr"), ('multiplexer = "herdr-core"', "herdr-core"),
+    for config, saved in (("", "herdr"), ('"multiplexer" = "relay"', "relay"), ('multiplexer = "herdr-core"', "herdr-core"),
                           ("multiplexer = 'relay'", "relay")):
         m = settings_machine(0, config)
         m.bins.update(["tmux", "claude"])
@@ -1303,6 +1303,8 @@ def adapter_check_reads_npm_ls():
         deps = {"@agentclientprotocol/claude-agent-acp": {"version": version}}
         output = json.dumps({"dependencies": deps}) + "\nnpm warn @agentclientprotocol/claude-agent-acp@0.117.1"
         m = Fake(runs={("npm", "ls", "-g", "--depth=0", "--json"): (0, output)})
+        assert find("adapter-claude").check(m, HOME_ANSWERS)[0] == "missing"
+        m.bins.add("claude-agent-acp")
         assert find("adapter-claude").check(m, HOME_ANSWERS) == (state, "Relay adapter: claude-agent-acp 0.117.1")
 
 

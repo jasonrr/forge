@@ -19,7 +19,7 @@ def archive(path, revision, extra=None):
     with zipfile.ZipFile(path, "w") as z:
         z.comment = revision.encode()
         for name in ("scripts/forge", "scripts/install.sh", "scripts/install.py", "scripts/forge_update.py",
-                     "scripts/forge_package.py", "home/server.js", "engine/pyproject.toml",
+                     "scripts/forge_package.py", "home/server.js", "home/save-document.py", "engine/pyproject.toml",
                      "scripts/forge-requirements.json", "herdr/mods/forge-open/main.js", "engine/prompts/role-coder.md"):
             info = zipfile.ZipInfo(f"forge-{revision}/{name}")
             info.external_attr = 0o100755 << 16
@@ -66,14 +66,11 @@ class Release(unittest.TestCase):
             self.assertEqual((self.app / "scripts/forge").read_text(), FIRST)
             self.assertFalse((self.m.share / "outside").exists())
 
-    def test_recover_previous_on_rename_failure(self):
-        move = Path.rename
-        def fail_staged(source, destination):
-            if destination == self.app and source.parent.name.startswith("tmp"):
-                raise OSError("simulated move failure")
-            return move(source, destination)
-        with patch.object(package, "download", side_effect=archive), patch.object(Path, "rename", fail_staged):
-            with self.assertRaisesRegex(OSError, "simulated move failure"):
+    def test_exchange_failure(self):
+        with patch.object(package, "download", side_effect=archive), patch.object(
+            package, "exchange", side_effect=OSError("unsupported swap")
+        ):
+            with self.assertRaisesRegex(OSError, "unsupported swap"):
                 package.install(self.app, NEXT, FIRST)
         self.assertEqual(update.package_revision(self.app), FIRST)
         self.assertEqual((self.app / "scripts/forge").read_text(), FIRST)

@@ -81,6 +81,12 @@ class Report(unittest.TestCase):
         self.assertEqual(before, (index.read_bytes(), self.git("show-ref"), self.file.read_bytes()))
         self.assertNotIn("private-content-947", str(r))
 
+    def test_removed_gitlink(self):
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{self.first},sub")
+        self.git("commit", "-m", "add gitlink")
+        self.git("rm", "--cached", "sub")
+        self.assertIn({"status": "D ", "path": "sub"}, self.report()["checkouts"][0]["edits"])
+
     def test_helper(self):
         path = self.root / ".claude/worktrees/agent-1"
         self.git("worktree", "add", "-b", "helper", path)
@@ -222,13 +228,26 @@ print(json.dumps({"data":data}))
         del self.env["MODE"]
         self.assertEqual(len(self.report("--github", "--page", "2")["github"]["prs"]), 2)
         self.assertEqual(len(self.report("--github", "--page", "2", "--head", "topic")["github"]["prs"]), 2)
-        self.assertEqual(self.report("--github", "--remote", "other")["github"]["repository"], "two/app")
+        self.assertEqual(self.report("--github", "--remote", "other", "--hostname", "example.org")["github"]["repository"], "two/app")
         for mode in ["wrong", "missing"]:
             self.env["MODE"] = mode
             r = self.report("--github")
             self.assertTrue(r["limitations"])
             self.assertTrue(r["heads"])
             self.assertFalse(r["github"]["prs"])
+
+    def test_unknown_host_stays_local(self):
+        self.github()
+        self.git("remote", "set-url", "origin", "https://example.org/two/app.git")
+        marker = self.home / "called"
+        (self.home / "gh").write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        self.assertTrue(self.report("--github")["limitations"])
+        self.assertFalse(marker.exists())
+
+    def test_error_text(self):
+        p = subprocess.run([sys.executable, SCRIPT, self.home / "\x1b[2Jmissing"], capture_output=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertNotIn(b"\x1b", p.stderr)
 
     def test_scope(self):
         self.github()
@@ -239,11 +258,11 @@ print(json.dumps({"data":data}))
             self.assertFalse(r["github"]["prs"])
         for i in range(11):
             self.git("branch", f"branch{i}")
-        g = self.report("--github", "--remote", "other")["github"]
+        g = self.report("--github", "--remote", "other", "--hostname", "example.org")["github"]
         self.assertEqual(len(g["coverage"]), 13)
         self.assertFalse(any("error" in c for c in g["coverage"]))
         (self.root / ".git/shallow").write_text(self.first + "\n")
-        self.assertFalse(self.report("--github", "--remote", "other")["github"]["integrated"])
+        self.assertFalse(self.report("--github", "--remote", "other", "--hostname", "example.org")["github"]["integrated"])
 
     def test_integration(self):
         self.github()
@@ -298,7 +317,7 @@ print(json.dumps({"data":data}))
                 )
             ]
         )
-        args = ["--github", "--remote", "other", "--pr", "7"]
+        args = ["--github", "--remote", "other", "--hostname", "example.org", "--pr", "7"]
         marker = self.home / "CALLED"
         self.git("config", "diff.external", f"touch {marker}")
         self.git("config", "diff.x.textconv", f"touch {marker}")

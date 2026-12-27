@@ -265,9 +265,18 @@ def settings_path(m):
 
 
 def setting(m, name):
-    """The value of the line `name = "value"` in muster's settings, or None."""
-    found = re.search(r"""^[ \t]*""" + re.escape(name) + r"""\s*=\s*(["'])(.*?)\1""", m.read(settings_path(m)) or "", re.M)
-    return found.group(2) if found else None
+    """Read the top-level string from muster settings."""
+    text = m.read(settings_path(m)) or ""
+    if sys.version_info >= (3, 11):
+        import tomllib
+        try:
+            value = tomllib.loads(text).get(name)
+        except tomllib.TOMLDecodeError:
+            return None
+        return value if isinstance(value, str) else None
+    # Python 3.9 and 3.10 have no tomllib. Only the simple names and values used by configure.
+    found = re.search(r"""^[ \t]*(["']?)""" + re.escape(name) + r"""\1\s*=\s*(["'])(.*?)\2""", text, re.M)
+    return found[3] if found else None
 
 
 def configured_destination(m):
@@ -1370,7 +1379,7 @@ def adapter_part(agent):
             package, pinned, command = adapter_pins(m)[agent]
         except ValueError as error:
             return "cannot", "Relay adapters: " + str(error)
-        return present("Relay adapter: %s %s" % (command, pinned), npm_has(m, package, pinned))
+        return present("Relay adapter: %s %s" % (command, pinned), npm_has(m, package, pinned) and bool(m.which(command)))
 
     def act(m, a, ask):
         try:
