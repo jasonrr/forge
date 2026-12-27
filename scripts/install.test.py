@@ -199,6 +199,43 @@ def ask_again_on_no_agent():
 
 
 @test
+def optional_terminals_and_saved_destination():
+    m = Fake()
+    ask = Script(["claude"], [], False, False)
+    a, output = printed(lambda: install.ask_answers(m, ask, install.survey(m)))
+    assert a["starts"] == "relay" and not a["multiplexers"] and "Full access" in output
+    assert not a["show"] and not a["terminal"] and not ask.answers
+    assert not install.settings_match(m, dict(a, starts="herdr"))
+    for config, saved in (("", "herdr"), ('multiplexer = "herdr-core"', "herdr-core"),
+                          ("multiplexer = 'relay'", "relay")):
+        m = settings_machine(0, config)
+        m.bins.update(["tmux", "claude"])
+        found = install.survey(m)
+        assert found["starts"] == saved and found["multiplexers"] == ["tmux"], found
+        for switch in (False, True):
+            ask = Script(["claude"], ["tmux"], switch, False, False, False)
+            a = install.ask_answers(m, ask, found)
+            assert a["starts"] == ("tmux" if switch else saved), a
+            assert saved in ask.asked[2] and "tmux" in ask.asked[2]
+            assert install.settings_match(m, a) == (not switch)
+        with parts(find("muster-settings")):
+            code, output = whole(m, Script(), ["--check"])
+            assert code == 0 and "None" not in output, output
+
+
+@test
+def whole_relay_without_home():
+    m = bare_machine()
+    effects_for(m, "relay", "omp")
+    answers = (["omp"], [], False, False)
+    code, output = whole(m, Script(*answers, True))
+    assert code == 0 and 'multiplexer "relay"' in output and 'None' not in output, output
+    m.calls.clear()
+    assert whole(m, Script(*answers))[0] == 0 and not calls_of(m, "hand")
+    assert whole(m, Script(), ["--check"])[0] == 0
+
+
+@test
 def work_fails_skips_and_lets_optional_be():
     acted = []
 

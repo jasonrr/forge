@@ -250,8 +250,15 @@ def settings_path(m):
 
 def setting(m, name):
     """The value of the line `name = "value"` in muster's settings, or None."""
-    found = re.search(r'^' + re.escape(name) + r'\s*=\s*"([^"]*)"', m.read(settings_path(m)) or "", re.M)
-    return found.group(1) if found else None
+    found = re.search(r"""^[ \t]*""" + re.escape(name) + r"""\s*=\s*(["'])(.*?)\1""", m.read(settings_path(m)) or "", re.M)
+    return found.group(2) if found else None
+
+
+def configured_destination(m):
+    """An existing settings file defaults to herdr. A new installation has no preference."""
+    if m.read(settings_path(m)) is None:
+        return None
+    return setting(m, "multiplexer") or "herdr"
 
 
 def orca_bin(m):
@@ -263,12 +270,11 @@ def orca_bin(m):
 def survey(m):
     """What is on the machine, as default answers."""
     there = {"herdr-core": m.which("hc"), "herdr": m.which("herdr"), "orca": orca_bin(m), "rex": m.which("rex"), "tmux": m.which("tmux")}
-    starts = setting(m, "multiplexer")
     return {
         "assistant": m.exists(assistant_folder(m) / "bin/pi"),
         "agents": [key for key, _ in AGENTS if m.which(key)],
         "multiplexers": [key for key, _ in MULTIPLEXERS if there[key]],
-        "starts": starts if starts in there else None,
+        "starts": configured_destination(m),
         "home": m.exists(m.home / "Library/LaunchAgents/com.forge.home.plist"),
         "terminal": m.exists(agent_plist(m, TERMINAL_AGENT)),
         "sandboxed": bool(m.which("srt")),
@@ -303,14 +309,17 @@ def ask_answers(m, ask, found):
     """The questions, each starting from what is on the machine. The browser terminal question comes only with a
     multiplexer that has a link, the show question only with the Herdr desktop app."""
     agents = pick(ask, "Which agents will you use?", agent_labels(m), found["agents"])
-    multiplexers = pick(ask, "Which multiplexers will you use?", labelled(MULTIPLEXERS, found["multiplexers"]),
-                        found["multiplexers"])
+    multiplexers = ask.checkbox("Which terminal integrations will you use? Leave empty for relay (Full access).",
+                                labelled(MULTIPLEXERS, found["multiplexers"]), found["multiplexers"])
     picked = [(key, name) for key, name in MULTIPLEXERS if key in multiplexers]
-    if len(picked) == 1:
-        starts = picked[0][0]
-    else:
-        default = found["starts"] if found["starts"] in multiplexers else picked[0][0]
-        starts = ask.select("Which one starts new work?", picked, default)
+    saved = found["starts"]
+    starts = saved if saved in multiplexers else next(iter(multiplexers), "relay")
+    if len(picked) > 1:
+        starts = ask.select("Which one starts new work?", picked, starts)
+    if saved and saved != starts and not ask.confirm(f"Change where new work starts from {saved} to {starts}?", False):
+        starts = saved
+    if starts == "relay":
+        print("The relay starts Full access runs without a terminal multiplexer.")
     home = ask.confirm("Web Home, to see and drive work from a browser or phone?", found["home"])
     terminal = any(key in TERMINALS for key in multiplexers) and ask.confirm(
         "A terminal in the browser, to finish a command an agent cannot run (a sudo password, a login) "
@@ -785,8 +794,8 @@ def muster_act(m, a, ask):
 
 def settings_match(m, a):
     """Whether the settings name the multiplexer that starts work and one of the agents (missing lines: defaults)."""
-    starts, agent = setting(m, "multiplexer") or "herdr", setting(m, "agent_kind") or "claude"
-    return starts == a["starts"] and agent in a["agents"]
+    starts, agent = configured_destination(m), setting(m, "agent_kind") or "claude"
+    return starts is not None and starts == a["starts"] and agent in a["agents"]
 
 
 def settings_check(m, a):
@@ -1369,7 +1378,7 @@ def main(argv, ask=None, m=None):
         return 2
     if "--check" in argv or (ask is None and not sys.stdin.isatty()):
         a = survey(m)
-        a["starts"] = a["starts"] or next(iter(a["multiplexers"]), None)
+        a["starts"] = a["starts"] or next(iter(a["multiplexers"]), "relay")
         rows = listing(m, a)
         show(rows, print)
         # show is an optional part that is "old" on every check (it is pulled each run): that is not a missing thing
