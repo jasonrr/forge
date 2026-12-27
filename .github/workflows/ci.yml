@@ -63,6 +63,7 @@ jobs:
       - run: bash scripts/web-home.test.sh
       - run: bash hooks/report.test.sh
       - run: python3 scripts/report.test.py
+      - run: python3 scripts/package.test.py
       - run: python3 scripts/install.test.py
   home:
     needs: scope

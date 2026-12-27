@@ -243,8 +243,8 @@ def whole_relay_without_home():
 @test
 def relay_installs_each_adapter_and_checks_the_result():
     pins = json.loads(REQUIREMENTS.read_text())["adapters"]
-    for agent, invocation in (("claude", "/forge:start"), ("codex", "$forge:start"),
-                              ("pi", "/skill:start"), ("omp", "/skill:start")):
+    for agent, invocation in (("claude", "/forge:report"), ("codex", "$forge:report"),
+                              ("pi", "/skill:report"), ("omp", "/skill:report")):
         for home in (False, True):
             m = bare_machine()
             effects_for(m, "relay", agent)
@@ -254,7 +254,7 @@ def relay_installs_each_adapter_and_checks_the_result():
             assert code == 0, out
             expected = ["%s@%s" % tuple(pins[agent][:2])] if agent in pins else []
             assert [call[-1] for call in calls_of(m, "run", "npm", "i", "-g")] == expected, out
-            assert ("http://127.0.0.1:8801" if home else invocation) in out, out
+            assert invocation in out and (not home or "http://127.0.0.1:8801" in out), out
             if home:
                 assert install.home_arg(m, "--multiplexer") == "relay"
             m.calls.clear()

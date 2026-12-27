@@ -23,6 +23,8 @@ Use the reader's integration evidence. A merged tip does not settle subsequent e
 
 For each likely decision, name the observation that could change it. Start with possible loss of work, release discrepancies, blocked reviews, then resumable changes. For a selected PR use `--github --pr NUMBER` in this repository. Compare dated discussion with current review state and checks on the exact head. Look for explicit references to a pause, move, replacement or direct deployment. Follow a move outside this project only when the person includes the destination. When permitted, compare the source subtree and destination tree IDs at the revisions in question. A test mentioned in a comment is a report, not a fresh run.
 
+For one changed file, add `--path FILE` to `--github --pr NUMBER`. This compares the local merge base with the committed PR head. Check diff.truncated, checksRead, the exact checks revision and each pageInfo flag before claiming coverage. The PR list includes remote-only work. The open, integrated and unresolved groups describe local tips only.
+
 For a code claim inspect only relevant tracked evidence. Prefer named objects from the known revisions with `GIT_NO_LAZY_FETCH=1 git --no-replace-objects show <oid>:<path>` using literal arguments. Skip missing objects, private data, partial clones with uncertain fetch behavior and unsafe paths. Do not execute external diff tools or filters. For a working edit without safe evidence, describe the files and status only. Stop when the next decision is clear. Never imply that a deployment note proves current live behavior.
 
 ## Answer

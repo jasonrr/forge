@@ -1417,10 +1417,9 @@ def next_step(m, a):
     """Give a working entry point for this installation."""
     if a["home"]:
         print("Open web Home at http://127.0.0.1:%s" % (home_arg(m, "--port") or 8801))
-    else:
-        agent = a["agents"][0]
-        command = {"claude": "/forge:start", "codex": "$forge:start"}.get(agent, "/skill:start")
-        print(f"In {NAMES[agent]}, run {command} in your conversation.")
+    for agent in a["agents"]:
+        command = {"claude": "/forge:report", "codex": "$forge:report"}.get(agent, "/skill:report")
+        print(f"In {NAMES[agent]}, open your project and run {command} in your conversation.")
 
 
 def main(argv, ask=None, m=None):

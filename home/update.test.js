@@ -219,3 +219,12 @@ test("a login shell that hangs and ignores SIGTERM is ended at the limit", async
   await u.start(false, { shut: async () => {}, open() {} });
   assert.deepEqual(seen[0], ["restart relay", "SIGKILL"]);
 });
+
+test("Home follows a packaged installation through preview and restart", async () => {
+  const check = checked(CHECK.replace("Forge checkout", "Forge package"));
+  assert.deepEqual([check.update, check.from, check.to], [true, "2c6b177", "6fbf37b"]);
+  let seen;
+  const r = rig({ update: { stdout: UPDATED.replace("Forge checkout", "Forge package") }, "restart home": () => { seen = r.u.state().run.result; return {}; } });
+  await r.u.start(true, r.gate);
+  assert.deepEqual(seen, { title: "Forge is updated to 6fbf37b.", hand: [], bad: false });
+});

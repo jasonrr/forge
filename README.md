@@ -96,13 +96,7 @@ These are the names in Claude Code. Codex uses `$forge:plan`; pi and omp use `/s
 
 ## Install
 
-On a Mac:
-
-```bash
-bash scripts/install.sh
-```
-
-It asks which agents and multiplexers you use and whether you want web Home and Sandboxed runs, lists what is missing, and asks before it installs. [docs/install.md](docs/install.md) has the other ways to install, and how to update.
+Choose [your agent’s plugin](docs/install.md#install-by-hand) for the skills alone or the [full Mac installation](docs/install.md#install) for ongoing work with Home and muster. Neither requires you to clone Forge. Keep your existing terminal setup or use the relay for Full access. Sandboxed runs require a compatible terminal multiplexer.
 
 ## Documents
 

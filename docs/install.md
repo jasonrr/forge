@@ -1,17 +1,23 @@
 # Install and update
 
-Run the commands on this page that name `scripts/` or `engine` from the root of a checkout of this repository. For `install-openmausbot-skill.sh` and the engine install, use the main checkout: they point at the checkout you run them from, and stop working when a worktree is removed. The other install scripts find the main checkout themselves.
+For the report and development skills alone, [install the plugin for your agent](#install-by-hand).
 
 ## Install
 
-On a Mac:
+For the full Mac installation, use a terminal with Git and Python 3.9 or newer. Run this from any folder after the package installer reaches production.
 
-    bash scripts/install.sh
+```bash
+installer=$(mktemp) &&
+  curl -q -fsS https://raw.githubusercontent.com/jasonrr/forge/production/scripts/forge_package.py -o "$installer" &&
+  python3 -I "$installer"
+```
+
+The installer reads the production commit and downloads its archive to `~/.local/share/forge/app`. It leaves existing settings in place. Run the command again to finish setup or change your choices. If you already have a developer checkout, use `bash scripts/install.sh` there instead. Commands below naming relative paths run from that checkout or the installed app directory. For an editable developer installation, keep the main checkout where it is.
 
 It installs uv when it is missing. Then it asks:
 
 - which agents you use: Claude Code, Codex, pi, omp;
-- which multiplexers you use: the Herdr desktop app, the herdr TUI, Orca, Rex, tmux; and, when you pick more than one, which one starts new work;
+- which terminal integrations to use (Herdr desktop, herdr TUI, Orca, Rex or tmux). Leave this empty for the relay. A saved destination stays selected unless you confirm a change. Choose relay in muster configure for Full access without a terminal multiplexer. Sandboxed roles require a compatible terminal integration.
 - whether you want web Home;
 - when you pick the Herdr desktop app, tmux or the herdr TUI, whether you want [a terminal in the browser](#a-terminal-in-the-browser-optional);
 - whether you want Sandboxed runs;
@@ -50,6 +56,9 @@ The settings of a repository are in its `.claude/dev-loop.md`. A committed file 
 To change a setting for one piece of work, add it after the forge command, for example `--mode ask` or `--build-model sonnet`, or say it.
 
 ## Update
+
+Run `~/.local/bin/forge update --check` to preview. Packaged Home, muster and the Herdr mod follow production. The updater unpacks the new archive before switching directories and prints where it kept the previous files. If the download fails, the original installation stays in use. A developer checkout continues to follow main. Agent plugins keep their own update channels. Restart only the parts you want to reload.
+
 
 `forge update` updates the forge parts already installed on this machine. It installs no missing tools and does not publish a release.
 
@@ -218,3 +227,12 @@ Show draws charts, tables and pages beside an agent in the Herdr desktop app. It
     uv tool install --editable engine
 
 This installs the `muster` command from the checkout. Its settings and timers are in [engine/README.md](../engine/README.md).
+
+## Removing a packaged installation
+
+Finish any runs you want to keep before unloading services. Check the target of each link and the programs in each launch agent first. Leave entries owned by other installations alone.
+
+1. From `~/.local/share/forge/app`, use `bash scripts/install-home.sh --remove` if this copy manages Home. Remove any browser terminal and Tailscale shares separately as described above.
+2. For each installed Forge timer (`com.forge.muster-tick`, `com.forge.muster-flush`, `com.forge.muster-cleanup`), use `launchctl bootout gui/$(id -u)/LABEL` with its actual label, then remove its corresponding plist under `~/Library/LaunchAgents`.
+3. If the uv tool points at this package and no other project depends on it, use `uv tool uninstall hermes-muster`. Remove the `~/.local/bin/forge` and Herdr mod links only when they point into this package. Remove only the Forge entries you added to Herdr keys. Agent plugins have their own uninstall controls.
+4. Move the app directory to the Trash. Inspect any previous versions under `~/.local/share/forge/previous-*` before discarding them. Keep the parent directory, shared tools and your muster data.

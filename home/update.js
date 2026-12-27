@@ -9,7 +9,7 @@ const BY_HAND = "This Home was not started by launchd, so it cannot restart itse
 
 // The updater's lines, sorted. A state that is not known here goes to hand with its words, so nothing the updater says gets lost.
 const MOVES = ["available", "pending", "installed"], SAME = ["current"], DONE = ["updated", "restarted"], QUIET = ["observed", "compatible", "not installed", "blocked"]; // blocked: a part that waits for the checkout, whose own line says why
-const CHECKOUT = "Forge checkout";
+const isSource = (name) => name === "Forge checkout" || name === "Forge package";
 export function sorted(text) {
   const out = { moves: [], same: [], done: [], hand: [], skipped: [], checkout: null, any: false, failed: false };
   for (const line of text.split("\n")) {
@@ -18,13 +18,13 @@ export function sorted(text) {
     if (!m) { out.hand.push(line); continue; }
     const state = m[1], name = m[2].trim(), why = m[3].trim().replace(/^\(((?:[^()]|\([^()]*\))*)\)$/, "$1"); // the parentheses go only when they hold all of it
     out.any = true;
-    if (name === CHECKOUT) out.checkout = { state, why };
+    if (isSource(name)) out.checkout = { state, why };
     if (state === "failed") out.failed = true;
     if (MOVES.includes(state)) out.moves.push({ state, name });
     else if (SAME.includes(state)) out.same.push(name);
     else if (DONE.includes(state)) out.done.push(name);
     else if (state === "skipped") out.skipped.push(why ? `${name}: ${why}` : name);
-    else if (!QUIET.includes(state) && name !== CHECKOUT) out.hand.push(why ? `${name}: ${why}` : name);
+    else if (!QUIET.includes(state) && !isSource(name)) out.hand.push(why ? `${name}: ${why}` : name);
   }
   return out;
 }
