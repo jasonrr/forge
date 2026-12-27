@@ -682,17 +682,23 @@ def mods_check(m, a):
     mods = Path(m.env("HERDR_APP_HOME") or m.home / ".config/herdr-app") / "mods"
     src = m.root / "herdr/mods"
     name = "Herdr mod: forge-open"
-    there = m.readlink(mods / "forge-open") == str(src / "forge-open")
-    if there and (m.readlink(mods / "forge-show") or "").rstrip("/") == str(src / "forge-show"):
+    dst = mods / "forge-open"
+    target = m.readlink(dst)
+    if target is None and not m.exists(dst):
+        return "missing", name
+    actual = m.physical_dir(dst) if target is not None else None
+    if actual is None or actual != m.physical_dir(src / "forge-open"):
+        return "cannot", f"{name} ({dst} already exists and will not be replaced)"
+    if (m.readlink(mods / "forge-show") or "").rstrip("/") == str(src / "forge-show"):
         return "missing", f"{name} (retire old forge-show link)"
-    legacy = m.readlink(mods / "forge") if there else None
+    legacy = m.readlink(mods / "forge")
     if legacy:
         parent, leaf = os.path.split(legacy.rstrip("/"))
         if leaf == "forge":
             actual = m.physical_dir(mods / parent)
             if actual is not None and actual == m.physical_dir(src):
                 return "missing", f"{name} (retire legacy Home link)"
-    return present(name, there)
+    return "done", name
 
 
 def show_dir(m):

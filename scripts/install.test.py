@@ -90,6 +90,9 @@ class Fake:
     def readlink(self, path):
         return self.links.get(str(path))
 
+    def physical_dir(self, path):
+        return Path(self.readlink(path) or path)
+
     def link(self, src, dst):
         if str(dst) in self.files:
             return False
@@ -750,7 +753,9 @@ def herdr_mods_check_requires_the_current_link():
     check = find("herdr-mods").check
     assert check(Fake(links=MODS), {}) == ("done", "Herdr mod: forge-open")
     for link in MODS:
-        assert check(Fake(links={**MODS, link: "/elsewhere/" + Path(link).name}), {})[0] == "missing"
+        for m in (Fake(links={link: "/elsewhere/forge-open"}), Fake(files={link: ""})):
+            state, detail = check(m, {})
+            assert state == "cannot" and link in detail and not m.calls
         assert check(Fake(links={key: value for key, value in MODS.items() if key != link}), {})[0] == "missing"
     # A link to the old forge-show mod does not count: that mod moved to jasonrr/show.
     assert check(Fake(links={"/h/.config/herdr-app/mods/forge-show": "/repo/herdr/mods/forge-show"}), {})[0] == "missing"
@@ -759,6 +764,25 @@ def herdr_mods_check_requires_the_current_link():
     for target in ("/repo/herdr/mods/forge-show", "/repo/herdr/mods/forge-show/"):
         assert check(Fake(links={**MODS, old: target}), {}) == ("missing", "Herdr mod: forge-open (retire old forge-show link)")
     assert check(Fake(links={**MODS, old: "/elsewhere/forge-show"}), {}) == ("done", "Herdr mod: forge-open")
+
+
+@test
+def herdr_mods_preview_from_linked_checkout():
+    with forge_worktree() as (primary, source, _):
+        m = install.Machine()
+        src = primary / "herdr/mods/forge-open"
+        src.mkdir(parents=True)
+        (src / "main.js").touch()
+        dst = m.home / ".config/herdr-app/mods/forge-open"
+        dst.parent.mkdir(parents=True)
+        dst.symlink_to(os.path.relpath(src, dst.parent))
+        assert install.mods_check(m, {})[0] == "done"
+        dst.unlink()
+        dst.mkdir()
+        assert install.mods_check(m, {})[0] == "cannot"
+        dst.rmdir()
+        dst.symlink_to(source.parent.parent / "herdr/mods/forge-open")
+        assert install.mods_check(m, {})[0] == "cannot"
 
 
 @contextlib.contextmanager
