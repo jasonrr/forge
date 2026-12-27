@@ -880,6 +880,11 @@ def verify_production(found, before, selected, reread, *, hint=""):
     raise PluginProblem("unknown", f"disk revision not verified against official production{hint}")
 
 
+def report_files(root):
+    # Older plugin revisions predate the report skill.
+    return ("scripts/report.py",) if (root / "skills/report/SKILL.md").is_file() else ()
+
+
 def claude_install(p, home):
     rec = one_record(record_list(p.inventory("plugin", "list", "--json")), "id", FORGE_ID)
     if rec is None:
@@ -891,7 +896,7 @@ def claude_install(p, home):
     path = resolved(rec.get("installPath"))
     if path != home / "plugins/cache/forge/forge" / version or not path.is_dir():
         raise PluginProblem("manual", "cannot verify the user Forge cache")
-    for rel in (".claude-plugin/plugin.json", "hooks/claude-hooks.json", "hooks/session-start.sh", "skills/start/SKILL.md"):
+    for rel in (".claude-plugin/plugin.json", "hooks/claude-hooks.json", "hooks/session-start.sh", "skills/start/SKILL.md", *report_files(path)):
         item = path / rel
         if resolved(item) != item or not item.is_file() or not item.stat().st_size:
             raise PluginProblem("manual", "Claude Code cache is missing Forge payload; manually reinstall Forge")
@@ -1193,7 +1198,7 @@ def codex_payload(home, snapshot, version):
     manifest = json_file(snapshot / ".codex-plugin/plugin.json")
     if (not isinstance(manifest, dict) or manifest.get("version") != version
             or resolved(cache) != cache or not all(
-                same_payload(snapshot / tree, cache / tree) for tree in CODEX_TREES)):
+                same_payload(snapshot / tree, cache / tree) for tree in (*CODEX_TREES, *report_files(snapshot)))):
         raise PluginProblem("manual", "installed payload differs from the verified snapshot" + CODEX_REINSTALL)
 
 

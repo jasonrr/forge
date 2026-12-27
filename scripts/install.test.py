@@ -3509,6 +3509,34 @@ def update_plugins_claude_refuses_preexisting_target_cache():
 
 
 @toml_test
+def update_plugins_require_reader_when_report_is_installed():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        m.claude_market()
+        m.claude_plugin(COMMIT)
+        path = m.claude / "plugins/cache/forge/forge" / COMMIT[:12]
+        (path / "skills/report").mkdir()
+        (path / "skills/report/SKILL.md").write_text("report")
+        ok, rows = plugin_rows(u, m, {"production": COMMIT}, check=True)
+        assert not ok and "missing Forge payload" in rows, rows
+    with harness_scratch(u) as m:
+        m.add_codex()
+        for path in (m.snapshot, m.cache):
+            (path / "skills/report").mkdir()
+            (path / "skills/report/SKILL.md").write_text("report")
+        (m.snapshot / "scripts").mkdir(exist_ok=True)
+        (m.snapshot / "scripts/report.py").write_text("reader")
+        try:
+            u.codex_payload(m.codex, m.snapshot, PLUGIN_VERSION)
+        except u.PluginProblem:
+            pass
+        else:
+            raise AssertionError("Codex report is missing its reader")
+        m.codex_payload()
+        u.codex_payload(m.codex, m.snapshot, PLUGIN_VERSION)
+
+
+@toml_test
 def update_plugins_claude_does_not_verify_a_cache_without_forge_payload():
     u = load_updater()
     with harness_scratch(u) as m:
