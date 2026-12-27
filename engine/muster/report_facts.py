@@ -2,7 +2,7 @@
 
 import json
 
-from . import config, core, decisions, pipeline, release, runs, status, track
+from . import config, core, decisions, inbox, pipeline, release, runs, status, stopping, track
 
 
 def fields(row, names):
@@ -12,6 +12,8 @@ def fields(row, names):
 def run_row(card, run, file):
     row = fields(run, "title kind role issue branch base plan design pr closed")
     row.update(card=card, updated=file.stat().st_mtime)
+    if run.get("blocked"):
+        row["blocked"] = fields(run["blocked"], "kind text")
     steps = run.get("pipeline_state") or {}
     row.update(fields(steps, "plan_link design pr step"))
     if "tasks" in steps:
@@ -30,6 +32,22 @@ def run_row(card, run, file):
 
 def pending(req, rec, scope, gaps):
     row = fields(req, "id run_card kind created_at pr head recommended summary review cycle ask")
+    if req["kind"] == "build":
+        # One checks_file snapshot keeps the verdict and merge state together without probing a live worktree.
+        checks = decisions.checks_file(req)
+        if not req.get("head") or checks.get("head") != req["head"]:
+            checks = {}
+        row["checks"] = fields(checks, "head state result verdict failed waiting at") or "unknown"
+        if checks.get("state") in decisions.STUCK_STATE:
+            base = (req.get("run") or {}).get("base") or req.get("base") or "its base branch"
+            row["blocked"] = decisions.STUCK_STATE[checks["state"]].format(base=base)
+        if row.get("recommended") == "merge" and (checks.get("verdict") != "green"
+                                                   or checks.get("state") not in decisions.MERGEABLE or checks.get("failed")):
+            del row["recommended"]
+    for key in ("summary", "review", "ask"):
+        if isinstance(row.get(key), str) and len(row[key]) > 600:
+            row[key] = row[key][:600] + "…"
+            gaps.append("Long decision details shortened")
     rel = req.get("release") or {}
     if rel:
         row["release"] = fields(rel, "ask branch sha")
@@ -89,13 +107,27 @@ def project(repo, scope="general"):
             owner = (req.get("release") or {}).get("repo") or (req.get("run") or {}).get("repo")
             if (owner and owner != repo) or (req["run_card"] not in cards and (scope != "general" or owner != repo)):
                 continue
+            if req.get("questions") and not inbox.slots(req):
+                continue
+            if req["kind"] != "cleanup" and stopping.cancelled(req["run_card"]):
+                continue
             if row := pending(req, rec, scope, gaps):
                 requests.append(row)
         except runs.ERRORS:
             gaps.append("Incomplete decision record")
-    return {"repository": repo, "gaps": sorted(set(gaps)), "requests": requests, "releases": changes[:10],
-            "runs": active + ended[:5], "older_runs_omitted": max(0, len(ended) - 5),
+    requests.sort(key=lambda row: "ci" not in row)
+    return {"repository": repo, "gaps": sorted(set(gaps)), "requests": requests,
+            "runs": active + ended[:5], "releases": changes[:10], "older_runs_omitted": max(0, len(ended) - 5),
             "older_releases_omitted": max(0, len(changes) - 10)}
+
+
+def displayed(value):
+    # Hidden characters can become non-JSON escapes if redacted after serialization.
+    if isinstance(value, dict):
+        return {key: displayed(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [displayed(item) for item in value]
+    return core.display(value) if isinstance(value, str) else value
 
 
 def main(args):
@@ -104,4 +136,4 @@ def main(args):
         raise config.ConfigError("Choose a connected repository.")
     packet = project(args.repo)
     packet["root"] = str(repos[args.repo][0].resolve())
-    print(core.display(json.dumps(packet, ensure_ascii=False)))
+    print(json.dumps(displayed(packet)))

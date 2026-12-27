@@ -565,3 +565,80 @@ def test_report_large_release_keeps_identity_and_denies_moved_branch():
     record["branch"] = "staging"
     core.save_json(release.path(REPO), record)
     assert req["id"] not in str(tool("general", "forge_report", repo=REPO))
+
+
+def test_report_uses_only_checks_saved_for_the_reviewed_head(monkeypatch):
+    from muster import track
+
+    configured(["runs"])
+    saved_run()
+    req = decisions.create("build", CARD, run={"repo": REPO, "kind": "full-access", "base": "main"},
+                           actions=["merge"], recommended="merge", review="Looks good", head=HEAD)
+    monkeypatch.setattr(track, "record_presence", lambda *_: pytest.fail("presence probe"))
+    monkeypatch.setattr(core, "run", lambda *_a, **_kw: pytest.fail("refresh"))
+
+    def report():
+        return json.loads(tool("general", "forge_report", repo=REPO)["runs"]["output"])["requests"][0]
+
+    decisions.reading(req, {"headRefOid": HEAD, "mergeStateStatus": "DIRTY", "statusCheckRollup": []})
+    blocked = report()
+    assert blocked["checks"]["verdict"] == "no" and "conflicts with main" in str(blocked)
+    assert "recommended" not in blocked
+    decisions.reading(req, {"headRefOid": HEAD, "mergeStateStatus": "CLEAN", "statusCheckRollup": []})
+    assert report()["recommended"] == "merge"
+    decisions.update(req["id"], head="a" * 40)
+    stale = report()
+    assert stale["checks"] == "unknown" and "recommended" not in stale and "passed" not in str(stale)
+
+
+def test_report_prioritizes_release_and_active_work_over_long_reviews():
+    from muster import release
+
+    configured(["runs"])
+    saved_run(title="Still working")
+    for i in range(2):
+        decisions.create("build", CARD, rid=f"{i:016x}", head=HEAD, review="Good. " * 1100, summary="Summary. " * 800)
+    req = decisions.create("question", CARD, rid="f"*16, release=dict(
+        ask="release", repo=REPO, branch="production", sha=HEAD, changes=[dict(title="Ready", sha=HEAD)]))
+    core.save_json(release.path(REPO), dict(repo=REPO, branch="production", base="main", deploy=None, changes=[
+        dict(card=CARD, sha=HEAD, state="asked", request=req["id"])]))
+    result = tool("general", "forge_report", repo=REPO)["runs"]
+    assert "Still working" in result["output"] and "production" in result["output"]
+    packet = json.loads(result["output"])
+    assert packet["requests"][0]["id"] == req["id"]
+    assert packet["requests"][1]["review"].startswith("Good.") and packet["gaps"]
+
+
+def test_report_respects_stop_cleanup_and_answered_questions():
+    from muster import stopping
+
+    configured(["runs"])
+    saved_run()
+    saved_run(OTHER)
+    decisions.create("build", CARD, recommended="merge", head=HEAD)
+    decisions.create("stop", CARD, rid=stopping.rid_of(CARD), status="executing")
+    decisions.create("question", OTHER, questions=[{"text": "Proceed?"}], partial={"0": "Yes"})
+    cleanup = decisions.create("cleanup", CARD)
+    rows = json.loads(tool("general", "forge_report", repo=REPO)["runs"]["output"])["requests"]
+    assert [r["id"] for r in rows] == [cleanup["id"]]
+
+
+def test_report_cli_redacts_before_serializing_hidden_characters(capsys):
+    from muster import cli
+
+    configured(["runs"])
+    with (config.home() / "config.toml").open("a") as file:
+        file.write('approver_login = "me"\napprover_id = 7\n')
+    saved_run(title="soft\u00adhyphen password=very-long-and-secret-value")
+    assert cli.standalone(["report", REPO]) == 0
+    title = json.loads(capsys.readouterr().out)["runs"][0]["title"]
+    assert "soft" in title and "hyphen" in title and "secret-value" not in title
+
+
+def test_report_shows_own_saved_block_even_while_state_is_working():
+    configured(["runs"])
+    block = {"kind": "needs_input", "text": "Choose which behavior to keep"}
+    saved_run(state={"name": "working"}, blocked={**block, "extra": "private field"})
+    saved_run(OTHER, blocked={"kind": "capability", "text": "other run"})
+    packet = json.loads(tool(CARD, "forge_report")["runs"]["output"])
+    assert packet["runs"][0]["blocked"] == block and "other run" not in str(packet)
