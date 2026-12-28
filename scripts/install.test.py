@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import warnings
 from pathlib import Path
 from unittest.mock import patch
 
@@ -543,6 +544,13 @@ def claude_plugin_old_and_done():
     state = find("claude-plugin").check(claude_machine("5b2c7ddcdbc9"), {})
     assert state == ("old", "Forge plugin in Claude Code (5b2c7ddcdbc9, production is e83191e6)"), state
     assert find("claude-plugin").check(claude_machine(COMMIT[:12]), {}) == ("done", "Forge plugin in Claude Code")
+
+
+@test
+def claude_plugin_check_gives_no_warning():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        find("claude-plugin").check(claude_machine(COMMIT[:12]), {})
 
 
 @test

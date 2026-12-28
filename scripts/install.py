@@ -618,7 +618,7 @@ def claude_plugin(m):
     out = m.run(["claude", "plugin", "list"], timeout=60)[1]
     if "forge@forge" not in out:
         return "missing", detail
-    entry = re.split(r"\n\s*\n", out.split("forge@forge", 1)[1], 1)[0]
+    entry = re.split(r"\n\s*\n", out.split("forge@forge", 1)[1], maxsplit=1)[0]
     found = re.search(r"Version:\s*([0-9a-f]{7,40})", entry)
     code, refs = m.run(["git", "ls-remote", "https://github.com/jasonrr/forge", "refs/heads/production"])
     if not found or code != 0 or not refs.split():
