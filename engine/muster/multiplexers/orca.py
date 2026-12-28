@@ -33,6 +33,7 @@ from . import (
     helper,
     processes,
     program,
+    ps_rows,
     runs,
     sandboxed,
     under,
@@ -605,7 +606,7 @@ def foreground_pids(root, table):
     """Processes in the terminal's foreground process group, restricted to its tree."""
     members = {root, *(pid for pid, _, _ in under(root, table))}
     rows = []
-    for line in core.run(["ps", "-A", "-o", "pid=,pgid=,tpgid="]).splitlines():
+    for line in ps_rows("-A", "-o", "pid=,pgid=,tpgid="):
         try:
             pid, group, foreground = map(int, line.split())
         except ValueError:

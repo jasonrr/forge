@@ -917,33 +917,28 @@ def interrupt(args):
         return say("Stop could not be confirmed: look at the agent's terminal")
 
 
-def alive(pid, started=None):
-    """False only when the process is known to have exited, or (given started, its start time) is another process now;
-    a session with no pid (Codex, an older file) counts as alive."""
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
-        return True
+def process_status(pid, started):
+    """One observation for the mark and its journal line. Older callers can check a pid alone."""
+    if type(pid) is not int or pid <= 0:
+        return True, None
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
-        return False
-    except (OSError, OverflowError, ValueError):  # PermissionError: it runs, as another user; a pid out of range: unknown
-        pass
-    # ponytail: exact lstart compare can drift a second on Linux after clock changes; compare with 1 s tolerance if ever seen
-    if started and start_time(pid) != started:  # the system gave the pid to a new process (#469)
-        return False
-    return True
-
-
-def why_not_alive(pid, started):
-    """Why alive() said no, looked at once more: the process is gone, its pid went to another process, or ps gave no answer."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return "pid-dead"
+        return False, "pid-dead"
     except (OSError, OverflowError, ValueError):
-        pass
-    seen = start_time(pid)
-    return "pid-reused" if seen is not None and started and seen != started else "ps-failed"
+        pass  # PermissionError can mean the process runs as another user.
+    if started:
+        seen = start_time(pid)
+        if not seen:
+            return None, "ps-failed"
+        if seen != started:
+            return False, "pid-reused"
+    return True, None
+
+
+def alive(pid, started=None):
+    """None means ps could not confirm the process. Delivery requires a positive answer."""
+    return process_status(pid, started)[0]
 
 
 def start_time(pid):
@@ -1638,64 +1633,66 @@ def end(card, reason, wait=0):
             cleanup.mark_retired(card, reason, archived=True)
 
 
-def gone(card, path, now):
-    """Mark one session file gone when its agent no longer answers; any error leaves it as it is. A stopped session is
-    asked at each sweep and its mark follows the answer both ways."""
-    from . import multiplexers  # lazy: multiplexers imports core only, but keeps the top of this module small
+def presence(card, saved, age):
+    from . import multiplexers
 
+    pid, address = saved.get("pid"), saved.get("address")
+    if type(pid) is int and pid > 0:
+        there, reason = process_status(pid, saved.get("started"))
+        if not there or saved.get("started"):
+            return there, reason
+        if not isinstance(address, dict):
+            return None, "no-start-time"
+    elif not isinstance(address, dict):
+        return (True, None) if age < 86400 else (False, "expired")
+    try:
+        if not session_owns_track(card, saved, unknown_raises=True):
+            return False, "owner"
+        mux = multiplexers.get(address["multiplexer"])
+        if address["multiplexer"] == "relay":
+            agent = mux.agent(address["pane"], unknown_raises=True)
+        else:
+            agent = mux.agent(address["pane"])
+        return (True, None) if agent is not None else (False, "no-agent")
+    except multiplexers.PsFailed:
+        return None, "ps-failed"
+    except multiplexers.Unknown:
+        return None, "adapter"
+    except Exception as error:  # noqa: BLE001 - an adapter that cannot tell leaves the mark alone
+        runs.log(f"{card} session check: {error}")
+        return None, "adapter"
+
+
+def gone(card, path, now):
+    """Check quiet sessions and every Stop. Only a stopped session's own process can undo its mark here."""
     with open(path.with_name(path.name + ".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         saved = json.loads(path.read_text())
-        address, stopped, pid = saved.get("address"), saved.get("state") == "stopped", saved.get("pid")
-        own = isinstance(pid, int) and not isinstance(pid, bool)  # the agent's own process is known (hooks/track.sh)
-        placed = isinstance(address, dict)
-        if saved.get("state") not in ("working", "asking", "stopped") or not (placed or own):
+        state, pid = saved.get("state"), saved.get("pid")
+        age = now - (saved.get("at") or 0)
+        if state not in ("working", "asking", "stopped") or (state != "stopped" and age < QUIET):
             return
-        # A working or asking agent can be between two events, so it is asked once, when it is quiet, and only a prompt
-        # takes its mark back (hooked). One that stopped sends no more events: it is asked at once, or a session the
-        # person ended reads "waits for your message" and takes a Reply that no agent gets (#662). And it is asked
-        # again at each sweep: a multiplexer that did not list a live agent for a moment (a pane that restarts) must
-        # not leave the run reading "the session ended" until the person types into it. The mark is taken back only
-        # for a session whose own process still runs: an agent in the pane can be a later one, and a Reply must never
-        # reach that one. A session with no known process keeps its mark, as a crashed one does.
-        if saved.get("gone") and not (stopped and own):
+        if saved.get("gone") and not (state == "stopped" and type(pid) is int and pid > 0 and saved.get("started")):
             return
-        if not stopped and now - (saved.get("at") or 0) < QUIET:
+        there, reason = presence(card, saved, age)
+        unknown = there is None
+        transition = unknown != bool(saved.get("unknown"))
+        changed = not unknown and bool(saved.get("gone")) != (not there)
+        if not (transition or changed):
             return
-        why, dead = [], False
-        try:
-            if not placed:  # in no multiplexer (the Claude desktop app): only its process can tell, below
-                owns_track = there = True
-            else:
-                owns_track = session_owns_track(card, saved, unknown_raises=True)
-                agent = multiplexers.get(address["multiplexer"]).agent(address["pane"]) if owns_track else None
-                there = agent is not None
-                if not owns_track:
-                    why.append("owner")
-                elif agent is None:
-                    why.append("no-agent")
-        except multiplexers.Unknown:
-            return
-        except Exception as error:  # noqa: BLE001 - an adapter that cannot tell (orca) is "no change"
-            runs.log(f"{card} session check: {error}")
-            return
-        raw_orca_missing = (placed and address["multiplexer"] == "orca" and not there and owns_track
-                            and not address["pane"].startswith("orca:"))
-        if own and (stopped or raw_orca_missing or not placed):
-            still_alive = alive(pid, saved.get("started"))
-            if raw_orca_missing and still_alive:
-                return  # the native raw handle may have changed while the original process survived
-            if not placed and not still_alive and alive(pid) and start_time(pid) in (None, saved.get("started")):
-                return  # the process runs, and ps failed at one of the two reads: no proof that it is another one
-            there, dead = there and still_alive, not still_alive
-        if bool(saved.get("gone")) == (not there):
-            return
-        if dead:
-            why.append(why_not_alive(pid, saved.get("started")))
-        saved["gone"] = not there
+        if unknown:
+            saved["unknown"] = True
+        else:
+            saved.pop("unknown", None)
+            saved["gone"] = not there
         core.save_json(path, saved)
-        journal.write(card, "gone", at=now, session=saved.get("session") or path.stem, gone=saved["gone"],
-                      why=why if saved["gone"] else [], by="sweep")
+        session = saved.get("session") or path.stem
+        if transition:
+            journal.write(card, "unknown", at=now, session=session, unknown=unknown, why=[reason] if unknown else [], by="sweep")
+        if not changed:
+            return
+        journal.write(card, "gone", at=now, session=session, gone=saved["gone"],
+                      why=[reason] if saved["gone"] else [], by="sweep")
         # The run's event log follows the mark (#857): a killed session sends no SessionEnd, so its end line is written
         # here, or its wait reads as open for as long as the log holds its Stop. Only a stopped session's mark is
         # taken back, and that session waits for the person again, unless its Stop left something running (that Stop
