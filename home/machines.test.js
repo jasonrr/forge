@@ -53,7 +53,7 @@ test("fetchHome asks for the data of Home and refuses everything else", async (t
   const seen = [];
   let answer;
   const server = createServer((req, res) => { seen.push(`${req.method} ${req.url}`); answer(res); });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try { await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); }); } catch (e) { if (e.syscall === "listen" && (e.code === "EPERM" || e.code === "EACCES")) return t.skip("no local port can be opened here (a sandbox); CI runs this test"); throw e; }
   t.after(() => { server.closeAllConnections(); server.close(); });
   const origin = `http://127.0.0.1:${server.address().port}`, say = (status, body, head = {}) => (res) => { res.writeHead(status, head); res.end(body); };
   answer = say(200, '{"lanes":[]}');

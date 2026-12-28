@@ -134,7 +134,9 @@ test("review every change on a separate origin, reject tampering, wrong codes, r
 
 test("HTTP gate and script-free policy also cover settings", async (t) => {
   const { build, post } = fixture();
-  const app = build(), server = await serve({ port: 0, app });
+  const app = build();
+  let server;
+  try { server = await serve({ port: 0, app }); } catch (e) { if (e.syscall === "listen" && (e.code === "EPERM" || e.code === "EACCES")) return t.skip("no local port can be opened here (a sandbox); CI runs this test"); throw e; }
   t.after(() => server.close());
   const origin = "http://127.0.0.1:" + server.servers[0].address().port;
   const other = "http://127.0.0.1:" + server.release[0].address().port;
