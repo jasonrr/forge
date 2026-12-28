@@ -556,6 +556,16 @@ test("GET /api/track: chat has its own overview facts", async () => {
   assert.equal(d.overview.issues[0].url, "https://github.com/o/forge/issues/7");
 });
 
+test("GET /api/track: the Overview read error stays separate from the open view", async () => {
+  const { app } = trackSetup({ relays: [RELAY], docs: { design: "d.md", plan: "missing.md", designText: "" } });
+  for (const tab of ["chat", "design", "plan", "overview"]) {
+    const d = await track(app, { tab });
+    assert.match(d.overview.error, /^can't read missing\.md:/, tab);
+    if (tab === "overview" || tab === "plan") assert.equal(d.error, d.overview.error);
+    else assert.equal(d.error, null, tab);
+  }
+});
+
 test("GET /api/track: the bar, the tabs, the design and the rail", async () => {
   const { app } = trackSetup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }), d = await track(app);
   assert.deepEqual([d.title, d.sub, d.place, d.error, d.toasts, d.refreshing, d.codeChanged, d.chat], ["Feature x", "forge · feat/x", { ...PLACE, tab: "design" }, null, [], false, false, null]);

@@ -397,7 +397,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const v = await trackLoad(here, found, tab, edit), { title, sub, tabs, error, pane, state, deliveries } = trackParts(v), { relay, place } = v;
     const toasts = [toastOf(quiet ? null : told())].filter(Boolean);
     if (!quiet) tell(null);
-    const overview = v.chatOnly ? null : trackParts({ ...v, place: { ...place, tab: "overview" }, detail: v.overview }).pane;
+    const overview = v.chatOnly ? null : { ...trackParts({ ...v, place: { ...place, tab: "overview" }, detail: v.overview }).pane, error: v.overview.error };
     return { title, sub, place, t: factsOf(v.lane, v.row, reposOf(await loopTexts(here)), true), tabs: v.chatOnly ? tabs.filter((item) => item.key === "chat") : tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane, overview,
       chat: chatData(relay, place), picks: pickRows(offered(v.text)),
       rail: { state, deliveries, ask: askFor(v.lane, v.row, place, releaseBase), acts: v.acts } };

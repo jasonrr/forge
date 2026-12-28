@@ -993,6 +993,22 @@ test("Track: chat includes the overview and links to each destination", async ()
   for (const tab of ["plan", "design", "terminal", "pr"]) assert.ok(under(overview).some((n) => n.tag === "a" && n.props.href === at(tab)), tab);
 });
 
+test("Track: Overview errors and code warnings are in the visible Overview once", async () => {
+  const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", kind: "claude" };
+  for (const tab of ["chat", "design", "plan", "overview"]) {
+    const data = await trackData({ tab }, { relays: [RELAY] });
+    data.overview.error = "Plan could not be read.";
+    data.error = ["overview", "plan"].includes(tab) ? data.overview.error : tab === "design" ? "Design could not be read." : null;
+    data.codeChanged = true;
+    const list = trackTree(data), aside = under(one(list, "aside", "toverview"));
+    assert.equal(aside.filter((n) => n.props.class === "note" && txt(n) === data.overview.error).length, tab === "plan" ? 0 : 1, tab);
+    assert.equal(list.filter((n) => n.props.class === "note" && txt(n) === data.overview.error).length, 1, tab);
+    if (tab === "overview") assert.equal(aside.filter((n) => "data-code-warning" in n.props && !n.props.hidden).length, 1);
+    else assert.equal(list.filter((n) => "data-code-warning" in n.props && !n.props.hidden).length, 1, tab);
+    if (tab === "design") assert.equal(list.filter((n) => n.props.class === "note" && txt(n) === data.error).length, 1);
+  }
+});
+
 test("Track: a free reply to a chat question uses the composer slot", async () => {
   const data = await trackData({ tab: "chat" }, { relays: [{ id: "ab12cd34", cwd: "/w/feat-x", state: "idle", kind: "claude" }] });
   data.rail.ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: ["One"] }] } };
