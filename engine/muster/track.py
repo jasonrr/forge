@@ -1623,7 +1623,12 @@ def end(card, reason, wait=0):
 
     with launcher.launch_lock(runs.run_dir(card), wait=wait):  # mark_retired writes run.json under it
         with stopping.locked(card):
-            cleanup.mark_retired(card, reason)
+            if cleanup.mark_retired(card, reason):
+                at = time.time()
+                journal_pr(card, at)
+                live = sum(1 for one in sessions(card) if not one.get("gone") and not one.get("ended"))
+                journal.write(card, "retired", at=at, reason=reason, state=(journal.last(card, "state") or {}).get("state"),
+                              live=live)
             inbox.end_asks(card)
             for req in decisions.for_run_card(card):
                 if req["status"] == "answered" and not req.get("release") and req["kind"] in ("question", "permission", "feedback", "build"):

@@ -16,6 +16,7 @@ from muster import (
     core,
     decisions,
     inbox,
+    journal,
     launcher,
     multiplexers,
     release,
@@ -604,6 +605,58 @@ def test_a_status_read_writes_no_journal(run, monkeypatch):
     monkeypatch.setattr(status, "commit_times", lambda run: [])  # nor is this one
     assert [row["card"] for row in status.snapshot(NOW)["runs"]] == [CARD]
     assert not (runs.run_dir(CARD) / "journal.jsonl").exists()
+
+
+def retired_lines():
+    return [{key: value for key, value in line.items() if key != "at"} for line in journal_lines("retired")]
+
+
+def all_lines():
+    return [json.loads(line) for line in (runs.run_dir(CARD) / "journal.jsonl").read_text().splitlines()]
+
+
+def test_a_retire_logs_the_row_state_before_it_and_the_live_sessions(run):
+    session("a")
+    session("b", gone=True)
+    session("c", ended=True)
+    journal.write(CARD, "state", state="waiting")
+    track.end(CARD, "archived by hand")
+    assert retired_lines() == [{"kind": "retired", "reason": "archived by hand", "state": "waiting", "live": 1}]
+    track.end(CARD, "archived by hand")
+    assert len(journal_lines("retired")) == 1
+
+
+def test_a_retire_with_no_row_state_logged_says_none(run):
+    track.end(CARD, "archived by hand")
+    assert retired_lines() == [{"kind": "retired", "reason": "archived by hand", "state": None, "live": 0}]
+
+
+def test_a_merge_saved_before_a_retire_is_logged_before_it(run):
+    journal.write(CARD, "pr", reading={"state": "ready"})
+    core.save_json(runs.run_dir(CARD) / "pr.json", {"at": NOW, "state": "merged", "number": 3, "url": "u", "head": "h3"})
+    track.end(CARD, "archived by hand")
+    assert [(line["kind"], (line.get("reading") or {}).get("state")) for line in all_lines()] == [
+        ("pr", "ready"), ("pr", "merged"), ("retired", None)]
+
+
+def test_a_merge_first_read_by_the_retiring_sweep_is_logged_before_the_retire(home, monkeypatch):
+    wt = home / "wt"
+    wt.mkdir()
+    make(CARD, wt)
+    monkeypatch.setattr(decisions, "read_checks", lambda *a, **k: None)
+    monkeypatch.setattr(core, "run", Gh([pull(3)]))
+    track.sweep(NOW)
+    monkeypatch.setattr(core, "run", Gh([pull(3, "MERGED")]))
+    wt.rmdir()
+    track.sweep(NOW + decisions.CHECKS_OLD)
+    assert [(line["kind"], (line.get("reading") or {}).get("state")) for line in all_lines()
+            if line["kind"] in ("pr", "retired")] == [("pr", "ready"), ("pr", "merged"), ("retired", None)]
+
+
+def test_a_journal_that_cannot_be_written_leaves_the_retire(run):
+    (runs.run_dir(CARD) / "journal.jsonl").mkdir()
+    track.end(CARD, "archived by hand")
+    assert runs.load(CARD)["retired"]["archived"] is True
 
 
 def test_a_run_whose_worktree_is_gone_is_archived(home, monkeypatch):
