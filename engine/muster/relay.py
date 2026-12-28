@@ -382,8 +382,8 @@ class Handler(socketserver.StreamRequestHandler):
             try:
                 if op == "assistant_tool" and (not relay.proc or peer_pid(self.connection) != relay.proc.pid):
                     return self.reply(no("This tool request did not come from the assistant."))
-                if op == "assistant_review" and peer_pid(self.connection) != server_pid(sockets() / "serve.sock"):
-                    return self.reply(no("This review request did not come from the engine sweep."))
+                if op in ("assistant_review", "answer") and peer_pid(self.connection) != server_pid(sockets() / "serve.sock"):
+                    return self.reply(no("This request did not come from the engine server."))
             except OSError:
                 return self.reply(no("The assistant request could not be verified."))
         answer = relay.handle(request)
@@ -572,12 +572,14 @@ class Relay:
 
     @staticmethod
     def late(entry):
-        return bool((entry.get("form") or {}).get("late"))
+        return "worker_message" in entry or bool((entry.get("form") or {}).get("late"))
 
     def end_requests(self, how, only=None):
-        for token in [t for t, r in self.open.items() if only is None or only(r)]:
+        tokens = [t for t, r in self.open.items() if only is None or only(r)]
+        for token in tokens:
             del self.open[token]
             self.emit("request-ended", request=token, how=how)
+        return bool(tokens)
 
     def op_offer(self, token, how, link=None):  # lock held: the check and the change are one step, so an offer starts once
         # link: Home's own address of what started, which the card then leads to
@@ -698,7 +700,7 @@ class Relay:
         elif method == "$/cancel_request":
             rid = params.get("requestId", params.get("id"))
             with self.lock:
-                self.end_requests("elsewhere", lambda r: r["rpc"] == rid)
+                self.end_requests("elsewhere", lambda r: "rpc" in r and r["rpc"] == rid)
                 self.refresh()
         elif "id" in message:
             callback = self.pending.pop(message["id"], None)
@@ -743,7 +745,7 @@ class Relay:
             self.emit("update", update=update, **({"pictures": kept} if kept else {}))
             done = update.get("toolCallId")
             if done and update.get("status") in ("completed", "failed"):
-                self.end_requests("elsewhere", lambda r: r["tool"] == done)
+                self.end_requests("elsewhere", lambda r: r.get("tool") == done)
                 self.refresh()
 
     def own_turn(self, update):  # lock held
@@ -828,7 +830,7 @@ class Relay:
         if self.assistant_scope:
             from . import assistant_tools
 
-            self.assistant_instruction = None if review else assistant_tools.instruction(self.assistant_scope, text)
+            self.assistant_instruction = assistant_tools.instruction("general", text) if self.assistant_scope == "general" else None
             self.assistant_review = review
         if not self.call("session/prompt", {"sessionId": self.session, "prompt": [{"type": "text", "text": text}, *blocks]}, self.turn_ended):
             self.assistant_instruction = self.assistant_review = None
@@ -884,7 +886,7 @@ class Relay:
     def answer_by_message(self, q):  # lock held
         # A message cannot answer a question opened after Send or discard picks made on its card.
         def answers(r):
-            return self.late(r) and not r["form"]["content"] and r["messages"] < int(q.rsplit("-", 1)[1])
+            return "form" in r and self.late(r) and not r["form"]["content"] and r["messages"] < int(q.rsplit("-", 1)[1])
 
         for entry in self.open.values():
             if answers(entry):
@@ -975,7 +977,7 @@ class Relay:
         with self.lock:
             if self.ending or not self.turn or self.cancellation:
                 return no("The assistant has no active turn.")
-            review, turn = self.assistant_review, self.turns
+            review, turn, messages = self.assistant_review, self.turns, self.messages
             instruction = None
             if request.get("tool") == "forge_message" and request.get("args") == {}:
                 # Consume before the call. A lost reply cannot authorize a second send.
@@ -986,6 +988,17 @@ class Relay:
         finally:
             with self.lock:
                 self.assistant_tools -= 1
+        if message := answer.pop("worker_message", None):
+            with self.lock:
+                if self.ending or self.state == "gone" or not self.turn or self.cancellation or self.turns != turn or self.messages != messages:
+                    return no("The assistant’s worker message was superseded.")
+                self.end_requests("ended", lambda entry: "worker_message" in entry)
+                self.requests += 1
+                token = f"{self.epoch}-{self.requests}"
+                self.open[token] = {"worker_message": message}
+                self.emit("request", request=token, tool={"kind": "worker_message", "title": message},
+                          options=[{"kind": "allow_once", "name": "Send"}, {"kind": "reject_once", "name": "Cancel"}])
+                self.refresh()
         if start := answer.pop("start", None):
             with self.lock:
                 if self.ending or self.state == "gone" or not self.turn or self.cancellation or self.turns != turn:
@@ -995,6 +1008,25 @@ class Relay:
                 self.offer = {"offer": f"{self.epoch}-{self.requests}", **start}
                 self.emit("offer", **self.offer)
         return answer
+
+    def deliver_worker_message(self, message):
+        from . import assistant
+
+        text = "Delivery could not be confirmed."
+        try:
+            result = assistant.tool(self.assistant_scope, {"tool": "forge_message", "args": {}},
+                                    model=self.model, instruction=(self.assistant_scope, message))
+            text = result.get("text") or result.get("why")
+            if result.get("delivery") == "uncertain":
+                text = "Delivery could not be confirmed. " + (text or "")
+            elif result["ok"]:
+                text = text or "The worker’s inbox accepted the message."
+            else:
+                text = text or "The message was refused."
+        finally:
+            with self.lock:
+                self.assistant_tools -= 1
+                self.emit("notice", text=text)
 
     def assistant_wake(self, review):  # lock held
         from . import assistant, assistant_reviews
@@ -1017,7 +1049,8 @@ class Relay:
         if self.assistant_scope:
             if op == "assistant_tool":
                 return self.assistant_tool(request)
-            if op not in ("status", "send", "cancel", "unqueue", "offer", "assistant_review") and not (op == "end" and request.get("idle") is True):
+            worker_answer = op == "answer" and self.assistant_scope != "general"
+            if not worker_answer and op not in ("status", "send", "cancel", "unqueue", "offer", "assistant_review") and not (op == "end" and request.get("idle") is True):
                 return no("This action is unavailable in Forge Assistant.")
         with self.lock:
             if op == "assistant_review" and self.assistant_scope:
@@ -1080,6 +1113,7 @@ class Relay:
             if op == "cancel":
                 if not self.turn:
                     return no("no turn is running")
+                self.end_requests("ended", lambda entry: "worker_message" in entry)
                 for token, entry in list(self.open.items()):  # ACP: a cancelled turn answers each open request as cancelled
                     if self.late(entry):  # it outlives its turn, and the person did not cancel it
                         continue
@@ -1108,7 +1142,21 @@ class Relay:
             if op == "offer":
                 return self.op_offer(request.get("offer"), request.get("how"), request.get("link"))
             if op == "answer":
-                return self.op_answer(request.get("request"), request)
+                token = request.get("request")
+                if not self.assistant_scope:
+                    return self.op_answer(token, request)
+                entry = self.open.get(token) if isinstance(token, str) else None
+                allow = request.get("allow")
+                if not entry or "worker_message" not in entry:
+                    return no("That worker message is no longer open.")
+                if not isinstance(allow, bool) or "choice" in request:
+                    return no("Choose Send or Cancel.")
+                self.end_requests("allowed" if allow else "denied", lambda pending: pending is entry)
+                if allow:
+                    self.assistant_tools += 1
+                    threading.Thread(target=self.deliver_worker_message, args=(entry["worker_message"],), daemon=True).start()
+                self.refresh()
+                return {"ok": True}
         return no(f"unknown op {op!r}")
 
     def op_send(self, text, images=None):  # lock held
@@ -1132,6 +1180,8 @@ class Relay:
             self.gone_why = "its folder is gone"
             threading.Thread(target=self.kill, daemon=True).start()
             return no("its folder is gone")
+        if self.assistant_scope and self.end_requests("ended", lambda entry: "worker_message" in entry):
+            self.refresh()
         if self.queue:
             self.next_queued()
             if self.gone_why:

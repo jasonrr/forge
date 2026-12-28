@@ -296,3 +296,14 @@ def test_a_message_to_an_assistant_that_is_ending_opens_it_again(chats, threads)
 def test_project_report_registered():
     source = assistant.EXTENSION.read_text()
     assert '["forge_report"' in source and "how are we doing" in source.lower()
+
+
+def test_worker_answer_needs_serve_as_its_socket_peer(chats, monkeypatch):
+    _, run = chats
+    request = {"op": "answer", "request": "1-1", "allow": True}
+    # A client connecting directly to the relay isn't the engine server.
+    with monkeypatch.context() as patch:
+        patch.setattr(relay, "server_pid", lambda path: -1)
+        assert relay.ask(serve.sock(run), request) == relay.no("This request did not come from the engine server.")
+    # Serve forwards the person's request to the right relay, which rejects the stale token.
+    assert relay.call({**request, "id": run}) == relay.no("That worker message is no longer open.")

@@ -515,8 +515,18 @@ class Handler(socketserver.StreamRequestHandler):
             return self.reply({"ok": True})
         if not isinstance(id, str) or not ID.fullmatch(id) or (entry := relay.registry(id)) is None:
             return self.reply(no("no such relay"))
+        if op == "answer" and entry.get("assistant_scope"):
+            try:
+                pgid = os.getpgid(relay.peer_pid(self.connection))
+            except OSError:
+                return self.reply(no("cannot identify the person answering"))
+            for file in relay.folder().glob("assistant-*.json"):
+                other = relay.registry(file.stem) or {}
+                if (other.get("assistant_scope") and other.get("agent_pgid") == pgid
+                        and track.alive(other.get("pid"), other.get("started"))):
+                    return self.reply(no("an agent cannot answer for the person"))
         if scope := entry.get("assistant_scope"):
-            if op not in ("watch", "status", "send", "cancel", "unqueue", "offer"):
+            if op not in ("watch", "status", "send", "cancel", "unqueue", "offer") and not (op == "answer" and scope != "general"):
                 return self.reply(no("This action is unavailable in Forge Assistant."))
             if op == "send" and (entry.get("state") == "gone" or not track.alive(entry.get("pid"), entry.get("started"))):
                 opened = open_assistant(scope)

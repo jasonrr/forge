@@ -963,7 +963,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         if (stale()) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
         const send = path === "/chat/send", retry = path === "/chat/retry-review";
         if (retry && relay.review?.state !== "failed") return answer("This chat has no failed review to retry.");
-        if (!send && !retry && !["/chat/stop", "/chat/unqueue", "/chat/decline"].includes(path)) return answer("That action is unavailable in Forge Assistant.", 400);
+        if (!send && !retry && !(path === "/chat/answer" && scope !== "general") && !["/chat/stop", "/chat/unqueue", "/chat/decline"].includes(path)) return answer("That action is unavailable in Forge Assistant.", 400);
         if (sending.has(relay.id)) return answer("A message in this chat is still being sent.");
         sending.add(relay.id);
         let held = true;
