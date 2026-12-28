@@ -232,6 +232,11 @@ function inPage(width, label) {
       for (const e of row.querySelectorAll("a[href], button")) if (e.checkVisibility() && !e.disabled && !e.closest(".hopen :is(p, dd, li)")) {
         e.scrollIntoView({ block: "center", inline: "center" }); // to the middle: at the list's right edge an overlay scroll bar lies over it for a moment
         const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        if (e.matches(".hrow .hact .hb,.his .hb")) {
+          const style = getComputedStyle(e), face = b.height - parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth);
+          if (b.height < 44 || face !== 30 || style.boxShadow !== "none") out.push("row button size: " + e.textContent + " " + b.height + "/" + face);
+        }
+        if (e.matches(".hrow .hmore,.hdn .hmore") && (b.height < 44 || b.width < 44)) out.push("small disclosure: " + e.textContent);
         if (!visible(e) || !(hit === e || e.contains(hit))) out.push("u: a tap on " + name(e) + " '" + (e.textContent.trim() || e.ariaLabel) + "' of " + (row.dataset.row ?? "a repository") + " hits " + (hit ? name(hit) : "nothing"));
       }
       if (other) row.classList.remove("cur");
@@ -409,6 +414,7 @@ async function main() {
         await until(must.map(present).join(" && "));
         for (const sel of must) if (!(await run(present(sel)))) lines.push(width + " " + label + ": not drawn: " + sel);
         if (label === "home" && !await run("document.querySelector('.hrow[data-row*=c9] .hstatus')?.checkVisibility()")) lines.push(width + " home: missing working status");
+        if (label === "home" && !await run("[...document.querySelectorAll('.hrow .hmore')].every((b) => b.closest('.hprogress') && b.textContent.trim())")) lines.push(width + " home: disclosure is not the status");
         if (label === "home") await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
         // terminal-browser puts this rule in every page (SELECT_PICKER_PRELOAD of terminal-browser 0.19.0), and such a select lays out its words and its arrow by its own display. A constructed sheet: the CSP refuses a <style>.
         if (label === "terminal start") await run("(() => { const s = new CSSStyleSheet(); s.replaceSync('select, ::picker(select) { appearance: base-select !important }'); document.adoptedStyleSheets = [s]; })()");
@@ -1070,7 +1076,7 @@ async function main() {
       if (got.out.length) lines.push(width + " floor, selected: " + got.out.length + " buttons stick out of their token, by up to " + Math.max(...got.out) + " px");
       if (width >= 1336 && got.cut.length) lines.push(width + " floor, selected: a button's words are cut: " + got.cut.join(", "));
       // Beside its button a status word is whole or wrapped out of sight, never cut to a letter, and never out of sight where it has room.
-      const words = await run("[...document.querySelectorAll('.ftok .fst>b')].filter((e) => e.checkVisibility() && e.textContent).filter((e) => { const r = document.createRange(); r.selectNodeContents(e); const t = r.getBoundingClientRect(), b = e.getBoundingClientRect(); return t.top >= b.bottom - 1 ? t.width <= b.width : t.width > b.width + 0.05; }).map((e) => e.textContent)"); if (words.length) lines.push(width + " floor, selected: a status word is cut, or not drawn with room for it: " + words); }
+      const words = await run("[...document.querySelectorAll('.ftok .fst>.hstatus')].filter((e) => e.checkVisibility() && e.textContent).filter((e) => { const r = document.createRange(); r.selectNodeContents(e); const t = r.getBoundingClientRect(), b = e.getBoundingClientRect(); return t.top >= b.bottom - 1 ? t.width <= b.width : t.width > b.width + 0.05; }).map((e) => e.textContent)"); if (words.length) lines.push(width + " floor, selected: a status word is cut, or not drawn with room for it: " + words); }
     // At 1100 px Space on a token of the right-most column that has a track brings it beside the peek, and it stays in sight when the peek closes. The seed's right columns hold no track, so c9 asks for its merge, which puts it in Merge, for the walks that need one.
     asks(true); await seeded.hooks.onChange();
     await size(1100, 900); await go("/?view=floor", "document.querySelector(\".ftok[data-row*='c9']\")?.dataset.column === '4'");
@@ -1148,7 +1154,7 @@ async function main() {
       await sure("a finger on a token at rest, " + dx + " px from its edge", "!!document.querySelector('.track') && !document.querySelector('.hopen') && !__sent");
     }
     await go("/?view=floor", "!!document.querySelector('.ftok')"); await toRow("c9");
-    const small = await run("[...document.querySelectorAll('.ftok.cur .hact :is(.hb, .hmore)')].map((b) => b.getBoundingClientRect()).map((b) => Math.round(b.width) + 'x' + Math.round(b.height)).filter((s) => +s.split('x')[0] < 28 || +s.split('x')[1] < 36)");
+    const small = await run("[...document.querySelectorAll('.ftok.cur :is(.hact .hb, .hmore)')].map((b) => b.getBoundingClientRect()).map((b) => Math.round(b.width) + 'x' + Math.round(b.height)).filter((s) => +s.split('x')[0] < 28 || +s.split('x')[1] < 36)");
     if (small.length) lines.push("floor: a control of a token is too small for a finger: " + small);
     asks(false); await seeded.hooks.onChange(); await send("Emulation.setTouchEmulationEnabled", { enabled: false }); await go("/?view=floor", "!!document.querySelector('.ftok')");
     // The selected token shows its button, and Enter presses it. A pointer over another one shows its own, and a click there opens it.

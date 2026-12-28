@@ -195,7 +195,8 @@ test("ListRow: one button, with the fields its form has today; the rest is in th
   assert.deepEqual(form.map((f) => [f.props.method, f.props.action, fields(f)]), [["post", "/answer", { id: "q1", repo: "/r/a" }]]);
   const b = shut.filter((n) => "data-do" in n.props);
   assert.deepEqual(b.map((n) => [n.props.class, n.props.name, n.props.value, txt(n)]), [["hb pri", "pick", "Merge", "Merge"]]);
-  assert.deepEqual(shut.filter((n) => "data-open" in n.props).map((n) => [n.props.class, n.props["data-open"], n.props["aria-expanded"], n.props["aria-label"]]), [["hmore", "run::x", "false", "More for X"]]);
+  assert.deepEqual(shut.filter((n) => "data-open" in n.props).map((n) => [n.props.class, n.props["data-open"], n.props["aria-expanded"], n.props["aria-label"]]), [["hmore hstatus", "run::x", "false", "Needs you, More for X"]]);
+  assert.equal(txt(one(shut, "hmore")), "Needs you");
   const open = draw(row, { open: true });
   assert.ok(!open.some((n) => "data-do" in n.props));
   assert.deepEqual(open.filter((n) => n.tag === "form").map((f) => f.props.action), ["/answer", "/answer", "/stop"]);
@@ -397,13 +398,13 @@ test("idle repositories stay visible on List and Floor", () => {
 
 const token = (list, key) => { const n = tokens(list).find((x) => x.props["data-row"] === key); return [n, ...walk(n.kids)]; }, dos = (l) => l.filter((n) => "data-do" in n.props), formsOf = (l) => l.filter((n) => n.tag === "form").map((f) => [f.props.action, fields(f)]);
 test("a token has three lines: the title, the status and the plan, what goes on or what is asked; no strip and no time", () => {
-  const list = floor(), says = (key) => ["hpn", "htt", "hnt"].map((c) => txt(one(token(list, key), c))), word = (key) => txt(one(token(list, key), "fst").kids.find((n) => n.tag === "b"));
+  const list = floor(), says = (key) => ["hpn", "htt", "hnt"].map((c) => txt(one(token(list, key), c))), word = (key) => txt(one(token(list, key), "hstatus"));
   assert.deepEqual(tokens(list).map((n) => [n.props["data-row"], n.props["data-lane"], n.props["data-line"], n.props["data-column"]]), [["w", "needs", 0, 0], ["ask", "needs", 0, 2], ["s", "needs", 0, 2], ["run::x", "needs", 0, 4], ["i", "needs", 0, 5]]);
   assert.ok(token(list, "run::x").findIndex((n) => has(n, "htt")) < token(list, "run::x").findIndex((n) => has(n, "fst")));
   assert.deepEqual([says("run::x"), says("w")], [["3/3", "X", "it waits"], ["no phase", "W", "Writing the guard"]]);
   assert.deepEqual([word("run::x"), word("w"), word("i"), one(token(list, "run::x"), "hgl").tag], ["Needs you", "Working", "Idle", "svg"]);
   assert.ok(!tokens(list).flatMap((n) => walk(n.kids)).some((n) => has(n, "hac") || has(n, "k-la")));
-  assert.ok("data-out" in one(token(list, "run::x"), "hpl").props); // what the key o opens; the token does not draw it (FLOOR_CSS)
+  assert.ok("data-out" in one(token(list, "run::x"), "hpl").props); // what the key o opens
   assert.deepEqual(list.filter((n) => has(n, "fvl")).map((n) => n.kids[0].props.class), ["p-y", "p-r", "p-y"]); // a valve is shut behind what waits for the person, and behind nothing else
   assert.ok(!list.some((n) => "style" in n.props)); // the CSP
 });
@@ -411,7 +412,7 @@ test("a token has three lines: the title, the status and the plan, what goes on 
 test("a token has the row's own button and form beside its status, where Enter finds it; its open part is the row's, under its line, with the row's key", () => {
   const merge = token(floor(), "run::x"), row = draw(FLOOR[0]), by = (l) => dos(l).map((n) => [n.props.class, n.props.value]);
   assert.deepEqual([formsOf(merge), by(merge)], [formsOf(row), by(row)]);
-  assert.equal(one(merge, "fst").kids.find((n) => n.tag === "b").props.title, "Needs you"); // the column can cut the word
+  assert.equal(one(merge, "hstatus").props.title, "Needs you"); // the column can cut the word
   assert.ok(dos(walk(one(merge, "fst").kids)).length === 1 && !merge.some((n) => has(n, "fgo")));
   const open = floor({}, { open: "ask" }), part = one(open, "fopen"), ask = token(open, "ask");
   assert.deepEqual([part.props["data-row"], one(walk(part.kids), "hopen").props["aria-label"], formsOf(walk(part.kids))], ["ask", "More for Ask", formsOf(draw(FLOOR[2], { open: true }))]);
@@ -421,7 +422,7 @@ test("a token has the row's own button and form beside its status, where Enter f
 test("only a release has its button on the token itself: once, and not while its open part has it", () => {
   const release = ROW(T("needs", "release", { phase: { at: 5, word: "Live" }, pr: { number: 847, draft: false, checks: "passed" }, line: "" }), { key: "rel", ask: { requests: [Q({ questions: [{ html: "<p>Release?</p>", multi: false, choices: [{ label: "Release now", href: "/release?id=q", hint: "", rec: true, disabled: false }] }] })] } });
   const of = (open) => token(floor({}, { home: HOME([release]), open }), "rel");
-  assert.deepEqual([txt(one(of(null), "fgo")), dos(of(null)).length, txt(one(of(null), "hnt"))], ["Release now", 1, ""]);
+  assert.deepEqual([txt(one(of(null), "fgo")), dos(of(null)).length, txt(one(of(null), "hnt"))], ["Release now", 1, "#847"]);
   assert.ok(!of("rel").some((n) => has(n, "fgo")) && !dos(of("rel")).length);
 });
 
@@ -663,7 +664,7 @@ test("row actions distinguish starting a review and preserve pending alternative
   assert.ok(draw(row, { open: true }).some((n) => n.tag === "button" && txt(n) === "Start review"));
   const pending = ROW(T("needs", "merge", { pr: { number: 7, checks: "running" } }), { ask: { requests: [Q()] } });
   const list = floor({}, { home: HOME([pending]), open: pending.key });
-  assert.ok(list.some((n) => n.tag === "b" && txt(n) === "Waiting for checks"));
+  assert.ok(list.some((n) => has(n, "hstatus") && txt(n) === "Waiting for checks"));
   assert.ok(list.some((n) => n.tag === "button" && n.props.value === "Merge" && n.props.disabled));
 });
 
@@ -671,6 +672,8 @@ test("Done shows an adverse outcome", () => {
   const row = ROW(T("done", null, { line: "Release failed: service unavailable" }), { lane: "done" });
   const list = page({ view: "done" }, { home: HOME([], { lanes: [{ key: "done", rows: [row] }] }) });
   assert.ok(list.some((n) => has(n, "hsb2") && txt(n) === row.t.line));
+  assert.equal(txt(one(list, "hstatus")), "Not live");
+  assert.ok(!list.some((n) => has(n, "hmore")));
 });
 
 test("a pending merge preserves other context without the generated ready claim", () => {

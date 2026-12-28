@@ -76,7 +76,7 @@ Under 900 px the width alone rules: the rail has icons only and its button is no
 
 ## A row and its open part
 
-A row shows its status along the left edge and the current phase in a strip of chevrons. Its action buttons share a width at each screen size. A row (`ListRow`) is a grid of the facts in `t`; as its list narrows the columns go in this order: Issue, Runs in, the label over the activity strip, PR (`LIST_CSS` in `page.js`). Where the PR column is gone the row's quiet line has the link (`.hpl`); a phone has it in the last line. On a phone every closed row has the same three lines, with its button and its chevron side by side.
+A Home row keeps its main action centered on the right. The button face is 30 px high and its tap area is 44 px high. Below 800 px of list space, status, progress, activity and metadata move below the title. On phones the action sits beside the title and branch, with progress and metadata on separate lines below. Where details are available the status and chevron are one button. The open part shares the row highlight. On Floor the open part names its track below the repository line.
 
 An answer that did not arrive (`deliveries`) is said in the quiet line of the closed row.
 
