@@ -111,6 +111,10 @@ class CommandError(Exception):
         self.stdout, self.stderr = stdout, stderr
 
 
+class CommandTimeout(CommandError):
+    """The command ran out of time, possibly before it started."""
+
+
 class LaunchError(Exception):
     """A launch precondition or readback failed; the message says which."""
 
@@ -159,7 +163,7 @@ def run(argv, env=None, timeout=300, cwd=None, *, keep_newlines=False, result=No
     if (deadline := DEADLINE.get()) is not None:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise CommandError("Command deadline reached")
+            raise CommandTimeout("Command deadline reached")
         timeout = min(timeout, remaining)
     with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=cwd,
                           start_new_session=True) as proc:
@@ -179,9 +183,9 @@ def run(argv, env=None, timeout=300, cwd=None, *, keep_newlines=False, result=No
             except subprocess.TimeoutExpired:  # a grandchild that left the group (setsid) holds the pipes
                 proc.wait()
                 out, err = b"", b""
-            raise CommandError(SECRET.sub("[redacted]", f"{' '.join(argv[:3])}: no answer in {timeout} s"),
-                               stdout=SECRET.sub("[redacted]", decoded(out or b"", "replace")),
-                               stderr=SECRET.sub("[redacted]", decoded(err or b"", "replace"))) from None
+            raise CommandTimeout(SECRET.sub("[redacted]", f"{' '.join(argv[:3])}: no answer in {timeout} s"),
+                                 stdout=SECRET.sub("[redacted]", decoded(out or b"", "replace")),
+                                 stderr=SECRET.sub("[redacted]", decoded(err or b"", "replace"))) from None
     if result is not None:
         result["returncode"] = proc.returncode
     if proc.returncode != 0:

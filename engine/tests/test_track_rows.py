@@ -39,10 +39,52 @@ def got(run, presence="available"):
     return a["state"], a["actor"], a["why"]
 
 
+@pytest.mark.parametrize("state", ["asking", "working"])
+@pytest.mark.parametrize("reading", ["merged", "enrolling", "deploying", "closed", "unavailable", "unknown", "removed"])
+def test_active_session_first(run, monkeypatch, state, reading):
+    session("a", state)
+    presence = reading if reading in ("removed", "unavailable", "unknown") else "available"
+    if reading in ("enrolling", "deploying"):
+        run["repo"] = "o/r"
+        config.settings.update(repos=["o/r=/c@main"], deploy_branch=["o/r=production"])
+        if reading == "deploying":
+            monkeypatch.setattr(release, "of", lambda card: {"number": 7, "state": "deploying", "branch": "production", "sha": "c7", "base": "main"})
+        reading = "merged"
+    if presence == "available":
+        pr(reading)
+    row = track.answer(run, NOW, presence)
+    assert row["state"] == ("ended" if presence == "removed" else state)
+    if presence == "available":
+        assert all(f"PR #7 {reading}" in row[key] for key in ("text", "why"))
+    else:
+        assert track.reply_to(run, NOW, presence) is None and track.approve_of(run, NOW, presence) is None
+
+
+@pytest.mark.parametrize("reading", ["merged", "closed"])
+def test_delivery_keeps_pr(run, monkeypatch, reading):
+    from muster import decisions
+
+    run.update(repo="o/r", kind=track.KIND)
+    session("a", "asking", session="a", ask={"held": True})
+    pr(reading)
+    native = {"id": "q", "session": track.session_name({"session_id": "a"}), "hook_binding": True, "created_at": NOW,
+              "answer": True, "delivery": {"phase": "sending", "reason": "Sending"}}
+    monkeypatch.setattr(decisions, "for_run_card", lambda card: [native])
+    row = status.ours(CARD, run, runs.run_dir(CARD) / "run.json", NOW, "available")
+    assert row["actor"] == "engine"
+    assert row["text"] == row["why"] == f"Sending · PR #7 {reading}"
+
+
+def test_unknown_before_ended_session(run):
+    session("a", gone=True)
+    state, actor, why = got(run, "unknown")
+    assert (state, actor) == ("unknown", "nobody") and "retry" in why.lower()
+
+
 def test_merged(run):
-    session("a", "working")
+    session("a")
     pr("merged")
-    assert got(run) == ("merged", "cleanup", "merged · PR #7")
+    assert got(run) == ("merged", "human", "merged · PR #7")
     assert track.answer(run, NOW)["text"] == "Merged · PR #7"
 
 
@@ -53,7 +95,7 @@ def test_merged_waits_for_the_release_pass(run):
     assert got(run) == ("merged", "nobody", "merged · waiting for the release pass")
 
     config.settings["release_rule"] = ["o/r=never"]
-    assert got(run) == ("merged", "cleanup", "merged · PR #7")
+    assert got(run) == ("merged", "human", "merged · PR #7")
 
 
 OFF = "The worktree is on detached HEAD. Expected branch feat/x"
@@ -266,16 +308,16 @@ def test_two_sessions(run):
 
 @pytest.mark.parametrize("state, owned, row, text", [
     ("merged", True, ("merged", "nobody", "merged · waiting for the release pass"), "PR #7 merged · waiting for the release pass"),
-    ("asked", True, ("merged", "cleanup", "merged"), "Merged · PR #7"),  # no request of its own is open
-    ("held", False, ("merged", "cleanup", "merged"), "⏸ PR #7 merged · held for later"),
-    ("rolled-back", False, ("merged", "cleanup", "merged"), "↩️ Rolled back · PR #7 · reverted on production"),
+    ("asked", True, ("merged", "human", "merged"), "Merged · PR #7"),  # no request of its own is open
+    ("held", False, ("merged", "human", "merged"), "⏸ PR #7 merged · held for later"),
+    ("rolled-back", False, ("merged", "human", "merged"), "↩️ Rolled back · PR #7 · reverted on production"),
     ("unreleased", False, ("not-released", None, "merged, not released"), "⏸ PR #7 merged · not released"),
     ("deploying", True, ("releasing", "engine", "releasing"), "🚀 PR #7 released to production · following the deploy"),
     ("released", False, ("live", "cleanup", "live"), "✅ PR #7 released to production · not checked live"),
     ("not-live", True, ("not-live", "human", "not live: your decision"), "⚠️ Not live · PR #7 on production"),
     ("not-live", False, ("not-live", None, "not live"), "⚠️ Not live · PR #7 on production"),
-    ("never", False, ("merged", "cleanup", "merged · PR #7"), "Merged · PR #7"),
-    ("closed", False, ("merged", "cleanup", "merged · PR #7"), "Merged · PR #7")])
+    ("never", False, ("merged", "human", "merged · PR #7"), "Merged · PR #7"),
+    ("closed", False, ("merged", "human", "merged · PR #7"), "Merged · PR #7")])
 def test_a_merged_pull_request_reads_its_release(run, monkeypatch, state, owned, row, text):
     change = {"card": CARD, "number": 7, "sha": "c7", "state": state, "branch": "production", "base": "main", "deploy": None}
     monkeypatch.setattr(release, "of", lambda card: change)
@@ -283,7 +325,7 @@ def test_a_merged_pull_request_reads_its_release(run, monkeypatch, state, owned,
     pr("merged")
     assert got(run) == row and track.answer(run, NOW, "available")["text"] == text
     pr("merged", number=8)  # the worktree's next pull request: the change before it shows until it is settled
-    assert got(run) == (row if owned else ("merged", "cleanup", "merged · PR #8"))
+    assert got(run) == (row if owned else ("merged", "human", "merged · PR #8"))
     pr("draft", number=8)
     assert got(run)[0] == "waiting"
     run["worktree"] = None

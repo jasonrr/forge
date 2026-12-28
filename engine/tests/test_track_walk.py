@@ -5,6 +5,7 @@ story reads each state through `status.snapshot()`. test_every_row_was_walked fa
 """
 import io
 import json
+import os
 import signal
 import subprocess
 import threading
@@ -128,10 +129,20 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys, request):
     moved = wt.with_name("moved")
     wt.rename(moved)
     track.sweep()
+    assert seen(card, "working", "session")["worktree_presence"] == "unavailable"
+    clock[0] += track.QUIET
     row = seen(card, "unavailable", "human")
     assert row["worktree_presence"] == "unavailable" and row["worktree_own"] is False
     replies(box, card, False)
     moved.rename(wt)
+    with monkeypatch.context() as patch:
+        def timeout(*args, **kwargs):
+            raise core.CommandTimeout()
+        patch.setattr(track, "git_path", timeout)
+        row = seen(card, "unknown", "nobody")
+        assert row["worktree_presence"] == "unknown" and not row["reply"] and not row["approve"]
+    assert seen(card, "quiet", "nobody")["worktree_presence"] == "available"
+    agent_hook(monkeypatch, wt, "prompt", "s1", address=ADDRESS)
     assert seen(card, "working", "session")["worktree_presence"] == "available"
 
 
@@ -200,6 +211,7 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys, request):
     mux.alive = True  # its agent lives, so the sweep does not end the session: the note can be sent
     agent_hook(monkeypatch, wt, "stop", "s3", address=ADDRESS)
     runs.flush()
+    os.utime(runs.runs_dir() / "flush.lock", (clock[0], clock[0]))  # use the walk’s clock for the flush too
     assert seen(card, "ready", "nobody")["why"] == "PR #3 is not ready to merge: its checks still run"
     [held] = [r for r in status.snapshot()["requests"] if r["kind"] == "build"]
     assert held["unready"]["why"] == "its checks still run" and tap(held)["status"] == "open" and gh.merges == []
@@ -221,7 +233,7 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys, request):
     assert tap(fresh)["status"] == "done" and len(gh.merges) == 1
     clock[0] += 180
     runs.flush()
-    seen(card, "merged", "cleanup")
+    seen(card, "merged", "human")
     assert [r for r in decisions.read_all(False) + decisions.read_all(True) if r["kind"] == "release"] == []
 
     sh("git", "-C", str(main), "worktree", "remove", "--force", str(wt))
@@ -360,6 +372,7 @@ def ships(standalone_home, tmp_path, monkeypatch, capsys):
 def passes(s, seconds=180):
     s["clock"][0] += seconds
     runs.flush()
+    os.utime(runs.runs_dir() / "flush.lock", (time.time(), time.time()))
 
 
 def asked(card, choice):

@@ -182,9 +182,13 @@ def ours(card, rec, file, now, presence=None):
                            if r.get("hook_binding") and r.get("session") == session
                            and r["created_at"] >= asking.get("at", 0)), None)
             if native and native.get("answer") and (outcome := native.get("delivery")):
-                reason = core.display(outcome.get("reason") or "")
+                reason = core.display(outcome.get("reason") or "") + track.pr_note(pr)
                 actor = "engine" if outcome["phase"] in ("waiting", "sending") else "nobody"
                 a = {**a, "text": reason, "why": reason, "actor": actor}
+    if minutes := unchecked(now):
+        warning = f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
+        a["text"] += warning
+        a["why"] += warning
     return {"card": card, "repo": rec["repo"], "clone": rec.get("clone") or launch.get("clone"), "branch": rec.get("branch") or launch.get("branch"),
             "base": rec.get("base") or launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"), "pane": None,
             "multiplexer": None, "agent": last.get("agent"), "locked_in": False, "role": None, "state": a["state"],

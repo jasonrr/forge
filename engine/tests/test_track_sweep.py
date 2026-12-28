@@ -535,6 +535,39 @@ def state_line(at=NOW):
     return {"kind": "state", "at": at, "state": got["state"], "actor": got["actor"]}
 
 
+@pytest.mark.parametrize("age", [None, 299, 300])
+def test_inactive_closed_pr_and_last_flush(run, monkeypatch, age):
+    session("a", "stopped", 500)
+    monkeypatch.setattr(core, "run", Gh([pull(3, "CLOSED")]))
+    monkeypatch.setattr(status, "commit_times", lambda run: [])
+    monkeypatch.setattr(status, "worktree_own", lambda card, path: True)
+    track.sweep(NOW)
+    before = journal_lines("state")
+    if age is not None:
+        lock = runs.runs_dir() / "flush.lock"
+        lock.touch()
+        os.utime(lock, (NOW - age, NOW - age))
+    [row] = status.snapshot(NOW)["runs"]
+    assert row["state"] == "waiting" and before == journal_lines("state")
+    for key in ("text", "why"):
+        assert "stopped" in row[key] and "PR #3 closed" in row[key]
+        assert ("muster flush" in row[key]) == (age == 300)
+
+
+@pytest.mark.parametrize("failure", ["deadline", "timeout", "exit"])
+def test_git_failure_then_recovery(run, monkeypatch, failure):
+    def fail(*args):
+        if failure == "exit":
+            raise core.CommandError()
+        with core.limited(deadline=0 if failure == "deadline" else None):
+            core.run(["sleep", "1"], timeout=0)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(track, "git_path", fail)
+        assert track.worktree_presence(run) == ("unavailable" if failure == "exit" else "unknown")
+    assert track.worktree_presence(run) == "available"
+
+
 def test_the_journal_has_each_change_of_row_state(run, monkeypatch):
     session("a", "stopped", 5, None, session="s1")
     sweep_with(monkeypatch, Mux(None))

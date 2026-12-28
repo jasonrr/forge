@@ -95,11 +95,9 @@ def delivery_sessions(card):
 
 QUIET = 900
 IDLE = 86400
-# the first seven are a merged pull request's, by its change in the release record (released); ("merged", "cleanup") is also
-# the row of one with no change there
-ROWS = (("merged", "human"), ("merged", "nobody"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
+ROWS = (("merged", "human"), ("merged", "nobody"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
         ("not-live", "human"), ("not-live", "engine"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("wrapping", "nobody"), ("ready", "nobody"), ("ready", "human"),
-        ("unavailable", "human"), ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
+        ("unavailable", "human"), ("unknown", "nobody"), ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
 ACTORS = dict(ROWS)
 
 
@@ -195,6 +193,8 @@ def worktree_presence(run):
             link = json.loads((git_dir / core.CARD_FILE).read_text())
             if link.get("card") == card and (git_dir / "muster-card.nonce").read_text().strip() == nonce:
                 return "available"
+    except core.CommandTimeout:
+        return "unknown"
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, core.CommandError):
         pass
     return "unavailable"
@@ -265,7 +265,10 @@ def released(run, pr):
     n = change["number"]
     text = said[1] if said else (f"PR #{n} merged · the release is your decision" if actor == "human"
                                  else f"PR #{n} merged · it cannot be released yet" if actor == "nobody" else f"Merged · PR #{n}")
-    return {"state": state, "actor": actor, "why": states.why(state, actor) or "not live", "text": text}
+    why = states.why(state, actor) or "not live"
+    if state == "merged" and actor == "cleanup":
+        actor = "human"
+    return {"state": state, "actor": actor, "why": why, "text": text}
 
 
 WRAP = 3600  # how long helpers or commands that never end hold a run at wrapping: longer than a branch review takes
@@ -346,6 +349,10 @@ def answer(run, now, presence=None, only=None):
     return answer_with_session(run, found, now, pr, presence)[0]
 
 
+def pr_note(pr):
+    return f" · PR #{pr['number']} {pr['state']}" if pr.get("state") in ("merged", "closed") else ""
+
+
 def answer_with_session(run, found, now, pr, presence):
     from . import decisions, progress  # lazy: both import runs
 
@@ -355,23 +362,25 @@ def answer_with_session(run, found, now, pr, presence):
     tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
     days = int(age // IDLE)
     rest = ("idle", f"idle for {days} day{'' if days == 1 else 's'}" + tasks) if days >= 1 else ("quiet", f"quiet for {int(age // 60)} min" + tasks)
-    if got := released(run, pr):
-        return got, last
-    if pr.get("state") == "merged":
-        return {"state": "merged", "actor": "cleanup", "why": f"merged · PR #{n}", "text": f"Merged · PR #{n}"}, last
     presence = presence or worktree_presence(run)
-    if presence == "unavailable":
-        return {"state": "unavailable", "actor": "human", "why": UNAVAILABLE, "text": UNAVAILABLE}, last
-    if presence == "removed":
-        state, why = "ended", "ended"
-    elif last.get("state") == "asking" and not last.get("gone"):
+    if presence != "removed" and last.get("state") == "asking" and not last.get("gone"):
         ask = last.get("ask") or {}
         if ask.get("kind") == "approval":
             state, why = "asking", "the agent asks you to approve" + (f": {ask['text']}" if ask.get("text") else " a tool")
         else:
             state, why = "asking", "the agent asks you" + (f": {ask['text']}" if ask.get("text") else " a question")
-    elif working(last, now):
+    elif presence != "removed" and working(last, now):
         state, why = "working", (f"the agent reviews PR #{n}" if pr.get("state") == "ready" else "an agent is working") + tasks
+    elif got := released(run, pr):
+        return got, last
+    elif pr.get("state") == "merged":
+        return {"state": "merged", "actor": "human", "why": f"merged · PR #{n}", "text": f"Merged · PR #{n}"}, last
+    elif presence == "removed":
+        state, why = "ended", "ended"
+    elif presence == "unavailable":
+        state, why = "unavailable", UNAVAILABLE
+    elif presence == "unknown":
+        state, why = "unknown", "Git timed out checking the worktree. Muster will retry on the next check."
     elif held := wrapping(last, now, pr):
         state, why = "wrapping", held
     elif presence == "available" and (off := branch_refusal(run)):
@@ -402,6 +411,7 @@ def answer_with_session(run, found, now, pr, presence):
         state, why = "waiting", "the agent stopped and waits for your message" + tasks
     if state == "waiting" and (held := commanding(last, now)):
         state, why = "wrapping", held
+    why += pr_note(pr)
     return {"state": state, "actor": actor or ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}, last
 
 
