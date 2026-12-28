@@ -46,7 +46,7 @@ export function gate(req, { tailnet, allow, origins, names }) {
 // Every answer's policy. default-src 'none' blocks anything not named below; script-src and style-src 'self' let only Home's own scripts and styles run (no inline script or style anywhere);
 // img-src 'self' blob: loads only Home's own pictures; connect-src and form-action 'self' let a script fetch and post only to Home; base-uri 'none' stops an injected <base>;
 // frame-ancestors 'self' stops every other site framing Home. frame-src 'self' allows the sandboxed Design mockup. Only the app shell adds configured terminal origins.
-export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'";
+export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'";
 // Only an origin can go into frame-src. A wildcard or a semicolon could change the policy.
 const terminalMuxes = ["herdr-app", "tmux", "herdr"];
 function terminalOrigins(read) {
@@ -175,6 +175,12 @@ const CHAT = {
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
 const SHELL = { "/settings": "Settings", "/": "Home", "/backlog": "Backlog", "/done": "Done this week", "/assistant": "Assistant", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
 const APP_FILES = ["settings.js", "theme.js", "icons.js", "logic.js", "taps.js", "chat.js", "views.js", "motion.js", "main.js"];
+// Home's own icon, for a tab and for Home installed as an app. icon-full.png has no margin or corners: the system cuts its shape.
+const ICONS = { "/app/icon.svg": "image/svg+xml", "/app/icon.png": "image/png", "/app/icon-full.png": "image/png" };
+const MANIFEST = JSON.stringify({ name: "Forge", id: "/", start_url: "/", display: "standalone", icons: [
+  { src: "/app/icon.png", sizes: "512x512", type: "image/png" },
+  { src: "/app/icon-full.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+] });
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null, service = {}, repositories, probePort, readHome = fetchHome, readTerminal = () => "" }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   const machines = makeMachines({ links, read: readHome });
@@ -729,7 +735,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     }
     if (method === "GET" && SHELL[path]) {
       const frames = [...terminalOrigins(readTerminal).values()];
-      return { status: 200, csp: frames.length ? CSP.replace("frame-src 'self'", "frame-src 'self' " + frames.join(" ")) : CSP, body: layout(SHELL[path], '<div id="app"></div>', `<meta name="forge-boot" content="${esc(update?.state().boot ?? "")}"><script src="/app/theme.js"></script><link rel="stylesheet" href="/chat.css"><script type="module" src="/app/${path === "/settings" ? "settings" : "main"}.js"></script>`) };
+      return { status: 200, csp: frames.length ? CSP.replace("frame-src 'self'", "frame-src 'self' " + frames.join(" ")) : CSP, body: layout(SHELL[path], '<div id="app"></div>', `<meta name="forge-boot" content="${esc(update?.state().boot ?? "")}"><script src="/app/theme.js"></script><link rel="icon" type="image/svg+xml" href="/app/icon.svg"><link rel="apple-touch-icon" href="/app/icon-full.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/chat.css"><script type="module" src="/app/${path === "/settings" ? "settings" : "main"}.js"></script>`) };
     }
     if (method === "GET" && path === "/events") {
       const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
@@ -777,6 +783,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "GET" && path === "/vendor/htm-preact.mjs") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./vendor/htm-preact.mjs", import.meta.url), "utf8") };
     const appFile = method === "GET" ? /^\/app\/([a-z]+\.js)$/.exec(path)?.[1] : undefined;
     if (appFile && APP_FILES.includes(appFile)) return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./app/" + appFile, import.meta.url), "utf8") };
+    if (method === "GET" && Object.hasOwn(ICONS, path)) return { status: 200, headers: { "content-type": ICONS[path] }, body: readFileSync(new URL("." + path, import.meta.url)) };
+    if (method === "GET" && path === "/manifest.webmanifest") return { status: 200, headers: { "content-type": "application/manifest+json" }, body: MANIFEST };
     if (method === "GET" && path === "/favicon.ico") return { status: 204, body: "" }; // a browser asks for it on every load: no picture, and no 404 line in its log
     if (method === "GET" && path === "/home.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CSS };
     if (method === "GET" && path === "/chat.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CHAT_CSS };

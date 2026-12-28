@@ -238,7 +238,7 @@ test("serve: a target that is not a URL answers 400 and the server stays up", po
     assert.match(answer, /^HTTP\/1\.1 400 /);
     const nope = await fetch(`http://127.0.0.1:${p}/nope`);
     assert.equal(nope.status, 404);
-    const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'"; // no other site frames Home, and only Home's own scripts and styles load
+    const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'"; // no other site frames Home, and only Home's own scripts and styles load
     assert.equal(nope.headers.get("content-security-policy"), CSP);
     assert.equal((await fetch(`http://127.0.0.1:${p}/`)).headers.get("content-security-policy"), CSP);
   } finally { await s.close(); }
@@ -427,6 +427,21 @@ const open = async (app, req = EQ()) => {
   return { r, out, texts: () => out.map((o) => o[0]).join(""), close: () => closers.forEach((fn) => fn()) };
 };
 const dataOf = (text) => [...text.matchAll(/^event: piece\ndata: (.*)$/gm)].map((m) => JSON.parse(m[1]));
+
+test("the shell links a manifest and icons, and each file they name is served with its type", async () => {
+  const app = mk(fakeCore()), get = (path) => app(rq({ path }));
+  const shell = (await get("/")).body, manifest = await get("/manifest.webmanifest");
+  assert.match(shell, /<link rel="manifest" href="\/manifest.webmanifest">/);
+  assert.equal(manifest.headers["content-type"], "application/manifest+json");
+  const linked = [...shell.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]* href="([^"]+)"/g)].map((m) => ({ src: m[1] }));
+  assert.equal(linked.length, 2);
+  for (const { src, sizes } of [...linked, ...JSON.parse(manifest.body).icons]) {
+    const r = await get(src);
+    assert.equal(r.status, 200, src);
+    assert.equal(r.headers["content-type"], src.endsWith(".svg") ? "image/svg+xml" : "image/png");
+    if (sizes) assert.equal(`${r.body.readUInt32BE(16)}x${r.body.readUInt32BE(20)}`, sizes); // the PNG's own size
+  }
+});
 
 test("GET /favicon.ico answers 204, so a page load leaves no 404 in the browser's log", async () => {
   assert.equal((await mk(fakeCore())(rq({ path: "/favicon.ico" }))).status, 204);
@@ -725,7 +740,7 @@ test("serve: the stream head, the pieces, and the end when the reader leaves", p
     const r = await fetch(`http://127.0.0.1:${p}/s`, { signal: ac.signal });
     assert.equal(r.headers.get("content-type"), "text/event-stream");
     assert.equal(r.headers.get("cache-control"), "no-store");
-    assert.equal(r.headers.get("content-security-policy"), "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'");
+    assert.equal(r.headers.get("content-security-policy"), "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'");
     push("event: piece\ndata: {}\n\n");
     const reader = r.body.getReader();
     assert.match(new TextDecoder().decode((await reader.read()).value), /event: piece/);
