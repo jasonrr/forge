@@ -124,3 +124,8 @@ PR 0 (#1031):
 - T5 commits 49be751f, 4e6d99ac — deviation: the journal lines in `end` are guarded, so a session file that is not an object cannot stop an Archive (found in review); the second-call and counting cases are in one test — not fixed: none
 - T6 commit 9a3c86f1 — deviation: none; this three-line docs change had no reviewer of its own and is read by the branch review — not fixed: none
 - review commit e84fb24c — deviation: the sweep logs the `ended` row state for a run that is kept after its worktree is removed (the plan skipped every `ended`); a retire whose sessions cannot be counted is logged with no count — not fixed: https://github.com/jasonrr/forge/issues/1034
+
+PR 1 (#1047):
+
+- T1 commit aa1df428 — deviation: a successful empty process listing stays valid for callers such as Herdr cleanup. Failed commands still give an unknown reading — not fixed: none
+- T2 commit 51497576 — deviation: numeric payload preservation is tested on the relay because a native binding supplies its own proven owner — not fixed: none
