@@ -106,14 +106,41 @@ def test_only_codex(card, server, monkeypatch):
 def test_a_codex_started_by_hand_has_no_approve(card, server, monkeypatch, capsys):
     asks(monkeypatch, card, codex=None)
     assert of(card) is None and snap(card)["approve"] is None
+    assert "Answer in terminal" in snap(card)["text"] and "Bash: touch x" in snap(card)["text"]
     assert tap(card, "--allow") == 1 and server.calls == []
     assert capsys.readouterr().out.strip() == "Not sent: " + agent_inbox.NO_SERVER
 
 
-def test_a_command_too_long_to_show_whole(card, server, monkeypatch):
-    asks(monkeypatch, card, command="echo " + "a" * 400)   # the ask's text is cut at 300 characters
-    assert of(card) is None and snap(card)["approve"] is None
+def test_long_command_shows_redacted_tail_and_delivers_exactly(card, server, monkeypatch, capsys):
+    from tests.test_track_sessions import saved
 
+    prefix = "echo " + "a" * 310
+    secret = "abcdefghijklmnopqrstuvwxyz0123456789"
+    command = prefix + "\ncurl -H 'Authorization: Bearer " + secret + "' x\necho visible-tail"
+    asks(monkeypatch, card, command=command)
+    old = snap(card)["approve"]["id"]
+    assert "visible-tail" in snap(card)["approve"]["text"]
+    assert secret not in str(status.snapshot()) and command not in str(status.snapshot())
+    assert len(saved(card)["ask"]["text"]) == 300
+    asks(monkeypatch, card, command=command + " changed")
+    assert tap(card, "--allow", expect=old) == 1 and server.calls == []
+    assert "another command" in capsys.readouterr().out
+    assert tap(card, "--allow") == 0
+    assert server.calls == [("approve", "s1", None, command + " changed", "allow", "human")]
+    assert saved(card)["ask"] is None
+
+
+
+def test_missing_tool_cannot_be_approved(card, server, monkeypatch):
+    from tests.test_track_sessions import saved
+
+    asks(monkeypatch, card)
+    session = saved(card)
+    del session["ask"]["tool"]
+    core.save_json(track.session_dir(card["card"]) / "s1.json", session)
+    assert of(card) is None and snap(card)["approve"] is None
+    assert "Answer in terminal" in snap(card)["text"]
+    assert tap(card, "--allow") == 1 and server.calls == []
 
 def test_two_commands_have_two_ids(card, server, monkeypatch):
     asks(monkeypatch, card, command="touch x")
@@ -221,12 +248,12 @@ def test_a_reason_that_never_gets_in(card, server, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("answer, line", [
-    (("refused", "no live agent at this inbox"), "Not sent: the agent's session is gone"),
+    (("refused", "no live agent at this inbox"), "Not sent: the agent's session is gone. Answer in terminal"),
     (("refused", "no approval waits"), "Not sent: the agent has no approval open that Home can answer"),
     (("refused", "not the pending approval"),
      "Not sent: the agent asks for another command now. Look again before you answer"),
     (("refused", "more than one approval matches"),
-     "Not sent: more than one approval asks for this command. Answer it in the agent's terminal"),
+     "Not sent: more than one approval asks for this command. Answer in terminal"),
     (("uncertain", "no answer"), "Delivery could not be confirmed: look at the agent's terminal"),
 ])
 def test_what_the_server_answers_is_said(card, server, monkeypatch, capsys, answer, line):
@@ -234,6 +261,8 @@ def test_what_the_server_answers_is_said(card, server, monkeypatch, capsys, answ
     server.answer = answer
     assert tap(card, "--allow") == 1 and server.calls == [ALLOW]
     assert capsys.readouterr().out.strip() == line
+    from tests.test_track_sessions import saved
+    assert saved(card)["state"] == "asking"
 
 
 def test_an_approval_the_server_does_not_hold_is_not_answered(card, server, monkeypatch, capsys):
@@ -267,7 +296,7 @@ def test_the_session_is_gone(card, server, monkeypatch, capsys):
     asks(monkeypatch, card)
     server.served = False
     assert tap(card, "--allow") == 1 and server.calls == []
-    assert capsys.readouterr().out.strip() == "Not sent: the agent's session is gone"
+    assert capsys.readouterr().out.strip() == "Not sent: the agent's session is gone. Answer in terminal"
 
 
 def test_refusals(card, server, monkeypatch, capsys):

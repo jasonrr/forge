@@ -465,18 +465,17 @@ def approve_of(run, now, presence=None):
     text, sha, command = ask.get("text"), ask.get("sha"), ask.get("command")
     if (asking is None or asking.get("agent") != "codex" or not isinstance(asking.get("codex"), dict)
             or ask.get("kind") != "approval" or ask.get("held")
-            or not isinstance(text, str) or len(text) >= ASK_CUT  # cut: Home could show only its start
+            or not isinstance(text, str) or not isinstance(ask.get("tool"), str) or not ask["tool"]
             or not isinstance(sha, str) or not sha or not isinstance(command, str) or not command):
         return None
     return asking if session_owns_track(run["card"], asking) else None
 
 
 SERVER_SAYS = {  # what codex_server refuses an approve with, as Home says it
-    "no live agent at this inbox": "Not sent: the agent's session is gone",
+    "no live agent at this inbox": "Not sent: the agent's session is gone. Answer in terminal",
     "no approval waits": "Not sent: the agent has no approval open that Home can answer",
     "not the pending approval": "Not sent: the agent asks for another command now. Look again before you answer",
-    "more than one approval matches": "Not sent: more than one approval asks for this command. Answer it in the "
-                                      "agent's terminal",
+    "more than one approval matches": "Not sent: more than one approval asks for this command. Answer in terminal",
 }
 
 

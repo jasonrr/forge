@@ -1,5 +1,7 @@
 # Approve a Codex command from Home (#450)
 
+> Superseded in part (2026-12-28): the complete redacted command is shown for Approve; see `docs/decisions/2026-12-28-long-approvals.md`.
+
 > Superseded in part (2026-12-21): the key press and the screen read. The contract of `muster approve` stays: the id is a hash of the whole input, a command cut at 300 characters gets no Approve, Allow carries no message. Nothing is typed into an agent's terminal now: `docs/decisions/2026-12-20-agent-inbox-no-typed-input.md`.
 
 ## Problem
