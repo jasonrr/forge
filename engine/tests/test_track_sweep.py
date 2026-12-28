@@ -659,6 +659,13 @@ def test_a_journal_that_cannot_be_written_leaves_the_retire(run):
     assert runs.load(CARD)["retired"]["archived"] is True
 
 
+def test_a_session_file_that_is_no_object_leaves_the_retire(run):
+    track.session_dir(CARD).mkdir(parents=True, exist_ok=True)
+    (track.session_dir(CARD) / "z.json").write_text("[]")
+    track.end(CARD, "archived by hand")
+    assert runs.load(CARD)["retired"]["archived"] is True
+
+
 def test_a_run_whose_worktree_is_gone_is_archived(home, monkeypatch):
     card = card_on_board()
     make(card, home / "nowhere")
