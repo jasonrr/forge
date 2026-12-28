@@ -1079,25 +1079,38 @@ test("Track: the plan's count is the one of the list, also when only the run kno
 test("Track: what the foot of an open track holds", () => {
   const focus = { label: OPEN_AGENT, focus: { key: "k" } }, href = { label: OPEN_AGENT, cls: "btn", href: "/track?tab=chat" }, off = { label: OPEN_AGENT, off: NOT_IN_HERDR }, stop = { label: "Stop", post: "/stop" };
   const none = { reply: { questions: [] } }, noReply = { noReply: { card: "c", why: "w" } }, questions = { reply: { questions: [{ text: "q" }] } };
-  const foot = (open, ask, chat, more = {}) => footOf({ acts: open ? [stop, open] : [stop], ask, chat, edit: null, talks: false, ...more });
-  assert.deepEqual(foot(focus, none, true), { reply: none, message: false, open: focus });
-  assert.deepEqual(foot(focus, null, true), { reply: null, message: true, open: focus });
-  assert.deepEqual(foot(href, null, true), { reply: null, message: true, open: null });
-  assert.deepEqual(foot(href, none, true), { reply: none, message: false, open: href });
-  assert.deepEqual(foot(focus, noReply, true), { reply: null, message: true, open: focus });
-  assert.deepEqual(foot(focus, noReply, false), { reply: noReply, message: false, open: focus });
-  for (const ask of [{ requests: [{}] }, { approve: {} }, questions]) assert.deepEqual(foot(focus, ask, true), { reply: null, message: true, open: focus });
-  assert.deepEqual(foot(off, null, false), { reply: null, message: false, open: off });
+  const foot = (open, ask, chat, more = {}) => footOf({ acts: open ? [open] : [], ask, chat, edit: null, talks: false, ...more });
+  assert.deepEqual(foot(focus, none, true), { reply: none, message: false, open: focus, stop: null });
+  assert.deepEqual(foot(focus, null, true), { reply: null, message: true, open: focus, stop: null });
+  assert.deepEqual(foot(href, null, true), { reply: null, message: true, open: null, stop: null });
+  assert.deepEqual(foot(href, none, true), { reply: none, message: false, open: href, stop: null });
+  assert.deepEqual(foot(focus, noReply, true), { reply: null, message: true, open: focus, stop: null });
+  assert.deepEqual(foot(focus, noReply, false), { reply: noReply, message: false, open: focus, stop: null });
+  for (const ask of [{ requests: [{}] }, { approve: {} }, questions]) assert.deepEqual(foot(focus, ask, true), { reply: null, message: true, open: focus, stop: null });
+  assert.deepEqual(foot(off, null, false), { reply: null, message: false, open: off, stop: null });
   assert.equal(foot(null, null, false), null);
+  assert.deepEqual(footOf({ acts: [stop], ask: null, chat: null, edit: null, talks: false }), { reply: null, message: false, open: null, stop });
   for (const more of [{ edit: {} }, { talks: true }]) for (const ask of [null, none]) assert.equal(foot(focus, ask, true, more), null);
 });
+test("Track: Stop and Retry stop appear once in the foot with their fields", async () => {
+  for (const tab of ["overview", "plan"]) for (const label of ["Stop", "Retry stop"]) {
+    const d = await trackData({ tab }), fields = { ...PLACE, tab, card: "c1" };
+    d.rail.acts = [{ label, post: "/stop", fields }];
+    const tree = trackTree(d), forms = tree.filter((n) => n.tag === "form" && n.props.action === "/stop");
+    assert.equal(forms.length, 1);
+    assert.ok(isClass(tree, "tft").some((n) => under(n).includes(forms[0])));
+    assert.deepEqual(hidden(forms[0]), fields);
+    assert.equal(txt(forms[0]), label);
+  }
+});
+
 test("Track: every form of a track posts its place, each part of it once; what waits for the person is on every tab", async () => {
   const MERGE = { id: "rq9", kind: "build", backend: "files", run_card: "c9", questions: [{ text: "Merge it?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], recommended: "merge" };
   const RUN = { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", worktree: "/w/feat-x" };
   for (const tab of ["overview", "plan"]) for (const [opts, card, foot] of [[{ run: {}, requests: [MERGE] }, ["/answer", "/answer"], []], [{ run: RUN }, [], ["/reply"]], [{ run: { ...RUN, reply: false, runState: "asking", approve: { text: "Bash: ls", id: "s1" } } }, ["/approve"], []], [{}, tab === "plan" ? null : [], []]]) {
     const data = await trackData({ tab }, opts), list = trackTree(data), formsIn = (c) => isClass(list, c).flatMap((n) => under(n)).filter((n) => n.tag === "form"), forms = [...formsIn("tcd"), ...formsIn("tft")];
-    assert.deepEqual(formsIn("tcd").map((n) => n.props.action), card && [...card, ...data.rail.acts.filter((a) => a.label !== OPEN_AGENT && !a.href && !a.done).map((a) => a.post ?? "/focus")] || []);
-    assert.deepEqual(formsIn("tft").map((n) => n.props.action), [...foot, ...(data.rail.acts.some((a) => a.label === OPEN_AGENT && a.focus) ? ["/focus"] : [])]);
+    assert.deepEqual(formsIn("tcd").map((n) => n.props.action), card && [...card, ...data.rail.acts.filter((a) => a.label !== OPEN_AGENT && a.post !== "/stop" && !a.href && !a.done).map((a) => a.post ?? "/focus")] || []);
+    assert.deepEqual(formsIn("tft").map((n) => n.props.action), [...foot, ...(data.rail.acts.some((a) => a.label === OPEN_AGENT && a.focus) ? ["/focus"] : []), ...data.rail.acts.filter((a) => a.post === "/stop").map((a) => a.post)]);
     for (const f of forms) for (const [k, v] of Object.entries({ ...PLACE, tab })) assert.deepEqual(under(f).filter((n) => n.props.name === k).map((n) => n.props.value), [v], f.props.action + " " + k);
   }
 });
