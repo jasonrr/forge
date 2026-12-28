@@ -295,7 +295,8 @@ def deliver(run, entry):
         if review:
             close_note_wait(run, event)  # a revision under review is not stalled
         return review or card
-    if event in ("stop", "idle") and decisions.wait(card):
+    # A saved stop can replay after the move, and the drain's run predates that move.
+    if event in ("stop", "idle") and decisions.wait(card) and runs.load(card).get("blocked_request"):
         return None
     pr, why = finish(run)
     if pr:
