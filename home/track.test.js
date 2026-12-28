@@ -370,4 +370,5 @@ test("the folded header is one column: left of the tabs on the full page, right 
   const phone = CSS.slice(CSS.indexOf("@media(max-width:639px){#decision{"));
   assert.ok(phone.startsWith("@media") && phone.slice(0, phone.indexOf("\n")).includes(page + " .thd{padding-inline:0}" + page + " .tabs{padding-inline:0 15px}" + page + " .tabs a{flex:1 0 auto;justify-content:center;padding:0 1px}"), "a phone: room for all tabs, and the last one stays 16 px from the edge");
   assert.ok(phone.slice(0, phone.indexOf("\n")).includes(page + ":has(.tjump) .tabs small{display:none}"), "a phone with the yellow dot: the tab names, without their counts");
+  assert.ok(CSS.includes("@media(max-width:379px){" + page + " .tabs small{display:none}}"), "a narrow phone: no room for the counts, with or without the dot");
 });
