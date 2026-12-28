@@ -129,3 +129,4 @@ PR 3 (#1046):
 
 - T1 commit 76480235, cd72ffae, 5c3dfca2 — deviation: existing adhoc caller already checks presence — not fixed: none
 - T2 commit d14875ed, 7bf46e27 — deviation: none — not fixed: none
+- T3 commit 2428cae7, e207a12d, 6b6b15d9 — deviation: updated the hook fixture to include its run and reused the Stop lock for hook admission — not fixed: none
