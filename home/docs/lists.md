@@ -40,6 +40,8 @@ Run delivery outcomes come from `muster status --json` in `deliveries`. Home and
 
 A Full access run with `worktree_presence: "unavailable"` stays in Needs you while its worktree is unavailable. Home keeps its own row even when the repository scan finds no worktree and `worktree_own` is false. Home and Track offer Archive when eligible, preserve release requests, and withhold actions that need the worktree. Local actions read the engine again before acting. Archive ends the run and its local questions permanently. Restoring the original worktree lets the engine verify its identity and resume the same run.
 
+A run with `worktree_presence: "removed"` never shows as a track: `homeModel` takes that path out of Home's list of worktrees when a good engine read began after that list was made. Its merged pull request stays under Done this week, with no step.
+
 ## Phase and status
 
 Home's rows and the header of an open track draw loop phase beside activity using the same map in model.js. Sandboxed runs use their current step or role. Full access runs use the optional phase in muster status, which is that of the agent that entered a skill last. Beside an open pull request a Full access phase of design or plan does not count (`phaseAt`): the build opened it, and a Codex that builds from a brief reports no skill. Known phase remains visible while that session waits or is idle.
