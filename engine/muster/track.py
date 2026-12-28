@@ -1913,7 +1913,8 @@ def release_pending(card, run, pr):
     from . import release  # lazy: release imports status, which imports this module
 
     merged = merged_of(pr)
-    return release.owns(card) or bool(merged and release.awaited(card, run["repo"], merged["number"]))
+    # Enrollment can move the merge from awaited to owned between these reads.
+    return bool(merged and release.awaited(card, run["repo"], merged["number"])) or release.owns(card)
 
 
 def unsettled(card, run, now):

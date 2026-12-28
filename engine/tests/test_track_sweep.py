@@ -1141,3 +1141,14 @@ def test_status_saves_a_merge_between_final_read_and_first_mark(deploys, monkeyp
     else:
         assert inbox.archive(argparse.Namespace(card=CARD)) == 1
     assert "retired" not in runs.load(CARD)
+
+
+def test_release_enrolled_while_checking_the_merge_still_holds_retirement(deploys, monkeypatch):
+    awaited = release.awaited
+
+    def enroll(*args):
+        change("asked")
+        return awaited(*args)
+
+    monkeypatch.setattr(release, "awaited", enroll)
+    assert track.release_pending(CARD, runs.load(CARD), {"state": "merged", "number": 3, "url": "u"})
