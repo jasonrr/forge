@@ -60,6 +60,16 @@ test("words on the phone's glass bars can be read over a yellow button and over 
   }
 });
 
+test("the status control of a row, which opens the row, shows an underline and never a filled box; the keyboard focus has a small outline", () => {
+  const rules = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].includes(".hmore")).map((m) => [m[1].trim(), m[2]]);
+  const bodyOf = (selector) => rules.find(([s]) => s === selector)?.[1] ?? "";
+  assert.match(bodyOf(".hmore"), /-webkit-tap-highlight-color:transparent/);
+  assert.equal(bodyOf(".hmore:is(:hover,:active)"), "background:none;text-decoration:underline;text-underline-offset:3px"); // background:none beats button:hover
+  for (const [s, body] of rules) assert.doesNotMatch(body, /background:(?!none)/, s);
+  assert.match(bodyOf(".hmore:focus-visible"), /outline:0;text-decoration:underline/);
+  assert.match(bodyOf(".hmore:focus-visible::after"), /position:absolute;.*outline:2px solid var\(--f-focus\)/); // out of the layout: the row does not shift
+});
+
 test("the CSS has no class that nothing draws", () => {
   const code = ["app/views.js", "app/settings.js", "app/chat.js", "app/main.js", "app/motion.js", "app/taps.js", "app/logic.js", "markdown.js", "page.js", "chat-page.js"]
     .map((f) => readFileSync(new URL("./" + f, import.meta.url), "utf8").replace(/^(export )?const [A-Z_]*(CSS|SLIM) = `[^]*?`;$/gm, "")).join("\n");

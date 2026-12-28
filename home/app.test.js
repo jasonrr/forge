@@ -973,6 +973,25 @@ test("Track: a question replaces the status but keeps zero plan progress, and no
   assert.equal(isClass(draw(null), "tcount").length, 0);
 });
 
+test("Track: a short first question does not expose the rest of a multiline request", async () => {
+  const data = await trackData({ tab: "overview" }), ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: [] }, { text: "Second question\nMore detail", options: [] }] } };
+  const card = one(trackTree({ ...data, rail: { ...data.rail, ask } }), "details", "tfo long");
+  assert.equal(card.props.open, false);
+  assert.equal(txt(under(card).find((n) => n.tag === "summary")), "Which?");
+});
+
+test("Track: long approvals start folded in both frames with their command and controls", async () => {
+  const data = await trackData({ tab: "overview" }), text = "Bash: first\n  last <safe>";
+  for (const frame of ["page", "peek"]) {
+    const list = trackTree({ ...data, rail: { ...data.rail, ask: { approve: { card: "f1", id: "s1", text } } } }, { frame });
+    const card = one(list, "details", "tfo long");
+    assert.equal(card.props.open, false);
+    assert.match(txt(under(card).find((n) => n.tag === "summary")), /Bash: first/);
+    assert.equal(txt(under(card).find((n) => n.tag === "code")), text);
+    assert.equal(under(card).filter((n) => n.tag === "form" && n.props.action === "/approve").length, 1);
+  }
+});
+
 test("Track: an open editor keeps the status when its question card is hidden", async () => {
   const data = await trackData(), ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: [] }] } };
   const list = trackTree({ ...data, rail: { ...data.rail, ask }, pane: { ...data.pane, edit: { text: "", base: "", file: "x.md", branch: "feat/x" } } });
@@ -1333,6 +1352,8 @@ test("Open agent: the terminal inside Herdr, the chat elsewhere, and off with it
   const focus = { label: OPEN_AGENT, focus: { key: "k", repo: "/r" } }, chat = "/track?repo=r&path=p&tab=chat", link = { label: OPEN_AGENT, cls: "btn", href: chat }, stop = { label: "Stop", post: "/stop", fields: {} };
   assert.deepEqual(actsHere([{ ...focus, chat }, stop], true), [{ ...focus, chat }, stop]);
   assert.deepEqual(actsHere([{ ...focus, chat }, stop], false), [link, stop]);
+  assert.deepEqual(actsHere([link, stop], false), [link, stop]);
+  assert.deepEqual(actsHere([link, stop], true), [link, stop]);
   assert.deepEqual(actsHere([{ label: OPEN_AGENT, off: "No Herdr window is open on this machine.", chat }], false), [link]);
   assert.deepEqual(actsHere([focus], false), [{ label: OPEN_AGENT, off: NOT_IN_HERDR }]);
   // raise: the terminal program comes to the front on the Mac, so the tap still posts /focus; with a chat it is the chat link

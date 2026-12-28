@@ -11,7 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agent_inbox, carries, core, launcher, pictures, progress, pulls, redact, runs
+from . import agent_inbox, carries, core, journal, launcher, pictures, progress, pulls, redact, runs
 
 KIND = "full-access"
 UNAVAILABLE = "Worktree unavailable — run retained. Restore the folder or mount, or explicitly archive this run."
@@ -465,18 +465,17 @@ def approve_of(run, now, presence=None):
     text, sha, command = ask.get("text"), ask.get("sha"), ask.get("command")
     if (asking is None or asking.get("agent") != "codex" or not isinstance(asking.get("codex"), dict)
             or ask.get("kind") != "approval" or ask.get("held")
-            or not isinstance(text, str) or len(text) >= ASK_CUT  # cut: Home could show only its start
+            or not isinstance(text, str) or not isinstance(ask.get("tool"), str) or not ask["tool"]
             or not isinstance(sha, str) or not sha or not isinstance(command, str) or not command):
         return None
     return asking if session_owns_track(run["card"], asking) else None
 
 
 SERVER_SAYS = {  # what codex_server refuses an approve with, as Home says it
-    "no live agent at this inbox": "Not sent: the agent's session is gone",
+    "no live agent at this inbox": "Not sent: the agent's session is gone. Answer in terminal",
     "no approval waits": "Not sent: the agent has no approval open that Home can answer",
     "not the pending approval": "Not sent: the agent asks for another command now. Look again before you answer",
-    "more than one approval matches": "Not sent: more than one approval asks for this command. Answer it in the "
-                                      "agent's terminal",
+    "more than one approval matches": "Not sent: more than one approval asks for this command. Answer in terminal",
 }
 
 
@@ -935,6 +934,18 @@ def alive(pid, started=None):
     return True
 
 
+def why_not_alive(pid, started):
+    """Why alive() said no, looked at once more: the process is gone, its pid went to another process, or ps gave no answer."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return "pid-dead"
+    except (OSError, OverflowError, ValueError):
+        pass
+    seen = start_time(pid)
+    return "pid-reused" if seen is not None and started and seen != started else "ps-failed"
+
+
 def start_time(pid):
     """The process's start time as ps prints it (to the second); None when ps cannot say."""
     try:
@@ -1109,6 +1120,7 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
             return 0
         if at < saved["at"]:
             return 0
+        before = bool(saved.get("gone")), bool(saved.get("ended"))
         skill = skill_entry(payload) if event == "prompt" else None
         only_skill = skill is not None and payload.get("hook_event_name") == "SubagentActivity"
         if not only_skill or not saved["at"]:
@@ -1221,6 +1233,11 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
             drop_running(saved)
             saved.pop("stop_at", None)
         core.save_json(path, saved)
+        if before[0] and not saved.get("gone"):
+            journal.write(link["card"], "gone", session=saved.get("session") or path.stem, gone=False, why=[event], by="hook")
+        if before[1] != bool(saved.get("ended")):
+            journal.write(link["card"], "ended", session=saved.get("session") or path.stem,
+                          ended=bool(saved.get("ended")), by="hook")
         name = payload.get("hook_event_name")
         kind = event if event in ("ask", "stop") else progress.HOOKED.get((event, name))
         open_question = saved["state"] == "asking" and not (saved["ask"] or {}).get("nowait")
@@ -1605,7 +1622,15 @@ def end(card, reason, wait=0):
 
     with launcher.launch_lock(runs.run_dir(card), wait=wait):  # mark_retired writes run.json under it
         with stopping.locked(card):
-            cleanup.mark_retired(card, reason)
+            if cleanup.mark_retired(card, reason):
+                with contextlib.suppress(Exception):  # the journal never stops a retire
+                    at = time.time()
+                    journal_pr(card, at)
+                    live = None  # a session file that is no JSON object: no count, and the line is still written
+                    with contextlib.suppress(Exception):
+                        live = sum(1 for one in sessions(card) if not one.get("gone") and not one.get("ended"))
+                    journal.write(card, "retired", at=at, reason=reason,
+                                  state=(journal.last(card, "state") or {}).get("state"), live=live)
             inbox.end_asks(card)
             for req in decisions.for_run_card(card):
                 if req["status"] == "answered" and not req.get("release") and req["kind"] in ("question", "permission", "feedback", "build"):
@@ -1637,12 +1662,18 @@ def gone(card, path, now):
             return
         if not stopped and now - (saved.get("at") or 0) < QUIET:
             return
+        why, dead = [], False
         try:
             if not placed:  # in no multiplexer (the Claude desktop app): only its process can tell, below
                 owns_track = there = True
             else:
                 owns_track = session_owns_track(card, saved, unknown_raises=True)
-                there = owns_track and multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None
+                agent = multiplexers.get(address["multiplexer"]).agent(address["pane"]) if owns_track else None
+                there = agent is not None
+                if not owns_track:
+                    why.append("owner")
+                elif agent is None:
+                    why.append("no-agent")
         except multiplexers.Unknown:
             return
         except Exception as error:  # noqa: BLE001 - an adapter that cannot tell (orca) is "no change"
@@ -1656,11 +1687,15 @@ def gone(card, path, now):
                 return  # the native raw handle may have changed while the original process survived
             if not placed and not still_alive and alive(pid) and start_time(pid) in (None, saved.get("started")):
                 return  # the process runs, and ps failed at one of the two reads: no proof that it is another one
-            there = there and still_alive
+            there, dead = there and still_alive, not still_alive
         if bool(saved.get("gone")) == (not there):
             return
+        if dead:
+            why.append(why_not_alive(pid, saved.get("started")))
         saved["gone"] = not there
         core.save_json(path, saved)
+        journal.write(card, "gone", at=now, session=saved.get("session") or path.stem, gone=saved["gone"],
+                      why=why if saved["gone"] else [], by="sweep")
         # The run's event log follows the mark (#857): a killed session sends no SessionEnd, so its end line is written
         # here, or its wait reads as open for as long as the log holds its Stop. Only a stopped session's mark is
         # taken back, and that session waits for the person again, unless its Stop left something running (that Stop
@@ -1764,6 +1799,25 @@ def retire_removed(card, run, now, reason, presence=None):
     return True
 
 
+PR_FACTS = ("state", "number", "url", "head", "done", "total", "last_merged")
+
+
+def journal_pr(card, now):
+    """Log the PR reading in pr.json when it differs from the last one logged."""
+    pr = pr_of(card)
+    reading = {key: pr.get(key) for key in PR_FACTS}
+    logged = (journal.last(card, "pr") or {}).get("reading")
+    if reading != logged and (logged is not None or reading["state"] != "none"):
+        journal.write(card, "pr", at=now, reading=reading)
+
+
+def journal_state(card, now, row):
+    """Log the row state the sweep computed when it differs from the last one logged."""
+    seen = journal.last(card, "state") or {}
+    if (seen.get("state"), seen.get("actor")) != (row["state"], row.get("actor")):
+        journal.write(card, "state", at=now, state=row["state"], actor=row.get("actor"))
+
+
 def sweep(now=None):
     """For each live Full access run: read its pull request, ask whether a quiet agent is gone, and end the run
     when its worktree is gone and no release of it is on its way (unsettled). One broken run never stops the next."""
@@ -1783,10 +1837,15 @@ def sweep(now=None):
                         gone(card, path, now)
                     except (OSError, ValueError, KeyError) as error:
                         runs.log(f"{card} session {path.name}: {error}")
-                if answer(run, now, presence)["state"] == "ready":
+                row = answer(run, now, presence)
+                journal_pr(card, now)
+                if row["state"] != "ended":  # "ended" is logged below, only if the run stays: else its retire keeps the state before it
+                    journal_state(card, now, row)
+                if row["state"] == "ready":
                     ask_merge(card, run, pr_of(card))
                 if req := progress.build_request(card):  # its checks, so the request and the row say what a tap would meet
                     decisions.read_checks(req, now)
-                retire_removed(card, run, now, "worktree gone", presence)
+                if not retire_removed(card, run, now, "worktree gone", presence) and row["state"] == "ended":
+                    journal_state(card, now, row)
         except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything
             runs.log(f"{card} track sweep: {error}")

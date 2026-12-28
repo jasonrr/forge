@@ -696,6 +696,17 @@ const COV = { ...RUN, runState: "working", actor: "session", why: null }, OPEN =
 const covTr = (over, run) => tracks(input({ root: "/r", nwo: "me/r", ...over, runs: [{ ...COV, ...run }] })).find((t) => t.branch === "feat/ring");
 const HEAD_NEWER = { "/r/.claude/worktrees/ring": 1e12 }; // the worktree's HEAD is newer than any run in these tests
 const AG = (status) => [{ address: "t9", status, cwd: "/r/.claude/worktrees/ring" }];
+test("Needs you shows the failed check on the asking run even with generic status text", () => {
+  const reason = "the verify command failed: 1 failed (whole output: /tmp/verify.log)";
+  const st = runs({ api: 3, runs: [{ card: "t_1", repo: "Me/R", clone: "/r", state: "waiting", branch: "feat/ring", kind: "sandboxed", run_state: "asking", actor: "human", text: "Waiting for you" }],
+    blocked: [{ card: "wait", run_card: "t_1", block_kind: "needs_input", reason }],
+    requests: [{ id: "q", kind: "question", run_card: "t_1", questions: [{ text: "The coder is blocked.\n\n" + reason }], choices: [["Stop the run"]] }] }, "files");
+  const t = covTr({ requests: st.requests }, st.runs[0]);
+  assert.equal(t.group, "needs");
+  assert.ok(t.reason.includes(reason));
+  assert.ok(t.requests[0].questions[0].text.includes(reason));
+  assert.deepEqual(st.problems, []);
+});
 test("covered run: the run's own agent answers a question, so it is In progress (#426)", () => {
   const t = covTr({ prs: [OPEN], requests: [ASK] }, { runState: "asking", actor: "agent", state: "asking", text: "The run's own agent is answering a question" });
   assert.equal(t.group, "flight");

@@ -280,14 +280,23 @@ def test_the_verify_command_runs_in_the_worktree_inside_the_coders_own_wall(mach
     assert directory == coder["dir"]
 
 
-def test_a_failing_verify_publishes_nothing_and_stays_quiet(machine, coder, monkeypatch):
+def test_a_failing_verify_asks_once_without_publishing(machine, coder, monkeypatch):
     def fail(*args):
+        coder["steps"].append("verify")
         raise core.CommandError("srt --settings: exit 1\n1 failed,   3 passed")
     monkeypatch.setattr(sandbox, "run", fail)
-    flush_stop(monkeypatch)
-    assert "publish" not in coder["steps"] and states.stored(CARD)["name"] == "working"
+    fire(monkeypatch, "stop")
+    runs.flush()
+    assert "publish" not in coder["steps"] and states.stored(CARD)["name"] == "asking"
     assert coder["steps"][-1] == "exclude_untracked"  # a failed check's output stays out of the next attempt
-    assert not runs.pending(CARD)  # delivered: a turn end is not a page
+    assert not runs.pending(CARD)
+    wait = decisions.wait(CARD)
+    assert wait["opened"] in decisions.OPENED and "1 failed, 3 passed" in wait["detail"]
+    fire(monkeypatch, "stop")
+    runs.enqueue(CARD, "idle", "Still idle")
+    runs.flush()
+    assert coder["steps"].count("verify") == 1
+    assert decisions.waits() == [wait]
     assert adhoc.finish(coder["run"]) == (None, "the verify command failed: 1 failed, 3 passed")
 
 

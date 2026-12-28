@@ -16,6 +16,7 @@ from muster import (
     core,
     decisions,
     inbox,
+    journal,
     launcher,
     multiplexers,
     release,
@@ -71,6 +72,12 @@ def registry(monkeypatch, tmp_path):
     monkeypatch.setattr(multiplexers, "git_worktrees", listed)
     monkeypatch.setattr(track, "git", git)
     monkeypatch.setattr(track, "git_path", git_path)
+
+
+@pytest.fixture(autouse=True)
+def no_ps(monkeypatch):
+    """why_not_alive asks ps for a pid that happens to exist here, and Gh refuses that call. A test may set it again."""
+    monkeypatch.setattr(track, "start_time", lambda pid: None)
 
 
 @pytest.fixture
@@ -386,6 +393,68 @@ def test_a_mark_taken_back_opens_the_wait_again(run, monkeypatch):
     assert log_lines() == [{"ended": True, "at": NOW, "session": "s1"}, {"event": "stop", "at": NOW, "session": "s1"}]
 
 
+def journal_lines(kind):
+    path = runs.run_dir(CARD) / "journal.jsonl"
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    return [line for line in lines if line["kind"] == kind]
+
+
+def gone_lines():
+    return journal_lines("gone")
+
+
+def test_the_journal_has_each_mark_set_and_taken_back(run, monkeypatch):
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+    session("a", "stopped", 5, ADDRESS, session="s1", pid=4242, started="then")
+    sweep_with(monkeypatch, Mux(None))
+    was_set = {"kind": "gone", "at": NOW, "session": "s1", "gone": True, "why": ["no-agent"], "by": "sweep"}
+    assert gone_lines() == [was_set]
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert gone_lines() == [was_set, {**was_set, "gone": False, "why": []}]
+
+
+def killed_without_error(pid, signal):
+    return None
+
+
+def killed_no_process(pid, signal):
+    raise ProcessLookupError
+
+
+@pytest.mark.parametrize("kill,seen,why", [
+    (killed_no_process, None, "pid-dead"),
+    (killed_without_error, None, "ps-failed"),
+    (killed_without_error, "later", "pid-reused")])
+def test_the_journal_says_why_a_process_reads_not_alive(run, monkeypatch, kill, seen, why):
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
+    monkeypatch.setattr(track.os, "kill", kill)
+    monkeypatch.setattr(track, "start_time", lambda pid: seen)
+    session("a", "stopped", 5, ADDRESS, session="s1", pid=4242, started="then")
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert [line["why"] for line in gone_lines()] == [[why]]
+
+
+def test_the_journal_says_when_the_session_does_not_own_the_track(run, monkeypatch):
+    session("a", "stopped", 5, ADDRESS, session="s1", native_track=True)
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert [line["why"] for line in gone_lines()] == [["owner"]]
+
+
+def test_an_unchanged_mark_writes_no_second_line(run, monkeypatch):
+    session("a", "stopped", 5, ADDRESS, session="s1")
+    sweep_with(monkeypatch, Mux(None))
+    sweep_with(monkeypatch, Mux(None))
+    assert len(gone_lines()) == 1
+
+
+def test_a_journal_that_cannot_be_written_leaves_the_mark(run, monkeypatch):
+    (runs.run_dir(CARD) / "journal.jsonl").mkdir()
+    session("a", "stopped", 5, ADDRESS, session="s1")
+    sweep_with(monkeypatch, Mux(None))
+    assert track.sessions(CARD)[0]["gone"] is True
+    assert log_lines() == [{"ended": True, "at": NOW, "session": "s1"}]
+
+
 @pytest.mark.parametrize("more", [{"ended": True}, {"helpers": 1}, {"commands": 1}])
 def test_a_mark_taken_back_opens_no_wait_that_was_not_open(run, monkeypatch, more):
     """A session that ended by itself (its process lives on after /clear) waits for nobody, and a Stop that left helpers
@@ -459,6 +528,149 @@ def test_no_address_or_young_or_error_means_no_change(run, monkeypatch):
     session("c", "working", 5000, ADDRESS)
     sweep_with(monkeypatch, Mux(fail=True))
     assert not any(s["gone"] for s in track.sessions(CARD))
+
+
+def state_line(at=NOW):
+    got = track.answer(runs.load(CARD), at)
+    return {"kind": "state", "at": at, "state": got["state"], "actor": got["actor"]}
+
+
+def test_the_journal_has_each_change_of_row_state(run, monkeypatch):
+    session("a", "stopped", 5, None, session="s1")
+    sweep_with(monkeypatch, Mux(None))
+    first = state_line()
+    sweep_with(monkeypatch, Mux(None))
+    assert first["state"] == "waiting" and journal_lines("state") == [first]
+    session("a", "working", 5, None, session="s1")
+    sweep_with(monkeypatch, Mux(None))
+    assert state_line()["state"] == "working" and journal_lines("state") == [first, state_line()]
+
+
+def test_the_journal_has_each_change_of_pr_reading(run, monkeypatch):
+    monkeypatch.setattr(decisions, "read_checks", lambda *a, **k: None)
+    monkeypatch.setattr(core, "run", Gh([pull(3)]))
+    track.sweep(NOW)
+    reading = {"state": "ready", "number": 3, "url": "https://github.com/o/r/pull/3", "head": "h3", "done": 0, "total": 0,
+               "last_merged": None}
+    opened = {"kind": "pr", "at": NOW, "reading": reading}
+    assert journal_lines("pr") == [opened]
+    track.sweep(NOW + decisions.CHECKS_OLD)  # read again: only `at` moved
+    monkeypatch.setattr(core, "run", Gh(fail=True))
+    track.sweep(NOW + 2 * decisions.CHECKS_OLD)  # a failed read: only `tried` moved
+    assert saved_pr()["tried"] == NOW + 2 * decisions.CHECKS_OLD and journal_lines("pr") == [opened]
+    monkeypatch.setattr(core, "run", Gh([pull(3, "MERGED")]))
+    track.sweep(NOW + 3 * decisions.CHECKS_OLD)
+    assert [(line["at"], line["reading"]["state"]) for line in journal_lines("pr")] == [
+        (NOW, "ready"), (NOW + 3 * decisions.CHECKS_OLD, "merged")]
+
+
+def test_a_run_with_no_pull_request_logs_none(run, monkeypatch):
+    session("a", "stopped", 5, None, session="s1")
+    sweep_with(monkeypatch, Mux(None))
+    assert journal_lines("state") and journal_lines("pr") == []
+
+
+def test_the_state_is_logged_before_a_merge_request_that_fails(run, monkeypatch):
+    def ask_merge(*a):
+        raise OSError("the request store is busy")
+
+    monkeypatch.setattr(track, "ask_merge", ask_merge)
+    monkeypatch.setattr(core, "run", Gh([pull(3)]))
+    track.sweep(NOW)
+    assert [line["state"] for line in journal_lines("state")] == ["ready"]
+
+
+def test_the_sweep_that_retires_a_removed_worktree_logs_no_state(home, monkeypatch):
+    wt = home / "wt"
+    wt.mkdir()
+    make(CARD, wt)
+    monkeypatch.setattr(core, "run", Gh())
+    track.sweep(NOW)
+    before = journal_lines("state")
+    wt.rmdir()
+    track.sweep(NOW)
+    assert runs.load(CARD)["retired"]["archived"] is True and len(before) == 1 and journal_lines("state") == before
+
+
+def test_a_removed_worktree_merged_and_not_released_logs_its_state(settled, monkeypatch):
+    asks(monkeypatch, [pull(3, "MERGED")])
+    track.sweep(NOW)
+    assert [line["state"] for line in journal_lines("state")] == ["not-released"]
+
+
+def test_a_removed_worktree_held_with_its_row_ended_logs_it_once(deploys, monkeypatch):
+    monkeypatch.setattr(core, "run", Gh(fail=True))
+    assert not ended() and not ended(NOW + 60)
+    assert [(line["at"], line["state"]) for line in journal_lines("state")] == [(NOW, "ended")]
+
+
+def test_a_status_read_writes_no_journal(run, monkeypatch):
+    session("a", "stopped", 5, None, session="s1")
+    monkeypatch.setattr(core, "run", Gh([pull(3, isDraft=True)]))
+    monkeypatch.setattr(status, "worktree_own", lambda card, path: True)  # its git call is not the subject
+    monkeypatch.setattr(status, "commit_times", lambda run: [])  # nor is this one
+    assert [row["card"] for row in status.snapshot(NOW)["runs"]] == [CARD]
+    assert not (runs.run_dir(CARD) / "journal.jsonl").exists()
+
+
+def retired_lines():
+    return [{key: value for key, value in line.items() if key != "at"} for line in journal_lines("retired")]
+
+
+def all_lines():
+    return [json.loads(line) for line in (runs.run_dir(CARD) / "journal.jsonl").read_text().splitlines()]
+
+
+def test_a_retire_logs_the_row_state_before_it_and_the_live_sessions(run):
+    session("a")
+    session("b", gone=True)
+    session("c", ended=True)
+    journal.write(CARD, "state", state="waiting")
+    track.end(CARD, "archived by hand")
+    assert retired_lines() == [{"kind": "retired", "reason": "archived by hand", "state": "waiting", "live": 1}]
+    track.end(CARD, "archived by hand")
+    assert len(journal_lines("retired")) == 1
+
+
+def test_a_retire_with_no_row_state_logged_says_none(run):
+    track.end(CARD, "archived by hand")
+    assert retired_lines() == [{"kind": "retired", "reason": "archived by hand", "state": None, "live": 0}]
+
+
+def test_a_merge_saved_before_a_retire_is_logged_before_it(run):
+    journal.write(CARD, "pr", reading={"state": "ready"})
+    core.save_json(runs.run_dir(CARD) / "pr.json", {"at": NOW, "state": "merged", "number": 3, "url": "u", "head": "h3"})
+    track.end(CARD, "archived by hand")
+    assert [(line["kind"], (line.get("reading") or {}).get("state")) for line in all_lines()] == [
+        ("pr", "ready"), ("pr", "merged"), ("retired", None)]
+
+
+def test_a_merge_first_read_by_the_retiring_sweep_is_logged_before_the_retire(home, monkeypatch):
+    wt = home / "wt"
+    wt.mkdir()
+    make(CARD, wt)
+    monkeypatch.setattr(decisions, "read_checks", lambda *a, **k: None)
+    monkeypatch.setattr(core, "run", Gh([pull(3)]))
+    track.sweep(NOW)
+    monkeypatch.setattr(core, "run", Gh([pull(3, "MERGED")]))
+    wt.rmdir()
+    track.sweep(NOW + decisions.CHECKS_OLD)
+    assert [(line["kind"], (line.get("reading") or {}).get("state")) for line in all_lines()
+            if line["kind"] in ("pr", "retired")] == [("pr", "ready"), ("pr", "merged"), ("retired", None)]
+
+
+def test_a_journal_that_cannot_be_written_leaves_the_retire(run):
+    (runs.run_dir(CARD) / "journal.jsonl").mkdir()
+    track.end(CARD, "archived by hand")
+    assert runs.load(CARD)["retired"]["archived"] is True
+
+
+def test_a_session_file_that_is_no_object_leaves_the_retire(run):
+    track.session_dir(CARD).mkdir(parents=True, exist_ok=True)
+    (track.session_dir(CARD) / "z.json").write_text("[]")
+    track.end(CARD, "archived by hand")
+    assert runs.load(CARD)["retired"]["archived"] is True
+    assert retired_lines() == [{"kind": "retired", "reason": "archived by hand", "state": None, "live": None}]
 
 
 def test_a_run_whose_worktree_is_gone_is_archived(home, monkeypatch):

@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from muster import adhoc, core, decisions, events, progress, runs, states, status
+from muster import adhoc, core, decisions, effects, events, inbox, progress, runs, sandbox, states, status
 from tests import stored
 from tests.test_blocked_revision import note  # noqa: F401 - fixture
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
@@ -52,6 +52,67 @@ def sent(monkeypatch):
     sent = []
     monkeypatch.setattr(decisions, "give_prompt", lambda rid, run, text, since=0: sent.append(text))
     return sent
+
+
+def failed_check(*args):
+    error = core.CommandError("exit 1")
+    error.stderr = "1 failed, 3 passed"
+    raise error
+
+
+@pytest.mark.parametrize("cut", ["mark_blocked", "finish", "open_wait", "make_request"])
+def test_failed_check_survives_restart(machine, coder, monkeypatch, cut):
+    with_launch()
+    monkeypatch.setattr(sandbox, "run", failed_check)
+    target = adhoc if cut == "mark_blocked" else states
+    original = getattr(target, cut) if cut in ("mark_blocked", "finish") else effects.EFFECTS[cut][1]
+
+    def interrupted(*args, **kwargs):
+        if cut != "finish":
+            original(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    fire(monkeypatch, "stop")
+    with monkeypatch.context() as crash:
+        if cut in ("mark_blocked", "finish"):
+            crash.setattr(target, cut, interrupted)
+        else:
+            crash.setitem(effects.EFFECTS, cut, (effects.EFFECTS[cut][0], interrupted))
+        with pytest.raises(KeyboardInterrupt):
+            runs.drain(CARD)
+    runs.flush()
+    runs.flush()
+    [req] = blocked("open")
+    [wait] = decisions.waits()
+    assert states.stored(CARD)["name"] == "asking" and not runs.pending(CARD)
+    assert coder["steps"].count("stage") == (2 if cut == "mark_blocked" else 1)
+    assert "publish" not in coder["steps"]
+    [question] = [q for q in inbox.requests() if q["id"] == req["id"]]
+    reason = f"1 failed, 3 passed (whole output: {coder['dir'] / 'verify.log'})"
+    assert reason in question["questions"][0]["text"]
+    assert any(b["card"] == wait["id"] and reason in b["reason"] for b in inbox.blocked())
+    answer(req, "Fix this")
+
+
+def test_failed_check_answer_and_prompt_require_a_new_pass(machine, coder, sent, monkeypatch):
+    with_launch()
+    monkeypatch.setattr(sandbox, "run", failed_check)
+    flush_stop(monkeypatch)
+    [first] = blocked("open")
+    answer(first, "Try again")
+    runs.flush()
+    assert sent == ["Try again"] and decisions.wait(CARD) is None
+    assert "publish" not in coder["steps"]
+    flush_stop(monkeypatch)
+    [second] = blocked("open")
+    assert second["id"] != first["id"] and "publish" not in coder["steps"]
+    fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")
+    runs.flush()
+    assert not blocked("open") and decisions.wait(CARD) is None
+    assert states.stored(CARD)["name"] == "working" and "publish" not in coder["steps"]
+    monkeypatch.setattr(sandbox, "run", lambda *args: coder["steps"].append("verify") or "")
+    flush_stop(monkeypatch)
+    assert coder["steps"][-3:] == ["verify", "exclude_untracked", "publish"]
 
 
 def test_a_blocked_coder_that_stops_opens_one_held_question_with_the_whole_note(machine, coder, monkeypatch):

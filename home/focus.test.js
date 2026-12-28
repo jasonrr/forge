@@ -46,6 +46,16 @@ test("Open agent needs the terminal, also when the server's default place is For
   assert.deepEqual(b.focused, []);
 });
 
+test("a Full access question keeps its Answer form without a Sandboxed Chat shortcut", async () => {
+  const { app, f } = setup();
+  const files = f.store.get("forge.muster.").files;
+  Object.assign(files.runs[0], { kind: "full-access", branch: "feat/x", worktree: "/w/feat-x", state: "waiting", actor: "human", runState: "asking", pr: null });
+  Object.assign(files.requests[0], { kind: "question", choices: [["Yes", "No"]] });
+  const row = (await home(app)).lanes.flatMap((l) => l.rows).find((r) => r.key.includes(":c1:"));
+  assert.ok(row.ask.requests.length);
+  assert.ok(!row.acts.some((a) => a.label === "Open agent"));
+});
+
 test("Open agent of a track with a chat carries the address of its Chat tab", async () => {
   const chat = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat", key = "run::c9:/r/forge";
   for (const [open, act] of [[true, { focus: { key, repo: "/r/forge" } }], [false, { off: "No Herdr window is open on this machine." }]]) {
