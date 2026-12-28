@@ -1688,6 +1688,8 @@ async function main() {
     await press("[", "["); await sure("previous tab", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Terminal')");
     await press("]", "]"); await sure("next tab", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('PR')");
     await press("]", "]"); await sure("Chat before expansion", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Chat')");
+    await sure("Chat restores draft focus", "document.activeElement === document.querySelector('.compose textarea') && document.activeElement.value.includes('123[]xgt?')");
+    await press("Escape"); await sure("Escape leaves the draft", "!document.activeElement.matches('textarea') && !!document.querySelector('.track.peek')");
     await press("x", "x"); await sure("expansion preserves tab", "!!document.querySelector('.track.page') && location.search.includes('tab=chat')");
     if (!(await run("!!document.querySelector('.track.page')"))) lines.push("keys: full page");
     await go("/", "!!document.querySelector('.hrow')");
