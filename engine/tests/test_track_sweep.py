@@ -327,6 +327,18 @@ def test_a_quiet_session_whose_agent_is_gone_is_marked(run, monkeypatch, state):
     assert mux.calls == ["t1"] and track.sessions(CARD)[0]["gone"] is True
 
 
+@pytest.mark.parametrize("older", [{}, {"ended": True, "pid": 4242, "started": "then"}])
+def test_dead_quiet_worker_gives_way_to_a_present_session(run, monkeypatch, older):
+    monkeypatch.setattr(os, "kill", killed_without_error)
+    monkeypatch.setattr(track, "start_time", lambda pid: "then")
+    session("a", "stopped", 2000, session="older", **older)
+    session("b", "working", track.QUIET, ADDRESS, session="newer")
+    assert track.answer(run, NOW)["state"] == "quiet"
+    sweep_with(monkeypatch, Mux(None))
+    assert {s["session"]: s["gone"] for s in track.sessions(CARD)} == {"older": False, "newer": True}
+    assert track.answer(run, NOW)["state"] == "waiting"
+
+
 def test_a_stopped_session_whose_agent_is_gone_is_marked_at_once_and_reads_ended(run, monkeypatch):
     """The agent stopped, then the person ended its chat: no event is still to come, so there is nothing to wait for.
     The row then says the session ended, and takes no Reply."""

@@ -194,8 +194,8 @@ def test_idle_and_quiet_and_waiting(run):
 @pytest.mark.parametrize("older, state", [
     ({"pid": 1}, "waiting"), ({"address": {"multiplexer": "tmux", "pane": "p"}}, "waiting"),
     ({"pid": 1, "state": "working"}, "quiet"),
-    ({"pid": 1, "ended": True}, "ended-session"),  # /clear: its process lives on, and it is no session of the run
-    ({}, "ended-session")])  # nothing can ever say that this one exited: it holds no run open
+    ({"pid": 1, "ended": True}, "waiting"),  # /clear leaves the process present
+    ({}, "waiting")])  # the sweep marks it gone after a day
 def test_a_newer_session_that_ended_does_not_end_the_run_of_an_older_one(run, monkeypatch, off, older, state):
     monkeypatch.setattr(track, "branch_refusal", lambda _: off)
     session("a", age=1000, **older)
@@ -303,7 +303,10 @@ def test_two_sessions(run):
     pr("none")
     session("a", "stopped", age=1000)
     session("b", "asking", age=5, gone=True, ask={"kind": "question", "text": "Q"})
+    assert got(run)[0] == "waiting"
+    session("a", "stopped", age=1000, gone=True)
     assert got(run)[0] == "ended-session"
+    assert track.deciding_session(run, track.sessions(CARD), NOW, {})["at"] == NOW - 5
 
 
 @pytest.mark.parametrize("state, owned, row, text", [

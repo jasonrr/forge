@@ -326,12 +326,8 @@ def deciding_session(run, found, now, pr):
         return active
     if held := next((s for s in found if wrapping(s, now, pr)), None):
         return held
-    last = newest(run, found)
     live = [s for s in found if not s.get("gone")]
-    # One session's end is not the run's while another is still there. One with no terminal and no process is not
-    # counted: nothing could ever say that it exited, and it would hold the run open for good.
-    if last.get("gone") and (here := [s for s in live if not s.get("ended") and (isinstance(s.get("address"), dict) or s.get("pid"))]):
-        last = newest(run, here)
+    last = newest(run, live or found)
     # A ready PR may still be stuck. Its command owns the activity even when Merge remains available.
     if pr.get("state") == "ready" or (pr.get("state") != "merged" and (
             last.get("gone") or (last.get("state") == "stopped" and now - seen(last) < IDLE))):
