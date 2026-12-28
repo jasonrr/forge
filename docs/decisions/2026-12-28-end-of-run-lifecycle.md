@@ -125,10 +125,12 @@ PR 0 (#1031):
 - T6 commit 9a3c86f1 — deviation: none; this three-line docs change had no reviewer of its own and is read by the branch review — not fixed: none
 - review commit e84fb24c — deviation: the sweep logs the `ended` row state for a run that is kept after its worktree is removed (the plan skipped every `ended`); a retire whose sessions cannot be counted is logged with no count — not fixed: https://github.com/jasonrr/forge/issues/1034
 
-PR 2 (#1045):
-
-- T1 commits 1e6a0efa, 6b603194 — deviation: a ready PR keeps background command activity even when Merge is available, so reports can agree with a stuck row without probing the worktree — not fixed: none
 PR 1 (#1047):
 
 - T1 commit aa1df428 — deviation: a successful empty process listing stays valid for callers such as Herdr cleanup. Failed commands still give an unknown reading — not fixed: none
 - T2 commit 51497576 — deviation: numeric payload preservation is tested on the relay because a native binding supplies its own proven owner — not fixed: none
+
+PR 2 (#1045):
+
+- T1 commits 1e6a0efa, 6b603194 — deviation: a ready PR keeps background command activity even when Merge is available, so reports can agree with a stuck row without probing the worktree — not fixed: none
+- T2 commits 53ee40fa, 0cc68920 — deviation: the release walk now dates the flush lock with its simulated clock so the five-minute warning reflects elapsed test time — not fixed: https://github.com/jasonrr/forge/issues/1048
