@@ -49,7 +49,7 @@ def context(cwd, *, recover=False):
         return None
     path = git_dir / core.CARD_FILE
     if not path.is_file():
-        return None
+        return context(cwd) if recover and track.make(cwd) else None
     try:
         link = json.loads(path.read_text())
     except ValueError:
@@ -63,7 +63,7 @@ def context(cwd, *, recover=False):
             top = str(track.git_path(cwd, "--show-toplevel"))
         except core.CommandError:
             return None
-        if track.owns_link(git_dir, top, link["card"]):
+        if link.get("worktree") == top and track.owns_link(git_dir, top, link["card"]):
             return git_dir, link
     if recover and track.make(cwd):
         return context(cwd)
@@ -218,8 +218,6 @@ def hook(args):
                                                              payload.get("agent"), payload.get("native_reporter"))
                 if payload["native_owner"] != owner:
                     return 0
-                if state == "absent" and payload.get("recover_link") is True:
-                    track.make(cwd)
                 result = _full_access_hook(event, payload, cwd)
         except (OSError, ValueError, TypeError, core.CommandError):
             return 0

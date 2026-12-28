@@ -714,3 +714,34 @@ def test_a_turn_that_ends_with_helpers_running_wraps_up(standalone_home, tmp_pat
 
 def test_every_row_was_walked(whole_module):
     assert SEEN == set(track.ROWS)
+
+
+@pytest.mark.parametrize("change", ["archive", "partial", "move", "reuse", "replace"])
+def test_hook_after_worktree_change(ships, monkeypatch, change):
+    card, wt, main = ships["card"], ships["wt"], ships["main"]
+    if change == "archive":
+        track.end(card, "archived")
+    elif change == "partial":
+        core.save_json(runs.run_dir(card) / "run.json", runs.load(card) | {"retired": {"archived": False}})
+    elif change == "replace":
+        sh("git", "-C", main, "worktree", "remove", wt)
+        sh("git", "-C", main, "worktree", "add", wt, "feat/x")
+    else:
+        new = wt.with_name("new")
+        sh("git", "-C", main, "worktree", "move", wt, new)
+        sh("git", "-C", new, "checkout", "--detach")
+        if change == "reuse":
+            sh("git", "-C", main, "worktree", "add", wt, "feat/x")
+            assert track.make(wt) != card
+        track.sweep()
+        assert "retired" not in runs.load(card)
+        wt = new
+    hook(monkeypatch, wt, "prompt", "fresh", recover_link=True, agent="pi", address=ADDRESS)
+    _, link = events.context(wt)
+    current = link["card"]
+    assert track.sessions(current)[0]["session"] == "fresh"
+    assert (current == card) == (change in ("move", "reuse"))
+    assert link["worktree"] == runs.load(current)["launch"]["path"] == str(wt.resolve())
+    assert track.worktree_presence(runs.load(current)) == "available"
+    if change == "replace":
+        assert track.worktree_presence(runs.load(card)) == "removed"

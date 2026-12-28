@@ -492,3 +492,29 @@ def test_return_to_separate_git_dir_main(machine, tree, tmp_path, monkeypatch):
     assert track.bind_native("orca", "p", "codex", 42, tree["wt"])
     assert track.bind_native("orca", "p", "codex", 42, main)
     assert track.resolve_binding("orca", "p", "codex", 42) == ("bound", str(main.resolve()))
+
+
+@pytest.mark.parametrize("damage", ["nonce", "missing", "backlink", "clone", "card", "no_link"])
+def test_move_requires_matching_identity(machine, tree, damage):
+    wt = tree["wt"]
+    card = track.make(wt)
+    admin = track.git_path(wt, "--absolute-git-dir")
+    new = wt.with_name("new")
+    sh("git", "-C", tree["main"], "worktree", "move", wt, new)
+    if damage == "nonce":
+        (admin / "muster-card.nonce").write_text("wrong")
+    elif damage == "missing":
+        (admin / "muster-card.nonce").unlink()
+    elif damage == "no_link":
+        (admin / core.CARD_FILE).unlink()
+    elif damage == "backlink":
+        (admin / "gitdir").write_text(str(wt / ".git"))
+    elif damage == "clone":
+        other = wt.with_name("other")
+        sh("git", "clone", tree["main"], other)
+        core.save_json(runs.run_dir(card) / "run.json", runs.load(card) | {"clone": str(other)})
+    else:
+        core.save_json(admin / core.CARD_FILE, {"kind": track.KIND, "card": "t_0000f001"})
+    assert track.make(new) is None
+    assert runs.load(card)["worktree"] == str(wt)
+    assert machine["made"] == [card]

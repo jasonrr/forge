@@ -175,7 +175,7 @@ def worktree_presence(run):
                 registered = multiplexers.git_worktrees(clone, strict=True)
                 if (Path(registered[0]["path"]).resolve() == clone.resolve()
                         and all(Path(entry["path"]).resolve() != canonical for entry in registered)
-                        and complete_registry(clone, len(registered))):
+                        and complete_registry(clone, len(registered)) and not moved(run)):
                     try:
                         tree.lstat()
                     except FileNotFoundError:
@@ -187,14 +187,17 @@ def worktree_presence(run):
             tree_common = git_path(tree, "--git-common-dir").resolve()
             if top != canonical or tree_common != common or git_dir == common:
                 return "unavailable"
-            backlink = os.fsdecode((git_dir / "gitdir").read_bytes().removesuffix(b"\n"))
             # The branch is not compared: the card and nonce name this worktree, and one on a detached HEAD or another
             # branch (a finished track) is still on disk.
-            if (git_dir / backlink).resolve() != (canonical / ".git").resolve():
+            if not points_back(git_dir, canonical):
                 return "unavailable"
             link = json.loads((git_dir / core.CARD_FILE).read_text())
-            if link.get("card") == card and (git_dir / "muster-card.nonce").read_text().strip() == nonce:
+            current = (git_dir / "muster-card.nonce").read_text().strip()
+            if link.get("card") == card and current == nonce:
                 return "available"
+            if (is_ours(link) and link["card"] != card and current and current != nonce
+                    and owns_link(git_dir, str(top), link["card"]) and not moved(run)):
+                return "removed"
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, core.CommandError):
         pass
     return "unavailable"
@@ -203,7 +206,22 @@ def worktree_presence(run):
 def moved(run):
     """Whether git still holds the run's worktree at another path: `git worktree move` keeps the git dir, and its nonce."""
     common = git_path(Path(run.get("clone") or run["launch"]["clone"]), "--git-common-dir")
-    return any(file.read_text().strip() == run["nonce"] for file in common.glob("worktrees/*/muster-card.nonce"))
+    try:
+        entries = list((common / "worktrees").iterdir())
+    except FileNotFoundError:
+        return False
+    for admin in entries:
+        try:
+            if (admin / "muster-card.nonce").read_text().strip() == run["nonce"]:
+                return True
+        except FileNotFoundError:
+            pass
+        try:
+            if json.loads((admin / core.CARD_FILE).read_text()).get("card") == run["card"]:
+                return True
+        except FileNotFoundError:
+            pass
+    return False
 
 
 def branch_refusal(run):
@@ -1288,15 +1306,26 @@ def git_path(cwd, flag):
     return path
 
 
+def points_back(git_dir, top):
+    backlink = os.fsdecode((git_dir / "gitdir").read_bytes().removesuffix(b"\n"))
+    return (git_dir / backlink).resolve() == (Path(top) / ".git").resolve()
+
+
+def same_tree(run, git_dir, top, card, nonce):
+    return (isinstance(run, dict) and is_ours(run) and bool(nonce)
+            and (run.get("card"), run.get("nonce")) == (card, nonce)
+            and git_dir.resolve().parent == Path(run.get("clone") or run["launch"]["clone"]).resolve() / ".git" / "worktrees"
+            and points_back(git_dir, top))
+
+
 def owns_link(git_dir, top, card):
     """Check that a Full access link names the record for this Git worktree."""
     try:
         run = runs.load(card)
         nonce = (git_dir / "muster-card.nonce").read_text().strip()
-    except (OSError, ValueError, TypeError):
+        return same_tree(run, git_dir, top, card, nonce) and "retired" not in run and run.get("worktree") == top
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
         return False
-    return (isinstance(run, dict) and is_ours(run) and bool(nonce)
-            and (run.get("card"), run.get("worktree"), run.get("nonce")) == (card, top, nonce))
 
 
 def make(cwd):
@@ -1321,11 +1350,11 @@ def make(cwd):
         if known is not None:
             if known.get("kind") != KIND:  # an issue run's link
                 return None
-            if owns_link(git_dir, top, card):
+            if known.get("worktree") == top and owns_link(git_dir, top, card):
                 return card
         clone = common.parent
         origin = git(clone, "remote", "get-url", "origin")
-    except (core.CommandError, ValueError):
+    except (core.CommandError, ValueError, OSError):
         return None
     match = adhoc.ORIGIN.search(origin)
     if not match:
@@ -1336,10 +1365,32 @@ def make(cwd):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if nonce_file.is_file():
             nonce = nonce_file.read_text().strip()
-            if nonce and (recovered := own_run(repo, top, nonce)):
-                card, run = recovered
-                core.save_json(link, {key: run[key] for key in ("card", "repo", "title", "worktree", "base", "branch", "kind")})
-                return card
+            if nonce and (recovered := own_run(repo, top, nonce, include_moved=True)):
+                card, _ = recovered
+                try:
+                    with launcher.launch_lock(runs.run_dir(card)):
+                        run = runs.load(card)
+                        if "retired" in run or not same_tree(run, git_dir, top, card, nonce_file.read_text().strip()):
+                            return None
+                        if run["worktree"] != top:
+                            if (not moved(run) or json.loads(link.read_text())["card"] != card
+                                    or git_path(top, "--absolute-git-dir") != git_dir):
+                                return None
+                            run["worktree"] = run["launch"]["path"] = top
+                            core.save_json(runs.run_dir(card) / "run.json", run)
+                        fields = ("card", "repo", "title", "worktree", "base", "branch", "kind")
+                        core.save_json(link, {key: run[key] for key in fields})
+                        return card
+                except (launcher.LaunchFailure, OSError, ValueError, KeyError, TypeError, core.CommandError):
+                    return None
+        if known:
+            try:
+                previous = runs.load(known["card"])
+                if ("retired" not in previous
+                        or not same_tree(previous, git_dir, top, known["card"], nonce_file.read_text().strip())):
+                    return None
+            except (OSError, ValueError, KeyError, TypeError):
+                return None
         try:
             branch = git(cwd, "branch", "--show-current")
         except core.CommandError:
@@ -1588,14 +1639,14 @@ def records(retired=False):
             yield file.parent.name, run
 
 
-def own_run(repo, top, nonce):
+def own_run(repo, top, nonce, *, include_moved=False):
     """Find the live record for this worktree when its link is missing or torn."""
     from . import status
 
     omitted = []
     for card, run, _ in status.records(omitted):
-        if (is_ours(run) and not run.get("retired")
-                and (str(run.get("repo", "")).lower(), run.get("worktree"), run.get("nonce")) == (repo.lower(), top, nonce)):
+        if (is_ours(run) and "retired" not in run and (include_moved or run.get("worktree") == top)
+                and (str(run.get("repo", "")).lower(), run.get("nonce")) == (repo.lower(), nonce)):
             return card, run
     if omitted:
         raise core.LaunchError("The run list could not be read completely")
