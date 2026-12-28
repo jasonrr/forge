@@ -9,3 +9,4 @@ Home computes Open agent from direct chat while Track independently resolves a S
 ## Deviations
 - T1 commit 0bb7f09f — deviation: none — not fixed: none
 - T2 commit 66030977 — deviation: none — not fixed: none
+- T3 commit ba812589 — deviation: none — not fixed: none
