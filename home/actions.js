@@ -282,7 +282,12 @@ export const engineActions = (A) => ({
         if (s.waiting && !waiting) return { refused: "Its agent has a new question. Nothing ran." }; // the button was drawn before it
         const no = await refusal(this, read, on, it, branch);
         if (no) return { refused: no };
-        const token = (A.digest ?? ((s) => s))(JSON.stringify([folder, it.path, branch, it.run?.card, it.run?.branch, it.pr?.url, !!s.waiting]));
+        if (A.missed().includes("relay") || (it.agents ?? []).some((a) => A.missed().includes(a.mux))) return { refused: "Home could not read its agent now. Nothing ran." };
+        let directory;
+        try { directory = await A.directoryId(it.path); } catch { return { refused: "The worktree identity could not be read. Nothing ran." }; }
+        if (!directory) return { refused: "The worktree identity could not be read. Nothing ran." };
+        const agents = (it.agents ?? []).map((a) => [a.mux, a.address, a.track]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+        const token = (A.digest ?? ((s) => s))(JSON.stringify([folder, it.path, branch, it.run?.card, it.run?.branch, it.pr?.url, !!s.waiting, directory, agents]));
         if (confirmed !== token) return confirmed === null ? { confirm: { token, waiting: s.waiting } } : { refused: "This worktree changed. Nothing ran." };
         return removeWorktree(this, A, it, folder, on, call);
       }

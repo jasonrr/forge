@@ -15,6 +15,7 @@ export function fake(run = () => ({ code: 0, stdout: "", stderr: "" }), over = {
     exec: async (cmd, args, opts = {}) => { calls.push({ cmd, args, opts }); return run(cmd, args, opts); },
     cache: { get: (k) => store.get(k), set: (k, v) => { if (v === null) store.delete(k); else store.set(k, v); } },
     home: () => "/home/u",
+    directoryId: async (path) => path,
     readText: async (path) => { throw new Error("no file " + path); },
     folders: async () => ({ groups: [], machines: [], ready: true }),
     agents: () => [],
@@ -876,6 +877,26 @@ test("step, Remove worktree: Home runs git itself and starts no agent (#915)", a
   for (const inside of [ok("worktree /r\n\nworktree /w/x\n\nworktree /w/x/.claude/worktrees/n\n"), bad]) { x = await tap(merged, git({ list: inside })); assert.match(x.r.refused, /Nothing ran\.$/); assert.deepEqual(changes(x.e), []); }
   assert.match((await tap(merged, git({}, "feat/other"))).r.refused, /^That worktree is now on feat\/other/);
   assert.match((await tap(aTrack({ ahead: 1 }), git(), "flight")).r.refused, /This row changed/);
+});
+
+test("single removal confirmation follows directory and agent identity", async () => {
+  let directory = "original", item = aTrack({ merged: true });
+  const e = engineOf([], [], (cmd, args) => cmd === "git" ? ok(args.includes("--show-current") ? "feat/x\n" : "") : bad,
+    { directoryId: async () => { if (directory === null) throw new Error("stat failed"); return directory; } });
+  const send = (confirmed) => e.L.step(() => rowOf(item, "done")(), { ...e.o, label: "Remove worktree", branch: "feat/x", confirmed });
+  const first = await send();
+  directory = "replacement";
+  assert.match((await send(first.confirm.token)).refused, /changed/);
+  directory = "original";
+  item = aTrack({ merged: true, agents: [{ address: "new", status: "idle", mux: "relay", track: "/w/x" }] });
+  assert.match((await send(first.confirm.token)).refused, /changed/);
+  directory = null;
+  assert.match((await send(first.confirm.token)).refused, /Nothing ran/);
+  directory = "original";
+  e.f.A.missed = () => ["relay"];
+  item = aTrack({ merged: true });
+  assert.match((await send(first.confirm.token)).refused, /Nothing ran/);
+  assert.deepEqual(gitCalls(e).filter((c) => c.args.includes("remove") || c.args.includes("-d")), []);
 });
 
 test("removeMany: one read of the engine, every check for each worktree, and one that is kept stops nothing", async () => {
