@@ -48,7 +48,7 @@ const Request = ({ q, place, quiet = false, pending = false }) => {
   const main = q.permission
     ? html`${q.permission.command ? html`<div><code>${q.permission.command}</code></div>` : null}${q.permission.why ? html`<div>${q.permission.why}</div>` : null}<${Post} action="/answer" fields=${fields}><${AllowDeny} /></${Post}>`
     : only
-    ? html`<${Markdown} tag="div" cls="q" text=${pending && only.choices.some((c) => c.merge) ? only.html.replace(/^<p>(PR #\d+) is ready\. Merge it\?<\/p>$/, "<p>Merge $1?</p>") : only.html} /><${Post} action="/answer" fields=${fields}>${only.choices.map((c) => c.href
+    ? html`<${Markdown} tag="div" cls="q" text=${pending && only.choices.some((c) => c.merge) ? only.html.trim().replace(/^<p>(PR #\d+) is ready\. Merge it\?<\/p>$/, "<p>Merge $1?</p>") : only.html} /><${Post} action="/answer" fields=${fields}>${only.choices.map((c) => c.href
       ? html`<a key=${c.label} class=${"btn " + (c.rec ? "rec" : "outline")} href=${releaseHref(c.href)} title=${c.hint || null}>${c.label}</a>`
       : html`<button key=${c.label} class=${c.rec ? "rec" : "outline"} name="pick" value=${c.label} title=${c.off ? null : c.hint || null} disabled=${c.disabled || pending && c.merge}>${c.label}</button>`)}</${Post}>${only.choices.map((c) => (c.off ? html`<div class=${"hints off" + (c.stuck ? " stuck" : "")}><b>${c.label} is off</b>: <${Markdown} tag="span" text=${c.off} /></div>` : c.hint ? html`<p class="hints"><b>${c.label}</b>: ${c.hint}</p>` : null))}`
     : html`<${Post} action="/answer" fields=${fields}><div class="qs">${q.questions.map((x, i) => html`<fieldset class="qb" key=${i + x.html}><${Markdown} tag="legend" cls="q" text=${x.html} />${x.choices.map((c) => html`<label class="opt" key=${c.label}><input type=${x.multi ? "checkbox" : "radio"} name=${"q" + i} value=${c.label} /><span>${c.label}${c.hint ? html`<small class="hint">${c.hint}</small>` : null}</span></label>`)}</fieldset>`)}<div class="line"><span class="grow"></span><button class="primary">Answer</button></div></div></${Post}>`;
@@ -120,7 +120,7 @@ const rowLine = (row, open) => {
   }
   const first = line.split("\n")[0];
   if (!open) return first;
-  const repeated = ask?.requests?.some((q) => q.questions.some((x) => x.html === first || x.html === "<p>" + first + "</p>")) || ask?.reply?.questions.some((q) => q.text === first);
+  const repeated = ask?.requests?.some((q) => q.questions.some((x) => x.html === first || x.html.trim() === "<p>" + first + "</p>")) || ask?.reply?.questions.some((q) => q.text === first);
   return repeated ? line.slice(first.length).trim() : line;
 };
 const Open = ({ row, picks, repo }) => {

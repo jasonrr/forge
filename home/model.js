@@ -696,7 +696,7 @@ export function trackFacts(lane, row, { repo = null, relay = null, own = false }
   if (!it || it.issue) return null;
   const agents = it.agents ?? [], live = !!relay && relay.state !== "gone", p = it.progress?.total ? it.progress : r?.tasks, c = it.pr?.checks;
   const said = it.reason ?? row.meta ?? "", rel = own ? null : releaseOf(it);
-  const waiting = !own && r?.actor === "nobody" && ["ready", "recommended"].includes(r.runState) && c?.running && !c?.failed;
+  const waiting = !own && !it.problem && r?.actor === "nobody" && ["ready", "recommended"].includes(r.runState) && c?.running && !c?.failed;
   if (rel) return { repo, branch: null, status: statusOf(it, lane), title: row.title, line: [rel.changes.map((x) => (x.number != null ? `#${x.number}` : String(x.sha).slice(0, 7))).join(", "), ...doingOf(said).split(" · ").filter((p) => p && !/^PR #\d+ merged$/.test(p))].join(" · "),
     phase: phaseAt(it), plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: lastOf(it), activity: null };
   const where = r?.lockedIn ? "sandbox" : live || agents.some((a) => a.mux === "relay") ? "forge" : agents.length || r?.chat ? "terminal" : null;

@@ -2086,4 +2086,5 @@ test("trackFacts: ready work waiting for PR checks retains the rest of its reaso
   assert.match(t.line, /Waiting for checks/);
   assert.match(t.line, /deploy needs approval/);
   assert.doesNotMatch(t.line, /is ready/);
+  assert.equal(trackFacts("flight", { item: { ...item, problem: { text: "Deployment failed" } } }).line, "Deployment failed");
 });

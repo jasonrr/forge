@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { doing, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, startOff, NOWHERE, screenOf, countOf, filtersOf, talliesOf, rowsOf, floorOf, PHASES, rowAt, needsSay, machineSays } from "./app/logic.js";
 import { ICONS } from "./app/icons.js";
-import { askFor, CSS } from "./page.js";
+import { askFor, CSS, reqOf } from "./page.js";
 import { ListRow, Lists, Icon, Markdown } from "./app/views.js";
 import { html } from "./vendor/htm-preact.mjs";
 
@@ -674,8 +674,7 @@ test("Done shows an adverse outcome", () => {
 });
 
 test("a pending merge preserves other context without the generated ready claim", () => {
-  const request = Q();
-  request.questions[0].html = "<p>PR #7 is ready. Merge it?</p>";
+  const request = reqOf({ kind: "build", questions: [{ text: "PR #7 is ready. Merge it?" }], choices: [["Merge PR #7"]], actions: ["merge"] });
   const row = ROW(T("needs", "merge", { line: "PR #7 is ready: the merge is your decision · Keep this", pr: { number: 7, checks: "running" } }), { ask: { requests: [request] } });
   const open = draw(row, { open: true });
   assert.equal(txt(one(open, "why")), "Keep this");
@@ -686,6 +685,6 @@ test("a pending merge preserves other context without the generated ready claim"
 test("a generated review line and question do not echo the PR or the open prompt", () => {
   const row = ROW(T("needs", "review", { line: "review PR #7", pr: { number: 7 } }));
   assert.ok(!draw(row).some((n) => has(n, "hnt") && txt(n)));
-  const question = ROW(T("needs", "answer", { line: "Go?" }), { ask: { requests: [Q()] } });
+  const question = ROW(T("needs", "answer", { line: "Go?" }), { ask: { requests: [reqOf({ kind: "question", questions: [{ text: "Go?" }], choices: [["Yes"]] })] } });
   assert.ok(!draw(question, { open: true }).some((n) => has(n, "why")));
 });
