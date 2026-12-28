@@ -1,6 +1,7 @@
 """track.read_pr and track.sweep: what the engine reads of a Full access run's pull request and sessions."""
 import argparse
 import json
+import os
 import threading
 import time
 from datetime import datetime, timezone
@@ -340,6 +341,16 @@ def test_a_session_in_no_multiplexer_is_gone_when_its_process_is(run, monkeypatc
     sweep_with(monkeypatch, Mux(None))
     assert track.sessions(CARD)[0]["gone"] is gone
     assert (track.answer(runs.load(CARD), NOW)["state"] == "ended-session") is gone
+
+
+@pytest.mark.parametrize("answers", [[None, None], [None, "then"]])
+@pytest.mark.parametrize("state", ["working", "stopped"])
+def test_a_failed_ps_ends_no_session_in_no_multiplexer(run, monkeypatch, state, answers):
+    answers = list(answers)  # the parameter is shared
+    monkeypatch.setattr(track, "start_time", lambda pid: answers.pop(0))
+    session("a", state, 1000, None, session="s1", pid=os.getpid(), started="then")
+    sweep_with(monkeypatch, Mux(None))
+    assert track.sessions(CARD)[0]["gone"] is False
 
 
 def test_a_session_with_no_address_and_no_process_id_keeps_its_mark(run, monkeypatch):
