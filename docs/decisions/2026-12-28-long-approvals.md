@@ -25,3 +25,7 @@ Skip timestamps. They cannot restore missing controls. Keep the existing answer 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 2b46b1c0 — deviation: none — not fixed: none
