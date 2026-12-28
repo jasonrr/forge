@@ -138,15 +138,18 @@ export function createLoader(A) {
       // A sweep can retire a run between polls, without Home ever seeing "removed" (#1042).
       if (!why && next?.files?.ok && next.files.omitted === undefined) {
         const retired = (was?.files?.runs ?? []).filter((r) => r.worktree && !next.files.runs.some((x) => x.card === r.card));
+        let retry = false;
         for (const { root, on: machine, data } of this.repos) {
-          if ((machine ?? null) !== on || !(data.retryList || was?.files?.omitted !== undefined || retired.some((r) => data.worktrees.some((w) => w.path === r.worktree)))) continue;
+          if ((machine ?? null) !== on || !(reads.retryList || was?.files?.omitted !== undefined || retired.some((r) => data.worktrees.some((w) => w.path === r.worktree)))) continue;
           const list = await this.git(["worktree", "list", "--porcelain"], root, on);
           if (n < reads.good) return answered;
-          if (!list.ok || !list.out) { data.retryList = true; continue; }
-          delete data.retryList;
+          // A pending refresh can still install its older list. Check again after it finishes.
+          if (this.refreshing || !list.ok || !list.out) retry = true;
+          if (!list.ok || !list.out) continue;
           const paths = new Set(parseWorktrees(list.out).map((w) => w.path));
           data.worktrees = data.worktrees.filter((w) => paths.has(w.path));
         }
+        reads.retryList = retry;
       }
       if (!why) reads.good = n; else if (n > reads.bad) Object.assign(reads, { bad: n, why });
       if (reads.bad > reads.good) {

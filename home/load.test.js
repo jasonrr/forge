@@ -1172,7 +1172,13 @@ test("retirement between polls rereads git even after an omission and a failed l
   status = { ...status, complete: true, omitted: [] };
   await poll();
   assert.ok(row());
+  const stale = { ...data, worktrees: [...data.worktrees] };
+  L.repos = [{ root: "/r", on: null, data: stale }];
   git = ok("worktree /r\nHEAD a\nbranch refs/heads/main\n");
+  await poll();
+  assert.equal(row(), undefined);
+  L.repos = [{ root: "/r", on: null, data }];
+  L.refreshing = false;
   await poll();
   assert.equal(row(), undefined);
 });
