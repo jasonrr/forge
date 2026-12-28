@@ -392,10 +392,14 @@ def test_a_mark_taken_back_opens_the_wait_again(run, monkeypatch):
     assert log_lines() == [{"ended": True, "at": NOW, "session": "s1"}, {"event": "stop", "at": NOW, "session": "s1"}]
 
 
-def gone_lines():
+def journal_lines(kind):
     path = runs.run_dir(CARD) / "journal.jsonl"
     lines = [json.loads(line) for line in path.read_text().splitlines()]
-    return [line for line in lines if line["kind"] == "gone"]
+    return [line for line in lines if line["kind"] == kind]
+
+
+def gone_lines():
+    return journal_lines("gone")
 
 
 def test_the_journal_has_each_mark_set_and_taken_back(run, monkeypatch):
@@ -523,6 +527,83 @@ def test_no_address_or_young_or_error_means_no_change(run, monkeypatch):
     session("c", "working", 5000, ADDRESS)
     sweep_with(monkeypatch, Mux(fail=True))
     assert not any(s["gone"] for s in track.sessions(CARD))
+
+
+def state_line(at=NOW):
+    got = track.answer(runs.load(CARD), at)
+    return {"kind": "state", "at": at, "state": got["state"], "actor": got["actor"]}
+
+
+def test_the_journal_has_each_change_of_row_state(run, monkeypatch):
+    session("a", "stopped", 5, None, session="s1")
+    sweep_with(monkeypatch, Mux(None))
+    first = state_line()
+    sweep_with(monkeypatch, Mux(None))
+    assert first["state"] == "waiting" and journal_lines("state") == [first]
+    session("a", "working", 5, None, session="s1")
+    sweep_with(monkeypatch, Mux(None))
+    assert state_line()["state"] == "working" and journal_lines("state") == [first, state_line()]
+
+
+def test_the_journal_has_each_change_of_pr_reading(run, monkeypatch):
+    monkeypatch.setattr(decisions, "read_checks", lambda *a, **k: None)
+    monkeypatch.setattr(core, "run", Gh([pull(3)]))
+    track.sweep(NOW)
+    reading = {"state": "ready", "number": 3, "url": "https://github.com/o/r/pull/3", "head": "h3", "done": 0, "total": 0,
+               "last_merged": None}
+    opened = {"kind": "pr", "at": NOW, "reading": reading}
+    assert journal_lines("pr") == [opened]
+    track.sweep(NOW + decisions.CHECKS_OLD)  # read again: only `at` moved
+    monkeypatch.setattr(core, "run", Gh(fail=True))
+    track.sweep(NOW + 2 * decisions.CHECKS_OLD)  # a failed read: only `tried` moved
+    assert saved_pr()["tried"] == NOW + 2 * decisions.CHECKS_OLD and journal_lines("pr") == [opened]
+    monkeypatch.setattr(core, "run", Gh([pull(3, "MERGED")]))
+    track.sweep(NOW + 3 * decisions.CHECKS_OLD)
+    assert [(line["at"], line["reading"]["state"]) for line in journal_lines("pr")] == [
+        (NOW, "ready"), (NOW + 3 * decisions.CHECKS_OLD, "merged")]
+
+
+def test_a_run_with_no_pull_request_logs_none(run, monkeypatch):
+    session("a", "stopped", 5, None, session="s1")
+    sweep_with(monkeypatch, Mux(None))
+    assert journal_lines("state") and journal_lines("pr") == []
+
+
+def test_the_state_is_logged_before_a_merge_request_that_fails(run, monkeypatch):
+    def ask_merge(*a):
+        raise OSError("the request store is busy")
+
+    monkeypatch.setattr(track, "ask_merge", ask_merge)
+    monkeypatch.setattr(core, "run", Gh([pull(3)]))
+    track.sweep(NOW)
+    assert [line["state"] for line in journal_lines("state")] == ["ready"]
+
+
+def test_the_sweep_that_retires_a_removed_worktree_logs_no_state(home, monkeypatch):
+    wt = home / "wt"
+    wt.mkdir()
+    make(CARD, wt)
+    monkeypatch.setattr(core, "run", Gh())
+    track.sweep(NOW)
+    before = journal_lines("state")
+    wt.rmdir()
+    track.sweep(NOW)
+    assert runs.load(CARD)["retired"]["archived"] is True and len(before) == 1 and journal_lines("state") == before
+
+
+def test_a_removed_worktree_that_waits_on_a_release_logs_its_state(settled, monkeypatch):
+    asks(monkeypatch, [pull(3, "MERGED")])
+    track.sweep(NOW)
+    assert [line["state"] for line in journal_lines("state")] == ["not-released"]
+
+
+def test_a_status_read_writes_no_journal(run, monkeypatch):
+    session("a", "stopped", 5, None, session="s1")
+    monkeypatch.setattr(core, "run", Gh([pull(3, isDraft=True)]))
+    monkeypatch.setattr(status, "worktree_own", lambda card, path: True)  # its git call is not the subject
+    monkeypatch.setattr(status, "commit_times", lambda run: [])  # nor is this one
+    assert [row["card"] for row in status.snapshot(NOW)["runs"]] == [CARD]
+    assert not (runs.run_dir(CARD) / "journal.jsonl").exists()
 
 
 def test_a_run_whose_worktree_is_gone_is_archived(home, monkeypatch):

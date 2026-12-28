@@ -1792,6 +1792,25 @@ def retire_removed(card, run, now, reason, presence=None):
     return True
 
 
+PR_FACTS = ("state", "number", "url", "head", "done", "total", "last_merged")
+
+
+def journal_pr(card, now):
+    """Log the PR reading in pr.json when it differs from the last one logged."""
+    pr = pr_of(card)
+    reading = {key: pr.get(key) for key in PR_FACTS}
+    logged = (journal.last(card, "pr") or {}).get("reading")
+    if reading != logged and (logged is not None or reading["state"] != "none"):
+        journal.write(card, "pr", at=now, reading=reading)
+
+
+def journal_state(card, now, row):
+    """Log the row state the sweep computed when it differs from the last one logged."""
+    seen = journal.last(card, "state") or {}
+    if (seen.get("state"), seen.get("actor")) != (row["state"], row.get("actor")):
+        journal.write(card, "state", at=now, state=row["state"], actor=row.get("actor"))
+
+
 def sweep(now=None):
     """For each live Full access run: read its pull request, ask whether a quiet agent is gone, and end the run
     when its worktree is gone and no release of it is on its way (unsettled). One broken run never stops the next."""
@@ -1811,7 +1830,11 @@ def sweep(now=None):
                         gone(card, path, now)
                     except (OSError, ValueError, KeyError) as error:
                         runs.log(f"{card} session {path.name}: {error}")
-                if answer(run, now, presence)["state"] == "ready":
+                row = answer(run, now, presence)
+                journal_pr(card, now)
+                if row["state"] != "ended":  # a removed worktree with nothing merged: the last line stays the one before it retires
+                    journal_state(card, now, row)
+                if row["state"] == "ready":
                     ask_merge(card, run, pr_of(card))
                 if req := progress.build_request(card):  # its checks, so the request and the row say what a tap would meet
                     decisions.read_checks(req, now)
