@@ -1127,6 +1127,16 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
     """Record one hook event of one session of the run; always 0. closed: this event ended the session's held dialog
     (bridge.settle). held: a held dialog of the session is still open after it. bridged: this ask is held as a request
     (bridge.wait), so the request says whether its dialog is still open."""
+    from . import stopping
+
+    # Serialize with end's final check, without waiting for the sweep's GitHub read.
+    with stopping.locked(link["card"]):
+        if runs.load(link["card"]).get("retired"):
+            return 0
+        return _hooked(link, event, payload, closed, held, bridged)
+
+
+def _hooked(link, event, payload, closed, held, bridged):
     path = session_dir(link["card"]) / f"{session_name(payload)}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + ".lock"), "w") as lock:
@@ -1687,15 +1697,68 @@ def fill(now, most, presences=None):
             runs.log(f"{card} status pull request: {error}")
 
 
-def end(card, reason, wait=0):
+def open_session(saved):
+    return isinstance(saved, dict) and not saved.get("ended") and not saved.get("gone")
+
+
+def any_open(card):
+    for path in session_dir(card).glob("*.json"):
+        saved = json.loads(path.read_text())
+        if not isinstance(saved, dict):
+            continue
+        if open_session(saved) or saved.get("unknown"):
+            return True
+        # /clear ends the session while its agent can still be running.
+        pid = saved.get("pid")
+        if saved.get("ended") and not saved.get("gone") and type(pid) is int and pid > 0:
+            if alive(pid, saved.get("started")) is not False:
+                return True
+    return False
+
+
+def end_sessions(card, now):
+    """The worktree is gone. End only its session records, never a process that may have replaced the agent."""
+    for path in sorted(session_dir(card).glob("*.json")):
+        with open(path.with_name(path.name + ".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            saved = json.loads(path.read_text())
+            if not open_session(saved):
+                continue
+            saved.update(ended=True, state="stopped", ask=None, at=now)
+            saved.pop("helper_asks", None)
+            saved.pop("stop_at", None)
+            drop_running(saved)
+            core.save_json(path, saved)
+            journal.write(card, "ended", at=now, session=saved.get("session") or path.stem, ended=True, by="sweep")
+            launcher.session_ended(runs.run_dir(card), {"session_id": saved.get("session")}, at=now)
+
+
+def end(card, reason, wait=0, *, removed_at=None):
     """End a run that is over: run.json "retired", its local requests ended, then "retired" "archived", which ends it
     for good (records(), adhoc.branch_holder, status.over). Removes nothing outside runs/<card>/: no worktree, branch or
-    terminal. Raises launcher.LaunchFailure while another step holds the run, after `wait` seconds."""
+    terminal. Returns a refusal or None. Raises launcher.LaunchFailure while another step holds the run, after `wait` seconds."""
     from . import cleanup, decisions, inbox, stopping  # lazy: all import runs
 
     with launcher.launch_lock(runs.run_dir(card), wait=wait):  # mark_retired writes run.json under it
+        run = runs.load(card)
+        retired = run.get("retired") or {}
+        if retired.get("archived"):
+            return
+        refusal = f"{card}: open-agent — an agent may still be open. End the session before archiving."
+        if retired:
+            reason = retired["reason"]
+        elif removed_at is None:
+            if any_open(card):
+                return refusal
+            if unsettled(card, run, time.time()):
+                return f"{card}: waiting for a release or a final pull request reading. Try again later."
         with stopping.locked(card):
-            if cleanup.mark_retired(card, reason):
+            if not retired:
+                if removed_at is not None:
+                    end_sessions(card, removed_at)
+                elif any_open(card):  # a hook may have arrived during the release check
+                    return refusal
+            if not retired and cleanup.mark_retired(card, reason):
                 with contextlib.suppress(Exception):  # the journal never stops a retire
                     at = time.time()
                     journal_pr(card, at)
@@ -1825,7 +1888,8 @@ def carry(card, run):
     with launcher.launch_lock(runs.run_dir(card)):  # mark_retired and runs.patch write run.json under it
         if old.get("status") == "archived" and not (runs.load(card).get("retired") or {}).get("archived"):
             if is_ours(run):
-                end(card, "archived by hand")  # the same lock again: it is re-entrant in one thread
+                if why := end(card, "archived by hand"):
+                    return why
             else:  # the old builder's record: nothing runs, so its retirement alone
                 cleanup.mark_retired(card, "archived by hand", archived=True)
         runs.patch(card, carried=True)
@@ -1860,15 +1924,16 @@ def unsettled(card, run, now):
 def retire_removed(card, run, now, reason, presence=None, held=None):
     if (presence or worktree_presence(run)) != "removed":
         return False
-    if held is None:
-        held = unsettled(card, run, now)
-    if held:
-        return False
     with launcher.launch_lock(runs.run_dir(card)):
         current = runs.load(card)
-        if not is_ours(current) or (current.get("retired") or {}).get("archived") or worktree_presence(current) != "removed":
+        if not is_ours(current) or (current.get("retired") or {}).get("archived"):
             return False
-        end(card, reason)
+        if not current.get("retired"):
+            if held is None:
+                held = unsettled(card, current, now)
+            if held or worktree_presence(current) != "removed":
+                return False
+        end(card, reason, removed_at=now)
     return True
 
 
@@ -1902,6 +1967,9 @@ def sweep(now=None):
             with launcher.launch_lock(runs.run_dir(card)):
                 run = runs.load(card)
                 if not is_ours(run) or (run.get("retired") or {}).get("archived"):
+                    continue
+                if retired := run.get("retired"):
+                    end(card, retired["reason"])
                     continue
                 presence = worktree_presence(run)
                 held = None

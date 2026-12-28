@@ -256,6 +256,7 @@ def test_late_read_preserves_newer_success_or_attempt(run, monkeypatch, late_fai
 
 
 def test_archive_waits_out_a_read_that_holds_the_run(run, monkeypatch):
+    asks(monkeypatch)
     monkeypatch.delenv("MUSTER_PANE", raising=False)
     held, let_go = threading.Event(), threading.Event()
 
@@ -638,23 +639,25 @@ def all_lines():
     return [json.loads(line) for line in (runs.run_dir(CARD) / "journal.jsonl").read_text().splitlines()]
 
 
-def test_a_retire_logs_the_row_state_before_it_and_the_live_sessions(run):
-    session("a")
+def test_a_retire_logs_the_row_state_before_it_and_the_live_sessions(run, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", False)
     session("b", gone=True)
     session("c", ended=True)
     journal.write(CARD, "state", state="waiting")
     track.end(CARD, "archived by hand")
-    assert retired_lines() == [{"kind": "retired", "reason": "archived by hand", "state": "waiting", "live": 1}]
+    assert retired_lines() == [{"kind": "retired", "reason": "archived by hand", "state": "waiting", "live": 0}]
     track.end(CARD, "archived by hand")
     assert len(journal_lines("retired")) == 1
 
 
-def test_a_retire_with_no_row_state_logged_says_none(run):
+def test_a_retire_with_no_row_state_logged_says_none(run, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", False)
     track.end(CARD, "archived by hand")
     assert retired_lines() == [{"kind": "retired", "reason": "archived by hand", "state": None, "live": 0}]
 
 
-def test_a_merge_saved_before_a_retire_is_logged_before_it(run):
+def test_a_merge_saved_before_a_retire_is_logged_before_it(run, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", False)
     journal.write(CARD, "pr", reading={"state": "ready"})
     core.save_json(runs.run_dir(CARD) / "pr.json", {"at": NOW, "state": "merged", "number": 3, "url": "u", "head": "h3"})
     track.end(CARD, "archived by hand")
@@ -676,13 +679,15 @@ def test_a_merge_first_read_by_the_retiring_sweep_is_logged_before_the_retire(ho
             if line["kind"] in ("pr", "retired")] == [("pr", "ready"), ("pr", "merged"), ("retired", None)]
 
 
-def test_a_journal_that_cannot_be_written_leaves_the_retire(run):
+def test_a_journal_that_cannot_be_written_leaves_the_retire(run, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", False)
     (runs.run_dir(CARD) / "journal.jsonl").mkdir()
     track.end(CARD, "archived by hand")
     assert runs.load(CARD)["retired"]["archived"] is True
 
 
-def test_a_session_file_that_is_no_object_leaves_the_retire(run):
+def test_a_session_file_that_is_no_object_leaves_the_retire(run, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", False)
     track.session_dir(CARD).mkdir(parents=True, exist_ok=True)
     (track.session_dir(CARD) / "z.json").write_text("[]")
     track.end(CARD, "archived by hand")
@@ -903,7 +908,8 @@ def test_a_failed_end_is_tried_again(home, monkeypatch):
     assert runs.load(card)["retired"]["archived"] is True
 
 
-def test_an_old_run_whose_card_was_archived_by_hand_ends_once(home):
+def test_an_old_run_whose_card_was_archived_by_hand_ends_once(home, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", False)
     run = make("t_0000fa01", home)
     stored.old_card("t_0000fa01", "archived")
     track.carry("t_0000fa01", run)
@@ -1046,3 +1052,71 @@ def test_unknown_native_owner_does_not_mark_session_gone(run, monkeypatch):
     monkeypatch.setattr(track, "native_owner", lambda *args: (_ for _ in ()).throw(multiplexers.Unknown("hidden")))
     track.gone(CARD, path, NOW)
     assert track.sessions(CARD)[0]["gone"] is False
+
+
+def test_archive_waits_for_release_and_legacy_carry_retries(settled, monkeypatch):
+    change("asked")
+    assert inbox.archive(argparse.Namespace(card=CARD)) == 1
+    assert "retired" not in runs.load(CARD)
+    stored.old_card("t_0000fa02", "archived")
+    old = make("t_0000fa02", runs.run_dir(CARD))
+    session("a", card=old["card"])
+    assert "open-agent" in track.carry(old["card"], old)
+    assert runs.load(old["card"]) == old
+
+
+def test_hook_during_archive_prevents_retirement(run, monkeypatch):
+    def check(*args):
+        track.hooked(run, "prompt", {"session_id": "s", "prompt": "hello"})
+        return False
+
+    monkeypatch.setattr(track, "unsettled", check)
+    assert inbox.archive(argparse.Namespace(card=CARD)) == 1
+    assert "retired" not in runs.load(CARD)
+
+
+def test_partial_archive_finishes_before_checking_new_evidence(run, monkeypatch):
+    asks(monkeypatch)
+    real = inbox.end_asks
+    with monkeypatch.context() as patch:
+        def fail(card):
+            raise OSError("busy")
+
+        patch.setattr(inbox, "end_asks", fail)
+        assert inbox.archive(argparse.Namespace(card=CARD)) == 1
+    before = runs.load(CARD)["retired"]
+    track.hooked(run, "prompt", {"session_id": "late", "prompt": "ignored"})
+    assert not track.sessions(CARD)
+    session("changed")
+    calls = []
+    monkeypatch.setattr(inbox, "end_asks", lambda card: calls.append(card) or real(card))
+    monkeypatch.setattr(track, "worktree_presence", lambda run: pytest.fail("already retired"))
+    assert ended() and ended()
+    assert runs.load(CARD)["retired"] == {**before, "archived": True}
+    assert len(retired_lines()) == 1 and calls == [CARD]
+
+
+def test_removed_sessions_end_before_retire_but_unavailable_stays(home, monkeypatch):
+    make(CARD, home / "missing")
+    session("a", session="s", state="asking", helper_asks={"q": {"at": 1}})
+    session("b", gone=True)
+    asks(monkeypatch)
+    with monkeypatch.context() as patch:
+        patch.setattr(track, "worktree_presence", lambda run: "unavailable")
+        assert not ended()
+        assert not journal_lines("ended")
+    assert ended() and ended()
+    assert [line["kind"] for line in all_lines() if line["kind"] in ("ended", "retired")] == ["ended", "retired"]
+    assert journal_lines("ended")[0]["session"] == "s"
+    first = track.sessions(CARD)[0]
+    assert first["ended"] and first["state"] == "stopped" and not first.get("helper_asks")
+    assert retired_lines()[0]["live"] == 0
+
+
+@pytest.mark.parametrize("evidence", [{"ended": True, "pid": 42}, {"gone": True, "unknown": True}])
+def test_archive_refuses_a_live_process_after_clear_or_uncertain_stop(run, monkeypatch, evidence):
+    monkeypatch.setattr(track, "alive", lambda *args: True)
+    monkeypatch.setattr(decisions, "ASK_GITHUB", False)
+    session("a", state="stopped", **evidence)
+    assert "open-agent" in track.end(CARD, "archived by hand")
+    assert "retired" not in runs.load(CARD)

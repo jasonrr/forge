@@ -270,3 +270,15 @@ def test_old_design_publication_evidence_and_uncertain_copy(mux, tmp_path):
     record["pipeline_state"]["plan_link"] = None
     notice = status.retained_drafts(card, record)
     assert "Retained launch documents:" in notice and "unpublished" not in notice
+
+
+@pytest.mark.parametrize("state", ["working", "asking", "stopped"])
+def test_archive_refuses_any_open_session_without_changing_the_run(state, capsys):
+    full = full_access_run()
+    directory = runs.run_dir(full)
+    core.save_json(directory / "sessions/a.json", {"state": state, "at": 1, "unknown": True})
+    core.save_json(directory / "sessions/b.json", {"state": "stopped", "at": 2, "ended": True})
+    before = runs.load(full)
+    assert archive(full) == 1
+    assert "open-agent" in capsys.readouterr().err
+    assert runs.load(full) == before and not (directory / "journal.jsonl").exists()
