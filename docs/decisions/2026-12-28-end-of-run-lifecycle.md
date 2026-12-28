@@ -147,3 +147,4 @@ PR 3 (#1046):
 PR 4 (#1049):
 
 - T1 commits 08e9080f, 4299c957 — deviation: retirement rereads just the Git worktree list and retries after overlapping refreshes. Closed PRs use separate aliases in the open PR query to preserve its limit — not fixed: none
+- T2 commits e101d28b, c0045c41 — deviation: the engine exposes no gone flag in status. Home offers Archive for a stuck Merge without a reply, chat or approval and leaves the final live-session check to the engine. Dirty worktrees point to Terminal or Open agent — not fixed: none
