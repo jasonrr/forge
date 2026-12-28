@@ -1222,7 +1222,9 @@ test("retained Full access cards and dirty files survive a repository snapshot",
   assert.equal(item({}).dirty, true);
   assert.equal(model.nextStep(item({ omitted: 1 })), null);
   assert.ok(!item({ error: "timeout" }).archived);
-  assert.match(f.calls.find((c) => c.args[0] === "api").args.at(-1), /states:CLOSED/);
+  item({ runs: [{ worktreeOwn: true, worktree: "/r/w", branch: "feat/x", pr: "https://ghe.example.test/o/r/pull/79" }] });
+  await L.loadRepo("/r", null);
+  assert.ok(f.calls.filter((c) => c.args[0] === "api").at(-1).args.includes("p0=79"));
 });
 
 test("a stale tap reads the current card during an incomplete poll", async () => {

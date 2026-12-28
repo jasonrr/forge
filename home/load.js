@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, openPrArgs, openPrsOf, ghWhy, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, READ_CARD, cardOmitted, MOCK_LIST, MOCK_ID, MUSTER_SCRIPT, musterEntry, musterView, NO_ANSWER, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, neverAsks, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, prNumber, openPrArgs, openPrsOf, ghWhy, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, READ_CARD, cardOmitted, MOCK_LIST, MOCK_ID, MUSTER_SCRIPT, musterEntry, musterView, NO_ANSWER, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, neverAsks, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
 import { engineActions } from "./actions.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -108,15 +108,16 @@ export function createLoader(A) {
       const key = `${on ?? ""}:${root}`, pl = (state, limit) => ["pr", "list", "--state", state, "--limit", String(limit), "--json", PR_FIELDS];
       const busy = Object.values(ages).some((t) => Date.now() / 1000 - t < 86400); // a commit in a linked worktree today: PRs may open or merge any minute, so no quiet stretch
       // Open pull requests: only those of a track's branch (tracks() reads no other), in one call. The first 100 of a large repository get a 502 (#873).
-      const trees = wt.filter((w) => !w.main), owned = (this.musterOf(on)?.runs ?? []).filter((r) => r.worktreeOwn === true && trees.some((w) => w.path === r.worktree)).map((r) => r.branch); // a run's branch when HEAD left it (tracks: wb)
-      const heads = [...new Set([...trees.map((w) => w.branch), ...owned].filter(Boolean))].sort(), hk = `forge.gh.pr-heads:${key}`, ok = `forge.gh.pr-open:${key}`;
-      if (A.cache.get(hk) !== heads.join("\n")) { A.cache.set(ok, null); A.cache.set(hk, heads.join("\n")); } // another set of branches: the kept list was read for the old one. Dropped, so the read is made now, and one that fails says so (the caller keeps the rows it has)
+      const trees = wt.filter((w) => !w.main), owned = (this.musterOf(on)?.runs ?? []).filter((r) => r.worktreeOwn === true && trees.some((w) => w.path === r.worktree)); // a run's branch when HEAD left it (tracks: wb)
+      const heads = [...new Set([...trees.map((w) => w.branch), ...owned.map((r) => r.branch)].filter(Boolean))].sort(), hk = `forge.gh.pr-heads:${key}`, ok = `forge.gh.pr-open:${key}`;
+      const numbers = [...new Set(owned.map((r) => prNumber(r.pr)).filter(Boolean))].sort(), targets = JSON.stringify([heads, numbers]);
+      if (A.cache.get(hk) !== targets) { A.cache.set(ok, null); A.cache.set(hk, targets); } // another set of branches: the kept list was read for the old one. Dropped, so the read is made now, and one that fails says so (the caller keeps the rows it has)
       if (!heads.length && !A.cache.get(ok)) A.cache.set(ok, { at: Date.now(), data: [], since: Date.now() }); // no track: nothing to ask, and snap() still needs both lists
       let why = null; const fail = (w) => { why ??= w; };
       const id = await this.cachedGh(`repo:${key}`, ["repo", "view", "--json", "url,nameWithOwner"], root, on, DAY); // first: it names the host and the repository the open read asks (kept for a day)
       const repoUrl = id?.url ?? prev.repoUrl ?? null, nwo = id?.nameWithOwner ?? prev.nwo ?? null, host = /^https?:\/\/([^/]+)\//.exec(repoUrl ?? "")?.[1]; // a failed lookup keeps the previous identity
       const me = A.cache.get(`forge.gh.me:${on ?? ""}`)?.data ?? null;
-      const calls = [() => !heads.length ? [] : host && nwo ? this.cachedGh(`pr-open:${key}`, openPrArgs(heads, { host, nwo }), root, on, GH_TTL, (a) => openPrsOf(a, me).map(slimPr), !busy, fail) : A.cache.get(ok)?.data ?? null,
+      const calls = [() => !heads.length ? [] : host && nwo ? this.cachedGh(`pr-open:${key}`, openPrArgs(heads, { host, nwo, numbers }), root, on, GH_TTL, (a) => openPrsOf(a, me).map(slimPr), !busy, fail) : A.cache.get(ok)?.data ?? null,
         () => this.cachedGh(`pr-merged:${key}`, [...pl("merged", 30), "--author", "@me"], root, on, GH_TTL, (ps) => ps.map(slimPr), !busy, fail)];
       const [open, done] = on ? await oneByOne(calls) : await Promise.all(calls.map((f) => f())); // sequential on a remote: remote exec rule
       const prs = open && done ? [...open, ...done] : null; // only a matching run takes a closed PR; an OPEN PR on a reused branch still wins (model.js)

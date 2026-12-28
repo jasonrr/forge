@@ -806,17 +806,24 @@ export function openMarks(seen, terminals) {
 }
 
 // The open pull requests of these branches, in one call: `gh api graphql` arguments. A list of the first 100 open pull requests gets a 502 from
-// GitHub on a large repository (#873), and Home draws only the ones whose head is a track's branch. Every value is a raw `-f` variable,
+// GitHub on a large repository (#873), and Home draws only the ones whose head is a track's branch. Every branch is a raw `-f` variable,
 // never query text and never `-F` (which would read `@file` and turn `true` or `12` into another type). The host and the repository are named:
 // `gh api` alone asks github.com, whatever host the folder's repository is on.
 // ponytail: 5 for each branch, in one call. Measured on NousResearch/hermes-agent (2026-12-23): 10 pull requests answer in 4 s, 20 in 9 s, 40 get the 502 again.
 // So about 25 tracks with an open pull request in such a repository is the ceiling; then read the branches in groups.
 const PR_NODE = "id number title body url isDraft state headRefName mergedAt updatedAt author{login} reviewDecision isCrossRepository headRepositoryOwner{login} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{status conclusion} ...on StatusContext{state}}}}}}}";
-export const openPrArgs = (branches, { host, nwo }) => ["api", "graphql", "--hostname", host, "-f", `owner=${nwo.split("/")[0]}`, "-f", `name=${nwo.split("/")[1]}`, ...branches.flatMap((b, i) => ["-f", `b${i}=${b}`]),
-  "-f", `query=query($owner:String!,$name:String!${branches.map((_, i) => `,$b${i}:String!`).join("")}){repository(owner:$owner,name:$name){${branches.map((_, i) => `b${i}:pullRequests(headRefName:$b${i},states:OPEN,first:5,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{${PR_NODE}}} c${i}:pullRequests(headRefName:$b${i},states:CLOSED,first:5,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{id number title body url state headRefName updatedAt}}`).join(" ")}}}`];
+// Ask for the owning PR by number too. A reused branch can have any number of older closed PRs.
+export function openPrArgs(branches, { host, nwo, numbers = [] }) {
+  const open = branches.map((_, i) => `b${i}:pullRequests(headRefName:$b${i},states:OPEN,first:5,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{${PR_NODE}}}`);
+  const owned = numbers.map((_, i) => `p${i}:pullRequest(number:$p${i}){id number title body url state headRefName updatedAt}`);
+  const vars = [...branches.map((_, i) => `$b${i}:String!`), ...numbers.map((_, i) => `$p${i}:Int!`)];
+  return ["api", "graphql", "--hostname", host, "-f", `owner=${nwo.split("/")[0]}`, "-f", `name=${nwo.split("/")[1]}`,
+    ...branches.flatMap((b, i) => ["-f", `b${i}=${b}`]), ...numbers.flatMap((n, i) => ["-F", `p${i}=${Number(n)}`]),
+    "-f", `query=query($owner:String!,$name:String!,${vars.join(",")}){repository(owner:$owner,name:$name){${[...open, ...owned].join(" ")}}}`];
+}
 // That call's answer as `gh pr list --json` gives a pull request (slimPr and tracks read that shape). A head name is not one branch: a fork of a
 // stranger can have the same one. So a pull request from this repository's own branch, or from the person's fork, comes first (tracks() takes the first open one).
-export const openPrsOf = (answer, me = null) => Object.values(answer?.data?.repository ?? {}).flatMap((c) => c?.nodes ?? [])
+export const openPrsOf = (answer, me = null) => Object.values(answer?.data?.repository ?? {}).flatMap((c) => c?.state === "CLOSED" ? [c] : c?.nodes ?? [])
   .map(({ commits, isCrossRepository, headRepositoryOwner, ...p }) => ({ far: !!isCrossRepository && headRepositoryOwner?.login !== me, p: { ...p, statusCheckRollup: commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [] } }))
   .sort((x, y) => x.far - y.far).map((x) => x.p);
 // Why a gh call failed, for a person: GitHub's own status when it gave one, so a 502 does not read as a missing gh. Only the number and fixed words: no text of GitHub's.
@@ -944,7 +951,7 @@ export function drafts(porcelain) {
 // ({repository:{name,nameWithOwner}, number, title, url, labels, createdAt}; `paused` rows add body, only their Branch line). merged: `gh search prs --merged-at` rows
 // ({repository, number, title, url, closedAt}; search has no mergedAt, and closedAt is the merge time for a merged PR).
 export const samePr = (a, b) => (!!a.card && a.card === b.card) || (a.id && b.id ? a.id === b.id : a.url === b.url); // a run's card and GitHub's node id survive a repository rename, a url does not; a card match decides, else the node id, else the url
-const prNumber = (url) => /\/pull\/(\d+)/.exec(url ?? "")?.[1] ?? null;
+export const prNumber = (url) => /\/pull\/(\d+)/.exec(url ?? "")?.[1] ?? null;
 // Does this pull request belong to this run: by card, else node id, else url, else its number inside the same repository (nwo: the pull request's repository; with none known, the number alone never matches).
 export const runPr = (pr, run, nwo) => !!pr && (samePr(pr, { url: run.pr, card: run.card }) || (prNumber(pr.url) != null && prNumber(pr.url) === prNumber(run.pr) && sameRepo(run.repo, nwo)));
 export function homeGroups({ repos = [], assigned = [], paused = [], merged = [], muster = {}, now = Date.now() }) {

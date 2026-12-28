@@ -2135,3 +2135,12 @@ test("Full access explains quiet, merged and dirty tracks without masking questi
   assert.match(asking.reason, /What next/);
   assert.doesNotMatch(asking.reason, /Remove worktree/);
 });
+
+test("closed PR lookup uses the owning PR number even after five newer closures", async () => {
+  const { openPrArgs, openPrsOf } = await import("./model.js");
+  const query = openPrArgs(["feat/x"], { host: "github.com", nwo: "o/r", numbers: [79] });
+  assert.match(query.at(-1), /pullRequest\(number:\$p0\)/);
+  assert.ok(query.includes("p0=79"));
+  const closed = { number: 79, state: "CLOSED", headRefName: "feat/x" };
+  assert.deepEqual(openPrsOf({ data: { repository: { p0: closed, p1: { state: "MERGED" } } } }).map((p) => p.number), [79]);
+});
