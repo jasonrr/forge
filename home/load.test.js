@@ -1155,3 +1155,48 @@ test("homeModel: a worktree that the engine calls removed is no idle track while
   again({ seen: 1 }); store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: [], runs: [{ ...run, runState: "ended", actor: null }], requests: [], error: "no answer" } });
   assert.deepEqual(L.homeModel().flatMap((g) => g.items).map((it) => it.path), ["/w/x"]);
 });
+
+test("retirement between polls rereads git even after an omission and a failed list", async () => {
+  let status = { api: 3, runs: [{ card: "t_a", branch: "feat/x", worktree: "/r/w", clone: "/r", kind: "full-access" }], requests: [] };
+  let git = bad;
+  const f = fake((cmd) => cmd === "sh" ? ok("@@files 0\n" + JSON.stringify(status) + "\n") : git), L = createLoader(f.A);
+  const data = { ...emptyData(), worktrees: [{ path: "/r/w", branch: "feat/x", card: "t_a" }] };
+  L.repos = [{ root: "/r", on: null, data }];
+  const poll = () => L.loadMuster(null, f.call, true);
+  await poll();
+  L.refreshing = true;
+  status = { ...status, runs: [], complete: false, omitted: ["t_a: unreadable"] };
+  await poll();
+  const row = () => L.homeModel().flatMap((g) => g.items).find((i) => i.path === "/r/w");
+  assert.equal(model.nextStep(row()), null);
+  status = { ...status, complete: true, omitted: [] };
+  await poll();
+  assert.ok(row());
+  git = ok("worktree /r\nHEAD a\nbranch refs/heads/main\n");
+  await poll();
+  assert.equal(row(), undefined);
+});
+
+test("retained Full access cards and dirty files survive a repository snapshot", async () => {
+  const f = repoOf(() => ok([]), () => SH + '@@wt /r/w\n@@card {"card":"t_a","kind":"full-access"}\n@@dirty\n');
+  const L = createLoader(f.A), data = await L.loadRepo("/r", null);
+  L.saveRepo("/r", null, data, data.base);
+  L.repos = [{ root: "/r", on: null, ...L.snap("/r", null) }];
+  const item = (extra) => {
+    f.store.set(load.MUSTER, { at: Date.now(), files: { ok: true, runs: [], requests: [], ...extra } });
+    return L.homeModel().flatMap((g) => g.items)[0];
+  };
+  assert.equal(item({}).archived, true);
+  assert.equal(item({}).dirty, true);
+  assert.equal(model.nextStep(item({ omitted: 1 })), null);
+  assert.ok(!item({ error: "timeout" }).archived);
+  assert.match(f.calls.find((c) => c.args[0] === "api").args.at(-1), /states:CLOSED/);
+});
+
+test("a stale tap reads the current card during an incomplete poll", async () => {
+  const f = fake(() => ok('@@card {"card":"t_new"}\n')), L = createLoader(f.A);
+  for (const [card, blocked] of [["t_new", true], ["runs", true], ["t_other", false]]) {
+    f.store.set(load.MUSTER, { files: { omitted: 1, omittedCards: [card] } });
+    assert.equal(!!await L.omittedRefusal("/r/w", null), blocked);
+  }
+});

@@ -17,7 +17,7 @@ async function engine(core, A, argv, what, timeout, on, call) {
 // The step kinds of a row that Home does here (model.js rowAction): the design-needed start, the removal of a worktree, the track's next skill.
 const STEPS = ["design", "remove", "agent"];
 // The two checks that stand in front of every agent start in a track's worktree, and of its removal: why nothing may run, or null. read: what the read of the engine gave. it: the track or the row's item.
-const refusal = async (core, read, on, it, branch) => core.unread(on, read) ?? core.worktreeRefusal({
+const refusal = async (core, read, on, it, branch) => core.unread(on, read) ?? await core.omittedRefusal(it.path, on) ?? core.worktreeRefusal({
   root: it.root, on, nwo: it.needed?.repo, path: it.path, branch: it.needed ? branchFor({ number: it.needed.issue, title: it.needed.title }) : branch,
 }) ?? (it.path ? await core.moved(it.path, branch, on) : null);
 // The end of Pause and of a row's step: the checks, then the start.

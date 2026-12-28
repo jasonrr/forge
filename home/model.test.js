@@ -448,12 +448,14 @@ test("REPO_SCRIPT: runs against a real repo with a linked worktree (a space in i
     writeFileSync(`${wt}/docs/decisions/2026-01-04-a.md`, "a"); git(wt, "add", "docs/decisions/2026-01-04-a.md");
     renameSync(`${wt}/docs/decisions/2026-01-04-a.md`, `${wt}/docs/decisions/2026-01-04-b.md`); // staged, then renamed with plain mv: only the new name
     mkdirSync(`${root}/docs/decisions`, { recursive: true }); writeFileSync(`${root}/docs/decisions/2026-02-02-draft.md`, "d");
+    writeFileSync(git(wt, "rev-parse", "--absolute-git-dir").trim() + "/muster-card.json", '{"card":"t_new","kind":"full-access"}');
     const r = parseRepo(execFileSync("sh", ["-c", REPO_SCRIPT], { cwd: root }).toString());
     assert.equal(r.base, "main");
     assert.deepEqual(parseWorktrees(r.porcelain).map((w) => [w.path, w.branch]), [[root, "main"], [wt, "feat/x"]]);
     assert.deepEqual(drafts(r.status), [{ slug: "draft", design: "docs/decisions/2026-02-02-draft.md", plan: null }]);
     const p = r.per[wt];
     assert.deepEqual(p.files, ["docs/decisions/2026-01-01-x.md", "docs/decisions/2026-01-03-z.md", "docs/decisions/2026-01-04-b.md", "docs/plans/2026-01-01-x.md"]);
+    assert.deepEqual([p.card, p.fullAccess, p.dirty], ["t_new", true, true]);
     assert.equal(p.ahead, 1); assert.ok(p.age > 1600000000); assert.equal(p.designText, "@@claudebase #14\nCloses #12 and #13\nIssue: #7");
     assert.deepEqual(p.mockups, ["2026-01-01-x-mockup/a.html", "2026-01-01-x-mockup/b.md", "2026-01-02-y-mockup/c.html", "n-mockup/o.html", "z-mockup/s.html"]);
     assert.deepEqual(execFileSync("sh", mockListArgs(wt, r.base), { cwd: dir }).toString().trim().split("\n"), p.mockups); // the path holds a space
@@ -2098,4 +2100,16 @@ test("trackFacts: ready work waiting for PR checks retains the rest of its reaso
   assert.match(t.line, /deploy needs approval/);
   assert.doesNotMatch(t.line, /is ready/);
   assert.equal(trackFacts("flight", { item: { ...item, problem: { text: "Deployment failed" } } }).line, "Deployment failed");
+});
+
+test("owned worktree keeps its run and matching PR after a later commit", () => {
+  const path = "/w", branch = "feat/x", url = "https://github.com/o/r/pull/7", now = Date.now();
+  const run = { card: "t_a", branch, worktree: path, worktreeOwn: true, clone: "/r", kind: "full-access", pr: url, at: 1, runState: "live", actor: "cleanup" };
+  const pr = { url, number: 7, headRefName: branch, state: "MERGED", mergedAt: new Date(now - 10000).toISOString() };
+  for (const prs of [[], [pr], [{ ...pr, state: "CLOSED", mergedAt: null }]]) {
+    const ts = tracks({ root: "/r", worktrees: [{ path, branch }], ages: { [path]: now / 1000 }, runs: [run], prs, now });
+    assert.equal(ts.length, 1);
+    assert.equal(ts[0].run?.card, run.card);
+    assert.equal(ts[0].pr?.state, prs[0]?.state);
+  }
 });

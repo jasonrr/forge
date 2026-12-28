@@ -174,3 +174,5 @@ The engine's rows come from `engine/tests/contract/states/rows.json`, which `eng
 A row that is wrong today is in `DIFFERS` with the status it has `today`, and its test is a `todo`; when you fix it, change its row and take its line out.
 
 Test: `node --test home/states.test.js`.
+
+When a run retires between polls, Home checks the worktree list again. A retained Full access folder still has its Git card link. Only a complete engine read can mark an absent card archived. An omitted card blocks Start and removal, including a tap from an older page. Closed PRs attach only by the owning run's PR identity.

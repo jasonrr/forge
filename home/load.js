@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, openPrArgs, openPrsOf, ghWhy, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MOCK_LIST, MOCK_ID, MUSTER_SCRIPT, musterEntry, musterView, NO_ANSWER, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, neverAsks, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, openPrArgs, openPrsOf, ghWhy, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, READ_CARD, cardOmitted, MOCK_LIST, MOCK_ID, MUSTER_SCRIPT, musterEntry, musterView, NO_ANSWER, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, neverAsks, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
 import { engineActions } from "./actions.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -97,6 +97,8 @@ export function createLoader(A) {
       for (const w of wt.filter((w) => !w.main)) {
         const x = p.per[w.path];
         if (!x) { if (prev.docs[w.path]) { docs[w.path] = prev.docs[w.path]; ages[w.path] = prev.ages[w.path] ?? 0; ahead[w.path] = prev.ahead[w.path] ?? null; } continue; } // its folder could not be read: not "no docs", keep what we had (a pruned worktree never gets here: parseWorktrees drops `prunable` blocks)
+        if (x.card) Object.assign(w, { card: x.card, fullAccess: x.fullAccess });
+        if (x.dirty) w.dirty = true;
         docs[w.path] = { design: x.files.find((f) => f.startsWith("docs/decisions/")) ?? null, mockups: x.mockups ?? [], plan: x.files.find((f) => f.startsWith("docs/plans/")) ?? null, designText: x.designText };
         ages[w.path] = x.age ?? prev.ages[w.path] ?? 0; // a failed read keeps what we had, never 0 (#25)
         ahead[w.path] = x.ahead ?? prev.ahead[w.path] ?? null; // null: unknown (no base ref) — reason() drops the segment (#19)
@@ -117,7 +119,7 @@ export function createLoader(A) {
       const calls = [() => !heads.length ? [] : host && nwo ? this.cachedGh(`pr-open:${key}`, openPrArgs(heads, { host, nwo }), root, on, GH_TTL, (a) => openPrsOf(a, me).map(slimPr), !busy, fail) : A.cache.get(ok)?.data ?? null,
         () => this.cachedGh(`pr-merged:${key}`, [...pl("merged", 30), "--author", "@me"], root, on, GH_TTL, (ps) => ps.map(slimPr), !busy, fail)];
       const [open, done] = on ? await oneByOne(calls) : await Promise.all(calls.map((f) => f())); // sequential on a remote: remote exec rule
-      const prs = open && done ? [...open, ...done] : null; // tracks() ignores CLOSED; an OPEN PR on a reused branch still wins (model.js)
+      const prs = open && done ? [...open, ...done] : null; // only a matching run takes a closed PR; an OPEN PR on a reused branch still wins (model.js)
       return { ok: true, seen, base, worktrees: wt, docs, ages, ahead, prs, prErr: prs ? null : `${why ?? ghWhy()} — PRs may be stale`, repoUrl, nwo, drafts: dr };
     },
     // One status read per machine per GH_TTL for every forge view (the cachedGh rule). The script always exits 0, so a rejected exec,
@@ -133,6 +135,19 @@ export function createLoader(A) {
       const r = await A.exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 20000 }).catch(() => null), answered = r?.code === 0, was = A.cache.get(k);
       if (n < reads.good) return answered;
       const next = answered ? musterEntry(r.stdout, was) : was, why = !answered ? { error: NO_ANSWER, at: 0 } : next?.files?.error ? { error: next.files.error, at: now } : null;
+      // A sweep can retire a run between polls, without Home ever seeing "removed" (#1042).
+      if (!why && next?.files?.ok && next.files.omitted === undefined) {
+        const retired = (was?.files?.runs ?? []).filter((r) => r.worktree && !next.files.runs.some((x) => x.card === r.card));
+        for (const { root, on: machine, data } of this.repos) {
+          if ((machine ?? null) !== on || !(data.retryList || was?.files?.omitted !== undefined || retired.some((r) => data.worktrees.some((w) => w.path === r.worktree)))) continue;
+          const list = await this.git(["worktree", "list", "--porcelain"], root, on);
+          if (n < reads.good) return answered;
+          if (!list.ok || !list.out) { data.retryList = true; continue; }
+          delete data.retryList;
+          const paths = new Set(parseWorktrees(list.out).map((w) => w.path));
+          data.worktrees = data.worktrees.filter((w) => paths.has(w.path));
+        }
+      }
       if (!why) reads.good = n; else if (n > reads.bad) Object.assign(reads, { bad: n, why });
       if (reads.bad > reads.good) {
         const { error, at } = reads.why;
@@ -254,7 +269,7 @@ export function createLoader(A) {
         const e = A.cache.get(MUSTER + (on ?? "")), newer = !!e && !e.files?.error && e.at >= (data.seen ?? 0);
         const gone = new Set((newer ? mu?.runs ?? [] : []).filter((r) => r.worktreePresence === "removed").map((r) => r.worktree));
         if (data.worktrees.some((w) => gone.has(w.path))) data.worktrees = data.worktrees.filter((w) => !gone.has(w.path));
-        return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs, agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
+        return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, files: e?.files, docs: data.docs, prs: data.prs, agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
       });
       const muster = Object.fromEntries([...new Set(["", ...this.repos.map((r) => r.on ?? "")])].map((m) => [m, this.musterOf(m || null)]).filter(([, v]) => v));
       return homeGroups({ repos, muster, ...this.found });
@@ -415,6 +430,17 @@ export function createLoader(A) {
     unread(on, read) {
       const e = A.cache.get(MUSTER + (on ?? "")), lost = !!e?.files?.error;
       return read !== false && !lost ? null : `The runs on this machine could not be read${lost ? ` (${musterErrors(e).join(" · ")})` : ""}. Nothing ran. Try again.`;
+    },
+    async omittedRefusal(path, on) {
+      const files = A.cache.get(MUSTER + (on ?? ""))?.files;
+      if (!path || files?.omitted === undefined) return null;
+      const read = await A.exec("sh", ["-c", READ_CARD], { cwd: path, on }).catch(() => null);
+      if (read?.code === 0) {
+        if (!read.stdout) return null;
+        const { card } = parseRepo("@@wt .\n" + read.stdout).per["."];
+        if (card && !cardOmitted(card, files)) return null;
+      }
+      return "The run list is incomplete. Nothing ran. Try again.";
     },
     worktreeRefusal({ root, on = null, nwo, path, branch }) {
       nwo ??= this.repos.find((r) => r.root === root && (r.on ?? null) === on)?.data.nwo;
