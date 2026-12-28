@@ -1837,7 +1837,7 @@ test("a Full access run with a missing worktree keeps its card, even alongside a
   const first = gone.find(({ it }) => it.run?.card === held.card);
   assert.equal(first.key, "needs");
   assert.equal(first.it.run.worktreeOwn, false);
-  assert.ok(archivable(first.it.run, first.it.requests));
+  assert.ok(!archivable(first.it.run, first.it.requests));
   assert.deepEqual([first.row.reply, first.row.approve, first.row.requests], [null, null, []]);
 
   const shipped = { ...held, runState: "merged", release: { state: "merged" }, text: "PR #3 merged · the release is your decision" };
@@ -2111,5 +2111,24 @@ test("owned worktree keeps its run and matching PR after a later commit", () => 
     assert.equal(ts.length, 1);
     assert.equal(ts[0].run?.card, run.card);
     assert.equal(ts[0].pr?.state, prs[0]?.state);
+    if (prs[0]?.state === "CLOSED") assert.equal(trackState({ ...ts[0], merged: false }).pr.state, "Closed");
   }
+});
+
+test("Full access explains quiet, merged and dirty tracks without masking questions", async () => {
+  const { linkedRow } = await import("./machines.js");
+  const track = (over, dirty = false, requests = []) => tracks({ worktrees: [{ path: "/w", branch: "feat/x", dirty }], root: "/r", requests,
+    runs: [{ kind: "full-access", card: "t_x", clone: "/r", branch: "feat/x", worktree: "/w", worktreeOwn: true, runState: "merged", actor: "human", text: "Merged · PR #6", ...over }] })[0];
+  const quiet = track({ runState: "quiet", actor: "nobody", text: "Quiet for 40 min" });
+  assert.equal(trackState(quiet).headline, "Quiet for 40 min");
+  for (const dirty of [true, false]) {
+    const it = track({}, dirty), row = { ...homeRow("needs", it), item: it }, t = trackFacts("needs", row);
+    const linked = linkedRow({ key: row.key, lane: "needs", title: "X", t }, { name: "MacBookPro", origin: "https://mac.test" });
+    for (const line of [linked.t.line, trackState(it).headline]) assert.match(line, dirty ? /uncommitted.*stash/i : /Remove worktree/);
+    assert.deepEqual(linked.acts, []);
+  }
+  const asking = track({ runState: "asking", text: "What next?", release: { state: "live" } });
+  assert.equal(asking.group, "needs");
+  assert.match(asking.reason, /What next/);
+  assert.doesNotMatch(asking.reason, /Remove worktree/);
 });

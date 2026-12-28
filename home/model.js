@@ -158,6 +158,7 @@ export const lead = (t) => t.agents.find((x) => x.status === "blocked") ?? t.age
 const statusWord = (status) => (status === "unknown" ? "open" : status);
 function reason(t) {
   if (t.omitted) return "The run could not be read. Refresh to try again.";
+  if (t.archived) return "Archived · The worktree stays. Start again or remove the worktree.";
   if (t.run) return runLine(t).join(" · ");
   const a = lead(t);
   if (a?.status === "blocked") return a.msg ? `blocked · ${a.msg}` : "agent asked you something";
@@ -356,9 +357,15 @@ export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 // with no open request (it has Answer) and no release still pending. Nothing else:
 // a done run is retired by cleanup itself, and a turn/ended/reviewed run may be a pipeline between sessions or a merge already answered.
 const stopEnded = (r) => ["stopped", "merged"].includes(r?.stop?.phase);
-export const archivable = (r, requests = []) => !!r && (unavailable(r) ||
-  (stopEnded(r) || !r.stop && (!!r.blocked || r.runState === "ended-session")) && requests.length === 0)
-  && (!r.release || ["live", "released", "rolled-back", "held", "unreleased"].includes(r.release.state));
+export function archivable(r, requests = []) {
+  if (!r || r.release && !["live", "released", "rolled-back", "held", "unreleased"].includes(r.release.state)) return false;
+  if (unavailable(r)) return !requests.length;
+  // A stuck Merge can outlive its agent. The engine checks for live sessions again under lock.
+  if (requests.length) return r.kind === "full-access" && r.worktreePresence === "available" && r.runState === "waiting"
+    && !r.stop && !r.reply && !r.chat && !r.ask && !r.approve && requests.length === 1
+    && requests[0].unready?.stuck === true && requests[0].kind === "build" && requests[0].actions?.includes("merge");
+  return stopEnded(r) || !r.stop && (!!r.blocked || r.runState === "ended-session");
+}
 export const archiveArgv = (r) => ["archive", r.card];
 export const stoppable = (r) => r?.kind === "sandboxed" && (r.stop ? r.stop.phase === "failed" : r.canStop === true);
 export const stopLabel = (r) => stoppable(r) ? (r.stop ? "Retry stop" : "Stop") : null;
@@ -545,8 +552,8 @@ export function nextStep(t) {
   const asksOld = t.merged && covered(t.run) && t.agents.some((x) => x.status === "blocked") && t.agents.every((x) => x.status === "blocked" ? x.mux === "relay" : !["working", "unknown"].includes(x.status));
   if (asksOld) return { ...REMOVE_STEP, waiting: true };
   if (["blocked", "working", "unknown"].includes(a?.status)) return { kind: "focus", label: OPEN_AGENT, address: a.address, mux: a.mux };
-  if (t.merged) return REMOVE_STEP;
-  return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start", args: INLINE } }; // /forge:start is the only begin verb: it reads the branch and routes
+  if (t.merged && !t.archived) return REMOVE_STEP;
+  return { kind: "agent", label: t.archived ? "Start" : nextLabel(t), path: t.path, task: { skill: "start", args: INLINE } }; // /forge:start is the only begin verb: it reads the branch and routes
 }
 export const draftStep = (d, mode = null) => ({ label: d.plan ? "Dispatch" : "Plan", task: { skill: "plan", args: draftArgs(d, mode) } });
 export const designStep = (it) => it.needed.kind === "start-needed"
@@ -578,7 +585,7 @@ export function rowAction(lane, row, here = null) {
   if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, remove: null, archive: false, retry: false, activated: false };
   const step = it.run?.stop ? null : rowStep(lane, it);
   const stop = stopLabel(it.run);
-  return { ...(stop ? { stop } : {}), ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && isEmpty(it) ? REMOVE_STEP : null, archive: archivable(it.run, it.requests ?? []), retry: !unavailable(it.run) && retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
+  return { ...(stop ? { stop } : {}), ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && (it.archived || isEmpty(it)) ? REMOVE_STEP : null, archive: archivable(it.run, it.requests ?? []), retry: !unavailable(it.run) && retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
 }
 // --- what each screen shows, in order ---
 // gh's statusCheckRollup as counts, or null for no list or an empty one. An entry is a CheckRun {status, conclusion} or a status context {state}.
@@ -625,7 +632,15 @@ export function statusOf(t, lane = null) {
   return { group: at === "done" ? "done" : "idle", sub: null };
 }
 export const toneOf = (t, lane = null) => STATUS_TONE[statusOf(t, lane).group];
+function worktreeMessage(t) {
+  if (!t.path || !t.merged || t.archived || t.requests?.length || t.run?.stop || t.run?.ask || t.run?.approve || t.run?.deliveries?.length || ownsTree(t.run, true)) return null;
+  if (t.dirty) return "Uncommitted changes. Commit or stash them in Terminal, then retry Remove worktree.";
+  return t.run?.kind === "full-access" && t.run.runState === "merged" && nextStep(t)?.kind === "remove" ? "Merged · Choose Remove worktree when you’re finished." : null;
+}
 function headline(t, tone) {
+  if (t.run?.runState === "quiet" && tone === "work") return t.run.text || t.run.why || "Quiet";
+  const message = worktreeMessage(t);
+  if (message) return message;
   if (t.run?.stop) return ({ requested: "Stop requested", stopping: "Stop requested", failed: "Stopping failed", stopped: "Stopped", merged: "Merged" })[t.run.stop.phase];
   if (tone === "stop") return "The run is blocked";
   if (tone === "you") {
@@ -699,7 +714,7 @@ export function trackFacts(lane, row, { repo = null, relay = null, own = false }
   const it = row.item, r = it?.run;
   if (!it || it.issue) return null;
   const agents = it.agents ?? [], live = !!relay && relay.state !== "gone", p = it.progress?.total ? it.progress : r?.tasks, c = it.pr?.checks;
-  const said = it.reason ?? row.meta ?? "", rel = own ? null : releaseOf(it);
+  const said = [worktreeMessage(it), it.reason ?? row.meta].filter(Boolean).join(" · "), rel = own ? null : releaseOf(it);
   const waiting = !own && !it.problem && r?.actor === "nobody" && ["ready", "recommended"].includes(r.runState) && c?.running && !c?.failed;
   if (rel) return { repo, branch: null, status: statusOf(it, lane), title: row.title, line: [rel.changes.map((x) => (x.number != null ? `#${x.number}` : String(x.sha).slice(0, 7))).join(", "), ...doingOf(said).split(" · ").filter((p) => p && !/^PR #\d+ merged$/.test(p))].join(" · "),
     phase: phaseAt(it), plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: lastOf(it), activity: null };
@@ -720,7 +735,7 @@ export function trackState(t, { now = Date.now(), log = null, step, tasks = null
     tone, label: TONE_LABEL[tone], ...(phase ? { phase } : null), headline: headline(t, tone), text: t.reason, since: sinceOf(t, now),
     step: step === undefined ? (t.path ? nextStep(t) : null) : step,
     plan: t.plan || p.total ? { done: p.done, total: p.total, current: tasks?.find((x) => !x.done)?.title ?? null } : { empty: EMPTY.plan },
-    pr: t.pr ? { number: t.pr.number, state: t.merged ? "Merged" : t.run?.stopPr === "CLOSED" ? "Closed" : t.pr.isDraft || t.run?.stopPr === "OPEN" ? "Draft" : "Open", ahead: t.ahead, checks: t.pr.checks ?? null, review: REVIEW[t.pr.reviewDecision] ?? null } : { empty: EMPTY.pr },
+    pr: t.pr ? { number: t.pr.number, state: t.merged ? "Merged" : t.pr.state === "CLOSED" || t.run?.stopPr === "CLOSED" ? "Closed" : t.pr.isDraft || t.run?.stopPr === "OPEN" ? "Draft" : "Open", ahead: t.ahead, checks: t.pr.checks ?? null, review: REVIEW[t.pr.reviewDecision] ?? null } : { empty: EMPTY.pr },
     agents: (t.agents ?? []).map((a) => ({ address: a.address, status: statusWord(a.status), tone: AGENT_TONE[a.status] ?? "idle" })),
     emptyAgents: "No agent is on this track.",
     commit: !log ? { empty: "Could not read the commits." } : log.length ? { subject: log[0].subject, when: log[0].when, hash: log[0].hash, more: log.length - 1 } : { empty: EMPTY.commit },

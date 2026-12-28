@@ -371,7 +371,9 @@ test("a merged track whose relay agent holds an old question offers Remove workt
   assert.deepEqual([line.value, line.ref, line.waiting, more], [JSON.stringify([a.fields.key, "feat/x", true]), "#5", true, []]);
   const { waiting, ...old } = a.fields; await app(POST("/next", old)); // the button as it was drawn before the question
   assert.match(await said(app), /has a new question/); assert.ok(!f.calls.some((c) => c.args.includes("remove")));
-  await app(POST("/next", a.fields));
+  const { confirm } = JSON.parse((await app({ ...POST("/next", a.fields), ...JSONS })).body);
+  assert.match(confirm.text, /question/);
+  await app(POST("/next", confirm.fields));
   assert.ok(f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree") && c.args.includes("remove")), await said(app));
 });
 
@@ -430,7 +432,12 @@ test("Remove worktree runs git and opens no agent, also with no place that can o
     else f.core.repos[0].data.ahead = { "/w/feat-x": 0 };
     const a = rowOf(await home(app), "t::/w/feat-x").acts.find((x) => x.label === "Remove worktree");
     assert.deepEqual([a.post, a.nokey, a.pick], ["/next", true, undefined]);
-    await app(POST("/next", a.fields));
+    const { confirm } = JSON.parse((await app({ ...POST("/next", a.fields), ...JSONS })).body);
+    assert.match(confirm.text, /branch.*agent.*not committed.*ignores/);
+    assert.ok(!f.calls.some((c) => c.args.includes("remove")));
+    await app(POST("/next", { ...confirm.fields, confirmed: "stale" }));
+    assert.ok(!f.calls.some((c) => c.args.includes("remove")));
+    await app(POST("/next", confirm.fields));
     assert.ok((await said(app)).includes("Worktree removed. Branch feat/x deleted."), `up ${up}, merged ${merged}`); assert.equal(f.opened.length, 0);
   }
 });
@@ -907,7 +914,8 @@ test("a place that can start no kind, each one unproven, is off with that reason
   await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
   assert.equal(f.opened.length, 0);
   assert.ok((await said(app)).includes("That row has no step to start now."));
-  await app(POST("/next", acts[1].fields));
+  const { confirm } = JSON.parse((await app({ ...POST("/next", acts[1].fields), ...JSONS })).body);
+  await app(POST("/next", confirm.fields));
   assert.ok((await said(app)).includes("Worktree removed."));
   assert.equal(f.opened.length, 0);
 });
