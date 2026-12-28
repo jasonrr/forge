@@ -1,5 +1,6 @@
 import json
 import socket
+import threading
 from pathlib import Path
 
 import pytest
@@ -60,7 +61,7 @@ def test_forward_requires_current_human_instruction_and_is_attempted_once(monkey
 
     configured(["runs"])
     saved_run()
-    session = relay.Relay("assistant-" + CARD, "pi", "/tmp", [], None, (), model="fixture/mock", assistant_scope=CARD)
+    session = relay.Relay("assistant-general", "pi", "/tmp", [], None, (), model="fixture/mock", assistant_scope="general")
     session.turn = True
     monkeypatch.setattr(core, "run", message)
     request = {"tool": "forge_message", "args": {}}
@@ -68,7 +69,7 @@ def test_forward_requires_current_human_instruction_and_is_attempted_once(monkey
     for directive in ("Tell the worker: Run the small suite.", "Please tell the worker to Run the small suite.",
                       "Can you tell the worker to Run the small suite."):
         assert instruction(CARD, directive) == (CARD, "Run the small suite.")
-    session.assistant_instruction = instruction(CARD, "Tell the worker: Run the small suite.")
+    session.assistant_instruction = instruction("general", f"Tell {CARD}: Run the small suite.")
     first = session.assistant_tool(request)
     assert first["delivery"] == "uncertain"
     assert not session.assistant_tool(request)["ok"]
@@ -663,3 +664,93 @@ def test_report_limits_evidence_after_redaction():
     answer = tool(CARD, "forge_report")["runs"]
     assert not answer["truncated"] and len(answer["output"]) <= 12000
     assert "very-long" not in answer["output"] and "visible-after-redaction" in answer["output"]
+
+
+def test_run_message_is_proposed_before_delivery(monkeypatch):
+    configured(["runs"])
+    saved_run()
+    session = relay.Relay("assistant-" + CARD, "pi", "/tmp", [], None, (), model="fixture/mock", assistant_scope=CARD)
+    session.turn, session.state = True, "working"
+    monkeypatch.setattr(core, "run", lambda *args, **kwargs: pytest.fail("message sent before approval"))
+    answer = session.assistant_tool({"tool": "forge_message", "args": {"message": "Are you blocked?"}})
+    assert answer["ok"]
+    assert any(event["kind"] == "request" for event in session.events)
+
+
+def test_worker_permission_is_exact_and_consumed_once(monkeypatch):
+    configured(["runs"])
+    saved_run()
+    session = relay.Relay("assistant-" + CARD, "pi", "/tmp", [], None, (), model="fixture/mock", assistant_scope=CARD)
+    session.turn, session.state = True, "working"
+    session.session = "native"
+    calls = []
+    entered, release, done = threading.Event(), threading.Event(), threading.Event()
+    deliver = session.deliver_worker_message
+
+    def deliver_and_signal(message):
+        try:
+            deliver(message)
+        finally:
+            done.set()
+
+    def message(argv, **kwargs):
+        calls.append((argv[2], Path(argv[-1]).read_text()))
+        entered.set()
+        assert release.wait(5)
+        return "Accepted by the worker inbox."
+
+    monkeypatch.setattr(core, "run", message)
+    monkeypatch.setattr(session, "deliver_worker_message", deliver_and_signal)
+    proposed = {"tool": "forge_message", "args": {"message": "Are you blocked?\nWhat’s left?"}}
+    request = {"op": "answer", "allow": True}
+    assert session.assistant_tool(proposed)["ok"]
+    denied = next(iter(session.open))
+    assert session.handle({**request, "request": denied, "allow": False})["ok"]
+    assert not calls
+    assert session.assistant_tool(proposed)["ok"]
+    event = next(ev for ev in reversed(session.events) if ev["kind"] == "request")
+    assert event["tool"]["title"] == proposed["args"]["message"]
+    session.close_turn("end_turn")
+    assert not session.handle({**request, "request": denied})["ok"]
+    request["request"] = event["request"]
+    assert session.handle(request)["ok"]
+    try:
+        assert entered.wait(5)
+        assert not session.handle(request)["ok"]
+        assert not session.handle({**request, "allow": False})["ok"]
+        assert calls == [(CARD, event["tool"]["title"])]
+    finally:
+        release.set()
+        assert done.wait(5)
+    assert session.events[-1]["text"] == "Accepted by the worker inbox."
+
+
+def test_worker_delivery_rechecks_access(monkeypatch):
+    configured(["runs"])
+    saved_run()
+    session = relay.Relay("assistant-" + CARD, "pi", "/tmp", [], None, (), model="fixture/mock", assistant_scope=CARD)
+    session.turn, session.state = True, "working"
+    assert session.assistant_tool({"tool": "forge_message", "args": {"message": "Are you blocked?"}})["ok"]
+    configured([])
+    monkeypatch.setattr(core, "run", lambda *args, **kwargs: pytest.fail("message sent after access was revoked"))
+    session.assistant_tools = 1
+    session.deliver_worker_message(next(iter(session.open.values()))["worker_message"])
+    assert "Runs access is off" in session.events[-1]["text"]
+
+
+def test_a_worker_proposal_from_a_superseded_turn_is_discarded(monkeypatch):
+    configured(["runs"])
+    saved_run()
+    session = relay.Relay("assistant-" + CARD, "pi", "/tmp", [], None, (), model="fixture/mock", assistant_scope=CARD)
+    session.turn, session.state = True, "working"
+    original = assistant.tool
+
+    def tool_then_new_message(*args, **kwargs):
+        answer = original(*args, **kwargs)
+        assert session.handle({"op": "send", "text": "Use the run’s recorded status instead."})["ok"]
+        return answer
+
+    monkeypatch.setattr(assistant, "tool", tool_then_new_message)
+    request = {"tool": "forge_message", "args": {"message": "Are you blocked?"}}
+    assert not session.assistant_tool(request)["ok"]
+    assert not session.open

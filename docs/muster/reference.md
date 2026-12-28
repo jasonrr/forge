@@ -630,7 +630,7 @@ Home's Assistant opens a general conversation. A Sandboxed run's Chat opens a co
 
 A conversation keeps the tools it started with until it ends: after 15 idle minutes (an open offer of a start keeps the conversation up), or at `forge restart` or `forge restart relay` when it is idle. Its next message opens it again with the installed tools.
 
-- **Forge runs** reads connected run records. To send the current worker an instruction, write “Tell the worker to run the small suite” in its run chat. In general chat, name the run with “Tell t_12345678: run the small suite.” The assistant forwards the instruction once and reports whether the worker inbox accepted it, refused it or could not confirm delivery.
+- **Forge runs** reads connected run records. In a Sandboxed run’s chat, ask in your own words to contact its worker. Review the exact proposed message and tap Send or Cancel. In general chat, name the run with “Tell t_12345678: run the small suite.” The assistant forwards the instruction once and reports whether the worker inbox accepted it, refused it or could not confirm delivery.
 - **Start work** needs **Forge runs** access. In the general chat, ask for work to be started: the assistant proposes the repository, run type and brief. Only a tap on Start launches it; a typed yes does not.
 - **GitHub** reads issues, pull requests, patches and checks in connected repositories. A run conversation reads GitHub evidence in its own repository.
 - **Local tests** runs the requested command in a sandboxed copy of the committed repository with a fresh home and network access disabled. Uncommitted files, installed dependencies outside that snapshot and private logins are unavailable to the command.
