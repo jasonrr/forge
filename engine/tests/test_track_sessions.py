@@ -161,8 +161,10 @@ def test_a_hook_event_that_changes_ended_is_journaled(card, monkeypatch):
 
 def test_a_journal_that_cannot_be_written_never_fails_the_hook(card, monkeypatch):
     (runs.run_dir(card["card"]) / "journal.jsonl").mkdir(parents=True)
-    assert hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd") == 0
+    assert hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", at=100) == 0
     assert saved(card)["ended"] is True and saved(card)["state"] == "stopped"
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=101)
+    assert "prompt" in [line["event"] for line in logged(card)]  # the event line after the journal write is still written
 
 
 def test_an_approval_names_the_tool_and_command(card, monkeypatch):
