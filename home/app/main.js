@@ -495,7 +495,7 @@ const onSubmit = async (e) => {
 
 const onClick = (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  if (e.target.closest("[data-question]")) { const card = root.querySelector(".track .tpane:not([hidden]) .tfo"); if (card) { card.open = true; card.scrollIntoView({ block: "start" }); } return; }
+  if (e.target.closest("[data-question]")) { const card = root.querySelector(".track #decision .tfo, .track .tpane:not([hidden]) .tfo"); if (card) { card.open = true; card.scrollIntoView({ block: "start" }); } return; }
   const picker = e.target.closest(".hpicker");
   if (picker && e.target.closest("[data-dismiss]")) return picker.close();
   if (e.target === picker) {
