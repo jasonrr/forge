@@ -20,3 +20,7 @@ No hover-only controls, extra menus, new state or engine changes. The existing f
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commits d3ffcfd4, 52b5ac3c — deviation: none — not fixed: none
