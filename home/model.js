@@ -558,7 +558,7 @@ export const STEP_KINDS = ["issue", "design", "draft", "tab", "focus", "remove",
 // A row's step: what its button starts or opens, apart from Answer and Reply. it: the row's item.
 // A run that owns its worktree, or has none, gets "tab": a second agent must never start in the engine's worktree, so only the run's own tab can be opened.
 const rowStep = (lane, it) => {
-  if (unavailable(it.run) || it.worktreeUnavailable) return null;
+  if (unavailable(it.run) || it.worktreeUnavailable || !it.path && it.run?.worktreePresence === "removed") return null; // removed: no tab, agent or worktree is left to open
   if (it.needed) return it.root ? { kind: "design", ...designStep(it) } : null;
   if (lane.key === "planned") return it.root ? { kind: "issue", label: it.paused ? "Resume" : "Start", issue: it.issue.number, root: it.root, on: it.on ?? null } : null;
   if (it.draft) return { kind: "draft", label: draftStep(it).label, slug: it.slug, root: it.root };

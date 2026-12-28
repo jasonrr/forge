@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as load from "./load.js";
 import * as model from "./model.js";
-const { createLoader } = load;
+const { createLoader, emptyData } = load;
 
 // A fake adapter. run: (cmd, args, opts) => {code, stdout, stderr} | throws (a throw is a rejected exec).
 export function fake(run = () => ({ code: 0, stdout: "", stderr: "" }), over = {}) {
@@ -1136,4 +1136,16 @@ test("draft design text replaces its design-needed row", async () => {
     muster: { "": { runs: [], requests: [], needed: [{ repo: "o/r", issue: 12, card: "t_1", kind: "design-needed" }] } } });
   assert.equal(groups.find((g) => g.key === "flight").items.filter((i) => i.draft).length, 1);
   assert.equal(groups.find((g) => g.key === "needs").items.filter((i) => i.needed).length, 0);
+});
+
+test("homeModel: a worktree that the engine calls removed is no idle track while Home's list of worktrees is older", () => {
+  const { A, store } = fake(), L = createLoader(A), wt = (path, branch) => ({ path, branch, main: false });
+  const pr = { number: 6, title: "X", body: "", url: "https://github.com/o/r/pull/6", state: "MERGED", headRefName: "feat/x", mergedAt: new Date().toISOString() };
+  const run = { card: "c1", kind: "full-access", branch: "feat/x", repo: "o/r", clone: "/r", worktree: "/w/x", at: Date.now() / 1000, worktreeOwn: false, worktreePresence: "removed" };
+  const paths = (over, runs = [{ ...run, ...over }]) => { store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: [], runs, requests: [] } }); return L.homeModel().flatMap((g) => g.items).map((it) => it.path); };
+  for (const over of [{ runState: "ended", actor: null }, { runState: "merged", actor: "cleanup", pr: pr.url }]) {
+    L.repos = [{ root: "/r", on: null, data: { ...emptyData(), nwo: "o/r", prs: over.pr ? [pr] : [], worktrees: [{ path: "/r", branch: "main", main: true }, wt("/w/x", "feat/x"), wt("/w/y", "feat/y")] } }];
+    assert.deepEqual(paths(over).filter(Boolean), ["/w/y"], over.runState);
+    assert.deepEqual(paths({}, []).filter(Boolean), ["/w/y"], over.runState + ", after the sweep retired the run"); // the older list must not bring it back
+  }
 });

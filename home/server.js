@@ -1217,7 +1217,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const r = await core.step(find, { label, branch: form.get("branch") ?? "", waiting: form.get("waiting") === "1", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) { if (r.done.uncertain) tapped(tapKey(at.row), label); tell({ text: r.done.text, bad: true }); return home; }
-      if (r.done.text) { await fresh(here); tell(r.done); return home; } // Home did the step itself (Remove worktree)
+      if (r.done.text) { await Promise.all([refreshEngine(true), fresh(here)]); tell(r.done); return home; } // Home did the step itself (Remove worktree)
       tapped(tapKey(at.row), label, r.done.opened);
       await fresh(here);
       tell(startedText(r.done.folder)); // after the read: a read that failed says so in the same place, and the agent did start
@@ -1236,7 +1236,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const find = (key) => { for (const lane of core.homeLanes(here).lanes) { const row = lane.key === "done" ? lane.rows.find((x) => x.key === key) : null; if (row) return { lane, row }; } return null; };
       const r = await core.removeMany(find, [...picked.values()], { on: null, call, look: () => A.look() });
       if (r.refused) return gone(r.refused);
-      await fresh(here);
+      await Promise.all([refreshEngine(true), fresh(here)]); // the engine too: its last read still has the worktrees
       const n = r.removed, k = r.kept.length;
       tell({ title: (n ? `${n} worktree${n === 1 ? "" : "s"} removed.` : "No worktree was removed.") + (n && k ? ` ${k} ${k === 1 ? "was" : "were"} kept.` : ""), text: [...r.kept, ...r.left].join("\n"), bad: !n, part: k + r.left.length > 0 });
       return home;

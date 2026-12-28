@@ -248,6 +248,10 @@ export function createLoader(A) {
     homeModel() { // live: A.agents() changes re-render the view by themselves
       const repos = this.repos.map(({ root, on, data }) => {
         const ag = A.agents(on), mu = this.musterOf(on);
+        // The engine is read each 5 s, the worktrees each GH_TTL: one that the engine calls removed (not on disk, not in git's list) is taken out of the older list for good,
+        // else it is drawn as an idle track with no run, also after the engine's sweep retired the run. A new worktree on that path comes back with the next read of the repository.
+        const gone = new Set((mu?.runs ?? []).filter((r) => r.worktreePresence === "removed").map((r) => r.worktree));
+        if (data.worktrees.some((w) => gone.has(w.path))) data.worktrees = data.worktrees.filter((w) => !gone.has(w.path));
         return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs, agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
       });
       const muster = Object.fromEntries([...new Set(["", ...this.repos.map((r) => r.on ?? "")])].map((m) => [m, this.musterOf(m || null)]).filter(([, v]) => v));
