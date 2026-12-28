@@ -128,3 +128,7 @@ PR 0 (#1031):
 PR 2 (#1045):
 
 - T1 commits 1e6a0efa, 6b603194 — deviation: a ready PR keeps background command activity even when Merge is available, so reports can agree with a stuck row without probing the worktree — not fixed: none
+PR 1 (#1047):
+
+- T1 commit aa1df428 — deviation: a successful empty process listing stays valid for callers such as Herdr cleanup. Failed commands still give an unknown reading — not fixed: none
+- T2 commit 51497576 — deviation: numeric payload preservation is tested on the relay because a native binding supplies its own proven owner — not fixed: none

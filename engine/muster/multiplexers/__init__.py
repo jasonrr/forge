@@ -76,6 +76,26 @@ class Unknown(core.CommandError):
     """Native observation cannot establish absence or readiness yet."""
 
 
+class PsFailed(Unknown):
+    """A process observation failed, distinct from a different owner."""
+
+
+def ps_rows(*args):
+    try:
+        return core.run(["ps", *args]).splitlines()
+    except (core.CommandError, OSError) as error:
+        raise PsFailed(str(error)) from error
+
+
+def owner_start(pid):
+    from .. import track
+
+    started = track.start_time(pid)
+    if not started:
+        raise PsFailed("cannot read process start time")
+    return started
+
+
 class Refused(core.CommandError):
     """A start or an inbox send was refused, and nothing was sent."""
 
@@ -206,7 +226,7 @@ def configured():
 def processes():
     """pid -> (parent pid, command) of every process on this machine."""
     table = {}
-    for line in core.run(["ps", "-ww", "-A", "-o", "pid=,ppid=,command="]).splitlines():
+    for line in ps_rows("-ww", "-A", "-o", "pid=,ppid=,command="):
         pid, ppid, *command = line.split(None, 2)
         table[int(pid)] = (int(ppid), command[0] if command else "")
     return table
@@ -348,8 +368,6 @@ def process_identity(multiplexer, pane, pid):
 
 def track_owner(multiplexer, pane, root, table, kind, reporter=None, foreground=None):
     """Identify one agent invocation under the native terminal and its reporting descendant."""
-    from .. import track
-
     descendants = [(root, 0, table[root][1])] + under(root, table) if root in table else []
     servers = {pid for pid, _, command in descendants if codex_server(command) and not codex_server_child(pid, table)}
     if servers and kind not in ("claude", "pi", "omp"):
@@ -365,9 +383,7 @@ def track_owner(multiplexer, pane, root, table, kind, reporter=None, foreground=
         return None
     if foreground is not None and (not foreground or any(p != pid and p not in children for p in foreground)):
         return None
-    started = track.start_time(pid)
-    if not started:
-        return None
+    started = owner_start(pid)
     current = processes()
     observed = [(root, 0, current[root][1])] + under(root, current) if root in current else []
     agents = [p for p, _, command in observed
@@ -383,6 +399,6 @@ def track_owner(multiplexer, pane, root, table, kind, reporter=None, foreground=
             child = table[child][0]
         if current.get(root) != table.get(root):
             return None
-    if track.start_time(pid) != started:
+    if owner_start(pid) != started:
         return None
     return {"multiplexer": multiplexer, "pane": pane, "pid": pid, "started": started}

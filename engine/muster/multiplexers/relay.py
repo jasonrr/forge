@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .. import core
 from .. import relay as process
-from . import NotReady, herdr_core, process_identity
+from . import NotReady, PsFailed, herdr_core, process_identity
 
 NAME = "relay"
 worktree_path = herdr_core.worktree_path
@@ -17,15 +17,17 @@ create_worktree = herdr_core.create_worktree
 open_worktree = herdr_core.open_worktree
 
 
-def live(id):
+def live(id, *, unknown_raises=False):
     """The registry of a relay that runs, or None."""
     from .. import track
 
     reg = process.registry(id) if isinstance(id, str) else None
-    if not reg or reg.get("state") == "gone" or not isinstance(reg.get("pid"), int) \
-            or not track.alive(reg["pid"], reg.get("started")):
+    if not reg or reg.get("state") == "gone" or not isinstance(reg.get("pid"), int):
         return None
-    return reg
+    alive = track.alive(reg["pid"], reg.get("started"))
+    if alive is None and unknown_raises:
+        raise PsFailed("cannot confirm relay process")
+    return reg if alive else None
 
 
 def pane(pane):
@@ -38,8 +40,8 @@ def panes(workspace):
             for r in process.listing() if r.get("track") == workspace and live(r["id"])]
 
 
-def agent(target):
-    reg = live(target)
+def agent(target, *, unknown_raises=False):
+    reg = live(target, unknown_raises=unknown_raises)
     if not reg:
         return None
     state, binding = reg.get("state"), process.binding(reg)
