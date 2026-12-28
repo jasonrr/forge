@@ -1853,7 +1853,8 @@ def unsettled(card, run, now):
     if waits(pr):
         return True
     pr, asked = read_pr(run, now, force=True)
-    return bool(asked and (pr.get("at") or 0) < now) or waits(pr)
+    # A status read newer than the sweep can still predate the removal and displace this final read.
+    return bool(asked and pr.get("at") != now) or waits(pr)
 
 
 def retire_removed(card, run, now, reason, presence=None, held=None):

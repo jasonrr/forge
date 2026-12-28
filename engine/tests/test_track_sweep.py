@@ -731,6 +731,20 @@ def test_a_fresh_empty_read_does_not_hide_the_last_merge(home, monkeypatch, rele
         assert all_lines()[-1]["kind"] == "retired"
 
 
+def test_a_status_read_after_the_sweep_started_cannot_hide_a_merge(home, monkeypatch):
+    wt = home / "wt"
+    wt.mkdir()
+    run = make(CARD, wt)
+    asks(monkeypatch)
+    track.read_pr(run, NOW + 1)  # status while the sweep looks at an earlier run
+    wt.rmdir()
+    gh = asks(monkeypatch, [pull(3, "MERGED")])
+    assert not ended(NOW) and gh.calls == 1
+    assert saved_pr() == {"at": NOW + 1, "state": "none"}
+    assert ended(NOW + 2) and gh.calls == 2
+    assert [line["reading"]["state"] for line in journal_lines("pr")] == ["merged"]
+
+
 def test_failed_first_read_is_only_tried_once_per_sweep(home, monkeypatch):
     make(CARD, home / "nowhere")
     gh = asks(monkeypatch, fail=True)
