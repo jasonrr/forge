@@ -120,7 +120,7 @@ def phase(rid, name, error=None):
     return decisions.update(rid, shutdown={"phase": name, "error": error})
 
 
-def advance(card, retry=False):
+def advance(card, retry=False, *, archive=False):
     """Settle the persisted Stop under the run lock, or acknowledge it if the launcher is busy."""
     from . import decisions, launcher, states
 
@@ -133,10 +133,14 @@ def advance(card, retry=False):
             state = states.stored(card)
             move = state.get("next")
             ours = move and (move.get("args") or {}).get("stop_rid") == rid
-            if req["shutdown"]["phase"] == "failed":
-                if not retry:
+            failed = req["shutdown"]["phase"] == "failed"
+            if archive and not (ours and move.get("unconfirmed", 0) >= 3 and (failed or move["args"].get("archive"))):
+                return req
+            if failed:
+                if not (retry or archive):
                     return req
                 if ours:
+                    move["args"]["archive"] = archive
                     states.write_state(card, next={**move, "tries": 0, "error": None})
             decisions.transition(rid, ("answered",), "executing")
             phase(rid, "stopping")
@@ -229,7 +233,11 @@ def end_codex_server(rec):
     return pid
 
 
-def close_session(rec):
+class Unconfirmed(RuntimeError):
+    """The adapter could not identify the session before any close attempt."""
+
+
+def close_session(rec, *, archive=False):
     from . import multiplexers
 
     if not rec.get("pane") and multiplexers.of(rec).NAME == "herdr" and rec.get("workspace") and rec.get("name") \
@@ -247,6 +255,14 @@ def close_session(rec):
         return
     identity = rec.get("identity")
     same = same_session(rec, identity)
+    if archive:
+        if same is True:
+            raise RuntimeError(f"pane {rec['pane']}: session is still running")
+        if same is None:
+            return  # Archive leaves an unverified pane and its server alone
+    elif same is None:
+        raise Unconfirmed("original session identity cannot be confirmed; inspect and close the original session, "
+                          "then Retry stop")
     if same is True:
         multiplexer = multiplexers.of(rec)
         error = None

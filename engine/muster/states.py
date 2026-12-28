@@ -876,6 +876,10 @@ def finish(card):
                 if kind == "once":
                     pending["inflight"] = name  # it may have happened: at most once
                 if stop_rid == stopping.rid_of(card):
+                    if name == "stop_sessions" and isinstance(error, stopping.Unconfirmed):
+                        pending["unconfirmed"] = pending.get("unconfirmed", 0) + 1
+                    else:
+                        pending.pop("unconfirmed", None)
                     stopping.phase(stop_rid, "failed", pending["error"])
                 write_state(card, next=pending)
                 if pending["tries"] >= TRIES:

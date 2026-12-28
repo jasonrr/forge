@@ -729,3 +729,28 @@ def test_stop_ends_a_rex_launch_that_saved_no_pane(monkeypatch, tmp_path):
 def test_stop_leaves_a_tmux_launch_that_saved_no_pane(monkeypatch):
     monkeypatch.setattr(core, "run", lambda *args, **options: pytest.fail("no call to tmux"))
     stopping.close_session({"multiplexer": "tmux", "tmux_intent": {"session": "muster-ab", "socket": "/tmp/s"}})
+
+
+def test_mixed_stop_failure_never_allows_archive(monkeypatch):
+    from types import SimpleNamespace
+
+    (config.home() / "config.toml").touch()
+    save_run(pipeline=True, launch={})
+    records = [{"pane": pane, "identity": {"pane": pane}} for pane in ("unknown", "busy")]
+    with launcher.launch_lock(runs.run_dir(CARD)):
+        pipeline.save(CARD, {"step": "work", "at": 0, "tasks": [], "sessions": records})
+
+    def close(pane):
+        assert pane == "busy"
+        raise core.CommandError("busy")
+
+    def session(rec, **kw):
+        return (True, rec["identity"]) if rec["pane"] == "busy" else (None, None)
+
+    monkeypatch.setattr(multiplexers, "of", lambda _: SimpleNamespace(session=session, close_tab=close))
+    stopping.request(CARD)
+    for _ in range(3):
+        error = stopping.advance(CARD, retry=True)["shutdown"]["error"]
+        assert "identity" in error and "busy" in error
+    assert cli.standalone(["archive", CARD]) == 1
+    assert stopping.pending(CARD) and pipeline.load(CARD)["sessions"] == records

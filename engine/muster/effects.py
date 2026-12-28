@@ -283,11 +283,14 @@ def stop_sessions(card, args, n):
         if mirror_only:
             records.append(mirror_only)
         errors = []
+        failure = stopping.Unconfirmed
         for rec in records:
             saved = {**rec, **launch, "pane": mirror_pane} if rec is mirror else rec
             try:
-                stopping.close_session(saved)
+                stopping.close_session(saved, archive=args.get("archive", False))
             except (core.CommandError, RuntimeError, OSError) as error:
+                if not isinstance(error, stopping.Unconfirmed):
+                    failure = RuntimeError
                 errors.append(f"{saved.get('role', 'session')} {saved.get('pane')}: {error}")
                 continue
             if saved.get("settings"):
@@ -300,10 +303,11 @@ def stop_sessions(card, args, n):
             if rec is mirror or rec is mirror_only:
                 runs.patch(card, launch={**launch, "pane": None}, pane=None)
         if errors:
-            raise RuntimeError("; ".join(errors))
+            raise failure("; ".join(errors))
     else:
         launch = run.get("launch") or {}
-        stopping.close_session({**launch, "pane": launch.get("pane") or run.get("pane")})
+        stopping.close_session({**launch, "pane": launch.get("pane") or run.get("pane")},
+                              archive=args.get("archive", False))
         pi.forget(runs.run_dir(card))
         runs.patch(card, launch={**launch, "pane": None}, pane=None)
 

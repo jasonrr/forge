@@ -282,3 +282,60 @@ def test_archive_refuses_any_open_session_without_changing_the_run(state, capsys
     assert archive(full) == 1
     assert "open-agent" in capsys.readouterr().err
     assert runs.load(full) == before and not (directory / "journal.jsonl").exists()
+
+
+def test_only_explicit_archive_can_finish_three_unconfirmed_stops(monkeypatch):
+    from muster import inbox, stopping
+
+    identity = {"pane": PANE}
+    run = role_run(worktree=None, launch={"pane": PANE, "identity": identity})
+    closed = []
+    live = False
+    fake = types.SimpleNamespace(session=lambda *a, **kw: (True, identity) if live else (None, None),
+                                 close_tab=closed.append)
+    monkeypatch.setattr(multiplexers, "of", lambda rec: fake)
+    for attempt in range(3):
+        assert cli.standalone(["stop", run]) == 1
+        assert "identity" in stopping.public(run)["error"]
+        if attempt < 2:
+            assert archive(run) == 1
+    assert inbox.end_run(run) and stopping.pending(run)
+    live = True
+    assert archive(run) == 1 and not closed
+    live = False
+    for attempt in range(3):
+        assert cli.standalone(["stop", run]) == 1
+        if attempt < 2:
+            assert archive(run) == 1
+    assert archive(run) == 0
+    assert not stopping.pending(run) and stopping.load(run)["status"] == "done"
+    assert states.name_of(run) == "gone" and states.stored(run)["next"] is None
+    count = states.stored(run)["count"]
+    assert archive(run) == 0 and states.stored(run)["count"] == count
+    assert not closed
+
+
+def test_archive_resumes_interrupted_stop_without_repeating_session_check(monkeypatch):
+    from muster import effects, stopping
+
+    run = role_run(worktree=None)
+    checks = []
+
+    def unknown(*args):
+        checks.append(run)
+        return None
+
+    monkeypatch.setattr(stopping, "same_session", unknown)
+    stopping.request(run)
+    for _ in range(3):
+        assert stopping.advance(run, retry=True)["shutdown"]["phase"] == "failed"
+
+    def interrupt(*args):
+        raise SystemExit
+
+    with monkeypatch.context() as patch:
+        patch.setitem(effects.EFFECTS, "stop_pr", ("checked", interrupt))
+        with pytest.raises(SystemExit):
+            archive(run)
+    assert archive(run) == 0
+    assert len(checks) == 4 and stopping.load(run)["status"] == "done"
