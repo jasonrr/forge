@@ -1876,6 +1876,14 @@ def merged_outside(p):
     assert decisions.result_of(builds(p)[0]) == "merged"  # effects.note_merged's request, the newest
 
 
+@walks("working", "merged")
+def test_working_to_merged_outside(ship):
+    from tests.test_pipeline_loop import to_review
+
+    to_review(ship)
+    merged_outside(ship)
+
+
 @walks("finished", "merged")
 def test_finished_to_merged_outside(ship):
     finished_run(ship)

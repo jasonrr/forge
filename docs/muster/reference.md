@@ -387,6 +387,10 @@ reason. If it stops for another 10 minutes, the run shows as waiting for you in 
 
 **After the pull request.** When an ad-hoc run's pull request is merged or closed, the wait opened before that ends.
 
+While a Sandboxed pipeline is working, each flush checks its recorded pull request for a merge.
+After an hour in that state, it checks every tenth minute. If you merge the pull request on GitHub,
+muster closes the step's sessions, ends the pipeline and records the merge for release.
+
 **Merge conflicts.** When a finished run's open pull request conflicts with its base, muster resolves it without being
 asked. The flush looks at each such pull request every 5 minutes. It starts a new run with its own id and worktree, where
 a shut-in coder resolves the merge and a shut-in reviewer reads the resolution. The repository's `role_prepare` command

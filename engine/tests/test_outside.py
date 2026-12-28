@@ -2,8 +2,12 @@
 GitHub)."""
 from types import SimpleNamespace
 
+import pytest
+
+import muster.core as core
 import muster.decisions as decisions
 import muster.inbox as inbox
+import muster.pipeline as pipeline
 import muster.pulls as pulls
 import muster.release as release
 import muster.runs as runs
@@ -11,7 +15,7 @@ import muster.states as states
 from tests.test_github_walk import flush, hand_merge
 from tests.test_pipeline_branch import br  # noqa: F401 - fixture
 from tests.test_pipeline_design import env  # noqa: F401 - fixture
-from tests.test_pipeline_loop import PR, pipe  # noqa: F401 - pipe is a fixture
+from tests.test_pipeline_loop import PR, pipe, to_review  # noqa: F401 - pipe is a fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_state_walk import finished_run, recommend, ship, skipped, stopped, tap  # noqa: F401 - fixtures
@@ -248,3 +252,65 @@ def test_a_tap_on_an_archived_run_does_nothing(ship, tmp_path):
     assert got["status"] == "failed" and "archived" in got["outcome"]
     assert not any(c for c in ship["gh"].calls if "merge" in c)
     assert not _open_builds(card)
+
+
+@pytest.fixture
+def working(ship):
+    to_review(ship)
+    card = ship["card"]
+    assert _read(card) == "working"
+    assert release.pr_of(card, runs.load(card)) == PR
+    ship["gh"].prs[PR]["isDraft"] = True
+    return ship
+
+
+def test_working_draft_merged_on_github(working):
+    card = working["card"]
+    hand_merge(working["gh"])
+    flush()
+    assert _read(card) == "merged"
+    assert pipeline.load(card)["step"] is None and not pipeline.load(card)["sessions"]
+    assert runs.load(card)["closed"]
+    flush()
+    assert _read(card) == "merged"
+    assert len(decisions.for_run_card(card, "build")) == 1
+    assert not release.tapped(card)
+    rec = {**release.load("o/r"), "base": "main", "since": ""}
+    release.discover("o/r", rec)
+    assert [(c["card"], c["state"]) for c in rec["changes"]] == [(card, "merged")]
+    assert _read(card) == "merged"
+
+
+@pytest.mark.parametrize("reading", ["open", "closed", "fork", "other", "foreign", "unreadable"])
+def test_working_needs_its_own_merge(working, reading, monkeypatch):
+    card, gh = working["card"], working["gh"]
+    if reading == "closed":
+        gh.prs[PR].update(state="CLOSED")
+    elif reading in ("fork", "other"):
+        hand_merge(gh)
+        gh.prs[PR].update(isCrossRepository=reading == "fork", number=1 if reading == "fork" else 2)
+    elif reading == "foreign":
+        hand_merge(gh)
+        gh.prs[PR].update(url="https://github.com/other/repo/pull/1")
+    elif reading == "unreadable":
+        def unreadable(*args, **kwargs):
+            raise core.CommandError("offline")
+        monkeypatch.setattr(pulls, "of_branch", unreadable)
+    flush()
+    assert _read(card) == "working"
+    assert pipeline.load(card)["step"] == "review"
+    assert not decisions.for_run_card(card, "build")
+    assert not [p for p in runs.load(card).get("problems", []) if p["kind"] == "refused"]
+
+
+def test_working_draft_after_an_hour(working, monkeypatch):
+    card = working["card"]
+    hand_merge(working["gh"])
+    with states.lock(card):
+        states.write_state(card, since=600 * 1000 - 7200)
+    monkeypatch.setattr(states.time, "time", lambda: 600 * 1000 + 60)
+    states.outside(card)
+    assert _read(card) == "working"
+    monkeypatch.setattr(states.time, "time", lambda: 600 * 1000)
+    states.outside(card)
+    assert _read(card) == "merged"
