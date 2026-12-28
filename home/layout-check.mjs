@@ -1336,6 +1336,7 @@ async function main() {
     await step("Back to the question", [".tabs a", "Chat"], answer + "?.value === 'My custom answer'");
     await send("Page.reload"); await until(answer + "?.value === 'My custom answer'");
     if (!(await run(answer + "?.value === 'My custom answer'"))) lines.push("peek: custom answer was not restored after refresh");
+    await reveal(); // The history check below needs the tall question open again after reload.
     await run("document.activeElement.blur(); document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
     await run("document.querySelector('#log').scrollTop = 0"); await settle();
     if (!(await run("document.querySelector('.track').classList.contains('compact')"))) lines.push("peek: scrolling into history did not compact the header");
