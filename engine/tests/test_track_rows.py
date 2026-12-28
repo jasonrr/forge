@@ -189,6 +189,25 @@ def test_deciding_session(run, monkeypatch, older, newer, row):
     assert status.ours(CARD, run, file, NOW, "available")["updated_at"] == NOW
 
 
+@pytest.mark.parametrize("off,stuck,row", [(OFF, False, "wrapping"), (None, True, "wrapping"), (None, False, "ready")])
+def test_ready_pr_keeps_the_command_session_even_when_merge_wins(run, monkeypatch, off, stuck, row):
+    from muster import decisions
+
+    monkeypatch.setattr(track.time, "time", lambda: NOW)
+    monkeypatch.setattr(track, "branch_refusal", lambda _: off)
+    monkeypatch.setattr(progress, "build_request", lambda card: {"head": "h"})
+    monkeypatch.setattr(decisions, "unready", lambda *a, **kw: {"stuck": True, "why": "conflict"} if stuck else None)
+    run.update(repo="o/r", kind=track.KIND)
+    file = runs.run_dir(CARD) / "run.json"
+    os.utime(file, (NOW - 2000, NOW - 2000))
+    session("a", age=1500, commands=1, stop_at=NOW - 1500)
+    session("b", "working", age=1000, agent="codex", gone=bool(off))
+    pr("ready")
+    entry = status.ours(CARD, run, file, NOW, "available")
+    assert (entry["state"], entry["agent"], entry["updated_at"]) == (row, "claude", NOW - 1500)
+    assert report_facts.run_row(CARD, run, file)["last_session_state"] == "stopped"
+
+
 def test_question_targets_and_pinned_chat(run, monkeypatch):
     session("b", session="new", first=1, address={"multiplexer": "tmux", "pane": "p"})
     def asking(**ask):

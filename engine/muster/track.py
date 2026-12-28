@@ -315,10 +315,6 @@ def working(session, now):
     return not session.get("gone") and session.get("state") == "working" and now - (session.get("at") or 0) < QUIET
 
 
-def command_session(found, now):
-    return next((s for s in found if commanding(s, now)), None)
-
-
 def deciding_session(run, found, now, pr):
     """Select from saved events alone, in row order. Background commands can only replace a waiting or ended row."""
     if asking := question_session(found):
@@ -333,8 +329,10 @@ def deciding_session(run, found, now, pr):
     # counted: nothing could ever say that it exited, and it would hold the run open for good.
     if last.get("gone") and (here := [s for s in live if not s.get("ended") and (isinstance(s.get("address"), dict) or s.get("pid"))]):
         last = newest(run, here)
-    if pr.get("state") not in ("ready", "merged") and (last.get("gone") or (last.get("state") == "stopped" and now - seen(last) < IDLE)):
-        return command_session(found, now) or last
+    # A ready PR may still be stuck. Its command owns the activity even when Merge remains available.
+    if pr.get("state") == "ready" or (pr.get("state") != "merged" and (
+            last.get("gone") or (last.get("state") == "stopped" and now - seen(last) < IDLE))):
+        return next((s for s in found if commanding(s, now)), last)
     return last
 
 
@@ -402,8 +400,8 @@ def answer_with_session(run, found, now, pr, presence):
         state, why = rest
     else:
         state, why = "waiting", "the agent stopped and waits for your message" + tasks
-    if state in ("waiting", "ended-session") and (command := command_session(found, now)):
-        last, state, why = command, "wrapping", commanding(command, now)
+    if state == "waiting" and (held := commanding(last, now)):
+        state, why = "wrapping", held
     return {"state": state, "actor": actor or ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}, last
 
 
