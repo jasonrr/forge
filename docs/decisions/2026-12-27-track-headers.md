@@ -17,3 +17,7 @@ No new view setting or data model. Each surface has the phase, status and plan f
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commits 69378d9a, 87839c0d, 407ff832, 7713ed7b — deviation: also updated home/docs/keys.md because it described the count disappearing on selection. Phone titles and updates align at their centers to keep a consistent row height. — not fixed: none
