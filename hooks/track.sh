@@ -109,9 +109,8 @@ foreground_reporter() {
 reporter_started="$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
 reporter_proven=0
 foreground_reporter "$native_reporter" && reporter_proven=1
-# A Codex on the relay: the adapter's own app-server runs the hook, and Codex's payload names no process. The relay takes
-# an event only with the pid of its agent (relay.route), so give the one found above.
-if [ -n "${MUSTER_RELAY:-}" ] && [ "$reporter_proven" = 1 ]; then
+# Codex payloads can omit the process; report it only when the hook's ancestry proves it.
+if [ "$reporter_proven" = 1 ]; then
   payload="$(jq -c --argjson p "$native_reporter" 'if .agent == "codex" and (.pid | type) != "number" then .pid = $p else . end' <<<"$payload")"
 fi
 if [ -n "$codex_server" ]; then  # the client's address (muster/codex_server.py); the thread is the payload's session_id

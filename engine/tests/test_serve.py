@@ -522,6 +522,24 @@ def test_an_agent_cannot_answer_or_send(name, verb, monkeypatch, capsys):
     assert capsys.readouterr().out == "refused: an agent cannot answer for the person\n"
 
 
+def test_serve_refuses_assistant_group_answers_across_scopes(world, repo, monkeypatch):
+    id = started(repo)
+    target = relay.registry(id)
+    core.save_json(relay.folder() / (id + ".json"), {**target, "assistant_scope": "this"})
+    dead_entry("assistant-other", repo, assistant_scope="other", agent_pgid=12345, pid=12346, started="live", state="working")
+    original_alive = track.alive
+    monkeypatch.setattr(track, "alive", lambda pid, started: True if pid == 12346 else original_alive(pid, started))
+    monkeypatch.setattr(relay, "peer_pid", lambda conn: 12347)
+    monkeypatch.setattr(os, "getpgid", lambda pid: 12345)
+    request = {"op": "answer", "id": id, "request": "x-1", "allow": True}
+    try:
+        assert relay.call(request)["why"] == "an agent cannot answer for the person"
+        monkeypatch.setattr(os, "getpgid", lambda pid: 54321)
+        assert relay.call(request)["why"] == "that request is not open"
+    finally:
+        core.save_json(relay.folder() / (id + ".json"), target)
+
+
 def test_a_relay_whose_socket_stays_silent_is_ended_by_its_group(world, repo, monkeypatch):
     monkeypatch.setattr(serve, "SOCKET_WAIT", 0.5)
     procs = []

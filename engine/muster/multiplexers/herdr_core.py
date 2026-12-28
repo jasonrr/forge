@@ -25,6 +25,7 @@ from . import (
     git_worktrees,
     helper,
     herdr,
+    owner_start,
     process_identity,
     processes,
     program,
@@ -106,8 +107,6 @@ def get(target):
 
 def track_address(pane):
     """The native binding of the live foreground owner, when both labels agree."""
-    from .. import track
-
     terminal = get(pane)
     if not terminal:
         return None
@@ -122,8 +121,7 @@ def track_address(pane):
         return None
     if not isinstance(proof, dict) or proof.get("path") != path or proof.get("pid") != pid:
         return None
-    started = track.start_time(pid)
-    return path if started and started == proof.get("started") else None
+    return path if owner_start(pid) == proof.get("started") else None
 
 
 def up():

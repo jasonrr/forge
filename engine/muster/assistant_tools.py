@@ -46,10 +46,21 @@ def instruction(scope, text):
     return card, message.strip()
 
 
-def forward(_, __, values, *, instruction, **unused):
+def forward(scope, args, values, *, instruction, review=None, **unused):
+    if review:
+        return relay.no("Worker messages are unavailable during an automatic review.")
+    if scope != "general" and not instruction:
+        message = args.get("message")
+        if args.keys() != {"message"} or not isinstance(message, str) or len(message) > 4000:
+            return relay.no("Propose a worker message of up to 4000 characters.")
+        message = core.display(relay.clean(message).strip(), prose=True)
+        if not message or len(message) > 4000:
+            return relay.no("Propose a worker message of up to 4000 characters.")
+        if runs.load(scope).get("repo") not in config.repos(values):
+            return relay.no("The worker’s repository is outside the connected repositories.")
+        return {"ok": True, "worker_message": message, "note": "Ask the person to use Send or Cancel on the permission card."}
     if not instruction:
-        return {**relay.no("To message an agent, say “Tell the worker: …” in its run chat "
-                          "or “Tell t_<run id>: …” in general chat."), "delivery": "refused"}
+        return {**relay.no("Name the run with “Tell t_<run id>: …” in general chat."), "delivery": "refused"}
     card, message = instruction
     if runs.load(card).get("repo") not in config.repos(values):
         return {**relay.no("The worker’s repository is outside the connected repositories."), "delivery": "refused"}

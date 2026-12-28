@@ -247,7 +247,8 @@ def test_an_older_session_with_an_address_takes_it(card, box, monkeypatch):
 
 
 
-def test_a_reused_pid_is_not_the_agent(card, box, monkeypatch, capsys):
+@pytest.mark.parametrize("seen", ["Tue Dec  8 11:11:11 2026", ""])
+def test_a_reused_or_unconfirmed_pid_cannot_receive_a_reply(card, box, monkeypatch, capsys, seen):
     real = core.run
     printed = ["Mon Dec  7 10:00:00 2026"]
     monkeypatch.setattr(core, "run", lambda argv, **kw: printed[0] if argv[:1] == ["ps"] else real(argv, **kw))
@@ -255,7 +256,7 @@ def test_a_reused_pid_is_not_the_agent(card, box, monkeypatch, capsys):
     pi(monkeypatch, card, pid=os.getpid(), **box.keys)
     assert send(card) == 0
     box.seen.clear()
-    printed[0] = "Tue Dec  8 11:11:11 2026"
+    printed[0] = seen
     assert send(card) == 1 and box.seen == []
     assert said(capsys).endswith("Not sent: the agent's session is gone")
 
@@ -292,9 +293,9 @@ def test_ps_runs_in_a_fixed_locale_and_time_zone(monkeypatch):
     assert seen[0]["LC_ALL"] == "C" and seen[0]["TZ"] == "UTC0" and seen[0]["PATH"] == os.environ["PATH"]
 
 
-def test_alive_is_false_when_ps_cannot_find_the_pid(monkeypatch):
+def test_alive_is_unknown_when_ps_cannot_find_the_pid(monkeypatch):
     ps_says(monkeypatch, [None])
-    assert track.alive(os.getpid(), "Mon Dec  7 10:00:00 2026") is False
+    assert track.alive(os.getpid(), "Mon Dec  7 10:00:00 2026") is None
     assert track.alive(os.getpid()) is True
 
 

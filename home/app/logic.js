@@ -522,8 +522,8 @@ export const actsHere = (acts, herdr) => (herdr ? acts : acts.map((a) => (a.labe
 export function footOf({ acts, ask, chat, edit, talks }) {
   if (edit || talks) return null;
   const open = acts.find((a) => a.label === OPEN_AGENT) ?? null, inCard = !!ask && !!(ask.requests || ask.approve || ask.reply?.questions.length);
-  const reply = ask && !inCard && (ask.reply || !chat) ? ask : null, message = !reply && !!chat, foot = { reply, message, open: message && open?.href ? null : open };
-  return reply || message || foot.open ? foot : null;
+  const reply = ask && !inCard && (ask.reply || !chat) ? ask : null, message = !reply && !!chat, stop = acts.find((a) => a.post === "/stop") ?? null, foot = { reply, message, open: message && open?.href ? null : open, stop };
+  return reply || message || foot.open || stop ? foot : null;
 }
 
 // The one button of a row, and whether the rest stands behind the row's open part, which draws today's Ask and Acts.

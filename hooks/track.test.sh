@@ -269,6 +269,7 @@ EOF
 chmod +x "$t/bin/ps"; export OWNER_PID="$owner_pid" REAL_PS="$real_ps"
 BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire Stop "{\"cwd\":\"$main\",\"agent\":\"codex\",\"turn_id\":\"owner\"}"
 grep -q '"native_reporter":' "$log" || bad "Codex native wrapper did not preserve reporter"
+sed -n 2p "$log" | jq -e --argjson pid "$owner_pid" '.pid == $pid' >/dev/null || bad "Codex native wrapper did not report pid"
 HCGET="$moved" HC_TERMINAL_ID=t9 fire Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"owner\"}"
 sed -n 2p "$log" | jq -e --argjson pid "$owner_pid" '.pid == $pid' >/dev/null || bad "Codex shell wrapper did not prove its owner"
 HCGET="$moved" HC_TERMINAL_ID=t9 HOOK_PARENT=codex none Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"nested\"}" "unproven Codex hook"
@@ -317,6 +318,8 @@ HCGET="$moved" none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "label with no 
 HCGET="$moved" HC_TERMINAL_ID=t9 MUSTER_RELAY=r7 none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "relay without owner"
 MUSTER_RELAY=r7 none Stop "{\"cwd\":\"$w\",\"agent\":\"omp\"}" "inherited relay without owner"
 # a Codex on the relay names no process in its payload, and the relay refuses an event with none
+MUSTER_RELAY=r7 RELAY_TRACK="$w" fire Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"pid\":42}"
+sed -n 2p "$log" | jq -e '.pid == 42' >/dev/null || bad "Codex payload pid changed"
 MUSTER_RELAY=r7 RELAY_TRACK="$w" fire Stop "{\"cwd\":\"$w\",\"turn_id\":\"x\"}"
 sed -n 2p "$log" | jq -e '.agent == "codex" and (.pid | type == "number" and . > 1)' >/dev/null || bad "a relay Codex event has no pid: $(cat "$log")"
 MUSTER_RELAY=r7 RELAY_TRACK="$w" fire Stop "{\"cwd\":\"$w\",\"agent\":\"omp\"}"

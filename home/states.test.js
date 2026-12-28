@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { runs, tracks, statusOf, toneOf, toastOf, trackState } from "./model.js";
+import { archivable, runs, tracks, statusOf, toneOf, toastOf, trackState } from "./model.js";
 import { TONES } from "./design.js";
 import { tapsOf, held as isHeld, typedOf, nameOf as formName, sentOf, savedMap } from "./app/taps.js";
 import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, clearFilters, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, homeKey, tabEmpty, toShape, named, leftAs, drawnOf, shownAt, swapped, widthAt, floorOf, FLOOR, railOf, RAIL_PEEK, RAIL_FLOOR, PEEK_MIN, openOf, frameOf, toPeek, toTab, toFull, toClosed, toggled, selectedOf, trackScreen, chatShown, streamOf } from "./app/logic.js";
@@ -40,6 +40,11 @@ const nameOf = ({ kind, row }) => `${kind} ${row[0]} / ${row[1] ?? "nobody acts 
 test("row status: each row of the engine has one entry, and no entry is without a row", () => {
   assert.deepEqual(Object.keys(ROW_STATUS).sort(), Object.keys(ENGINE).sort());
   for (const [kind, pairs] of Object.entries(ENGINE)) assert.deepEqual(ROW_STATUS[kind].map(([state, actor]) => JSON.stringify([state, actor])).sort(), pairs.map((p) => JSON.stringify(p)).sort(), kind);
+});
+
+test("a timed out worktree check offers no Archive", () => {
+  const row = trackOf("full-access", ["unknown", "nobody"], { run: { worktree_presence: "unknown" } });
+  assert.equal(archivable(row.run), false);
 });
 
 test("row status: an open PR without a run waits for review only after work stops", () => {

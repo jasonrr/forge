@@ -620,3 +620,18 @@ test("model and usage keep the agent and terminal labels", () => {
   assert.deepEqual(pieces(s, upd({ sessionUpdate: "session_info_update" }), place), []);
   assert.deepEqual(pieces(s, upd({ sessionUpdate: "usage_update" }), place), []);
 });
+
+test("a worker permission previews escaped text and offers Send or Cancel", () => {
+  const state = chatState(), run = { ...place, assistant: "t_abcdef01" };
+  const pending = { n: 1, at: 1, kind: "request", request: "1-2",
+    tool: { kind: "worker_message", title: "Can you check <this>?\nWhat’s left?" },
+    options: [{ kind: "allow_once", name: "Send" }, { kind: "reject_once", name: "Cancel" }] };
+  const [shown] = pieces(state, pending, run);
+  assert.match(shown.html, /Send to this run’s worker\?/);
+  assert.match(shown.html, /Can you check &lt;this&gt;\?\nWhat’s left\?/);
+  assert.match(shown.html, />Cancel<\/button>/);
+  assert.match(shown.html, />Send<\/button>/);
+  const [ended] = pieces(state, { n: 2, at: 2, kind: "request-ended", request: "1-2", how: "denied" }, run);
+  assert.equal(ended.id, shown.id);
+  assert.doesNotMatch(ended.html, /<form/);
+});

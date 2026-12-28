@@ -76,7 +76,7 @@ def registry(monkeypatch, tmp_path):
 
 @pytest.fixture(autouse=True)
 def no_ps(monkeypatch):
-    """why_not_alive asks ps for a pid that happens to exist here, and Gh refuses that call. A test may set it again."""
+    """Keep fake process checks off the host. A test may set it again."""
     monkeypatch.setattr(track, "start_time", lambda pid: None)
 
 
@@ -327,6 +327,18 @@ def test_a_quiet_session_whose_agent_is_gone_is_marked(run, monkeypatch, state):
     assert mux.calls == ["t1"] and track.sessions(CARD)[0]["gone"] is True
 
 
+@pytest.mark.parametrize("older", [{}, {"ended": True, "pid": 4242, "started": "then"}])
+def test_dead_quiet_worker_gives_way_to_a_present_session(run, monkeypatch, older):
+    monkeypatch.setattr(os, "kill", killed_without_error)
+    monkeypatch.setattr(track, "start_time", lambda pid: "then")
+    session("a", "stopped", 2000, session="older", **older)
+    session("b", "working", track.QUIET, ADDRESS, session="newer")
+    assert track.answer(run, NOW)["state"] == "quiet"
+    sweep_with(monkeypatch, Mux(None))
+    assert {s["session"]: s["gone"] for s in track.sessions(CARD)} == {"older": False, "newer": True}
+    assert track.answer(run, NOW)["state"] == "waiting"
+
+
 def test_a_stopped_session_whose_agent_is_gone_is_marked_at_once_and_reads_ended(run, monkeypatch):
     """The agent stopped, then the person ended its chat: no event is still to come, so there is nothing to wait for.
     The row then says the session ended, and takes no Reply."""
@@ -343,7 +355,8 @@ def test_a_stopped_session_whose_agent_is_gone_is_marked_at_once_and_reads_ended
     ("stopped", 5, True, False)])  # after /clear the session ended, and its process lives on
 def test_a_session_in_no_multiplexer_is_gone_when_its_process_is(run, monkeypatch, state, age, up, gone):
     """The Claude desktop app has no terminal to ask: the run read "waiting" for good, and Home offered no Archive."""
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: up)
+    monkeypatch.setattr(os, "kill", killed_without_error if up else killed_no_process)
+    monkeypatch.setattr(track, "start_time", lambda pid: "then")
     session("a", state, age, None, session="s1", pid=4242, started="then", ended=state == "stopped")
     sweep_with(monkeypatch, Mux(None))
     assert track.sessions(CARD)[0]["gone"] is gone
@@ -377,7 +390,7 @@ def test_a_session_marked_gone_ends_its_wait_in_the_event_log(run, monkeypatch):
 
     launcher.append_receipt(runs.run_dir(CARD), {"event": "stop"}, {"session_id": "s1"}, NOW - 1000)
     session("a", "stopped", 1000, ADDRESS, session="s1", pid=4242, started="then")
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
+    monkeypatch.setattr(os, "kill", killed_no_process)
     sweep_with(monkeypatch, Mux({"agent": "claude"}))  # a newer agent is in the pane: the process of this one is gone
     sweep_with(monkeypatch, Mux({"agent": "claude"}))
     assert track.sessions(CARD)[0]["gone"] is True
@@ -386,9 +399,11 @@ def test_a_session_marked_gone_ends_its_wait_in_the_event_log(run, monkeypatch):
 
 
 def test_a_mark_taken_back_opens_the_wait_again(run, monkeypatch):
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+    monkeypatch.setattr(os, "kill", killed_no_process)
     session("a", "stopped", 5, ADDRESS, session="s1", pid=4242, started="then")
     sweep_with(monkeypatch, Mux(None))
+    monkeypatch.setattr(os, "kill", killed_without_error)
+    monkeypatch.setattr(track, "start_time", lambda pid: "then")
     sweep_with(monkeypatch, Mux({"agent": "claude"}))
     assert log_lines() == [{"ended": True, "at": NOW, "session": "s1"}, {"event": "stop", "at": NOW, "session": "s1"}]
 
@@ -404,11 +419,13 @@ def gone_lines():
 
 
 def test_the_journal_has_each_mark_set_and_taken_back(run, monkeypatch):
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+    monkeypatch.setattr(os, "kill", killed_no_process)
     session("a", "stopped", 5, ADDRESS, session="s1", pid=4242, started="then")
     sweep_with(monkeypatch, Mux(None))
-    was_set = {"kind": "gone", "at": NOW, "session": "s1", "gone": True, "why": ["no-agent"], "by": "sweep"}
+    was_set = {"kind": "gone", "at": NOW, "session": "s1", "gone": True, "why": ["pid-dead"], "by": "sweep"}
     assert gone_lines() == [was_set]
+    monkeypatch.setattr(os, "kill", killed_without_error)
+    monkeypatch.setattr(track, "start_time", lambda pid: "then")
     sweep_with(monkeypatch, Mux({"agent": "claude"}))
     assert gone_lines() == [was_set, {**was_set, "gone": False, "why": []}]
 
@@ -423,10 +440,8 @@ def killed_no_process(pid, signal):
 
 @pytest.mark.parametrize("kill,seen,why", [
     (killed_no_process, None, "pid-dead"),
-    (killed_without_error, None, "ps-failed"),
     (killed_without_error, "later", "pid-reused")])
 def test_the_journal_says_why_a_process_reads_not_alive(run, monkeypatch, kill, seen, why):
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
     monkeypatch.setattr(track.os, "kill", kill)
     monkeypatch.setattr(track, "start_time", lambda pid: seen)
     session("a", "stopped", 5, ADDRESS, session="s1", pid=4242, started="then")
@@ -459,9 +474,11 @@ def test_a_journal_that_cannot_be_written_leaves_the_mark(run, monkeypatch):
 def test_a_mark_taken_back_opens_no_wait_that_was_not_open(run, monkeypatch, more):
     """A session that ended by itself (its process lives on after /clear) waits for nobody, and a Stop that left helpers
     or background commands running opened no wait."""
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+    monkeypatch.setattr(os, "kill", killed_no_process)
     session("a", "stopped", 5, ADDRESS, session="s1", pid=4242, started="then", **more)
     sweep_with(monkeypatch, Mux(None))
+    monkeypatch.setattr(os, "kill", killed_without_error)
+    monkeypatch.setattr(track, "start_time", lambda pid: "then")
     sweep_with(monkeypatch, Mux({"agent": "claude"}))
     assert track.sessions(CARD)[0]["gone"] is False
     lines = log_lines() if (runs.run_dir(CARD) / "prompt-seen.jsonl").exists() else []
@@ -471,10 +488,12 @@ def test_a_mark_taken_back_opens_no_wait_that_was_not_open(run, monkeypatch, mor
 def test_a_stopped_session_marked_gone_is_taken_back_when_its_agent_answers_again(run, monkeypatch):
     """A multiplexer that did not list a live agent for one sweep (a pane that restarts) must not end the run's row for
     good: no event comes from an agent that waits at its prompt."""
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+    monkeypatch.setattr(os, "kill", killed_no_process)
     session("a", "stopped", 5, ADDRESS, pid=4242, started="then")
     sweep_with(monkeypatch, Mux(None))
     assert track.answer(runs.load(CARD), NOW)["state"] == "ended-session"
+    monkeypatch.setattr(os, "kill", killed_without_error)
+    monkeypatch.setattr(track, "start_time", lambda pid: "then")
     sweep_with(monkeypatch, Mux({"agent": "claude"}))
     rec = runs.load(CARD)
     assert track.sessions(CARD)[0]["gone"] is False and track.answer(rec, NOW)["state"] == "waiting"
@@ -484,7 +503,7 @@ def test_a_stopped_session_marked_gone_is_taken_back_when_its_agent_answers_agai
 def test_a_later_agent_in_the_pane_never_takes_an_ended_session_back(run, monkeypatch):
     """The pane answers, but with another agent: the session's own process is over, so the run still reads ended and
     takes no Reply (a Reply would reach the later agent). The same holds for a session whose process is not known."""
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
+    monkeypatch.setattr(os, "kill", killed_no_process)
     session("a", "stopped", 5, ADDRESS, pid=4242, started="then")
     mux = Mux({"agent": "claude"})
     sweep_with(monkeypatch, mux)  # the dead process alone marks it, whatever the pane holds
@@ -533,6 +552,39 @@ def test_no_address_or_young_or_error_means_no_change(run, monkeypatch):
 def state_line(at=NOW):
     got = track.answer(runs.load(CARD), at)
     return {"kind": "state", "at": at, "state": got["state"], "actor": got["actor"]}
+
+
+@pytest.mark.parametrize("age", [None, 299, 300])
+def test_inactive_closed_pr_and_last_flush(run, monkeypatch, age):
+    session("a", "stopped", 500)
+    monkeypatch.setattr(core, "run", Gh([pull(3, "CLOSED")]))
+    monkeypatch.setattr(status, "commit_times", lambda run: [])
+    monkeypatch.setattr(status, "worktree_own", lambda card, path: True)
+    track.sweep(NOW)
+    before = journal_lines("state")
+    if age is not None:
+        lock = runs.runs_dir() / "flush.lock"
+        lock.touch()
+        os.utime(lock, (NOW - age, NOW - age))
+    [row] = status.snapshot(NOW)["runs"]
+    assert row["state"] == "waiting" and before == journal_lines("state")
+    for key in ("text", "why"):
+        assert "stopped" in row[key] and "PR #3 closed" in row[key]
+        assert ("muster flush" in row[key]) == (age == 300)
+
+
+@pytest.mark.parametrize("failure", ["deadline", "timeout", "exit"])
+def test_git_failure_then_recovery(run, monkeypatch, failure):
+    def fail(*args):
+        if failure == "exit":
+            raise core.CommandError()
+        with core.limited(deadline=0 if failure == "deadline" else None):
+            core.run(["sleep", "1"], timeout=0)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(track, "git_path", fail)
+        assert track.worktree_presence(run) == ("unavailable" if failure == "exit" else "unknown")
+    assert track.worktree_presence(run) == "available"
 
 
 def test_the_journal_has_each_change_of_row_state(run, monkeypatch):
@@ -915,10 +967,9 @@ def test_cleanup_leaves_a_full_access_run(home, monkeypatch):
 
 def test_expected_unknown_session_observations_preserve_state_without_log_spam(run, monkeypatch):
     address = {"multiplexer": "orca", "pane": "term_old"}
-    session("a", "stopped", 5000, address, pid=4242, started="then")
+    session("a", "stopped", 5000, address)
     logs = []
     monkeypatch.setattr(runs, "log", logs.append)
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
 
     class UnknownMux(Mux):
         def agent(self, pane):
@@ -932,8 +983,7 @@ def test_expected_unknown_session_observations_preserve_state_without_log_spam(r
     assert any("session check" in log for log in logs)
     sweep_with(monkeypatch, Mux({"agent": "claude"}))
     assert track.sessions(CARD)[0]["gone"] is False
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
-    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    sweep_with(monkeypatch, Mux(None))
     assert track.sessions(CARD)[0]["gone"] is True
     sweep_with(monkeypatch, UnknownMux())
     assert track.sessions(CARD)[0]["gone"] is True
@@ -942,10 +992,11 @@ def test_expected_unknown_session_observations_preserve_state_without_log_spam(r
 def test_raw_orca_handle_can_change_while_the_original_process_survives(run, monkeypatch):
     address = {"multiplexer": "orca", "pane": "term_old"}
     session("a", "stopped", 5000, address, pid=4242, started="then")
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+    monkeypatch.setattr(os, "kill", killed_without_error)
+    monkeypatch.setattr(track, "start_time", lambda pid: "then")
     sweep_with(monkeypatch, Mux(None))
     assert track.sessions(CARD)[0]["gone"] is False
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
+    monkeypatch.setattr(os, "kill", killed_no_process)
     sweep_with(monkeypatch, Mux(None))
     assert track.sessions(CARD)[0]["gone"] is True
 
@@ -960,7 +1011,8 @@ def test_live_raw_orca_session_survives_restart_and_reattachment(run, tmp_path, 
     pid = world.terminals[handle]["agent_pid"]
     session("a", state, 5000, {"multiplexer": "orca", "pane": handle}, pid=pid, started="then")
     monkeypatch.setattr(core, "run", lambda argv, **kw: world.handle(argv))
-    monkeypatch.setattr(track, "alive", lambda pid, started=None: pid in world.procs and started == "then")
+    monkeypatch.setattr(os, "kill", lambda pid, sig: None if pid in world.procs else killed_no_process(pid, sig))
+    monkeypatch.setattr(track, "start_time", lambda pid: "then")
     path = track.session_dir(CARD) / "a.json"
     world.restart()
     track.gone(CARD, path, NOW)
@@ -975,7 +1027,7 @@ def test_live_raw_orca_session_survives_restart_and_reattachment(run, tmp_path, 
 
 def test_unknown_native_owner_does_not_mark_session_gone(run, monkeypatch):
     address = {"multiplexer": "orca", "pane": "term_old"}
-    session("a", "stopped", 5000, address, pid=4242, started="then")
+    session("a", "stopped", 5000, address)
     path = track.session_dir(CARD) / "a.json"
     saved = json.loads(path.read_text())
     owner = {"pid": 4242, "started": "then"}
@@ -985,3 +1037,88 @@ def test_unknown_native_owner_does_not_mark_session_gone(run, monkeypatch):
     monkeypatch.setattr(track, "native_owner", lambda *args: (_ for _ in ()).throw(multiplexers.Unknown("hidden")))
     track.gone(CARD, path, NOW)
     assert track.sessions(CARD)[0]["gone"] is False
+
+
+def test_live_process_wins_over_missing_pane(run, monkeypatch):
+    session("a", "working", 1000, {"multiplexer": "herdr-core", "pane": "term_old"}, pid=4242, started="then")
+    monkeypatch.setattr(os, "kill", lambda *args: None)
+    monkeypatch.setattr(track, "start_time", lambda pid: "then")
+    mux = Mux(None)
+    sweep_with(monkeypatch, mux)
+    assert not mux.calls and not track.sessions(CARD)[0]["gone"]
+
+
+@pytest.mark.parametrize("state", ["asking", "working"])
+@pytest.mark.parametrize("result", ["then", "later"])
+def test_unknown_process_then_known(run, monkeypatch, state, result):
+    session("a", state, 1000, ADDRESS, pid=42, started="then", session="s")
+    monkeypatch.setattr(os, "kill", killed_without_error)
+    samples = [None, "", result]
+    monkeypatch.setattr(track, "start_time", lambda pid: samples.pop(0))
+    mux = Mux({"agent": "claude"})
+    for remaining in (2, 1, 0):
+        sweep_with(monkeypatch, mux)
+        assert len(samples) == remaining and not mux.calls
+        assert track.sessions(CARD)[0]["gone"] == (not remaining and result == "later")
+    lines = journal_lines("unknown")
+    assert [line["unknown"] for line in lines] == [True, False]
+    assert lines[0]["why"] == ["ps-failed"]
+    assert [line["why"] for line in gone_lines()] == ([["pid-reused"]] if result == "later" else [])
+
+
+@pytest.mark.parametrize("age", [86399, 86400])
+def test_old_unaddressed_session(run, monkeypatch, age):
+    session("a", "working", age)
+    sweep_with(monkeypatch, Mux())
+    assert (track.answer(runs.load(CARD), NOW)["state"] == "ended-session") == (age == 86400)
+
+
+def test_unverified_process_cannot_restore_a_session(run, monkeypatch):
+    session("a", "stopped", 5, ADDRESS, pid=42, gone=True)
+    monkeypatch.setattr(os, "kill", killed_without_error)
+    monkeypatch.setattr(track, "start_time", lambda pid: "replacement")
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert track.sessions(CARD)[0]["gone"]
+    session("a", "working", 1000, ADDRESS, pid=42)
+    sweep_with(monkeypatch, Mux(None))
+    assert track.sessions(CARD)[0]["gone"]
+
+
+@pytest.mark.parametrize("sample", [0, 1, "table", "desktop", "relay", "foreground"])
+def test_failed_owner_ps_is_unknown(run, monkeypatch, sample):
+    from muster.multiplexers import herdr_core, orca, relay
+
+    address = {"multiplexer": "tmux", "pane": "t1"}
+    owner = {"pid": 42, "started": "then"}
+    table = {42: (1, "claude")}
+    readings = iter(["then", None] if sample == 1 else [None, None])
+
+    class Native(Mux):
+        def track_owner(self, pane, kind, reporter):
+            if sample == "foreground":
+                orca.foreground_pids(42, table)
+            if sample == "table":
+                multiplexers.processes()
+            return multiplexers.track_owner("tmux", pane, 42, table, kind, reporter)
+
+    mux = Native()
+    if sample == "desktop":
+        mux = herdr_core
+        address = ADDRESS
+        monkeypatch.setattr(mux, "get", lambda pane: {"foreground": {"pid": 42}})
+        monkeypatch.setattr(mux, "labels", lambda t: {"forge.track": "/wt", "forge.track-owner": json.dumps({**owner, "path": "/wt"})})
+    elif sample == "relay":
+        mux = relay
+        address = {"multiplexer": "relay", "pane": "r"}
+        monkeypatch.setattr(relay.process, "registry", lambda pane: {**owner, "track_version": 1, "state": "working"})
+        monkeypatch.setattr(relay.process, "binding", lambda entry: str(runs.load(CARD)["worktree"]))
+        monkeypatch.setattr(os, "kill", killed_without_error)
+    elif sample != "table":
+        monkeypatch.setattr(multiplexers, "processes", lambda: table)
+    session("a", "stopped", 1, address, native_owner=owner, native_track=sample == "desktop")
+    monkeypatch.setattr(track, "start_time", lambda pid: next(readings))
+    monkeypatch.setattr(multiplexers, "get", lambda name: mux)
+    monkeypatch.setattr(core, "run", lambda *a, **kw: (_ for _ in ()).throw(core.CommandError("ps")))
+    track.gone(CARD, track.session_dir(CARD) / "a.json", NOW)
+    assert not track.sessions(CARD)[0]["gone"]
+    assert [line["why"] for line in journal_lines("unknown")] == [["ps-failed"]]

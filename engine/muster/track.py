@@ -95,11 +95,9 @@ def delivery_sessions(card):
 
 QUIET = 900
 IDLE = 86400
-# the first seven are a merged pull request's, by its change in the release record (released); ("merged", "cleanup") is also
-# the row of one with no change there
-ROWS = (("merged", "human"), ("merged", "nobody"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
+ROWS = (("merged", "human"), ("merged", "nobody"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
         ("not-live", "human"), ("not-live", "engine"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("wrapping", "nobody"), ("ready", "nobody"), ("ready", "human"),
-        ("unavailable", "human"), ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
+        ("unavailable", "human"), ("unknown", "nobody"), ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
 ACTORS = dict(ROWS)
 
 
@@ -195,6 +193,8 @@ def worktree_presence(run):
             link = json.loads((git_dir / core.CARD_FILE).read_text())
             if link.get("card") == card and (git_dir / "muster-card.nonce").read_text().strip() == nonce:
                 return "available"
+    except core.CommandTimeout:
+        return "unknown"
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, core.CommandError):
         pass
     return "unavailable"
@@ -265,7 +265,10 @@ def released(run, pr):
     n = change["number"]
     text = said[1] if said else (f"PR #{n} merged · the release is your decision" if actor == "human"
                                  else f"PR #{n} merged · it cannot be released yet" if actor == "nobody" else f"Merged · PR #{n}")
-    return {"state": state, "actor": actor, "why": states.why(state, actor) or "not live", "text": text}
+    why = states.why(state, actor) or "not live"
+    if state == "merged" and actor == "cleanup":
+        actor = "human"
+    return {"state": state, "actor": actor, "why": why, "text": text}
 
 
 WRAP = 3600  # how long helpers or commands that never end hold a run at wrapping: longer than a branch review takes
@@ -307,44 +310,74 @@ def busy(card, now):
                or wrapping(s, now) for s in sessions(card) if not s.get("gone"))
 
 
+def question_session(found):
+    return next((s for s in found if not s.get("gone") and s.get("state") == "asking"), None)
+
+
+def working(session, now):
+    return not session.get("gone") and session.get("state") == "working" and now - (session.get("at") or 0) < QUIET
+
+
+def deciding_session(run, found, now, pr):
+    """Select from saved events alone, in row order. Background commands can only replace a waiting or ended row."""
+    if asking := question_session(found):
+        return asking
+    if active := max((s for s in found if working(s, now)), key=seen, default=None):
+        return active
+    if held := next((s for s in found if wrapping(s, now, pr)), None):
+        return held
+    live = [s for s in found if not s.get("gone")]
+    last = newest(run, live or found)
+    # A ready PR may still be stuck. Its command owns the activity even when Merge remains available.
+    if pr.get("state") == "ready" or (pr.get("state") != "merged" and (
+            last.get("gone") or (last.get("state") == "stopped" and now - seen(last) < IDLE))):
+        return next((s for s in found if commanding(s, now)), last)
+    return last
+
+
 def answer(run, now, presence=None, only=None):
     """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked.
     only: as if the session with this id were the run's one session (a chat is of one session; chat.session_of)."""
-    from . import decisions, progress  # lazy: both import runs
-
     card = run["card"]
     found, pr = sessions(card), pr_of(card)
     if only is not None:
         found = [s for s in found if s.get("session") == only]
-    last = newest(run, found)
-    live = [s for s in found if not s.get("gone")]
-    # One session's end is not the run's while another is still there. One with no terminal and no process is not
-    # counted: nothing could ever say that it exited, and it would hold the run open for good.
-    if last.get("gone") and (here := [s for s in live if not s.get("ended") and (isinstance(s.get("address"), dict) or s.get("pid"))]):
-        last = newest(run, here)
+    return answer_with_session(run, found, now, pr, presence)[0]
+
+
+def pr_note(pr):
+    return f" · PR #{pr['number']} {pr['state']}" if pr.get("state") in ("merged", "closed") else ""
+
+
+def answer_with_session(run, found, now, pr, presence):
+    from . import decisions, progress  # lazy: both import runs
+
+    card = run["card"]
+    last = deciding_session(run, found, now, pr)
     n, age, actor = pr.get("number"), now - seen(last), None
     tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
     days = int(age // IDLE)
     rest = ("idle", f"idle for {days} day{'' if days == 1 else 's'}" + tasks) if days >= 1 else ("quiet", f"quiet for {int(age // 60)} min" + tasks)
-    asking = next((s for s in live if s.get("state") == "asking"), None)
-    if got := released(run, pr):
-        return got
-    if pr.get("state") == "merged":
-        return {"state": "merged", "actor": "cleanup", "why": f"merged · PR #{n}", "text": f"Merged · PR #{n}"}
     presence = presence or worktree_presence(run)
-    if presence == "unavailable":
-        return {"state": "unavailable", "actor": "human", "why": UNAVAILABLE, "text": UNAVAILABLE}
-    if presence == "removed":
-        state, why = "ended", "ended"
-    elif asking:
-        ask = asking.get("ask") or {}
+    if presence != "removed" and last.get("state") == "asking" and not last.get("gone"):
+        ask = last.get("ask") or {}
         if ask.get("kind") == "approval":
             state, why = "asking", "the agent asks you to approve" + (f": {ask['text']}" if ask.get("text") else " a tool")
         else:
             state, why = "asking", "the agent asks you" + (f": {ask['text']}" if ask.get("text") else " a question")
-    elif any(s.get("state") == "working" and now - (s.get("at") or 0) < QUIET for s in live):
+    elif presence != "removed" and working(last, now):
         state, why = "working", (f"the agent reviews PR #{n}" if pr.get("state") == "ready" else "an agent is working") + tasks
-    elif held := next((why for why in (wrapping(s, now, pr) for s in live) if why), None):
+    elif got := released(run, pr):
+        return got, last
+    elif pr.get("state") == "merged":
+        return {"state": "merged", "actor": "human", "why": f"merged · PR #{n}", "text": f"Merged · PR #{n}"}, last
+    elif presence == "removed":
+        state, why = "ended", "ended"
+    elif presence == "unavailable":
+        state, why = "unavailable", UNAVAILABLE
+    elif presence == "unknown":
+        state, why = "unknown", "Git timed out checking the worktree. Muster will retry on the next check."
+    elif held := wrapping(last, now, pr):
         state, why = "wrapping", held
     elif presence == "available" and (off := branch_refusal(run)):
         # After the agent's own states: a rebase or a look at another pull request detaches HEAD while the agent works.
@@ -372,9 +405,10 @@ def answer(run, now, presence=None, only=None):
         state, why = rest
     else:
         state, why = "waiting", "the agent stopped and waits for your message" + tasks
-    if state in ("waiting", "ended-session") and (held := next((why for why in (commanding(s, now) for s in live) if why), None)):
+    if state == "waiting" and (held := commanding(last, now)):
         state, why = "wrapping", held
-    return {"state": state, "actor": actor or ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}
+    why += pr_note(pr)
+    return {"state": state, "actor": actor or ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}, last
 
 
 # ponytail: a dialog that makes no request (a Claude subagent's prompt, a Codex approval) can still read `working` after
@@ -401,7 +435,7 @@ def reply_to(run, now, presence=None, states=REPLY, session=None, anywhere=False
     live = [s for s in sessions(run["card"]) if not s.get("gone")
             and (session is None or s.get("session") == session and not s.get("ended"))]  # an ended session has no chat (/clear)
     if state == "asking":
-        asking = next((s for s in live if s.get("state") == "asking"), None)  # the session answer() names
+        asking = question_session(live)
         found = [asking] if asking and (asking.get("ask") or {}).get("nowait") else []
     elif state in states:
         found = live
@@ -460,7 +494,7 @@ def approve_of(run, now, presence=None):
     if (presence != "available" or run.get("retired") or branch_refusal(run)
             or answer(run, now, presence)["state"] != "asking"):
         return None
-    asking = next((s for s in sessions(run["card"]) if not s.get("gone") and s.get("state") == "asking"), None)  # the session answer() names
+    asking = question_session(sessions(run["card"]))
     ask = (asking or {}).get("ask") or {}
     text, sha, command = ask.get("text"), ask.get("sha"), ask.get("command")
     if (asking is None or asking.get("agent") != "codex" or not isinstance(asking.get("codex"), dict)
@@ -917,33 +951,28 @@ def interrupt(args):
         return say("Stop could not be confirmed: look at the agent's terminal")
 
 
-def alive(pid, started=None):
-    """False only when the process is known to have exited, or (given started, its start time) is another process now;
-    a session with no pid (Codex, an older file) counts as alive."""
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
-        return True
+def process_status(pid, started):
+    """One observation for the mark and its journal line. Older callers can check a pid alone."""
+    if type(pid) is not int or pid <= 0:
+        return True, None
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
-        return False
-    except (OSError, OverflowError, ValueError):  # PermissionError: it runs, as another user; a pid out of range: unknown
-        pass
-    # ponytail: exact lstart compare can drift a second on Linux after clock changes; compare with 1 s tolerance if ever seen
-    if started and start_time(pid) != started:  # the system gave the pid to a new process (#469)
-        return False
-    return True
-
-
-def why_not_alive(pid, started):
-    """Why alive() said no, looked at once more: the process is gone, its pid went to another process, or ps gave no answer."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return "pid-dead"
+        return False, "pid-dead"
     except (OSError, OverflowError, ValueError):
-        pass
-    seen = start_time(pid)
-    return "pid-reused" if seen is not None and started and seen != started else "ps-failed"
+        pass  # PermissionError can mean the process runs as another user.
+    if started:
+        seen = start_time(pid)
+        if not seen:
+            return None, "ps-failed"
+        if seen != started:
+            return False, "pid-reused"
+    return True, None
+
+
+def alive(pid, started=None):
+    """None means ps could not confirm the process. Delivery requires a positive answer."""
+    return process_status(pid, started)[0]
 
 
 def start_time(pid):
@@ -1121,6 +1150,8 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         if at < saved["at"]:
             return 0
         before = bool(saved.get("gone")), bool(saved.get("ended"))
+        if event in ("ask", "stop"):
+            saved["gone"] = False
         skill = skill_entry(payload) if event == "prompt" else None
         only_skill = skill is not None and payload.get("hook_event_name") == "SubagentActivity"
         if not only_skill or not saved["at"]:
@@ -1638,64 +1669,66 @@ def end(card, reason, wait=0):
             cleanup.mark_retired(card, reason, archived=True)
 
 
-def gone(card, path, now):
-    """Mark one session file gone when its agent no longer answers; any error leaves it as it is. A stopped session is
-    asked at each sweep and its mark follows the answer both ways."""
-    from . import multiplexers  # lazy: multiplexers imports core only, but keeps the top of this module small
+def presence(card, saved, age):
+    from . import multiplexers
 
+    pid, address = saved.get("pid"), saved.get("address")
+    if type(pid) is int and pid > 0:
+        there, reason = process_status(pid, saved.get("started"))
+        if not there or saved.get("started"):
+            return there, reason
+        if not isinstance(address, dict):
+            return None, "no-start-time"
+    elif not isinstance(address, dict):
+        return (True, None) if age < 86400 else (False, "expired")
+    try:
+        if not session_owns_track(card, saved, unknown_raises=True):
+            return False, "owner"
+        mux = multiplexers.get(address["multiplexer"])
+        if address["multiplexer"] == "relay":
+            agent = mux.agent(address["pane"], unknown_raises=True)
+        else:
+            agent = mux.agent(address["pane"])
+        return (True, None) if agent is not None else (False, "no-agent")
+    except multiplexers.PsFailed:
+        return None, "ps-failed"
+    except multiplexers.Unknown:
+        return None, "adapter"
+    except Exception as error:  # noqa: BLE001 - an adapter that cannot tell leaves the mark alone
+        runs.log(f"{card} session check: {error}")
+        return None, "adapter"
+
+
+def gone(card, path, now):
+    """Check quiet sessions and every Stop. Only a stopped session's own process can undo its mark here."""
     with open(path.with_name(path.name + ".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         saved = json.loads(path.read_text())
-        address, stopped, pid = saved.get("address"), saved.get("state") == "stopped", saved.get("pid")
-        own = isinstance(pid, int) and not isinstance(pid, bool)  # the agent's own process is known (hooks/track.sh)
-        placed = isinstance(address, dict)
-        if saved.get("state") not in ("working", "asking", "stopped") or not (placed or own):
+        state, pid = saved.get("state"), saved.get("pid")
+        age = now - (saved.get("at") or 0)
+        if state not in ("working", "asking", "stopped") or (state != "stopped" and age < QUIET):
             return
-        # A working or asking agent can be between two events, so it is asked once, when it is quiet, and only a prompt
-        # takes its mark back (hooked). One that stopped sends no more events: it is asked at once, or a session the
-        # person ended reads "waits for your message" and takes a Reply that no agent gets (#662). And it is asked
-        # again at each sweep: a multiplexer that did not list a live agent for a moment (a pane that restarts) must
-        # not leave the run reading "the session ended" until the person types into it. The mark is taken back only
-        # for a session whose own process still runs: an agent in the pane can be a later one, and a Reply must never
-        # reach that one. A session with no known process keeps its mark, as a crashed one does.
-        if saved.get("gone") and not (stopped and own):
+        if saved.get("gone") and not (state == "stopped" and type(pid) is int and pid > 0 and saved.get("started")):
             return
-        if not stopped and now - (saved.get("at") or 0) < QUIET:
+        there, reason = presence(card, saved, age)
+        unknown = there is None
+        transition = unknown != bool(saved.get("unknown"))
+        changed = not unknown and bool(saved.get("gone")) != (not there)
+        if not (transition or changed):
             return
-        why, dead = [], False
-        try:
-            if not placed:  # in no multiplexer (the Claude desktop app): only its process can tell, below
-                owns_track = there = True
-            else:
-                owns_track = session_owns_track(card, saved, unknown_raises=True)
-                agent = multiplexers.get(address["multiplexer"]).agent(address["pane"]) if owns_track else None
-                there = agent is not None
-                if not owns_track:
-                    why.append("owner")
-                elif agent is None:
-                    why.append("no-agent")
-        except multiplexers.Unknown:
-            return
-        except Exception as error:  # noqa: BLE001 - an adapter that cannot tell (orca) is "no change"
-            runs.log(f"{card} session check: {error}")
-            return
-        raw_orca_missing = (placed and address["multiplexer"] == "orca" and not there and owns_track
-                            and not address["pane"].startswith("orca:"))
-        if own and (stopped or raw_orca_missing or not placed):
-            still_alive = alive(pid, saved.get("started"))
-            if raw_orca_missing and still_alive:
-                return  # the native raw handle may have changed while the original process survived
-            if not placed and not still_alive and alive(pid) and start_time(pid) in (None, saved.get("started")):
-                return  # the process runs, and ps failed at one of the two reads: no proof that it is another one
-            there, dead = there and still_alive, not still_alive
-        if bool(saved.get("gone")) == (not there):
-            return
-        if dead:
-            why.append(why_not_alive(pid, saved.get("started")))
-        saved["gone"] = not there
+        if unknown:
+            saved["unknown"] = True
+        else:
+            saved.pop("unknown", None)
+            saved["gone"] = not there
         core.save_json(path, saved)
-        journal.write(card, "gone", at=now, session=saved.get("session") or path.stem, gone=saved["gone"],
-                      why=why if saved["gone"] else [], by="sweep")
+        session = saved.get("session") or path.stem
+        if transition:
+            journal.write(card, "unknown", at=now, session=session, unknown=unknown, why=[reason] if unknown else [], by="sweep")
+        if not changed:
+            return
+        journal.write(card, "gone", at=now, session=session, gone=saved["gone"],
+                      why=[reason] if saved["gone"] else [], by="sweep")
         # The run's event log follows the mark (#857): a killed session sends no SessionEnd, so its end line is written
         # here, or its wait reads as open for as long as the log holds its Stop. Only a stopped session's mark is
         # taken back, and that session waits for the person again, unless its Stop left something running (that Stop

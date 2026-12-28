@@ -489,3 +489,12 @@ test("after a restart of Home the card waits for the repositories, and is not dr
   assert.equal((await never.req("/chat/events", { chat: GENERAL })).status, 404);
   assert.equal(never.stream.made.length, 0);
 });
+
+test("only the current Sandboxed run chat routes the worker permission answer", async () => {
+  const s = setup();
+  const answer = { repo, track, chat: RUN, request: "7-2", answer: "allow" };
+  assert.equal((await s.json("/chat/answer", answer, "POST")).ok, true);
+  assert.equal((await s.json("/chat/answer", { ...answer, chat: WORKER }, "POST")).ok, false);
+  assert.equal((await s.json("/chat/answer", { ...answer, track: "", chat: GENERAL }, "POST")).ok, false);
+  assert.deepEqual(s.commands("relay"), [["relay", "answer", RUN, "--request", "7-2", "--allow"]]);
+});

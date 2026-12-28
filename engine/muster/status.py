@@ -150,9 +150,8 @@ def ours(card, rec, file, now, presence=None):
 
     presence = presence or track.worktree_presence(rec)
     launch = rec["launch"] if isinstance(rec.get("launch"), dict) else {}
-    a, pr = track.answer(rec, now, presence), track.pr_of(card)
-    sessions = track.sessions(card)
-    last = track.newest(rec, sessions)
+    sessions, pr = track.sessions(card), track.pr_of(card)
+    a, last = track.answer_with_session(rec, sessions, now, pr, presence)
     terminal = chat.session_of(card)
     phase = phase_of(card, rec.get("worktree") or launch.get("path"), sessions)
     change = track.change_of(rec, pr)
@@ -173,7 +172,7 @@ def ours(card, rec, file, now, presence=None):
         why = off_branch(rec, presence)
     ask = None if why else track.reply_ask(replying)
     if a["state"] == "asking":
-        asking = next((s for s in sessions if not s.get("gone") and s.get("state") == "asking"), {})
+        asking = last
         if (not approving and asking.get("agent") == "codex"
                 and (asking.get("ask") or {}).get("kind") == "approval" and not (asking.get("ask") or {}).get("held")):
             a = {**a, "text": "Answer in terminal: " + a["text"]}
@@ -183,9 +182,13 @@ def ours(card, rec, file, now, presence=None):
                            if r.get("hook_binding") and r.get("session") == session
                            and r["created_at"] >= asking.get("at", 0)), None)
             if native and native.get("answer") and (outcome := native.get("delivery")):
-                reason = core.display(outcome.get("reason") or "")
+                reason = core.display(outcome.get("reason") or "") + track.pr_note(pr)
                 actor = "engine" if outcome["phase"] in ("waiting", "sending") else "nobody"
                 a = {**a, "text": reason, "why": reason, "actor": actor}
+    if minutes := unchecked(now):
+        warning = f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
+        a["text"] += warning
+        a["why"] += warning
     return {"card": card, "repo": rec["repo"], "clone": rec.get("clone") or launch.get("clone"), "branch": rec.get("branch") or launch.get("branch"),
             "base": rec.get("base") or launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"), "pane": None,
             "multiplexer": None, "agent": last.get("agent"), "locked_in": False, "role": None, "state": a["state"],
