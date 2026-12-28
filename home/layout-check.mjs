@@ -408,6 +408,7 @@ async function main() {
         const present = (sel) => "!!document.querySelector(" + JSON.stringify(sel) + ")";
         await until(must.map(present).join(" && "));
         for (const sel of must) if (!(await run(present(sel)))) lines.push(width + " " + label + ": not drawn: " + sel);
+        if (label === "home" && !await run("document.querySelector('.hrow[data-row*=c9] .hstatus')?.checkVisibility()")) lines.push(width + " home: missing working status");
         if (label === "home") await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
         // terminal-browser puts this rule in every page (SELECT_PICKER_PRELOAD of terminal-browser 0.19.0), and such a select lays out its words and its arrow by its own display. A constructed sheet: the CSP refuses a <style>.
         if (label === "terminal start") await run("(() => { const s = new CSSStyleSheet(); s.replaceSync('select, ::picker(select) { appearance: base-select !important }'); document.adoptedStyleSheets = [s]; })()");
