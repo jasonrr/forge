@@ -189,6 +189,9 @@ def test_the_kind_is_found_anywhere_in_the_foreground_argv():
     (["/opt/homebrew/bin/codex", "-c", "x=1"], "codex", True),
     (["node", "/opt/homebrew/bin/pi", "-e", "/m/pi_events.ts"], "pi", True),
     (["bun", "/x/omp.js"], "omp", True),
+    # Homebrew's Python on macOS runs as its app's program, with a capital P
+    (["/opt/homebrew/x/Python.app/Contents/MacOS/Python", "/x/codex"], "codex", True),
+    (["/opt/homebrew/x/Python.app/Contents/MacOS/Python", "/x/server.py", "codex"], "codex", False),
     (["node", "/opt/homebrew/bin/srt", "--settings", "x.json", "--", "pi", "--model", "m"], "pi", True),
     (["vim", "pi"], "pi", False),
     (["git", "log", "codex"], "codex", False),

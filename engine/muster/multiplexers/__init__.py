@@ -234,7 +234,7 @@ def program(command):
     return (command.split() or [""])[0].lstrip("-").rsplit("/", 1)[-1]
 
 
-INTERPRETERS = re.compile(r"node|bun|python[0-9.]*")  # programs that run an agent's script: `node …/bin/pi`
+INTERPRETERS = re.compile(r"node|bun|[Pp]ython[0-9.]*")  # programs that run an agent's script: `node …/bin/pi`
 
 
 def runs(argv, kind):
