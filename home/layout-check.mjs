@@ -1357,6 +1357,7 @@ async function main() {
     if (!(await run("__answerPosts[1] === 'A custom choice'"))) lines.push("peek: the custom answer was not submitted");
     seeded.run.ask = { id: "two-asks", questions: [{ text: "Which layout?", options: ["One", "Two"] }, { text: "Which colour?", options: ["Dark", "Light"] }] };
     await seeded.hooks.onChange(); await go("/track?path=/w/feat-x&tab=chat", "!!document.querySelector('#decision input[type=radio]')");
+    await reveal();
     await run("document.querySelector('#decision input[name=q0][value=\"1\"]').click()");
     await step("Plan with a radio choice", [".tabs a", "Plan"], "!!document.querySelector('.tfo:not([open])')");
     await step("Back to the radio choice", [".tabs a", "Chat"], "document.querySelector('#decision input[name=q0][value=\"1\"]')?.checked");

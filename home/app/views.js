@@ -336,12 +336,13 @@ const fitLine = (card = false, fold = false) => {
     if (!el) return;
     const summary = el.firstElementChild, line = summary.firstElementChild;
     // A request arrives as rendered Markdown. Only its plain first line belongs in a summary.
-    const question = card ? el.querySelector(".rq .q")?.textContent.trim() : null;
+    const questions = card ? el.querySelectorAll(".rq .q") : [];
+    const question = questions[0]?.textContent.trim();
     if (question) line.textContent = question.split("\n", 1)[0];
     if (fold) return;
     const fit = () => {
       if (!el.clientWidth || (!card && el.open)) return;
-      const clipped = question?.includes("\n") || line.scrollWidth > line.clientWidth;
+      const clipped = questions.length > 1 || question?.includes("\n") || line.scrollWidth > line.clientWidth;
       if (card) {
         if (el.classList.contains("long") !== clipped) el.open = !clipped;
         el.classList.toggle("long", clipped);
@@ -370,7 +371,8 @@ const foldSays = (ask, title) => { const q = ask?.requests?.[0], picks = q?.perm
 // first: no other button of the track is the yellow one (the foot's Open agent).
 const Card = ({ data: d, ask, mine, first = true, fold = false }) => {
   const request = ask?.requests?.[0], text = ask?.approve?.text ?? request?.permission?.command ?? ask?.reply?.questions?.[0]?.text ?? "";
-  const long = text.includes("\n"), measure = !long && (!!text || !!request?.questions?.length);
+  const long = text.includes("\n") || ask?.reply?.questions?.length > 1;
+  const measure = !long && (!!text || !!request?.questions?.length);
   const identity = ask?.approve?.id ?? ask?.requests?.map((q) => q.id).join(":") ?? ask?.reply?.expectAsk;
   const { state: s, deliveries } = d.rail, acts = d.rail.acts.filter((a) => a.label !== OPEN_AGENT), title = s.headline === statusWords(d)[0] ? null : s.headline, why = s.text && s.text !== title && !(d.t.line && s.text.endsWith(d.t.line)) ? s.text : null;
   return (title && mine) || why || ask || acts.length || deliveries.length ? html`<details key=${identity} class=${"tfo" + (long ? " long" : measure && !fold ? " measure" : "")} ref=${measure ? fitLine(true, fold) : null} open=${!fold && !long}><summary><span class="ell">${text.trim().split("\n", 1)[0] || foldSays(ask, title ?? why)}</span><${Icon} name="chevron-down" /></summary><section class="tcd">${title && !(ask && /^(Question|The agent asked you something|Waiting for (an? )?answer)$/i.test(title)) ? html`<h3>${title}</h3>` : null}${why && !(ask && /^(Waiting for (an? )?answer|Waiting for you)$/i.test(why)) ? html`<p class="why">${why}</p>` : null}${deliveries.map((text) => html`<${Note} text=${text} />`)}${ask ? html`<${Ask} ask=${ask} place=${d.place} quiet=${true} />` : null}${acts.length ? html`<${Acts} row=${{ acts }} picks=${d.picks} repo=${d.place.repo} you=${mine && !ask && first} />` : null}</section></details>` : null; };
