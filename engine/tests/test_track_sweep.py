@@ -238,6 +238,23 @@ def test_an_older_read_that_ends_late_keeps_the_newer_reading(run, monkeypatch):
     assert track.pr_of(CARD) == newer
 
 
+@pytest.mark.parametrize("late_fails,newer_fails", [(False, False), (True, False), (False, True), (True, True)])
+def test_late_read_preserves_newer_success_or_attempt(run, monkeypatch, late_fails, newer_fails):
+    def slow(*args, **kw):
+        asks(monkeypatch, [pull(7, "MERGED")], fail=newer_fails)
+        track.read_pr(run, NOW + 1, force=True)
+        return Gh([pull(3)], fail=late_fails)(*args, **kw)
+
+    monkeypatch.setattr(core, "run", slow)
+    got, asked = track.read_pr(run, NOW, force=True)
+    assert asked and got == saved_pr()
+    if newer_fails:
+        assert got["tried"] == NOW + 1
+        assert got.get("at") == (None if late_fails else NOW)
+    else:
+        assert got["at"] == NOW + 1 and got["number"] == 7 and "tried" not in got
+
+
 def test_archive_waits_out_a_read_that_holds_the_run(run, monkeypatch):
     monkeypatch.delenv("MUSTER_PANE", raising=False)
     held, let_go = threading.Event(), threading.Event()
@@ -696,6 +713,32 @@ def ended(now=NOW):
     return bool((runs.load(CARD).get("retired") or {}).get("archived"))
 
 
+@pytest.mark.parametrize("releases", [False, True])
+def test_a_fresh_empty_read_does_not_hide_the_last_merge(home, monkeypatch, releases):
+    if releases:
+        config.settings.update(repos=["o/r=/c@main"], deploy_branch=["o/r=production"])
+    wt = home / "wt"
+    wt.mkdir()
+    run = make(CARD, wt)
+    asks(monkeypatch)
+    track.read_pr(run, NOW - 1)
+    wt.rmdir()
+    gh = asks(monkeypatch, [pull(3, "MERGED")])
+    assert ended() is not releases
+    assert gh.calls == 1 and saved_pr()["state"] == "merged"
+    assert [line["reading"]["state"] for line in journal_lines("pr")] == ["merged"]
+    if not releases:
+        assert all_lines()[-1]["kind"] == "retired"
+
+
+def test_failed_first_read_is_only_tried_once_per_sweep(home, monkeypatch):
+    make(CARD, home / "nowhere")
+    gh = asks(monkeypatch, fail=True)
+    assert not ended() and gh.calls == 1
+    gh.fail = False
+    assert ended(NOW + 1) and gh.calls == 2
+
+
 def test_a_merge_directly_before_the_worktree_went_is_read_and_keeps_the_run(deploys, monkeypatch):
     gh = Gh([pull(3, "MERGED")])
     monkeypatch.setattr(core, "run", gh)
@@ -715,11 +758,13 @@ def test_a_read_that_fails_keeps_the_run_until_one_works(deploys, monkeypatch):
 
 
 @pytest.mark.parametrize("settings", [{"deploy_branch": []}, {"release_rule": ["o/r=never"]}])
-def test_a_repository_that_never_releases_asks_github_nothing_more(deploys, monkeypatch, settings):
+def test_a_repository_that_never_releases_waits_for_a_final_read(deploys, monkeypatch, settings):
     config.settings.update(settings)
     gh = Gh(fail=True)
     monkeypatch.setattr(core, "run", gh)
-    assert ended() and gh.calls == 0
+    assert not ended() and gh.calls == 1
+    gh.fail = False
+    assert ended(NOW + 60) and gh.calls == 2
 
 
 def change(state, number=3):
@@ -762,10 +807,12 @@ def test_a_settled_run_stays_while_github_cannot_be_read(settled, monkeypatch):
 
 
 @pytest.mark.parametrize("settings", [{"deploy_branch": []}, {"release_rule": ["o/r=never"]}])
-def test_a_merged_run_of_a_repository_that_never_releases_asks_github_nothing_more(settled, monkeypatch, settings):
+def test_a_merged_run_of_a_repository_that_never_releases_waits_for_a_final_read(settled, monkeypatch, settings):
     config.settings.update(settings)
     gh = asks(monkeypatch, fail=True)
-    assert ended() and gh.calls == 0
+    assert not ended() and gh.calls == 1
+    gh.fail = False
+    assert ended(NOW + 60) and gh.calls == 2
 
 
 def test_a_run_whose_release_is_not_settled_asks_github_nothing(settled, monkeypatch):

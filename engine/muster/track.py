@@ -1557,6 +1557,13 @@ def closed_before(pr, made):
         return False
 
 
+@contextlib.contextmanager
+def pr_lock(path):
+    with open(path.with_name("pr.json.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def reread(card):
     """Mark the saved pull request reading old, so the next sweep reads GitHub again. Never raises OSError: a save that
     fails (a full disk, an unwritable run folder) is logged, and a log that fails too (the same full disk) is dropped.
@@ -1564,7 +1571,8 @@ def reread(card):
     path = runs.run_dir(card) / "pr.json"
     if path.exists():
         try:
-            core.save_json(path, {**pr_of(card), "at": 0, "tried": 0})
+            with pr_lock(path):
+                core.save_json(path, {**pr_of(card), "at": 0, "tried": 0})
         except OSError as error:
             with contextlib.suppress(OSError):  # the log is on the same disk
                 core.log("track", f"{card}: pull request reread not saved: {error}")
@@ -1602,18 +1610,27 @@ def read_pr(run, now, force=False, presence=None):
                    default=None)
         if done:
             got["last_merged"] = {"number": done["number"], "url": done["url"]}
-        newer = pr_of(card)
-        if (newer.get("at") or 0) > now:  # a Stop's read ended while this one (muster status, under no lock) ran
-            return newer, 1
-        core.save_json(path, got)
-        return got, 1
     except (OSError, ValueError, KeyError, TypeError, AttributeError, core.CommandError) as error:
-        core.log("track", f"{card}: pull request unreadable: {error}")
+        got = None
+        with contextlib.suppress(OSError):
+            core.log("track", f"{card}: pull request unreadable: {error}")
     try:
-        core.save_json(path, {**saved, "tried": now})
+        with pr_lock(path):
+            saved = pr_of(card)
+            if (saved.get("at") or 0) > now:
+                return saved, 1
+            if got is None:
+                if (saved.get("tried") or 0) >= now:
+                    return saved, 1
+                got = {**saved, "tried": now}
+            elif (saved.get("tried") or 0) > now:
+                got["tried"] = saved["tried"]
+            core.save_json(path, got)
+            return got, 1
     except OSError as error:
-        core.log("track", f"{card}: pull request try not saved: {error}")
-    return saved, 1
+        with contextlib.suppress(OSError):
+            core.log("track", f"{card}: pull request reading not saved: {error}")
+        return saved, 1
 
 
 def read_at_stop(card):
@@ -1824,11 +1841,8 @@ def next_made(card, run):
 
 
 def unsettled(card, run, now):
-    """Whether a run whose worktree is gone stays: the release of a pull request it merged is not settled (release.owns),
-    or the last one is merged and not taken in yet (release.awaited). When its reading says neither, a run in a
-    repository that releases (release.follows) waits for one read of GitHub before it is retired: a pull request can
-    open and merge, and the worktree go, after the last reading (#592). While GitHub cannot be read the run stays, as a
-    row in Done, and the next sweep reads again."""
+    """Keep a run for an outstanding release or an unreadable final reading. Even a repository that never
+    releases can have a merge between the cached reading and removal of the worktree."""
     from . import release  # lazy: release imports status, which imports this module
 
     def waits(pr):
@@ -1838,14 +1852,16 @@ def unsettled(card, run, now):
     pr = pr_of(card)
     if waits(pr):
         return True
-    if not release.follows(run["repo"]) or pr.get("at") == now:
-        return False
     pr, asked = read_pr(run, now, force=True)
-    return bool(asked and pr.get("at") != now) or waits(pr)
+    return bool(asked and (pr.get("at") or 0) < now) or waits(pr)
 
 
-def retire_removed(card, run, now, reason, presence=None):
-    if (presence or worktree_presence(run)) != "removed" or unsettled(card, run, now):
+def retire_removed(card, run, now, reason, presence=None, held=None):
+    if (presence or worktree_presence(run)) != "removed":
+        return False
+    if held is None:
+        held = unsettled(card, run, now)
+    if held:
         return False
     with launcher.launch_lock(runs.run_dir(card)):
         current = runs.load(card)
@@ -1887,7 +1903,11 @@ def sweep(now=None):
                 if not is_ours(run) or (run.get("retired") or {}).get("archived"):
                     continue
                 presence = worktree_presence(run)
-                read_pr(run, now, presence=presence)
+                held = None
+                if presence == "removed":
+                    held = unsettled(card, run, now)
+                else:
+                    read_pr(run, now, presence=presence)
                 for path in sorted(session_dir(card).glob("*.json")):
                     try:
                         gone(card, path, now)
@@ -1901,7 +1921,7 @@ def sweep(now=None):
                     ask_merge(card, run, pr_of(card))
                 if req := progress.build_request(card):  # its checks, so the request and the row say what a tap would meet
                     decisions.read_checks(req, now)
-                if not retire_removed(card, run, now, "worktree gone", presence) and row["state"] == "ended":
+                if not retire_removed(card, run, now, "worktree gone", presence, held) and row["state"] == "ended":
                     journal_state(card, now, row)
         except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything
             runs.log(f"{card} track sweep: {error}")
