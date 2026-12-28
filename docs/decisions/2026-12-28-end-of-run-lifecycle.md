@@ -143,3 +143,9 @@ PR 3 (#1046):
 - T4 commit 4f35f3a6, ca59cd61 — deviation: only pre-close identity failures count because an adapter close error can leave a confirmed session live — not fixed: none
 - T5 commit ec86fb0c — deviation: existing pipeline guard stops later work once the merged move clears the step — not fixed: none
 - review commit c8417695 — deviation: the release pass leaves working pipelines to the merge check that ends sessions, and a failed Full access recording directs the person to recovery while release holds Archive — not fixed: none
+
+PR 4 (#1049):
+
+- T1 commits 08e9080f, 4299c957 — deviation: retirement rereads just the Git worktree list and retries after overlapping refreshes. Closed PRs use separate aliases in the open PR query to preserve its limit — not fixed: none
+- T2 commits e101d28b, c0045c41 — deviation: the engine exposes no gone flag in status. Home offers Archive for a stuck Merge without a reply, chat or approval and leaves the final live-session check to the engine. Dirty worktrees point to Terminal or Open agent — not fixed: none
+- review commits a8e46e47, f8d51e8d — deviation: single removal checks the folder and agent identities again. Closed PRs are read by number to cover reused branches with many closures — not fixed: none

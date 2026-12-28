@@ -157,6 +157,8 @@ export const lead = (t) => t.agents.find((x) => x.status === "blocked") ?? t.age
 // An agent's status as a word for a person. "unknown" (its program tells none) reads "open".
 const statusWord = (status) => (status === "unknown" ? "open" : status);
 function reason(t) {
+  if (t.omitted) return "The run could not be read. Refresh to try again.";
+  if (t.archived) return nextStep(t)?.kind === "focus" ? "Archived · Open agent" : "Archived · Start again or choose Remove worktree.";
   if (t.run) return runLine(t).join(" · ");
   const a = lead(t);
   if (a?.status === "blocked") return a.msg ? `blocked · ${a.msg}` : "agent asked you something";
@@ -321,7 +323,7 @@ export function runs(status, backend) {
     problems.push({ backend, card: b.card, kind: str(b.block_kind), text: b.reason, title: str(b.title), at: 0, run: b.card.endsWith(":activation") ? str(b.run_card) : null }); // run: the run of an activation row (engine/muster/inbox.py), which Done records; null for every other row
   }
   const clones = list(status.repos).map((r) => str(r?.path)).filter(Boolean);
-  return { ok: true, runs: rs, requests: qs, needed, problems, ...(status.complete === false ? { omitted: list(status.omitted).length } : {}), ...(clones.length ? { clones } : {}) };
+  return { ok: true, runs: rs, requests: qs, needed, problems, ...(status.complete === false ? { omitted: list(status.omitted).length, omittedCards: list(status.omitted).map((s) => /^([^:]+):/.exec(s)?.[1] ?? "runs") } : {}), ...(clones.length ? { clones } : {}) };
 }
 // MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files? }. null: muster is not configured here.
 // Exit 0: the last line that opens with "{" is the status, and `has` lists the launch flags that backend named. A failure keeps
@@ -355,9 +357,15 @@ export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 // with no open request (it has Answer) and no release still pending. Nothing else:
 // a done run is retired by cleanup itself, and a turn/ended/reviewed run may be a pipeline between sessions or a merge already answered.
 const stopEnded = (r) => ["stopped", "merged"].includes(r?.stop?.phase);
-export const archivable = (r, requests = []) => !!r && (unavailable(r) ||
-  (stopEnded(r) || !r.stop && (!!r.blocked || r.runState === "ended-session")) && requests.length === 0)
-  && (!r.release || ["live", "released", "rolled-back", "held", "unreleased"].includes(r.release.state));
+export function archivable(r, requests = []) {
+  if (!r || r.release && !["live", "released", "rolled-back", "held", "unreleased"].includes(r.release.state)) return false;
+  if (unavailable(r)) return !requests.length;
+  // A stuck Merge can outlive its agent. The engine checks for live sessions again under lock.
+  if (requests.length) return r.kind === "full-access" && r.worktreePresence === "available" && r.runState === "waiting"
+    && !r.stop && !r.reply && !r.chat && !r.ask && !r.approve && requests.length === 1
+    && requests[0].unready?.stuck === true && requests[0].kind === "build" && requests[0].actions?.includes("merge");
+  return stopEnded(r) || !r.stop && (!!r.blocked || r.runState === "ended-session");
+}
 export const archiveArgv = (r) => ["archive", r.card];
 export const stoppable = (r) => r?.kind === "sandboxed" && (r.stop ? r.stop.phase === "failed" : r.canStop === true);
 export const stopLabel = (r) => stoppable(r) ? (r.stop ? "Retry stop" : "Stop") : null;
@@ -544,8 +552,8 @@ export function nextStep(t) {
   const asksOld = t.merged && covered(t.run) && t.agents.some((x) => x.status === "blocked") && t.agents.every((x) => x.status === "blocked" ? x.mux === "relay" : !["working", "unknown"].includes(x.status));
   if (asksOld) return { ...REMOVE_STEP, waiting: true };
   if (["blocked", "working", "unknown"].includes(a?.status)) return { kind: "focus", label: OPEN_AGENT, address: a.address, mux: a.mux };
-  if (t.merged) return REMOVE_STEP;
-  return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start", args: INLINE } }; // /forge:start is the only begin verb: it reads the branch and routes
+  if (t.merged && !t.archived) return REMOVE_STEP;
+  return { kind: "agent", label: t.archived ? "Start" : nextLabel(t), path: t.path, task: { skill: "start", args: INLINE } }; // /forge:start is the only begin verb: it reads the branch and routes
 }
 export const draftStep = (d, mode = null) => ({ label: d.plan ? "Dispatch" : "Plan", task: { skill: "plan", args: draftArgs(d, mode) } });
 export const designStep = (it) => it.needed.kind === "start-needed"
@@ -577,7 +585,7 @@ export function rowAction(lane, row, here = null) {
   if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, remove: null, archive: false, retry: false, activated: false };
   const step = it.run?.stop ? null : rowStep(lane, it);
   const stop = stopLabel(it.run);
-  return { ...(stop ? { stop } : {}), ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && isEmpty(it) ? REMOVE_STEP : null, archive: archivable(it.run, it.requests ?? []), retry: !unavailable(it.run) && retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
+  return { ...(stop ? { stop } : {}), ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && (it.archived || isEmpty(it)) ? REMOVE_STEP : null, archive: archivable(it.run, it.requests ?? []), retry: !unavailable(it.run) && retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
 }
 // --- what each screen shows, in order ---
 // gh's statusCheckRollup as counts, or null for no list or an empty one. An entry is a CheckRun {status, conclusion} or a status context {state}.
@@ -624,7 +632,15 @@ export function statusOf(t, lane = null) {
   return { group: at === "done" ? "done" : "idle", sub: null };
 }
 export const toneOf = (t, lane = null) => STATUS_TONE[statusOf(t, lane).group];
+function worktreeMessage(t) {
+  if (!t.path || !t.merged || t.worktreeUnavailable || unavailable(t.run) || t.requests?.length || t.run?.stop || t.run?.ask || t.run?.approve || t.run?.deliveries?.length || ownsTree(t.run, true)) return null;
+  if (t.dirty) return nextStep(t)?.kind === "focus" ? "Uncommitted changes. Choose Open agent to review them." : "Uncommitted changes. Commit or stash them in Terminal, then retry Remove worktree.";
+  return t.run?.kind === "full-access" && t.run.runState === "merged" && nextStep(t)?.kind === "remove" ? "Choose Remove worktree when you’re finished." : null;
+}
 function headline(t, tone) {
+  if (t.run?.runState === "quiet" && tone === "work") return t.run.text || t.run.why || "Quiet";
+  const message = worktreeMessage(t);
+  if (message) return "Merged · " + message;
   if (t.run?.stop) return ({ requested: "Stop requested", stopping: "Stop requested", failed: "Stopping failed", stopped: "Stopped", merged: "Merged" })[t.run.stop.phase];
   if (tone === "stop") return "The run is blocked";
   if (tone === "you") {
@@ -698,7 +714,7 @@ export function trackFacts(lane, row, { repo = null, relay = null, own = false }
   const it = row.item, r = it?.run;
   if (!it || it.issue) return null;
   const agents = it.agents ?? [], live = !!relay && relay.state !== "gone", p = it.progress?.total ? it.progress : r?.tasks, c = it.pr?.checks;
-  const said = it.reason ?? row.meta ?? "", rel = own ? null : releaseOf(it);
+  const said = [it.reason ?? row.meta, worktreeMessage(it)].filter(Boolean).join(" · "), rel = own ? null : releaseOf(it);
   const waiting = !own && !it.problem && r?.actor === "nobody" && ["ready", "recommended"].includes(r.runState) && c?.running && !c?.failed;
   if (rel) return { repo, branch: null, status: statusOf(it, lane), title: row.title, line: [rel.changes.map((x) => (x.number != null ? `#${x.number}` : String(x.sha).slice(0, 7))).join(", "), ...doingOf(said).split(" · ").filter((p) => p && !/^PR #\d+ merged$/.test(p))].join(" · "),
     phase: phaseAt(it), plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: lastOf(it), activity: null };
@@ -719,7 +735,7 @@ export function trackState(t, { now = Date.now(), log = null, step, tasks = null
     tone, label: TONE_LABEL[tone], ...(phase ? { phase } : null), headline: headline(t, tone), text: t.reason, since: sinceOf(t, now),
     step: step === undefined ? (t.path ? nextStep(t) : null) : step,
     plan: t.plan || p.total ? { done: p.done, total: p.total, current: tasks?.find((x) => !x.done)?.title ?? null } : { empty: EMPTY.plan },
-    pr: t.pr ? { number: t.pr.number, state: t.merged ? "Merged" : t.run?.stopPr === "CLOSED" ? "Closed" : t.pr.isDraft || t.run?.stopPr === "OPEN" ? "Draft" : "Open", ahead: t.ahead, checks: t.pr.checks ?? null, review: REVIEW[t.pr.reviewDecision] ?? null } : { empty: EMPTY.pr },
+    pr: t.pr ? { number: t.pr.number, state: t.merged ? "Merged" : t.pr.state === "CLOSED" || t.run?.stopPr === "CLOSED" ? "Closed" : t.pr.isDraft || t.run?.stopPr === "OPEN" ? "Draft" : "Open", ahead: t.ahead, checks: t.pr.checks ?? null, review: REVIEW[t.pr.reviewDecision] ?? null } : { empty: EMPTY.pr },
     agents: (t.agents ?? []).map((a) => ({ address: a.address, status: statusWord(a.status), tone: AGENT_TONE[a.status] ?? "idle" })),
     emptyAgents: "No agent is on this track.",
     commit: !log ? { empty: "Could not read the commits." } : log.length ? { subject: log[0].subject, when: log[0].when, hash: log[0].hash, more: log.length - 1 } : { empty: EMPTY.commit },
@@ -790,41 +806,53 @@ export function openMarks(seen, terminals) {
 }
 
 // The open pull requests of these branches, in one call: `gh api graphql` arguments. A list of the first 100 open pull requests gets a 502 from
-// GitHub on a large repository (#873), and Home draws only the ones whose head is a track's branch. Every value is a raw `-f` variable,
+// GitHub on a large repository (#873), and Home draws only the ones whose head is a track's branch. Every branch is a raw `-f` variable,
 // never query text and never `-F` (which would read `@file` and turn `true` or `12` into another type). The host and the repository are named:
 // `gh api` alone asks github.com, whatever host the folder's repository is on.
 // ponytail: 5 for each branch, in one call. Measured on NousResearch/hermes-agent (2026-12-23): 10 pull requests answer in 4 s, 20 in 9 s, 40 get the 502 again.
 // So about 25 tracks with an open pull request in such a repository is the ceiling; then read the branches in groups.
 const PR_NODE = "id number title body url isDraft state headRefName mergedAt updatedAt author{login} reviewDecision isCrossRepository headRepositoryOwner{login} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{status conclusion} ...on StatusContext{state}}}}}}}";
-export const openPrArgs = (branches, { host, nwo }) => ["api", "graphql", "--hostname", host, "-f", `owner=${nwo.split("/")[0]}`, "-f", `name=${nwo.split("/")[1]}`, ...branches.flatMap((b, i) => ["-f", `b${i}=${b}`]),
-  "-f", `query=query($owner:String!,$name:String!${branches.map((_, i) => `,$b${i}:String!`).join("")}){repository(owner:$owner,name:$name){${branches.map((_, i) => `b${i}:pullRequests(headRefName:$b${i},states:OPEN,first:5,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{${PR_NODE}}}`).join(" ")}}}`];
+// Ask for the owning PR by number too. A reused branch can have any number of older closed PRs.
+export function openPrArgs(branches, { host, nwo, numbers = [] }) {
+  const open = branches.map((_, i) => `b${i}:pullRequests(headRefName:$b${i},states:OPEN,first:5,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{${PR_NODE}}}`);
+  const owned = numbers.map((_, i) => `p${i}:pullRequest(number:$p${i}){id number title body url state headRefName updatedAt}`);
+  const vars = [...branches.map((_, i) => `$b${i}:String!`), ...numbers.map((_, i) => `$p${i}:Int!`)];
+  return ["api", "graphql", "--hostname", host, "-f", `owner=${nwo.split("/")[0]}`, "-f", `name=${nwo.split("/")[1]}`,
+    ...branches.flatMap((b, i) => ["-f", `b${i}=${b}`]), ...numbers.flatMap((n, i) => ["-F", `p${i}=${Number(n)}`]),
+    "-f", `query=query($owner:String!,$name:String!,${vars.join(",")}){repository(owner:$owner,name:$name){${[...open, ...owned].join(" ")}}}`];
+}
 // That call's answer as `gh pr list --json` gives a pull request (slimPr and tracks read that shape). A head name is not one branch: a fork of a
 // stranger can have the same one. So a pull request from this repository's own branch, or from the person's fork, comes first (tracks() takes the first open one).
-export const openPrsOf = (answer, me = null) => Object.values(answer?.data?.repository ?? {}).flatMap((c) => c?.nodes ?? [])
+export const openPrsOf = (answer, me = null) => Object.values(answer?.data?.repository ?? {}).flatMap((c) => c?.state === "CLOSED" ? [c] : c?.nodes ?? [])
   .map(({ commits, isCrossRepository, headRepositoryOwner, ...p }) => ({ far: !!isCrossRepository && headRepositoryOwner?.login !== me, p: { ...p, statusCheckRollup: commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [] } }))
   .sort((x, y) => x.far - y.far).map((x) => x.p);
 // Why a gh call failed, for a person: GitHub's own status when it gave one, so a 502 does not read as a missing gh. Only the number and fixed words: no text of GitHub's.
 export const ghWhy = (stderr) => { const s = stderr ?? "", m = /HTTP (\d{3})/.exec(s); return /rate limit/i.test(s) ? "GitHub's rate limit is reached" : m ? (m[1] >= "500" ? `GitHub did not answer (${m[1]})` : `GitHub refused the read (${m[1]})`) : "gh unavailable"; };
+export const cardOmitted = (card, files) => !!card && files?.omitted !== undefined && (!files.omittedCards?.length || files.omittedCards.includes("runs") || files.omittedCards.includes(card));
 export function tracks(input) {
   const now = input.now ?? Date.now();
   const ts = input.worktrees.filter((w) => !w.main).map((w) => {
     const held = unavailableFor(input.runs, { path: w.path });
-    const worktreeUnavailable = !!unavailableFor(input.runs, { root: input.root, nwo: input.nwo, path: w.path, branch: w.branch });
+    const omitted = cardOmitted(w.card, input.files);
+    const worktreeUnavailable = omitted || !!unavailableFor(input.runs, { root: input.root, nwo: input.nwo, path: w.path, branch: w.branch });
     const d = input.docs?.[w.path] ?? {};
     const own = (input.runs ?? []).filter((r) => r.worktreeOwn === true && r.worktree === w.path).sort((a, b) => b.at - a.at)[0]; // the engine says this worktree is the run's
     const wb = own?.branch ?? w.branch; // the branch whose run and pull request this track shows: the owning run's when HEAD left it (an agent ran `git checkout origin/main`), else Home drew the run and the worktree as two rows
     const mine = (input.prs ?? []).filter((p) => p.headRefName === wb);
     const at = input.ages?.[w.path] ?? 0; // HEAD's commit time
     const left = !!own && own.branch !== w.branch; // HEAD left the run's branch: its commit time says nothing about that branch, so the two reused-name rules below do not read it
-    const stale = (p) => !left && at > 0 && p.mergedAt && at > Date.parse(p.mergedAt) / 1000; // a merged PR older than this worktree's HEAD: an earlier track that reused the branch name. Equal: HEAD is the merge commit itself (pulled after a merge-commit merge) — still this PR. ponytail: commit time, not ancestry; a worktree that pulls main after its own merge reads as fresh
+    const stale = (p) => !(own && runPr(p, own, input.nwo)) && !left && at > 0 && p.mergedAt && at > Date.parse(p.mergedAt) / 1000; // a merged PR older than this worktree's HEAD: an earlier track that reused the branch name. Equal: HEAD is the merge commit itself (pulled after a merge-commit merge) — still this PR. ponytail: commit time, not ancestry; a worktree that pulls main after its own merge reads as fresh
     const disowned = (p) => { const rs = (input.runs ?? []).filter(covered), of = (r) => runPr(p, r, input.nwo) || (!r.pr && !!wb && !!runFor([r], { root: input.root, nwo: input.nwo }, wb)); return rs.some((r) => !claims(r) && of(r)) && !rs.some((r) => claims(r) && of(r)); }; // the merged pull request of a run that does not own this worktree: an earlier track that reused the branch name; a run that prints no pr is matched by its branch
-    let pr = wb ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "MERGED" && !stale(p) && !disowned(p)) ?? null : null; // a paused track's closed draft PR is history, not state
-    const run = held ?? (() => { const r = wb ? runFor((input.runs ?? []).filter(claims), { root: input.root, nwo: input.nwo }, wb) : null; return r && !over(r, pr, left ? 0 : at) && !(r.pr && pr && !(prNumber(r.pr) ? prNumber(r.pr) === String(pr.number) : r.pr === pr.url)) ? r : null; })(); // a finished run, or one of another PR, is an earlier track that reused the branch name
+    let pr = wb ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "CLOSED" && own && runPr(p, own, input.nwo)) ?? mine.find((p) => p.state === "MERGED" && !stale(p) && !disowned(p)) ?? null : null; // a paused track's closed draft PR is history, not state
+    const run = held ?? (() => { const r = wb ? runFor((input.runs ?? []).filter(claims), { root: input.root, nwo: input.nwo }, wb) : null; return r && !over(r, pr, r === own ? 0 : at) && !(r.pr && pr && !(prNumber(r.pr) ? prNumber(r.pr) === String(pr.number) : r.pr === pr.url)) ? r : null; })(); // a finished run, or one of another PR, is an earlier track that reused the branch name
     if (held && !runPr(pr, held, input.nwo)) pr = null;
     if (pr && run?.stopPr === "OPEN" && runPr(pr, run, input.nwo)) pr = { ...pr, isDraft: true };
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, mockups: d.mockups ?? [], plan: d.plan ?? null, pr,
+      ...(omitted ? { omitted: true } : {}),
+      ...(w.dirty ? { dirty: true } : {}),
+      ...(w.fullAccess && input.files?.ok && !input.files.error && input.files.omitted === undefined && !run && !input.files.runs.some((r) => r.card === w.card) ? { archived: true } : {}),
       run, ...(worktreeUnavailable ? { worktreeUnavailable } : {}),
       agents: worktreeUnavailable ? [] : (input.agents ?? []).filter((a) => a.track ? a.track === w.path : a.cwd && under(a.cwd, w.path)),
       closes: closed(`${pr?.body ?? ""}\n${d.designText ?? ""}`),
@@ -923,7 +951,7 @@ export function drafts(porcelain) {
 // ({repository:{name,nameWithOwner}, number, title, url, labels, createdAt}; `paused` rows add body, only their Branch line). merged: `gh search prs --merged-at` rows
 // ({repository, number, title, url, closedAt}; search has no mergedAt, and closedAt is the merge time for a merged PR).
 export const samePr = (a, b) => (!!a.card && a.card === b.card) || (a.id && b.id ? a.id === b.id : a.url === b.url); // a run's card and GitHub's node id survive a repository rename, a url does not; a card match decides, else the node id, else the url
-const prNumber = (url) => /\/pull\/(\d+)/.exec(url ?? "")?.[1] ?? null;
+export const prNumber = (url) => /\/pull\/(\d+)/.exec(url ?? "")?.[1] ?? null;
 // Does this pull request belong to this run: by card, else node id, else url, else its number inside the same repository (nwo: the pull request's repository; with none known, the number alone never matches).
 export const runPr = (pr, run, nwo) => !!pr && (samePr(pr, { url: run.pr, card: run.card }) || (prNumber(pr.url) != null && prNumber(pr.url) === prNumber(run.pr) && sameRepo(run.repo, nwo)));
 export function homeGroups({ repos = [], assigned = [], paused = [], merged = [], muster = {}, now = Date.now() }) {
@@ -1093,6 +1121,13 @@ export const MOCK_LIST = `${GIT_G}
 w=$1 b=$2
 ${NEW_DOCS}
 ${NEW_MOCKS}`;
+const CARD_SCRIPT = `link=$(g -C "$w" rev-parse --path-format=absolute --git-path muster-card.json) || exit 3
+if [ -f "$link" ]; then
+  printf '@@card %s\\n' "$(head -n 1 "$link")"
+fi`;
+export const READ_CARD = `${GIT_G}
+w=.
+${CARD_SCRIPT}`;
 export const REPO_SCRIPT = `${GIT_G}
 b=main
 for c in "$(g symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" origin/main main master; do
@@ -1114,6 +1149,8 @@ printf '%s\\n' "$wl" | sed -n 's/^worktree //p' | sed 1d | while IFS= read -r w;
   f=$(printf '%s\\n' "$f" | grep -E '^docs/(decisions|plans)/[^/]*\\.md$') # only the documents: a folder of pictures beside a design sorts before it
   printf '%s\\n' "$f"
   [ -n "$m" ] && printf '%s\\n' "$m" | sed 's/^/@@mock /'
+  (${CARD_SCRIPT})
+  changes=$(g -C "$w" status --porcelain --untracked-files=normal 2>/dev/null) && [ -n "$changes" ] && echo '@@dirty'
   printf '@@age %s\\n@@ahead %s\\n@@design\\n' "$(g -C "$w" log -1 --format=%ct 2>/dev/null)" "$(g -C "$w" rev-list --count "$b..HEAD" 2>/dev/null)"
   d=$(printf '%s\\n' "$f" | grep -m1 '^docs/decisions/')
   [ -n "$d" ] && awk '/#[0-9]/ { print " " $0 }' "$w/$d" # indent design text so it cannot be read as a section marker
@@ -1126,7 +1163,7 @@ export function parseRepo(out) {
   let sec = null, cur = null;
   const num = (v) => (/^\d+$/.test(v) ? Number(v) : null);
   for (const line of (out ?? "").split("\n")) {
-    const m = /^@@(base|worktrees|status|nostatus|claudebase|wt|mock|age|ahead|design)(?: (.*))?$/.exec(line);
+    const m = /^@@(base|worktrees|status|nostatus|claudebase|wt|card|dirty|mock|age|ahead|design)(?: (.*))?$/.exec(line);
     if (!m) {
       if (sec === "worktrees") wl.push(line); else if (sec === "status" && line) st.push(line);
       else if (sec === "wt" && line) cur.files.push(line); else if (sec === "design" && line.startsWith(" ")) cur.design.push(line.slice(1));
@@ -1138,6 +1175,13 @@ export function parseRepo(out) {
     else if (k === "claudebase") r.claudeBases.add(v);
     else if (k === "wt") r.per[v] = cur = { files: [], mockups: [], age: null, ahead: null, design: [] };
     else if (k === "mock") { if (MOCK_ID.test(v) && cur.mockups.length < 12) cur.mockups.push(v); }
+    else if (k === "dirty") cur.dirty = true;
+    else if (k === "card") {
+      try {
+        const link = JSON.parse(v);
+        if (typeof link.card === "string" && link.card) { cur.card = link.card; cur.fullAccess = link.kind === "full-access"; }
+      } catch { /* unreadable link */ }
+    }
     else if (k === "age") cur.age = num(v);
     else if (k === "ahead") cur.ahead = num(v);
     sec = k === "nostatus" ? null : k;

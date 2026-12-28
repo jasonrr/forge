@@ -371,7 +371,9 @@ test("a merged track whose relay agent holds an old question offers Remove workt
   assert.deepEqual([line.value, line.ref, line.waiting, more], [JSON.stringify([a.fields.key, "feat/x", true]), "#5", true, []]);
   const { waiting, ...old } = a.fields; await app(POST("/next", old)); // the button as it was drawn before the question
   assert.match(await said(app), /has a new question/); assert.ok(!f.calls.some((c) => c.args.includes("remove")));
-  await app(POST("/next", a.fields));
+  const { confirm } = JSON.parse((await app({ ...POST("/next", a.fields), ...JSONS })).body);
+  assert.match(confirm.text, /question/);
+  await app(POST("/next", confirm.fields));
   assert.ok(f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree") && c.args.includes("remove")), await said(app));
 });
 
@@ -390,6 +392,13 @@ test("POST /remove-worktrees removes each picked worktree of a merged track, and
   let g = two(), r = await post(g.app, [pick("x"), pick("y"), pick("x")]); // the same track twice goes once
   assert.deepEqual([r.ok, r.toast], [true, { tone: "done", title: "2 worktrees removed.", text: "", sticky: false }]);
   assert.deepEqual(removes(g.f), ["/w/feat-x", "/w/feat-y"]); assert.equal(g.f.opened.length, 0);
+  g = two();
+  Object.assign(g.f.core.repos[0].data.worktrees[1], { fullAccess: true, card: "t_archived" });
+  const archived = rowOf(await home(g.app), "t::/w/feat-x");
+  assert.match(archived.t.line, /Archived/);
+  assert.deepEqual(archived.acts.map((a) => a.label), ["Start", "Remove worktree"]);
+  r = await post(g.app, [pick("x")]);
+  assert.deepEqual(removes(g.f), ["/w/feat-x"]);
   g = two({}, "/w/feat-y"); r = await post(g.app, [pick("x"), pick("y")]);
   assert.deepEqual([r.ok, r.toast.title, r.toast.tone], [true, "1 worktree removed. 1 was kept.", "stop"]);
   assert.match(r.toast.text, /feat.y.*: it has changes that are not committed\./i);
@@ -430,7 +439,12 @@ test("Remove worktree runs git and opens no agent, also with no place that can o
     else f.core.repos[0].data.ahead = { "/w/feat-x": 0 };
     const a = rowOf(await home(app), "t::/w/feat-x").acts.find((x) => x.label === "Remove worktree");
     assert.deepEqual([a.post, a.nokey, a.pick], ["/next", true, undefined]);
-    await app(POST("/next", a.fields));
+    const { confirm } = JSON.parse((await app({ ...POST("/next", a.fields), ...JSONS })).body);
+    assert.match(confirm.text, /branch.*agent.*not committed.*ignores/);
+    assert.ok(!f.calls.some((c) => c.args.includes("remove")));
+    await app(POST("/next", { ...confirm.fields, confirmed: "stale" }));
+    assert.ok(!f.calls.some((c) => c.args.includes("remove")));
+    await app(POST("/next", confirm.fields));
     assert.ok((await said(app)).includes("Worktree removed. Branch feat/x deleted."), `up ${up}, merged ${merged}`); assert.equal(f.opened.length, 0);
   }
 });
@@ -907,7 +921,8 @@ test("a place that can start no kind, each one unproven, is off with that reason
   await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
   assert.equal(f.opened.length, 0);
   assert.ok((await said(app)).includes("That row has no step to start now."));
-  await app(POST("/next", acts[1].fields));
+  const { confirm } = JSON.parse((await app({ ...POST("/next", acts[1].fields), ...JSONS })).body);
+  await app(POST("/next", confirm.fields));
   assert.ok((await said(app)).includes("Worktree removed."));
   assert.equal(f.opened.length, 0);
 });

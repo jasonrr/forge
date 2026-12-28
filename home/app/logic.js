@@ -339,9 +339,10 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false, find 
 export const removables = (rows) => rows.flatMap((row) => { const a = row.machine ? null : row.acts.find((x) => x.label === "Remove worktree" && x.post === "/next" && !x.off);
   return a ? [{ value: JSON.stringify([a.fields.key, a.fields.branch ?? "", !!a.waiting]), title: row.title, repo: row.t.repo?.label ?? "", ref: row.t.pr?.number ? `#${row.t.pr.number}` : "", last: row.t.last, waiting: !!a.waiting }] : []; });
 export const removeWords = (n) => `Remove ${n} worktree${n === 1 ? "" : "s"}`;
+export const REMOVE_WARNING = "This deletes each folder, and its branch when git says it is merged, and stops its agent in Forge. A folder with changes that are not committed is kept. Files that git ignores, such as .env, go with their folder.";
 // The confirm that main.js opens for them: it is made here and not by the server, and it stays as it was when it opened, whatever the page reads meanwhile.
 export const removeAsk = (rows, repo) => { const list = removables(rows); return list.length ? { action: "/remove-worktrees", fields: { repo }, label: removeWords(list.length), title: removeWords(list.length) + "?",
-  text: "This deletes each folder, and its branch when git says it is merged, and stops its agent in Forge. A folder with changes that are not committed is kept. Files that git ignores, such as .env, go with their folder.", list } : null; };
+  text: REMOVE_WARNING, list } : null; };
 // The Floor: the list's own groups by repository, each with its rows in six columns by phase. A row whose phase is not known stands in the first one, and says so.
 export const columnOf = (row) => row.t.phase?.at ?? 0;
 export const floorOf = (groups) => groups.map((g) => ({ ...g, columns: PHASES.map((_, i) => g.rows.filter((r) => columnOf(r) === i)) }));

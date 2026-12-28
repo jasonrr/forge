@@ -15,6 +15,7 @@ export function fake(run = () => ({ code: 0, stdout: "", stderr: "" }), over = {
     exec: async (cmd, args, opts = {}) => { calls.push({ cmd, args, opts }); return run(cmd, args, opts); },
     cache: { get: (k) => store.get(k), set: (k, v) => { if (v === null) store.delete(k); else store.set(k, v); } },
     home: () => "/home/u",
+    directoryId: async (path) => path,
     readText: async (path) => { throw new Error("no file " + path); },
     folders: async () => ({ groups: [], machines: [], ready: true }),
     agents: () => [],
@@ -823,7 +824,12 @@ test("step, Remove worktree: Home runs git itself and starts no agent (#915)", a
   // git: what each git command gives, by a word of it. The rest is the branch, no commit of its own, and done.
   const git = (over = {}, now = "feat/x") => (cmd, args) => (cmd !== "git" ? bad : Object.entries(over).find(([w]) => args.includes(w))?.[1] ?? ok(args.includes("--show-current") ? now + "\n" : ""));
   const no = (stderr) => ({ code: 128, stdout: "", stderr }), changes = (e) => gitCalls(e).filter((c) => ["remove", "-d"].some((w) => c.args.includes(w))).map((c) => [c.opts.cwd, c.args]);
-  const tap = async (item, run, lane = "done", over = {}) => { const e = engineOf([], [], run, { openAgent: () => { throw new Error("a relay already runs in this folder: 0df551c1"); } }); return { e, r: await e.L.step(rowOf(item, lane), { ...e.o, label: "Remove worktree", branch: "feat/x", ...over }) }; };
+  const confirmedStep = async (e, item, lane, over = {}) => {
+    const send = (confirmed) => e.L.step(rowOf(item, lane), { ...e.o, label: "Remove worktree", branch: "feat/x", ...over, confirmed });
+    const first = await send();
+    return first.confirm ? send(first.confirm.token) : first;
+  };
+  const tap = async (item, run, lane = "done", over = {}) => { const e = engineOf([], [], run, { openAgent: () => { throw new Error("a relay already runs in this folder: 0df551c1"); } }); return { e, r: await confirmedStep(e, item, lane, over) }; };
   const merged = aTrack({ merged: true }), empty = aTrack({ ahead: 0 }), both = [["/r", ["-c", "status.showUntrackedFiles=normal", "worktree", "remove", "/w/x"]], ["/r", ["branch", "-d", "feat/x"]]];
   for (const [item, lane] of [[merged, "done"], [empty, "flight"]]) {
     const { e, r } = await tap(item, git(), lane);
@@ -865,12 +871,32 @@ test("step, Remove worktree: Home runs git itself and starts no agent (#915)", a
   assert.equal(x.r.done.agent, "Its agent did not stop: muster did not answer in 30 s (muster relay end ab12)");
   // An agent that was not read, and a worktree inside this one: nothing goes.
   for (const [item, name] of [[manned, "herdr-app"], [aTrack({ merged: true, run: { card: "c9", branch: "feat/x", runState: "live", actor: "cleanup" } }), "relay"]]) {
-    const e = engineOf([], [], git(), { missed: () => [name] }), res = await e.L.step(rowOf(item, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x" });
+    const e = engineOf([], [], git(), { missed: () => [name] }), res = await confirmedStep(e, item, "done");
     assert.equal(res.refused, "Home could not read its agent now. Nothing ran."); assert.deepEqual(changes(e), []);
   }
   for (const inside of [ok("worktree /r\n\nworktree /w/x\n\nworktree /w/x/.claude/worktrees/n\n"), bad]) { x = await tap(merged, git({ list: inside })); assert.match(x.r.refused, /Nothing ran\.$/); assert.deepEqual(changes(x.e), []); }
   assert.match((await tap(merged, git({}, "feat/other"))).r.refused, /^That worktree is now on feat\/other/);
   assert.match((await tap(aTrack({ ahead: 1 }), git(), "flight")).r.refused, /This row changed/);
+});
+
+test("single removal confirmation follows directory and agent identity", async () => {
+  let directory = "original", item = aTrack({ merged: true });
+  const e = engineOf([], [], (cmd, args) => cmd === "git" ? ok(args.includes("--show-current") ? "feat/x\n" : "") : bad,
+    { directoryId: async () => { if (directory === null) throw new Error("stat failed"); return directory; } });
+  const send = (confirmed) => e.L.step(() => rowOf(item, "done")(), { ...e.o, label: "Remove worktree", branch: "feat/x", confirmed });
+  const first = await send();
+  directory = "replacement";
+  assert.match((await send(first.confirm.token)).refused, /changed/);
+  directory = "original";
+  item = aTrack({ merged: true, agents: [{ address: "new", status: "idle", mux: "relay", track: "/w/x" }] });
+  assert.match((await send(first.confirm.token)).refused, /changed/);
+  directory = null;
+  assert.match((await send(first.confirm.token)).refused, /Nothing ran/);
+  directory = "original";
+  e.f.A.missed = () => ["relay"];
+  item = aTrack({ merged: true });
+  assert.match((await send(first.confirm.token)).refused, /Nothing ran/);
+  assert.deepEqual(gitCalls(e).filter((c) => c.args.includes("remove") || c.args.includes("-d")), []);
 });
 
 test("removeMany: one read of the engine, every check for each worktree, and one that is kept stops nothing", async () => {
@@ -1154,4 +1180,75 @@ test("homeModel: a worktree that the engine calls removed is no idle track while
   assert.deepEqual(paths({ runState: "ended", actor: null }).filter(Boolean), ["/w/x"]);
   again({ seen: 1 }); store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: [], runs: [{ ...run, runState: "ended", actor: null }], requests: [], error: "no answer" } });
   assert.deepEqual(L.homeModel().flatMap((g) => g.items).map((it) => it.path), ["/w/x"]);
+});
+
+test("retirement between polls rereads git even after an omission and a failed list", async () => {
+  let status = { api: 3, runs: [{ card: "t_a", branch: "feat/x", worktree: "/r/w", clone: "/r", kind: "full-access" }], requests: [] };
+  let git = bad;
+  const f = fake((cmd) => cmd === "sh" ? ok("@@files 0\n" + JSON.stringify(status) + "\n") : git), L = createLoader(f.A);
+  const data = { ...emptyData(), worktrees: [{ path: "/r/w", branch: "feat/x", card: "t_a" }] };
+  L.repos = [{ root: "/r", on: null, data }];
+  const poll = () => L.loadMuster(null, f.call, true);
+  await poll();
+  L.refreshing = true;
+  status = { ...status, runs: [], complete: false, omitted: ["t_a: unreadable"] };
+  await poll();
+  const row = () => L.homeModel().flatMap((g) => g.items).find((i) => i.path === "/r/w");
+  assert.equal(model.nextStep(row()), null);
+  status = { ...status, complete: true, omitted: [] };
+  await poll();
+  assert.ok(row());
+  const stale = { ...data, worktrees: [...data.worktrees] };
+  L.repos = [{ root: "/r", on: null, data: stale }];
+  git = ok("worktree /r\nHEAD a\nbranch refs/heads/main\n");
+  await poll();
+  assert.equal(row(), undefined);
+  L.repos = [{ root: "/r", on: null, data }];
+  L.refreshing = false;
+  await poll();
+  assert.equal(row(), undefined);
+});
+
+test("retained Full access cards and dirty files survive a repository snapshot", async () => {
+  const f = repoOf(() => ok([]), () => SH + '@@wt /r/w\n@@card {"card":"t_a","kind":"full-access"}\n@@dirty\n');
+  const L = createLoader(f.A), data = await L.loadRepo("/r", null);
+  L.saveRepo("/r", null, data, data.base);
+  L.repos = [{ root: "/r", on: null, ...L.snap("/r", null) }];
+  const item = (extra) => {
+    f.store.set(load.MUSTER, { at: Date.now(), files: { ok: true, runs: [], requests: [], ...extra } });
+    return L.homeModel().flatMap((g) => g.items)[0];
+  };
+  assert.equal(item({}).archived, true);
+  assert.equal(item({}).dirty, true);
+  assert.equal(model.nextStep(item({ omitted: 1 })), null);
+  assert.ok(!item({ error: "timeout" }).archived);
+  item({ runs: [{ worktreeOwn: true, worktree: "/r/w", branch: "feat/x", pr: "https://ghe.example.test/o/r/pull/79" }] });
+  await L.loadRepo("/r", null);
+  assert.ok(f.calls.filter((c) => c.args[0] === "api").at(-1).args.includes("p0=79"));
+});
+
+test("a stale tap reads the current card during an incomplete poll", async () => {
+  const f = fake(() => ok('@@card {"card":"t_new"}\n')), L = createLoader(f.A);
+  for (const [card, blocked] of [["t_new", true], ["runs", true], ["t_other", false]]) {
+    f.store.set(load.MUSTER, { files: { omitted: 1, omittedCards: [card] } });
+    assert.equal(!!await L.omittedRefusal("/r/w", null), blocked);
+  }
+});
+
+test("Archive of a stuck Full access merge confirms the current request and keeps the folder", async () => {
+  const run = { ...c1, kind: "full-access", runState: "waiting", actor: "human", worktreePresence: "available", reply: false };
+  const q = build({ unready: { stuck: true, why: "conflict" } });
+  const e = engineOf([q], [run]);
+  const { confirm } = await e.L.archive("c1", e.o);
+  assert.match(confirm.text, /leaves Home.*folder stays/i);
+  assert.doesNotMatch(confirm.text, /bundle/);
+  const yes = () => e.L.archive("c1", { ...e.o, confirmed: confirm.token });
+  q.id = "b2";
+  assert.ok((await yes()).refused);
+  assert.deepEqual(e.sent(), []);
+  assert.match((await e.L.archive("c1", { ...e.o, confirmed: (await e.L.archive("c1", e.o)).confirm.token })).done.text, /archived.*folder/i);
+  assert.deepEqual(e.sent(), [["archive", "c1"]]);
+  for (const over of [{ reply: true }, { chat: { id: "live" } }, { worktreePresence: "unavailable" }, { release: { state: "merged" } }])
+    assert.equal(model.archivable({ ...run, ...over }, [q]), false);
+  assert.equal(model.archivable(run, [q, perm]), false);
 });

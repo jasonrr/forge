@@ -885,11 +885,14 @@ test("unavailable Full access run stays visible and refuses stale local actions,
   await submit("/pause", { repo: "/r/forge", track: "/w/feat-x", branch: "feat/x" });
   assert.deepEqual(f.calls.filter((c) => c.cmd === "muster"), []);
   assert.deepEqual(f.opened, []);
+  assert.ok(!unavailable.acts.some((a) => a.post === "/archive"));
+  f.store.get("forge.muster.").files.requests = [];
   const confirmation = await submit("/archive", { card: run.card });
-  assert.match(confirmation.body, /ends this run and its local questions permanently/);
+  assert.match(confirmation.body, /folder stays/);
   const token = confirmation.body.match(/name="confirmed" value="([^"]+)"/)?.[1];
   assert.ok(token);
-  await submit("/archive", { card: run.card, confirmed: token });
+  const result = await app(rq({ method: "POST", path: "/archive", headers: { accept: "application/json" }, form: new URLSearchParams({ card: run.card, confirmed: token }) }));
+  assert.match(JSON.parse(result.body).toast.title, /Run archived.*folder/);
   assert.deepEqual(f.calls.filter((c) => c.cmd === "muster").map((c) => c.args), [["archive", run.card]]);
 });
 

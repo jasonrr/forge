@@ -22,7 +22,7 @@ A repository has an icon: `repoIcon` in `model.js` takes the line `icon: <name>`
 
 ## A row's action
 
-The model decides each row's action (`rowAction`: Answer or Reply, the row's step, and whether Archive and Try again are offered, and a second step "Remove worktree" for an empty track (`isEmpty`: no commit of its own, no pull request, no agent, no run)).
+The model decides each row's action (`rowAction`: Answer or Reply, the row's step, and whether Archive and Try again are offered, and a second step "Remove worktree" for an archived folder or an empty track (`isEmpty`: no commit of its own, no pull request, no agent, no run)).
 
 Home removes a worktree itself (`removeWorktree` in `actions.js`): `git worktree remove` and `git branch -d` in the main checkout, never with force, and it opens no agent (threat: an agent that ended its work stays open in the main checkout, and the relay lets one agent run in a folder, so each later removal was refused; #915).
 
@@ -36,9 +36,15 @@ A request of kind `cleanup` (a workspace that cleanup kept) is a Needs-you row o
 
 ## Runs with an unusual state
 
+When a run retires between polls, Home checks the worktree list again. A retained Full access folder still has its Git card link. Only a complete engine read can mark an absent card archived. An omitted card blocks Start and removal, including a tap from an older page. Closed PRs attach only by the owning run's PR identity.
+
+Full access Archive removes the run from Home and leaves the folder. A retained folder offers Start and Remove worktree. A stuck Merge request with no agent available to reply can be archived after confirmation. The engine still refuses a live session. An unavailable worktree with any open request cannot be archived.
+
+A merged row tells the person when the worktree can be removed. For uncommitted files it directs them to Terminal to commit or stash first. Linked Homes show the same guidance and open the owning Home. Single removal asks for confirmation with the same warning as bulk removal and checks the track again after confirmation.
+
 Run delivery outcomes come from `muster status --json` in `deliveries`. Home and Track show the escaped evidence and guidance alongside the run. The same run can have a new answerable request while an earlier answer waits for its original session or has a recorded delivery outcome.
 
-A Full access run with `worktree_presence: "unavailable"` stays in Needs you while its worktree is unavailable. Home keeps its own row even when the repository scan finds no worktree and `worktree_own` is false. Home and Track offer Archive when eligible, preserve release requests, and withhold actions that need the worktree. Local actions read the engine again before acting. Archive ends the run and its local questions permanently. Restoring the original worktree lets the engine verify its identity and resume the same run.
+A Full access run with `worktree_presence: "unavailable"` stays in Needs you while its worktree is unavailable. Home keeps its own row even when the repository scan finds no worktree and `worktree_own` is false. Home and Track offer Archive when eligible, preserve release requests, and withhold actions that need the worktree. Local actions read the engine again before acting. Restoring the original worktree lets the engine verify its identity and resume the same run.
 
 A run with `worktree_presence: "removed"` never shows as a track: `homeModel` takes that path out of Home's list of worktrees when a good engine read began after that list was made. Its merged pull request stays under Done this week, with no step.
 

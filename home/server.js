@@ -2,6 +2,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { homedir } from "node:os";
 import http from "node:http";
+import { REMOVE_WARNING } from "./app/logic.js";
 import { terminalFor, openShell } from "./shell.js";
 import { codeChanged } from "./code-check.js";
 import { readFileSync } from "node:fs";
@@ -1173,7 +1174,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const r = await core.archive(row.run.card, { on: null, call, confirmed: form.get("confirmed") });
       if (r.refused) return gone(r.refused);
       if (r.confirm) return asks({ text: r.confirm.text, action: "/archive", fields: { card: row.run.card, repo: form.get("repo") ?? "", ...place, confirmed: r.confirm.token }, label: "Archive" });
-      if (r.done.bad) tell(r.done);
+      if (r.done.text) tell(r.done);
       return home;
     }, gone);
     if (method === "POST" && path === "/stop") return guard(path, form.get("card"), async () => {
@@ -1227,8 +1228,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { const acts = rowActs(lane, row, here), own = acts.find((a) => a.label === label); at = (own ? own.post === "/next" : acts.some((a) => a.post === "/next")) ? { lane, row } : null; return at; } }
         return null;
       };
-      const r = await core.step(find, { label, branch: form.get("branch") ?? "", waiting: form.get("waiting") === "1", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });
+      const r = await core.step(find, { label, confirmed: form.get("confirmed"), branch: form.get("branch") ?? "", waiting: form.get("waiting") === "1", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });
       if (r.refused) return gone(r.refused);
+      if (r.confirm) return asks({ text: `${at.row.title}: Remove worktree ${at.row.item.path}? ${r.confirm.waiting ? "Its agent has a question. " : ""}${REMOVE_WARNING}`,
+        action: "/next", fields: { key, repo: form.get("repo") ?? "", branch: form.get("branch") ?? "", step: label, ...place, ...(r.confirm.waiting ? { waiting: "1" } : {}), confirmed: r.confirm.token }, label });
       if (r.done.bad) { if (r.done.uncertain) tapped(tapKey(at.row), label); tell({ text: r.done.text, bad: true }); return home; }
       if (r.done.text) { await Promise.all([rereadEngine(), fresh(here)]); tell(r.done); return home; } // Home did the step itself (Remove worktree)
       tapped(tapKey(at.row), label, r.done.opened);

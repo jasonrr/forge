@@ -156,3 +156,9 @@ test("Stop is offered only when the engine admits it or shutdown needs an explic
     if (stop) assert.notEqual(action.step?.kind, "agent");
   }
 });
+
+test("an archived folder with commits offers Start and Remove worktree", () => {
+  const item = track({ archived: true, ahead: 3, design: "d.md" });
+  const acts = actsOf({ key: "flight" }, { key: "t::/w/x", item }, { here, up: true });
+  assert.deepEqual(acts.map((a) => a.label), ["Start", "Remove worktree"]);
+});

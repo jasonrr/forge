@@ -17,7 +17,7 @@ async function engine(core, A, argv, what, timeout, on, call) {
 // The step kinds of a row that Home does here (model.js rowAction): the design-needed start, the removal of a worktree, the track's next skill.
 const STEPS = ["design", "remove", "agent"];
 // The two checks that stand in front of every agent start in a track's worktree, and of its removal: why nothing may run, or null. read: what the read of the engine gave. it: the track or the row's item.
-const refusal = async (core, read, on, it, branch) => core.unread(on, read) ?? core.worktreeRefusal({
+const refusal = async (core, read, on, it, branch) => core.unread(on, read) ?? await core.omittedRefusal(it.path, on) ?? core.worktreeRefusal({
   root: it.root, on, nwo: it.needed?.repo, path: it.path, branch: it.needed ? branchFor({ number: it.needed.issue, title: it.needed.title }) : branch,
 }) ?? (it.path ? await core.moved(it.path, branch, on) : null);
 // The end of Pause and of a row's step: the checks, then the start.
@@ -184,15 +184,15 @@ export const engineActions = (A) => ({
       if (no) return { refused: no };
       const m = this.musterOf(on), of = (m?.runs ?? []).find((r) => r.card === card);
       if (!of || !archivable(of, asks(m.requests, of))) return { refused: "That run cannot be archived now." };
-      const held = unavailable(of);
-      const token = held ? (A.digest ?? ((s) => s))(JSON.stringify([of.card, of.worktree, of.worktreePresence])) : "1";
+      const full = of.kind === "full-access", requests = asks(m.requests, of);
+      const token = full ? (A.digest ?? ((s) => s))(JSON.stringify([of.card, of.worktree, of.worktreePresence, requests])) : "1";
       if (confirmed !== token) return confirmed !== null ? { refused: "That run changed. Read it again before archiving it." } : {
-        confirm: { token, text: `${of.title ?? of.card}: ` + (held
-          ? "Archive this unavailable run? This ends this run and its local questions permanently. The worktree is retained."
+        confirm: { token, text: `${of.title ?? of.card}: ` + (full
+          ? `Archive this${unavailable(of) ? " unavailable" : ""} run? The run leaves Home and its folder stays.${requests.length ? " This ends the pending merge request." : ""}`
           : "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first).") },
       };
       const [cmd, args] = musterCmd(archiveArgv(of));
-      let done = { text: null, bad: false };
+      let done = { text: full ? "Run archived. Home kept the worktree folder." : null, bad: false };
       try { const r = await A.exec(cmd, args, { on, timeout: 30000 }); if (r.code !== 0) done = { text: `Archive failed: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true }; }
       catch (e) { done = { text: `Archive failed: ${e?.message ?? e}`, bad: true }; }
       await this.loadMuster(on, call, true);
@@ -273,7 +273,7 @@ export const engineActions = (A) => ({
     // label: the step's label the surface showed (a row that now offers another step runs nothing). branch: the branch it showed, for a row with a worktree.
     // root: the main checkout that a design start and a removal work from (default: the item's). done: as for pause; a removal gives its line as text, and no opened.
     // script: the path of hooks/dev-loop.sh (openAgent). agent, model: the pick in the ▾ menu, or null for the track's agent and that kind's own model.
-    async step(find, { label, branch = "", waiting = false, agent = null, model = null, on = null, call, root = null, script = null, loop = null } = {}) {
+    async step(find, { label, confirmed = null, branch = "", waiting = false, agent = null, model = null, on = null, call, root = null, script = null, loop = null } = {}) {
       const read = await this.loadMuster(on, call, true), at = find(), a = at ? rowAction(at.lane, at.row) : null, s = a ? (a.remove && a.remove.label === label ? a.remove : a.step) : null;
       if (!s || !STEPS.includes(s.kind)) return { refused: "That row has no step to start now." };
       if (s.label !== label) return { refused: `This row changed. It now shows “${s.label}”. Nothing ran.` };
@@ -281,7 +281,15 @@ export const engineActions = (A) => ({
       if (s.kind === "remove") {
         if (s.waiting && !waiting) return { refused: "Its agent has a new question. Nothing ran." }; // the button was drawn before it
         const no = await refusal(this, read, on, it, branch);
-        return no ? { refused: no } : removeWorktree(this, A, it, folder, on, call);
+        if (no) return { refused: no };
+        if (A.missed().includes("relay") || (it.agents ?? []).some((a) => A.missed().includes(a.mux))) return { refused: "Home could not read its agent now. Nothing ran." };
+        let directory;
+        try { directory = await A.directoryId(it.path); } catch { return { refused: "The worktree identity could not be read. Nothing ran." }; }
+        if (!directory) return { refused: "The worktree identity could not be read. Nothing ran." };
+        const agents = (it.agents ?? []).map((a) => [a.mux, a.address, a.track]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+        const token = (A.digest ?? ((s) => s))(JSON.stringify([folder, it.path, branch, it.run?.card, it.run?.branch, it.pr?.url, !!s.waiting, directory, agents]));
+        if (confirmed !== token) return confirmed === null ? { confirm: { token, waiting: s.waiting } } : { refused: "This worktree changed. Nothing ran." };
+        return removeWorktree(this, A, it, folder, on, call);
       }
       return startAgent(this, read, on, it, branch, folder, call, () => this.openAgent(folder, s.task, { agent, on, model, script, loop, ...(s.kind === "design" ? {} : { track: it }) }));
     },
@@ -297,7 +305,7 @@ export const engineActions = (A) => ({
         let name = branch || "A track";
         try {
           await look();
-          const at = find(key), it = at?.row.item, s = at ? rowAction(at.lane, at.row).step : null;
+          const at = find(key), it = at?.row.item, action = at && rowAction(at.lane, at.row), s = action?.remove ?? action?.step;
           name = at?.row.title ?? name;
           if (s?.kind !== "remove") { kept.push(`${name}: its row changed, so nothing ran for it.`); continue; }
           if (s.waiting && !waiting) { kept.push(`${name}: its agent has a new question.`); continue; } // the list did not show it
