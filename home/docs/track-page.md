@@ -16,7 +16,7 @@ The foot is on every tab but under an open editor and over a chat, and holds the
 
 It has two frames and is one component: `page`, alone in the place of the list (no list and no floating bars; the way back leads to the list the person came from, with its filter and grouping), and `peek`, beside the list.
 
-The card (`Card`) has the state, what is asked and the row's buttons but Open agent, by the list's own `Ask` and `Acts`. It is expanded first on Overview, folded first on the document tabs, and expanded at the end of the Chat log while the track waits for the person. It is not over an open editor. Needs you opens and reveals the card. The header compacts when a reader moves away from the document top or the chat tail and restores at that edge.
+The card (`Card`) has the state, what is asked and the row's buttons but Open agent, by the list's own `Ask` and `Acts`. The document tabs start with the card folded. Overview and Chat start with short questions open. A question or status that needs more than one line starts with its first line and a chevron in both frames. Expand a Codex approval to read the complete redacted command and reach Allow and Deny. When the agent has no approval Home can deliver, the status directs the person to the terminal. It is not over an open editor. Needs you opens and reveals the card. The header compacts when a reader moves away from the document top or the chat tail and restores at that edge.
 
 Inside `.track` the older colour names (`--bg`, `--fg`, …) are set to the list's colours once, so the chat, the editor and the markdown need no colours of their own there.
 

@@ -973,6 +973,25 @@ test("Track: a question replaces the status but keeps zero plan progress, and no
   assert.equal(isClass(draw(null), "tcount").length, 0);
 });
 
+test("Track: a short first question does not expose the rest of a multiline request", async () => {
+  const data = await trackData({ tab: "overview" }), ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: [] }, { text: "Second question\nMore detail", options: [] }] } };
+  const card = one(trackTree({ ...data, rail: { ...data.rail, ask } }), "details", "tfo long");
+  assert.equal(card.props.open, false);
+  assert.equal(txt(under(card).find((n) => n.tag === "summary")), "Which?");
+});
+
+test("Track: long approvals start folded in both frames with their command and controls", async () => {
+  const data = await trackData({ tab: "overview" }), text = "Bash: first\n  last <safe>";
+  for (const frame of ["page", "peek"]) {
+    const list = trackTree({ ...data, rail: { ...data.rail, ask: { approve: { card: "f1", id: "s1", text } } } }, { frame });
+    const card = one(list, "details", "tfo long");
+    assert.equal(card.props.open, false);
+    assert.match(txt(under(card).find((n) => n.tag === "summary")), /Bash: first/);
+    assert.equal(txt(under(card).find((n) => n.tag === "code")), text);
+    assert.equal(under(card).filter((n) => n.tag === "form" && n.props.action === "/approve").length, 1);
+  }
+});
+
 test("Track: an open editor keeps the status when its question card is hidden", async () => {
   const data = await trackData(), ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: [] }] } };
   const list = trackTree({ ...data, rail: { ...data.rail, ask }, pane: { ...data.pane, edit: { text: "", base: "", file: "x.md", branch: "feat/x" } } });

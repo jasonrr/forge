@@ -328,13 +328,54 @@ const Facts = ({ data: { t, rail: { state: s } }, route }) => { const tab = (key
   return html`<aside class="tfx" tabindex="-1" aria-label="Facts"><${Block} title="Linked"><dl><dt>Issue</dt><dd>${t.issue ? html`<a href=${tab("overview")}>#${t.issue}</a>` : "none"}</dd><dt>PR</dt><dd>${pr.empty ? "none" : html`<a href=${tab("pr")}>#${pr.number}</a> ${pr.state.toLowerCase()}${pr.review ? ", " + pr.review.toLowerCase() : ""} <small><${Checks} checks=${pr.checks} /></small>`}</dd><dt>Branch</dt><dd>${t.branch}${typeof pr.ahead === "number" ? html` <small>${plural(pr.ahead, "commit", "commits")} ahead of main</small>` : null}</dd></dl></${Block}>
 <${Block} title="Runs in"><p>${[place, model].filter(Boolean).join(", ") || s.emptyAgents}${place ? html` <small>${t.runs.where === "sandbox" ? "Sandboxed" : "Full access"}</small>` : null}</p>${s.agents.map((a) => html`<p key=${a.address}><b>${a.address}</b> ${a.status}</p>`)}</${Block}>${s.since ? html`<p class="tno">${s.since}</p>` : null}</aside>`; };
 
+// Measure the closed line at its actual width. A refresh must leave a reader's open disclosure alone.
+const fitLine = (card = false, fold = false) => {
+  let observer;
+  return (el) => {
+    observer?.disconnect();
+    if (!el) return;
+    const summary = el.firstElementChild, line = summary.firstElementChild;
+    // A request arrives as rendered Markdown. Only its plain first line belongs in a summary.
+    const questions = card ? el.querySelectorAll(".rq .q") : [];
+    const question = questions[0]?.textContent.trim();
+    if (question) line.textContent = question.split("\n", 1)[0];
+    if (fold) return;
+    const fit = () => {
+      if (!el.clientWidth || (!card && el.open)) return;
+      const clipped = questions.length > 1 || question?.includes("\n") || line.scrollWidth > line.clientWidth;
+      if (card) {
+        if (el.classList.contains("long") !== clipped) el.open = !clipped;
+        el.classList.toggle("long", clipped);
+      } else {
+        el.classList.toggle("more", clipped);
+        summary.tabIndex = clipped ? 0 : -1;
+      }
+    };
+    observer = new ResizeObserver(fit);
+    observer.observe(el);
+    fit();
+  };
+};
+
+const StatusLine = ({ text }) => {
+  const [first, ...rest] = text.trim().split("\n");
+  return html`<details class=${rest.length ? "tln more" : "tln"} key=${text} ref=${rest.length ? null : fitLine()}>
+    <summary><span class="ell">${first}</span><${Icon} name="chevron-down" /></summary>${rest.length ? html`<div>${rest.join("\n")}</div>` : null}
+  </details>`;
+};
+
 // What the track needs from the person, or what it does now: the words, what is asked (the list's own Ask) and the row's buttons (its own Acts).
 // What the header says already is not said again; with nothing else to say there is no card.
 // fold: document tabs show a summary until the person opens the card.
 const foldSays = (ask, title) => { const q = ask?.requests?.[0], picks = q?.permission || ask?.approve ? ["Allow", "Deny"] : q?.questions?.[0]?.choices.map((c) => c.label) ?? ask?.reply?.questions[0]?.options ?? []; return (title ?? "What it needs") + (picks.length ? ": " + picks.join(" / ") : ""); };
 // first: no other button of the track is the yellow one (the foot's Open agent).
-const Card = ({ data: d, ask, mine, first = true, fold = false }) => { const { state: s, deliveries } = d.rail, acts = d.rail.acts.filter((a) => a.label !== OPEN_AGENT), title = s.headline === statusWords(d)[0] ? null : s.headline, why = s.text && s.text !== title && !(d.t.line && s.text.endsWith(d.t.line)) ? s.text : null;
-  return (title && mine) || why || ask || acts.length || deliveries.length ? html`<details class="tfo" open=${!fold}><summary><span class="ell">${foldSays(ask, title ?? why)}</span><${Icon} name="chevron-down" /></summary><section class="tcd">${title && !(ask && /^(Question|The agent asked you something|Waiting for (an? )?answer)$/i.test(title)) ? html`<h3>${title}</h3>` : null}${why && !(ask && /^(Waiting for (an? )?answer|Waiting for you)$/i.test(why)) ? html`<p class="why">${why}</p>` : null}${deliveries.map((text) => html`<${Note} text=${text} />`)}${ask ? html`<${Ask} ask=${ask} place=${d.place} quiet=${true} />` : null}${acts.length ? html`<${Acts} row=${{ acts }} picks=${d.picks} repo=${d.place.repo} you=${mine && !ask && first} />` : null}</section></details>` : null; };
+const Card = ({ data: d, ask, mine, first = true, fold = false }) => {
+  const request = ask?.requests?.[0], text = ask?.approve?.text ?? request?.permission?.command ?? ask?.reply?.questions?.[0]?.text ?? "";
+  const long = text.includes("\n") || ask?.reply?.questions?.length > 1;
+  const measure = !long && (!!text || !!request?.questions?.length);
+  const identity = ask?.approve?.id ?? ask?.requests?.map((q) => q.id).join(":") ?? ask?.reply?.expectAsk;
+  const { state: s, deliveries } = d.rail, acts = d.rail.acts.filter((a) => a.label !== OPEN_AGENT), title = s.headline === statusWords(d)[0] ? null : s.headline, why = s.text && s.text !== title && !(d.t.line && s.text.endsWith(d.t.line)) ? s.text : null;
+  return (title && mine) || why || ask || acts.length || deliveries.length ? html`<details key=${identity} class=${"tfo" + (long ? " long" : measure && !fold ? " measure" : "")} ref=${measure ? fitLine(true, fold) : null} open=${!fold && !long}><summary><span class="ell">${text.trim().split("\n", 1)[0] || foldSays(ask, title ?? why)}</span><${Icon} name="chevron-down" /></summary><section class="tcd">${title && !(ask && /^(Question|The agent asked you something|Waiting for (an? )?answer)$/i.test(title)) ? html`<h3>${title}</h3>` : null}${why && !(ask && /^(Waiting for (an? )?answer|Waiting for you)$/i.test(why)) ? html`<p class="why">${why}</p>` : null}${deliveries.map((text) => html`<${Note} text=${text} />`)}${ask ? html`<${Ask} ask=${ask} place=${d.place} quiet=${true} />` : null}${acts.length ? html`<${Acts} row=${{ acts }} picks=${d.picks} repo=${d.place.repo} you=${mine && !ask && first} />` : null}</section></details>` : null; };
 const AssistantReview = ({ review, fields }) => review && html`<div class="assistant-review tcd" role="status">
   <h3>${{ waiting: "Waiting for review", active: "Review in progress", failed: "Review failed" }[review.state]}</h3>
   ${review.why ? html`<p class="why">${review.why}</p>` : null}
@@ -351,7 +392,7 @@ export const Track = ({ route, frame = "page", under = "/", screen, data: d = nu
   const decision = d?.chat?.assistant && d.place.tab === "chat" && ask?.requests?.some((q) => q.kind === "build"), question = decision ? "View review decision" : "Needs you";
   const name = VIEWS.find(([v]) => v === back.page)[1], words = t && statusWords({ t }), mark = t && iconOf({ t });
   const head = html`<header class="thd" data-status=${t?.status.group}><div class="tl">${page ? html`<a class="tbk" href=${close} aria-label=${"Back to " + name}><${Icon} name="chevron-left" /><span>${name}</span></a>` : null}${t?.repo ? html`${icon ? html`<${Icon} name=${icon} />` : null}<b>${t.repo.label}</b>` : null}${t ? html`<span class="hbr ell">${t.branch}</span>` : null}<span class="grow"></span>${visibleAsk ? html`<button class="tjump" type="button" data-question aria-label=${question}>${question}</button>` : null}${d ? html`<${Refresh} fields=${d.place} />` : null}${page ? null : html`${screen.kind === "track" ? html`<a class="btn icon" href=${hrefOf(toFull(route, d.place.repo))} title="Open full page" aria-label="Open full page"><${Icon} name="expand" /></a>` : null}<a class="btn icon" href=${close} title="Close" aria-label="Close"><${Icon} name="x" /></a>`}</div>
-${title === t?.branch ? null : html`<${page ? "h1" : "h2"} class="ttt" tabindex="-1">${title}</${page ? "h1" : "h2"}>`}${words ? html`<p class=${"tst g-" + t.status.group}>${visibleAsk && t.status.group === "needs" ? null : html`${mark ? html`<${Icon} name=${mark} />` : null}<b>${words[0]}</b>${words[1] ? html`<span>${words[1]}</span>` : null}${visibleAsk ? null : html`<span class="tln">${t.line}</span>`}`}${t.plan ? html`<span class="tcount">${t.phase?.at === 2 ? "Build" : "Plan"} ${t.plan.done}/${t.plan.total}</span>` : null}</p>` : null}${t ? html`<${Phases} t=${t} />` : null}</header>`;
+${title === t?.branch ? null : html`<${page ? "h1" : "h2"} class="ttt" tabindex="-1">${title}</${page ? "h1" : "h2"}>`}${words ? html`<div class=${"tst g-" + t.status.group}>${visibleAsk && t.status.group === "needs" ? null : html`${mark ? html`<${Icon} name=${mark} />` : null}<b>${words[0]}</b>${words[1] ? html`<span>${words[1]}</span>` : null}${visibleAsk || !t.line ? null : html`<${StatusLine} text=${t.line} />`}`}${t.plan ? html`<span class="tcount">${t.phase?.at === 2 ? "Build" : "Plan"} ${t.plan.done}/${t.plan.total}</span>` : null}</div>` : null}${t ? html`<${Phases} t=${t} />` : null}</header>`;
   const box = (more, rest) => html`<section class=${"track " + frame + more + (low ? " low" : "")} tabindex="-1" role=${page ? "main" : "complementary"} aria-label="Track">${head}${rest}</section>`;
   if (screen.kind === "loading") return box("", html`<div class="tbd"><div class="tpane" aria-busy="true"><span class="sr">Loading</span><div class="wbones" aria-hidden="true"><i></i><i></i><i></i></div></div></div>`);
   if (screen.kind !== "track") return box("", html`<div class="tbd"><div class="tpane" tabindex="-1"><${Nil} name=${screen.kind} title=${screen.title} text=${screen.text}>${screen.kind === "failed" ? html`<a class="hb key" href=${hrefOf(route)}>Try again</a>` : null}<a class="hlink" href=${close}>${page ? "Back to " + name : "Close"}</a></${Nil}>${screen.kind === "gone" && kept.length ? html`<${Block} title="What you typed here">${kept.map((text, i) => html`<textarea key=${i} readonly rows="4" aria-label="What you typed here">${text}</textarea>`)}</${Block}>` : null}</div></div>`);

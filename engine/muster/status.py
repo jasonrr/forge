@@ -174,6 +174,9 @@ def ours(card, rec, file, now, presence=None):
     ask = None if why else track.reply_ask(replying)
     if a["state"] == "asking":
         asking = next((s for s in sessions if not s.get("gone") and s.get("state") == "asking"), {})
+        if (not approving and asking.get("agent") == "codex"
+                and (asking.get("ask") or {}).get("kind") == "approval" and not (asking.get("ask") or {}).get("held")):
+            a = {**a, "text": "Answer in terminal: " + a["text"]}
         if asking.get("session") and (asking.get("ask") or {}).get("held"):
             session = track.session_name({"session_id": asking["session"]})
             native = next((r for r in decisions.for_run_card(card)
@@ -193,7 +196,7 @@ def ours(card, rec, file, now, presence=None):
             "release": rel, "run_state": a["state"],
             "worktree_presence": presence, "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
             "chat": chat_of(rec, now, presence, terminal, no_inbox), **({"phase": phase} if phase else {}),
-            "approve": {"text": approving["ask"]["text"], "id": approving["ask"]["sha"]} if approving else None,
+            "approve": {"text": core.display(f"{approving['ask']['tool']}: {approving['ask']['command']}"), "id": approving["ask"]["sha"]} if approving else None,
             "reply": replying is not None and why is None, **({"reply_why": why} if why else {}), **({"ask": ask} if ask else {}), **({"deliveries": deliveries} if deliveries else {})}
 
 
