@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { fakeCore, fakeStream, seed } from "./fake.js";
-import { routeOf } from "./app/logic.js";
+import { actsHere, routeOf } from "./app/logic.js";
 
 const GENERAL = "assistant-general", RUN = "assistant-c1", WORKER = "ab12cd34";
 const track = "/w/feat-x", repo = "/r/forge";
@@ -142,12 +142,43 @@ test("Full access keeps its bound relay and cannot use the assistant routes for 
   assert.deepEqual(s.commands("assistant", "relay"), [["relay", "send", WORKER, "--text=Hi", "--track", track]]);
 });
 
+test("Needs you opens the waiting Sandboxed run's Chat outside Herdr, without starting anything", async () => {
+  for (const enabled of [true, false]) {
+    const s = setup({ enabled });
+    s.A.relays = () => [];
+    s.A.agents = () => [{ address: "t3", mux: "herdr-app", status: "idle", cwd: track, key: "claude" }];
+    s.A.offOf = () => null;
+    const files = s.store.get("forge.muster.").files;
+    Object.assign(s.run, { state: "waiting", runState: "asking", actor: "human", pr: null });
+    Object.assign(files.requests[0], { kind: "question", questions: [{ text: "What next?" }], choices: [["Stop the run"]] });
+    Object.assign(files.runs[1], { kind: "sandboxed", runState: "asking", actor: "human" });
+    const home = await s.json("/api/home", { repo });
+    const row = home.lanes.find((lane) => lane.key === "needs").rows.find((row) => row.key.includes(":c1:"));
+    assert.match(row.ask.requests[0].questions[0].html, /What next/);
+    assert.deepEqual(s.commands("assistant"), []);
+    const open = actsHere(row.acts, false).find((a) => a.label === "Open agent");
+    const { params } = routeOf(open.href);
+    assert.equal(params.tab, "chat");
+    const data = await s.json("/api/track", params);
+    if (enabled) assert.equal(data.chat.id, RUN);
+    else assert.match(data.chat.off, /disabled in Settings/);
+    assert.deepEqual(s.commands("assistant", "launch", "relay"), [["assistant", "info", "c1"]]);
+    assert.deepEqual(s.opened, []);
+    assert.deepEqual(s.focused, []);
+    const inside = actsHere(row.acts, true).find((a) => a.label === "Open agent");
+    assert.equal(inside.focus.key, row.key);
+    await s.req("/focus", inside.focus, "POST");
+    assert.deepEqual(s.focused, ["t3"]);
+  }
+});
+
 test("a Sandboxed row without a local worktree opens its own read-only Chat page", async () => {
   const s = setup();
   s.core.repos[0].data.worktrees.pop();
   const home = await s.json("/api/home");
   const row = home.lanes.flatMap((lane) => lane.rows).find((row) => row.key.includes(":c1:"));
   assert.ok(row.href);
+  assert.equal(actsHere(row.acts, false).find((a) => a.label === "Open agent").href, row.href);
   const { params } = routeOf(row.href);
   assert.equal(params.tab, "chat");
   const data = await s.json("/api/track", params);

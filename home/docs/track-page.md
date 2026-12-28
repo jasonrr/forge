@@ -176,6 +176,8 @@ Chat activity. Each connection starts with empty history and a hidden `#live` af
 
 ## The agent link: Open agent
 
+In Needs you, expand a Sandboxed question to see Open agent beside the answer form. Inside Herdr it focuses the worker when its terminal is available. In a browser it opens the run’s Chat tab, including when the worktree is missing. The tab shows the reason if the assistant is unavailable. Visiting it only reads the conversation.
+
 `look` reads `forge.track` and `forge.track-owner` from `hc get <address> --json`. It uses the label when the proof names the same path and matches the foreground PID and process start time. The relay registry's `track` is the checkout the relay explicitly owns. `cwd` is its adapter launch folder. `relayOf` joins the relay to its track, and Every relay Chat action passes that track back to the engine as a precondition.
 
 Open agent goes to the `focus` of the file that lists the agent ([Start](start.md)). For a Rex agent it brings the block to the front (`multiplexers/rex.py focus`). For Orca it runs `orca terminal switch`, which asks an Orca window to show the terminal. For tmux it runs `switch-client` on the client that was used last (`multiplexers/tmux.py focus`), and for the Herdr TUI `herdr agent focus`: both change what an attached terminal shows and do not bring that terminal's window forward. With no terminal attached, tmux refuses and the Herdr TUI answers ok with nothing to see. `focus` in `herdr-app.js` puts the label `forge.open=<milliseconds>` on the terminal with `hc label` and then runs `agent.focus`; one of the two is enough. Nothing clears the label because more than one window can read it.

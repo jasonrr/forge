@@ -95,7 +95,8 @@ export const removeAct = (a, o) => (o?.remove && a?.post === "/next" ? { label: 
 export const actOf = (lane, row, { up, why = NO_OPENER, tab = up ? null : why, ...at }) => { const a = stepOf(lane, row, at); return offAct(a, a?.post === "/focus" ? tab : up ? null : why); };
 function stepOf(lane, row, { here, started = () => false, agents = null }) {
   const a = rowAction(lane, row, here), s = a.step;
-  if (a.ask === "answer" || !s) return null;
+  const waitingWorker = row.run?.kind === "sandboxed" && s?.kind === "tab" && row.requests?.some((q) => q.kind === "question");
+  if (!s || (a.ask === "answer" && !waitingWorker)) return null;
   const once = (key, v, what) => (started(key, what) ? { label: "Started", done: true } : v);
   const how = WEB_STEPS[s.kind];
   if (how === "link") return s.kind === "issue" ? once(`issue:${s.root}#${s.issue}`, { label: s.label, href: `/start?repo=${encodeURIComponent(s.root)}&issue=${s.issue}` })
@@ -317,7 +318,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const kinds = core.agentList(null) ?? [];
     return kinds.some((a) => a.why) && !kinds.some((a) => a.installed) ? NONE_PROVEN : null;
   };
-  const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: !ownOff(), why: ownOff(), tab: tabOff(lane, row, here, A.agents(null)), started, agents: A.agents(null), extra, chat: here && row.item?.path && hasChat(row) ? trackHref(here.root, row.item.path, "chat") : null });
+  const rowActs = (lane, row, here, extra = {}) => {
+    const agents = A.agents(null), chat = chatHref(row, here);
+    const acts = actsOf(lane, row, { here, up: !ownOff(), why: ownOff(), tab: tabOff(lane, row, here, agents), started, agents, extra, chat });
+    if (chat && assistantScope(row) && !row.run.stop && (!row.item.path || row.requests?.some((q) => q.kind === "question")) && !acts.some((a) => a.label === OPEN_AGENT))
+      acts.unshift({ label: OPEN_AGENT, cls: "btn", href: chat });
+    return acts;
+  };
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
@@ -331,6 +338,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const chatOf = (row) => { const r = relayOf(row); return r && r.state !== "gone" ? r : termOf(row) ?? r; }; // a live relay wins when a track has both; an ended one does not hide the terminal chat
   const assistantScope = (row) => row?.run?.kind === "sandboxed" ? row.run.card : null;
   const runChat = (row) => { const scope = assistantScope(row); return scope ? "run:" + scope : null; };
+  const chatHref = (row, here) => {
+    if (!row.item || releaseOf(row.item)) return null;
+    if (here && row.item?.path && (assistantScope(row) || hasChat(row))) return trackHref(here.root, row.item.path, "chat");
+    return runChat(row) ? trackHref(here?.root ?? "", runChat(row), "chat") : null;
+  };
   // A run without a local worktree can show its chat. Its address is never resolved by the worktree actions.
   const chatTrackOf = (here, path) => {
     if (path?.startsWith("run:")) {
@@ -406,7 +418,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (issues) core.homeIssues(call, () => here);
     const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: HOWS.some((how) => A.up(how)), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
     if (!quiet) tell(null);
-    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here && !releaseOf(row.item) ? trackHref(here.root, row.item.path) : runChat(row) && !releaseOf(row.item) ? trackHref(here?.root ?? "", runChat(row), "chat") : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub", root: rootOf(row, here),
+    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, t: factsOf(lane, row, repos), title: row.title, href: row.item?.path && here && !releaseOf(row.item) ? trackHref(here.root, row.item.path) : runChat(row) ? chatHref(row, here) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub", root: rootOf(row, here),
       card: row.item?.problem ? { parts: problemParts(row.item.problem.text) } : null, deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
     const lanes = view.lanes.map((lane) => ({ key: lane.key, rows: lane.rows.map(rowData(lane)) }));
     const facts = lanes.flatMap((l) => l.rows.map((r) => r.t));
