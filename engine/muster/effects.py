@@ -282,14 +282,8 @@ def stop_sessions(card, args, n):
         mirror_only = {**launch, "pane": mirror_pane} if mirror_pane and mirror is None else None
         if mirror_only:
             records.append(mirror_only)
-        errors = []
-        for rec in records:
-            saved = {**rec, **launch, "pane": mirror_pane} if rec is mirror else rec
-            try:
-                stopping.close_session(saved)
-            except (core.CommandError, RuntimeError, OSError) as error:
-                errors.append(f"{saved.get('role', 'session')} {saved.get('pane')}: {error}")
-                continue
+
+        def forget(rec, saved):
             if saved.get("settings"):
                 pi.forget(runs.run_dir(card), saved["settings"])
             if rec is state.get("orchestrator"):
@@ -299,11 +293,31 @@ def stop_sessions(card, args, n):
             pipeline.save(card, state)
             if rec is mirror or rec is mirror_only:
                 runs.patch(card, launch={**launch, "pane": None}, pane=None)
+
+        deferred = []
+        errors = []
+        failure = stopping.Unconfirmed
+        for rec in records:
+            saved = {**rec, **launch, "pane": mirror_pane} if rec is mirror else rec
+            try:
+                stopping.close_session(saved, archive=args.get("archive", False))
+            except (core.CommandError, RuntimeError, OSError) as error:
+                if not isinstance(error, stopping.Unconfirmed):
+                    failure = RuntimeError
+                errors.append(f"{saved.get('role', 'session')} {saved.get('pane')}: {error}")
+                continue
+            if args.get("archive"):
+                deferred.append((rec, saved))  # a live sibling can still refuse Archive
+            else:
+                forget(rec, saved)
         if errors:
-            raise RuntimeError("; ".join(errors))
+            raise failure("; ".join(errors))
+        for rec, saved in deferred:
+            forget(rec, saved)
     else:
         launch = run.get("launch") or {}
-        stopping.close_session({**launch, "pane": launch.get("pane") or run.get("pane")})
+        stopping.close_session({**launch, "pane": launch.get("pane") or run.get("pane")},
+                              archive=args.get("archive", False))
         pi.forget(runs.run_dir(card))
         runs.patch(card, launch={**launch, "pane": None}, pane=None)
 

@@ -154,6 +154,7 @@ MOVES = [
     ("not-live", "gone", "The failed deploy was settled and the cleanup pass ran."),
     ("not-released", "gone", "The cleanup pass's own rules."),
     ("live", "gone", "The cleanup pass's own rules."),
+    ("working", "merged", "Pipeline only. " + MERGED_OUTSIDE + " The sessions and step end."),
     ("finished", "merged", MERGED_OUTSIDE),
     ("finished-skipped", "merged", MERGED_OUTSIDE),
     ("revising", "merged", MERGED_OUTSIDE),
@@ -521,23 +522,26 @@ WHY = {
 }
 
 
-def recording(whole):
+def recording(whole, *, full_access=False):
     """Who acts and why while a saved Record it move is unfinished."""
     pending = (whole or {}).get("next") or {}
     if pending.get("to") != "recorded":
         return None
+    action = "recover it" if full_access else "recover it or archive it"
     if "record_check" not in pending["effects"] or "record_check" in pending["done"]:
         if pending["tries"] >= TRIES:
-            return "human", "could not finish Record it: recover it or archive it"
+            return "human", f"could not finish Record it: {action}"
         return "engine", "finishing Record it"
     if pending["tries"] >= TRIES:
-        return "human", "recording engine check facts failed: recover it or archive it"
+        return "human", f"recording engine check facts failed: {action}"
     return "engine", ("retrying publication of engine check facts" if pending["tries"]
                       else "recording engine check facts")
 
 
 def fallback_recording(requests, change, run):
     """The answered fallback's frozen publication is still due."""
+    from . import track
+
     deploy = (change or {}).get("deploy") or {}
     for req in requests:
         if req["id"] == deploy.get("request") and req["status"] == "answered":
@@ -545,7 +549,8 @@ def fallback_recording(requests, change, run):
             if not req.get("record") and not tries:
                 continue
             return recording({"next": {"to": "recorded", "effects": ["record_check"],
-                                       "done": ["record_check"] if req.get("outcome") else [], "tries": tries}})
+                                       "done": ["record_check"] if req.get("outcome") else [], "tries": tries}},
+                             full_access=track.is_ours(run))
     return None
 
 
@@ -876,6 +881,10 @@ def finish(card):
                 if kind == "once":
                     pending["inflight"] = name  # it may have happened: at most once
                 if stop_rid == stopping.rid_of(card):
+                    if name == "stop_sessions" and isinstance(error, stopping.Unconfirmed):
+                        pending["unconfirmed"] = pending.get("unconfirmed", 0) + 1
+                    else:
+                        pending.pop("unconfirmed", None)
                     stopping.phase(stop_rid, "failed", pending["error"])
                 write_state(card, next=pending)
                 if pending["tries"] >= TRIES:
@@ -1084,7 +1093,7 @@ def outside(card):
     merged. Closed, or a newer pull request on the branch, has no row in MOVES (#413 #441 #458 #225): a run problem,
     and the stored state stays; it is cleared once the pull request is open again. An end state is skipped, except one
     of ENDED_ASKS (a stopped run whose draft a person merged, #499): read every tenth minute, and only a merge acts (its
-    draft closed is how it ends)."""
+    draft closed is how it ends). A working pipeline also acts only on a merge, at the ordinary cadence."""
     from . import core, decisions, publish, pulls, release, runs  # lazy: see told_path
 
     state = stored(card)
@@ -1097,7 +1106,8 @@ def outside(card):
         return  # a move cut off: settle finishes it first
     run = runs.load(card)
     queued = state["name"] == "merging" and facts(read(card))["build"] == "queued"  # never during a Merge tap
-    url = release.pr_of(card, run) if state["name"] in ASKS + ENDED_ASKS or queued else None
+    working = state["name"] == "working" and run.get("pipeline")
+    url = release.pr_of(card, run) if state["name"] in ASKS + ENDED_ASKS or queued or working else None
     if not url:
         return
     now = time.time()
@@ -1122,13 +1132,19 @@ def outside(card):
         if again is None or again.get("name") != state["name"] or again.get("next") is not None:
             return found
         if mine["state"] == "MERGED":
-            if move(card, "merged", {"url": mine["url"], "head": mine.get("headRefOid"), "base": mine.get("baseRefName")},
-                    ["note_merged"]):
+            args = {"url": mine["url"], "head": mine.get("headRefOid"), "base": mine.get("baseRefName")}
+            names = ["note_merged"]
+            if working:
+                if mine.get("url") != url or release.pr_of(card, runs.load(card)) != url:
+                    return found
+                args.update(close_orchestrator=True, patch={"step": None})
+                names = ["close_sessions", "save_step", "note_merged"]
+            if move(card, "merged", args, names):
                 clear(card, "refused", what=OUTSIDE_ROW)
         elif queued:
             queue_ended(card, mine)
-        elif ended:
-            return found  # a stopped run's draft closed, or a newer pull request: the run is meant to end
+        elif ended or working:
+            return found  # only a merge acts on a working or stopped run's draft
         elif newest["number"] != number:
             problem(card, "refused", f"pull request {newest['number']} {newest['state']} {OUTSIDE}: a newer pull request is "
                                      "on the branch; archive the run", what=OUTSIDE_ROW)

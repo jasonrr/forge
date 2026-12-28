@@ -243,7 +243,8 @@ def test_a_registered_canonical_alias_is_unavailable_until_restored(machine, tre
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "Bash"])
 @pytest.mark.parametrize("held", [True, False])
 def test_subagent_activity_preserves_asking(machine, tool, held):
-    link = {"card": "t_abc123"}
+    link = {"card": "t_abc123", "kind": track.KIND}
+    core.save_json(runs.run_dir(link["card"]) / "run.json", link)
     payload = {"session_id": "native", "tool_name": tool, "tool_input": {}}
     track.hooked(link, "ask", payload, bridged=held)
     path = track.session_dir(link["card"]) / f'{track.session_name(payload)}.json'
@@ -492,3 +493,57 @@ def test_return_to_separate_git_dir_main(machine, tree, tmp_path, monkeypatch):
     assert track.bind_native("orca", "p", "codex", 42, tree["wt"])
     assert track.bind_native("orca", "p", "codex", 42, main)
     assert track.resolve_binding("orca", "p", "codex", 42) == ("bound", str(main.resolve()))
+
+
+@pytest.mark.parametrize("damage", ["nonce", "missing", "backlink", "clone", "card", "no_link"])
+def test_move_requires_matching_identity(machine, tree, damage):
+    wt = tree["wt"]
+    card = track.make(wt)
+    admin = track.git_path(wt, "--absolute-git-dir")
+    new = wt.with_name("new")
+    sh("git", "-C", tree["main"], "worktree", "move", wt, new)
+    if damage == "nonce":
+        (admin / "muster-card.nonce").write_text("wrong")
+    elif damage == "missing":
+        (admin / "muster-card.nonce").unlink()
+    elif damage == "no_link":
+        (admin / core.CARD_FILE).unlink()
+    elif damage == "backlink":
+        (admin / "gitdir").write_text(str(wt / ".git"))
+    elif damage == "clone":
+        other = wt.with_name("other")
+        sh("git", "clone", tree["main"], other)
+        core.save_json(runs.run_dir(card) / "run.json", runs.load(card) | {"clone": str(other)})
+    else:
+        core.save_json(admin / core.CARD_FILE, {"kind": track.KIND, "card": "t_0000f001"})
+    assert track.make(new) is None
+    assert runs.load(card)["worktree"] == str(wt)
+    assert machine["made"] == [card]
+
+
+def test_archiving_a_replacement_keeps_the_old_tree_removed(machine, tree):
+    wt = tree["wt"]
+    old = runs.load(track.make(wt))
+    sh("git", "-C", tree["main"], "worktree", "remove", wt)
+    sh("git", "-C", tree["main"], "worktree", "add", wt, "feat/x")
+    new = track.make(wt)
+    assert track.worktree_presence(old) == "removed"
+    track.end(new, "archived")
+    assert track.worktree_presence(old) == "removed"
+    assert not track.owns_link(track.git_path(wt, "--absolute-git-dir"), str(wt), new)
+
+
+def test_a_torn_sibling_link_does_not_block_a_move(machine, tree, monkeypatch):
+    wt = tree["wt"]
+    card = track.make(wt)
+    sibling = wt.with_name("another")
+    sh("git", "-C", tree["main"], "worktree", "add", "-b", "feat/y", sibling)
+    track.make(sibling)
+    admin = track.git_path(sibling, "--absolute-git-dir")
+    (admin / core.CARD_FILE).write_text("{")
+    new = wt.with_name("new")
+    sh("git", "-C", tree["main"], "worktree", "move", wt, new)
+    iterdir = track.Path.iterdir
+    monkeypatch.setattr(track.Path, "iterdir", lambda path: iter(sorted(iterdir(path))))
+    assert track.make(new) == card
+    assert track.worktree_presence(runs.load(card)) == "available"

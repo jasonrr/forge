@@ -4417,17 +4417,20 @@ def test_fallback_record_stops_at_existing_retry_cap(deploying, not_live, monkey
     else:
         got = states.check(card, T0, confirm=False)
         actor, why = got[1], got[5]
-    assert (actor, why) == ("human", "recording engine check facts failed: recover it or archive it")
+    action_text = "recover it" if full_access else "recover it or archive it"
+    assert (actor, why) == ("human", f"recording engine check facts failed: {action_text}")
     assert decisions.load(req["id"])["status"] == "answered"
-    if action == "archive":
+    if full_access and action == "archive":
+        assert release.owns(card)
+        assert inbox.archive(Namespace(card=card)) == 1
+        assert not runs.load(card).get("retired")
+        assert decisions.load(req["id"])["status"] == "answered"
+    if action == "archive" and not full_access:
         assert inbox.archive(Namespace(card=card)) == 0
         release.rollbacks()
         assert len(calls) == states.TRIES
         assert decisions.load(req["id"])["status"] == "answered"  # existing release-request retention
-        if full_access:
-            assert runs.load(card)["retired"]["archived"]
-        else:
-            assert states.name_of(card) == "gone"
+        assert states.name_of(card) == "gone"
     else:
         monkeypatch.setattr(publish, "record_check", lambda *args: "https://github.com/o/r/issues/99")
         assert adhoc.recover(card) == 0
@@ -4474,7 +4477,8 @@ def test_fallback_record_completion_uses_same_cap_and_recovery(deploying, not_li
     else:
         got = states.check(card, T0, confirm=False)
         actor, why = got[1], got[5]
-    assert (actor, why) == ("human", "could not finish Record it: recover it or archive it")
+    action_text = "recover it" if full_access else "recover it or archive it"
+    assert (actor, why) == ("human", f"could not finish Record it: {action_text}")
     monkeypatch.setattr(release, stage, original)
     assert adhoc.recover(card) == 0
     assert decisions.load(req["id"])["status"] == "done"
@@ -4509,7 +4513,8 @@ def test_fallback_record_save_failure_recovers_same_request(deploying, not_live,
     else:
         got = states.check(card, T0, confirm=False)
         actor, why = got[1], got[5]
-    assert (actor, why) == ("human", "recording engine check facts failed: recover it or archive it")
+    action_text = "recover it" if full_access else "recover it or archive it"
+    assert (actor, why) == ("human", f"recording engine check facts failed: {action_text}")
     launches = len(deploying.launches)
     monkeypatch.setattr(decisions, "transition", original)
     assert adhoc.recover(card) == 0

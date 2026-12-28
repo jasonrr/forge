@@ -199,6 +199,8 @@ def follow_states(rec):
                 if state.get("next") is not None:  # the state kernel owns pending effects
                     continue
                 name = state.get("name")
+                if name == "working":  # only the pipeline can end its sessions and step on a merge
+                    continue
                 if name not in (None, to):
                     # enrolled after the deploy that carried it ended: the run goes through releasing, as its change did
                     if not states.legal(name, to) and states.legal(name, "releasing") and states.legal("releasing", to):

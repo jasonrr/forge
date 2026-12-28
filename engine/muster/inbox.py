@@ -433,7 +433,7 @@ def end_asks(card):
             decisions.transition(req["id"], ("open",), "stale", outcome="The run is archived.")
 
 
-def end_run(card):
+def end_run(card, *, archive=False):
     """End a Sandboxed run for good: it moves to gone from any state (states.MOVES, "any" to "gone"), its sessions
     close, and its wait and its open requests end. None once the run is gone (also when it was gone already: nothing
     runs twice), else why it is not. `muster archive` and cleanup's Back up and remove (cleanup.answered) call it."""
@@ -453,6 +453,8 @@ def end_run(card):
             end_asks(card)  # a kill came between the move and this
             return None
         with states.lock(card, 10):  # re-entrant: move takes it again
+            if archive and stopping.pending(card):
+                stopping.advance(card, archive=True)
             if stopping.pending(card):
                 return f"{card}: finish Stop before archiving the run"
             if pipeline.exists(card):  # the orchestrator's pane is no step's session: leave and halt close it the same way
@@ -498,13 +500,14 @@ def archive(args):
         for file in files:
             file.unlink(missing_ok=True)
     elif status.sandboxed(run):
-        why = end_run(card)
+        why = end_run(card, archive=True)
         if why:
             return fail(why, 1)
     else:  # a Full access run, or a record of the old builder: nothing of it runs here
         try:
             if track.is_ours(run):
-                track.end(card, "archived by hand", wait=decisions.TAP_WAIT)  # a Stop's read holds the run for seconds
+                if why := track.end(card, "archived by hand", wait=decisions.TAP_WAIT):
+                    return fail(why, 1)
             else:
                 with launcher.launch_lock(runs.run_dir(card)):
                     cleanup.mark_retired(card, "archived by hand", archived=True)

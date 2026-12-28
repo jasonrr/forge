@@ -335,11 +335,13 @@ def test_an_answer_waits_in_the_same_hook_while_the_worktree_is_unavailable(card
                     break
             else:
                 raise AssertionError("No heartbeat from the original hook")
-            if finish == "archive":
-                assert cli.standalone(["archive", card["card"]]) == 0
-            elif finish == "restore":
+            if finish == "restore":
                 moved.rename(tree["wt"])
             else:
+                if finish == "archive":
+                    assert cli.standalone(["archive", card["card"]]) == 1
+                    after = decisions.load(req["id"])
+                    assert after["status"] == "answered" and after["delivery"] == current["delivery"]
                 bridge.TERMINATED.append(True)
             seen.update(req)
         except Exception as error:
@@ -351,7 +353,9 @@ def test_an_answer_waits_in_the_same_hook_while_the_worktree_is_unavailable(card
     thread.join()
     assert not failures
     req = decisions.load(seen["id"])
-    output = capsys.readouterr().out
+    output, errors = capsys.readouterr()
+    if finish == "archive":
+        assert "open-agent" in errors
     if finish == "restore":
         assert req["delivery"]["phase"] == "delivered"
         assert output.count("hookSpecificOutput") == 1

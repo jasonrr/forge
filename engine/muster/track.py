@@ -173,7 +173,7 @@ def worktree_presence(run):
                 registered = multiplexers.git_worktrees(clone, strict=True)
                 if (Path(registered[0]["path"]).resolve() == clone.resolve()
                         and all(Path(entry["path"]).resolve() != canonical for entry in registered)
-                        and complete_registry(clone, len(registered))):
+                        and complete_registry(clone, len(registered)) and not moved(run)):
                     try:
                         tree.lstat()
                     except FileNotFoundError:
@@ -185,14 +185,19 @@ def worktree_presence(run):
             tree_common = git_path(tree, "--git-common-dir").resolve()
             if top != canonical or tree_common != common or git_dir == common:
                 return "unavailable"
-            backlink = os.fsdecode((git_dir / "gitdir").read_bytes().removesuffix(b"\n"))
             # The branch is not compared: the card and nonce name this worktree, and one on a detached HEAD or another
             # branch (a finished track) is still on disk.
-            if (git_dir / backlink).resolve() != (canonical / ".git").resolve():
+            if not points_back(git_dir, canonical):
                 return "unavailable"
             link = json.loads((git_dir / core.CARD_FILE).read_text())
-            if link.get("card") == card and (git_dir / "muster-card.nonce").read_text().strip() == nonce:
+            current = (git_dir / "muster-card.nonce").read_text().strip()
+            if link.get("card") == card and current == nonce:
                 return "available"
+            if is_ours(link) and link["card"] != card and current and current != nonce:
+                replacement = runs.load(link["card"])
+                if (same_tree(replacement, git_dir, top, link["card"], current)
+                        and replacement.get("worktree") == str(top) and not moved(run)):
+                    return "removed"
     except core.CommandTimeout:
         return "unknown"
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, core.CommandError):
@@ -200,10 +205,28 @@ def worktree_presence(run):
     return "unavailable"
 
 
-def moved(run):
+def moved(run, git_dir=None):
     """Whether git still holds the run's worktree at another path: `git worktree move` keeps the git dir, and its nonce."""
     common = git_path(Path(run.get("clone") or run["launch"]["clone"]), "--git-common-dir")
-    return any(file.read_text().strip() == run["nonce"] for file in common.glob("worktrees/*/muster-card.nonce"))
+    if git_dir is not None:
+        return (git_dir.parent == common / "worktrees"
+                and (git_dir / "muster-card.nonce").read_text().strip() == run["nonce"])
+    try:
+        entries = list((common / "worktrees").iterdir())
+    except FileNotFoundError:
+        return False
+    for admin in entries:
+        try:
+            if (admin / "muster-card.nonce").read_text().strip() == run["nonce"]:
+                return True
+        except FileNotFoundError:
+            pass
+        try:
+            if json.loads((admin / core.CARD_FILE).read_text()).get("card") == run["card"]:
+                return True
+        except FileNotFoundError:
+            pass
+    return False
 
 
 def branch_refusal(run):
@@ -1133,6 +1156,16 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
     """Record one hook event of one session of the run; always 0. closed: this event ended the session's held dialog
     (bridge.settle). held: a held dialog of the session is still open after it. bridged: this ask is held as a request
     (bridge.wait), so the request says whether its dialog is still open."""
+    from . import stopping
+
+    # Serialize with end's final check, without waiting for the sweep's GitHub read.
+    with stopping.locked(link["card"]):
+        if runs.load(link["card"]).get("retired"):
+            return 0
+        return _hooked(link, event, payload, closed, held, bridged)
+
+
+def _hooked(link, event, payload, closed, held, bridged):
     path = session_dir(link["card"]) / f"{session_name(payload)}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + ".lock"), "w") as lock:
@@ -1319,15 +1352,26 @@ def git_path(cwd, flag):
     return path
 
 
+def points_back(git_dir, top):
+    backlink = os.fsdecode((git_dir / "gitdir").read_bytes().removesuffix(b"\n"))
+    return (git_dir / backlink).resolve() == (Path(top) / ".git").resolve()
+
+
+def same_tree(run, git_dir, top, card, nonce):
+    return (isinstance(run, dict) and is_ours(run) and bool(nonce)
+            and (run.get("card"), run.get("nonce")) == (card, nonce)
+            and git_dir.resolve().parent == Path(run.get("clone") or run["launch"]["clone"]).resolve() / ".git" / "worktrees"
+            and points_back(git_dir, top))
+
+
 def owns_link(git_dir, top, card):
     """Check that a Full access link names the record for this Git worktree."""
     try:
         run = runs.load(card)
         nonce = (git_dir / "muster-card.nonce").read_text().strip()
-    except (OSError, ValueError, TypeError):
+        return same_tree(run, git_dir, top, card, nonce) and "retired" not in run and run.get("worktree") == top
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
         return False
-    return (isinstance(run, dict) and is_ours(run) and bool(nonce)
-            and (run.get("card"), run.get("worktree"), run.get("nonce")) == (card, top, nonce))
 
 
 def make(cwd):
@@ -1352,11 +1396,11 @@ def make(cwd):
         if known is not None:
             if known.get("kind") != KIND:  # an issue run's link
                 return None
-            if owns_link(git_dir, top, card):
+            if known.get("worktree") == top and owns_link(git_dir, top, card):
                 return card
         clone = common.parent
         origin = git(clone, "remote", "get-url", "origin")
-    except (core.CommandError, ValueError):
+    except (core.CommandError, ValueError, OSError):
         return None
     match = adhoc.ORIGIN.search(origin)
     if not match:
@@ -1367,10 +1411,32 @@ def make(cwd):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if nonce_file.is_file():
             nonce = nonce_file.read_text().strip()
-            if nonce and (recovered := own_run(repo, top, nonce)):
-                card, run = recovered
-                core.save_json(link, {key: run[key] for key in ("card", "repo", "title", "worktree", "base", "branch", "kind")})
-                return card
+            if nonce and (recovered := own_run(repo, top, nonce, include_moved=True)):
+                card, _ = recovered
+                try:
+                    with launcher.launch_lock(runs.run_dir(card)):
+                        run = runs.load(card)
+                        if "retired" in run or not same_tree(run, git_dir, top, card, nonce_file.read_text().strip()):
+                            return None
+                        if run["worktree"] != top:
+                            if (not moved(run, git_dir) or json.loads(link.read_text())["card"] != card
+                                    or git_path(top, "--absolute-git-dir") != git_dir):
+                                return None
+                            run["worktree"] = run["launch"]["path"] = top
+                            core.save_json(runs.run_dir(card) / "run.json", run)
+                        fields = ("card", "repo", "title", "worktree", "base", "branch", "kind")
+                        core.save_json(link, {key: run[key] for key in fields})
+                        return card
+                except (launcher.LaunchFailure, OSError, ValueError, KeyError, TypeError, core.CommandError):
+                    return None
+        if known:
+            try:
+                previous = runs.load(known["card"])
+                if ("retired" not in previous
+                        or not same_tree(previous, git_dir, top, known["card"], nonce_file.read_text().strip())):
+                    return None
+            except (OSError, ValueError, KeyError, TypeError):
+                return None
         try:
             branch = git(cwd, "branch", "--show-current")
         except core.CommandError:
@@ -1532,6 +1598,13 @@ def closed_before(pr, made):
         return False
 
 
+@contextlib.contextmanager
+def pr_lock(path):
+    with open(path.with_name("pr.json.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def reread(card):
     """Mark the saved pull request reading old, so the next sweep reads GitHub again. Never raises OSError: a save that
     fails (a full disk, an unwritable run folder) is logged, and a log that fails too (the same full disk) is dropped.
@@ -1539,7 +1612,8 @@ def reread(card):
     path = runs.run_dir(card) / "pr.json"
     if path.exists():
         try:
-            core.save_json(path, {**pr_of(card), "at": 0, "tried": 0})
+            with pr_lock(path):
+                core.save_json(path, {**pr_of(card), "at": 0, "tried": 0})
         except OSError as error:
             with contextlib.suppress(OSError):  # the log is on the same disk
                 core.log("track", f"{card}: pull request reread not saved: {error}")
@@ -1577,18 +1651,27 @@ def read_pr(run, now, force=False, presence=None):
                    default=None)
         if done:
             got["last_merged"] = {"number": done["number"], "url": done["url"]}
-        newer = pr_of(card)
-        if (newer.get("at") or 0) > now:  # a Stop's read ended while this one (muster status, under no lock) ran
-            return newer, 1
-        core.save_json(path, got)
-        return got, 1
     except (OSError, ValueError, KeyError, TypeError, AttributeError, core.CommandError) as error:
-        core.log("track", f"{card}: pull request unreadable: {error}")
+        got = None
+        with contextlib.suppress(OSError):
+            core.log("track", f"{card}: pull request unreadable: {error}")
     try:
-        core.save_json(path, {**saved, "tried": now})
+        with pr_lock(path):
+            saved = pr_of(card)
+            if (saved.get("at") or 0) > now:
+                return saved, 1
+            if got is None:
+                if (saved.get("tried") or 0) >= now:
+                    return saved, 1
+                got = {**saved, "tried": now}
+            elif (saved.get("tried") or 0) > now:
+                got["tried"] = saved["tried"]
+            core.save_json(path, got)
+            return got, 1
     except OSError as error:
-        core.log("track", f"{card}: pull request try not saved: {error}")
-    return saved, 1
+        with contextlib.suppress(OSError):
+            core.log("track", f"{card}: pull request reading not saved: {error}")
+        return saved, 1
 
 
 def read_at_stop(card):
@@ -1619,14 +1702,14 @@ def records(retired=False):
             yield file.parent.name, run
 
 
-def own_run(repo, top, nonce):
+def own_run(repo, top, nonce, *, include_moved=False):
     """Find the live record for this worktree when its link is missing or torn."""
     from . import status
 
     omitted = []
     for card, run, _ in status.records(omitted):
-        if (is_ours(run) and not run.get("retired")
-                and (str(run.get("repo", "")).lower(), run.get("worktree"), run.get("nonce")) == (repo.lower(), top, nonce)):
+        if (is_ours(run) and "retired" not in run and (include_moved or run.get("worktree") == top)
+                and (str(run.get("repo", "")).lower(), run.get("nonce")) == (repo.lower(), nonce)):
             return card, run
     if omitted:
         raise core.LaunchError("The run list could not be read completely")
@@ -1645,15 +1728,73 @@ def fill(now, most, presences=None):
             runs.log(f"{card} status pull request: {error}")
 
 
-def end(card, reason, wait=0):
+def open_session(saved):
+    return isinstance(saved, dict) and not saved.get("ended") and not saved.get("gone")
+
+
+def any_open(card):
+    for path in session_dir(card).glob("*.json"):
+        saved = json.loads(path.read_text())
+        if not isinstance(saved, dict):
+            continue
+        if open_session(saved) or saved.get("unknown"):
+            return True
+        # /clear ends the session while its agent can still be running.
+        pid = saved.get("pid")
+        if saved.get("ended") and not saved.get("gone") and type(pid) is int and pid > 0:
+            if alive(pid, saved.get("started")) is not False:
+                return True
+    return False
+
+
+def end_sessions(card, now):
+    """The worktree is gone. End only its session records, never a process that may have replaced the agent."""
+    for path in sorted(session_dir(card).glob("*.json")):
+        with open(path.with_name(path.name + ".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            saved = json.loads(path.read_text())
+            if not open_session(saved):
+                continue
+            saved.update(ended=True, state="stopped", ask=None, at=now)
+            saved.pop("helper_asks", None)
+            saved.pop("stop_at", None)
+            drop_running(saved)
+            core.save_json(path, saved)
+            journal.write(card, "ended", at=now, session=saved.get("session") or path.stem, ended=True, by="sweep")
+            launcher.session_ended(runs.run_dir(card), {"session_id": saved.get("session")}, at=now)
+
+
+def end(card, reason, wait=0, *, removed_at=None):
     """End a run that is over: run.json "retired", its local requests ended, then "retired" "archived", which ends it
     for good (records(), adhoc.branch_holder, status.over). Removes nothing outside runs/<card>/: no worktree, branch or
-    terminal. Raises launcher.LaunchFailure while another step holds the run, after `wait` seconds."""
+    terminal. Returns a refusal or None. Raises launcher.LaunchFailure while another step holds the run, after `wait` seconds."""
     from . import cleanup, decisions, inbox, stopping  # lazy: all import runs
 
     with launcher.launch_lock(runs.run_dir(card), wait=wait):  # mark_retired writes run.json under it
+        run = runs.load(card)
+        retired = run.get("retired") or {}
+        if retired.get("archived"):
+            return
+        refusal = f"{card}: open-agent — an agent may still be open. End the session before archiving."
+        waiting = f"{card}: waiting for a release or a final pull request reading. Try again later."
+        if retired:
+            reason = retired["reason"]
+        elif removed_at is None:
+            if any_open(card):
+                return refusal
+            if unsettled(card, run, time.time()):
+                return waiting
         with stopping.locked(card):
-            if cleanup.mark_retired(card, reason):
+            if not retired:
+                if removed_at is None and any_open(card):  # a hook may have arrived during the release check
+                    return refusal
+                # Status can save a merge without the launch lock. Keep its writer out through the first mark.
+                with pr_lock(runs.run_dir(card) / "pr.json"):
+                    if release_pending(card, run, pr_of(card)):
+                        return waiting
+                    if removed_at is not None:
+                        end_sessions(card, removed_at)
+                    cleanup.mark_retired(card, reason)
                 with contextlib.suppress(Exception):  # the journal never stops a retire
                     at = time.time()
                     journal_pr(card, at)
@@ -1785,7 +1926,8 @@ def carry(card, run):
     with launcher.launch_lock(runs.run_dir(card)):  # mark_retired and runs.patch write run.json under it
         if old.get("status") == "archived" and not (runs.load(card).get("retired") or {}).get("archived"):
             if is_ours(run):
-                end(card, "archived by hand")  # the same lock again: it is re-entrant in one thread
+                if why := end(card, "archived by hand"):
+                    return why
             else:  # the old builder's record: nothing runs, so its retirement alone
                 cleanup.mark_retired(card, "archived by hand", archived=True)
         runs.patch(card, carried=True)
@@ -1800,36 +1942,37 @@ def next_made(card, run):
                 and (r.get("made") or 0) > (run.get("made") or 0)), default=None)
 
 
-def unsettled(card, run, now):
-    """Whether a run whose worktree is gone stays: the release of a pull request it merged is not settled (release.owns),
-    or the last one is merged and not taken in yet (release.awaited). When its reading says neither, a run in a
-    repository that releases (release.follows) waits for one read of GitHub before it is retired: a pull request can
-    open and merge, and the worktree go, after the last reading (#592). While GitHub cannot be read the run stays, as a
-    row in Done, and the next sweep reads again."""
+def release_pending(card, run, pr):
     from . import release  # lazy: release imports status, which imports this module
 
-    def waits(pr):
-        merged = merged_of(pr)
-        return release.owns(card) or bool(merged and release.awaited(card, run["repo"], merged["number"]))
+    merged = merged_of(pr)
+    # Enrollment can move the merge from awaited to owned between these reads.
+    return bool(merged and release.awaited(card, run["repo"], merged["number"])) or release.owns(card)
 
-    pr = pr_of(card)
-    if waits(pr):
+
+def unsettled(card, run, now):
+    """Keep a run for an outstanding release or an unreadable final reading. Even a repository that never
+    releases can have a merge between the cached reading and removal of the worktree."""
+    if release_pending(card, run, pr_of(card)):
         return True
-    if not release.follows(run["repo"]) or pr.get("at") == now:
-        return False
     pr, asked = read_pr(run, now, force=True)
-    return bool(asked and pr.get("at") != now) or waits(pr)
+    # A status read newer than the sweep can still predate the removal and displace this final read.
+    return bool(asked and pr.get("at") != now) or release_pending(card, run, pr)
 
 
-def retire_removed(card, run, now, reason, presence=None):
-    if (presence or worktree_presence(run)) != "removed" or unsettled(card, run, now):
+def retire_removed(card, run, now, reason, presence=None, held=None):
+    if (presence or worktree_presence(run)) != "removed":
         return False
     with launcher.launch_lock(runs.run_dir(card)):
         current = runs.load(card)
-        if not is_ours(current) or (current.get("retired") or {}).get("archived") or worktree_presence(current) != "removed":
+        if not is_ours(current) or (current.get("retired") or {}).get("archived"):
             return False
-        end(card, reason)
-    return True
+        if not current.get("retired"):
+            if held is None:
+                held = unsettled(card, current, now)
+            if held or worktree_presence(current) != "removed":
+                return False
+        return end(card, reason, removed_at=now) is None
 
 
 PR_FACTS = ("state", "number", "url", "head", "done", "total", "last_merged")
@@ -1863,8 +2006,15 @@ def sweep(now=None):
                 run = runs.load(card)
                 if not is_ours(run) or (run.get("retired") or {}).get("archived"):
                     continue
+                if retired := run.get("retired"):
+                    end(card, retired["reason"])
+                    continue
                 presence = worktree_presence(run)
-                read_pr(run, now, presence=presence)
+                held = None
+                if presence == "removed":
+                    held = unsettled(card, run, now)
+                else:
+                    read_pr(run, now, presence=presence)
                 for path in sorted(session_dir(card).glob("*.json")):
                     try:
                         gone(card, path, now)
@@ -1878,7 +2028,7 @@ def sweep(now=None):
                     ask_merge(card, run, pr_of(card))
                 if req := progress.build_request(card):  # its checks, so the request and the row say what a tap would meet
                     decisions.read_checks(req, now)
-                if not retire_removed(card, run, now, "worktree gone", presence) and row["state"] == "ended":
+                if not retire_removed(card, run, now, "worktree gone", presence, held) and row["state"] == "ended":
                     journal_state(card, now, row)
         except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything
             runs.log(f"{card} track sweep: {error}")
