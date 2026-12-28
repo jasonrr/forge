@@ -195,9 +195,11 @@ def worktree_presence(run):
             current = (git_dir / "muster-card.nonce").read_text().strip()
             if link.get("card") == card and current == nonce:
                 return "available"
-            if (is_ours(link) and link["card"] != card and current and current != nonce
-                    and owns_link(git_dir, str(top), link["card"]) and not moved(run)):
-                return "removed"
+            if is_ours(link) and link["card"] != card and current and current != nonce:
+                replacement = runs.load(link["card"])
+                if (same_tree(replacement, git_dir, top, link["card"], current)
+                        and replacement.get("worktree") == str(top) and not moved(run)):
+                    return "removed"
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, core.CommandError):
         pass
     return "unavailable"

@@ -518,3 +518,15 @@ def test_move_requires_matching_identity(machine, tree, damage):
     assert track.make(new) is None
     assert runs.load(card)["worktree"] == str(wt)
     assert machine["made"] == [card]
+
+
+def test_archiving_a_replacement_keeps_the_old_tree_removed(machine, tree):
+    wt = tree["wt"]
+    old = runs.load(track.make(wt))
+    sh("git", "-C", tree["main"], "worktree", "remove", wt)
+    sh("git", "-C", tree["main"], "worktree", "add", wt, "feat/x")
+    new = track.make(wt)
+    assert track.worktree_presence(old) == "removed"
+    track.end(new, "archived")
+    assert track.worktree_presence(old) == "removed"
+    assert not track.owns_link(track.git_path(wt, "--absolute-git-dir"), str(wt), new)
