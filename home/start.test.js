@@ -392,6 +392,13 @@ test("POST /remove-worktrees removes each picked worktree of a merged track, and
   let g = two(), r = await post(g.app, [pick("x"), pick("y"), pick("x")]); // the same track twice goes once
   assert.deepEqual([r.ok, r.toast], [true, { tone: "done", title: "2 worktrees removed.", text: "", sticky: false }]);
   assert.deepEqual(removes(g.f), ["/w/feat-x", "/w/feat-y"]); assert.equal(g.f.opened.length, 0);
+  g = two();
+  Object.assign(g.f.core.repos[0].data.worktrees[1], { fullAccess: true, card: "t_archived" });
+  const archived = rowOf(await home(g.app), "t::/w/feat-x");
+  assert.match(archived.t.line, /Archived/);
+  assert.deepEqual(archived.acts.map((a) => a.label), ["Start", "Remove worktree"]);
+  r = await post(g.app, [pick("x")]);
+  assert.deepEqual(removes(g.f), ["/w/feat-x"]);
   g = two({}, "/w/feat-y"); r = await post(g.app, [pick("x"), pick("y")]);
   assert.deepEqual([r.ok, r.toast.title, r.toast.tone], [true, "1 worktree removed. 1 was kept.", "stop"]);
   assert.match(r.toast.text, /feat.y.*: it has changes that are not committed\./i);

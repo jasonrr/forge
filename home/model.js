@@ -158,7 +158,7 @@ export const lead = (t) => t.agents.find((x) => x.status === "blocked") ?? t.age
 const statusWord = (status) => (status === "unknown" ? "open" : status);
 function reason(t) {
   if (t.omitted) return "The run could not be read. Refresh to try again.";
-  if (t.archived) return "Archived · The worktree stays. Start again or remove the worktree.";
+  if (t.archived) return nextStep(t)?.kind === "focus" ? "Archived · Open agent" : "Archived · Start again or choose Remove worktree.";
   if (t.run) return runLine(t).join(" · ");
   const a = lead(t);
   if (a?.status === "blocked") return a.msg ? `blocked · ${a.msg}` : "agent asked you something";
@@ -633,14 +633,14 @@ export function statusOf(t, lane = null) {
 }
 export const toneOf = (t, lane = null) => STATUS_TONE[statusOf(t, lane).group];
 function worktreeMessage(t) {
-  if (!t.path || !t.merged || t.archived || t.requests?.length || t.run?.stop || t.run?.ask || t.run?.approve || t.run?.deliveries?.length || ownsTree(t.run, true)) return null;
-  if (t.dirty) return "Uncommitted changes. Commit or stash them in Terminal, then retry Remove worktree.";
-  return t.run?.kind === "full-access" && t.run.runState === "merged" && nextStep(t)?.kind === "remove" ? "Merged · Choose Remove worktree when you’re finished." : null;
+  if (!t.path || !t.merged || t.worktreeUnavailable || unavailable(t.run) || t.requests?.length || t.run?.stop || t.run?.ask || t.run?.approve || t.run?.deliveries?.length || ownsTree(t.run, true)) return null;
+  if (t.dirty) return nextStep(t)?.kind === "focus" ? "Uncommitted changes. Choose Open agent to review them." : "Uncommitted changes. Commit or stash them in Terminal, then retry Remove worktree.";
+  return t.run?.kind === "full-access" && t.run.runState === "merged" && nextStep(t)?.kind === "remove" ? "Choose Remove worktree when you’re finished." : null;
 }
 function headline(t, tone) {
   if (t.run?.runState === "quiet" && tone === "work") return t.run.text || t.run.why || "Quiet";
   const message = worktreeMessage(t);
-  if (message) return message;
+  if (message) return "Merged · " + message;
   if (t.run?.stop) return ({ requested: "Stop requested", stopping: "Stop requested", failed: "Stopping failed", stopped: "Stopped", merged: "Merged" })[t.run.stop.phase];
   if (tone === "stop") return "The run is blocked";
   if (tone === "you") {
@@ -714,7 +714,7 @@ export function trackFacts(lane, row, { repo = null, relay = null, own = false }
   const it = row.item, r = it?.run;
   if (!it || it.issue) return null;
   const agents = it.agents ?? [], live = !!relay && relay.state !== "gone", p = it.progress?.total ? it.progress : r?.tasks, c = it.pr?.checks;
-  const said = [worktreeMessage(it), it.reason ?? row.meta].filter(Boolean).join(" · "), rel = own ? null : releaseOf(it);
+  const said = [it.reason ?? row.meta, worktreeMessage(it)].filter(Boolean).join(" · "), rel = own ? null : releaseOf(it);
   const waiting = !own && !it.problem && r?.actor === "nobody" && ["ready", "recommended"].includes(r.runState) && c?.running && !c?.failed;
   if (rel) return { repo, branch: null, status: statusOf(it, lane), title: row.title, line: [rel.changes.map((x) => (x.number != null ? `#${x.number}` : String(x.sha).slice(0, 7))).join(", "), ...doingOf(said).split(" · ").filter((p) => p && !/^PR #\d+ merged$/.test(p))].join(" · "),
     phase: phaseAt(it), plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: lastOf(it), activity: null };

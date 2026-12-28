@@ -2127,6 +2127,9 @@ test("Full access explains quiet, merged and dirty tracks without masking questi
     for (const line of [linked.t.line, trackState(it).headline]) assert.match(line, dirty ? /uncommitted.*stash/i : /Remove worktree/);
     assert.deepEqual(linked.acts, []);
   }
+  const busy = track({}, true);
+  busy.agents = [{ status: "working" }];
+  assert.match(trackState(busy).headline, /Uncommitted.*Open agent/i);
   const asking = track({ runState: "asking", text: "What next?", release: { state: "live" } });
   assert.equal(asking.group, "needs");
   assert.match(asking.reason, /What next/);

@@ -300,7 +300,7 @@ export const engineActions = (A) => ({
         let name = branch || "A track";
         try {
           await look();
-          const at = find(key), it = at?.row.item, s = at ? rowAction(at.lane, at.row).step : null;
+          const at = find(key), it = at?.row.item, action = at && rowAction(at.lane, at.row), s = action?.remove ?? action?.step;
           name = at?.row.title ?? name;
           if (s?.kind !== "remove") { kept.push(`${name}: its row changed, so nothing ran for it.`); continue; }
           if (s.waiting && !waiting) { kept.push(`${name}: its agent has a new question.`); continue; } // the list did not show it
