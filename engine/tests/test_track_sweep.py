@@ -345,6 +345,18 @@ def test_a_quiet_session_whose_agent_is_gone_is_marked(run, monkeypatch, state):
     assert mux.calls == ["t1"] and track.sessions(CARD)[0]["gone"] is True
 
 
+@pytest.mark.parametrize("older", [{}, {"ended": True, "pid": 4242, "started": "then"}])
+def test_dead_quiet_worker_gives_way_to_a_present_session(run, monkeypatch, older):
+    monkeypatch.setattr(os, "kill", killed_without_error)
+    monkeypatch.setattr(track, "start_time", lambda pid: "then")
+    session("a", "stopped", 2000, session="older", **older)
+    session("b", "working", track.QUIET, ADDRESS, session="newer")
+    assert track.answer(run, NOW)["state"] == "quiet"
+    sweep_with(monkeypatch, Mux(None))
+    assert {s["session"]: s["gone"] for s in track.sessions(CARD)} == {"older": False, "newer": True}
+    assert track.answer(run, NOW)["state"] == "waiting"
+
+
 def test_a_stopped_session_whose_agent_is_gone_is_marked_at_once_and_reads_ended(run, monkeypatch):
     """The agent stopped, then the person ended its chat: no event is still to come, so there is nothing to wait for.
     The row then says the session ended, and takes no Reply."""
@@ -558,6 +570,39 @@ def test_no_address_or_young_or_error_means_no_change(run, monkeypatch):
 def state_line(at=NOW):
     got = track.answer(runs.load(CARD), at)
     return {"kind": "state", "at": at, "state": got["state"], "actor": got["actor"]}
+
+
+@pytest.mark.parametrize("age", [None, 299, 300])
+def test_inactive_closed_pr_and_last_flush(run, monkeypatch, age):
+    session("a", "stopped", 500)
+    monkeypatch.setattr(core, "run", Gh([pull(3, "CLOSED")]))
+    monkeypatch.setattr(status, "commit_times", lambda run: [])
+    monkeypatch.setattr(status, "worktree_own", lambda card, path: True)
+    track.sweep(NOW)
+    before = journal_lines("state")
+    if age is not None:
+        lock = runs.runs_dir() / "flush.lock"
+        lock.touch()
+        os.utime(lock, (NOW - age, NOW - age))
+    [row] = status.snapshot(NOW)["runs"]
+    assert row["state"] == "waiting" and before == journal_lines("state")
+    for key in ("text", "why"):
+        assert "stopped" in row[key] and "PR #3 closed" in row[key]
+        assert ("muster flush" in row[key]) == (age == 300)
+
+
+@pytest.mark.parametrize("failure", ["deadline", "timeout", "exit"])
+def test_git_failure_then_recovery(run, monkeypatch, failure):
+    def fail(*args):
+        if failure == "exit":
+            raise core.CommandError()
+        with core.limited(deadline=0 if failure == "deadline" else None):
+            core.run(["sleep", "1"], timeout=0)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(track, "git_path", fail)
+        assert track.worktree_presence(run) == ("unavailable" if failure == "exit" else "unknown")
+    assert track.worktree_presence(run) == "available"
 
 
 def test_the_journal_has_each_change_of_row_state(run, monkeypatch):

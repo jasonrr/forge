@@ -1,8 +1,10 @@
 """track.answer: the rows of a Full access run's state, from session files and pr.json."""
 
+import os
+
 import pytest
 
-from muster import config, core, progress, release, runs, track
+from muster import chat, config, core, progress, release, report_facts, runs, status, track
 
 NOW = 1_000_000.0
 CARD = "t_fa1"
@@ -37,10 +39,52 @@ def got(run, presence="available"):
     return a["state"], a["actor"], a["why"]
 
 
+@pytest.mark.parametrize("state", ["asking", "working"])
+@pytest.mark.parametrize("reading", ["merged", "enrolling", "deploying", "closed", "unavailable", "unknown", "removed"])
+def test_active_session_first(run, monkeypatch, state, reading):
+    session("a", state)
+    presence = reading if reading in ("removed", "unavailable", "unknown") else "available"
+    if reading in ("enrolling", "deploying"):
+        run["repo"] = "o/r"
+        config.settings.update(repos=["o/r=/c@main"], deploy_branch=["o/r=production"])
+        if reading == "deploying":
+            monkeypatch.setattr(release, "of", lambda card: {"number": 7, "state": "deploying", "branch": "production", "sha": "c7", "base": "main"})
+        reading = "merged"
+    if presence == "available":
+        pr(reading)
+    row = track.answer(run, NOW, presence)
+    assert row["state"] == ("ended" if presence == "removed" else state)
+    if presence == "available":
+        assert all(f"PR #7 {reading}" in row[key] for key in ("text", "why"))
+    else:
+        assert track.reply_to(run, NOW, presence) is None and track.approve_of(run, NOW, presence) is None
+
+
+@pytest.mark.parametrize("reading", ["merged", "closed"])
+def test_delivery_keeps_pr(run, monkeypatch, reading):
+    from muster import decisions
+
+    run.update(repo="o/r", kind=track.KIND)
+    session("a", "asking", session="a", ask={"held": True})
+    pr(reading)
+    native = {"id": "q", "session": track.session_name({"session_id": "a"}), "hook_binding": True, "created_at": NOW,
+              "answer": True, "delivery": {"phase": "sending", "reason": "Sending"}}
+    monkeypatch.setattr(decisions, "for_run_card", lambda card: [native])
+    row = status.ours(CARD, run, runs.run_dir(CARD) / "run.json", NOW, "available")
+    assert row["actor"] == "engine"
+    assert row["text"] == row["why"] == f"Sending · PR #7 {reading}"
+
+
+def test_unknown_before_ended_session(run):
+    session("a", gone=True)
+    state, actor, why = got(run, "unknown")
+    assert (state, actor) == ("unknown", "nobody") and "retry" in why.lower()
+
+
 def test_merged(run):
-    session("a", "working")
+    session("a")
     pr("merged")
-    assert got(run) == ("merged", "cleanup", "merged · PR #7")
+    assert got(run) == ("merged", "human", "merged · PR #7")
     assert track.answer(run, NOW)["text"] == "Merged · PR #7"
 
 
@@ -51,7 +95,7 @@ def test_merged_waits_for_the_release_pass(run):
     assert got(run) == ("merged", "nobody", "merged · waiting for the release pass")
 
     config.settings["release_rule"] = ["o/r=never"]
-    assert got(run) == ("merged", "cleanup", "merged · PR #7")
+    assert got(run) == ("merged", "human", "merged · PR #7")
 
 
 OFF = "The worktree is on detached HEAD. Expected branch feat/x"
@@ -150,13 +194,78 @@ def test_idle_and_quiet_and_waiting(run):
 @pytest.mark.parametrize("older, state", [
     ({"pid": 1}, "waiting"), ({"address": {"multiplexer": "tmux", "pane": "p"}}, "waiting"),
     ({"pid": 1, "state": "working"}, "quiet"),
-    ({"pid": 1, "ended": True}, "ended-session"),  # /clear: its process lives on, and it is no session of the run
-    ({}, "ended-session")])  # nothing can ever say that this one exited: it holds no run open
+    ({"pid": 1, "ended": True}, "waiting"),  # /clear leaves the process present
+    ({}, "waiting")])  # the sweep marks it gone after a day
 def test_a_newer_session_that_ended_does_not_end_the_run_of_an_older_one(run, monkeypatch, off, older, state):
     monkeypatch.setattr(track, "branch_refusal", lambda _: off)
     session("a", age=1000, **older)
     session("b", age=5, gone=True, pid=2)
     assert got(run)[0] == state
+
+
+@pytest.mark.parametrize("older,newer,row", [
+    ({"age": 1000, "closed": NOW - 50}, {"state": "working", "gone": True}, "waiting"),
+    ({"state": "working", "age": 1000}, {"gone": True}, "quiet"),
+    ({"state": "asking"}, {"state": "working"}, "asking"),
+    ({"state": "working"}, {}, "working"),
+    ({"helpers": 1, "stop_at": NOW - 20}, {}, "wrapping"),
+    ({"commands": 1, "stop_at": NOW - 20}, {}, "wrapping"),
+    (None, None, "waiting"),
+])
+def test_deciding_session(run, monkeypatch, older, newer, row):
+    monkeypatch.setattr(track.time, "time", lambda: NOW)
+    run.update(repo="o/r", kind=track.KIND)
+    file = runs.run_dir(CARD) / "run.json"
+    os.utime(file, (NOW - 2000, NOW - 2000))
+    if older is not None:
+        session("a", **{"age": 20, "address": {"multiplexer": "tmux", "pane": "p"}, **older})
+        session("b", agent="codex", **newer)
+    assert got(run)[0] == row
+    entry = status.ours(CARD, run, file, NOW, "available")
+    assert entry["state"] == row
+    selected = track.deciding_session(run, track.sessions(CARD), NOW, track.pr_of(CARD))
+    assert entry["agent"] == selected["agent"] == ("claude" if older is not None else None)
+    assert entry["updated_at"] == (older.get("closed", NOW - older.get("age", 20)) if older is not None else NOW - 2000)
+    assert report_facts.run_row(CARD, run, file)["last_session_state"] == (older or {}).get("state", "stopped")
+    os.utime(file, (NOW, NOW))
+    assert status.ours(CARD, run, file, NOW, "available")["updated_at"] == NOW
+
+
+@pytest.mark.parametrize("off,stuck,row", [(OFF, False, "wrapping"), (None, True, "wrapping"), (None, False, "ready")])
+def test_ready_pr_keeps_the_command_session_even_when_merge_wins(run, monkeypatch, off, stuck, row):
+    from muster import decisions
+
+    monkeypatch.setattr(track.time, "time", lambda: NOW)
+    monkeypatch.setattr(track, "branch_refusal", lambda _: off)
+    monkeypatch.setattr(progress, "build_request", lambda card: {"head": "h"})
+    monkeypatch.setattr(decisions, "unready", lambda *a, **kw: {"stuck": True, "why": "conflict"} if stuck else None)
+    run.update(repo="o/r", kind=track.KIND)
+    file = runs.run_dir(CARD) / "run.json"
+    os.utime(file, (NOW - 2000, NOW - 2000))
+    session("a", age=1500, commands=1, stop_at=NOW - 1500)
+    session("b", "working", age=1000, agent="codex", gone=bool(off))
+    pr("ready")
+    entry = status.ours(CARD, run, file, NOW, "available")
+    assert (entry["state"], entry["agent"], entry["updated_at"]) == (row, "claude", NOW - 1500)
+    assert report_facts.run_row(CARD, run, file)["last_session_state"] == "stopped"
+
+
+def test_question_targets_and_pinned_chat(run, monkeypatch):
+    session("b", session="new", first=1, address={"multiplexer": "tmux", "pane": "p"})
+    def asking(**ask):
+        session("a", "asking", age=20, session="old", first=2, agent="codex", codex={},
+                address={"multiplexer": "tmux", "pane": "q"}, ask=ask)
+
+    asking(kind="question", nowait=True)
+    assert track.reply_to(run, NOW, "available")["session"] == "old"
+    assert chat.session_of(CARD)["session"] == "new"
+    assert track.reply_to(run, NOW, "available", session="new")["session"] == "new"
+    asking(kind="approval", tool="Bash", text="ls", command="ls", sha="abc")
+    assert track.approve_of(run, NOW, "available")["session"] == "old"
+    monkeypatch.setattr(track, "session_owns_track", lambda card, s: s["session"] == "new")
+    assert track.approve_of(run, NOW, "available") is None
+    asking(kind="question", nowait=True)
+    assert track.reply_to(run, NOW, "available") is None
 
 
 def test_no_session_counts_as_one_stopped(run):
@@ -194,21 +303,24 @@ def test_two_sessions(run):
     pr("none")
     session("a", "stopped", age=1000)
     session("b", "asking", age=5, gone=True, ask={"kind": "question", "text": "Q"})
+    assert got(run)[0] == "waiting"
+    session("a", "stopped", age=1000, gone=True)
     assert got(run)[0] == "ended-session"
+    assert track.deciding_session(run, track.sessions(CARD), NOW, {})["at"] == NOW - 5
 
 
 @pytest.mark.parametrize("state, owned, row, text", [
     ("merged", True, ("merged", "nobody", "merged · waiting for the release pass"), "PR #7 merged · waiting for the release pass"),
-    ("asked", True, ("merged", "cleanup", "merged"), "Merged · PR #7"),  # no request of its own is open
-    ("held", False, ("merged", "cleanup", "merged"), "⏸ PR #7 merged · held for later"),
-    ("rolled-back", False, ("merged", "cleanup", "merged"), "↩️ Rolled back · PR #7 · reverted on production"),
+    ("asked", True, ("merged", "human", "merged"), "Merged · PR #7"),  # no request of its own is open
+    ("held", False, ("merged", "human", "merged"), "⏸ PR #7 merged · held for later"),
+    ("rolled-back", False, ("merged", "human", "merged"), "↩️ Rolled back · PR #7 · reverted on production"),
     ("unreleased", False, ("not-released", None, "merged, not released"), "⏸ PR #7 merged · not released"),
     ("deploying", True, ("releasing", "engine", "releasing"), "🚀 PR #7 released to production · following the deploy"),
     ("released", False, ("live", "cleanup", "live"), "✅ PR #7 released to production · not checked live"),
     ("not-live", True, ("not-live", "human", "not live: your decision"), "⚠️ Not live · PR #7 on production"),
     ("not-live", False, ("not-live", None, "not live"), "⚠️ Not live · PR #7 on production"),
-    ("never", False, ("merged", "cleanup", "merged · PR #7"), "Merged · PR #7"),
-    ("closed", False, ("merged", "cleanup", "merged · PR #7"), "Merged · PR #7")])
+    ("never", False, ("merged", "human", "merged · PR #7"), "Merged · PR #7"),
+    ("closed", False, ("merged", "human", "merged · PR #7"), "Merged · PR #7")])
 def test_a_merged_pull_request_reads_its_release(run, monkeypatch, state, owned, row, text):
     change = {"card": CARD, "number": 7, "sha": "c7", "state": state, "branch": "production", "base": "main", "deploy": None}
     monkeypatch.setattr(release, "of", lambda card: change)
@@ -216,7 +328,7 @@ def test_a_merged_pull_request_reads_its_release(run, monkeypatch, state, owned,
     pr("merged")
     assert got(run) == row and track.answer(run, NOW, "available")["text"] == text
     pr("merged", number=8)  # the worktree's next pull request: the change before it shows until it is settled
-    assert got(run) == (row if owned else ("merged", "cleanup", "merged · PR #8"))
+    assert got(run) == (row if owned else ("merged", "human", "merged · PR #8"))
     pr("draft", number=8)
     assert got(run)[0] == "waiting"
     run["worktree"] = None

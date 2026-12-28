@@ -25,7 +25,6 @@ export const ROW_STATUS = {
   "full-access": [
     ["merged", "human", "needs/release", TO_RELEASE],
     ["merged", "nobody", "flight/wrap", TO_RELEASE], // its Release now waits for CI: nothing to tap yet, and that ends without a tap
-    ["merged", "cleanup", "done/done"],
     ["not-released", null, "done/done"],
     ["releasing", "engine", "done/done"],
     ["live", "cleanup", "done/done"],
@@ -39,6 +38,7 @@ export const ROW_STATUS = {
     ["ready", "nobody", "flight/wrap"],
     ["ready", "human", "needs/merge", { ...TO_MERGE, pr: { isDraft: false } }],
     ["unavailable", "human", "needs/other", { run: { worktree_presence: "unavailable" } }],
+    ["unknown", "nobody", "flight/work", { run: { worktree_presence: "unknown" } }],
     ["ended-session", "human", "needs/other"],
     ["idle", "nobody", "flight/idle"],
     ["quiet", "nobody", "flight/work"],

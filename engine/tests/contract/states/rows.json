@@ -2,7 +2,6 @@
   "full-access": [
     ["merged", "human"],
     ["merged", "nobody"],
-    ["merged", "cleanup"],
     ["not-released", null],
     ["releasing", "engine"],
     ["live", "cleanup"],
@@ -16,6 +15,7 @@
     ["ready", "nobody"],
     ["ready", "human"],
     ["unavailable", "human"],
+    ["unknown", "nobody"],
     ["ended-session", "human"],
     ["idle", "nobody"],
     ["quiet", "nobody"],
