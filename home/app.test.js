@@ -1333,6 +1333,8 @@ test("Open agent: the terminal inside Herdr, the chat elsewhere, and off with it
   const focus = { label: OPEN_AGENT, focus: { key: "k", repo: "/r" } }, chat = "/track?repo=r&path=p&tab=chat", link = { label: OPEN_AGENT, cls: "btn", href: chat }, stop = { label: "Stop", post: "/stop", fields: {} };
   assert.deepEqual(actsHere([{ ...focus, chat }, stop], true), [{ ...focus, chat }, stop]);
   assert.deepEqual(actsHere([{ ...focus, chat }, stop], false), [link, stop]);
+  assert.deepEqual(actsHere([link, stop], false), [link, stop]);
+  assert.deepEqual(actsHere([link, stop], true), [link, stop]);
   assert.deepEqual(actsHere([{ label: OPEN_AGENT, off: "No Herdr window is open on this machine.", chat }], false), [link]);
   assert.deepEqual(actsHere([focus], false), [{ label: OPEN_AGENT, off: NOT_IN_HERDR }]);
   // raise: the terminal program comes to the front on the Mac, so the tap still posts /focus; with a chat it is the chat link

@@ -295,16 +295,20 @@ def deliver(run, entry):
         if review:
             close_note_wait(run, event)  # a revision under review is not stalled
         return review or card
+    # A saved stop can replay after the move, and the drain's run predates that move.
+    if event in ("stop", "idle") and decisions.wait(card) and runs.load(card).get("blocked_request"):
+        return None
     pr, why = finish(run)
     if pr:
         return complete_report(run) if "report" in pr else complete(run, pr)
-    if event == "stop":  # a turn end is not success, and not a wait: the flush pages if it stays idle
+    if event == "stop":
         runs.log(f"{card} {event}: not finished yet: {why}")  # issue 364: as the done branch logs it
-        return None
-    if event == "idle":
+    failure = why if isinstance(why, VerifyFailure) else None
+    if event == "idle" or (event == "stop" and failure):
+        detail = failure or f"{entry['detail']} and is not finished: {why}."
         events.moved(card, ("working",), "asking", *with_blocked_request(
-            run, {"detail": f"{entry['detail']} and is not finished: {why}.", "key": entry["key"],
-                  "opened": "idle"}, ["open_wait"]))
+            run, {"detail": detail, "key": entry["key"], "opened": "idle"}, ["open_wait"], reason=failure))
+    if event in ("stop", "idle"):
         return None
     # session-end: the agent is gone without a finished pull request.
     events.close_wait(run["card"], event)
@@ -641,12 +645,12 @@ STOPPED = "⏹ Stopped\nThe run is archived; nothing was merged or sent."
 SENT = "↩️ Sent\nThe agent received your answer."
 
 
-def blocked_request(run, contract):
-    """The held question for a role's blocked note, as pipeline.stop makes its own (#436); None without a note. The human's
+def blocked_request(run, contract, reason=None):
+    """The held question for a failed check or a role's blocked note, as pipeline.stop makes its own (#436). The human's
     words go to the agent by its inbox or its own app-server (answer_blocked); Stop archives the run."""
     from . import pipeline  # lazy: pipeline imports this module at the top
 
-    note = pipeline.blocked_note(contract)
+    note = reason if reason is not None else pipeline.blocked_note(contract)
     if note is None:
         return None
     text = (f"The {run['role']} of {said(run['title'], 120)} is blocked. Type your answer: muster sends it to the "
@@ -674,13 +678,13 @@ def mark_blocked(card, on):
             runs.patch(card, drop=("blocked_request",))
 
 
-def with_blocked_request(run, args, names):
-    """args and names of a move to asking, plus the held question for the role's note, when it has one and none is
+def with_blocked_request(run, args, names, reason=None):
+    """args and names of a move to asking, plus the held question for a failed check or role note, when none is
     open or answered. A finished pipeline run's sent-back coder gets it too: another wait can hide the note's own
     (issue #171). Checked here, not in the effect: a replayed move makes a request with a new id."""
     if blocked_questions(run["card"], *decisions.PENDING):
         return args, names
-    request = blocked_request(run, roles.resolve(run))
+    request = blocked_request(run, roles.resolve(run), reason)
     if request is None:
         return args, names
     mark_blocked(run["card"], True)  # before the move: a crash between leaves a mark the flush clears if no request came
@@ -743,6 +747,10 @@ def answer_blocked(run):
     mark_blocked(card, False)
 
 
+class VerifyFailure(str):
+    """A failed sandbox check, distinct from an unfinished turn or a refused publication."""
+
+
 def finish(run):
     """A role run's end check: (result, None) once its contract's `done` holds, else (None, why).
 
@@ -775,7 +783,7 @@ def finish(run):
         sandbox.check(run["verify"], run["worktree"], contract, runs.run_dir(run["card"]))
     except (core.CommandError, OSError) as error:
         publish.exclude_untracked(run)
-        return None, f"the verify command failed: {verify_failure(run, error)}"
+        return None, VerifyFailure(f"the verify command failed: {verify_failure(run, error)}")
     publish.exclude_untracked(run)  # what the check wrote stays out of this commit and any later one
     try:
         publish.publish(run)
