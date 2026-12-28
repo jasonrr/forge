@@ -345,7 +345,9 @@ def answer(run, now, presence=None, only=None):
     elif presence == "available" and (off := branch_refusal(run)):
         # After the agent's own states: a rebase or a look at another pull request detaches HEAD while the agent works.
         # Before the merge: what is checked out here is not the run's work.
-        if last.get("state") == "working" and not last.get("gone"):
+        if last.get("gone"):  # nobody is left to go back to the branch: the row's way out is Archive
+            state, why = "ended-session", "the agent's session ended"
+        elif last.get("state") == "working":
             state, why = rest
         else:
             state, why = "waiting", f"the agent stopped. {off}"
@@ -1617,7 +1619,7 @@ def gone(card, path, now):
         saved = json.loads(path.read_text())
         address, stopped, pid = saved.get("address"), saved.get("state") == "stopped", saved.get("pid")
         own = isinstance(pid, int) and not isinstance(pid, bool)  # the agent's own process is known (hooks/track.sh)
-        if saved.get("state") not in ("working", "asking", "stopped") or not isinstance(address, dict):
+        if saved.get("state") not in ("working", "asking", "stopped") or not (isinstance(address, dict) or own):
             return
         # A working or asking agent can be between two events, so it is asked once, when it is quiet, and only a prompt
         # takes its mark back (hooked). One that stopped sends no more events: it is asked at once, or a session the
@@ -1631,14 +1633,17 @@ def gone(card, path, now):
         if not stopped and now - (saved.get("at") or 0) < QUIET:
             return
         try:
-            owns_track = session_owns_track(card, saved, unknown_raises=True)
-            there = owns_track and multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None
+            if not isinstance(address, dict):  # in no multiplexer (the Claude desktop app): only its process can tell
+                owns_track, there = True, alive(pid, saved.get("started"))
+            else:
+                owns_track = session_owns_track(card, saved, unknown_raises=True)
+                there = owns_track and multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None
         except multiplexers.Unknown:
             return
         except Exception as error:  # noqa: BLE001 - an adapter that cannot tell (orca) is "no change"
             runs.log(f"{card} session check: {error}")
             return
-        raw_orca_missing = (address["multiplexer"] == "orca" and not there and owns_track
+        raw_orca_missing = (isinstance(address, dict) and address["multiplexer"] == "orca" and not there and owns_track
                             and not address["pane"].startswith("orca:"))
         if own and (stopped or raw_orca_missing):
             still_alive = alive(pid, saved.get("started"))

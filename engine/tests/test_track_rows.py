@@ -64,7 +64,7 @@ OFF = "The worktree is on detached HEAD. Expected branch feat/x"
     ({"state": "working", "age": track.QUIET + 60}, "quiet", "nobody", "quiet for 16 min"),
     ({"state": "working", "age": 3 * track.IDLE}, "idle", "nobody", "idle for 3 days"),
     ({}, "waiting", "human", f"the agent stopped. {OFF}"),
-    ({"gone": True}, "waiting", "human", f"the agent stopped. {OFF}"),
+    ({"gone": True}, "ended-session", "human", "the agent's session ended"),
 ])
 @pytest.mark.parametrize("number", [None, 7])
 def test_off_its_branch_the_agent_still_decides_the_row(run, monkeypatch, fields, state, actor, why, number):
