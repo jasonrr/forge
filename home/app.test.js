@@ -1104,6 +1104,18 @@ test("Track: Stop and Retry stop appear once in the foot with their fields", asy
   }
 });
 
+test("Track: Chat retains Stop in its question card", async () => {
+  const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
+  const d = await trackData({ tab: "chat" }, { relays: [RELAY] });
+  const fields = { ...PLACE, tab: "chat", card: "c1" };
+  d.rail.ask = { approve: { text: "Bash: ls", id: "s1" } };
+  d.rail.acts = [{ label: "Stop", post: "/stop", fields }];
+  const chat = trackTree(d, { opened: true }).find((n) => n.tag === "chat");
+  const forms = all(chat.props.card).filter((n) => n.tag === "form" && n.props.action === "/stop");
+  assert.equal(forms.length, 1);
+  assert.deepEqual(hidden(forms[0]), fields);
+});
+
 test("Track: every form of a track posts its place, each part of it once; what waits for the person is on every tab", async () => {
   const MERGE = { id: "rq9", kind: "build", backend: "files", run_card: "c9", questions: [{ text: "Merge it?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], recommended: "merge" };
   const RUN = { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", worktree: "/w/feat-x" };

@@ -328,6 +328,10 @@ test("a terminal chat with an open request: the Answer block is in the data of t
   assert.equal(tabEmpty(d), null);
 });
 
+test("a low Track keeps its foot when it contains Stop", () => {
+  assert.ok(CSS.includes('@media(max-height:400px){.track:has(.tbd .ask) .tft:not(:has(form[action="/stop"])){display:none}}'));
+});
+
 test("in a narrow frame the facts are the end of the Overview, and the questions stay on every tab", () => {
   assert.ok(CSS.includes(".track:not(.t-overview) .tfx{display:none}"));
   assert.ok(!/\.tcd[^{}]*\{[^}]*display:none/.test(CSS.replaceAll(".tcd .acts:not(:has(*)){display:none}", "").replaceAll(/\.talks[^{]*:not\(:has\([^{]*\{display:none\}/g, "")));
