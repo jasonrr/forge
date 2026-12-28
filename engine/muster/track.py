@@ -1121,6 +1121,7 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
             return 0
         if at < saved["at"]:
             return 0
+        before = bool(saved.get("gone")), bool(saved.get("ended"))
         skill = skill_entry(payload) if event == "prompt" else None
         only_skill = skill is not None and payload.get("hook_event_name") == "SubagentActivity"
         if not only_skill or not saved["at"]:
@@ -1233,6 +1234,11 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
             drop_running(saved)
             saved.pop("stop_at", None)
         core.save_json(path, saved)
+        if before[0] and not saved.get("gone"):
+            journal.write(link["card"], "gone", session=saved.get("session") or path.stem, gone=False, why=[event], by="hook")
+        if before[1] != bool(saved.get("ended")):
+            journal.write(link["card"], "ended", session=saved.get("session") or path.stem,
+                          ended=bool(saved.get("ended")), by="hook")
         name = payload.get("hook_event_name")
         kind = event if event in ("ask", "stop") else progress.HOOKED.get((event, name))
         open_question = saved["state"] == "asking" and not (saved["ask"] or {}).get("nowait")

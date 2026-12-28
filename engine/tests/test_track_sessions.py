@@ -10,6 +10,7 @@ import pytest
 import muster.bridge as bridge
 import muster.events as events
 import muster.progress as progress
+import muster.runs as runs
 import muster.track as track
 from tests.test_events import ns
 from tests.test_redact import KEYS
@@ -129,6 +130,39 @@ def test_an_event_log_that_cannot_be_written_never_fails_the_hook(card, monkeypa
     (track.session_dir(card["card"]).parent / "prompt-seen.jsonl").mkdir(parents=True)
     assert track.hooked(card, "stop", {"session_id": "s1", "hook_event_name": "Stop"}) == 0
     assert saved(card)["state"] == "stopped"
+
+
+def journaled(card):
+    """The run's journal lines, without their times."""
+    path = runs.run_dir(card["card"]) / "journal.jsonl"
+    lines = map(json.loads, path.read_text().splitlines()) if path.exists() else []
+    return [{key: value for key, value in line.items() if key != "at"} for line in lines]
+
+
+def test_a_hook_event_that_clears_gone_is_journaled(card, monkeypatch):
+    track.session_dir(card["card"]).mkdir(parents=True, exist_ok=True)
+    (track.session_dir(card["card"]) / "s1.json").write_text(json.dumps(
+        {"session": "s1", "state": "working", "at": 0, "agent": None, "address": None, "ask": None, "gone": True}))
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go")
+    assert journaled(card) == [{"kind": "gone", "session": "s1", "gone": False, "why": ["prompt"], "by": "hook"}]
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="on")  # neither mark changes
+    assert len(journaled(card)) == 1
+
+
+def test_a_hook_event_that_changes_ended_is_journaled(card, monkeypatch):
+    hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", at=100)
+    ended = {"kind": "ended", "session": "s1", "ended": True, "by": "hook"}
+    assert journaled(card) == [ended]
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="late", at=99)  # stale: dropped
+    assert journaled(card) == [ended]
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=101)
+    assert journaled(card) == [ended, {**ended, "ended": False}]
+
+
+def test_a_journal_that_cannot_be_written_never_fails_the_hook(card, monkeypatch):
+    (runs.run_dir(card["card"]) / "journal.jsonl").mkdir(parents=True)
+    assert hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd") == 0
+    assert saved(card)["ended"] is True and saved(card)["state"] == "stopped"
 
 
 def test_an_approval_names_the_tool_and_command(card, monkeypatch):
