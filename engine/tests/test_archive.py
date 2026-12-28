@@ -315,8 +315,9 @@ def test_only_explicit_archive_can_finish_three_unconfirmed_stops(monkeypatch):
     assert not closed
 
 
-def test_archive_resumes_interrupted_stop_without_repeating_session_check(monkeypatch):
-    from muster import effects, stopping
+@pytest.mark.parametrize("cut", ["stop_pr", "done"])
+def test_archive_resumes_interrupted_stop_without_repeating_session_check(monkeypatch, cut):
+    from muster import decisions, effects, stopping
 
     run = role_run(worktree=None)
     checks = []
@@ -334,7 +335,17 @@ def test_archive_resumes_interrupted_stop_without_repeating_session_check(monkey
         raise SystemExit
 
     with monkeypatch.context() as patch:
-        patch.setitem(effects.EFFECTS, "stop_pr", ("checked", interrupt))
+        if cut == "stop_pr":
+            patch.setitem(effects.EFFECTS, "stop_pr", ("checked", interrupt))
+        else:
+            transition = decisions.transition
+
+            def before_done(rid, statuses, to, **fields):
+                if rid == stopping.rid_of(run) and to == "done":
+                    raise SystemExit
+                return transition(rid, statuses, to, **fields)
+
+            patch.setattr(decisions, "transition", before_done)
         with pytest.raises(SystemExit):
             archive(run)
     assert archive(run) == 0

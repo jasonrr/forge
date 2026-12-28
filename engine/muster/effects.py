@@ -282,6 +282,19 @@ def stop_sessions(card, args, n):
         mirror_only = {**launch, "pane": mirror_pane} if mirror_pane and mirror is None else None
         if mirror_only:
             records.append(mirror_only)
+
+        def forget(rec, saved):
+            if saved.get("settings"):
+                pi.forget(runs.run_dir(card), saved["settings"])
+            if rec is state.get("orchestrator"):
+                state["orchestrator"] = None
+            elif rec in state["sessions"]:
+                state["sessions"].remove(rec)
+            pipeline.save(card, state)
+            if rec is mirror or rec is mirror_only:
+                runs.patch(card, launch={**launch, "pane": None}, pane=None)
+
+        deferred = []
         errors = []
         failure = stopping.Unconfirmed
         for rec in records:
@@ -293,17 +306,14 @@ def stop_sessions(card, args, n):
                     failure = RuntimeError
                 errors.append(f"{saved.get('role', 'session')} {saved.get('pane')}: {error}")
                 continue
-            if saved.get("settings"):
-                pi.forget(runs.run_dir(card), saved["settings"])
-            if rec is state.get("orchestrator"):
-                state["orchestrator"] = None
-            elif rec in state["sessions"]:
-                state["sessions"].remove(rec)
-            pipeline.save(card, state)
-            if rec is mirror or rec is mirror_only:
-                runs.patch(card, launch={**launch, "pane": None}, pane=None)
+            if args.get("archive"):
+                deferred.append((rec, saved))  # a live sibling can still refuse Archive
+            else:
+                forget(rec, saved)
         if errors:
             raise failure("; ".join(errors))
+        for rec, saved in deferred:
+            forget(rec, saved)
     else:
         launch = run.get("launch") or {}
         stopping.close_session({**launch, "pane": launch.get("pane") or run.get("pane")},

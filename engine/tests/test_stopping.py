@@ -754,3 +754,30 @@ def test_mixed_stop_failure_never_allows_archive(monkeypatch):
         assert "identity" in error and "busy" in error
     assert cli.standalone(["archive", CARD]) == 1
     assert stopping.pending(CARD) and pipeline.load(CARD)["sessions"] == records
+
+
+def test_refused_archive_keeps_unknown_sibling_for_retry(monkeypatch):
+    from types import SimpleNamespace
+
+    (config.home() / "config.toml").touch()
+    save_run(pipeline=True, launch={})
+    records = [{"pane": pane, "identity": {"pane": pane}} for pane in ("a", "b")]
+    with launcher.launch_lock(runs.run_dir(CARD)):
+        pipeline.save(CARD, {"step": "work", "at": 0, "tasks": [], "sessions": records})
+    live, closed = set(), []
+
+    def session(rec, **kw):
+        if rec["pane"] in closed:
+            return False, None
+        return (True, rec["identity"]) if rec["pane"] in live else (None, None)
+
+    monkeypatch.setattr(multiplexers, "of", lambda _: SimpleNamespace(session=session, close_tab=closed.append))
+    stopping.request(CARD)
+    for _ in range(3):
+        assert stopping.advance(CARD, retry=True)["shutdown"]["phase"] == "failed"
+    live.add("b")
+    assert cli.standalone(["archive", CARD]) == 1
+    assert not closed and pipeline.load(CARD)["sessions"] == records
+    live.add("a")
+    assert stopping.advance(CARD, retry=True)["shutdown"]["phase"] == "stopped"
+    assert closed == ["a", "b"]

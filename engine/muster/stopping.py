@@ -134,8 +134,14 @@ def advance(card, retry=False, *, archive=False):
             move = state.get("next")
             ours = move and (move.get("args") or {}).get("stop_rid") == rid
             failed = req["shutdown"]["phase"] == "failed"
-            if archive and not (ours and move.get("unconfirmed", 0) >= 3 and (failed or move["args"].get("archive"))):
-                return req
+            settled = not ours and (state["name"] == "stopped" or state["name"] == "merged" and req.get("merged_pr"))
+            if archive:
+                completing = (settled and not move and req["status"] == "executing"
+                              and req["shutdown"]["phase"] == "stopping")
+                unconfirmed = (ours and move.get("unconfirmed", 0) >= 3
+                               and (failed or move["args"].get("archive")))
+                if not (completing or unconfirmed):
+                    return req
             if failed:
                 if not (retry or archive):
                     return req
@@ -144,9 +150,7 @@ def advance(card, retry=False, *, archive=False):
                     states.write_state(card, next={**move, "tries": 0, "error": None})
             decisions.transition(rid, ("answered",), "executing")
             phase(rid, "stopping")
-            if not ours and (state["name"] == "stopped" or (
-                state["name"] == "merged" and load(card).get("merged_pr")
-            )):
+            if settled:
                 done = True
             elif ours:
                 done = states.finish(card)
