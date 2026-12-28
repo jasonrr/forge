@@ -689,17 +689,18 @@ export function phaseAt(t) {
 // The model is known only for a session in Forge that was started with one (`model` in `muster relay list --json`): the engine's status names no model.
 // line: what the agent does. A run's reason (runLine) goes without the parts that a column of the row shows, or that are the engine's own words; a real reason of a block stays, without its prefix.
 const SHOWN = new Set(["full access", "sandboxed run", "not locked in", "blocked: true", "blocked: blocked"]);
-const doingOf = (text) => text.split(" · ").filter((p) => !SHOWN.has(p) && !/^task \d+ of \d+$/.test(p)).map((p) => p.replace(/^blocked: /, "")).join(" · ");
+const doingOf = (text) => text.split(" · ").filter((p) => !SHOWN.has(p) && !/^task \d+ of \d+$/.test(p) && !/^working$/i.test(p)).map((p) => p.replace(/^blocked: /, "")).join(" · ");
 // A release that carries more than one change: its row is about the release, and shows no branch, pull request, activity or place of the one run whose card asks (#915). own: the run's own facts, for its Track page.
 export function trackFacts(lane, row, { repo = null, relay = null, own = false } = {}) {
   const it = row.item, r = it?.run;
   if (!it || it.issue) return null;
   const agents = it.agents ?? [], live = !!relay && relay.state !== "gone", p = it.progress?.total ? it.progress : r?.tasks, c = it.pr?.checks;
   const said = it.reason ?? row.meta ?? "", rel = own ? null : releaseOf(it);
+  const waiting = !own && !it.problem && r?.actor === "nobody" && ["ready", "recommended"].includes(r.runState) && c?.running && !c?.failed;
   if (rel) return { repo, branch: null, status: statusOf(it, lane), title: row.title, line: [rel.changes.map((x) => (x.number != null ? `#${x.number}` : String(x.sha).slice(0, 7))).join(", "), ...doingOf(said).split(" · ").filter((p) => p && !/^PR #\d+ merged$/.test(p))].join(" · "),
     phase: phaseAt(it), plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: lastOf(it), activity: null };
   const where = r?.lockedIn ? "sandbox" : live || agents.some((a) => a.mux === "relay") ? "forge" : agents.length || r?.chat ? "terminal" : null;
-  return { repo, branch: it.branch ?? null, status: statusOf(it, lane), title: row.title, line: it.problem?.text ?? (r ? doingOf(said) : said), phase: phaseAt(it), plan: p?.total ? { done: p.done, total: p.total } : null,
+  return { repo, branch: it.branch ?? null, status: statusOf(it, lane), title: row.title, line: waiting ? ["Waiting for checks", ...doingOf(said).split(" · ").filter((x) => x && !/^PR #\d+ is ready[.!]?$/.test(x))].join(" · ") : it.problem?.text ?? (r ? doingOf(said) : said), phase: phaseAt(it), plan: p?.total ? { done: p.done, total: p.total } : null,
     issue: it.closes?.[0] ?? it.issues?.[0] ?? null, runs: { where, model: where === "forge" && live ? relay.model ?? null : null },
     pr: it.pr?.number ? { number: it.pr.number, draft: !!it.pr.isDraft, checks: c?.failed ? "failed" : c?.running ? "running" : c?.passed ? "passed" : null } : null, last: lastOf(it), activity: r?.activity ?? null };
 }

@@ -866,7 +866,10 @@ function App() {
     if (lookup) findRepo(lookup);
     filterBacklog(); keepScroll();
   });
-  useEffect(() => { root.querySelector(".cur")?.scrollIntoView({ block: "nearest" }); }, [at?.path, !!at && !!home, floor]); // the list got narrower, its row was picked by the address, whose rows come later, or List or Floor took the other's place
+  useEffect(() => {
+    if (!at && closing && !floor && scrolled.at === listAt()) return; // keepScroll just restored the list
+    root.querySelector(".cur")?.scrollIntoView({ block: "nearest" });
+  }, [at?.path, !!at && !!home, floor]);
   useEffect(() => { // the track closed: its row is the selected one, however the track was opened, and has the focus when the track took it along
     if (at) { closing = at.path; return; }
     const row = rowsNow().find((r) => r.path && r.path === closing), el = row && rowEls().find((e) => e.dataset.row === row.key);

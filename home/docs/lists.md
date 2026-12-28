@@ -76,13 +76,15 @@ Under 900 px the width alone rules: the rail has icons only and its button is no
 
 ## A row and its open part
 
-A row shows its status along the left edge and the current phase in a strip of chevrons. Its action buttons share a width at each screen size. A row (`ListRow`) is a grid of the facts in `t`; as its list narrows the columns go in this order: Issue, Runs in, the label over the activity strip, PR (`LIST_CSS` in `page.js`). Where the PR column is gone the row's quiet line has the link (`.hpl`); a phone has it in the last line. On a phone every closed row has the same three lines, with its button and its chevron side by side.
+A Home row keeps its main action centered on the right. The button face is 30 px high and its tap area is 44 px high. Below 800 px of list space, status, progress, activity and metadata move below the title. On phones the action sits beside the title and branch, with progress and metadata on separate lines below. Where details are available the status and chevron are one button. The open part shares the row highlight. On Floor the open part names its track below the repository line.
 
 An answer that did not arrive (`deliveries`) is said in the quiet line of the closed row.
 
 A group's heading sticks to the top only while a part of its rows is in sight under it (`--tail`), and a row that is scrolled to comes under the heading, not behind it (`scroll-padding-top` of `.hlist`, the heading's height).
 
 A row has one button (`buttonOf` in `logic.js`): a recommended merge (it says "Merge"), Release now, a step or a link acts at once. What must be read first (any other answer, a question, a command, a problem) has a button that opens the row.
+
+A PR tab button says Review PR; an agent step says Start review. A running merge check says Waiting for checks and leaves the Merge choice off in both the row and its open part; other choices and the engine’s own reasons stay available. The row’s summary moves into the open part so its full text can be read once.
 
 The open part draws the same `Ask` and `Acts` as before, one row is open at a time (`open` in `main.js`), and while it is open the row's own button is not drawn, so no form is there twice.
 
