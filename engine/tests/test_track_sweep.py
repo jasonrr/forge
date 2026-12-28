@@ -1120,3 +1120,24 @@ def test_archive_refuses_a_live_process_after_clear_or_uncertain_stop(run, monke
     session("a", state="stopped", **evidence)
     assert "open-agent" in track.end(CARD, "archived by hand")
     assert "retired" not in runs.load(CARD)
+
+
+@pytest.mark.parametrize("removed", [False, True])
+def test_status_saves_a_merge_between_final_read_and_first_mark(deploys, monkeypatch, removed):
+    run = runs.load(CARD)
+    gh = asks(monkeypatch)
+    previous = track.unsettled
+
+    def check(*args):
+        assert not previous(*args)
+        gh.prs = [pull(9, "MERGED")]
+        track.read_pr(run, args[2] + 1, force=True)
+        assert release.awaited(CARD, run["repo"], 9)
+        return False
+
+    monkeypatch.setattr(track, "unsettled", check)
+    if removed:
+        assert not track.retire_removed(CARD, run, NOW, "worktree gone")
+    else:
+        assert inbox.archive(argparse.Namespace(card=CARD)) == 1
+    assert "retired" not in runs.load(CARD)

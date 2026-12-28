@@ -1745,20 +1745,25 @@ def end(card, reason, wait=0, *, removed_at=None):
         if retired.get("archived"):
             return
         refusal = f"{card}: open-agent — an agent may still be open. End the session before archiving."
+        waiting = f"{card}: waiting for a release or a final pull request reading. Try again later."
         if retired:
             reason = retired["reason"]
         elif removed_at is None:
             if any_open(card):
                 return refusal
             if unsettled(card, run, time.time()):
-                return f"{card}: waiting for a release or a final pull request reading. Try again later."
+                return waiting
         with stopping.locked(card):
             if not retired:
-                if removed_at is not None:
-                    end_sessions(card, removed_at)
-                elif any_open(card):  # a hook may have arrived during the release check
+                if removed_at is None and any_open(card):  # a hook may have arrived during the release check
                     return refusal
-            if not retired and cleanup.mark_retired(card, reason):
+                # Status can save a merge without the launch lock. Keep its writer out through the first mark.
+                with pr_lock(runs.run_dir(card) / "pr.json"):
+                    if release_pending(card, run, pr_of(card)):
+                        return waiting
+                    if removed_at is not None:
+                        end_sessions(card, removed_at)
+                    cleanup.mark_retired(card, reason)
                 with contextlib.suppress(Exception):  # the journal never stops a retire
                     at = time.time()
                     journal_pr(card, at)
@@ -1904,21 +1909,21 @@ def next_made(card, run):
                 and (r.get("made") or 0) > (run.get("made") or 0)), default=None)
 
 
+def release_pending(card, run, pr):
+    from . import release  # lazy: release imports status, which imports this module
+
+    merged = merged_of(pr)
+    return release.owns(card) or bool(merged and release.awaited(card, run["repo"], merged["number"]))
+
+
 def unsettled(card, run, now):
     """Keep a run for an outstanding release or an unreadable final reading. Even a repository that never
     releases can have a merge between the cached reading and removal of the worktree."""
-    from . import release  # lazy: release imports status, which imports this module
-
-    def waits(pr):
-        merged = merged_of(pr)
-        return release.owns(card) or bool(merged and release.awaited(card, run["repo"], merged["number"]))
-
-    pr = pr_of(card)
-    if waits(pr):
+    if release_pending(card, run, pr_of(card)):
         return True
     pr, asked = read_pr(run, now, force=True)
     # A status read newer than the sweep can still predate the removal and displace this final read.
-    return bool(asked and pr.get("at") != now) or waits(pr)
+    return bool(asked and pr.get("at") != now) or release_pending(card, run, pr)
 
 
 def retire_removed(card, run, now, reason, presence=None, held=None):
@@ -1933,8 +1938,7 @@ def retire_removed(card, run, now, reason, presence=None, held=None):
                 held = unsettled(card, current, now)
             if held or worktree_presence(current) != "removed":
                 return False
-        end(card, reason, removed_at=now)
-    return True
+        return end(card, reason, removed_at=now) is None
 
 
 PR_FACTS = ("state", "number", "url", "head", "done", "total", "last_merged")

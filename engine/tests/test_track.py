@@ -243,7 +243,8 @@ def test_a_registered_canonical_alias_is_unavailable_until_restored(machine, tre
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "Bash"])
 @pytest.mark.parametrize("held", [True, False])
 def test_subagent_activity_preserves_asking(machine, tool, held):
-    link = {"card": "t_abc123"}
+    link = {"card": "t_abc123", "kind": track.KIND}
+    core.save_json(runs.run_dir(link["card"]) / "run.json", link)
     payload = {"session_id": "native", "tool_name": tool, "tool_input": {}}
     track.hooked(link, "ask", payload, bridged=held)
     path = track.session_dir(link["card"]) / f'{track.session_name(payload)}.json'
