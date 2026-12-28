@@ -1148,4 +1148,10 @@ test("homeModel: a worktree that the engine calls removed is no idle track while
     assert.deepEqual(paths(over).filter(Boolean), ["/w/y"], over.runState);
     assert.deepEqual(paths({}, []).filter(Boolean), ["/w/y"], over.runState + ", after the sweep retired the run"); // the older list must not bring it back
   }
+  // A worktree made again on that path: the list is newer than the engine's read, or that read failed and kept the old runs.
+  const again = (over) => { L.repos = [{ root: "/r", on: null, data: { ...emptyData(), nwo: "o/r", worktrees: [wt("/w/x", "feat/x")], ...over } }]; };
+  again({ seen: Date.now() + 1000 });
+  assert.deepEqual(paths({ runState: "ended", actor: null }).filter(Boolean), ["/w/x"]);
+  again({ seen: 1 }); store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: [], runs: [{ ...run, runState: "ended", actor: null }], requests: [], error: "no answer" } });
+  assert.deepEqual(L.homeModel().flatMap((g) => g.items).map((it) => it.path), ["/w/x"]);
 });

@@ -40,7 +40,7 @@ Run delivery outcomes come from `muster status --json` in `deliveries`. Home and
 
 A Full access run with `worktree_presence: "unavailable"` stays in Needs you while its worktree is unavailable. Home keeps its own row even when the repository scan finds no worktree and `worktree_own` is false. Home and Track offer Archive when eligible, preserve release requests, and withhold actions that need the worktree. Local actions read the engine again before acting. Archive ends the run and its local questions permanently. Restoring the original worktree lets the engine verify its identity and resume the same run.
 
-A run with `worktree_presence: "removed"` never shows as a track: `homeModel` takes that path out of Home's older list of worktrees. Its merged pull request stays under Done this week, with no step.
+A run with `worktree_presence: "removed"` never shows as a track: `homeModel` takes that path out of Home's list of worktrees when a good engine read began after that list was made. Its merged pull request stays under Done this week, with no step.
 
 ## Phase and status
 

@@ -91,6 +91,7 @@ export function createLoader(A) {
       // One exec for all of git (model.js REPO_SCRIPT): the base ref (the clone's default branch, verified — origin/HEAD may dangle after a rename; "main" when nothing verifies), the worktrees, the drafts, and each linked worktree's new docs, HEAD time and commits ahead.
       const sh = await A.exec("sh", ["-c", REPO_SCRIPT], { cwd: root, on, timeout: 120000 }).catch(() => null); // one budget for every worktree, where each git call had 30 s; null: could not run (no folder, machine unreachable)
       if (!sh || sh.code !== 0) return { ok: false, error: (!sh ? (on ? `can't reach ${on}` : "can't run git") : "git worktree list failed") + (prev.worktrees.length ? " — showing the last data" : "") }; // never replace tracks with an empty list
+      const seen = Date.now(); // when this list of worktrees was made (homeModel)
       const p = parseRepo(sh.stdout), base = p.base, wt = parseWorktrees(p.porcelain, p.claudeBases);
       const docs = {}, ages = {}, ahead = {};
       for (const w of wt.filter((w) => !w.main)) {
@@ -117,7 +118,7 @@ export function createLoader(A) {
         () => this.cachedGh(`pr-merged:${key}`, [...pl("merged", 30), "--author", "@me"], root, on, GH_TTL, (ps) => ps.map(slimPr), !busy, fail)];
       const [open, done] = on ? await oneByOne(calls) : await Promise.all(calls.map((f) => f())); // sequential on a remote: remote exec rule
       const prs = open && done ? [...open, ...done] : null; // tracks() ignores CLOSED; an OPEN PR on a reused branch still wins (model.js)
-      return { ok: true, base, worktrees: wt, docs, ages, ahead, prs, prErr: prs ? null : `${why ?? ghWhy()} — PRs may be stale`, repoUrl, nwo, drafts: dr };
+      return { ok: true, seen, base, worktrees: wt, docs, ages, ahead, prs, prErr: prs ? null : `${why ?? ghWhy()} — PRs may be stale`, repoUrl, nwo, drafts: dr };
     },
     // One status read per machine per GH_TTL for every forge view (the cachedGh rule). The script always exits 0, so a rejected exec,
     // a timeout or any other code is "unknown": it changes no run, gives false, and the entry gets the error NO_ANSWER, so the warnings and `unread`
@@ -248,9 +249,10 @@ export function createLoader(A) {
     homeModel() { // live: A.agents() changes re-render the view by themselves
       const repos = this.repos.map(({ root, on, data }) => {
         const ag = A.agents(on), mu = this.musterOf(on);
-        // The engine is read each 5 s, the worktrees each GH_TTL: one that the engine calls removed (not on disk, not in git's list) is taken out of the older list for good,
-        // else it is drawn as an idle track with no run, also after the engine's sweep retired the run. A new worktree on that path comes back with the next read of the repository.
-        const gone = new Set((mu?.runs ?? []).filter((r) => r.worktreePresence === "removed").map((r) => r.worktree));
+        // The engine is read each 5 s, the worktrees each GH_TTL: one that the engine calls removed (not on disk, not in git's list) is taken out of an older list for good,
+        // else it is drawn as an idle track with no run, also after the engine's sweep retired the run. Only a good read that began after the list was made counts: a worktree can be made again on that path.
+        const e = A.cache.get(MUSTER + (on ?? "")), newer = !!e && !e.files?.error && e.at >= (data.seen ?? 0);
+        const gone = new Set((newer ? mu?.runs ?? [] : []).filter((r) => r.worktreePresence === "removed").map((r) => r.worktree));
         if (data.worktrees.some((w) => gone.has(w.path))) data.worktrees = data.worktrees.filter((w) => !gone.has(w.path));
         return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs, agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
       });
