@@ -290,7 +290,7 @@ export function reqOf(q, repo = "", releaseBase = "") {
   return {
     id: q.id, kind: q.kind, caption: CAPTION[q.kind] ?? q.kind, tool: q.tool || null, note: q.note || null,
     permission: permission ? { command: q.card?.command || null, why: q.card?.why || null } : null,
-    questions: permission ? [] : q.questions.map((x, i) => ({ text: x.text, html: markdownLines(x.text), multi: !!x.multi, choices: (q.choices[i] ?? []).map((label, j) => ({
+    questions: permission ? [] : q.questions.map((x, i) => ({ html: markdownLines(x.text), multi: !!x.multi, choices: (q.choices[i] ?? []).map((label, j) => ({
       label, hint: x.hints?.[j] || "", rec: buttons && !!q.recommended && q.actions?.[j] === q.recommended, disabled: buttons && q.unready?.label === label, ...(buttons && q.unready?.label === label && q.unready.why ? { off: markdownPlain(q.unready.why.replace(/\.$/, "") + (q.release ? ". A release needs a passed CI run on that commit." : ".")), stuck: !!q.unready.stuck } : {}), ...(buttons && isMerge(q, j) ? { merge: true } : {}),
       ...(buttons && q.release && releaseBase && RELEASE_PICKS.includes(label) && q.unready?.label !== label ? { href: `${releaseBase}/release?${new URLSearchParams({ id: q.id, ...(typeof repo === "string" ? { repo } : repo), pick: label })}` } : {}),
     })) })),
