@@ -1167,6 +1167,8 @@ async function main() {
     const mid = (sel) => run("(() => { const b = document.querySelector(" + JSON.stringify(sel) + ").getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()"), clickAt = async (p, clickCount) => { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount }); };
     await run("window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') __posts.push(u); return f(u, o); }; }");
     const p = await mid(".ftok[data-row*='c9'] .htt");
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...p });
+    if ((await mid(".ftok[data-row*='c9'] .htt")).y !== p.y) lines.push("floor: revealing the action moved the title under the pointer");
     await clickAt(p, 1); await sure("a click on a title of the Floor", "document.querySelector('.track.peek')?.getBoundingClientRect().right <= innerWidth && !!document.querySelector('.floor')"); // the peek has slid in
     if (!(await run("!!document.elementFromPoint(" + p.x + ", " + p.y + ").closest('.track')"))) lines.push("floor: the peek does not stand where the title was, so the walk of the second click proves nothing");
     const submit = ".track form button:not(:disabled)"; await sure("a button of the peek that submits", "!!document.querySelector('" + submit + "')?.checkVisibility()");
