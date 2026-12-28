@@ -131,3 +131,4 @@ PR 3 (#1046):
 - T2 commit d14875ed, 7bf46e27 — deviation: none — not fixed: none
 - T3 commit 2428cae7, e207a12d, 6b6b15d9 — deviation: updated the hook fixture to include its run and reused the Stop lock for hook admission — not fixed: none
 - T4 commit 4f35f3a6, ca59cd61 — deviation: only pre-close identity failures count because an adapter close error can leave a confirmed session live — not fixed: none
+- T5 commit ec86fb0c — deviation: existing pipeline guard stops later work once the merged move clears the step — not fixed: none
