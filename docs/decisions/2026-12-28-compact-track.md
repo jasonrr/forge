@@ -19,3 +19,7 @@ Remove Recent work at Jason's request. Keep activity. The scenario switches, sam
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commits 420d2e13, 617f89bc — deviation: removed the unused commit summary in home/model.js along with Recent work. Kept the live agent controls, activity legend and accessible touch sizes. Background plan read errors appear with Overview, including in its phone sheet. — not fixed: none
