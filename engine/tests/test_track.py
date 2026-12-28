@@ -530,3 +530,19 @@ def test_archiving_a_replacement_keeps_the_old_tree_removed(machine, tree):
     track.end(new, "archived")
     assert track.worktree_presence(old) == "removed"
     assert not track.owns_link(track.git_path(wt, "--absolute-git-dir"), str(wt), new)
+
+
+def test_a_torn_sibling_link_does_not_block_a_move(machine, tree, monkeypatch):
+    wt = tree["wt"]
+    card = track.make(wt)
+    sibling = wt.with_name("another")
+    sh("git", "-C", tree["main"], "worktree", "add", "-b", "feat/y", sibling)
+    track.make(sibling)
+    admin = track.git_path(sibling, "--absolute-git-dir")
+    (admin / core.CARD_FILE).write_text("{")
+    new = wt.with_name("new")
+    sh("git", "-C", tree["main"], "worktree", "move", wt, new)
+    iterdir = track.Path.iterdir
+    monkeypatch.setattr(track.Path, "iterdir", lambda path: iter(sorted(iterdir(path))))
+    assert track.make(new) == card
+    assert track.worktree_presence(runs.load(card)) == "available"

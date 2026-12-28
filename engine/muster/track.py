@@ -205,9 +205,12 @@ def worktree_presence(run):
     return "unavailable"
 
 
-def moved(run):
+def moved(run, git_dir=None):
     """Whether git still holds the run's worktree at another path: `git worktree move` keeps the git dir, and its nonce."""
     common = git_path(Path(run.get("clone") or run["launch"]["clone"]), "--git-common-dir")
+    if git_dir is not None:
+        return (git_dir.parent == common / "worktrees"
+                and (git_dir / "muster-card.nonce").read_text().strip() == run["nonce"])
     try:
         entries = list((common / "worktrees").iterdir())
     except FileNotFoundError:
@@ -1375,7 +1378,7 @@ def make(cwd):
                         if "retired" in run or not same_tree(run, git_dir, top, card, nonce_file.read_text().strip()):
                             return None
                         if run["worktree"] != top:
-                            if (not moved(run) or json.loads(link.read_text())["card"] != card
+                            if (not moved(run, git_dir) or json.loads(link.read_text())["card"] != card
                                     or git_path(top, "--absolute-git-dir") != git_dir):
                                 return None
                             run["worktree"] = run["launch"]["path"] = top
