@@ -132,3 +132,7 @@ PR 3 (#1046):
 - T3 commit 2428cae7, e207a12d, 6b6b15d9 — deviation: updated the hook fixture to include its run and reused the Stop lock for hook admission — not fixed: none
 - T4 commit 4f35f3a6, ca59cd61 — deviation: only pre-close identity failures count because an adapter close error can leave a confirmed session live — not fixed: none
 - T5 commit ec86fb0c — deviation: existing pipeline guard stops later work once the merged move clears the step — not fixed: none
+PR 1 (#1047):
+
+- T1 commit aa1df428 — deviation: a successful empty process listing stays valid for callers such as Herdr cleanup. Failed commands still give an unknown reading — not fixed: none
+- T2 commit 51497576 — deviation: numeric payload preservation is tested on the relay because a native binding supplies its own proven owner — not fixed: none

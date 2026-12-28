@@ -149,6 +149,44 @@ def test_a_hook_event_that_clears_gone_is_journaled(card, monkeypatch):
     assert len(journaled(card)) == 1
 
 
+@pytest.mark.parametrize("event", ["ask", "stop"])
+def test_fresh_ask_and_stop_restore_gone(card, monkeypatch, event):
+    path = track.session_dir(card["card"]) / "s1.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"session": "s1", "state": "working", "at": 100, "agent": None,
+                                "address": None, "ask": None, "gone": True}))
+    hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", at=100)
+    assert saved(card)["gone"] is True
+    hook(monkeypatch, card, event, at=99, **(QUESTION if event == "ask" else {}))
+    assert saved(card)["gone"] is True
+    hook(monkeypatch, card, event, at=101, **(QUESTION if event == "ask" else {}))
+    assert saved(card)["gone"] is False
+    assert [line for line in journaled(card) if line["kind"] == "gone"] == [
+        {"kind": "gone", "session": "s1", "gone": False, "why": [event], "by": "hook"}]
+
+
+def test_gone_nowait_stop(card, monkeypatch):
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input={}, at=100)
+    path = track.session_dir(card["card"]) / "s1.json"
+    state = saved(card)
+    state["gone"] = True
+    path.write_text(json.dumps(state))
+    hook(monkeypatch, card, "stop", hook_event_name="Stop", at=102)
+    assert saved(card)["gone"] is False and saved(card)["ask"]["nowait"] is True
+    assert [line for line in journaled(card) if line["kind"] == "gone"] == [
+        {"kind": "gone", "session": "s1", "gone": False, "why": ["stop"], "by": "hook"}]
+
+
+def test_gone_reversal_journal_failure_keeps_receipt(card, monkeypatch):
+    path = track.session_dir(card["card"]) / "s1.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"session": "s1", "state": "working", "at": 100, "agent": None,
+                                "address": None, "ask": None, "gone": True}))
+    (runs.run_dir(card["card"]) / "journal.jsonl").mkdir()
+    assert hook(monkeypatch, card, "stop", hook_event_name="Stop", at=101) == 0
+    assert saved(card)["gone"] is False and logged(card)[-1]["event"] == "stop"
+
+
 def test_a_hook_event_that_changes_ended_is_journaled(card, monkeypatch):
     hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", at=100)
     ended = {"kind": "ended", "session": "s1", "ended": True, "by": "hook"}
