@@ -108,6 +108,7 @@ Modules are in `muster/`.
 | `events.py` | Turns hook events into waits and queued events. Reads the event files of pi and omp roles. |
 | `inbox.py` | Lists and answers requests (`muster decisions`) and archives runs. |
 | `intake.py` | Reads labelled issues, checks the approval and starts work (`muster tick`). Dispatches `muster recover`. |
+| `journal.py` | A Full access run's journal: appends one line for each change of a mark or of the row state. Nothing reads it to show state. |
 | `lands.py` | Says what a conflict run does differently in the pipeline and when publishing. |
 | `launcher.py` | Makes the worktree, starts the agent and confirms that the first prompt arrived. Holds the launch lock. |
 | `omp.py` | Builds the settings, sandbox and command line of an omp agent. |
@@ -147,6 +148,7 @@ Settings are in `~/.muster/config.toml` (`$MUSTER_HOME/config.toml`). Records ar
 | `<data dir>/runs/<id>/activity/` | `progress` | The time of the last prompt, tool call, stop and review. |
 | `<data dir>/runs/<id>/brief.md`, `caller-brief.md` | `adhoc`, `pipeline` | Sandboxed runs: the prompt the agent got, and the text the run was started with. |
 | `<data dir>/runs/<id>/sessions/`, `pr.json` | `track` | Full access runs: one file for each agent session, and the last reading of the pull request. |
+| `<data dir>/runs/<id>/journal.jsonl` | `track` (through `journal`) | Full access runs: one JSON line for each change of a session's `gone` or `ended` mark, of the row state the sweep computed, of the PR reading, and for the retire. Written by the sweep, the hooks and Archive. Nothing reads it to show state; a failed write is dropped. |
 | `<data dir>/decisions/` | `decisions` | One file for each request. Ended requests move to `archive/`. |
 | `<data dir>/intake/<id>/` | `intake` | Records of labelled issues: design needed, start needed, start failed or started. |
 | `<data dir>/release/` | `release` | One file for each repository whose releases muster follows. |
@@ -167,5 +169,6 @@ GitHub holds the pull requests and issues. A relay session's conversation is in 
 - **A launch that failed:** read `launch` in `run.json`. `step` is the last step begun, and `evidence` has the last diagnostics. `muster recover <id>` runs `intake.recover`, then `adhoc.recover`, and continues from that step. An id with no `run.json` is refused.
 - **An event that had no effect:** look in the run's `outbox/`. An entry that failed has an `error` field. `logs/runs.log` has each delivery and failure. A failed `stop` event is dropped when a newer prompt follows it, because the agent is working again.
 - **A run in the wrong state:** `muster status --json` lists the mismatch under `problems`. `states.check` finds it.
+- **A Full access row that changed:** read `journal.jsonl` in its run folder to see why. Each line has `kind` (`gone`, `ended`, `state`, `pr`, `retired`) and `at`.
 - **A request that did nothing:** read its file in `decisions/` or `decisions/archive/`, and `logs/decisions.log`.
 - **A relay that did not start:** read `logs/relay-<id>.log` and `logs/serve.log`.
