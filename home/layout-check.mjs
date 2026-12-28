@@ -1377,7 +1377,86 @@ async function main() {
     await run("document.querySelector('#decision summary').click()"); await settle();
     if (await run("!!document.querySelector('#decision .tfo[open]')")) lines.push("peek: approval did not close");
     delete seeded.run.approve;
+    Object.assign(seeded.run, { reply: true, ask: { ...longAsk, id: "peek-ask" } }); await seeded.hooks.onChange();
+    // The folded header (#1029). Full page: the status line and the back chevron, then the tabs. Side panel: the tabs, then the yellow dot and Close. A short window with Chat open is folded from the start.
+    const foldFaults = (page, asks) => {
+      const missing = [".track", ".track .thd", ".track .tabs", ".track .tabs a", ".track .tabs small"].filter((s) => !document.querySelector(s));
+      if (missing.length) return ["not drawn: " + missing.join(", ")];
+      const box = (s) => document.querySelector(".track " + s)?.getBoundingClientRect(), track = document.querySelector(".track").getBoundingClientRect(), head = box(".thd"), tabs = box(".tabs"), back = box(".tbk"), dot = box(".tjump"), close = box(".tl [aria-label=Close]"), faults = [];
+      if (Math.abs(head.top - tabs.top) > 1) faults.push("the header and the tabs are not on one row");
+      if (head.width > 180) faults.push("the header is " + Math.round(head.width) + " px wide");
+      if (!!dot !== asks) faults.push(asks ? "the yellow dot is missing" : "the yellow dot shows with no question");
+      if (page) {
+        if (head.left - track.left > 1) faults.push("the status line is " + Math.round(head.left - track.left) + " px from the left edge");
+        if (!back || back.left - track.left > 40 || back.right > tabs.left + 1) faults.push("the back chevron is not at the left, before the tabs");
+      } else {
+        if (tabs.left - track.left > 1) faults.push("the tabs are not at the left");
+        if (!dot || !close || dot.left < tabs.right - 1 || close.left < dot.right - 1 || track.right - close.right > 24) faults.push("the yellow dot and Close are not at the right");
+      }
+      const cut = [...document.querySelectorAll(".track .tabs a")].filter((a) => { const b = a.getBoundingClientRect(); return b.left < tabs.left - 1 || b.right > tabs.right + 1; }).map((a) => a.textContent.trim());
+      if (page && cut.length) faults.push("tabs cut off: " + cut.join(", "));
+      // The words as drawn: each inside its own tab, apart from the next, and on a phone 16 px from the right edge. A tap on the middle of a tab hits it.
+      let end = -Infinity;
+      for (const a of document.querySelectorAll(".track .tabs a")) {
+        const range = document.createRange(), name = a.textContent.trim(), own = a.getBoundingClientRect();
+        range.selectNodeContents(a);
+        const drawn = [...range.getClientRects()].filter((r) => r.width), left = Math.min(...drawn.map((r) => r.left)), right = Math.max(...drawn.map((r) => r.right));
+        if (page && (left < own.left - 0.5 || right > own.right + 0.5)) faults.push("the label is wider than its tab: " + name);
+        if (left < end + 1.5) faults.push("the label touches the one before it: " + name);
+        if (page && innerWidth < 600 && right > innerWidth - 15.5) faults.push("the label is " + Math.round(innerWidth - right) + " px from the right edge: " + name);
+        if (page && !a.contains(document.elementFromPoint((own.left + own.right) / 2, (own.top + own.bottom) / 2))) faults.push("a tap does not reach the tab: " + name);
+        end = right;
+      }
+      const counted = !(page && innerWidth < 640 && (asks || innerWidth < 380));
+      for (const small of document.querySelectorAll(".track .tabs small")) if (small.checkVisibility() !== counted) faults.push("the count" + small.textContent + (counted ? " is not shown" : " is shown"));
+      return faults;
+    };
+    // The seeded counts are short. These have the length of real ones.
+    const longCounts = () => {
+      const small = (name) => [...document.querySelectorAll(".track .tabs a")].find((a) => a.textContent.startsWith(name))?.querySelector("small"), plan = small("Plan"), pr = small("PR");
+      if (!plan || !pr) return false;
+      plan.textContent = " 10/12"; pr.textContent = " #1030";
+      return true;
+    };
+    const scrollFolds = async (what) => {
+      await run("document.activeElement.blur(); document.querySelector('.track .tms + .doc').style.minHeight = '1800px'"); await settle();
+      await run("(() => { const t = document.querySelector('.track'); t.querySelector(t.clientWidth >= 900 ? '.tpane:not([hidden])' : '.tbd').scrollTop = 600; })()");
+      await sure(what, "document.querySelector('.track').classList.contains('compact')");
+    };
+    // A tap on a tab of the folded header opens it, unfolded and with all counts. Back on Design, a scroll folds it again.
+    const throughFold = async (what, frameFaults) => {
+      const tapTab = async (name, ready) => {
+        const at = await run("(() => { const a = [...document.querySelectorAll('.track .tabs a')].find((x) => x.textContent.startsWith('" + name + "')), b = a?.getBoundingClientRect(); return b ? { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 } : null; })()");
+        if (!at) { lines.push(what + ": no " + name + " tab"); return; }
+        for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+        await sure(what + ", a tap on " + name, "!!document.querySelector('.track:not(.compact) .tabs [aria-selected=true]')?.textContent.startsWith('" + name + "') && " + ready);
+        await settle();
+      };
+      await tapTab("Plan", "!!document.querySelector('.ttk li')");
+      if (!(await run("[...document.querySelectorAll('.track .tabs small')].every((e) => e.checkVisibility())"))) lines.push(what + ": the unfolded header hides a count");
+      await tapTab("Design", "!!document.querySelector('.track .tms + .doc')");
+      await scrollFolds(what + ", folded again");
+      if (!(await run("(" + longCounts + ")()"))) lines.push(what + ": the Plan or PR tab has no count");
+      await settle();
+      for (const fault of await run(frameFaults)) lines.push(what + ", folded again: " + fault);
+    };
+    const foldAt = async (width, height, frame, tab, asks) => {
+      const what = "folded " + frame + " " + tab + " " + width + "x" + height, chat = tab === "chat";
+      await size(width, height);
+      await go((frame === "page" ? "/track?path=" : "/?peek=") + "/w/feat-x&tab=" + tab, chat ? "!!document.querySelector('.track.low.talks .chat .user')" : "!!document.querySelector('.track .tms + .doc')");
+      if (!(await run("(" + longCounts + ")()"))) lines.push(what + ": the Plan or PR tab has no count");
+      if (!chat) await scrollFolds(what);
+      await settle();
+      const faults = "(" + foldFaults + ")(" + (frame === "page") + "," + asks + ")";
+      for (const fault of await run(faults)) lines.push(what + ": " + fault);
+      if (frame === "page" && !chat && width < 640) await throughFold(what, faults);
+    };
+    for (const width of [360, 375, 390, 1132, 1280, 1920]) await foldAt(width, 844, "page", "design", true);
+    await foldAt(1280, 500, "page", "chat", true);
+    await foldAt(1280, 844, "peek", "design", true); await foldAt(1280, 500, "peek", "chat", true);
     Object.assign(seeded.run, { runState: undefined, actor: undefined, reply: false, ask: undefined }); await seeded.hooks.onChange();
+    // With no question there is no yellow dot, and all tabs fit with their counts beside the chevron on a phone.
+    for (const width of [360, 375, 390]) await foldAt(width, 844, "page", "design", false);
     const priorStatus = seeded.run.text;
     seeded.run.text = "Checking " + "the build ".repeat(30);
     await size(390, 800); await go("/track?path=/w/feat-x&tab=overview", "!!document.querySelector('.tln')");
