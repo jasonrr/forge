@@ -522,23 +522,26 @@ WHY = {
 }
 
 
-def recording(whole):
+def recording(whole, *, full_access=False):
     """Who acts and why while a saved Record it move is unfinished."""
     pending = (whole or {}).get("next") or {}
     if pending.get("to") != "recorded":
         return None
+    action = "recover it" if full_access else "recover it or archive it"
     if "record_check" not in pending["effects"] or "record_check" in pending["done"]:
         if pending["tries"] >= TRIES:
-            return "human", "could not finish Record it: recover it or archive it"
+            return "human", f"could not finish Record it: {action}"
         return "engine", "finishing Record it"
     if pending["tries"] >= TRIES:
-        return "human", "recording engine check facts failed: recover it or archive it"
+        return "human", f"recording engine check facts failed: {action}"
     return "engine", ("retrying publication of engine check facts" if pending["tries"]
                       else "recording engine check facts")
 
 
 def fallback_recording(requests, change, run):
     """The answered fallback's frozen publication is still due."""
+    from . import track
+
     deploy = (change or {}).get("deploy") or {}
     for req in requests:
         if req["id"] == deploy.get("request") and req["status"] == "answered":
@@ -546,7 +549,8 @@ def fallback_recording(requests, change, run):
             if not req.get("record") and not tries:
                 continue
             return recording({"next": {"to": "recorded", "effects": ["record_check"],
-                                       "done": ["record_check"] if req.get("outcome") else [], "tries": tries}})
+                                       "done": ["record_check"] if req.get("outcome") else [], "tries": tries}},
+                             full_access=track.is_ours(run))
     return None
 
 
