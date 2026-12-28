@@ -1116,6 +1116,8 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         if at < saved["at"]:
             return 0
         before = bool(saved.get("gone")), bool(saved.get("ended"))
+        if event in ("ask", "stop"):
+            saved["gone"] = False
         skill = skill_entry(payload) if event == "prompt" else None
         only_skill = skill is not None and payload.get("hook_event_name") == "SubagentActivity"
         if not only_skill or not saved["at"]:
