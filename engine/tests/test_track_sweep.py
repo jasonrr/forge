@@ -592,7 +592,7 @@ def test_the_sweep_that_retires_a_removed_worktree_logs_no_state(home, monkeypat
     assert runs.load(CARD)["retired"]["archived"] is True and len(before) == 1 and journal_lines("state") == before
 
 
-def test_a_removed_worktree_that_waits_on_a_release_logs_its_state(settled, monkeypatch):
+def test_a_removed_worktree_merged_and_not_released_logs_its_state(settled, monkeypatch):
     asks(monkeypatch, [pull(3, "MERGED")])
     track.sweep(NOW)
     assert [line["state"] for line in journal_lines("state")] == ["not-released"]
