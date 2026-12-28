@@ -447,6 +447,7 @@ def test_a_journal_that_cannot_be_written_leaves_the_mark(run, monkeypatch):
     session("a", "stopped", 5, ADDRESS, session="s1")
     sweep_with(monkeypatch, Mux(None))
     assert track.sessions(CARD)[0]["gone"] is True
+    assert log_lines() == [{"ended": True, "at": NOW, "session": "s1"}]
 
 
 @pytest.mark.parametrize("more", [{"ended": True}, {"helpers": 1}, {"commands": 1}])
