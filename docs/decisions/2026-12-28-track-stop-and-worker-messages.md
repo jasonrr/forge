@@ -30,3 +30,4 @@ None.
 
 - T1 commit 9b1f6c67 — deviation: keep Stop reachable in short windows and retain the existing Chat card fallback where the foot is hidden — not fixed: none
 - T2 commit d5737394 — deviation: none — not fixed: none
+- review commit 257ed93a — deviation: preserve application-owned permission cards through ACP updates and check the approval caller’s process group at the engine server — not fixed: none
