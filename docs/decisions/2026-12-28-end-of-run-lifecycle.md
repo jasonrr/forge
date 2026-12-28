@@ -87,3 +87,4 @@ None. Jason approved the design on 2026-12-28 as written: merged Full access row
 
 - T1 commit 2672f3e1 — deviation: the tests make only the run folder with a small fixture of their own, not the whole run that `test_track_sweep.py` makes, since the journal needs no more — not fixed: none
 - T2 commits 45e4bd43, cbd459d5 — deviation: the sweep asks the pane for its agent only when the session owns the track, which is what the old one-line test did; a test fix from review checks the end line too — not fixed: none
+- T3 commits 1f699f68, 9959bab9 — deviation: the five listed cases are three tests; a test fix from review checks that the event line after the journal write is still written — not fixed: none
