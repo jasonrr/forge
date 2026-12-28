@@ -1337,10 +1337,13 @@ async function main() {
     const answer = "document.querySelector('#answer input[name=text]')", options = "document.querySelectorAll('#decision button[name=text]')";
     await run(answer + ".value = 'My custom answer'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true })); " + answer + ".focus(); " + answer + ".setSelectionRange(3, 3)");
     await step("Plan with a question", [".tabs a", "Plan"], "!!document.querySelector('.tsheethead') && !document.querySelector('.tpane:not(.chatpane) .ask')");
+    await run("document.querySelector('.tpane:not(.chatpane)').appendChild(Object.assign(document.createElement('div'), { style: 'height: 2000px' }))");
+    const collapsedHeight = await run("document.querySelector('.tpane:not(.chatpane)').getBoundingClientRect().height");
     await run("document.querySelector('[data-expand-sheet]').click()");
     await sure("expand the sheet", "document.querySelector('[data-expand-sheet]').getAttribute('aria-expanded') === 'true' && document.querySelector('.track').classList.contains('sheet-expanded')");
-    await run("document.querySelector('[data-expand-sheet]').click()");
-    await sure("shrink the sheet", "document.querySelector('[data-expand-sheet]').getAttribute('aria-expanded') === 'false'");
+    if (!(await run("document.querySelector('.tpane:not(.chatpane)').getBoundingClientRect().height > " + collapsedHeight + " + 10"))) lines.push("peek: expanding a long sheet did not give it more room");
+    await step("Switch expanded sheet", [".tabs a", "Design"], "!!document.querySelector('.tsheethead')");
+    await sure("the new sheet starts collapsed", "document.querySelector('[data-expand-sheet]').getAttribute('aria-expanded') === 'false' && document.querySelector('[data-expand-sheet]').getAttribute('aria-label') === 'Expand sheet' && !document.querySelector('.track').classList.contains('sheet-expanded')");
     await step("Back to the question", [".tabs a", "Chat"], answer + "?.value === 'My custom answer'");
     await sure("answer focus returns", "document.activeElement === " + answer + " && " + answer + ".selectionStart === 3");
     await send("Page.reload"); await until(answer + "?.value === 'My custom answer'");
