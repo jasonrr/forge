@@ -1,6 +1,7 @@
 """track.read_pr and track.sweep: what the engine reads of a Full access run's pull request and sessions."""
 import argparse
 import json
+import os
 import threading
 import time
 from datetime import datetime, timezone
@@ -328,6 +329,34 @@ def test_a_stopped_session_whose_agent_is_gone_is_marked_at_once_and_reads_ended
     assert mux.calls == ["t1"] and track.sessions(CARD)[0]["gone"] is True
     rec = runs.load(CARD)
     assert track.answer(rec, NOW)["state"] == "ended-session" and track.reply_to(rec, NOW) is None
+
+
+@pytest.mark.parametrize("state, age, up, gone", [
+    ("stopped", 5, False, True), ("working", 1000, False, True), ("working", 5, False, False),
+    ("stopped", 5, True, False)])  # after /clear the session ended, and its process lives on
+def test_a_session_in_no_multiplexer_is_gone_when_its_process_is(run, monkeypatch, state, age, up, gone):
+    """The Claude desktop app has no terminal to ask: the run read "waiting" for good, and Home offered no Archive."""
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: up)
+    session("a", state, age, None, session="s1", pid=4242, started="then", ended=state == "stopped")
+    sweep_with(monkeypatch, Mux(None))
+    assert track.sessions(CARD)[0]["gone"] is gone
+    assert (track.answer(runs.load(CARD), NOW)["state"] == "ended-session") is gone
+
+
+@pytest.mark.parametrize("answers", [[None, None], [None, "then"]])
+@pytest.mark.parametrize("state", ["working", "stopped"])
+def test_a_failed_ps_ends_no_session_in_no_multiplexer(run, monkeypatch, state, answers):
+    answers = list(answers)  # the parameter is shared
+    monkeypatch.setattr(track, "start_time", lambda pid: answers.pop(0))
+    session("a", state, 1000, None, session="s1", pid=os.getpid(), started="then")
+    sweep_with(monkeypatch, Mux(None))
+    assert track.sessions(CARD)[0]["gone"] is False
+
+
+def test_a_session_with_no_address_and_no_process_id_keeps_its_mark(run, monkeypatch):
+    session("a", "stopped", 5, None, session="s1")
+    sweep_with(monkeypatch, Mux(None))
+    assert track.sessions(CARD)[0]["gone"] is False
 
 
 def log_lines(card=CARD):

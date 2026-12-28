@@ -318,6 +318,10 @@ def answer(run, now, presence=None, only=None):
         found = [s for s in found if s.get("session") == only]
     last = newest(run, found)
     live = [s for s in found if not s.get("gone")]
+    # One session's end is not the run's while another is still there. One with no terminal and no process is not
+    # counted: nothing could ever say that it exited, and it would hold the run open for good.
+    if last.get("gone") and (here := [s for s in live if not s.get("ended") and (isinstance(s.get("address"), dict) or s.get("pid"))]):
+        last = newest(run, here)
     n, age, actor = pr.get("number"), now - seen(last), None
     tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
     days = int(age // IDLE)
@@ -345,7 +349,9 @@ def answer(run, now, presence=None, only=None):
     elif presence == "available" and (off := branch_refusal(run)):
         # After the agent's own states: a rebase or a look at another pull request detaches HEAD while the agent works.
         # Before the merge: what is checked out here is not the run's work.
-        if last.get("state") == "working" and not last.get("gone"):
+        if last.get("gone"):  # nobody is left to go back to the branch: the row's way out is Archive
+            state, why = "ended-session", f"the agent's session ended. {off}"
+        elif last.get("state") == "working":
             state, why = rest
         else:
             state, why = "waiting", f"the agent stopped. {off}"
@@ -1617,7 +1623,8 @@ def gone(card, path, now):
         saved = json.loads(path.read_text())
         address, stopped, pid = saved.get("address"), saved.get("state") == "stopped", saved.get("pid")
         own = isinstance(pid, int) and not isinstance(pid, bool)  # the agent's own process is known (hooks/track.sh)
-        if saved.get("state") not in ("working", "asking", "stopped") or not isinstance(address, dict):
+        placed = isinstance(address, dict)
+        if saved.get("state") not in ("working", "asking", "stopped") or not (placed or own):
             return
         # A working or asking agent can be between two events, so it is asked once, when it is quiet, and only a prompt
         # takes its mark back (hooked). One that stopped sends no more events: it is asked at once, or a session the
@@ -1631,21 +1638,25 @@ def gone(card, path, now):
         if not stopped and now - (saved.get("at") or 0) < QUIET:
             return
         try:
-            owns_track = session_owns_track(card, saved, unknown_raises=True)
-            there = owns_track and multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None
+            if not placed:  # in no multiplexer (the Claude desktop app): only its process can tell, below
+                owns_track = there = True
+            else:
+                owns_track = session_owns_track(card, saved, unknown_raises=True)
+                there = owns_track and multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None
         except multiplexers.Unknown:
             return
         except Exception as error:  # noqa: BLE001 - an adapter that cannot tell (orca) is "no change"
             runs.log(f"{card} session check: {error}")
             return
-        raw_orca_missing = (address["multiplexer"] == "orca" and not there and owns_track
+        raw_orca_missing = (placed and address["multiplexer"] == "orca" and not there and owns_track
                             and not address["pane"].startswith("orca:"))
-        if own and (stopped or raw_orca_missing):
+        if own and (stopped or raw_orca_missing or not placed):
             still_alive = alive(pid, saved.get("started"))
             if raw_orca_missing and still_alive:
                 return  # the native raw handle may have changed while the original process survived
-            if stopped:
-                there = there and still_alive
+            if not placed and not still_alive and alive(pid) and start_time(pid) in (None, saved.get("started")):
+                return  # the process runs, and ps failed at one of the two reads: no proof that it is another one
+            there = there and still_alive
         if bool(saved.get("gone")) == (not there):
             return
         saved["gone"] = not there

@@ -64,7 +64,7 @@ OFF = "The worktree is on detached HEAD. Expected branch feat/x"
     ({"state": "working", "age": track.QUIET + 60}, "quiet", "nobody", "quiet for 16 min"),
     ({"state": "working", "age": 3 * track.IDLE}, "idle", "nobody", "idle for 3 days"),
     ({}, "waiting", "human", f"the agent stopped. {OFF}"),
-    ({"gone": True}, "waiting", "human", f"the agent stopped. {OFF}"),
+    ({"gone": True}, "ended-session", "human", f"the agent's session ended. {OFF}"),
 ])
 @pytest.mark.parametrize("number", [None, 7])
 def test_off_its_branch_the_agent_still_decides_the_row(run, monkeypatch, fields, state, actor, why, number):
@@ -144,6 +144,19 @@ def test_idle_and_quiet_and_waiting(run):
     assert got(run) == ("quiet", "nobody", "quiet for 16 min")
     session("a", "stopped")
     assert got(run) == ("waiting", "human", "the agent stopped and waits for your message")
+
+
+@pytest.mark.parametrize("off", [None, OFF])
+@pytest.mark.parametrize("older, state", [
+    ({"pid": 1}, "waiting"), ({"address": {"multiplexer": "tmux", "pane": "p"}}, "waiting"),
+    ({"pid": 1, "state": "working"}, "quiet"),
+    ({"pid": 1, "ended": True}, "ended-session"),  # /clear: its process lives on, and it is no session of the run
+    ({}, "ended-session")])  # nothing can ever say that this one exited: it holds no run open
+def test_a_newer_session_that_ended_does_not_end_the_run_of_an_older_one(run, monkeypatch, off, older, state):
+    monkeypatch.setattr(track, "branch_refusal", lambda _: off)
+    session("a", age=1000, **older)
+    session("b", age=5, gone=True, pid=2)
+    assert got(run)[0] == state
 
 
 def test_no_session_counts_as_one_stopped(run):
