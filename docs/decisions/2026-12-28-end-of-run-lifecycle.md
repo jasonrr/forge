@@ -82,3 +82,7 @@ Jason approved this on 2026-12-28. The review could not confirm or rule out the 
 ## Open questions
 
 None. Jason approved the design on 2026-12-28 as written: merged Full access rows get the label fix and removal stays with the person, and the figure for a session that nothing can check is 24 hours.
+
+## Deviations
+
+- T1 commit 2672f3e1 — deviation: the tests make only the run folder with a small fixture of their own, not the whole run that `test_track_sweep.py` makes, since the journal needs no more — not fixed: none
