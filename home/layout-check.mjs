@@ -1355,7 +1355,49 @@ async function main() {
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await go("/?peek=/w/feat-x&tab=chat", "!!document.querySelector('.track.peek #decision button[name=text]')");
     if (!(await run("(() => { const l = document.querySelector('#log'), q = l.querySelector('.tfo'), buttons = [...q.querySelectorAll('button[name=text]')]; return q.open && buttons.length === 4 && buttons.every(b => b.getBoundingClientRect().width >= b.parentElement.getBoundingClientRect().width - 2) && !document.querySelector('.track .tpane:not(:has(.chatbox)) .tfo'); })()"))) lines.push("peek: the question and its full-width choices do not share the chat log");
+    // The folded header (#1029). Full page: the status line and the back chevron, then the tabs. Side panel: the tabs, then the yellow dot and Close. A short window with Chat open is folded from the start.
+    const foldFaults = (page, asks) => {
+      const box = (s) => document.querySelector(".track " + s)?.getBoundingClientRect(), track = document.querySelector(".track").getBoundingClientRect(), head = box(".thd"), tabs = box(".tabs"), back = box(".tbk"), dot = box(".tjump"), close = box(".tl [aria-label=Close]"), faults = [];
+      if (Math.abs(head.top - tabs.top) > 1) faults.push("the header and the tabs are not on one row");
+      if (head.width > 180) faults.push("the header is " + Math.round(head.width) + " px wide");
+      if (!!dot !== asks) faults.push(asks ? "the yellow dot is missing" : "the yellow dot shows with no question");
+      if (page) {
+        if (head.left - track.left > 1) faults.push("the status line is " + Math.round(head.left - track.left) + " px from the left edge");
+        if (!back || back.left - track.left > 40 || back.right > tabs.left + 1) faults.push("the back chevron is not at the left, before the tabs");
+      } else {
+        if (tabs.left - track.left > 1) faults.push("the tabs are not at the left");
+        if (!dot || !close || dot.left < tabs.right - 1 || close.left < dot.right - 1 || track.right - close.right > 24) faults.push("the yellow dot and Close are not at the right");
+      }
+      const cut = [...document.querySelectorAll(".track .tabs a")].filter((a) => { const b = a.getBoundingClientRect(); return b.left < tabs.left - 1 || b.right > tabs.right + 1; }).map((a) => a.textContent.trim());
+      if (page && cut.length) faults.push("tabs cut off: " + cut.join(", "));
+      return faults;
+    };
+    // The seeded counts are short. These have the length of real ones.
+    const longCounts = () => {
+      const small = (name) => [...document.querySelectorAll(".track .tabs a")].find((a) => a.textContent.startsWith(name))?.querySelector("small"), plan = small("Plan"), pr = small("PR");
+      if (!plan || !pr) return false;
+      plan.textContent = " 10/12"; pr.textContent = " #1030";
+      return true;
+    };
+    const foldAt = async (width, height, frame, tab, asks) => {
+      const what = "folded " + frame + " " + tab + " " + width + "x" + height, chat = tab === "chat";
+      await size(width, height);
+      await go((frame === "page" ? "/track?path=" : "/?peek=") + "/w/feat-x&tab=" + tab, chat ? "!!document.querySelector('.track.low.talks .chat .user')" : "!!document.querySelector('.track .tms + .doc')");
+      if (!(await run("(" + longCounts + ")()"))) lines.push(what + ": the Plan or PR tab has no count");
+      if (!chat) {
+        await run("document.activeElement.blur(); document.querySelector('.track .tms + .doc').style.minHeight = '1800px'"); await settle();
+        await run("(() => { const t = document.querySelector('.track'); t.querySelector(t.clientWidth >= 900 ? '.tpane:not([hidden])' : '.tbd').scrollTop = 600; })()");
+        await sure(what, "document.querySelector('.track').classList.contains('compact')");
+      }
+      await settle();
+      for (const fault of await run("(" + foldFaults + ")(" + (frame === "page") + "," + asks + ")")) lines.push(what + ": " + fault);
+    };
+    for (const width of [360, 375, 390, 1132, 1280, 1920]) await foldAt(width, 844, "page", "design", true);
+    await foldAt(1280, 500, "page", "chat", true);
+    await foldAt(1280, 844, "peek", "design", true); await foldAt(1280, 500, "peek", "chat", true);
     Object.assign(seeded.run, { runState: undefined, actor: undefined, reply: false, ask: undefined }); await seeded.hooks.onChange();
+    // With no question there is no yellow dot, and all tabs fit with their counts beside the chevron on a phone.
+    for (const width of [360, 375, 390]) await foldAt(width, 844, "page", "design", false);
     // j and k pass many tracks with the Chat tab open: the streams open when the steps rest.
     await size(1280, 800); await go("/?peek=/w/feat-x&tab=chat", "!!document.querySelector('.chat .user')");
     await run("document.activeElement.blur(); window.__es = 0");
