@@ -234,13 +234,13 @@ def program(command):
     return (command.split() or [""])[0].lstrip("-").rsplit("/", 1)[-1]
 
 
-INTERPRETERS = re.compile(r"node|bun|python[0-9.]*")  # programs that run an agent's script: `node …/bin/pi`
+INTERPRETERS = re.compile(r"node|bun|[Pp]ython[0-9.]*")  # programs that run an agent's script: `node …/bin/pi`
 
 
 def runs(argv, kind):
     """True when a command is kind's agent: its program is kind (`claude …`, `/opt/homebrew/bin/codex …`); or its
     program is an interpreter whose script is kind or a script named for it (`node /opt/homebrew/bin/pi`,
-    `bun …/omp.js`); or, for an interpreter or `srt`, the command right after a literal `--` is kind (a wrapper:
+    `bun …/omp.js`); or, for node, bun or `srt`, the command right after a literal `--` is kind (a wrapper:
     `node …/srt --settings x.json -- pi …`, or omp's role line, wrapped()). Any other word is an argument
     (`vim pi`, `git log -- codex`), never the agent."""
     if not argv:
@@ -250,7 +250,7 @@ def runs(argv, kind):
         return True
     if INTERPRETERS.fullmatch(first) and len(argv) > 1 and program(argv[1]).split(".", 1)[0] == kind:
         return True
-    return bool((INTERPRETERS.fullmatch(first) or first == "srt") and any(
+    return bool(first in ("node", "bun", "srt") and any(
         word == "--" and i + 1 < len(argv) and wrapped(argv[i + 1:], kind) for i, word in enumerate(argv)
         if "--" not in argv[:i]))  # only the first: a later one is the agent's own text, such as its brief
 

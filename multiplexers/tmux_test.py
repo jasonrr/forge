@@ -887,6 +887,17 @@ class ListTest(unittest.TestCase):
         self.assertEqual(json.loads(out), {'up': True, 'agents': [
             {'address': ADDRESS, 'kind': 'pi', 'cwd': '/w', 'status': 'unknown', 'pid': 11}]})
 
+    def test_a_script_named_for_an_agent_counts_under_any_name_of_its_interpreter(self):
+        """Homebrew's Python on macOS runs as its app's program, with a capital P."""
+        for program in ('node', 'python3', '/opt/homebrew/x/Python.app/Contents/MacOS/Python'):
+            with self.subTest(program=program):
+                table = {11: (1, 11, 11, f'{program} /bin/pi 600')}
+                code, out, _ = self.agents(table=table)
+                self.assertEqual((code, [a['kind'] for a in json.loads(out)['agents']]), (0, ['pi']))
+                listed = f'11 1 11 11 {program} /bin/pi 600'
+                with patch.object(tmux, 'command', return_value=listed), patch.object(tmux, 'observe', return_value=ROW):
+                    self.assertIs(tmux.owned(ROW, 'pi'), True)
+
     def test_a_pane_that_ends_during_the_walk_is_left_out(self):
         for observe in (subprocess.CalledProcessError(1, 'ps'), ValueError('invalid pane observation'), lambda s, p: {**ROW, 'pid': 99}):
             with self.subTest(observe=observe):

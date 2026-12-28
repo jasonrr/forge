@@ -95,7 +95,7 @@ def program_is(row, kind, table):
     if not words:
         return False
     program = os.path.basename(words[0])
-    return bool(program == kind or (re.fullmatch(r'node|bun|python[0-9.]*', program) and len(words) > 1
+    return bool(program == kind or (re.fullmatch(r'node|bun|[Pp]ython[0-9.]*', program) and len(words) > 1
                                     and os.path.basename(words[1]).split('.', 1)[0] == kind))
 
 
@@ -475,7 +475,7 @@ def owned(row, kind, reporter=None, deadline=None):
         parent, group, foreground, process = table[root]
         words = process.split()
         program = os.path.basename(words[0])
-        direct = program == kind or (re.fullmatch(r'node|bun|python[0-9.]*', program) and len(words) > 1 and os.path.basename(words[1]).split('.', 1)[0] == kind)
+        direct = program == kind or (re.fullmatch(r'node|bun|[Pp]ython[0-9.]*', program) and len(words) > 1 and os.path.basename(words[1]).split('.', 1)[0] == kind)
         current = int(reporter) if reporter is not None else root
         seen = set()
         while current != root and current in table and current not in seen:
