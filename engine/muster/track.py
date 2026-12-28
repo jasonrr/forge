@@ -1624,10 +1624,12 @@ def end(card, reason, wait=0):
     with launcher.launch_lock(runs.run_dir(card), wait=wait):  # mark_retired writes run.json under it
         with stopping.locked(card):
             if cleanup.mark_retired(card, reason):
-                with contextlib.suppress(Exception):  # the journal never stops a retire: a session file can be unreadable
+                with contextlib.suppress(Exception):  # the journal never stops a retire
                     at = time.time()
                     journal_pr(card, at)
-                    live = sum(1 for one in sessions(card) if not one.get("gone") and not one.get("ended"))
+                    live = None  # a session file that is no JSON object: no count, and the line is still written
+                    with contextlib.suppress(Exception):
+                        live = sum(1 for one in sessions(card) if not one.get("gone") and not one.get("ended"))
                     journal.write(card, "retired", at=at, reason=reason,
                                   state=(journal.last(card, "state") or {}).get("state"), live=live)
             inbox.end_asks(card)
@@ -1838,12 +1840,13 @@ def sweep(now=None):
                         runs.log(f"{card} session {path.name}: {error}")
                 row = answer(run, now, presence)
                 journal_pr(card, now)
-                if row["state"] != "ended":  # a removed worktree with nothing merged: the last line stays the one before it retires
+                if row["state"] != "ended":  # "ended" is logged below, only if the run stays: else its retire keeps the state before it
                     journal_state(card, now, row)
                 if row["state"] == "ready":
                     ask_merge(card, run, pr_of(card))
                 if req := progress.build_request(card):  # its checks, so the request and the row say what a tap would meet
                     decisions.read_checks(req, now)
-                retire_removed(card, run, now, "worktree gone", presence)
+                if not retire_removed(card, run, now, "worktree gone", presence) and row["state"] == "ended":
+                    journal_state(card, now, row)
         except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything
             runs.log(f"{card} track sweep: {error}")

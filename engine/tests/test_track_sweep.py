@@ -598,6 +598,12 @@ def test_a_removed_worktree_merged_and_not_released_logs_its_state(settled, monk
     assert [line["state"] for line in journal_lines("state")] == ["not-released"]
 
 
+def test_a_removed_worktree_held_with_its_row_ended_logs_it_once(deploys, monkeypatch):
+    monkeypatch.setattr(core, "run", Gh(fail=True))
+    assert not ended() and not ended(NOW + 60)
+    assert [(line["at"], line["state"]) for line in journal_lines("state")] == [(NOW, "ended")]
+
+
 def test_a_status_read_writes_no_journal(run, monkeypatch):
     session("a", "stopped", 5, None, session="s1")
     monkeypatch.setattr(core, "run", Gh([pull(3, isDraft=True)]))
@@ -664,6 +670,7 @@ def test_a_session_file_that_is_no_object_leaves_the_retire(run):
     (track.session_dir(CARD) / "z.json").write_text("[]")
     track.end(CARD, "archived by hand")
     assert runs.load(CARD)["retired"]["archived"] is True
+    assert retired_lines() == [{"kind": "retired", "reason": "archived by hand", "state": None, "live": None}]
 
 
 def test_a_run_whose_worktree_is_gone_is_archived(home, monkeypatch):
