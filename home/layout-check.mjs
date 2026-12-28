@@ -408,6 +408,7 @@ async function main() {
         const present = (sel) => "!!document.querySelector(" + JSON.stringify(sel) + ")";
         await until(must.map(present).join(" && "));
         for (const sel of must) if (!(await run(present(sel)))) lines.push(width + " " + label + ": not drawn: " + sel);
+        if (label === "home" && !await run("document.querySelector('.hrow[data-row*=c9] .hstatus')?.checkVisibility()")) lines.push(width + " home: missing working status");
         if (label === "home") await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
         // terminal-browser puts this rule in every page (SELECT_PICKER_PRELOAD of terminal-browser 0.19.0), and such a select lays out its words and its arrow by its own display. A constructed sheet: the CSP refuses a <style>.
         if (label === "terminal start") await run("(() => { const s = new CSSStyleSheet(); s.replaceSync('select, ::picker(select) { appearance: base-select !important }'); document.adoptedStyleSheets = [s]; })()");
@@ -824,6 +825,15 @@ async function main() {
         if (!!list !== beside || !document.querySelector(beside ? ".track.peek" : ".track.page")) out.push("the track is " + document.querySelector(".track")?.className);
         if (beside && (list.right > track.left + 0.5 || rail.right > list.left + 0.5 || Math.round(track.right) !== innerWidth || Math.round(track.width) !== 410 || track.bottom > innerHeight + 0.5 || list.width < 600)) out.push("the rail, the list and the track are not side by side: " + [rail.right, list.left, list.right, track.left, track.right].map(Math.round));
         if (beside && !document.querySelector(".cur")?.dataset.row.includes("c9")) out.push("the row of the open track is not the selected one: " + document.querySelector(".cur")?.dataset.row);
+        const on = getComputedStyle(document.querySelector(".tabs .on"));
+        if (!parseFloat(on.borderTopLeftRadius) || on.backgroundColor !== getComputedStyle(document.querySelector(".tbd")).backgroundColor) out.push("the selected tab does not meet its panel");
+        if (beside) {
+          for (const sel of [".cur .hph .now", ".tph .now"]) if (!getComputedStyle(document.querySelector(sel)).clipPath.startsWith("polygon")) out.push(sel + " has no chevron");
+          const count = document.querySelector(".cur .hpn");
+          if (!count.checkVisibility() || count.textContent !== "0/3" || count.scrollWidth > count.clientWidth) out.push("missing List progress: " + count.textContent);
+          const widths = [...document.querySelectorAll(".hrow .hact .hb")].map((e) => e.offsetWidth).filter(Boolean);
+          if (!widths.length || new Set(widths).size !== 1) out.push("different List action widths: " + widths);
+        }
         const tabs = document.querySelector(".tabs"); if (tabs.scrollWidth > tabs.clientWidth) out.push("the tabs do not fit: " + tabs.scrollWidth + " > " + tabs.clientWidth);
         return out;
       }) + ")(" + width + ")")) lines.push(width + " peek: " + l);
@@ -1053,6 +1063,7 @@ async function main() {
     for (const width of [1100, 1336]) { await size(width, 900); const bad = await run("[...document.querySelectorAll('.fst .hpn')].filter((e) => e.checkVisibility() && e.textContent).filter((e) => { const r = document.createRange(); r.selectNodeContents(e); const gone = r.getBoundingClientRect().top >= e.getBoundingClientRect().bottom - 1; return gone ? " + (width >= 1336) + " : e.scrollWidth > e.clientWidth; }).map((e) => e.textContent)"); if (bad.length) lines.push(width + " floor: a token's phase is cut or not drawn: " + bad); }
     // Every token as the selected one, with its controls: no text over another. And each Start work off, with its reason, while no place can open an agent.
     for (const width of [1100, 1336, 1440, 1650]) { await size(width, 900); await run("for (const t of document.querySelectorAll('.ftok')) t.classList.add('cur')"); for (const l of await run("(" + overlaps + ")()")) lines.push(width + " floor, selected: " + l);
+      if (!await run("[...document.querySelectorAll('.ftok.cur .hpn')].some(e => e.textContent === '0/3' && e.checkVisibility() && e.clientWidth && e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight)")) lines.push(width + " floor: selected token loses its plan count");
       // Its buttons stay inside the token, and from 1336 px each shows its words whole: the Range is the words' own width, to the part of a pixel that scrollWidth rounds away.
       const got = await run("(() => { const all = [...document.querySelectorAll('.ftok')].flatMap((t) => { t.classList.add('cur'); return [...t.querySelectorAll('.hmore, .hact .hb')]; }).filter((e) => e.checkVisibility()), words = all.filter((e) => e.matches('.hb')); return { more: all.filter((e) => e.matches('.hmore')).length, buttons: words.length, out: all.map((e) => { const b = e.getBoundingClientRect(), t = e.closest('.ftok').getBoundingClientRect(); return Math.max(t.left - b.left, b.right - t.right); }).filter((px) => px > 0.5), cut: words.filter((e) => { const r = document.createRange(), s = getComputedStyle(e); r.selectNodeContents(e); return r.getBoundingClientRect().width > e.getBoundingClientRect().width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - parseFloat(s.borderLeftWidth) - parseFloat(s.borderRightWidth) + 0.05; }).map((e) => e.textContent.trim()) }; })()");
       if (!got.more || !got.buttons) lines.push(width + " floor, selected: measured " + got.more + " chevrons and " + got.buttons + " buttons, so the check of them proves nothing");
@@ -1254,7 +1265,7 @@ async function main() {
       const lamp = await run("getComputedStyle(document.querySelector('.hph .now.g-work')).animationName + ' ' + getComputedStyle(document.querySelector('.hph .now.g-needs')).animationName"); if (lamp !== (reduced ? "none none" : "horb none")) lines.push("motion: the lamps have " + lamp);
       // The header of a wrapping-up track: its glow is as large as its lamp, and stands still with the rest.
       await go("/?peek=/w/feat-x", "!!document.querySelector('.tph .now')");
-      const glow = await run("(() => { const li = document.querySelector('.tph .now'), was = li.className; li.className = 'now g-wrap'; const s = (p) => getComputedStyle(li, p), out = [s('::before').animationName, s('::before').position, s('::before').height === s('::after').height, s('::before').width === s('::after').width].join(); li.className = was; return out; })()"); if (glow !== (reduced ? "none" : "hglow") + ",absolute,true,true") lines.push("motion: the wrap-up lamp of the header has " + glow);
+      const glow = await run("(() => { const li = document.querySelector('.tph .now'), was = li.className; li.className = 'now g-wrap'; const s = (p) => getComputedStyle(li, p), out = [s('::before').animationName, s('::before').position, s('::before').height === s(null).height, s('::before').width === s(null).width].join(); li.className = was; return out; })()"); if (glow !== (reduced ? "none" : "hglow") + ",absolute,true,true") lines.push("motion: the wrap-up lamp of the header has " + glow);
     }
     await send("Emulation.setEmulatedMedia", { features: [] });
     // One request, drawn in the row and in the card of its open track: one tap turns both off, and sends one POST.
