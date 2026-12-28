@@ -36,9 +36,9 @@ A token of the Floor (`Token` in `views.js`) is made of the parts that `ListRow`
 
 Its open part (`.fopen`) stands under its line, as a column is too narrow for a question, and has the row's `data-row`, so a typed text is the same in both; `rowEls` in `main.js` leaves it out.
 
-A token has no strip, no time and no big button (only a release has its button drawn): the one button and the chevron take the place of the plan count on the token that is selected, open, under the pointer or has the focus, so Enter, a pointer and Tab all find them.
+A token has no strip, no time and no big button (only a release has its button drawn): the one button and the chevron appear beside the plan count on the token that is selected, open, under the pointer or has the focus, so Enter, a pointer and Tab all find them.
 
-The words of `.fst .hpn` ("no phase", a plan's count) are not drawn where they do not fit, never cut to a letter. Beside a token's button the status word is drawn whole or not at all, never cut to a letter; the button shrinks with an ellipsis only when it has no room beside the glyph. The list beside a peek goes back to its start for a token of the first column, so the line's head is in sight again.
+The plan count stays visible. When there is no plan or phase, “no phase” appears only where it fits. Beside a token's button the status word is drawn whole or not at all, never cut to a letter; the button shrinks with an ellipsis only when it has no room beside the glyph and count. The list beside a peek goes back to its start for a token of the first column, so the line's head is in sight again.
 
 The second click of a double click presses nothing and picks no choice (a link, a button, a field or a label) in a row or a peek that came under the pointer with the first one, and nothing that moved under the pointer after a click on the rail's button (`hit` in `main.js`).
 
