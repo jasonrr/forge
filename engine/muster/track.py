@@ -11,7 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agent_inbox, carries, core, launcher, pictures, progress, pulls, redact, runs
+from . import agent_inbox, carries, core, journal, launcher, pictures, progress, pulls, redact, runs
 
 KIND = "full-access"
 UNAVAILABLE = "Worktree unavailable — run retained. Restore the folder or mount, or explicitly archive this run."
@@ -935,6 +935,18 @@ def alive(pid, started=None):
     return True
 
 
+def why_not_alive(pid, started):
+    """Why alive() said no, looked at once more: the process is gone, its pid went to another process, or ps gave no answer."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return "pid-dead"
+    except (OSError, OverflowError, ValueError):
+        pass
+    seen = start_time(pid)
+    return "pid-reused" if seen is not None and started and seen != started else "ps-failed"
+
+
 def start_time(pid):
     """The process's start time as ps prints it (to the second); None when ps cannot say."""
     try:
@@ -1637,12 +1649,18 @@ def gone(card, path, now):
             return
         if not stopped and now - (saved.get("at") or 0) < QUIET:
             return
+        why, dead = [], False
         try:
             if not placed:  # in no multiplexer (the Claude desktop app): only its process can tell, below
                 owns_track = there = True
             else:
                 owns_track = session_owns_track(card, saved, unknown_raises=True)
-                there = owns_track and multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None
+                agent = multiplexers.get(address["multiplexer"]).agent(address["pane"]) if owns_track else None
+                there = agent is not None
+                if not owns_track:
+                    why.append("owner")
+                elif agent is None:
+                    why.append("no-agent")
         except multiplexers.Unknown:
             return
         except Exception as error:  # noqa: BLE001 - an adapter that cannot tell (orca) is "no change"
@@ -1656,11 +1674,15 @@ def gone(card, path, now):
                 return  # the native raw handle may have changed while the original process survived
             if not placed and not still_alive and alive(pid) and start_time(pid) in (None, saved.get("started")):
                 return  # the process runs, and ps failed at one of the two reads: no proof that it is another one
-            there = there and still_alive
+            there, dead = there and still_alive, not still_alive
         if bool(saved.get("gone")) == (not there):
             return
+        if dead:
+            why.append(why_not_alive(pid, saved.get("started")))
         saved["gone"] = not there
         core.save_json(path, saved)
+        journal.write(card, "gone", at=now, session=saved.get("session") or path.stem, gone=saved["gone"],
+                      why=why if saved["gone"] else [], by="sweep")
         # The run's event log follows the mark (#857): a killed session sends no SessionEnd, so its end line is written
         # here, or its wait reads as open for as long as the log holds its Stop. Only a stopped session's mark is
         # taken back, and that session waits for the person again, unless its Stop left something running (that Stop

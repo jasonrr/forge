@@ -73,6 +73,12 @@ def registry(monkeypatch, tmp_path):
     monkeypatch.setattr(track, "git_path", git_path)
 
 
+@pytest.fixture(autouse=True)
+def no_ps(monkeypatch):
+    """why_not_alive asks ps for a pid that happens to exist here, and Gh refuses that call. A test may set it again."""
+    monkeypatch.setattr(track, "start_time", lambda pid: None)
+
+
 @pytest.fixture
 def home(standalone_home, tmp_path, monkeypatch):
     config.load_file()
@@ -384,6 +390,63 @@ def test_a_mark_taken_back_opens_the_wait_again(run, monkeypatch):
     sweep_with(monkeypatch, Mux(None))
     sweep_with(monkeypatch, Mux({"agent": "claude"}))
     assert log_lines() == [{"ended": True, "at": NOW, "session": "s1"}, {"event": "stop", "at": NOW, "session": "s1"}]
+
+
+def gone_lines():
+    path = runs.run_dir(CARD) / "journal.jsonl"
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    return [line for line in lines if line["kind"] == "gone"]
+
+
+def test_the_journal_has_each_mark_set_and_taken_back(run, monkeypatch):
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+    session("a", "stopped", 5, ADDRESS, session="s1", pid=4242, started="then")
+    sweep_with(monkeypatch, Mux(None))
+    was_set = {"kind": "gone", "at": NOW, "session": "s1", "gone": True, "why": ["no-agent"], "by": "sweep"}
+    assert gone_lines() == [was_set]
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert gone_lines() == [was_set, {**was_set, "gone": False, "why": []}]
+
+
+def killed_without_error(pid, signal):
+    return None
+
+
+def killed_no_process(pid, signal):
+    raise ProcessLookupError
+
+
+@pytest.mark.parametrize("kill,seen,why", [
+    (killed_no_process, None, "pid-dead"),
+    (killed_without_error, None, "ps-failed"),
+    (killed_without_error, "later", "pid-reused")])
+def test_the_journal_says_why_a_process_reads_not_alive(run, monkeypatch, kill, seen, why):
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
+    monkeypatch.setattr(track.os, "kill", kill)
+    monkeypatch.setattr(track, "start_time", lambda pid: seen)
+    session("a", "stopped", 5, ADDRESS, session="s1", pid=4242, started="then")
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert [line["why"] for line in gone_lines()] == [[why]]
+
+
+def test_the_journal_says_when_the_session_does_not_own_the_track(run, monkeypatch):
+    session("a", "stopped", 5, ADDRESS, session="s1", native_track=True)
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert [line["why"] for line in gone_lines()] == [["owner"]]
+
+
+def test_an_unchanged_mark_writes_no_second_line(run, monkeypatch):
+    session("a", "stopped", 5, ADDRESS, session="s1")
+    sweep_with(monkeypatch, Mux(None))
+    sweep_with(monkeypatch, Mux(None))
+    assert len(gone_lines()) == 1
+
+
+def test_a_journal_that_cannot_be_written_leaves_the_mark(run, monkeypatch):
+    (runs.run_dir(CARD) / "journal.jsonl").mkdir()
+    session("a", "stopped", 5, ADDRESS, session="s1")
+    sweep_with(monkeypatch, Mux(None))
+    assert track.sessions(CARD)[0]["gone"] is True
 
 
 @pytest.mark.parametrize("more", [{"ended": True}, {"helpers": 1}, {"commands": 1}])
