@@ -44,7 +44,7 @@ export function gate(req, { tailnet, allow, origins, names }) {
 }
 
 // Every answer's policy. default-src 'none' blocks anything not named below; script-src and style-src 'self' let only Home's own scripts and styles run (no inline script or style anywhere);
-// img-src 'self' blob: loads only Home's own pictures; connect-src and form-action 'self' let a script fetch and post only to Home; base-uri 'none' stops an injected <base>;
+// img-src 'self' blob: loads only Home's own pictures; manifest-src 'self' loads only Home's own manifest; connect-src and form-action 'self' let a script fetch and post only to Home; base-uri 'none' stops an injected <base>;
 // frame-ancestors 'self' stops every other site framing Home. frame-src 'self' allows the sandboxed Design mockup. Only the app shell adds configured terminal origins.
 export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; manifest-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'";
 // Only an origin can go into frame-src. A wildcard or a semicolon could change the policy.
@@ -735,7 +735,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     }
     if (method === "GET" && SHELL[path]) {
       const frames = [...terminalOrigins(readTerminal).values()];
-      return { status: 200, csp: frames.length ? CSP.replace("frame-src 'self'", "frame-src 'self' " + frames.join(" ")) : CSP, body: layout(SHELL[path], '<div id="app"></div>', `<meta name="forge-boot" content="${esc(update?.state().boot ?? "")}"><script src="/app/theme.js"></script><link rel="icon" type="image/svg+xml" href="/app/icon.svg"><link rel="apple-touch-icon" href="/app/icon-full.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/chat.css"><script type="module" src="/app/${path === "/settings" ? "settings" : "main"}.js"></script>`) };
+      return { status: 200, csp: frames.length ? CSP.replace("frame-src 'self'", "frame-src 'self' " + frames.join(" ")) : CSP, body: layout(SHELL[path], '<div id="app"></div>', `<meta name="forge-boot" content="${esc(update?.state().boot ?? "")}"><script src="/app/theme.js"></script><link rel="icon" type="image/png" sizes="512x512" href="/app/icon.png"><link rel="icon" type="image/svg+xml" href="/app/icon.svg"><link rel="apple-touch-icon" href="/app/icon-full.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/chat.css"><script type="module" src="/app/${path === "/settings" ? "settings" : "main"}.js"></script>`) };
     }
     if (method === "GET" && path === "/events") {
       const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });

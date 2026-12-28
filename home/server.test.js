@@ -434,7 +434,7 @@ test("the shell links a manifest and icons, and each file they name is served wi
   assert.match(shell, /<link rel="manifest" href="\/manifest.webmanifest">/);
   assert.equal(manifest.headers["content-type"], "application/manifest+json");
   const linked = [...shell.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]* href="([^"]+)"/g)].map((m) => ({ src: m[1] }));
-  assert.equal(linked.length, 2);
+  assert.equal(linked.length, 3);
   for (const { src, sizes } of [...linked, ...JSON.parse(manifest.body).icons]) {
     const r = await get(src);
     assert.equal(r.status, 200, src);
