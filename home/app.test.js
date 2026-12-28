@@ -6,7 +6,7 @@ import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { EMPTY } from "./model.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, placeHref, toView, toNeeds, clearFilters, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf, removables, removeWords, removeAsk } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, placeHref, toView, toNeeds, clearFilters, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf, removables, removeWords, removeAsk, openOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc, UpdateBox, Shortcuts } from "./app/views.js";
@@ -19,6 +19,11 @@ import { html } from "./vendor/htm-preact.mjs";
 const VENDOR = new URL("./vendor/htm-preact.mjs", import.meta.url);
 const rq = (path) => ({ method: "GET", path, query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {} });
 const app = () => { const f = fakeCore(); seed(f); return createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" }); };
+
+test("an open track preserves a missing tab until the server resolves it", () => {
+  for (const path of ["/track?path=/w/x", "/?peek=/w/x"]) assert.equal(openOf(routeOf(path)).tab, undefined);
+  assert.equal(openOf(routeOf("/track?path=/w/x&tab=overview")).tab, "overview");
+});
 
 test("the vendor file is the one a person reviewed", () => {
   const b = readFileSync(VENDOR);
@@ -466,6 +471,14 @@ test("typedOf: what was typed on a track is there again on another tab of it and
   b.typed.forget(nameOf(again.form), sentOf(again.form));
   const c = load(), last = make("/w/a", "overview"); c.root.forms = [last.form]; c.typed.draw();
   assert.equal(last.text.value, "");
+});
+
+test("typedOf: an answer in the chat composer survives a redraw", () => {
+  const root = { forms: [], querySelectorAll: (selector) => selector.includes("#answer form") ? root.forms : [] }, typed = typedOf(root, savedMap("k", () => store()));
+  const text = { name: "text", type: "text", value: "My answer" }, form = keptForm("/reply", [{ name: "track", value: "/w/a" }, { name: "expectAsk", value: "q1" }], [text]);
+  text.closest = (selector) => selector.includes("#answer form") ? form : null;
+  typed.note(text); text.value = ""; root.forms = [form]; typed.draw();
+  assert.equal(text.value, "My answer");
 });
 
 test("an open track: another one never opens with the editor, a closed one leaves nothing in the address, and a chat stays mounted on the other tabs", () => {
@@ -923,12 +936,13 @@ test("main.js: the text of a Start dialog is kept at each change, Enter in its s
 
 // The Track page's data (GET /api/track) from a seed: /w/feat-x with a design, a plan, pull request #12 that closes #7, and what over adds.
 const PLACE = { repo: "/r/forge", track: "/w/feat-x" };
-const trackData = async (q = {}, { readTerminal, run = null, requests = [], relays = [], change = () => {}, log = "a1b2c3d\t2 hours ago\tAdd it\nb2\t3 hours ago\tFirst\n", mockups = [], sh = { code: 0, stdout: mockups.join("\n") + "\n" } } = {}) => {
+const trackData = async (q = {}, { readTerminal, run = null, requests = [], relays = [], change = () => {}, cache = [], log = "a1b2c3d\t2 hours ago\tAdd it\nb2\t3 hours ago\tFirst\n", mockups = [], sh = { code: 0, stdout: mockups.join("\n") + "\n" } } = {}) => {
   const texts = { ...Object.fromEntries(mockups.map((id) => ["/w/feat-x/docs/decisions/" + id, "# n"])), "/w/feat-x/d.md": "# The design\n\n**bold**", "/w/feat-x/p.md": "# Plan\n\n## Task 1\n**First thing**\n\n## Task 2\n**Second thing**\n" };
   const f = fakeCore({ readText: async (p) => { if (p in texts) return texts[p]; throw new Error("no file " + p); }, relays: () => relays, up: () => true, agents: () => [{ mux: "herdr-app", address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }, (cmd, args) =>
     cmd === "sh" ? sh : cmd === "git" ? (args.includes("--show-current") ? {} : { code: 0, stdout: log })
       : args[0] === "pr" ? { code: 0, stdout: '{"body":"About **it**"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f);
+  for (const [key, data] of cache) f.store.set(key, { at: Date.now(), data });
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
   d.docs["/w/feat-x"] = { design: "d.md", plan: "p.md", designText: "" };
   d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [x] T1\n- [ ] T2\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
@@ -947,7 +961,53 @@ const at = (tab) => `${TRACK_PATH}?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=${ta
 
 const isClass = (list, c) => list.filter((n) => String(n.props.class ?? "").split(" ").includes(c)), pane = (list) => under(isClass(list, "tpane")[0]);
 
-test("Track: the header has the way back, the repository, the branch, the title, the status and the phases; the tabs are a tablist of links", async () => {
+test("Track: the navigation has labeled icons and omits unavailable Chat", async () => {
+  const data = await trackData(), links = under(one(trackTree(data), "nav", "tabs")).filter((n) => n.tag === "a");
+  assert.deepEqual(links.map(txt), ["Overview", "Plan", "Design", "Terminal", "PR"]);
+  for (const link of links) assert.equal(under(link).filter((n) => n.tag === "svg").length, 1);
+});
+
+test("Track: document and terminal sheets can expand and return to Overview", async () => {
+  for (const tab of ["plan", "design", "terminal"]) {
+    const list = trackTree(await trackData({ tab }));
+    assert.ok(list.some((n) => n.tag === "button" && "data-expand-sheet" in n.props), tab);
+    assert.ok(list.some((n) => n.tag === "a" && n.props["aria-label"] === "Close" && n.props.href === at("overview")), tab);
+  }
+});
+
+test("Track: Overview shows each action once", async () => {
+  const list = trackTree(await trackData({ tab: "overview" }));
+  for (const action of ["/next", "/pause"]) assert.equal(list.filter((n) => n.tag === "form" && n.props.action === action).length, 1, action);
+});
+
+test("Track: ordinary Chat does not repeat its status in a card", async () => {
+  const d = await trackData({ tab: "chat" }, { relays: [{ id: "ab12cd34", cwd: "/w/feat-x", state: "working", kind: "claude" }] });
+  const chat = trackTree({ ...d, rail: { ...d.rail, ask: null, acts: [], deliveries: [] } }).find((n) => n.tag === "chat");
+  assert.equal(all(chat.props.card).filter((n) => n.props.class === "tcd").length, 0);
+});
+
+test("Track: chat includes the overview and links to each destination", async () => {
+  const data = await trackData({ tab: "chat" }, { relays: [{ id: "ab12cd34", cwd: "/w/feat-x", state: "idle", kind: "claude" }], cache: [["forge.gh.issue::/r/forge:7", { number: 7, title: "Seven", url: "https://github.com/o/forge/issues/7", state: "OPEN" }]] });
+  const list = trackTree(data), overview = one(list, "aside", "toverview"), text = txt(overview);
+  for (const word of ["Last 2 hours", "First thing", "Second thing", "Design", "Terminal", "PR", "Seven"]) assert.ok(text.includes(word), word);
+  for (const tab of ["plan", "design", "terminal", "pr"]) assert.ok(under(overview).some((n) => n.tag === "a" && n.props.href === at(tab)), tab);
+});
+
+test("Track: a free reply to a chat question uses the composer slot", async () => {
+  const data = await trackData({ tab: "chat" }, { relays: [{ id: "ab12cd34", cwd: "/w/feat-x", state: "idle", kind: "claude" }] });
+  data.rail.ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: ["One"] }] } };
+  const chat = trackTree(data).find((n) => n.tag === "chat");
+  assert.ok(chat.props.answer);
+  assert.equal(all(chat.props.card).filter((n) => n.props.name === "text" && n.tag === "input").length, 0);
+});
+
+test("Track: a new question gets a new answer form", async () => {
+  const data = await trackData({ tab: "chat" }, { relays: [{ id: "ab12cd34", cwd: "/w/feat-x", state: "idle", kind: "claude" }] });
+  const answer = (id) => trackTree({ ...data, rail: { ...data.rail, ask: { reply: { card: "f1", expectAsk: id, questions: [{ text: "Which?", options: [] }] } } } }).find((n) => n.tag === "chat").props.answer;
+  assert.notEqual(answer("a1").key, answer("a2").key);
+});
+
+test("Track: the header and labeled navigation preserve the track's places", async () => {
   const data = await trackData({}, { run: { card: "f1", kind: "full-access", state: "running", runState: "working", actor: "session", phase: "build", why: "Writes the code", worktree: "/w/feat-x" } }), list = trackTree(data), head = under(one(list, "header", "thd")), box = isClass(list, "track")[0];
   assert.deepEqual([box.tag, box.props.role, box.props.class], ["section", "main", "track page t-design"]); // one element for both frames: a resize never mounts the chat again
   assert.deepEqual(head.filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Done this week", "/done?group=status"]]);
@@ -956,36 +1016,36 @@ test("Track: the header has the way back, the repository, the branch, the title,
   assert.deepEqual(under(isClass(head, "tst")[0]).filter((n) => ["b", "span"].includes(n.tag)).map(txt), ["Working", "Writes the code", "Build 1/2"]);
   assert.deepEqual(one(head, "ol", "tph").kids.map((n) => [txt(n), n.props.class, n.props["aria-current"]]), [["Design", "dn", null], ["Plan", "dn", null], ["Build", "now g-work", "step"], ["Review", null, null], ["Merge", null, null], ["Live", null, null]]);
   assert.equal(txt(one(head, "span", "tcount")), "Build 1/2");
-  const tabs = one(list, "div", "tabs");
+  const tabs = one(list, "nav", "tabs");
   assert.equal(tabs.props.role, "tablist");
-  assert.deepEqual(tabs.kids.map((n) => [n.tag, txt(n), n.props.href, n.props.role, n.props["aria-selected"], n.props.tabindex]), [["Overview", "overview"], ["Chat", "chat"], ["Terminal", "terminal"], ["Plan 1/2", "plan"], ["Design", "design"], ["PR #12", "pr"]].map(([t, key]) => ["a", t, at(key), "tab", key === "design" ? "true" : "false", key === "design" ? "0" : "-1"]));
+  assert.deepEqual(tabs.kids.map((n) => [n.tag, txt(n), n.props.href, n.props.role, n.props["aria-selected"], n.props.tabindex]), [["Overview", "overview"], ["Plan", "plan"], ["Design", "design"], ["Terminal", "terminal"], ["PR", "pr"]].map(([t, key]) => ["a", t, at(key), "tab", key === "design" ? "true" : "false", key === "design" ? "0" : "-1"]));
   assert.equal(list.find((n) => n.props.role === "tabpanel").props["aria-label"], "Design");
   assert.match(one(pane(list), "div", "doc").props.dangerouslySetInnerHTML.__html, /<h1>The design<\/h1>/);
-  assert.deepEqual(pane(trackTree(await trackData())).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Edit", at("design") + "&edit=1"]]);
+  assert.ok(pane(trackTree(await trackData())).some((n) => n.tag === "a" && txt(n) === "Edit" && n.props.href === at("design") + "&edit=1"));
 });
 
 test("Track: a question replaces the status but keeps zero plan progress, and no plan has no count", async () => {
   const data = await trackData(), ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: [] }] } };
   const draw = (plan) => trackTree({ ...data, t: { ...data.t, status: { group: "needs", sub: "answer" }, phase: { at: 2, word: "Building" }, plan }, rail: { ...data.rail, ask } });
   const list = draw({ done: 0, total: 3 });
-  assert.equal(txt(one(list, "button", "tjump")), "Needs you");
+  assert.equal(txt(one(under(one(list, "header", "thd")), "button", "tjump")), "Needs you");
   assert.equal(txt(one(list, "span", "tcount")), "Build 0/3");
   assert.equal(isClass(draw(null), "tcount").length, 0);
 });
 
-test("Track: a short first question does not expose the rest of a multiline request", async () => {
+test("Track: a multiline request is open on Overview", async () => {
   const data = await trackData({ tab: "overview" }), ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: [] }, { text: "Second question\nMore detail", options: [] }] } };
   const card = one(trackTree({ ...data, rail: { ...data.rail, ask } }), "details", "tfo long");
-  assert.equal(card.props.open, false);
+  assert.equal(card.props.open, true);
   assert.equal(txt(under(card).find((n) => n.tag === "summary")), "Which?");
 });
 
-test("Track: long approvals start folded in both frames with their command and controls", async () => {
+test("Track: long approvals show their command and controls in both frames", async () => {
   const data = await trackData({ tab: "overview" }), text = "Bash: first\n  last <safe>";
   for (const frame of ["page", "peek"]) {
     const list = trackTree({ ...data, rail: { ...data.rail, ask: { approve: { card: "f1", id: "s1", text } } } }, { frame });
     const card = one(list, "details", "tfo long");
-    assert.equal(card.props.open, false);
+    assert.equal(card.props.open, true);
     assert.match(txt(under(card).find((n) => n.tag === "summary")), /Bash: first/);
     assert.equal(txt(under(card).find((n) => n.tag === "code")), text);
     assert.equal(under(card).filter((n) => n.tag === "form" && n.props.action === "/approve").length, 1);
@@ -1004,7 +1064,7 @@ test("Track: one component in two frames: beside the list it is no main, its lin
   const data = await trackData(), route = routeOf("/?group=status&peek=%2Fw%2Ffeat-x&tab=design"), list = trackTree(data, { route, frame: "peek" }), box = isClass(list, "track")[0], links = Object.fromEntries(under(one(list, "header", "thd")).filter((n) => n.tag === "a").map((n) => [n.props["aria-label"], n.props.href]));
   assert.deepEqual([box.tag, box.props.role, one(list, "h2", "ttt") && 1], ["section", "complementary", 1]);
   assert.deepEqual(links, { "Open full page": at("design"), Close: "/?group=status" });
-  assert.deepEqual(one(list, "div", "tabs").kids.map((n) => routeOf(n.props.href).params), ["overview", "chat", "terminal", "plan", "design", "pr"].map((tab) => ({ group: "status", peek: "/w/feat-x", tab })));
+  assert.deepEqual(one(list, "nav", "tabs").kids.map((n) => routeOf(n.props.href).params), ["overview", "plan", "design", "terminal", "pr"].map((tab) => ({ group: "status", peek: "/w/feat-x", tab })));
 });
 
 test("Track: the Design tab draws the Edit button, then each mockup (a locked frame for HTML, the markdown, or why it cannot be read), then the design", async () => {
@@ -1037,7 +1097,7 @@ test("Track: a mockup list that failed is said where the mockups would be, also 
 
 test("Track: the plan's tasks, the pull request and the issues with their links out", async () => {
   const draw = async (tab) => pane(trackTree(await trackData({ tab }))), rows = (l) => byClass(l, "row dense").map((n) => [txt(byClass(under(n), "ref")[0]), txt(byClass(under(n), "t")[0]), txt(byClass(under(n), "meta")[0]), under(n).find((x) => x.tag === "a")?.props.href ?? null]);
-  const [plan, pr, issues] = [await draw("plan"), await draw("pr"), await draw("overview")];
+  const [plan, pr, issues] = [await draw("plan"), await draw("pr"), under(one(trackTree(await trackData({ tab: "overview" })), "aside", "toverview"))];
   assert.deepEqual(one(plan, "ol", "ttk").kids.map((n) => [txt(n), n.props.class, n.props["aria-current"]]), [["Done: First thing", "dn", null], ["Second thing", "now", "step"]]);
   assert.equal(byClass(plan, "doc").length, 1);
   assert.deepEqual(rows(pr), [["#12", "Feature x", "open", "https://github.com/o/forge/pull/12"]]);
@@ -1046,33 +1106,26 @@ test("Track: the plan's tasks, the pull request and the issues with their links 
   assert.equal(byClass(issues, "doc").length, 0);
 });
 
-test("Track: the Overview and the facts have the state, the plan, the activity, the commits, the pull request and the agents", async () => {
+test("Track: Overview shows activity, tasks, checks, linked issues and run facts", async () => {
   const activity = { step: 300, end: 1_000_000, tools: Array(24).fill(0).with(3, 2), failed: Array(24).fill(0).with(3, 1), waiting: Array(24).fill(0).with(4, 300), commits: Array(24).fill(0).with(5, 1) };
-  const data = await trackData({ tab: "overview" }), s = data.rail.state, blocks = (l) => Object.fromEntries(isClass(l, "tbl").map((n) => [txt(n.kids[0]), n]));
-  const list = trackTree({ ...data, t: { ...data.t, activity } }), b = blocks(list);
-  assert.deepEqual(Object.keys(b), ["Plan1 of 2", "Last 2 hours", "Linked issues", "Recent work", "Linked", "Runs in"]);
-  const card = txt(isClass(list, "tcd")[0]), head = txt(one(list, "header", "thd"));
-  assert.deepEqual([card.startsWith(s.headline), head.includes(data.t.line), (card + head).includes(s.text), txt(isClass(list, "tfx")[0]).endsWith(s.since)], [true, true, true, true]); // each is said, and once
-  assert.deepEqual(under(b["Plan1 of 2"]).filter((n) => n.tag === "li").map(txt), ["Done: First thing", "Second thing"]);
-  assert.deepEqual(under(b["Plan1 of 2"]).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Read the plan", at("plan")]]);
+  const data = await trackData({ tab: "overview" }), overview = (d) => under(one(trackTree(d), "aside", "toverview"));
+  const list = overview({ ...data, t: { ...data.t, activity }, rail: { ...data.rail, state: { ...data.rail.state, pr: { ...data.rail.state.pr, checks: { passed: 2, failed: 1, running: 0 } } } } });
+  assert.deepEqual(one(list, "ol", "ttk").kids.map(txt), ["Done: First thing", "Second thing"]);
   const pieces = under(one(list, "div", "tsp")).filter((n) => n.tag === "i").map(txt);
   assert.equal(pieces.length, 24);
   assert.deepEqual([3, 4, 5, 6].map((i) => pieces[i].replace(/^.+?: /, "")), ["2 tools, 1 failed", "waited 5 min for you", "1 commit", "quiet"]);
-  assert.deepEqual(under(b["Recent work"]).filter((n) => n.tag === "li").map(txt), ["Add it2 hours ago, a1b2c3d", "First3 hours ago, b2"]);
-  assert.match(txt(b["Runs in"]), /t3 idle$/);
-  const linked = (pr) => { const l = blocks(trackTree({ ...data, rail: { ...data.rail, state: { ...s, pr: { ...s.pr, ...pr } } } })).Linked; return [under(l).filter((n) => n.tag === "dd").map(txt), under(l).filter((n) => n.tag === "a").map((n) => n.props.href)]; };
-  assert.deepEqual(linked({ ahead: 3, review: "Approved", checks: { passed: 2, failed: 1, running: 0 } }), [["#7", "#12 draft, approved 2 passed, 1 failed", "feat/x 3 commits ahead of main"], [at("overview"), at("pr")]]);
-  assert.deepEqual(linked({ ahead: null, checks: { passed: 0, failed: 0, running: 0 } })[0], ["#7", "#12 draft ", "feat/x"]);
-  const none = blocks(trackTree(await trackData({ tab: "overview" }, { log: "", change: (d) => { d.prs = []; d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; } })));
-  assert.deepEqual([none.Plan, none["Last 2 hours"], none["Recent work"]].map((n) => txt(n.kids[1])), [EMPTY.plan, "No activity in the last 2 hours.", EMPTY.commit]);
-  assert.deepEqual(under(none.Linked).filter((n) => n.tag === "dd").map(txt).slice(0, 2), ["none", "none"]);
+  assert.match(txt(isClass(list, "toitem")[0].kids[0]), /Plan/);
+  assert.ok(list.some((n) => n.tag === "a" && n.props.href === at("pr") && txt(n).includes("2 passed, 1 failed")));
+  assert.ok(list.some((n) => n.tag === "a" && n.props.href === "https://github.com/o/forge/issues/7"));
+  assert.ok(txt(one(trackTree(data), "aside", "toverview")).includes("t3 · idle"));
+  const none = overview(await trackData({ tab: "overview" }, { change: (d) => { d.prs = []; d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; } }));
+  assert.ok(isClass(none, "tno").some((n) => txt(n) === "No activity in the last 2 hours."));
 });
 
 test("Track: the plan's count is the one of the list, also when only the run knows it; a pull request with no checks says nothing of them", async () => {
   const count = { run: { card: "f1", kind: "full-access", state: "running", runState: "working", actor: "session", worktree: "/w/feat-x", tasks: { done: 1, total: 4 } }, change: (d) => { d.prs[0].body = ""; d.prs[0].checks = { passed: 0, failed: 0, running: 0 }; } };
   const over = trackTree(await trackData({ tab: "overview" }, count)), pr = pane(trackTree(await trackData({ tab: "pr" }, count)));
-  assert.equal(txt(one(over, "div", "tabs").kids[3]), "Plan 1/4");
-  assert.ok(txt(isClass(over, "tov")[0]).startsWith("Plan1 of 4"));
+  assert.ok(under(one(over, "aside", "toverview")).some((n) => n.tag === "a" && n.props.href === at("plan") && txt(n).includes("1/4")));
   assert.doesNotMatch(txt(one(pr, "p", "tpr")), /·\s*(·|$)/);
 });
 
@@ -1116,22 +1169,24 @@ test("Track: Chat retains Stop in its question card", async () => {
   assert.deepEqual(hidden(forms[0]), fields);
 });
 
-test("Track: every form of a track posts its place, each part of it once; what waits for the person is on every tab", async () => {
+test("Track: forms post their place and questions appear once in Overview without chat", async () => {
   const MERGE = { id: "rq9", kind: "build", backend: "files", run_card: "c9", questions: [{ text: "Merge it?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], recommended: "merge" };
   const RUN = { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", worktree: "/w/feat-x" };
   for (const tab of ["overview", "plan"]) for (const [opts, card, foot] of [[{ run: {}, requests: [MERGE] }, ["/answer", "/answer"], []], [{ run: RUN }, [], ["/reply"]], [{ run: { ...RUN, reply: false, runState: "asking", approve: { text: "Bash: ls", id: "s1" } } }, ["/approve"], []], [{}, tab === "plan" ? null : [], []]]) {
-    const data = await trackData({ tab }, opts), list = trackTree(data), formsIn = (c) => isClass(list, c).flatMap((n) => under(n)).filter((n) => n.tag === "form"), forms = [...formsIn("tcd"), ...formsIn("tft")];
-    assert.deepEqual(formsIn("tcd").map((n) => n.props.action), card && [...card, ...data.rail.acts.filter((a) => a.label !== OPEN_AGENT && a.post !== "/stop" && !a.href && !a.done).map((a) => a.post ?? "/focus")] || []);
+    const data = await trackData({ tab }, opts), list = trackTree(data), formsIn = (c) => isClass(list, c).flatMap((n) => under(n)).filter((n) => n.tag === "form"), forms = [...formsIn("tcd"), ...formsIn("tft"), ...formsIn("toverview")];
+    if (tab === "overview" && card?.length) for (const action of card) assert.ok(formsIn("tcd").some((f) => f.props.action === action), action);
+    if (tab === "plan" && card?.length) assert.ok(!formsIn("tcd").some((f) => card.includes(f.props.action)));
     assert.deepEqual(formsIn("tft").map((n) => n.props.action), [...foot, ...(data.rail.acts.some((a) => a.label === OPEN_AGENT && a.focus) ? ["/focus"] : []), ...data.rail.acts.filter((a) => a.post === "/stop").map((a) => a.post)]);
     for (const f of forms) for (const [k, v] of Object.entries({ ...PLACE, tab })) assert.deepEqual(under(f).filter((n) => n.props.name === k).map((n) => n.props.value), [v], f.props.action + " " + k);
   }
 });
 
-test("Track: with a chat and no reply that the run takes, the foot leads to the chat, but not from the chat itself nor under an open editor", async () => {
+test("Track: with chat the sheet has a return link and retains Open agent", async () => {
   const foot = (d) => isClass(trackTree(d), "tft").flatMap((n) => under(n)).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href.includes("tab=chat")]), RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 }, d = await trackData({ tab: "plan" }, { relays: [RELAY] });
-  assert.deepEqual([foot(d), foot(await trackData({ tab: "chat" }, { relays: [RELAY] })), foot({ ...d, pane: { ...d.pane, edit: { text: "", base: "", file: "x.md", branch: "b" } } }), foot(await trackData({ tab: "plan" }))], [[["Message the agent", true]], [], [], []]);
+  assert.deepEqual([foot(d), foot(await trackData({ tab: "chat" }, { relays: [RELAY] })), foot({ ...d, pane: { ...d.pane, edit: { text: "", base: "", file: "x.md", branch: "b" } } }), foot(await trackData({ tab: "plan" }))], [[], [], [], []]);
+  assert.ok(trackTree(d).some((n) => n.tag === "a" && n.props.href === at("chat") && n.props["aria-label"] === "Close"));
   const opened = (act) => { const l = isClass(trackTree({ ...d, rail: { ...d.rail, acts: [{ label: OPEN_AGENT, ...act }] } }), "tft").flatMap((n) => under(n)); return [l.filter((n) => n.tag === "a").map(txt), l.filter((n) => n.tag === "form").map((n) => n.props.action)]; };
-  assert.deepEqual([opened({ focus: { key: "k", repo: "/r/forge", track: "/w/feat-x", tab: "plan" } }), opened({ cls: "btn", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat" })], [[["Message the agent"], ["/focus"]], [["Message the agent"], []]]);
+  assert.deepEqual([opened({ focus: { key: "k", repo: "/r/forge", track: "/w/feat-x", tab: "plan" } }), opened({ cls: "btn", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat" })], [[[], ["/focus"]], [[], []]]);
 });
 
 test("Track: on the Chat tab the chat's Open agent has a form of its own, outside the chat, only for a terminal inside Herdr", async () => {
@@ -1174,7 +1229,7 @@ test("Track: an empty tab says what it waits for, with the row's step and no Pau
 
 test("Track: the Chat tab is an app link; the chat is drawn when its tab was shown first and then stays, hidden on the others, keyed by its id; no field's state is written", async () => {
   const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
-  const chat = trackTree(await trackData({ tab: "chat" }, { relays: [RELAY] })), tab = one(chat, "div", "tabs").kids[1], off = trackTree(await trackData({}, { relays: [RELAY] }));
+  const chat = trackTree(await trackData({ tab: "chat" }, { relays: [RELAY] })), tab = one(chat, "nav", "tabs").kids[0], off = trackTree(await trackData({}, { relays: [RELAY] }));
   assert.deepEqual([txt(tab), tab.props.href, tab.props.class], ["Chat", at("chat"), "on"]);
   assert.equal(routeOf(tab.props.href).page, "track");
   const seen = trackTree(await trackData({}, { relays: [RELAY] }), { opened: true }); // opened: the person showed the Chat tab of this track before
@@ -1439,7 +1494,7 @@ const openApp = async (t, address, home, tracks, terminal) => {
   set("EventSource", class { static OPEN = 1; static CLOSED = 2; readyState = 1; addEventListener(type, fn) { if (type === "changed") changed = fn; } close() {} });
   set("fetch", async (url, opts) => {
     if (url === "/terminal") return { status: 200, json: () => terminal(opts) };
-    const u = new URL(url, at), body = u.pathname === "/api/home" ? home : u.pathname === "/api/track" ? tracks[u.searchParams.get("path")]?.[u.searchParams.get("tab")] : null;
+    const u = new URL(url, at), body = u.pathname === "/api/home" ? home : u.pathname === "/api/track" ? tracks[u.searchParams.get("path")]?.[u.searchParams.get("tab") ?? "default"] : null;
     return { status: body ? 200 : 404, json: async () => structuredClone(body ?? {}) };
   });
   const src = readFileSync(new URL("./app/main.js", import.meta.url), "utf8").replace(/from "([^"]+)"/g, (_, from) => 'from "' + (from.endsWith("htm-preact.mjs") ? PREACT : from === "./motion.js" ? STILL : new URL(from, new URL("./app/main.js", import.meta.url)).href) + '"');
@@ -1457,6 +1512,20 @@ const openApp = async (t, address, home, tracks, terminal) => {
   };
   return { click, scrolled, shell: () => view.shell, address: () => at.pathname + at.search + at.hash, changed: async () => { changed(); await settle(); }, redraw: async () => { redraw(); await settle(); }, popstate: async () => { listeners["window popstate"](); await settle(); } };
 };
+
+test("main.js: the resolved default survives stream refresh for both frames", async (t) => {
+  const home = await homeData(), chat = await trackData({ tab: "chat" }, { relays: [{ id: "ab12cd34", cwd: "/w/feat-x", state: "idle", kind: "claude" }] });
+  const tracks = { "/w/feat-x": { default: chat, chat } };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const address of ["/track?repo=/r/forge&path=/w/feat-x", "/?peek=/w/feat-x"]) {
+    const app = await openApp(t, address, home, tracks);
+    assert.match(app.address(), /tab=chat/);
+    tracks["/w/feat-x"].default = null;
+    await app.changed();
+    assert.match(app.address(), /tab=chat/);
+    tracks["/w/feat-x"].default = chat;
+  }
+});
 
 test("main.js: a mockup's link in the chat opens the Design tab of the same frame and scrolls there once", async (t) => {
   const ID = "2026-12-24-x-mockup/page.html", HASH = "#m-" + ID, PEEK = "/?peek=%2Fw%2Ffeat-x&tab=chat", LINK = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=design" + HASH;

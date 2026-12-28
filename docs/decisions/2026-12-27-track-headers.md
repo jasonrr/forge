@@ -1,5 +1,7 @@
 # Track titles, progress and attached tabs
 
+> Superseded in part (2026-12-28): Track opens on Chat when available and uses compact Overview and bottom sheets instead of attached tabs. [Decision](2026-12-28-compact-track.md).
+
 ## Problem
 
 In Peek, the phase bars looked like the tab underline. Finding the title, the current step and the next action required scanning differently in each view.

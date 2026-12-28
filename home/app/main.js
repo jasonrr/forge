@@ -46,6 +46,11 @@ const wides = new Map(WIDTHS.map((px) => [px, matchMedia(`(min-width:${px}px)`)]
 // List and Floor draw every row anew when one takes the other's place. The row that was drawn as selected stays it, also when the person selected none, and the field that a person types in has the focus again, at the same place in its text (an effect of App).
 const FIELDS = ".hopen :is(input, select, textarea)";
 let field = null; // { i, from, to }: which of the FIELDS, and what is selected in it
+let chatFocus = null, returnChatFocus = null;
+const rememberChatFocus = (el) => {
+  if (!el?.matches?.(".chatbox textarea, #answer input[type=text]")) return;
+  chatFocus = { path: state.track?.place.track, repo: state.track?.place.repo, selector: el.matches("textarea") ? ".chatbox textarea" : "#answer input[type=text]", from: el.selectionStart, to: el.selectionEnd };
+};
 const keepPlace = () => {
   const row = root.querySelector(".cur")?.dataset.row, f = document.activeElement, i = [...root.querySelectorAll(FIELDS)].indexOf(f);
   if (row) store(CUR, row);
@@ -87,7 +92,7 @@ const left = new WeakMap();
 // part: the list (.hmain) or the open track (.track); new data waits for each alone. menus: which open menus in it count.
 // Only a field that can lose something counts: the Backlog's search box never did, and new data never draws the chat's box or the editor again.
 const isBusy = (part, menus) => busy({
-  fields: [...root.querySelectorAll(part + " :is(input, textarea)")].filter((f) => (!f.closest(".hsearch, .hlookup, .chatbox, .docedit") || !!f.closest("#decision"))).map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement, left: left.get(f) })),
+  fields: [...root.querySelectorAll(part + " :is(input, textarea)")].filter((f) => !f.closest("form[inert]") && (!f.closest(".hsearch, .hlookup, .chatbox, .docedit") || !!f.closest("#decision, #answer"))).map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement, left: left.get(f) })),
   openMenus: root.querySelectorAll(part + " " + menus).length,
 });
 
@@ -175,6 +180,11 @@ const loadTrack = async (auto = false) => {
   if (n < appliedT || which() !== at) return;
   appliedT = n;
   if (r.status === 404) return update({ gone: true, track: null, pendingTrack: null, lostTrack: false }); // its page says so; what was typed on it is kept, and shown there
+  if (tab === undefined) {
+    const route = toTab(state.route, data.place.tab, edit);
+    history.replaceState(history.state, "", hrefOf(route) + location.hash);
+    state = { ...state, route };
+  }
   if (!root) first ??= data.place.repo;
   data.rail.acts = actsHere(data.rail.acts, inHerdr);
   data = docKeep(state.track, data, edit === "1"); // an open editor keeps its pane: the text and the base it began from stay together
@@ -374,7 +384,8 @@ const show = (to, rest = false) => {
   if (root.querySelector(".hbar.editing")) finishSearch();
   const route = reopened(named(to, shapeNow()));
   if (route !== to) history.replaceState(null, "", hrefOf(route));
-  const prev = state.route, moved = isElsewhere(route), { page } = route;
+  const prev = state.route, moved = isElsewhere(route), { page } = route, before = openOf(baseOf(prev)), after = openOf(baseOf(route));
+  returnChatFocus = before?.path === after?.path && before?.tab !== "chat" && after?.tab === "chat" && chatFocus?.path === after.path ? chatFocus : null;
   if (state.shortcuts) update({ shortcuts: null });
   const dialogStays = page === prev.page && (page !== "start" || hrefOf(route) === hrefOf(prev));
   if (dialogStays && (route.params.q ?? "") !== (prev.params.q ?? "")) { const box = searchInput(); if (box) box.value = route.params.q ?? ""; } // another search: the box says it; typing after this stays
@@ -493,9 +504,17 @@ const onSubmit = async (e) => {
   if (next.load) load();
 };
 
+let wantQuestion = false;
 const onClick = (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  if (e.target.closest("[data-question]")) { const card = root.querySelector(".track .tpane:not([hidden]) .tfo"); if (card) { card.open = true; card.scrollIntoView({ block: "start" }); } return; }
+  const expandSheet = e.target.closest("[data-expand-sheet]");
+  if (expandSheet) { const expanded = expandSheet.closest(".track").classList.toggle("sheet-expanded"); expandSheet.setAttribute("aria-expanded", String(expanded)); expandSheet.setAttribute("aria-label", expanded ? "Shrink sheet" : "Expand sheet"); return; }
+  if (e.target.closest("[data-question]")) {
+    const target = state.track?.chat?.id ? "chat" : "overview";
+    if (state.track?.place.tab !== target) { wantQuestion = true; go(toTab(baseOf(state.route), target)); }
+    else { const card = root.querySelector(".track .tpane:not(.chatheld) .tfo"); if (card) { card.open = true; card.scrollIntoView({ block: "start" }); } }
+    return;
+  }
   const picker = e.target.closest(".hpicker");
   if (picker && e.target.closest("[data-dismiss]")) return picker.close();
   if (e.target === picker) {
@@ -534,6 +553,7 @@ const onClick = (e) => {
   if (bare) return bare.click();
   const a = e.target.closest("a");
   if (!a || a.target || a.origin !== location.origin) return;
+  rememberChatFocus(document.activeElement);
   if (a.matches(".toast .x")) { e.preventDefault(); return closeToast(state.toasts.find((t) => t.key === a.closest(".toast").dataset.key)); }
   if (a.hasAttribute("data-close")) { e.preventDefault(); return closeDialog(); }
   const route = routeOf(a.pathname + a.search);
@@ -607,7 +627,7 @@ const selected = () => selectedOf(rowsNow(), baseOf(state.route), read(CUR));
 // The person moved the selection: an open peek goes with it, so the row that Enter acts on is the one that is shown.
 const select = (key) => { mark(key, true); if (isList(state.route.page) && openNow()) go(toPeek(state.route, rowsNow().find((r) => r.key === key)?.path), true, true); };
 // What the keys that scroll move in an open track: the part the person is in, else the log of its chat or the open tab.
-const paneOf = (el) => { const own = el.closest(".clog, .tfx, .tpane"); return own && !own.querySelector(".clog") ? own : root.querySelector(".track .tpane:not([hidden]) .clog") ?? root.querySelector(".track .tpane:not([hidden])"); };
+const paneOf = (el) => { const own = el.closest(".clog, .tfx, .tpane"); return own && !own.querySelector(".clog") ? own : root.querySelector(".track .tpane:not(.chatheld) .clog") ?? root.querySelector(".track .tpane:not(.chatheld)"); };
 // The tabs of a track are a tablist: the arrows, Home and End move and open, Space opens.
 const moveTab = (tab, to) => {
   const all = [...tab.parentElement.children], i = all.indexOf(tab), next = all.at((to === "first" ? 0 : to === "last" ? -1 : i + to) % all.length);
@@ -637,6 +657,10 @@ const onKey = (e) => {
   if (e.key !== "Escape" && at("summary")) return; // a control that has the focus keeps its own keys
   if ((e.key === "Enter" && at("a, button")) || (e.key === " " && (at("button") || (at("a") && !at(".cur"))))) return; // and a link or a button its own; Space on the selected row's title is the row's
   const cur = root.querySelector(".cur"), rows = rowsNow(), reading = !!at(".track") || (!rows.length && !!openNow()), typing = !!at("input, textarea, select, [contenteditable]"); // a track that is alone has the keys wherever the focus is. A field keeps its keys, and Escape leaves it, but not the search box
+  if (e.key === "Escape" && reading && !typing && !toast && state.track) {
+    const target = state.track.chat?.id ? "chat" : "overview";
+    if (state.track.place.tab !== target) { e.preventDefault(); go(toTab(baseOf(state.route), target)); return; }
+  }
   const chat = state.route.page === "assistant" || reading && state.track?.chat?.assistant && state.track.pane.kind === "chat";
   const r = homeKey(e.key, rows, cur?.dataset.row ?? null, { held: e.repeat, toast: !!toast, inside: !!at(".hopen, .track"), reading, typing, open: !!root.querySelector(".hopen"), track: !!openNow(), chat });
   if (!r && reading && !typing && SCROLLS.includes(e.key)) { const pane = paneOf(e.target); if (!pane?.contains(e.target)) pane?.focus({ preventScroll: true }); } // the browser scrolls what has the focus
@@ -800,7 +824,7 @@ function App() {
       if (target.matches("textarea[data-pick], .wq")) pickBy(target);
     });
     watchClicks();
-    root.addEventListener("focusout", (e) => { if (e.target.matches(".hsearch [name=q]")) delete e.target.dataset.typing; });
+    root.addEventListener("focusout", (e) => { rememberChatFocus(e.target); if (e.target.matches(".hsearch [name=q]")) delete e.target.dataset.typing; });
     addEventListener("resize", () => requestAnimationFrame(() => {
       restoreHiddenSearch();
       if (state.shortcuts) update({ shortcuts: shortcutActions() });
@@ -810,7 +834,7 @@ function App() {
     }));
     root.addEventListener("scroll", (e) => {
       if (e.target.matches?.(".hlist")) scrolled = { at: listAt(), top: e.target.scrollTop };
-      const track = e.target.closest?.(".track"), owner = track?.classList.contains("talks") ? track.querySelector(".clog") : track?.clientWidth >= 900 ? track.querySelector(".tpane:not([hidden])") : track?.querySelector(".tbd");
+      const track = e.target.closest?.(".track"), owner = track?.classList.contains("talks") ? track.querySelector(".clog") : track?.classList.contains("t-overview") && track.clientWidth < 860 ? track.querySelector(".tbd") : track?.querySelector(".tpane:not(.chatheld)");
       if (owner !== e.target || track.contains(document.activeElement?.closest("input, textarea"))) return;
       const slot = owner.querySelector("#decision"), question = slot?.firstElementChild && slot.offsetHeight > owner.clientHeight && slot.getBoundingClientRect().top - owner.getBoundingClientRect().top < 40;
       const chat = owner.classList.contains("clog"), compact = track.classList.contains("compact");
@@ -848,7 +872,12 @@ function App() {
     if (state.route.page === "start") loadStart();
   }, []);
   useEffect(() => { if (stream === followed) return; const t = setTimeout(() => follow(stream), live ? REST : 0); return () => clearTimeout(t); }, [stream]); // the rows with no track are passed too
-  useLayoutEffect(() => { root.querySelector(".track:not(.talks)")?.classList.remove("compact"); for (const e of root.querySelectorAll(".tbd, .tpane")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // another tab starts at its top; one of the two scrolls (CSS)
+  useLayoutEffect(() => { root.querySelector(".track")?.classList.remove("sheet-expanded"); root.querySelector(".track:not(.talks)")?.classList.remove("compact"); for (const e of root.querySelectorAll(".tbd, .tpane:not(.chatpane)")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // the chat keeps its own reading position
+  useEffect(() => {
+    if (!wantQuestion || track?.place.tab !== (track?.chat?.id ? "chat" : "overview")) return;
+    const card = root.querySelector(".track .tpane:not(.chatheld) .tfo");
+    if (card) { wantQuestion = false; card.open = true; card.scrollIntoView({ block: "start" }); }
+  });
   useEffect(() => { // after it: the mockup that a link asked for comes into view, once
     const el = wantMock && document.getElementById(wantMock.slice(1)); // an id is A-Za-z0-9._-/ and so is not encoded
     if (!el) {
@@ -886,6 +915,12 @@ function App() {
     row?.querySelector(".htt, .hin").scrollIntoView({ block: "nearest" }); // the title last: when the browser puts the list back past the top of a row taller than the list, "nearest" shows that row's end
   }, [open]);
   useEffect(() => typed.draw());
+  useEffect(() => {
+    if (!returnChatFocus || track?.place.tab !== "chat" || track.place.track !== returnChatFocus.path || track.place.repo !== returnChatFocus.repo) return;
+    const f = root.querySelector(".track " + returnChatFocus.selector), saved = returnChatFocus;
+    returnChatFocus = null;
+    if (f && !f.disabled) { f.focus({ preventScroll: true }); if (saved.from != null) f.setSelectionRange(saved.from, saved.to); }
+  });
   useEffect(() => { // after typed.draw: the text is there again
     const { i, from, to } = field ?? {}, f = root.querySelectorAll(FIELDS)[i];
     field = null;

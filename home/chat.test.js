@@ -667,7 +667,7 @@ test("Chat puts its markup in once for each chat, keeps it when the html changes
     insertBefore(n, ref) { n.parentNode?.removeChild(n); this.childNodes.splice(ref ? this.childNodes.indexOf(ref) : this.childNodes.length, 0, n); n.parentNode = this; return n; }
     appendChild(n) { return this.insertBefore(n, null); } removeChild(n) { this.childNodes = this.childNodes.filter((x) => x !== n); n.parentNode = null; return n; } remove() { this.parentNode?.removeChild(this); }
     setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; } addEventListener() {}
-    set innerHTML(h) { this.writes.push(h); this.parts = {}; for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "log", "latest", "queued", "reconnecting", "said"]) this.parts[id] = { dataset: { chat: "a" }, scrollTop: 0, scrollHeight: 1000, clientHeight: 100, hidden: true, querySelectorAll: () => [], querySelector: () => null }; this.parts.decision = new Node(); this.parts.decision.textContent = ""; }
+    set innerHTML(h) { this.writes.push(h); this.parts = {}; for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "log", "latest", "queued", "reconnecting", "said"]) this.parts[id] = { dataset: { chat: "a" }, scrollTop: 0, scrollHeight: 1000, clientHeight: 100, hidden: true, querySelectorAll: () => [], querySelector: () => null }; this.parts.decision = new Node(); this.parts.decision.textContent = ""; this.parts.answer = new Node(); }
     querySelectorAll() { return []; }
     querySelector(s) { return s[0] === "#" ? this.parts?.[s.slice(1)] ?? null : this.form ??= { querySelector: () => ({ value: "/w", dataset: {} }) }; }
   }
@@ -685,11 +685,11 @@ test("Chat puts its markup in once for each chat, keeps it when the html changes
     log.scrollTop = 300; log.onscroll();
     log.clientHeight = 0; // the parent has already changed layout
     await draw("a", "<p>three</p>", true);
-    assert.equal(node.hidden, true);
+    assert.ok("inert" in node.attrs);
     log.clientHeight = 100;
     log.scrollTop = 0; // what a browser may do to a hidden box
     await draw("a", "<p>three</p>", false);
-    assert.deepEqual([node.hidden, log.scrollTop], [false, 300]);
+    assert.deepEqual(["inert" in node.attrs, log.scrollTop], [false, 300]);
     log.scrollTop = 900; log.onscroll(); // the bottom
     await draw("a", "", true);
     log.scrollHeight = 2000; node.parts.latest.hidden = false; // the agent wrote more
@@ -1221,6 +1221,18 @@ test("a burst follows once before paint and yields to scrolling", () => {
   p.log.onscroll();
   frames.shift()();
   assert.equal(p.log.scrollTop, 150);
+});
+
+test("a status update that clamps the tail still follows before paint", () => {
+  const frames = [], p = page({ top: 500, extra: { requestAnimationFrame: (fn) => frames.push(fn) } });
+  const status = { dataset: {}, set outerHTML(value) { this.dataset = {}; p.log.scrollTop = 400; } };
+  p.byId.set("status", status);
+  p.send({ id: "status", html: '<div id="status"></div>' });
+  frames.shift()();
+  assert.equal(p.log.scrollTop, p.log.scrollHeight);
+  p.send(row("m-next", "more"));
+  p.log.scrollTop = 100; p.log.onscroll(); frames.shift()();
+  assert.equal(p.log.scrollTop, 100);
 });
 
 test("returning to a conversation restores history through cache and replay", async () => {

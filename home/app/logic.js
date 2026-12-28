@@ -445,7 +445,7 @@ export const WIDTHS = [...new Set([PEEK_MIN, FLOOR + 56, RAIL_PEEK, RAIL_FLOOR])
 export const widthAt = (fits) => WIDTHS.findLast(fits) ?? 0; // the highest of them that fits. fits(px): the window is at least so wide
 // The list that an address stands for (under: the one under a dialog or a track) and what of it is drawn in this window. main.js asks it at each draw, so a resize changes no address and no choice.
 export const shownAt = (route, under, fits) => { const at = placeOf(isList(route.page) ? route : listRoute(under)), width = widthAt(fits); return { at, width, ...drawnOf(at, width) }; };
-export const openOf = ({ page, params }) => (page === "track" ? { repo: params.repo, path: params.path, tab: params.tab ?? "overview", edit: params.edit } : isList(page) && params.peek !== undefined ? { repo: params.repo, path: params.peek || null, tab: params.tab ?? "overview", edit: params.edit } : null);
+export const openOf = ({ page, params }) => (page === "track" ? { repo: params.repo, path: params.path, tab: params.tab, edit: params.edit } : isList(page) && params.peek !== undefined ? { repo: params.repo, path: params.peek || null, tab: params.tab, edit: params.edit } : null);
 export const frameOf = (route, width) => (!openOf(route) ? "list" : route.page === "track" || width < PEEK_MIN ? "page" : "peek");
 // The steps. The tab stays from track to track; an open editor does not.
 export const toPeek = ({ page, params }, path) => ({ page, params: { ...params, peek: path ?? "", edit: undefined } });

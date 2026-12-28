@@ -999,14 +999,14 @@ test("openAgent with a model name: the kind's model, and a failed read still ope
 });
 
 // The Track page of web Home (docs/decisions/2026-12-12-web-home-track-page.md).
-test("trackDetail: reads only the open tab, and the last commits", async () => {
+test("trackDetail: reads only the open tab without a commit log", async () => {
   const log = "a1b2c3d\t2 hours ago\tAdd a\ttab\nb2c3d4e\t3 days ago\tStart\n";
   const f = fake((cmd, args) => (cmd === "git" ? ok(log) : args[0] === "pr" ? ok({ body: "Full text" }) : args[2] === "8" ? bad : args[2] === "6" ? ok({ number: 6, title: "A PR", url: "https://github.com/o/r/pull/6", state: "OPEN" }) : ok({ number: 5, title: "Five", url: "https://github.com/o/r/issues/5", state: "OPEN" })), { readText: async (p) => "text of " + p });
   const L = createLoader(f.A), t = { path: "/w/x", root: "/r", on: null, design: "docs/decisions/x.md", plan: null, pr: { number: 9, body: "#5" }, issues: [5, 6, 8] };
   L.repos = [{ root: "/r", on: null, data: { nwo: "o/r" } }];
   const d = await L.trackDetail(t, "design");
   assert.equal(d.text, "text of /w/x/docs/decisions/x.md");
-  assert.deepEqual(d.log, [{ hash: "a1b2c3d", when: "2 hours ago", subject: "Add a\ttab" }, { hash: "b2c3d4e", when: "3 days ago", subject: "Start" }]);
+  assert.equal(f.calls.filter((c) => c.cmd === "git").length, 0);
   assert.equal(f.calls.filter((c) => c.cmd === "gh").length, 0);
   const p = await L.trackDetail(t, "plan");
   assert.equal(p.text, null); assert.equal(p.error, null);
@@ -1018,8 +1018,22 @@ test("trackDetail: reads only the open tab, and the last commits", async () => {
 test("trackDetail: says what it could not read", async () => {
   const L = createLoader(fake(() => bad).A), t = { path: "/w/x", root: "/r", on: null, design: "d.md", plan: null, pr: { number: 9 }, issues: [] };
   const d = await L.trackDetail(t, "design");
-  assert.equal(d.text, null); assert.match(d.error, /^can't read d\.md: no file/); assert.equal(d.log, null);
+  assert.equal(d.text, null); assert.match(d.error, /^can't read d\.md: no file/);
   assert.equal((await L.trackDetail(t, "pr")).error, "couldn't load the description");
+});
+
+test("trackDetail: background Overview returns cached issues without waiting for GitHub", async () => {
+  let finish;
+  const f = fake(() => new Promise((resolve) => { finish = resolve; }), { readText: async () => "# Plan" });
+  const L = createLoader(f.A), t = { path: "/w/x", root: "/r", on: null, plan: "p.md", issues: [7] };
+  L.repos = [{ root: "/r", on: null, data: { nwo: "o/r" } }];
+  const detail = await L.trackDetail(t, "overview", { background: true });
+  assert.equal(detail.text, "# Plan");
+  assert.deepEqual(detail.issues.map((i) => [i.number, i.failed]), [[7, true]]);
+  assert.equal(f.calls.filter((c) => c.cmd === "gh").length, 1);
+  await L.trackDetail(t, "overview", { background: true });
+  assert.equal(f.calls.filter((c) => c.cmd === "gh").length, 1);
+  finish(ok({ number: 7, title: "Seven", url: "https://github.com/o/r/issues/7", state: "OPEN" }));
 });
 
 test("trackDetail: the design tab reads the new mockups of the worktree, with no design too", async () => {

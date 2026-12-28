@@ -1,5 +1,7 @@
 # Give tab content more room in Peek and Track
 
+> Superseded in part (2026-12-28): Track opens on Chat when available and uses compact Overview and bottom sheets instead of attached tabs. [Decision](2026-12-28-compact-track.md).
+
 ## Problem
 
 In #964 a long branch takes two rows, the question appears twice and a separately scrolling card clips the choices and fights Chat for the wheel.

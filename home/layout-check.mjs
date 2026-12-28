@@ -185,7 +185,8 @@ function inPage(width, label) {
     for (const n of t) { r.selectNodeContents(n); for (const q of r.getClientRects()) { l = Math.min(l, q.left); rt = Math.max(rt, q.right); } }
     const style = getComputedStyle(e);
     if (style.textOverflow === "ellipsis" && style.overflowX === "hidden") rt = Math.min(rt, box(e).right);
-    if (l < 15.5 || rt > cw - 15.5) out.push("c: text " + Math.round(l) + " px from the left and " + Math.round(cw - rt) + " px from the right: " + name(e));
+    const inset = e.closest(".track .thd") ? 11.5 : 15.5;
+    if (l < inset || rt > cw - inset) out.push("c: text " + Math.round(l) + " px from the left and " + Math.round(cw - rt) + " px from the right: " + name(e));
   }
   if (width < 600) for (const sel of [".chat .asst p", ".chat .tools"]) { // the chat's own text has the same 16 px as every page: rule c alone lets 24 pass
     const n = document.querySelector(sel);
@@ -250,16 +251,16 @@ function inPage(width, label) {
     const track = document.querySelector(".track.page"), pane = [...document.querySelectorAll(".track .tpane")].find(visible), body = document.querySelector(".tbd"), scrolls = (e) => !!e && /^(auto|scroll)$/.test(getComputedStyle(e).overflowY);
     if (!track || box(track).bottom > innerHeight + 0.5 || de.scrollHeight > innerHeight + 0.5) out.push("j: the open track ends at " + (track ? Math.round(box(track).bottom) : "none") + ", below the window (" + innerHeight + "): .track");
     if (track && box(track).bottom < innerHeight - 0.5) out.push("j: the open track ends at " + Math.round(box(track).bottom) + ", above the end of the window (" + innerHeight + "): .track");
-    for (const e of document.querySelectorAll(".track > .tft, .track .compose")) if (visible(e) && Math.abs(box(e).bottom - innerHeight) > 1) out.push("j: the message bar ends at " + Math.round(box(e).bottom) + ", not at the end of the window (" + innerHeight + "): " + name(e));
+    const nav = document.querySelector(".track .tabs"), bottom = nav && visible(nav) ? box(nav).top : innerHeight;
+    for (const e of document.querySelectorAll(".track > .tft, .track .compose")) if (visible(e) && !e.closest("[inert]") && Math.abs(box(e).bottom - bottom) > 2) out.push("j: the message bar does not end above navigation: " + name(e));
     if (document.querySelector("#hbar") || document.querySelector(".hmain")) out.push("j: the list or its bars are drawn with a track that is alone");
     for (const e of document.querySelectorAll(".track .tcd *")) if (visible(e) && e.textContent.trim() === "Open agent") out.push("j: Open agent is in the card, not only in the foot: " + name(e));
     for (const e of document.querySelectorAll(".tft :is(button,a,input)")) if (visible(e) && box(e).right > innerWidth + 0.5) out.push("j: a control of the foot ends outside the window: " + name(e));
-    if (!label.endsWith("chat") && !(track && track.clientWidth >= 900 ? scrolls(pane) : scrolls(body))) out.push("j: the part that holds the tab does not scroll: " + (track?.clientWidth >= 900 ? ".tpane" : ".tbd"));
-    const facts = document.querySelector(".tfx"), over = label === "track overview";
-    if (facts && visible(facts) !== (track.clientWidth >= 900 || over)) out.push("j: the facts are " + (visible(facts) ? "" : "not ") + "drawn: .tfx");
-    if (facts && track.clientWidth >= 900 && visible(pane) && box(facts).left < box(pane).right - 0.5) out.push("j: the facts lie over the tab: .tfx");
+    const overview = document.querySelector(".toverview");
+    if (!label.endsWith("chat") && ![pane, body, overview].some((e) => e && visible(e) && scrolls(e))) out.push("j: the open sheet does not scroll");
+    if (overview && visible(overview) && track.clientWidth >= 860 && label !== "track overview" && visible(pane) && box(overview).left < box(pane).right - 0.5) out.push("j: Overview lies over the open view");
     for (const e of document.querySelectorAll(width < 600 ? ".track :is(a,button,summary,select,textarea,.attach,input[type=text])" : matchMedia("(pointer:coarse)").matches ? ".track :is(button,.btn,.tabs a,.tbk,textarea,.attach)" : "x-none") /* on a phone held sideways: its controls */) if (visible(e) && !e.closest(".doc, .asst p, .asst li") /* a link in a sentence */ && box(e).height < 43.5) out.push("m: a target of " + Math.round(box(e).height) + " px, under 44: " + name(e) + " '" + e.textContent.trim().slice(0, 20) + "'");
-    for (const e of document.querySelectorAll(".tft input[type=text], .compose textarea")) if (visible(e)) { const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); if (hit !== e || b.bottom > innerHeight) out.push("j: the reply box is covered or below the window: " + name(e)); }
+    for (const e of document.querySelectorAll(".tft input[type=text], .compose textarea, #answer input[type=text]")) if (visible(e) && !e.closest("[inert]")) { const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); if (hit !== e || b.bottom > innerHeight) out.push("j: the reply box is covered or below the window: " + name(e)); }
     const log = document.querySelector(".clog");
     if (label.endsWith("chat") && log && box(log).height < 120) out.push("j: the chat log is " + Math.round(box(log).height) + " px high, under 120: .clog"); // with the question, a phone's keyboard or both
     if (label === "track chat" && width >= 900) {
@@ -439,8 +440,8 @@ async function main() {
           await until(present("#chat"));
           await tap("Design");
           await until("!!document.querySelector('.doc') && !!document.querySelector('#chat')");
-          const high = await run("document.querySelector('#chat')?.closest('.tpane').getBoundingClientRect().height");
-          if (high !== 0) lines.push(width + " " + label + ": the chat of the other tab is " + (high === undefined ? "not there" : high + " px high"));
+          const held = await run("(() => { const p = document.querySelector('#chat')?.closest('.tpane'); return p && p.inert && (p.closest('.track').clientWidth < 860 || p.getBoundingClientRect().height === 0); })()");
+          if (!held) lines.push(width + " " + label + ": the other chat is not inert or is visible on a wide track");
         }
         await run("document.documentElement.classList.add('still')");
         await until("document.getAnimations().length === 0");
@@ -833,7 +834,7 @@ async function main() {
         if (beside && (list.right > track.left + 0.5 || rail.right > list.left + 0.5 || Math.round(track.right) !== innerWidth || Math.round(track.width) !== 410 || track.bottom > innerHeight + 0.5 || list.width < 600)) out.push("the rail, the list and the track are not side by side: " + [rail.right, list.left, list.right, track.left, track.right].map(Math.round));
         if (beside && !document.querySelector(".cur")?.dataset.row.includes("c9")) out.push("the row of the open track is not the selected one: " + document.querySelector(".cur")?.dataset.row);
         const on = getComputedStyle(document.querySelector(".tabs .on"));
-        if (!parseFloat(on.borderTopLeftRadius) || on.backgroundColor !== getComputedStyle(document.querySelector(".tbd")).backgroundColor) out.push("the selected tab does not meet its panel");
+        if (!parseFloat(on.borderTopLeftRadius) || !document.querySelector(".tabs .on svg")) out.push("the selected destination has no rounded icon");
         if (beside) {
           for (const sel of [".cur .hph .now", ".tph .now"]) if (!getComputedStyle(document.querySelector(sel)).clipPath.startsWith("polygon")) out.push(sel + " has no chevron");
           const count = document.querySelector(".cur .hpn");
@@ -860,6 +861,8 @@ async function main() {
     await tap(" "); await sure("Space opens the selected row", shows("/w/feat-x", "document.querySelector('.track.peek .ttt')?.textContent === 'Feature x' && !!document.querySelector('.track .tabs')"));
     await tap(" "); await sure("a second Space closes", "!location.search && !document.querySelector('.track')");
     await tap(" "); await sure("the tabs", "!!document.querySelector('.track .tabs')");
+    await run("[...document.querySelectorAll('.track .tabs a')].find(a => a.textContent === 'Plan').click()");
+    await sure("Plan for the reply", "new URLSearchParams(location.search).get('tab') === 'plan' && !!" + reply);
     const alt = await run("!!" + reply); if (!alt) lines.push("peek: no Reply box in the foot of the peek");
     await run(reply + "?.focus()"); await send("Input.insertText", { text: words.slice(0, -1) });
     await tap("j", "j"); await sure("a letter typed in the box is a letter", shows("/w/feat-x", reply + "?.value === " + JSON.stringify(words)));
@@ -871,11 +874,11 @@ async function main() {
     await tap("Enter", "\r"); await new Promise((r) => setTimeout(r, 200));
     if ((await run("__posts.join() + !!document.querySelector('.hopen, .dlg')")) !== "/replyfalse") lines.push("peek: Enter in the Reply box did more than send it: " + (await run("__posts.join()")));
     await send("Page.reload"); await sure("the text of an answer that never came is there again", shows("/w/feat-x", reply + "?.value === " + JSON.stringify(words)));
-    await run("{ const f = " + reply + "; f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.tabs a').focus(); }");
-    await tap("ArrowRight"); await sure("the right arrow opens the next tab", shows("/w/feat-x", "document.activeElement.textContent === 'Chat' && document.querySelector('.tabs [aria-selected=true]').textContent === 'Chat'"));
+    await run("{ const f = " + reply + "; f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.tabs [aria-selected=true]').focus(); }");
+    await tap("ArrowRight"); await sure("the right arrow opens the next tab", shows("/w/feat-x", "document.activeElement.textContent === 'Design' && document.querySelector('.tabs [aria-selected=true]').textContent === 'Design'"));
     await tap("ArrowRight"); await sure("Terminal opens in Peek", "!!document.querySelector('.terminal iframe')");
     await tap("End"); await sure("End opens the last tab", "document.querySelector('.tabs [aria-selected=true]').textContent.startsWith('PR')");
-    await tap("ArrowRight"); await sure("the right arrow goes round", "document.querySelector('.tabs [aria-selected=true]').textContent === 'Overview' && [...document.querySelectorAll('.tabs a')].filter((a) => a.tabIndex === 0).length === 1");
+    await tap("ArrowRight"); await sure("the right arrow goes round", "document.querySelector('.tabs [aria-selected=true]').textContent === 'Chat' && [...document.querySelectorAll('.tabs a')].filter((a) => a.tabIndex === 0).length === 1");
     // The track goes while it is open: its place says so, and leads back.
     const all = seeded.repos[0].data.worktrees, kept9 = [...all];
     all.splice(all.findIndex((w) => w.path === "/w/feat-x"), 1);
@@ -921,13 +924,14 @@ async function main() {
       if (mobile) for (const fault of await run("(" + (() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect(), label = document.querySelector("#reconnecting");
         const height = box("#log").height, faults = [];
-        if (innerHeight - box(".shell").bottom > 11) faults.push("extra space below the reply field");
+        const nav = document.querySelector(".track .tabs"), bottom = nav.checkVisibility() ? nav.getBoundingClientRect().top : innerHeight;
+        if (bottom - box(".shell").bottom > 11) faults.push("extra space below the reply field");
         label.hidden = false;
         if (box("#log").height !== height || box("#meta").top !== box("#reconnecting").top) faults.push("connection status takes a separate line");
         label.hidden = true;
         return faults;
       }) + ")()")) lines.push("chat " + size9 + ": " + fault);
-      const wrong = await run("(() => { const s = document.querySelector('.compose .round').getBoundingClientRect(), o = document.querySelector('.toagent').getBoundingClientRect(), c = document.querySelector('.compose').getBoundingClientRect(), k = document.querySelector('.chatmeta').getBoundingClientRect(); return [c.right > innerWidth + 0.5 && 'the chat box ends outside the window', k.height > 48 && 'metadata wraps', !" + shown9 + " && 'Open agent is not drawn', o.left < s.right && 'Open agent is not right of Send', o.right > innerWidth + 0.5 && 'Open agent ends outside the window', Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send', Math.abs(c.bottom - innerHeight) > 1 && 'the chat box does not end at the bottom of the window'].filter(Boolean).join(', '); })()");
+      const wrong = await run("(() => { const s = document.querySelector('.compose .round').getBoundingClientRect(), o = document.querySelector('.toagent').getBoundingClientRect(), c = document.querySelector('.compose').getBoundingClientRect(), k = document.querySelector('.chatmeta').getBoundingClientRect(), nav = document.querySelector('.track .tabs'), bottom = nav.checkVisibility() ? nav.getBoundingClientRect().top : innerHeight; return [c.right > innerWidth + 0.5 && 'the chat box ends outside the window', k.height > 48 && 'metadata wraps', !" + shown9 + " && 'Open agent is not drawn', o.left < s.right && 'Open agent is not right of Send', o.right > innerWidth + 0.5 && 'Open agent ends outside the window', Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send', Math.abs(c.bottom - bottom) > 1 && 'the chat box does not end above navigation'].filter(Boolean).join(', '); })()");
       if (wrong) lines.push("chat " + size9 + ": " + wrong);
       if (!beside) for (const l of await run("(" + inPage + ")(" + width + ",'track plan chat')")) lines.push("chat " + size9 + ": " + l);
       for (const [button, menu, side] of [["#more", "options", "right"], [".attach", "images", "left"]]) {
@@ -1006,25 +1010,25 @@ async function main() {
       await sure("a reader above the end stays there at the swap", swapped + " && Math.abs(document.querySelector('#log').scrollTop - 10) <= 2");
       await run("sessionStorage.removeItem('walk.saved'); caches.delete('forge.chats')");
     }
-    // A very low window (a phone held sideways, under its browser's bars): a question that waits can be answered, and the foot gives it the room. In a higher window the foot stays beside it.
+    // A very low window keeps the question and composer reachable.
     asks(true);
-    for (const [height, foot] of [[260, false], [500, true]]) {
-      await size(844, height); await go("/track?repo=/r/forge&path=/w/feat-x&tab=overview", "!!document.querySelector('.tcd button[value=Merge]')");
+    for (const height of [260, 500]) {
+      await size(844, height); await go("/track?repo=/r/forge&path=/w/feat-x&tab=chat", "!!document.querySelector('.tcd button[value=Merge]')");
       await run("document.querySelector('.track .tfo:not([open]) > summary')?.click()");
       if (!(await run("(() => { const e = document.querySelector('.tcd button[value=Merge]'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2)); })()"))) lines.push("foot 844x" + height + ": the question cannot be answered");
-      if ((await run("!!document.querySelector('.tft')?.checkVisibility()")) !== foot) lines.push("foot 844x" + height + ": the foot is " + (foot ? "not " : "") + "drawn beside a question");
+      if (!(await run("!!document.querySelector('.compose')?.checkVisibility()"))) lines.push("foot 844x" + height + ": the composer is missing beside a question");
     }
     asks(false);
     const press1 = async (sel) => { const p = await run("(() => { const b = document.querySelector(" + JSON.stringify(sel) + ").getBoundingClientRect(); return { x: b.left + 4, y: b.top + 4 }; })()"); for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 }); };
-    await size(1280, 420); await go("/?peek=/w/feat-x");
-    await run("document.querySelector('.track .tpane').style.minHeight = '1800px'");
+    await size(1280, 420); await go("/?peek=/w/feat-x&tab=design", "!!document.querySelector('.track .tms + .doc')");
+    await run("document.querySelector('.track .tms + .doc').style.minHeight = '1800px'");
     const heading = "document.querySelector('.track .tpane h3').getBoundingClientRect().top", startY = await run(heading);
     for (const y of [260, 150, 0]) {
-      await run("document.querySelector('.track .tbd').scrollTop = " + y); await settle();
+      await run("document.querySelector('.track .tpane:not(.chatpane)').scrollTop = " + y); await settle();
       if (Math.abs(startY - await run(heading) - y) > 1) lines.push("peek: the heading jumped at " + y + "px");
     }
-    await run("document.querySelector('.track .tpane').style.minHeight = ''");
-    const top9 = "document.querySelector('.track .tbd').scrollTop", same9 = shows("/w/feat-x", "document.querySelector('.cur').dataset.row.includes('c9')");
+    await run("document.querySelector('.track .tms + .doc').style.minHeight = ''");
+    const top9 = "document.querySelector('.track .tpane:not(.chatpane)').scrollTop", same9 = shows("/w/feat-x", "document.querySelector('.cur').dataset.row.includes('c9')");
     // A key that scrolls, until the scroll has ended (scrollend): scrollTop has its last value some frames before, and Chrome drops a key that comes in between.
     const scrolls = async (key, what, ready) => { await run("window.__end = new Promise((r) => { addEventListener('scrollend', r, { capture: true, once: true }); setTimeout(r, 3000); }); 0"); await tap(...[key].flat()); await sure(what, ready); await run("window.__end.then(() => 0)"); };
     for (const [what, sel] of [["the text", ".track .tpane h3"], ["the header", ".track .ttt"], ["a tab", ".track .tabs .on"]]) {
@@ -1034,7 +1038,7 @@ async function main() {
     await press1(".track .tpane h3"); await scrolls([" ", " "], "Space scrolls it and does not close it", same9 + " && " + top9 + " > 0"); // with its character: a key with none scrolls nothing
     await tap("j", "j"); await sure("j leaves the peek's text and moves the selection", "!(" + same9 + ") && document.activeElement === document.body");
     // A text that is typed stays when the window crosses the width of the peek, and back: the reply and the chat's box, in the peek and on the page.
-    for (const [path, sel] of [["/?peek=/w/feat-x", ".tft input[type=text]"], ["/?peek=/w/feat-x&tab=chat", ".compose textarea"], ["/track?path=/w/feat-x", ".tft input[type=text]"], ["/track?path=/w/feat-x&tab=chat", ".compose textarea"]]) {
+    for (const [path, sel] of [["/?peek=/w/feat-x&tab=plan", ".tft input[type=text]"], ["/?peek=/w/feat-x&tab=chat", ".compose textarea"], ["/track?path=/w/feat-x&tab=plan", ".tft input[type=text]"], ["/track?path=/w/feat-x&tab=chat", ".compose textarea"]]) {
       const box = "document.querySelector('.track " + sel + "')";
       await size(1280, 800); await go(path, "!!" + box);
       await run(box + ".focus()"); await send("Input.insertText", { text: "typed before" });
@@ -1321,7 +1325,7 @@ async function main() {
     await run("document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
     seeded.run.ask = longAsk; await seeded.hooks.onChange(); await sure("the question at the tail", "!!document.querySelector('#decision button[name=text]')"); await settle();
     const reveal = async () => {
-      await sure("one line for a long question", "!!document.querySelector('#decision .tfo:not([open]) > summary')?.offsetHeight");
+      await sure("the long question is open", "!!document.querySelector('#decision .tfo[open]')");
       await run("document.querySelector('[data-question]').click()"); await settle();
     };
     await reveal();
@@ -1330,17 +1334,22 @@ async function main() {
     for (let i = 0; i < 3; i++) { await run("document.querySelector('#log').scrollTop += 20"); await settle(); }
     if (!(await run("!document.querySelector('.track').classList.contains('compact') && Math.abs(document.querySelector('#log').scrollTop - " + (questionTop + 60) + ") < 2"))) lines.push("peek: scrolling inside a tall question collapsed the header or moved the reader");
     await run("document.querySelector('#log').scrollTop = " + questionTop); await settle();
-    const answer = "document.querySelector('#decision input[name=text]')", options = "document.querySelectorAll('#decision button[name=text]')";
-    await run(answer + ".value = 'My custom answer'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true }))");
-    await step("Plan with a question", [".tabs a", "Plan"], "!!document.querySelector('.tfo:not([open])')");
+    const answer = "document.querySelector('#answer input[name=text]')", options = "document.querySelectorAll('#decision button[name=text]')";
+    await run(answer + ".value = 'My custom answer'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true })); " + answer + ".focus(); " + answer + ".setSelectionRange(3, 3)");
+    await step("Plan with a question", [".tabs a", "Plan"], "!!document.querySelector('.tsheethead') && !document.querySelector('.tpane:not(.chatpane) .ask')");
+    await run("document.querySelector('[data-expand-sheet]').click()");
+    await sure("expand the sheet", "document.querySelector('[data-expand-sheet]').getAttribute('aria-expanded') === 'true' && document.querySelector('.track').classList.contains('sheet-expanded')");
+    await run("document.querySelector('[data-expand-sheet]').click()");
+    await sure("shrink the sheet", "document.querySelector('[data-expand-sheet]').getAttribute('aria-expanded') === 'false'");
     await step("Back to the question", [".tabs a", "Chat"], answer + "?.value === 'My custom answer'");
+    await sure("answer focus returns", "document.activeElement === " + answer + " && " + answer + ".selectionStart === 3");
     await send("Page.reload"); await until(answer + "?.value === 'My custom answer'");
     if (!(await run(answer + "?.value === 'My custom answer'"))) lines.push("peek: custom answer was not restored after refresh");
     await reveal(); // The history check below needs the tall question open again after reload.
     await run("document.activeElement.blur(); document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
     await run("document.querySelector('#log').scrollTop = 0"); await settle();
     if (!(await run("document.querySelector('.track').classList.contains('compact')"))) lines.push("peek: scrolling into history did not compact the header");
-    if (!(await run("(() => { const a = document.querySelector('.tabs').getBoundingClientRect(), b = document.querySelector('.thd').getBoundingClientRect(); return a.top < b.bottom && b.top < a.bottom; })()"))) lines.push("peek: compact navigation and tabs are not on one row");
+    if (!(await run("(() => { const a = document.querySelector('.tabs').getBoundingClientRect(), b = document.querySelector('.tbd').getBoundingClientRect(); return a.top >= b.bottom - 1; })()"))) lines.push("peek: compact navigation is not below the view");
     await run("document.querySelector('[data-question]').click()"); await settle();
     if (!(await run("(() => { const q = document.querySelector('#decision .tfo'), l = document.querySelector('#log'), top = q.getBoundingClientRect().top, box = l.getBoundingClientRect(); return q.open && top >= box.top - 2 && top < box.bottom; })()"))) lines.push("peek: Needs you did not reveal the question in the log");
     const last = options + "[" + options + ".length - 1]";
@@ -1350,16 +1359,16 @@ async function main() {
     await until("__answerPosts.length > 0");
     if (!(await run("__answerPosts.length === 1 && __answerPosts[0].includes('Read first, answer last')"))) lines.push("peek: the choice did not submit its actual answer");
     seeded.run.ask = { ...longAsk, id: "custom-ask" }; await seeded.hooks.onChange();
-    await until("document.querySelector('#decision input[name=expectAsk]')?.value === 'custom-ask'");
+    await sure("the new question owns its answer", "document.querySelector('#answer input[name=expectAsk]')?.value === 'custom-ask' && " + answer + "?.value === ''");
     await reveal();
-    await run(answer + ".value = 'A custom choice'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#decision form:has(input[name=text]) button').click()");
+    await run(answer + ".value = 'A custom choice'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#answer form button').click()");
     await until("__answerPosts.length === 2");
     if (!(await run("__answerPosts[1] === 'A custom choice'"))) lines.push("peek: the custom answer was not submitted");
     seeded.run.ask = { id: "two-asks", questions: [{ text: "Which layout?", options: ["One", "Two"] }, { text: "Which colour?", options: ["Dark", "Light"] }] };
     await seeded.hooks.onChange(); await go("/track?path=/w/feat-x&tab=chat", "!!document.querySelector('#decision input[type=radio]')");
     await reveal();
     await run("document.querySelector('#decision input[name=q0][value=\"1\"]').click()");
-    await step("Plan with a radio choice", [".tabs a", "Plan"], "!!document.querySelector('.tfo:not([open])')");
+    await step("Plan with a radio choice", [".tabs a", "Plan"], "!!document.querySelector('.tsheethead') && !document.querySelector('.tpane:not(.chatpane) .ask')");
     await step("Back to the radio choice", [".tabs a", "Chat"], "document.querySelector('#decision input[name=q0][value=\"1\"]')?.checked");
     await send("Page.reload"); await until("document.querySelector('#decision input[name=q0][value=\"1\"]')?.checked");
     if (!(await run("document.querySelector('#decision input[name=q0][value=\"1\"]')?.checked"))) lines.push("peek: radio choice was not restored after refresh");
@@ -1374,88 +1383,40 @@ async function main() {
     await sure("the new approval", "document.querySelector('#decision form')?.getAttribute('action') === '/approve'");
     await reveal();
     if (!(await run("document.querySelector('#decision code')?.textContent === " + JSON.stringify(command) + " && [...document.querySelectorAll('#decision form button')].filter(b => b.offsetWidth).length >= 2"))) lines.push("peek: the expanded approval lost its tail or buttons");
-    await run("document.querySelector('#decision summary').click()"); await settle();
-    if (await run("!!document.querySelector('#decision .tfo[open]')")) lines.push("peek: approval did not close");
     delete seeded.run.approve;
     Object.assign(seeded.run, { reply: true, ask: { ...longAsk, id: "peek-ask" } }); await seeded.hooks.onChange();
-    // The folded header (#1029). Full page: the status line and the back chevron, then the tabs. Side panel: the tabs, then the yellow dot and Close. A short window with Chat open is folded from the start.
+    // The compact header leaves the floating destinations reachable on narrow tracks.
     const foldFaults = (page, asks) => {
-      const missing = [".track", ".track .thd", ".track .tabs", ".track .tabs a", ".track .tabs small"].filter((s) => !document.querySelector(s));
-      if (missing.length) return ["not drawn: " + missing.join(", ")];
-      const box = (s) => document.querySelector(".track " + s)?.getBoundingClientRect(), track = document.querySelector(".track").getBoundingClientRect(), head = box(".thd"), tabs = box(".tabs"), back = box(".tbk"), dot = box(".tjump"), close = box(".tl [aria-label=Close]"), faults = [];
-      if (Math.abs(head.top - tabs.top) > 1) faults.push("the header and the tabs are not on one row");
-      if (head.width > 180) faults.push("the header is " + Math.round(head.width) + " px wide");
-      if (!!dot !== asks) faults.push(asks ? "the yellow dot is missing" : "the yellow dot shows with no question");
-      if (page) {
-        if (head.left - track.left > 1) faults.push("the status line is " + Math.round(head.left - track.left) + " px from the left edge");
-        if (!back || back.left - track.left > 40 || back.right > tabs.left + 1) faults.push("the back chevron is not at the left, before the tabs");
-      } else {
-        if (tabs.left - track.left > 1) faults.push("the tabs are not at the left");
-        if (!dot || !close || dot.left < tabs.right - 1 || close.left < dot.right - 1 || track.right - close.right > 24) faults.push("the yellow dot and Close are not at the right");
+      const track = document.querySelector(".track"), nav = track?.querySelector(".tabs"), faults = [];
+      if (!track || !nav) return ["track or navigation missing"];
+      if (track.clientWidth < 860) {
+        const nb = nav.getBoundingClientRect(), body = track.querySelector(".tbd").getBoundingClientRect();
+        if (nb.top < body.bottom - 1) faults.push("navigation overlaps the view");
+        for (const a of nav.querySelectorAll("a")) {
+          const b = a.getBoundingClientRect(), hit = document.elementFromPoint((b.left+b.right)/2, (b.top+b.bottom)/2);
+          if (b.width < 44 || b.height < 44 || !a.contains(hit) || !a.querySelector("svg") || !a.querySelector("small")) faults.push("destination is not reachable: " + a.textContent);
+        }
       }
-      const cut = [...document.querySelectorAll(".track .tabs a")].filter((a) => { const b = a.getBoundingClientRect(); return b.left < tabs.left - 1 || b.right > tabs.right + 1; }).map((a) => a.textContent.trim());
-      if (page && cut.length) faults.push("tabs cut off: " + cut.join(", "));
-      // The words as drawn: each inside its own tab, apart from the next, and on a phone 16 px from the right edge. A tap on the middle of a tab hits it.
-      let end = -Infinity;
-      for (const a of document.querySelectorAll(".track .tabs a")) {
-        const range = document.createRange(), name = a.textContent.trim(), own = a.getBoundingClientRect();
-        range.selectNodeContents(a);
-        const drawn = [...range.getClientRects()].filter((r) => r.width), left = Math.min(...drawn.map((r) => r.left)), right = Math.max(...drawn.map((r) => r.right));
-        if (page && (left < own.left - 0.5 || right > own.right + 0.5)) faults.push("the label is wider than its tab: " + name);
-        if (left < end + 1.5) faults.push("the label touches the one before it: " + name);
-        if (page && innerWidth < 600 && right > innerWidth - 15.5) faults.push("the label is " + Math.round(innerWidth - right) + " px from the right edge: " + name);
-        if (page && !a.contains(document.elementFromPoint((own.left + own.right) / 2, (own.top + own.bottom) / 2))) faults.push("a tap does not reach the tab: " + name);
-        end = right;
-      }
-      const counted = !(page && innerWidth < 640 && (asks || innerWidth < 380));
-      for (const small of document.querySelectorAll(".track .tabs small")) if (small.checkVisibility() !== counted) faults.push("the count" + small.textContent + (counted ? " is not shown" : " is shown"));
+      if (!!track.querySelector(".thd [data-question]") !== asks) faults.push("Needs you does not match the question");
       return faults;
-    };
-    // The seeded counts are short. These have the length of real ones.
-    const longCounts = () => {
-      const small = (name) => [...document.querySelectorAll(".track .tabs a")].find((a) => a.textContent.startsWith(name))?.querySelector("small"), plan = small("Plan"), pr = small("PR");
-      if (!plan || !pr) return false;
-      plan.textContent = " 10/12"; pr.textContent = " #1030";
-      return true;
     };
     const scrollFolds = async (what) => {
       await run("document.activeElement.blur(); document.querySelector('.track .tms + .doc').style.minHeight = '1800px'"); await settle();
-      await run("(() => { const t = document.querySelector('.track'); t.querySelector(t.clientWidth >= 900 ? '.tpane:not([hidden])' : '.tbd').scrollTop = 600; })()");
+      await run("document.querySelector('.track .tpane:not(.chatpane)').scrollTop = 600");
       await sure(what, "document.querySelector('.track').classList.contains('compact')");
     };
-    // A tap on a tab of the folded header opens it, unfolded and with all counts. Back on Design, a scroll folds it again.
-    const throughFold = async (what, frameFaults) => {
-      const tapTab = async (name, ready) => {
-        const at = await run("(() => { const a = [...document.querySelectorAll('.track .tabs a')].find((x) => x.textContent.startsWith('" + name + "')), b = a?.getBoundingClientRect(); return b ? { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 } : null; })()");
-        if (!at) { lines.push(what + ": no " + name + " tab"); return; }
-        for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
-        await sure(what + ", a tap on " + name, "!!document.querySelector('.track:not(.compact) .tabs [aria-selected=true]')?.textContent.startsWith('" + name + "') && " + ready);
-        await settle();
-      };
-      await tapTab("Plan", "!!document.querySelector('.ttk li')");
-      if (!(await run("[...document.querySelectorAll('.track .tabs small')].every((e) => e.checkVisibility())"))) lines.push(what + ": the unfolded header hides a count");
-      await tapTab("Design", "!!document.querySelector('.track .tms + .doc')");
-      await scrollFolds(what + ", folded again");
-      if (!(await run("(" + longCounts + ")()"))) lines.push(what + ": the Plan or PR tab has no count");
-      await settle();
-      for (const fault of await run(frameFaults)) lines.push(what + ", folded again: " + fault);
-    };
     const foldAt = async (width, height, frame, tab, asks) => {
-      const what = "folded " + frame + " " + tab + " " + width + "x" + height, chat = tab === "chat";
+      const what = "compact " + frame + " " + tab + " " + width + "x" + height, chat = tab === "chat";
       await size(width, height);
-      await go((frame === "page" ? "/track?path=" : "/?peek=") + "/w/feat-x&tab=" + tab, chat ? "!!document.querySelector('.track.low.talks .chat .user')" : "!!document.querySelector('.track .tms + .doc')");
-      if (!(await run("(" + longCounts + ")()"))) lines.push(what + ": the Plan or PR tab has no count");
+      await go((frame === "page" ? "/track?path=" : "/?peek=") + "/w/feat-x&tab=" + tab, chat ? "!!document.querySelector('.track .chat .user')" : "!!document.querySelector('.track .tms + .doc')");
       if (!chat) await scrollFolds(what);
       await settle();
-      const faults = "(" + foldFaults + ")(" + (frame === "page") + "," + asks + ")";
-      for (const fault of await run(faults)) lines.push(what + ": " + fault);
-      if (frame === "page" && !chat && width < 640) await throughFold(what, faults);
+      for (const fault of await run("(" + foldFaults + ")(" + (frame === "page") + "," + asks + ")")) lines.push(what + ": " + fault);
     };
     for (const width of [360, 375, 390, 1132, 1280, 1920]) await foldAt(width, 844, "page", "design", true);
     await foldAt(1280, 500, "page", "chat", true);
     await foldAt(1280, 844, "peek", "design", true); await foldAt(1280, 500, "peek", "chat", true);
     Object.assign(seeded.run, { runState: undefined, actor: undefined, reply: false, ask: undefined }); await seeded.hooks.onChange();
-    // With no question there is no yellow dot, and all tabs fit with their counts beside the chevron on a phone.
     for (const width of [360, 375, 390]) await foldAt(width, 844, "page", "design", false);
     const priorStatus = seeded.run.text;
     seeded.run.text = "Checking " + "the build ".repeat(30);
@@ -1487,9 +1448,9 @@ async function main() {
     const editor = "document.querySelector('.docedit textarea')", onTab = (tab) => "new URLSearchParams(location.search).get('tab') === " + JSON.stringify(tab);
     await step("Design in the peek", [".tabs a", "Design"], "!!document.querySelector('.ted a')"); await step("Edit", [".ted a"], "!!" + editor);
     await run(editor + ".focus()"); await send("Input.insertText", { text: "EDITED " });
-    await run("history.back()"); await sure("one Back leaves the editor", onTab(null) + " && !document.querySelector('.docedit') && !!document.querySelector('.track.peek')");
+    await run("history.back()"); await sure("one Back leaves the editor", onTab("chat") + " && !document.querySelector('.docedit') && !!document.querySelector('.track.peek')");
     await step("Design again", [".tabs a", "Design"], editor + "?.value.includes('EDITED ')"); await step("Cancel", [".docedit a", "Cancel"], "!document.querySelector('.docedit') && !!document.querySelector('.ted a')");
-    await run("history.back()"); await sure("one Back after Cancel leaves the tab", onTab(null));
+    await run("history.back()"); await sure("one Back after Cancel leaves the tab", onTab("chat"));
     // The person leaves the tab while its save runs, comes back and types on: the newer text stays, on the text that was saved.
     await step("Design once more", [".tabs a", "Design"], "!!document.querySelector('.ted a')"); await step("Edit once more", [".ted a"], "!!" + editor);
     await run(editor + ".focus()"); await send("Input.insertText", { text: "SENT " });
@@ -1712,17 +1673,17 @@ async function main() {
     await run("localStorage.removeItem('forge.theme'); localStorage.removeItem('forge.rail')");
     await go("/", "!!document.querySelector('.hrow')");
     await run("document.querySelector(\"a.htt[href*='feat-x']\").click()"); await until("!!document.querySelector('.track.peek [role=tab]')");
-    await press("]", "]"); await until("document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Chat')");
-    if (!(await run("document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Chat')"))) lines.push("keys: next tab");
+    await press("]", "]"); await sure("next tab", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Overview')");
+    await press("[", "["); await sure("back to Chat", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Chat')");
     await sure("chat is ready to type", "!!document.querySelector('.compose textarea') && document.querySelector('.compose textarea').checkVisibility()");
     await run("document.querySelector('.compose textarea').focus()");
     await sure("chat takes focus", "document.activeElement === document.querySelector('.compose textarea')");
     for (const key of "123[]xgt?") await press(key, key);
     await sure("chat owns shortcuts", "document.querySelector('.compose textarea')?.value.includes('123[]xgt?') && !document.querySelector('.dlg') && location.search.includes('tab=chat')");
     await run("document.activeElement.blur()");
-    await press("[", "["); await sure("previous tab", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Overview')");
     await press("[", "["); await sure("previous tab wraps", "document.querySelector('[role=tab][aria-selected=true]') === document.querySelector('[role=tab]:last-child')");
-    await press("]", "]"); await sure("next tab wraps", "document.querySelector('[role=tab][aria-selected=true]') === document.querySelector('[role=tab]:first-child')");
+    await press("[", "["); await sure("previous tab", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Terminal')");
+    await press("]", "]"); await sure("next tab", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('PR')");
     await press("]", "]"); await sure("Chat before expansion", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Chat')");
     await press("x", "x"); await sure("expansion preserves tab", "!!document.querySelector('.track.page') && location.search.includes('tab=chat')");
     if (!(await run("!!document.querySelector('.track.page')"))) lines.push("keys: full page");
