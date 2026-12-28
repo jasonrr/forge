@@ -677,7 +677,8 @@ def test_run_message_is_proposed_before_delivery(monkeypatch):
     assert any(event["kind"] == "request" for event in session.events)
 
 
-def test_worker_permission_is_exact_and_consumed_once(monkeypatch):
+@pytest.mark.parametrize("cancel_first", [False, True])
+def test_worker_permission_is_exact_and_consumed_once(monkeypatch, cancel_first):
     configured(["runs"])
     saved_run()
     session = relay.Relay("assistant-" + CARD, "pi", "/tmp", [], None, (), model="fixture/mock", assistant_scope=CARD)
@@ -713,6 +714,12 @@ def test_worker_permission_is_exact_and_consumed_once(monkeypatch):
     session.close_turn("end_turn")
     assert not session.handle({**request, "request": denied})["ok"]
     request["request"] = event["request"]
+    updates = [
+        {"method": "session/update", "params": {"update": {"sessionUpdate": "tool_call_update", "toolCallId": "other", "status": "completed"}}},
+        {"method": "$/cancel_request", "params": {"requestId": "other"}},
+    ]
+    for update in reversed(updates) if cancel_first else updates:
+        session.dispatch(update)
     assert session.handle(request)["ok"]
     try:
         assert entered.wait(5)

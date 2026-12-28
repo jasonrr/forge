@@ -700,7 +700,7 @@ class Relay:
         elif method == "$/cancel_request":
             rid = params.get("requestId", params.get("id"))
             with self.lock:
-                self.end_requests("elsewhere", lambda r: r["rpc"] == rid)
+                self.end_requests("elsewhere", lambda r: "rpc" in r and r["rpc"] == rid)
                 self.refresh()
         elif "id" in message:
             callback = self.pending.pop(message["id"], None)
@@ -745,7 +745,7 @@ class Relay:
             self.emit("update", update=update, **({"pictures": kept} if kept else {}))
             done = update.get("toolCallId")
             if done and update.get("status") in ("completed", "failed"):
-                self.end_requests("elsewhere", lambda r: r["tool"] == done)
+                self.end_requests("elsewhere", lambda r: r.get("tool") == done)
                 self.refresh()
 
     def own_turn(self, update):  # lock held
