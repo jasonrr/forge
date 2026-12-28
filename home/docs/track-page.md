@@ -10,7 +10,7 @@ Every tab of a worktree track is always there. `tabs` in the JSON gives each its
 
 The server compares `path` with its own rows and never opens it. Each form there also sends `track` (the worktree) and `tab`, so every way back leads to that page; a new form does the same.
 
-`Track` in `views.js` draws an open track inside the shell of the lists, with the rail beside it: the header (repository, branch, title, the status with the list's own words and icon, the six phases), the tabs (a tablist of links; the open one is in the address), the tab's content, the facts (what is linked, where it runs, the last change) and a foot.
+`Track` in `views.js` draws an open track inside the shell of the lists, with the rail beside it: the header (repository, branch, title, the status with the list's own words and icon, plan progress when known, the six phase chevrons), the tabs (the selected link joins the panel below it in a tablist of links; the open one is in the address), the tab's content, the facts (what is linked, where it runs, the last change) and a foot.
 
 The foot is on every tab but under an open editor and over a chat, and holds the Reply box, or "Message the agent", which leads to the Chat tab (with a chat and no reply that the run takes, or while a question is answered in the card), and right of it Open agent, unless it and "Message the agent" would both lead to the chat (`footOf` in `logic.js`). In a window under 400 px high it gives its room to a question that waits (CSS).
 

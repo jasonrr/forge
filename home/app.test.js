@@ -953,14 +953,24 @@ test("Track: the header has the way back, the repository, the branch, the title,
   assert.deepEqual(head.filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Done this week", "/done?group=status"]]);
   assert.deepEqual([head.find((n) => n.tag === "h1"), head.find((n) => n.tag === "b"), byClass(head, "hbr ell")[0]].map(txt), ["Feature x", "forge", "feat/x"]);
   assert.deepEqual(hidden(head.find((n) => n.props.action === "/refresh")), { ...PLACE, tab: "design" });
-  assert.deepEqual(under(isClass(head, "tst")[0]).filter((n) => ["b", "span"].includes(n.tag)).map(txt), ["Working", "Writes the code"]);
+  assert.deepEqual(under(isClass(head, "tst")[0]).filter((n) => ["b", "span"].includes(n.tag)).map(txt), ["Working", "Writes the code", "Build 1/2"]);
   assert.deepEqual(one(head, "ol", "tph").kids.map((n) => [txt(n), n.props.class, n.props["aria-current"]]), [["Design", "dn", null], ["Plan", "dn", null], ["Build", "now g-work", "step"], ["Review", null, null], ["Merge", null, null], ["Live", null, null]]);
+  assert.equal(txt(one(head, "span", "tcount")), "Build 1/2");
   const tabs = one(list, "div", "tabs");
   assert.equal(tabs.props.role, "tablist");
   assert.deepEqual(tabs.kids.map((n) => [n.tag, txt(n), n.props.href, n.props.role, n.props["aria-selected"], n.props.tabindex]), [["Overview", "overview"], ["Chat", "chat"], ["Terminal", "terminal"], ["Plan 1/2", "plan"], ["Design", "design"], ["PR #12", "pr"]].map(([t, key]) => ["a", t, at(key), "tab", key === "design" ? "true" : "false", key === "design" ? "0" : "-1"]));
   assert.equal(list.find((n) => n.props.role === "tabpanel").props["aria-label"], "Design");
   assert.match(one(pane(list), "div", "doc").props.dangerouslySetInnerHTML.__html, /<h1>The design<\/h1>/);
   assert.deepEqual(pane(trackTree(await trackData())).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Edit", at("design") + "&edit=1"]]);
+});
+
+test("Track: a question replaces the status but keeps zero plan progress, and no plan has no count", async () => {
+  const data = await trackData(), ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: [] }] } };
+  const draw = (plan) => trackTree({ ...data, t: { ...data.t, status: { group: "needs", sub: "answer" }, phase: { at: 2, word: "Building" }, plan }, rail: { ...data.rail, ask } });
+  const list = draw({ done: 0, total: 3 });
+  assert.equal(txt(one(list, "button", "tjump")), "Needs you");
+  assert.equal(txt(one(list, "span", "tcount")), "Build 0/3");
+  assert.equal(isClass(draw(null), "tcount").length, 0);
 });
 
 test("Track: an open editor keeps the status when its question card is hidden", async () => {

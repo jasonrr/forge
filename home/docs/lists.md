@@ -62,7 +62,7 @@ The address holds `repo` on each view, `group=status`, `needs=1`, `view=list|flo
 
 `drawnOf` in `logic.js` is the one rule of what Home draws at a width (`shownAt` asks it for an address and a window: `main.js` at each draw, and the walk of `states.test.js`): the Floor has room when `FLOOR` (1044 px) is free beside the narrow rail (56 px), so from a window of 1100 px. Its six columns then have about 145 px each. An open peek takes no room from it: the Floor keeps its width, the peek's column hides its right 410 px, the list's box scrolls sideways (`.flr.pk .floor` in `page.js`), and the selected token is scrolled into view. Beside a peek, the open part of a token is as wide as the part of the list in sight allows (`.flr.pk .fopen`). Without that room Home is the list and the address keeps the choice.
 
-The Floor has the list's own groups by repository (`screenOf`), each split into six columns by `columnOf` (`floorOf`): the same tracks, the same counts.
+A Floor token puts the title above status and plan progress. Selecting the token reveals its actions and keeps the count visible. The Floor has the list's own groups by repository (`screenOf`), each split into six columns by `columnOf` (`floorOf`): the same tracks, the same counts.
 
 When List and Floor take each other's place (`swapped`), the row that was drawn as selected is stored first, so it stays the selected one. The address that the switch leaves names the view that it drew (`leftAs`), so one Back leads to it.
 
@@ -76,7 +76,7 @@ Under 900 px the width alone rules: the rail has icons only and its button is no
 
 ## A row and its open part
 
-A row (`ListRow`) is a grid of the facts in `t`; as its list narrows the columns go in this order: Issue, Runs in, Plan, the label over the activity strip, PR (`LIST_CSS` in `page.js`). Where the PR column is gone the row's quiet line has the link (`.hpl`); a phone has it in the last line. On a phone every closed row has the same three lines, with its button and its chevron side by side.
+A row shows its status along the left edge and the current phase in a strip of chevrons. Its action buttons share a width at each screen size. A row (`ListRow`) is a grid of the facts in `t`; as its list narrows the columns go in this order: Issue, Runs in, the label over the activity strip, PR (`LIST_CSS` in `page.js`). Where the PR column is gone the row's quiet line has the link (`.hpl`); a phone has it in the last line. On a phone every closed row has the same three lines, with its button and its chevron side by side.
 
 An answer that did not arrive (`deliveries`) is said in the quiet line of the closed row.
 

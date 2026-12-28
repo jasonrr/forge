@@ -136,8 +136,11 @@ test("ListRow: the facts of a track in their columns", () => {
   assert.deepEqual([one(list, "htt").props.href, one(list, "k-pr").props.href, one(list, "k-pr").props.target, one(list, "k-pr").props.rel], ["/track?repo=%2Fr%2Fa&path=%2Fw%2Fx", "https://github.com/o/a/pull/846", "_blank", "noreferrer"]);
   assert.deepEqual(one(list, "hph").kids.map((i) => i.props.class), ["dn", "dn", "now g-work", null, null, null]);
   assert.equal(one(list, "hph").props["aria-label"], "Building");
+  assert.equal(txt(one(list, "hstatus")), "Working");
+  assert.equal(txt(one(draw(ROW(T("work", null, { plan: { done: 0, total: 3 } }))), "hpn")), "0/3");
   assert.ok(!list.some((n) => "style" in n.props)); // the CSP
   const bare = draw(ROW(T("idle", null, { line: "" }), { href: null })); // nothing known: empty cells in the same columns
+  assert.equal(txt(one(bare, "hstatus")), "Idle");
   assert.deepEqual(["hpw", "hpn", "k-is", "k-ru", "k-pr", "k-la"].map((c) => txt(one(bare, c)).trim()), ["", "", "", "", "", ""]);
   assert.equal(one(bare, "htt").tag, "span");
   assert.equal(one(bare, "hac").props["aria-label"], "No activity in the last 2 hours");
@@ -393,9 +396,10 @@ test("idle repositories stay visible on List and Floor", () => {
 });
 
 const token = (list, key) => { const n = tokens(list).find((x) => x.props["data-row"] === key); return [n, ...walk(n.kids)]; }, dos = (l) => l.filter((n) => "data-do" in n.props), formsOf = (l) => l.filter((n) => n.tag === "form").map((f) => [f.props.action, fields(f)]);
-test("a token has three lines: the status and the plan, the title, what goes on or what is asked; no strip and no time", () => {
+test("a token has three lines: the title, the status and the plan, what goes on or what is asked; no strip and no time", () => {
   const list = floor(), says = (key) => ["hpn", "htt", "hnt"].map((c) => txt(one(token(list, key), c))), word = (key) => txt(one(token(list, key), "fst").kids.find((n) => n.tag === "b"));
   assert.deepEqual(tokens(list).map((n) => [n.props["data-row"], n.props["data-lane"], n.props["data-line"], n.props["data-column"]]), [["w", "needs", 0, 0], ["ask", "needs", 0, 2], ["s", "needs", 0, 2], ["run::x", "needs", 0, 4], ["i", "needs", 0, 5]]);
+  assert.ok(token(list, "run::x").findIndex((n) => has(n, "htt")) < token(list, "run::x").findIndex((n) => has(n, "fst")));
   assert.deepEqual([says("run::x"), says("w")], [["3/3", "X", "Merge #848"], ["no phase", "W", "Writing the guard"]]);
   assert.deepEqual([word("run::x"), word("w"), word("i"), one(token(list, "run::x"), "hgl").tag], ["Needs you", "Working", "Idle", "svg"]);
   assert.ok(!tokens(list).flatMap((n) => walk(n.kids)).some((n) => has(n, "hac") || has(n, "k-la")));
@@ -404,7 +408,7 @@ test("a token has three lines: the status and the plan, the title, what goes on 
   assert.ok(!list.some((n) => "style" in n.props)); // the CSP
 });
 
-test("a token has the row's own button and form in its first line, where Enter finds it; its open part is the row's, under its line, with the row's key", () => {
+test("a token has the row's own button and form beside its status, where Enter finds it; its open part is the row's, under its line, with the row's key", () => {
   const merge = token(floor(), "run::x"), row = draw(FLOOR[0]), by = (l) => dos(l).map((n) => [n.props.class, n.props.value]);
   assert.deepEqual([formsOf(merge), by(merge)], [formsOf(row), by(row)]);
   assert.equal(one(merge, "fst").kids.find((n) => n.tag === "b").props.title, "Needs you"); // the column can cut the word
@@ -430,7 +434,7 @@ test("a token's link to a review stays while its open part is drawn, as in the r
 
 test("a token's button shows while the token has the focus itself, as a tap gives it, and while a press is on its way", () => {
   const shown = ".ftok:is(.cur,.fon,:focus,:has(:focus-visible,.hact :focus,.going))>.fst>"; // one list for the button and for the plan that makes room for it
-  assert.ok(CSS.includes(shown + ".hact{") && CSS.includes(shown + ".hpn:has(+.hact>*){display:none}"));
+  assert.ok(CSS.includes(shown + ".hact{") && !CSS.includes(shown + ".hpn:has(+.hact>*){display:none}"));
 });
 
 test("Backlog: a row, its Start link, and for one repository the chips; the search box is defaultValue and its form keeps the filters", () => {
