@@ -1637,7 +1637,7 @@ test("trackFacts: a row's facts for the screen, and null where nothing is known"
   const repo = { root: "/r", label: "r", icon: "hammer" }, activity = { step: 300, end: 9, tools: [1], failed: [0], waiting: [0], commits: [0] };
   const row = (over, more = {}) => ({ title: "Ring", meta: "r · m", item: T5({ group: "flight", reason: "working · editing", ...over }), ...more });
   assert.deepEqual(trackFacts("flight", row({ at: 5, closes: [7], issues: [3, 7], plan: "p.md", progress: { done: 1, total: 4 }, pr: { number: 9, state: "OPEN", isDraft: true, checks: { passed: 3, failed: 0, running: 0 } }, agents: [{ status: "working", status_ms: 8000 }], run: { kind: "full-access", phase: "build", at: 6, activity } }), { repo }),
-    { repo, branch: "feat/a", status: { group: "work", sub: null }, title: "Ring", line: "working · editing", phase: { at: 2, word: "Building" }, plan: { done: 1, total: 4 }, issue: 7, runs: { where: "terminal", model: null }, pr: { number: 9, draft: true, checks: "passed" }, last: 8000, activity });
+    { repo, branch: "feat/a", status: { group: "work", sub: null }, title: "Ring", line: "editing", phase: { at: 2, word: "Building" }, plan: { done: 1, total: 4 }, issue: 7, runs: { where: "terminal", model: null }, pr: { number: 9, draft: true, checks: "passed" }, last: 8000, activity });
   assert.deepEqual(trackFacts("hold", row({ group: "hold" })), { repo: null, branch: "feat/a", status: { group: "idle", sub: null }, title: "Ring", line: "working · editing", phase: null, plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: null, activity: null });
   const of = (over, more) => trackFacts("flight", row(over), more);
   for (const [checks, want] of [[{ passed: 1, failed: 1, running: 1 }, "failed"], [{ passed: 1, failed: 0, running: 1 }, "running"], [{ passed: 1, failed: 0, running: 0 }, "passed"], [null, null]]) assert.equal(of({ pr: { number: 1, checks } }).pr.checks, want);
@@ -1654,7 +1654,7 @@ test("trackFacts: a row's facts for the screen, and null where nothing is known"
   assert.equal(trackFacts("needs", { title: "x", meta: "r · needs a design", item: { needed: {}, agents: [], issues: [4] } }).line, "r · needs a design");
   // The line of a run says only what the agent does: no part that a column shows, no word of the engine's.
   const line = (reason, run = {}) => of({ reason, run: { kind: "sandboxed", ...run } }).line;
-  assert.deepEqual([line("full access · Drawing three directions"), line("sandboxed run · blocked: tests failed 3 times · in CI · Working"), line("not locked in · blocked: true · task 2 of 6 · coder · Working"), line("sandboxed run · blocked: blocked"), line("full access")], ["Drawing three directions", "tests failed 3 times · in CI · Working", "coder · Working", "", ""]);
+  assert.deepEqual([line("full access · Drawing three directions"), line("sandboxed run · blocked: tests failed 3 times · in CI · Working"), line("not locked in · blocked: true · task 2 of 6 · coder · Working"), line("sandboxed run · blocked: blocked"), line("full access")], ["Drawing three directions", "tests failed 3 times · in CI", "coder", "", ""]);
   assert.equal(of({ reason: "blocked · task 2 of 6" }).line, "blocked · task 2 of 6"); // no run: the agent's own words
   const real = { kind: "sandboxed", runState: "working", actor: "engine", lockedIn: true, blocked: null, tasks: { done: 1, total: 6 }, text: "Writing the guard" };
   assert.equal(of({ reason: runLine({ run: real, requests: [] }).join(" · "), run: real }).line, "Writing the guard");
@@ -2077,4 +2077,13 @@ test("an agent whose status nobody knows: its track offers Open agent and never 
   assert.equal(chip(t), "open");
   assert.equal(homeRow("flight", { ...t, ahead: null, at: 0, pr: null }, 0).meta, "agent open");
   assert.equal(trackState(t).agents[0].status, "open");
+});
+
+
+test("trackFacts: ready work waiting for PR checks retains the rest of its reason", () => {
+  const item = T5({ reason: "full access · PR #7 is ready · deploy needs approval", pr: { number: 7, checks: { running: 1 } }, run: { kind: "full-access", runState: "ready", actor: "nobody" } });
+  const t = trackFacts("flight", { title: "x", item });
+  assert.match(t.line, /Waiting for checks/);
+  assert.match(t.line, /deploy needs approval/);
+  assert.doesNotMatch(t.line, /is ready/);
 });

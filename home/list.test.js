@@ -19,7 +19,7 @@ test("buttonOf: a tap that needs no reading is the button itself, and the rest s
   assert.deepEqual(of("merge", { ask: { requests: [off] } }), ["open", "Answer…", false]); // the choice that is recommended cannot run now
   const release = Q({ kind: "question", questions: [{ html: "x", multi: false, choices: [{ label: "Release now", rec: false, disabled: false, href: "http://127.0.0.1:8803/release?id=q1" }, { label: "Don't release", disabled: false }] }] });
   assert.deepEqual(buttonOf(ROW(T("needs", "release"), { ask: { requests: [release] } })).button, { kind: "link", label: "Release now", href: "http://127.0.0.1:8803/release?id=q1" }); // the release code is asked on its own page
-  assert.deepEqual(of("review", { ask: { reply: { card: "c", expectAsk: "", questions: [] } } }), ["link", "Review", true]);
+  assert.deepEqual(of("review", { ask: { reply: { card: "c", expectAsk: "", questions: [] } } }), ["link", "Review PR", true]);
   assert.equal(buttonOf(ROW(T("needs", "review"))).button.href, "/track?repo=%2Fr%2Fa&path=%2Fw%2Fx&tab=pr");
 });
 
@@ -49,9 +49,9 @@ test("buttonOf: a question or a command is read before it is answered, so its bu
   assert.deepEqual(of({ requests: [Q({ kind: "permission", permission: { command: "rm x", why: null }, questions: [] })] }), ["open", "Allow…", false]);
   assert.deepEqual(of({ approve: { card: "c", id: "s1", text: "ls" } }), ["open", "Allow…", false]);
   assert.deepEqual(of({ reply: { card: "c", expectAsk: "a1", questions: [{ text: "A?", options: [] }] } }), ["open", "Answer…", false]);
-  assert.deepEqual(of({ reply: { card: "c", expectAsk: "", questions: [] } }, { acts: [NEXT] }), ["open", "Reply", false]);
+  assert.deepEqual(of({ reply: { card: "c", expectAsk: "", questions: [] } }, { acts: [NEXT] }), ["open", "Reply…", false]);
   assert.deepEqual(of({ noReply: { card: "c", why: "Its session ended." } }), ["off", "Reply", true]);
-  assert.deepEqual(of(null, { acts: [{ label: "Done", post: "/activated", fields: {}, nokey: true }] }), ["open", "Open", false]); // never the button that Enter must not press
+  assert.deepEqual(of(null, { acts: [{ label: "Done", post: "/activated", fields: {}, nokey: true }] }), ["open", "Details…", false]); // never the button that Enter must not press
 });
 
 test("buttonOf: a row that nobody waits for has its next step or none, and Stop, Archive, Try again and a Reply stand behind it", () => {
@@ -62,7 +62,7 @@ test("buttonOf: a row that nobody waits for has its next step or none, and Stop,
   assert.deepEqual(of("work", { acts: [STOP], ask: { reply: { card: "c", expectAsk: "", questions: [] } } }), [null, null, true]);
   assert.deepEqual(of("work", { acts: [{ label: "Started", done: true }] }), [null, null, false]);
   assert.deepEqual(of("idle", { acts: [{ label: "Start", off: "No window." }] }), ["off", "Start", true]); // the open part says why
-  assert.deepEqual(of("stuck", { acts: [{ label: "Try again", post: "/retry", fields: {} }, { label: "Archive", post: "/archive", fields: {} }] }), ["open", "Open", false]);
+  assert.deepEqual(of("stuck", { acts: [{ label: "Try again", post: "/retry", fields: {} }, { label: "Archive", post: "/archive", fields: {} }] }), ["open", "Details…", false]);
   assert.deepEqual(of("work", { deliveries: ["Not delivered"] }), [null, null, true]);
 });
 
@@ -149,7 +149,7 @@ test("ListRow: the facts of a track in their columns", () => {
 test("ListRow: a long label is whole in its title, the Review link stays in an open row, and draft checks are said in words", () => {
   const review = ROW(T("needs", "review", { pr: { number: 846, draft: true, checks: "failed" } }));
   const link = (props) => draw(review, props).filter((n) => "data-do" in n.props).map((n) => [n.tag, txt(n), n.props.title]);
-  assert.deepEqual([link(), link({ open: true })], [[["a", "Review", "Review"]], [["a", "Review", "Review"]]]);
+  assert.deepEqual([link(), link({ open: true })], [[["a", "Review PR", "Review PR"]], [["a", "Review PR", "Review PR"]]]);
   assert.equal(one(draw(ROW(T("needs", "merge"), { ask: { requests: [Q({ questions: [{ html: "", multi: false, choices: [{ label: "Merge PR #7", rec: true, merge: true }] }] })] } })), "hb").props.title, "Merge PR #7");
   const word = (pr) => { const i = walk(one(draw(ROW(T("work", null, { pr }))), "k-pr").kids).find((n) => n.tag === "i"); return [txt(i), i.props.title ?? null]; };
   assert.deepEqual(["failed", "running", "passed", null].map((checks) => word({ number: 1, draft: true, checks })), [["draft", "draft, checks failed"], ["draft", "draft, checks running"], ["draft", "draft, checks passed"], ["draft", null]]);
@@ -400,7 +400,7 @@ test("a token has three lines: the title, the status and the plan, what goes on 
   const list = floor(), says = (key) => ["hpn", "htt", "hnt"].map((c) => txt(one(token(list, key), c))), word = (key) => txt(one(token(list, key), "fst").kids.find((n) => n.tag === "b"));
   assert.deepEqual(tokens(list).map((n) => [n.props["data-row"], n.props["data-lane"], n.props["data-line"], n.props["data-column"]]), [["w", "needs", 0, 0], ["ask", "needs", 0, 2], ["s", "needs", 0, 2], ["run::x", "needs", 0, 4], ["i", "needs", 0, 5]]);
   assert.ok(token(list, "run::x").findIndex((n) => has(n, "htt")) < token(list, "run::x").findIndex((n) => has(n, "fst")));
-  assert.deepEqual([says("run::x"), says("w")], [["3/3", "X", "Merge #848"], ["no phase", "W", "Writing the guard"]]);
+  assert.deepEqual([says("run::x"), says("w")], [["3/3", "X", "it waits"], ["no phase", "W", "Writing the guard"]]);
   assert.deepEqual([word("run::x"), word("w"), word("i"), one(token(list, "run::x"), "hgl").tag], ["Needs you", "Working", "Idle", "svg"]);
   assert.ok(!tokens(list).flatMap((n) => walk(n.kids)).some((n) => has(n, "hac") || has(n, "k-la")));
   assert.ok("data-out" in one(token(list, "run::x"), "hpl").props); // what the key o opens; the token does not draw it (FLOOR_CSS)
@@ -421,14 +421,14 @@ test("a token has the row's own button and form beside its status, where Enter f
 test("only a release has its button on the token itself: once, and not while its open part has it", () => {
   const release = ROW(T("needs", "release", { phase: { at: 5, word: "Live" }, pr: { number: 847, draft: false, checks: "passed" }, line: "" }), { key: "rel", ask: { requests: [Q({ questions: [{ html: "<p>Release?</p>", multi: false, choices: [{ label: "Release now", href: "/release?id=q", hint: "", rec: true, disabled: false }] }] })] } });
   const of = (open) => token(floor({}, { home: HOME([release]), open }), "rel");
-  assert.deepEqual([txt(one(of(null), "fgo")), dos(of(null)).length, txt(one(of(null), "hnt"))], ["Release now", 1, "#847"]);
+  assert.deepEqual([txt(one(of(null), "fgo")), dos(of(null)).length, txt(one(of(null), "hnt"))], ["Release now", 1, ""]);
   assert.ok(!of("rel").some((n) => has(n, "fgo")) && !dos(of("rel")).length);
 });
 
 test("a token's link to a review stays while its open part is drawn, as in the row; a greyed button at rest takes no tap from the token", () => {
   const review = ROW(T("needs", "review", { phase: { at: 3, word: "Review" }, pr: { number: 846, draft: true, checks: "failed" } }), { key: "rev" });
   const of = (open) => dos(token(floor({}, { home: HOME([review]), open }), "rev")).map((n) => [n.tag, txt(n)]);
-  assert.deepEqual([of(null), of("rev")], [[["a", "Review"]], [["a", "Review"]]]);
+  assert.deepEqual([of(null), of("rev")], [[["a", "Review PR"]], [["a", "Review PR"]]]);
   assert.ok(CSS.includes(".fst .hact button:is(:disabled,[aria-disabled=true])[title]{pointer-events:inherit}"));
 });
 
@@ -626,4 +626,66 @@ test("a machine that is not read in full: nothing is said to be quiet, and one l
   }
   assert.equal(machineSays({ name: "mini", why: null, note: null, reading: false, at: null }), null);
   assert.equal(page({}, { home: farHome([FAR("needs")]) }).filter((n) => has(n, "hwarn")).length, 0);
+});
+
+test("pending checks block a recommended merge and distinguish review actions", () => {
+  const pending = ROW(T("needs", "merge", { pr: { number: 7, draft: false, checks: "running" } }), { ask: { requests: [Q()] } });
+  assert.equal(buttonOf(pending).button.kind, "open");
+  const open = draw(pending, { open: true });
+  assert.ok(open.some((n) => txt(n).includes("Waiting for checks")));
+  assert.ok(open.some((n) => n.tag === "button" && n.props.disabled && txt(n) === "Merge"));
+  assert.equal(buttonOf(ROW(T("needs", "review"))).button.label, "Review PR");
+});
+
+test("pending checks preserve other choices and leave passed checks actionable", () => {
+  for (const checks of ["passed", "failed", null]) {
+    const row = ROW(T("needs", "merge", { pr: { number: 7, checks } }), { ask: { requests: [Q()] } });
+    assert.equal(buttonOf(row).button.kind, "post", String(checks));
+  }
+  const pending = ROW(T("needs", "merge", { pr: { number: 7, checks: "running" } }), { ask: { requests: [Q(), Q({ id: "q2", kind: "question" })] } });
+  const open = draw(pending, { open: true });
+  assert.equal(open.filter((n) => n.tag === "button" && n.props.name === "pick" && n.props.disabled).length, 1);
+  assert.ok(open.some((n) => n.tag === "button" && n.props.value === "Send back" && !n.props.disabled));
+});
+
+test("open row keeps a long summary whole and says a repeated question once", () => {
+  const line = "A long explanation that will be truncated in a narrow row, and has a unique ending.";
+  const row = ROW(T("needs", "answer", { line }), { ask: { requests: [Q({ kind: "question", questions: [{ html: "<p>Go?</p>", choices: [] }] })] } });
+  const open = draw(row, { open: true });
+  assert.ok(open.some((n) => has(n, "why") && txt(n) === line));
+  assert.ok(!open.some((n) => has(n, "hnt") && txt(n) === line));
+});
+
+test("row actions distinguish starting a review and preserve pending alternatives", () => {
+  const row = ROW(T("idle"), { acts: [{ label: "Review", post: "/next", fields: { step: "Review" } }] });
+  assert.equal(buttonOf(row).button.label, "Start review");
+  assert.equal(doing("Start review"), "Starting…");
+  assert.ok(draw(row, { open: true }).some((n) => n.tag === "button" && txt(n) === "Start review"));
+  const pending = ROW(T("needs", "merge", { pr: { number: 7, checks: "running" } }), { ask: { requests: [Q()] } });
+  const list = floor({}, { home: HOME([pending]), open: pending.key });
+  assert.ok(list.some((n) => n.tag === "b" && txt(n) === "Waiting for checks"));
+  assert.ok(list.some((n) => n.tag === "button" && n.props.value === "Merge" && n.props.disabled));
+});
+
+test("Done shows an adverse outcome", () => {
+  const row = ROW(T("done", null, { line: "Release failed: service unavailable" }), { lane: "done" });
+  const list = page({ view: "done" }, { home: HOME([], { lanes: [{ key: "done", rows: [row] }] }) });
+  assert.ok(list.some((n) => has(n, "hsb2") && txt(n) === row.t.line));
+});
+
+test("a pending merge preserves other context without the generated ready claim", () => {
+  const request = Q();
+  request.questions[0].html = "<p>PR #7 is ready. Merge it?</p>";
+  const row = ROW(T("needs", "merge", { line: "PR #7 is ready: the merge is your decision · Keep this", pr: { number: 7, checks: "running" } }), { ask: { requests: [request] } });
+  const open = draw(row, { open: true });
+  assert.equal(txt(one(open, "why")), "Keep this");
+  assert.doesNotMatch(JSON.stringify(one(open, "q").props), /is ready/);
+  assert.equal(txt(one(draw(row), "hnt")), "Keep this");
+});
+
+test("a generated review line and question do not echo the PR or the open prompt", () => {
+  const row = ROW(T("needs", "review", { line: "review PR #7", pr: { number: 7 } }));
+  assert.ok(!draw(row).some((n) => has(n, "hnt") && txt(n)));
+  const question = ROW(T("needs", "answer", { line: "Go?" }), { ask: { requests: [Q()] } });
+  assert.ok(!draw(question, { open: true }).some((n) => has(n, "why")));
 });

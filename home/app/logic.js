@@ -33,7 +33,7 @@ export const homeAsk = ({ repo, gone, auto: addr }, auto) => ({ repo, gone: auto
 
 // What a pressed button says from the tap until the first step or the answer: the doing form of its own label. A label that is not Home's own (a request's choice) keeps its words. It names no outcome.
 const DOING = new Map([["Merge", "Merging…"], ["Allow", "Allowing…"], ["Deny", "Denying…"], ["Send", "Sending…"], ["Send answers", "Sending…"], ["Reply", "Sending…"], ["Answer", "Answering…"], ["Send note", "Sending…"], ["Pause", "Pausing…"], ["Done", "Recording…"], ["Remove worktree", "Removing worktree…"], ["Archive", "Archiving…"], ["Stop", "Stopping…"], ["Retry stop", "Stopping…"], ["Try again", "Trying again…"]]);
-export const doing = (label) => DOING.get(label) ?? (/^Start( work| it with Full access)?$/.test(label) ? "Starting…" : /^Remove \d+ worktrees?$/.test(label) ? label.replace("Remove", "Removing") + "…" : label + "…");
+export const doing = (label) => DOING.get(label) ?? (/^Start( work| review| it with Full access)?$/.test(label) ? "Starting…" : /^Remove \d+ worktrees?$/.test(label) ? label.replace("Remove", "Removing") + "…" : label + "…");
 
 export const SCROLLS = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "];
 // Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
@@ -477,7 +477,12 @@ export const streamOf = ({ home = null, track = null, assistant = false, loading
 
 // The six phases of a track, as its header names them, and its status in words: the list's own group, and what is asked of the person.
 export const PHASES = ["Design", "Plan", "Build", "Review", "Merge", "Live"];
-export const statusWords = (row) => { const { group } = row.t.status, [, label] = GROUPS.find(([k]) => k === groupKey(row)); return group === "needs" ? ["Needs you", label === "Other" ? null : label] : [group === "done" ? "Done" : label, null]; };
+export const stepLabel = (step) => step.post === "/next" && step.label === "Review" ? "Start review" : step.label;
+export const pendingMerge = (row) => row.t.pr?.checks === "running" && !!row.ask?.requests?.some((q) => q.questions.some((x) => x.choices.some((c) => c.merge)));
+export const statusWords = (row) => {
+  const { group, sub } = row.t.status;
+  if ((group === "wrap" && row.t.line?.startsWith("Waiting for checks")) || (sub === "merge" || group === "wrap") && pendingMerge(row)) return ["Waiting for checks", null];
+  const [, label] = GROUPS.find(([k]) => k === groupKey(row)); return group === "needs" ? ["Needs you", label === "Other" ? null : label] : [group === "done" ? "Done" : label, null]; };
 // The 24 pieces of an activity as texts: the time, then what happened in it. a: { step, end (seconds), tools, failed, waiting, commits }.
 export const bucketsOf = (a) => a.tools.map((n, i) => { const at = (k) => new Date((a.end - (24 - k) * a.step) * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), some = (k, one) => (k ? `${k} ${one}${k === 1 ? "" : "s"}` : null), waited = Math.round(a.waiting[i] / 60);
   return at(i) + " to " + at(i + 1) + ": " + ([some(n, "tool"), a.failed[i] ? a.failed[i] + " failed" : null, some(a.commits[i], "commit"), waited ? `waited ${waited} min for you` : null].filter(Boolean).join(", ") || "quiet"); });
@@ -531,18 +536,18 @@ export function buttonOf(row, repo = "") {
     // Only a merge acts at once, and only Release now is a link: every other answer (a send-back's text, a design, a Roll back) is read in the open row first.
     const [q] = requests, choices = requests.length === 1 ? q.questions[0]?.choices ?? [] : [], c = choices.find((x) => x.rec && x.merge && !x.disabled), release = choices.find((x) => x.href && x.label === "Release now");
     if (release) return { button: { kind: "link", label: release.label, href: release.href }, more: true };
-    if (c) return { button: { kind: "post", label: "Merge", action: "/answer", fields: { id: q.id, repo }, name: "pick", value: c.label }, more: true };
+    if (c && !pendingMerge(row)) return { button: { kind: "post", label: "Merge", action: "/answer", fields: { id: q.id, repo }, name: "pick", value: c.label }, more: true };
     return open(requests.every((x) => x.permission) ? "Allow…" : "Answer…");
   }
   if (approve) return open("Allow…");
   if (reply?.questions.length) return open("Answer…");
-  if (row.t.status.sub === "review" && row.href) return { button: { kind: "link", label: "Review", href: hrefOf({ page: "track", params: { ...routeOf(row.href).params, tab: "pr" } }), keep: true }, more: true };
-  if (reply && mine) return open("Reply");
+  if (row.t.status.sub === "review" && row.href) return { button: { kind: "link", label: "Review PR", href: hrefOf({ page: "track", params: { ...routeOf(row.href).params, tab: "pr" } }), keep: true }, more: true };
+  if (reply && mine) return open("Reply…");
   const more = rest.length > 0 || said || !!reply || !!noReply || !!step?.pick;
-  if (step?.off) return { button: { kind: "off", label: step.label, why: step.off }, more: true }; // the open part says why
-  if (step) return { button: step.href ? { kind: "link", label: step.label, href: step.href } : { kind: "post", label: step.label, action: step.focus ? "/focus" : step.post, fields: { repo, ...(step.focus ?? step.fields) } }, more };
+  if (step?.off) return { button: { kind: "off", label: stepLabel(step), why: step.off }, more: true }; // the open part says why
+  if (step) return { button: step.href ? { kind: "link", label: stepLabel(step), href: step.href } : { kind: "post", label: stepLabel(step), action: step.focus ? "/focus" : step.post, fields: { repo, ...(step.focus ?? step.fields) } }, more };
   if (noReply && mine) return { button: { kind: "off", label: "Reply", why: noReply.why }, more: true };
-  return mine && more ? open("Open") : { button: null, more };
+  return mine && more ? open("Details…") : { button: null, more };
 }
 
 // A row's small texts.

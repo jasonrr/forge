@@ -84,6 +84,8 @@ A group's heading sticks to the top only while a part of its rows is in sight un
 
 A row has one button (`buttonOf` in `logic.js`): a recommended merge (it says "Merge"), Release now, a step or a link acts at once. What must be read first (any other answer, a question, a command, a problem) has a button that opens the row.
 
+A PR tab button says Review PR; an agent step says Start review. A running merge check says Waiting for checks and leaves the Merge choice off in both the row and its open part; other choices and the engine’s own reasons stay available. The row’s summary moves into the open part so its full text can be read once.
+
 The open part draws the same `Ask` and `Acts` as before, one row is open at a time (`open` in `main.js`), and while it is open the row's own button is not drawn, so no form is there twice.
 
 A tap anywhere on a row whose title is no link (it has no track to open, such as a release) opens and closes it, as its chevron or its Answer… button does (`bare` in `main.js`); a drag that marks text does not.
