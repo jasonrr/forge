@@ -6,31 +6,27 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 The Track page (`GET /track?repo=&path=&tab=` is the shell; the app draws it from `GET /api/track`) shows one track: a row whose item has a worktree links to it (not the row of a release with more than one change, until it is answered).
 
-Every tab of a worktree track is always there. `tabs` in the JSON gives each its name, its count and `empty`. `tabEmpty` in `app/logic.js` gives empty tabs their message and next action. A Sandboxed run without a local worktree opens a page with only Chat.
+A worktree track offers Overview, Plan, Design, Terminal and PR, plus Chat when available. `tabs` in the JSON gives each destination its name, count and `empty`; `tabEmpty` gives empty views their message and next action. A Sandboxed run without a local worktree opens only Chat. A missing tab resolves to Chat when available, otherwise Overview; explicit and legacy addresses keep their fallback. The resolved tab is kept in the address for refresh and navigation.
 
-The server compares `path` with its own rows and never opens it. Each form there also sends `track` (the worktree) and `tab`, so every way back leads to that page; a new form does the same.
+The server compares `path` with its own rows and never opens it. Each form sends `track` and `tab`, so its return leads to that track.
 
-`Track` in `views.js` draws an open track inside the shell of the lists, with the rail beside it: the header (repository, branch, title, the status with the list's own words and icon, plan progress when known, the six phase chevrons), the tabs (the selected link joins the panel below it in a tablist of links; the open one is in the address), the tab's content, the facts (what is linked, where it runs, the last change) and a foot.
+`Track` in `views.js` draws both frames: a page alone in place of the list and a peek beside it. The header keeps repository, branch, title, status, progress and the six phase chevrons. At 860 px of track width, Overview has an independently scrolling 330 px column; links open the document or terminal in the main area with a return to Chat. Narrow tracks use a floating labeled navigation bar and one scrollable sheet; document and terminal sheets can expand. The previously opened chat stays mounted underneath, inert while a sheet is open. A track without Chat leads with Overview and has no Chat button.
 
-The foot is on every tab but under an open editor and over a chat, and holds the Reply box, or "Message the agent", which leads to the Chat tab (with a chat and no reply that the run takes, or while a question is answered in the card), and right of it Open agent and Stop or Retry stop when available, unless Open agent and "Message the agent" would both lead to the chat (`footOf` in `logic.js`). In a window under 400 px high it gives its room to a question that waits, unless it holds Stop or Retry stop (CSS).
-
-It has two frames and is one component: `page`, alone in the place of the list (no list and no floating bars; the way back leads to the list the person came from, with its filter and grouping), and `peek`, beside the list.
-
-The card (`Card`) has the state, what is asked and the row's buttons but Open agent and Stop, by the list's own `Ask` and `Acts`. On Chat it keeps Stop when the card is shown, since the foot is hidden. The document tabs start with the card folded. Overview and Chat start with short questions open. A question or status that needs more than one line starts with its first line and a chevron in both frames. Expand a Codex approval to read the complete redacted command and reach Allow and Deny. When the agent has no approval Home can deliver, the status directs the person to the terminal. It is not over an open editor. Needs you opens and reveals the card. The header compacts when a reader moves away from the document top or the chat tail and restores at that edge. The compact header is one column. On the full page it stands left of the tabs, with the status line and the way back. In the side panel (`peek`) it stands right of them, with the yellow dot and Close. A low window with Chat open uses the same layout. On a phone, the tabs of the folded full page drop their counts while the yellow dot shows, so that all six names fit. Below 380 px they drop them with no dot too.
+`Card` uses the list's `Ask` and `Acts`. A pending question appears after Chat, or first in Overview when no Chat exists. Needs you returns to and reveals that question from a sheet. Reply questions use the answer field in the chat composer, keeping the ordinary reply form and the chat draft separate. The header compacts away from the reading edge and restores there. An open editor is never covered by the card. Stop and Open agent retain their session and ownership checks.
 
 Inside `.track` the older colour names (`--bg`, `--fg`, …) are set to the list's colours once, so the chat, the editor and the markdown need no colours of their own there.
 
 What stands in place of the track while it loads, when its load failed, when it is gone and for a row with no track is `trackScreen` in `logic.js`: never blank, never another track's data; a track that is gone shows the texts that were typed on it (`typed.of`).
 
-While the person sees less than 640 px of height (`low`, from `visualViewport`: a phone held sideways, or its keyboard is up), the phases go (not in a frame of 900 px or wider, where they stand beside the title) and the chat’s field keeps its full width as it grows.
+While the person sees less than 640 px of height (`low`, from `visualViewport`: a phone held sideways, or its keyboard is up), the narrow header makes room for Chat and the field keeps its full width as it grows.
 
-The page ends above a phone's keyboard (`--kb`). The track fills the window at every size, so its foot and the chat's box always end at the bottom of the window; `layout-check.mjs` holds this on every tab.
+The page ends above a phone's keyboard (`--kb`). The track fills the window; the composer ends above the persistent navigation bar. `layout-check.mjs` checks the scroll owners and controls.
 
-Design: `docs/decisions/2026-12-12-web-home-track-page.md`.
+Design: `docs/decisions/2026-12-28-compact-track.md`.
 
 ## Overview and Terminal
 
-Overview reads the plan and linked issues together. The issue link in Facts and old `tab=issues` addresses open Overview. Each issue shows its state or a load failure. The loader uses its GitHub cache and skips numbers that resolve to pull requests.
+Overview reads plan tasks separately from the selected document. Old `tab=issues` addresses open Overview. Linked issues use the GitHub cache and skip numbers that resolve to pull requests; a background read does not delay Chat. Recent work and its git log read are removed.
 
 Terminal follows Chat in both Peek and the full page. Opening Terminal starts a shell at the worktree root with your permissions, even for a run In Forge or a track without an agent. It edits the same files as the run. Chat and Open agent still reach the agent. An unavailable worktree cannot open a shell.
 

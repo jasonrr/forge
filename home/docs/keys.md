@@ -20,7 +20,7 @@ Enter and o do nothing without a selected row. Enter never runs in the Done lane
 
 Escape closes the Update box, and the focus goes back to the button that opened it; when the box opened by itself, to the page's heading. The second click of a double click does not close it (`hit` in `main.js`).
 
-The guide opens with `?` or Shortcuts in the rail, and Escape restores focus. Its hints follow the controls available in the current view. `1`, `2`, and `3` open Home, Backlog, and Done this week; `[` and `]` move between loaded track tabs; `x` expands a peek; `g`, `t`, and `\` switch grouping, theme, and rail when their controls are available. Fields, menus, dialogs, browser modifiers, composition, and held action keys keep their usual behavior.
+The guide opens with `?` or Shortcuts in the rail, and Escape restores focus. Its hints follow the controls available in the current view. `1`, `2`, and `3` open Home, Backlog, and Done this week; `[` and `]` move between loaded track destinations; Escape closes an open sheet to Chat or Overview; `x` expands a peek; `g`, `t`, and `\` switch grouping, theme, and rail when their controls are available. Fields, menus, dialogs, browser modifiers, composition, and held action keys keep their usual behavior.
 
 ## The selection
 

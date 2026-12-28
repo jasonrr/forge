@@ -74,7 +74,7 @@ A Floor token puts the title above status and plan progress. Selecting the token
 
 When List and Floor take each other's place (`swapped`), the row that was drawn as selected is stored first, so it stays the selected one. The address that the switch leaves names the view that it drew (`leftAs`), so one Back leads to it.
 
-A row's title, and Space, open its track beside the list: the list's own address with `peek` (the worktree; empty for a row that has no track) and `tab` (`toPeek`, `toTab`, `toClosed` and `frameOf` in `logic.js`). Under `PEEK_MIN` (1100 px of window) the same address is drawn as the track alone, so a resize, a reload and a shared link keep the track and the tab; `Open full page` leads to `/track`, which a title's link has too for another tab of the browser.
+A row's title, and Space, open its track beside the list: the list's own address with `peek` (the worktree; empty for a row that has no track) and `tab` (`toPeek`, `toTab`, `toClosed` and `frameOf` in `logic.js`). Under `PEEK_MIN` (1100 px of window) the same address is drawn as the track alone, so a resize, a reload and a shared link keep the track and the selected destination; a missing tab resolves after Chat availability is known; `Open full page` leads to `/track`, which a title's link has too for another tab of the browser.
 
 The peek is 410 px wide. The rail has icons only when the person chose that with the button at its head (`button.hrb`), or when the width forces it: under `RAIL_PEEK` (1280 px) beside a peek, and under `RAIL_FLOOR` (1512 px) beside the Floor (`railOf` in `logic.js`). When the width forces it, the button is drawn disabled, with its reason as title. From 900 px up the class `slim` on `.hm` draws the narrow rail.
 

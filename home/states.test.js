@@ -731,7 +731,8 @@ const form5 = (path) => { const text = { name: "text", type: "text", value: "" }
 const route5 = (w) => routeOf(w.href), rows5 = (w) => [["a", w.alive.a], ["none", true], ["b", w.alive.b]].filter(([, on]) => on).map(([key]) => ({ key, path: PATHS5[key] ?? null, lane: "flight" }));
 // GET /api/track's answer, and the draw after it.
 const read5 = (w) => {
-  const o = openOf(route5(w)), there = !!o?.path && w.alive[name5(o.path)];
+  let o = openOf(route5(w)); const there = !!o?.path && w.alive[name5(o.path)];
+  if (there && o.tab === undefined) { w.href = hrefOf(toTab(route5(w), name5(o.path) === "a" ? "chat" : "overview")); o = openOf(route5(w)); }
   w.gone = !!o?.path && !there;
   w.data = there ? { place: { repo: "/r", track: o.path, tab: o.tab }, chat: name5(o.path) === "a" ? { id: "s1" } : null, pane: { kind: o.tab === "chat" ? "chat" : "doc" } } : null;
   w.chat = w.chatShown(w.chat, w.data);
@@ -758,7 +759,7 @@ const view5 = (w) => { const p = place5(w), o = openOf(route5(w)), n = load5(w);
   alive: Object.keys(w.alive).filter((k) => w.alive[k]).join(""), again: same(place5(n), p) && kept5(n) === kept5(w) && sel5(n) === sel5(w), field: w.form ? w.form.text.value === (kept5(w).includes(name5(o.path)) ? text5(o.path) : "") : null }; };
 const listed = (v) => v.where !== "page", shown5 = (v) => v.screen === "track", nav = (f) => (w, p) => { w.acted = null; go5(w, f(route5(w), p, w)); };
 const STEPS5 = [
-  { name: "Space", params: [0], can: listed, pre: (v) => v.focus === "list" && (v.track !== null || !["none", null].includes(v.sel)), apply: key5(" "), wants: (a, b) => (a.track ? b.track === null : b.track === a.sel && b.tab === "overview") },
+  { name: "Space", params: [0], can: listed, pre: (v) => v.focus === "list" && (v.track !== null || !["none", null].includes(v.sel)), apply: key5(" "), wants: (a, b) => (a.track ? b.track === null : b.track === a.sel && b.tab === (b.track === "a" ? "chat" : "overview")) },
   { name: "click a title", params: ["a", "b"], can: (v, p) => listed(v) && v.alive.includes(p), apply: (w, p) => { w.acted = null; w.saved = p; w.focus = "list"; go5(w, w.toPeek(route5(w), PATHS5[p])); }, wants: (a, b, p) => b.track === p && b.sel === p && (!a.tab || b.tab === a.tab) },
   { name: "j or k", params: ["j", "k"], can: listed, pre: (v) => v.focus !== "field", apply: (w, p) => key5(p)(w), wants: (a, b) => !!a.track === !!b.track && (!b.track || b.track === b.sel) },
   { name: "an arrow key", params: ["ArrowDown", "End"], can: listed, pre: (v) => v.focus === "list", apply: (w, p) => key5(p)(w), wants: (a, b) => !!a.track === !!b.track && (!b.track || b.track === b.sel) },

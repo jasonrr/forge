@@ -677,9 +677,9 @@ const sinceOf = (t, now) => {
 const AGENT_TONE = { blocked: "you", working: "work", done: "done" };
 const REVIEW = { APPROVED: "Approved", CHANGES_REQUESTED: "Changes asked", REVIEW_REQUIRED: "Review asked" };
 // The words of every empty place.
-export const EMPTY = { chatTitle: "No message yet", chatText: (kind) => `Tell ${kind} what to do on this track.`, chatTextTerm: "What the agent says in its terminal shows here.", plan: "No plan yet. The agent writes one after the design.", pr: "None yet. The build step opens it.", commit: "No commit on this branch yet.",
+export const EMPTY = { chatTitle: "No message yet", chatText: (kind) => `Tell ${kind} what to do on this track.`, chatTextTerm: "What the agent says in its terminal shows here.", plan: "No plan yet. The agent writes one after the design.", pr: "None yet. The build step opens it.",
   backlog: (q, label) => `No issue matches${q ? ` "${q}"` : ""}${label ? ` with ${label}` : ""}` };
-// What a track's pane shows. log: [{hash, subject, when}] newest first, or null when it could not be read. tasks: planTasks(), for the current task.
+// What a track's pane shows. tasks: planTasks(), for the current task.
 // step: undefined gives nextStep (a track with a worktree), null none, anything else is drawn as given (rowAction's step).
 const LOOP_PHASE = new Map([
   ["brainstorm", "Designing"], ["plan", "Planning"], ["plan-review", "Planning"], ["planner", "Planning"],
@@ -729,7 +729,7 @@ export const repoCounts = (root, facts) => {
   return { working: n("work", "wrap"), needs: n("needs", "stuck") };
 };
 
-export function trackState(t, { now = Date.now(), log = null, step, tasks = null } = {}) {
+export function trackState(t, { now = Date.now(), step, tasks = null } = {}) {
   const tone = toneOf(t), p = t.progress ?? { done: 0, total: 0 }, phase = phaseOf(t.run);
   return {
     tone, label: TONE_LABEL[tone], ...(phase ? { phase } : null), headline: headline(t, tone), text: t.reason, since: sinceOf(t, now),
@@ -738,7 +738,6 @@ export function trackState(t, { now = Date.now(), log = null, step, tasks = null
     pr: t.pr ? { number: t.pr.number, state: t.merged ? "Merged" : t.pr.state === "CLOSED" || t.run?.stopPr === "CLOSED" ? "Closed" : t.pr.isDraft || t.run?.stopPr === "OPEN" ? "Draft" : "Open", ahead: t.ahead, checks: t.pr.checks ?? null, review: REVIEW[t.pr.reviewDecision] ?? null } : { empty: EMPTY.pr },
     agents: (t.agents ?? []).map((a) => ({ address: a.address, status: statusWord(a.status), tone: AGENT_TONE[a.status] ?? "idle" })),
     emptyAgents: "No agent is on this track.",
-    commit: !log ? { empty: "Could not read the commits." } : log.length ? { subject: log[0].subject, when: log[0].when, hash: log[0].hash, more: log.length - 1 } : { empty: EMPTY.commit },
   };
 }
 // The parts of a problem's text, for drawing only: text before the first handoff label, then one part per label of the coordinator's

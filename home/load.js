@@ -37,6 +37,7 @@ export async function localFolders(fs, home, listFile) {
 }
 
 export function createLoader(A) {
+  const issueReads = new Set();
   return {
     force: false, warming: false,
     repos: [], found: { assigned: [], paused: [], merged: [] }, homeErr: null, hereErr: {}, meBy: {}, loaded: false, askedMuster: false, refreshing: false, issuesFor: {}, reads: {},
@@ -395,9 +396,9 @@ export function createLoader(A) {
       return r?.code === 0 ? r.stdout.split("\n").filter((l) => MOCK_ID.test(l)).slice(0, 12) : null;
     },
     // What web Home's Track page shows of one track beside its row. t: a track row's item (with root and on). Overview reads both the plan and linked issues.
-    // error: what could not be read. log: the last commits, or null when git failed. Native Home's track pane reads its own (loadDoc in main.js), for its editor.
-    async trackDetail(t, tab) {
-      const on = t.on ?? null, out = { text: null, issues: [], log: null, error: null };
+    // error: what could not be read. Native Home's track pane reads its own (loadDoc in main.js), for its editor.
+    async trackDetail(t, tab, { background = false } = {}) {
+      const on = t.on ?? null, out = { text: null, issues: [], error: null };
       const held = t.worktreeUnavailable || unavailable(t.run);
       const overview = tab === "overview";
       if (overview) tab = "plan"; // the Overview lists the plan's tasks
@@ -419,12 +420,16 @@ export function createLoader(A) {
       }
       if (overview) {
         const nwo = this.repos.find((r) => r.root === t.root && (r.on ?? null) === on)?.data.nwo;
-        const got = await oneByOne(t.issues.map((n) => async () => (await this.cachedGh(`issue:${on ?? ""}:${t.root}:${n}`, ["issue", "view", String(n), "--json", "number,title,url,state"], t.root, on)) ?? { number: n, failed: true, url: nwo ? `https://github.com/${nwo}/issues/${n}` : null }));
+        const got = await oneByOne(t.issues.map((n) => async () => {
+          const key = `issue:${on ?? ""}:${t.root}:${n}`, args = ["issue", "view", String(n), "--json", "number,title,url,state"];
+          if (background) {
+            if (!issueReads.has(key)) { issueReads.add(key); this.cachedGh(key, args, t.root, on).finally(() => issueReads.delete(key)); }
+            return A.cache.get("forge.gh." + key)?.data ?? { number: n, failed: true, url: nwo ? `https://github.com/${nwo}/issues/${n}` : null };
+          }
+          return await this.cachedGh(key, args, t.root, on) ?? { number: n, failed: true, url: nwo ? `https://github.com/${nwo}/issues/${n}` : null };
+        }));
         out.issues = got.filter((i) => i.failed || i.url?.includes("/issues/")); // gh issue view resolves PR numbers too
       }
-      if (held) return out;
-      const lg = await this.git(["log", "-5", "--format=%h%x09%cr%x09%s"], t.path, on);
-      if (lg.ok) out.log = lg.out.split("\n").filter(Boolean).map((l) => { const [hash, when, ...s] = l.split("\t"); return { hash, when, subject: s.join("\t") }; });
       return out;
     },
     // --- engine actions: actions.js (answer, reply, approve, archive, activated, retry, pause, step). unread and moved are their checks. ---

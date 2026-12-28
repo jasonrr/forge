@@ -1579,28 +1579,26 @@ test("checksOf counts failed, running and passed checks; no list or an empty one
   assert.equal(checksOf([]), null); assert.equal(checksOf(undefined), null);
 });
 test("trackState: an empty track says the empty lines", () => {
-  const s = trackState(T5(), { now: 1e12, log: [] });
+  const s = trackState(T5(), { now: 1e12 });
   assert.equal(s.tone, "idle"); assert.equal(s.label, "Idle"); assert.equal(s.text, "no agent");
-  assert.deepEqual(s.plan, { empty: EMPTY.plan }); assert.deepEqual(s.pr, { empty: EMPTY.pr }); assert.deepEqual(s.commit, { empty: EMPTY.commit });
+  assert.deepEqual(s.plan, { empty: EMPTY.plan }); assert.deepEqual(s.pr, { empty: EMPTY.pr });
   assert.deepEqual(s.agents, []); assert.equal(s.emptyAgents, "No agent is on this track.");
   assert.equal(s.since, null); assert.equal(s.step.kind, "agent");
-  assert.deepEqual(trackState(T5(), { log: null }).commit, { empty: "Could not read the commits." });
   assert.equal(trackState(T5(), { step: null }).step, null);
   assert.deepEqual(trackState(T5(), { step: { kind: "tab", label: "Open tab" } }).step, { kind: "tab", label: "Open tab" });
   assert.equal(trackState(T5({ path: null, pr: { number: 1, url: "u" } })).step, null);
 });
-test("trackState: since, plan, pull request, agents and the last commit", () => {
+test("trackState: since, plan, pull request and agents", () => {
   const now = 1e12;
   assert.equal(trackState(T5({ at: now / 1000 - 30 }), { now }).since, "Last change just now");
   assert.equal(trackState(T5({ at: now / 1000 - 7200, run: { at: now / 1000 - 600 } }), { now }).since, "Last change 10m ago");
   const s = trackState(T5({ plan: "docs/plans/p.md", progress: { done: 1, total: 3 }, ahead: 2, merged: false,
     pr: { number: 7, isDraft: true, checks: { passed: 2, failed: 0, running: 1 }, reviewDecision: "CHANGES_REQUESTED" },
     agents: [{ address: "a", status: "blocked" }, { address: "b", status: "working" }, { address: "c", status: "done" }, { address: "d", status: "idle" }] }),
-  { now, tasks: [{ n: 1, title: "One", done: true }, { n: 2, title: "Two", done: false }], log: [{ hash: "abc", subject: "Newest", when: "2h" }, { hash: "def", subject: "Older", when: "3h" }] });
+  { now, tasks: [{ n: 1, title: "One", done: true }, { n: 2, title: "Two", done: false }] });
   assert.deepEqual(s.plan, { done: 1, total: 3, current: "Two" });
   assert.deepEqual(s.pr, { number: 7, state: "Draft", ahead: 2, checks: { passed: 2, failed: 0, running: 1 }, review: "Changes asked" });
   assert.deepEqual(s.agents.map((a) => a.tone), ["you", "work", "done", "idle"]);
-  assert.deepEqual(s.commit, { subject: "Newest", when: "2h", hash: "abc", more: 1 });
   assert.equal(trackState(T5({ plan: "p", progress: { done: 0, total: 1 } })).plan.current, null);
   assert.equal(trackState(T5({ merged: true, pr: { number: 1, reviewDecision: "APPROVED" } })).pr.state, "Merged");
   assert.deepEqual(trackState(T5({ pr: { number: 1 } })).pr, { number: 1, state: "Open", ahead: 0, checks: null, review: null });

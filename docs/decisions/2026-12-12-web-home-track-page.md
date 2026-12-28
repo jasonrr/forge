@@ -1,5 +1,7 @@
 # Web Home: a page for one track
 
+> Superseded in part (2026-12-28): Track opens on Chat when available and uses compact Overview and bottom sheets instead of attached tabs. [Decision](2026-12-28-compact-track.md).
+
 > Superseded in part (2026-12-22): the look, the rail, the order of the tabs and what a title opens. `docs/decisions/2026-12-22-home-redesign.md`, point 2.
 
 ## Problem

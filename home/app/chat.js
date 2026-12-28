@@ -150,7 +150,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
       if (log.scrollTop < start || (log.scrollTop !== start && questionTop(log) !== null)) return;
       // Someone at the bottom of a long question has already read its start.
       if (bottom) log.scrollTop = log.scrollHeight;
-      else toEnd();
+      else { ended = true; toEnd(); }
     };
     if (typeof requestAnimationFrame === "function") frame = requestAnimationFrame(finish);
     else finish();
@@ -352,7 +352,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
       }
       if (p.id === "status") sendOff();
       else if (p.id.startsWith("q-") || p.id.startsWith("r-")) setBtn();
-      if (stay) follow(start, bottom); else if (check) showLatest(false);
+      if (stay) follow(Math.min(start, log.scrollTop), bottom); else if (check) showLatest(false);
       if (caught) saving ??= setTimeout(keepChat, SAVE);
     });
     // A piece's id counts from the start of its own connection, and a terminal chat's replay starts at a later event each time (the last 200).
@@ -563,15 +563,16 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
 }
 
 // chat: { id, html } of GET /api/track. The parent keys it by the id, so its markup goes in once and a later html is never drawn: the stream has what is newer. hidden: another tab of the track shows.
-export function Chat({ chat, hidden, agent, card, onToast, onChanged }) {
+export function Chat({ chat, hidden, agent, card, answer, onToast, onChanged }) {
   const root = useRef(null), view = useRef({}), el = (id) => root.current?.querySelector("#" + id);
   // The parent may already have changed layout by the time this tab hides.
   // Use the last visible scroll event, not the now collapsed log.
   view.current.hidden = hidden;
-  useLayoutEffect(() => { root.current.innerHTML = chat.html; const slot = el("decision"), dispose = mountChat(root.current, { onToast, onChanged, assistant: chat.assistant, view: view.current }); return () => { render(null, slot); dispose(); }; }, []);
+  useLayoutEffect(() => { root.current.innerHTML = chat.html; const slot = el("decision"), reply = el("answer"), dispose = mountChat(root.current, { onToast, onChanged, assistant: chat.assistant, view: view.current }); return () => { render(null, slot); render(null, reply); dispose(); }; }, []);
   useLayoutEffect(() => { view.current.drawCard(card); });
+  useLayoutEffect(() => { render(answer, el("answer")); });
   const there = !!agent, off = agent?.off ?? null;
   useEffect(() => { const b = root.current.querySelector(".toagent"); b.hidden = !there; b.disabled = off !== null; b.title = off ?? ""; const why = root.current.querySelector(".whyoff"); why.hidden = off === null; why.textContent = off ?? ""; }, [there, off]); // the markup is drawn once, and the button comes and goes with the agent
   useLayoutEffect(() => { if (!hidden) view.current.restore(); }, [hidden]);
-  return html`<div class="tpane" tabindex="-1" hidden=${hidden} ref=${root}></div>`;
+  return html`<div class=${"tpane chatpane" + (hidden ? " chatheld" : "")} tabindex="-1" inert=${hidden || null} ref=${root}></div>`;
 }

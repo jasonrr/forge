@@ -47,9 +47,9 @@ test("a track of another repository than the address names, or than the first on
   for (const q of [{ path: at.path }, { path: at.path, repo: "/r/first" }]) { const d = await tk(app, q); assert.deepEqual([d.place.repo, d.rail.acts.find((a) => a.post === "/next").fields.repo], ["/r/forge", "/r/forge"], JSON.stringify(q)); }
 });
 
-test("the page shows the design, the agents and the commits", async () => {
+test("the page shows the design and the agents", async () => {
   const { app } = setup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }), d = await tk(app), b = flat(d);
-  for (const s of ["Pause → issue", "<h1>The design</h1>", "&lt;script&gt;alert(1)&lt;/script&gt;", "feat/x", "t3", "a1b2c3d", "Add <i>it</i>"]) assert.ok(b.includes(s), s);
+  for (const s of ["Pause → issue", "<h1>The design</h1>", "&lt;script&gt;alert(1)&lt;/script&gt;", "feat/x", "t3"]) assert.ok(b.includes(s), s);
   assert.ok(acted(d, "/pause") && acted(d, "/next"));
 });
 
@@ -277,7 +277,7 @@ test("the rail holds the state of the track, in order", async () => {
   const { app } = setup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }), d = await tk(app, { ...at, tab: "chat" });
   assert.ok(Object.values(TONE_LABEL).includes(d.rail.state.label));
   assert.deepEqual(d.rail.acts.map((a) => a.post), ["/next", "/pause"]);
-  assert.deepEqual(Object.keys(d.rail.state).filter((k) => ["plan", "pr", "agents", "commit"].includes(k)), ["plan", "pr", "agents", "commit"]);
+  assert.deepEqual(Object.keys(d.rail.state).filter((k) => ["plan", "pr", "agents"].includes(k)), ["plan", "pr", "agents"]);
 });
 
 
@@ -332,9 +332,10 @@ test("a low Track keeps its foot when it contains Stop", () => {
   assert.ok(CSS.includes('@media(max-height:400px){.track:has(.tbd .ask) .tft:not(:has(form[action="/stop"])){display:none}}'));
 });
 
-test("in a narrow frame the facts are the end of the Overview, and the questions stay on every tab", () => {
-  assert.ok(CSS.includes(".track:not(.t-overview) .tfx{display:none}"));
-  assert.ok(!/\.tcd[^{}]*\{[^}]*display:none/.test(CSS.replaceAll(".tcd .acts:not(:has(*)){display:none}", "").replaceAll(/\.talks[^{]*:not\(:has\([^{]*\{display:none\}/g, "")));
+test("a narrow Overview and a wide Overview keep independent scroll owners", () => {
+  assert.ok(CSS.includes("@container track (min-width:860px)"));
+  assert.ok(CSS.includes(".track.t-overview:has(.chatpane) .toverview{overflow:auto"));
+  assert.ok(CSS.includes(".chatpane.chatheld{display:none}"));
 });
 
 test("Home and Track display the loop phase next to activity", async () => {
@@ -366,13 +367,8 @@ test("a tab with something to show has no empty state; an open editor is never r
   assert.equal(EMPTY_OF("overview"), null);
   assert.equal(EMPTY_OF("plan", { edit: { text: "typed" } }), null); // the file went while a person edits it
 });
-test("the folded header is one column: left of the tabs on the full page, right of them in the side panel", () => {
-  const folded = ".track:is(.compact,.low.talks)", page = ".track.page:is(.compact,.low.talks)";
-  assert.ok(CSS.includes(folded + " .thd{display:block;grid-area:1/2}"), "no empty column of the phases");
-  assert.ok(CSS.includes(folded + "{display:grid;grid-template-columns:minmax(0,1fr) auto;") && CSS.includes(folded + " .tabs{grid-area:1/1;"), "the side panel: the tabs, then the header");
-  assert.ok(CSS.includes(page + "{grid-template-columns:auto minmax(0,1fr)}" + page + " .thd{grid-area:1/1}" + page + " .tabs{grid-area:1/2}"), "the full page: the header, then the tabs");
-  const phone = CSS.slice(CSS.indexOf("@media(max-width:639px){#decision{"));
-  assert.ok(phone.startsWith("@media") && phone.slice(0, phone.indexOf("\n")).includes(page + " .thd{padding-inline:0}" + page + " .tabs{padding-inline:0 15px}" + page + " .tabs a{flex:1 0 auto;justify-content:center;padding:0 1px}"), "a phone: room for all tabs, and the last one stays 16 px from the edge");
-  assert.ok(phone.slice(0, phone.indexOf("\n")).includes(page + ":has(.tjump) .tabs small{display:none}"), "a phone with the yellow dot: the tab names, without their counts");
-  assert.ok(CSS.includes("@media(max-width:379px){" + page + " .tabs small{display:none}}"), "a narrow phone: no room for the counts, with or without the dot");
+test("a compact header keeps the bottom navigation available", () => {
+  assert.ok(CSS.includes(".track.compact .ttt{display:none}"));
+  assert.ok(CSS.includes(".track:not(.assistant-page) .tabs{order:3"));
+  assert.ok(CSS.includes(".track:not(.assistant-page) .tabs small{display:block"));
 });

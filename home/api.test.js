@@ -537,6 +537,35 @@ const FULL = { card: "f1", kind: "full-access", runState: "waiting", actor: "hum
 const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
 const MERGE = { id: "rq9", kind: "build", backend: "files", run_card: "c9", questions: [{ text: "Merge it?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], recommended: "merge" };
 
+test("GET /api/track: missing tab follows chat availability, explicit and invalid tabs do not", async () => {
+  const read = async (app, tab) => {
+    const query = new URLSearchParams({ repo: PLACE.repo, path: PLACE.track });
+    if (tab !== undefined) query.set("tab", tab);
+    return JSON.parse((await app(rq({ path: "/api/track", query }))).body).place.tab;
+  };
+  const chat = trackSetup({ relays: [RELAY] }).app, noChat = trackSetup().app;
+  assert.deepEqual(await Promise.all([read(chat), read(noChat), read(chat, "overview"), read(chat, "invalid")]), ["chat", "overview", "overview", "overview"]);
+});
+
+test("GET /api/track: chat has its own overview facts", async () => {
+  const { app, f } = trackSetup({ relays: [RELAY] });
+  f.store.set("forge.gh.issue::/r/forge:7", { at: Date.now(), data: { number: 7, title: "Seven", url: "https://github.com/o/forge/issues/7", state: "OPEN" } });
+  const d = await track(app, { tab: "chat" });
+  assert.equal(d.pane.kind, "chat");
+  assert.deepEqual(d.overview.tasks.map((t) => t.title), ["First thing", "Second thing"]);
+  assert.equal(d.overview.issues[0].url, "https://github.com/o/forge/issues/7");
+});
+
+test("GET /api/track: the Overview read error stays separate from the open view", async () => {
+  const { app } = trackSetup({ relays: [RELAY], docs: { design: "d.md", plan: "missing.md", designText: "" } });
+  for (const tab of ["chat", "design", "plan", "overview"]) {
+    const d = await track(app, { tab });
+    assert.match(d.overview.error, /^can't read missing\.md:/, tab);
+    if (tab === "overview" || tab === "plan") assert.equal(d.error, d.overview.error);
+    else assert.equal(d.error, null, tab);
+  }
+});
+
 test("GET /api/track: the bar, the tabs, the design and the rail", async () => {
   const { app } = trackSetup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }), d = await track(app);
   assert.deepEqual([d.title, d.sub, d.place, d.error, d.toasts, d.refreshing, d.codeChanged, d.chat], ["Feature x", "forge · feat/x", { ...PLACE, tab: "design" }, null, [], false, false, null]);
@@ -544,9 +573,9 @@ test("GET /api/track: the bar, the tabs, the design and the rail", async () => {
   assert.deepEqual({ ...d.pane, html: "" }, { kind: "doc", html: "", editable: true, edit: null, tasks: [], mockups: [], step: false });
   assert.ok(d.pane.html.includes("<h1>The design</h1>") && d.pane.html.includes("<strong>bold</strong>"));
   const s = d.rail.state;
-  assert.deepEqual([s.plan, s.pr.number, s.agents, s.commit], [{ done: 1, total: 2, current: null }, 12, [{ address: "t3", status: "idle", tone: "idle" }], { subject: "Add it", when: "2 hours ago", hash: "a1b2c3d", more: 1 }]);
+  assert.deepEqual([s.plan, s.pr.number, s.agents], [{ done: 1, total: 2, current: null }, 12, [{ address: "t3", status: "idle", tone: "idle" }]]);
   assert.ok(s.label && s.headline && typeof s.text === "string");
-  assert.deepEqual([d.rail.deliveries, d.rail.log, d.rail.ask], [[], [{ hash: "a1b2c3d", when: "2 hours ago", subject: "Add it" }, { hash: "b2", when: "3 hours ago", subject: "First" }], null]);
+  assert.deepEqual([d.rail.deliveries, d.rail.ask], [[], null]);
   assert.deepEqual(d.picks.map((p) => p.key), ["claude", "codex"]);
   const over = await track(app, { tab: "nope" });
   assert.deepEqual([over.place.tab, over.tabs.find((t) => t.on).key, over.pane, over.rail.state.plan.current], ["overview", "overview", { kind: "overview", issues: [{ ref: "#7", title: "Seven", meta: "open", url: "https://github.com/o/forge/issues/7" }], tasks: [{ n: 1, title: "First thing", done: true }, { n: 2, title: "Second thing", done: false }] }, "Second thing"]);

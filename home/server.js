@@ -367,16 +367,18 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const trackLoad = async (at, { lane, row, chatOnly }, tab, edit) => {
     const here = { ...at, root: rootOf(row, at) }; // the track's own repository: the address of a track beside the list may name another one, or none
     const it = { ...row.item }, scope = assistantScope(row), relay = scope ? await assistantInfo(scope) : chatOf(row);
+    tab ??= relay && !relay.off && relay.state !== "gone" ? "chat" : "overview";
     if (chatOnly) return { lane, row, relay, chatOnly, place: { repo: here.root ?? "", track: chatOnly, tab: "chat" },
-      detail: { text: null, issues: [], log: [] }, steps: [], acts: [], step: null, text: null, edit: null };
+      detail: { text: null, issues: [] }, steps: [], acts: [], step: null, text: null, edit: null };
     const text = (await loopTexts(here)).get(rootOf(row, here)) ?? null, extra = { track: it.path, tab }, place = { repo: here.root, ...extra };
     const detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
+    const overview = tab === "overview" ? detail : await core.trackDetail(it, "overview", { background: true });
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
     const steps = rowActs(lane, row, here, extra), paused = started(tapKey(row), "pause");
     const pause = !pausable(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : ownOff() ? { label: "Pause → issue", off: ownOff() } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
     const step = rowAction(lane, row, here).step;
     const terminal = await terminalFor(A, it);
-    return { lane, row, place, relay, terminal, text, detail, edit, steps, acts: [...steps, ...pause], step };
+    return { lane, row, place, relay, terminal, text, detail, overview, edit, steps, acts: [...steps, ...pause], step };
   };
   // The dev-loop text of a repository with no row, which only its icon needs: the text that is kept, or null. No draw waits for it: the read runs beside the draw, one at a time, and a later draw has what it gave.
   const reading = new Set(); // the roots that are read now
@@ -395,9 +397,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const v = await trackLoad(here, found, tab, edit), { title, sub, tabs, error, pane, state, deliveries } = trackParts(v), { relay, place } = v;
     const toasts = [toastOf(quiet ? null : told())].filter(Boolean);
     if (!quiet) tell(null);
-    return { title, sub, place, t: factsOf(v.lane, v.row, reposOf(await loopTexts(here)), true), tabs: v.chatOnly ? tabs.filter((item) => item.key === "chat") : tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
+    const overview = v.chatOnly ? null : { ...trackParts({ ...v, place: { ...place, tab: "overview" }, detail: v.overview }).pane, error: v.overview.error };
+    return { title, sub, place, t: factsOf(v.lane, v.row, reposOf(await loopTexts(here)), true), tabs: v.chatOnly ? tabs.filter((item) => item.key === "chat") : tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane, overview,
       chat: chatData(relay, place), picks: pickRows(offered(v.text)),
-      rail: { state, deliveries, log: v.detail.log ?? [], ask: askFor(v.lane, v.row, place, releaseBase), acts: v.acts } };
+      rail: { state, deliveries, ask: askFor(v.lane, v.row, place, releaseBase), acts: v.acts } };
   };
   const streams = new Map(); // relay id -> open event streams (at most 4: one person's tabs, not a flood)
   const sending = new Set(); // the chats with a Send on its way: a second one is refused, so a slow send never types the prompt twice (#743)
@@ -434,7 +437,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // The pages' own streams (GET /events): each tells its page when it would now draw differently. One follower, three timers, all only while a stream is open.
   const pageStreams = new Set();
   let follower = null, timers = [], checking = false, again = false;
-  const tabOf = (query) => (TABS.includes(query.get("tab")) ? query.get("tab") : TABS[0]);
+  const tabOf = (query) => (!query.has("tab") ? null : TABS.includes(query.get("tab")) ? query.get("tab") : TABS[0]);
   // What the clock alone moves in a row's facts stays out of the digest. A run's activity is 24 buckets that end now, so at each read the same work can stand in an older bucket: its sums stand for it, without the seconds of waiting.
   // last is the text that the page draws from it ("5m"), so a row's last change tells the page once a minute at most.
   const steady = (k, v) => (k === "last" ? age(v / 1000) : k === "activity" && v ? [v.tools, v.failed, v.commits].map((list) => list.reduce((a, b) => a + b, 0)) : v);
