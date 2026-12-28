@@ -150,9 +150,8 @@ def ours(card, rec, file, now, presence=None):
 
     presence = presence or track.worktree_presence(rec)
     launch = rec["launch"] if isinstance(rec.get("launch"), dict) else {}
-    a, pr = track.answer(rec, now, presence), track.pr_of(card)
-    sessions = track.sessions(card)
-    last = track.newest(rec, sessions)
+    sessions, pr = track.sessions(card), track.pr_of(card)
+    a, last = track.answer_with_session(rec, sessions, now, pr, presence)
     terminal = chat.session_of(card)
     phase = phase_of(card, rec.get("worktree") or launch.get("path"), sessions)
     change = track.change_of(rec, pr)
@@ -173,7 +172,7 @@ def ours(card, rec, file, now, presence=None):
         why = off_branch(rec, presence)
     ask = None if why else track.reply_ask(replying)
     if a["state"] == "asking":
-        asking = next((s for s in sessions if not s.get("gone") and s.get("state") == "asking"), {})
+        asking = last
         if (not approving and asking.get("agent") == "codex"
                 and (asking.get("ask") or {}).get("kind") == "approval" and not (asking.get("ask") or {}).get("held")):
             a = {**a, "text": "Answer in terminal: " + a["text"]}

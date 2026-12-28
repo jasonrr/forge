@@ -307,44 +307,74 @@ def busy(card, now):
                or wrapping(s, now) for s in sessions(card) if not s.get("gone"))
 
 
-def answer(run, now, presence=None, only=None):
-    """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked.
-    only: as if the session with this id were the run's one session (a chat is of one session; chat.session_of)."""
-    from . import decisions, progress  # lazy: both import runs
+def question_session(found):
+    return next((s for s in found if not s.get("gone") and s.get("state") == "asking"), None)
 
-    card = run["card"]
-    found, pr = sessions(card), pr_of(card)
-    if only is not None:
-        found = [s for s in found if s.get("session") == only]
+
+def working(session, now):
+    return not session.get("gone") and session.get("state") == "working" and now - (session.get("at") or 0) < QUIET
+
+
+def command_session(found, now):
+    return next((s for s in found if commanding(s, now)), None)
+
+
+def deciding_session(run, found, now, pr):
+    """Select from saved events alone, in row order. Background commands can only replace a waiting or ended row."""
+    if asking := question_session(found):
+        return asking
+    if active := max((s for s in found if working(s, now)), key=seen, default=None):
+        return active
+    if held := next((s for s in found if wrapping(s, now, pr)), None):
+        return held
     last = newest(run, found)
     live = [s for s in found if not s.get("gone")]
     # One session's end is not the run's while another is still there. One with no terminal and no process is not
     # counted: nothing could ever say that it exited, and it would hold the run open for good.
     if last.get("gone") and (here := [s for s in live if not s.get("ended") and (isinstance(s.get("address"), dict) or s.get("pid"))]):
         last = newest(run, here)
+    if pr.get("state") not in ("ready", "merged") and (last.get("gone") or (last.get("state") == "stopped" and now - seen(last) < IDLE)):
+        return command_session(found, now) or last
+    return last
+
+
+def answer(run, now, presence=None, only=None):
+    """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked.
+    only: as if the session with this id were the run's one session (a chat is of one session; chat.session_of)."""
+    card = run["card"]
+    found, pr = sessions(card), pr_of(card)
+    if only is not None:
+        found = [s for s in found if s.get("session") == only]
+    return answer_with_session(run, found, now, pr, presence)[0]
+
+
+def answer_with_session(run, found, now, pr, presence):
+    from . import decisions, progress  # lazy: both import runs
+
+    card = run["card"]
+    last = deciding_session(run, found, now, pr)
     n, age, actor = pr.get("number"), now - seen(last), None
     tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
     days = int(age // IDLE)
     rest = ("idle", f"idle for {days} day{'' if days == 1 else 's'}" + tasks) if days >= 1 else ("quiet", f"quiet for {int(age // 60)} min" + tasks)
-    asking = next((s for s in live if s.get("state") == "asking"), None)
     if got := released(run, pr):
-        return got
+        return got, last
     if pr.get("state") == "merged":
-        return {"state": "merged", "actor": "cleanup", "why": f"merged · PR #{n}", "text": f"Merged · PR #{n}"}
+        return {"state": "merged", "actor": "cleanup", "why": f"merged · PR #{n}", "text": f"Merged · PR #{n}"}, last
     presence = presence or worktree_presence(run)
     if presence == "unavailable":
-        return {"state": "unavailable", "actor": "human", "why": UNAVAILABLE, "text": UNAVAILABLE}
+        return {"state": "unavailable", "actor": "human", "why": UNAVAILABLE, "text": UNAVAILABLE}, last
     if presence == "removed":
         state, why = "ended", "ended"
-    elif asking:
-        ask = asking.get("ask") or {}
+    elif last.get("state") == "asking" and not last.get("gone"):
+        ask = last.get("ask") or {}
         if ask.get("kind") == "approval":
             state, why = "asking", "the agent asks you to approve" + (f": {ask['text']}" if ask.get("text") else " a tool")
         else:
             state, why = "asking", "the agent asks you" + (f": {ask['text']}" if ask.get("text") else " a question")
-    elif any(s.get("state") == "working" and now - (s.get("at") or 0) < QUIET for s in live):
+    elif working(last, now):
         state, why = "working", (f"the agent reviews PR #{n}" if pr.get("state") == "ready" else "an agent is working") + tasks
-    elif held := next((why for why in (wrapping(s, now, pr) for s in live) if why), None):
+    elif held := wrapping(last, now, pr):
         state, why = "wrapping", held
     elif presence == "available" and (off := branch_refusal(run)):
         # After the agent's own states: a rebase or a look at another pull request detaches HEAD while the agent works.
@@ -372,9 +402,9 @@ def answer(run, now, presence=None, only=None):
         state, why = rest
     else:
         state, why = "waiting", "the agent stopped and waits for your message" + tasks
-    if state in ("waiting", "ended-session") and (held := next((why for why in (commanding(s, now) for s in live) if why), None)):
-        state, why = "wrapping", held
-    return {"state": state, "actor": actor or ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}
+    if state in ("waiting", "ended-session") and (command := command_session(found, now)):
+        last, state, why = command, "wrapping", commanding(command, now)
+    return {"state": state, "actor": actor or ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}, last
 
 
 # ponytail: a dialog that makes no request (a Claude subagent's prompt, a Codex approval) can still read `working` after
@@ -401,7 +431,7 @@ def reply_to(run, now, presence=None, states=REPLY, session=None, anywhere=False
     live = [s for s in sessions(run["card"]) if not s.get("gone")
             and (session is None or s.get("session") == session and not s.get("ended"))]  # an ended session has no chat (/clear)
     if state == "asking":
-        asking = next((s for s in live if s.get("state") == "asking"), None)  # the session answer() names
+        asking = question_session(live)
         found = [asking] if asking and (asking.get("ask") or {}).get("nowait") else []
     elif state in states:
         found = live
@@ -460,7 +490,7 @@ def approve_of(run, now, presence=None):
     if (presence != "available" or run.get("retired") or branch_refusal(run)
             or answer(run, now, presence)["state"] != "asking"):
         return None
-    asking = next((s for s in sessions(run["card"]) if not s.get("gone") and s.get("state") == "asking"), None)  # the session answer() names
+    asking = question_session(sessions(run["card"]))
     ask = (asking or {}).get("ask") or {}
     text, sha, command = ask.get("text"), ask.get("sha"), ask.get("command")
     if (asking is None or asking.get("agent") != "codex" or not isinstance(asking.get("codex"), dict)

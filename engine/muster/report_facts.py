@@ -1,6 +1,7 @@
 """Read saved evidence only. Status may refresh checks and pipeline.load can migrate records."""
 
 import json
+import time
 
 from . import config, core, decisions, inbox, pipeline, release, runs, status, stopping, track
 
@@ -21,9 +22,10 @@ def run_row(card, run, file):
     if run.get("review_due"):
         row["review_due"] = fields(run["review_due"], "head cycle pr")
     if track.is_ours(run):
-        row["pr"] = fields(track.pr_of(card), "state number url head done total")
+        pr = track.pr_of(card)
+        row["pr"] = fields(pr, "state number url head done total")
         if not run.get("retired"):
-            row["last_session_state"] = track.newest(run, track.sessions(card)).get("state")
+            row["last_session_state"] = track.deciding_session(run, track.sessions(card), time.time(), pr).get("state")
     else:
         row["state"] = (run.get("state") or {}).get("name") if isinstance(run.get("state"), dict) else None
     row["ended"] = bool((run.get("retired") or {}).get("archived") or run.get("closed") or row.get("state") == "gone")

@@ -1,8 +1,10 @@
 """track.answer: the rows of a Full access run's state, from session files and pr.json."""
 
+import os
+
 import pytest
 
-from muster import config, core, progress, release, runs, track
+from muster import chat, config, core, progress, release, report_facts, runs, status, track
 
 NOW = 1_000_000.0
 CARD = "t_fa1"
@@ -157,6 +159,52 @@ def test_a_newer_session_that_ended_does_not_end_the_run_of_an_older_one(run, mo
     session("a", age=1000, **older)
     session("b", age=5, gone=True, pid=2)
     assert got(run)[0] == state
+
+
+@pytest.mark.parametrize("older,newer,row", [
+    ({"age": 1000, "closed": NOW - 50}, {"state": "working", "gone": True}, "waiting"),
+    ({"state": "working", "age": 1000}, {"gone": True}, "quiet"),
+    ({"state": "asking"}, {"state": "working"}, "asking"),
+    ({"state": "working"}, {}, "working"),
+    ({"helpers": 1, "stop_at": NOW - 20}, {}, "wrapping"),
+    ({"commands": 1, "stop_at": NOW - 20}, {}, "wrapping"),
+    (None, None, "waiting"),
+])
+def test_deciding_session(run, monkeypatch, older, newer, row):
+    monkeypatch.setattr(track.time, "time", lambda: NOW)
+    run.update(repo="o/r", kind=track.KIND)
+    file = runs.run_dir(CARD) / "run.json"
+    os.utime(file, (NOW - 2000, NOW - 2000))
+    if older is not None:
+        session("a", **{"age": 20, "address": {"multiplexer": "tmux", "pane": "p"}, **older})
+        session("b", agent="codex", **newer)
+    assert got(run)[0] == row
+    entry = status.ours(CARD, run, file, NOW, "available")
+    assert entry["state"] == row
+    selected = track.deciding_session(run, track.sessions(CARD), NOW, track.pr_of(CARD))
+    assert entry["agent"] == selected["agent"] == ("claude" if older is not None else None)
+    assert entry["updated_at"] == (older.get("closed", NOW - older.get("age", 20)) if older is not None else NOW - 2000)
+    assert report_facts.run_row(CARD, run, file)["last_session_state"] == (older or {}).get("state", "stopped")
+    os.utime(file, (NOW, NOW))
+    assert status.ours(CARD, run, file, NOW, "available")["updated_at"] == NOW
+
+
+def test_question_targets_and_pinned_chat(run, monkeypatch):
+    session("b", session="new", first=1, address={"multiplexer": "tmux", "pane": "p"})
+    def asking(**ask):
+        session("a", "asking", age=20, session="old", first=2, agent="codex", codex={},
+                address={"multiplexer": "tmux", "pane": "q"}, ask=ask)
+
+    asking(kind="question", nowait=True)
+    assert track.reply_to(run, NOW, "available")["session"] == "old"
+    assert chat.session_of(CARD)["session"] == "new"
+    assert track.reply_to(run, NOW, "available", session="new")["session"] == "new"
+    asking(kind="approval", tool="Bash", text="ls", command="ls", sha="abc")
+    assert track.approve_of(run, NOW, "available")["session"] == "old"
+    monkeypatch.setattr(track, "session_owns_track", lambda card, s: s["session"] == "new")
+    assert track.approve_of(run, NOW, "available") is None
+    asking(kind="question", nowait=True)
+    assert track.reply_to(run, NOW, "available") is None
 
 
 def test_no_session_counts_as_one_stopped(run):
