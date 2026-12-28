@@ -127,7 +127,7 @@ export function runLine(t) {
     const text = relayWaiting(t) && r0.actor !== "human" ? "The agent asked you something" : r0.text || r0.why;
     return ["full access", text, unavailable(r0) && (r0.runState !== "unavailable" || !text) ? WORKTREE_UNAVAILABLE : null].filter(Boolean);
   }
-  if (covered(r0)) return [r0.lockedIn ? "sandboxed run" : "not locked in", r0.blocked ? "blocked: " + r0.blocked : null, p0?.total ? "task " + Math.min(p0.done + 1, p0.total) + " of " + p0.total : null, r0.text || r0.why].filter(Boolean);
+  if (covered(r0)) return [r0.lockedIn ? "sandboxed run" : "not locked in", r0.blocked ? "blocked: " + r0.blocked : null, p0?.total ? "task " + Math.min(p0.done + 1, p0.total) + " of " + p0.total : null, r0.waitReason || r0.text || r0.why].filter(Boolean);
   const r = t.run, p = t.progress?.total ? t.progress : r.tasks, ask = t.requests?.length || r.state === "waiting";
   const rec = (t.requests ?? []).find((q) => q.recommended)?.recommended;
   return [r.lockedIn ? "sandboxed run" : "not locked in", r.blocked ? `blocked: ${r.blocked}` : null, p?.total ? `task ${Math.min(p.done + 1, p.total)} of ${p.total}` : null,
@@ -284,10 +284,12 @@ export function runs(status, backend) {
       ? { activity: { step: a.step, end: a.end, ...Object.fromEntries(lists.map((k) => [k, a[k]])) } } : null;
   };
   const why = new Map(list(status.blocked).filter((b) => b && str(b.card)).map((b) => [b.card, str(b.reason) ?? "blocked"])); // card -> why its launch or setup failed
+  const waits = new Map(list(status.blocked).filter((b) => b?.block_kind === "needs_input" && str(b.run_card) && str(b.reason)).map((b) => [b.run_card, b.reason]));
   const rs = list(status.runs).filter((r) => r && str(r.card) && (str(r.branch) || r.kind === "full-access" && r.worktree_presence === "unavailable")).map((r) => ({
     backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: str(r.branch), worktree: str(r.worktree), agent: str(r.agent),
     lockedIn: r.locked_in === true, role: str(r.role),
     kind: str(r.kind), ...(str(r.phase) ? { phase: r.phase } : null), reply: r.reply === true, replyWhy: replyWhy(r.reply_why),
+    ...(r.run_state === "asking" && waits.has(r.card) ? { waitReason: waits.get(r.card) } : {}),
     ...(r.reply === true && r.kind === "full-access" ? askOf(r.ask) : null),
     canStop: r.can_stop === true,
     stop: ["requested", "stopping", "failed", "stopped", "merged"].includes(r.stop?.phase) ? { phase: r.stop.phase, error: str(r.stop.error) } : null,
@@ -314,6 +316,7 @@ export function runs(status, backend) {
   const needed = list(status.reviews).filter((v) => (v?.kind === "design-needed" || v?.kind === "start-needed") && str(v.card) && str(v.repo) && Number.isInteger(v.issue)).map((v) => ({ backend, kind: v.kind, card: v.card, run_card: str(v.run_card), repo: v.repo, issue: v.issue, title: str(v.title) ?? "", reason: str(v.reason) ?? "" }));
   const problems = list(status.problems).filter((p) => p && str(p.card) && str(p.text)).map((p) => ({ backend, card: p.card, kind: str(p.kind), text: p.text, at: Number(p.at) || 0 }));
   for (const b of list(status.blocked)) {
+    if (b?.block_kind === "needs_input" && rs.some((r) => r.card === b.run_card && r.waitReason)) continue;
     if (!str(b?.card) || !str(b.reason) || rs.some((r) => r.card === b.card) || problems.some((p) => p.card === b.card) || qs.some((q) => q.id === b.card)) continue;
     problems.push({ backend, card: b.card, kind: str(b.block_kind), text: b.reason, title: str(b.title), at: 0, run: b.card.endsWith(":activation") ? str(b.run_card) : null }); // run: the run of an activation row (engine/muster/inbox.py), which Done records; null for every other row
   }
