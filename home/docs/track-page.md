@@ -16,7 +16,7 @@ The foot is on every tab but under an open editor and over a chat, and holds the
 
 It has two frames and is one component: `page`, alone in the place of the list (no list and no floating bars; the way back leads to the list the person came from, with its filter and grouping), and `peek`, beside the list.
 
-The card (`Card`) has the state, what is asked and the row's buttons but Open agent, by the list's own `Ask` and `Acts`. It is expanded first on Overview, folded first on the document tabs, and expanded at the end of the Chat log while the track waits for the person. It is not over an open editor. Needs you opens and reveals the card. The header compacts when a reader moves away from the document top or the chat tail and restores at that edge.
+The card (`Card`) has the state, what is asked and the row's buttons but Open agent, by the list's own `Ask` and `Acts`. It is expanded first on Overview, folded first on the document tabs, and expanded at the end of the Chat log while the track waits for the person. It is not over an open editor. Needs you opens and reveals the card. The header compacts when a reader moves away from the document top or the chat tail and restores at that edge. The compact header is one column. On the full page it stands left of the tabs, with the status line and the way back. In the side panel (`peek`) it stands right of them, with the yellow dot and Close. A low window with Chat open uses the same layout. On a phone, the tabs of the full page drop their counts while the yellow dot shows, so that all six names fit.
 
 Inside `.track` the older colour names (`--bg`, `--fg`, …) are set to the list's colours once, so the chat, the editor and the markdown need no colours of their own there.
 
