@@ -19,3 +19,7 @@ Keep current labels, icons, navigation order and wide Overview. The mockups illu
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 5cbb4239 — deviation: none — not fixed: none
