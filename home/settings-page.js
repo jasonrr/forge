@@ -1,7 +1,7 @@
 // Settings shares Home’s theme, keycaps and icons.
 export const SETTINGS_CSS = `
 .hfoot a.hup{text-decoration:none;border-radius:6px}
-.settings{display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:244px minmax(0,1fr);height:100dvh;background:var(--f-plate);color:var(--f-ink);font:14px/1.45 var(--f-body);overflow-wrap:anywhere}
+.settings{display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:244px minmax(0,1fr);height:100dvh;padding-top:env(safe-area-inset-top);background:var(--f-plate);color:var(--f-ink);font:14px/1.45 var(--f-body);overflow-wrap:anywhere}
 .settings header,.settings footer,.setting,.settings nav,.settings aside a,.schoice{display:flex;align-items:center;gap:12px}
 .settings header{grid-column:1/-1;padding:7px 24px;border-bottom:1px solid var(--f-line);font-size:18px;font-weight:600}
 .settings header a{display:grid;place-items:center;width:44px;height:44px;margin-left:-12px;text-decoration:none}

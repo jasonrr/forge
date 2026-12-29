@@ -681,6 +681,23 @@ async function main() {
   }
 
   async function interactions({ seeded, asks, base, png, events, send, run, until, settle }) {
+    for (const [width, height] of [[390, 844], [768, 1024], [1024, 768]]) for (const top of [24, 0]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+      await send("Emulation.setSafeAreaInsetsOverride", { insets: { top, bottom: 0, left: 0, right: 0 } });
+      for (const [path, selector] of [["/", ".hmain"], ["/track?path=/w/feat-x", ".track"], ["/assistant", ".assistant-page"], ["/settings", ".settings header"]]) {
+        await send("Page.navigate", { url: base + path });
+        await until("!!document.querySelector(" + JSON.stringify(selector) + ")"); await settle();
+        const fault = await run("(() => { const e = document.querySelector(" + JSON.stringify(selector) + "), r = e.getBoundingClientRect(); const rail = document.querySelector('.hrail'), rr = rail?.getBoundingClientRect(); return r.top < " + top + " || r.top > " + top + " + 1 || (rr?.height && Math.abs(rr.top - " + top + ") > 1) || document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight; })()");
+        if (fault !== false) lines.push(width + " " + path + ": top inset or viewport overflow (" + top + ")");
+      }
+    }
+    for (const width of [600, 1024]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 700, deviceScaleFactor: 1, mobile: true });
+      await send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 24, bottom: 0, left: 0, right: 0 } });
+      await send("Page.navigate", { url: base + "/start" }); await until("!!document.querySelector('.wk .whead')"); await settle();
+      if (await run("document.querySelector('.wk .whead').getBoundingClientRect().top < 24") !== false) lines.push(width + " start: header under top inset");
+    }
+    await send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, bottom: 0, left: 0, right: 0 } });
     // A phone: opening a row, by a tap (in the middle on the title, where that is no link) and by Enter, near the top, the middle and the end of the first, a middle and the last group, never hides a row of another group.
     await send("Emulation.setTouchEmulationEnabled", { enabled: false }); // the walks press with a mouse and keys
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
@@ -1431,6 +1448,7 @@ async function main() {
         }
       }
       if (!!track.querySelector(".thd [data-question]") !== asks) faults.push("Needs you does not match the question");
+      const jump = track.querySelector(".thd [data-question]"); if (jump) { const b = jump.getBoundingClientRect(); if (!jump.contains(document.elementFromPoint((b.left+b.right)/2, (b.top+b.bottom)/2))) faults.push("Needs you is covered"); }
       return faults;
     };
     const scrollFolds = async (what) => {
@@ -1454,7 +1472,7 @@ async function main() {
     const priorStatus = seeded.run.text;
     seeded.run.text = "Checking " + "the build ".repeat(30);
     await size(390, 800); await go("/track?path=/w/feat-x&tab=overview", "!!document.querySelector('.tln')");
-    if (!(await run("(() => { const d = document.querySelector('.tln'), s = d.querySelector('summary'), h = d.offsetHeight; if (!s?.querySelector('.i')?.getBoundingClientRect().width || h > 44) return false; s.click(); const grew = d.offsetHeight > h; s.click(); return grew && d.offsetHeight === h; })()"))) lines.push("track: a wrapping status cannot expand and collapse");
+    if (!(await run("(() => { const d = document.querySelector('.tln'), s = d.querySelector('summary'), h = d.offsetHeight; if (!s?.querySelector('.i')?.getBoundingClientRect().width || h > 24 || s.getBoundingClientRect().height < 44 || Math.abs(s.querySelector('.i').getBoundingClientRect().top - s.querySelector('.ell').getBoundingClientRect().top) > 4) return false; const b = s.getBoundingClientRect(), hit = document.elementFromPoint((b.left+b.right)/2,(b.top+b.bottom)/2); if (!s.contains(hit)) return false; s.click(); const grew = d.offsetHeight > h && d.getBoundingClientRect().width >= d.parentElement.getBoundingClientRect().width - 1; s.click(); return grew && d.offsetHeight === h; })()"))) lines.push("track: a wrapping status cannot expand and collapse");
     seeded.run.text = priorStatus;
     // j and k pass many tracks with the Chat tab open: the streams open when the steps rest.
     await size(1280, 800); await go("/?peek=/w/feat-x&tab=chat", "!!document.querySelector('.chat .user')");
