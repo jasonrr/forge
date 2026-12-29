@@ -2,7 +2,7 @@
 import { html, render, useState, useEffect, useLayoutEffect } from "../vendor/htm-preact.mjs";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, takeable, pairsOf, withPicture, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, toTab, trackScreen, chatShown, streamOf, actsHere, screenOf, removeAsk, removeWords } from "./logic.js";
 import { Assistant, Lists, Toasts, Confirm, Start, UpdateBox, Shortcuts } from "./views.js";
-import { drafts as chatDrafts, pastedFrom, uploadPicture } from "./chat.js";
+import { drafts as chatDrafts, waitForChatPosts, pastedFrom, uploadPicture } from "./chat.js";
 import { tapsOf, held, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
 import { look, play } from "./motion.js";
 
@@ -342,7 +342,7 @@ const watchUpdate = async (boot, step) => {
     for (;;) {
       const asked = Date.now();
       const now = await updateState();
-      if (now && now.boot !== boot) return restarted(result);
+      if (now && now.boot !== boot) { await waitForChatPosts(); return restarted(result); }
       if (now) {
         missed = 0;
         if (!now.run) return popUp({ phase: "failed", said: "Nothing ran. Try again." });
@@ -693,7 +693,9 @@ const sameHome = async () => {
   const BOOT = document.querySelector("meta[name=forge-boot]")?.content; // the server that sent this page
   if (!BOOT || mine()) return;
   const now = await updateState();
-  if (now?.boot && now.boot !== BOOT && !mine()) restarted({ title: "Home restarted.", hand: [], bad: false });
+  if (!now?.boot || now.boot === BOOT) return;
+  await waitForChatPosts();
+  if (!mine()) restarted({ title: "Home restarted.", hand: [], bad: false });
 };
 // The server says "changed" on each stream once it has its first digest, also after a break: what changed before it is read then.
 const follow = (url) => {

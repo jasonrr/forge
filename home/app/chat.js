@@ -42,6 +42,11 @@ const giveBack = (track, text) => { if (!text) return; const put = boxes.get(tra
 // The text of each message whose POST has no answer yet, by its track and its number: another chat on the same track can send while the message before is still on its way. A page that is loaded again gets no answer any more, so the text is a draft again: it may have been sent, and the chat above the box shows that.
 const flying = savedMap("forge.flying");
 const posting = new Map(); // a chat can leave the screen and return before its Send or Stop settles
+const sending = new Map(); // form -> answer, even after the chat leaves the screen
+// A restart must wait until Send clears the saved text or restores the draft and pictures.
+export async function waitForChatPosts() {
+  while (sending.size) await Promise.all(sending.values());
+}
 let flights = 0;
 for (const key of flying.keys().reverse()) { giveBack(JSON.parse(key)[0], flying.get(key)); flying.delete(key); } // the oldest last: giveBack puts a text above the others
 
@@ -421,7 +426,6 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
   };
   latest.onclick = jump;
 
-  const sending = new Set(); // the forms with a post on its way: Enter again sends nothing (#743)
   root.addEventListener("submit", async (e) => {
     const f = e.target, send = f === form, text = send ? box.value : "";
     if (!f.action.includes("/chat/")) return;
@@ -434,7 +438,8 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     if (!may.ok) { if (may.why) refuse(may.why); return; }
     const body = new URLSearchParams(new FormData(f));
     for (const t of pics) body.append("image", t.id);
-    sending.add(f);
+    let answered;
+    sending.set(f, new Promise((resolve) => { answered = resolve; }));
     said.hidden = true; // the refusal of the send before is not this one's
     if (stopping || forcing || send) { post.held = true; setBtn(); }
     if (send) {
@@ -458,6 +463,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
         : { lost: true, said: assistant && !track ? "No answer came. Check Home or this chat before trying again." : "No answer came: it may have been sent. Look at the chat before you try again." };
     }
     sending.delete(f);
+    answered();
     flying.delete(flight); // the answer came: it ran, or the text goes back into the box below
     const echoed = send && !pending && !r.launch; // the stream has shown the message already
     if (send || stopping || forcing) { post.held = false; update(); }
