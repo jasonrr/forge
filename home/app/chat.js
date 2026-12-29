@@ -135,7 +135,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
   log.onscroll = () => {
     if (!log.clientHeight || view.hidden) return;
     if (restoring && log.scrollTop === top) return;
-    restoring = false; // nothing else scrolls the log while a place waits: the reader moved
+    if (restoring) finishRestore();
     const edge = atEnd(log);
     ended = edge || (questionTop(log) === null && ended && log.scrollTop >= top);
     top = log.scrollTop;
@@ -236,8 +236,11 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
   // inert: an old Allow, link or form in it acts on nothing. Its ids go, because a piece is found by its id and an id belongs to one connection (#742).
   let copy = null, caught = false, saving = null, bubble = null;
   const key = "/saved-chat?" + new URLSearchParams({ repo: place("repo"), path: track, chat: chat.dataset.chat });
-  let restoring = places.has(key); // until the log is long enough for the place, or the reader moves: toEnd waits too
-  const jump = () => { restoring = false; places.delete(key); ended = true; toEnd(); };
+  let restoring = places.has(key);
+  // Otherwise a picture growing above the reader sends the same scroll as a move by hand.
+  if (restoring) log.style.overflowAnchor = "none";
+  const finishRestore = () => { restoring = false; log.style.overflowAnchor = ""; };
+  const jump = () => { finishRestore(); places.delete(key); ended = true; toEnd(); };
   view.restore = () => {
     if (view.hidden || !log.clientHeight) return;
     const place = places.get(key);
@@ -249,6 +252,13 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
       }
     } else toEnd();
     top = log.scrollTop;
+    if (restoring && caught) {
+      const bottom = log.getBoundingClientRect().bottom;
+      // Lazy pictures below the view may never load.
+      const waiting = [...log.querySelectorAll(".pic img")].some((img) =>
+        !img.naturalWidth && img.getClientRects().length && img.getBoundingClientRect().top <= bottom);
+      if (!waiting) finishRestore();
+    }
     ended = atEnd(log);
     showLatest(ended);
   };
@@ -274,7 +284,6 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     if (bubble) copy.append(bubble);
     catching();
     view.restore();
-    restoring &&= places.has(key) && log.scrollTop < places.get(key).top - 1; // a copy too short for the place: ready tries again
   });
 
   // The message shown at once: settle says what becomes of it, and it is always the last child of #chat, or of the copy while that shows.
@@ -393,7 +402,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
         if (seen && stay) toEnd();
         else { if (seen) log.scrollTop = at; latest.hidden = false; } // hidden by another tab: Chat's toEnd on return takes the button away for a reader who was at the end
       }
-      if (restoring) { restoring = false; view.restore(); }
+      if (restoring) view.restore();
       move(settle(pending, { ready: true }));
       keepChat();
     });
@@ -540,12 +549,15 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
   }, listen);
 
   // load and error do not bubble, so both are caught on their way down.
-  root.addEventListener("load", () => { if (ended && log.clientHeight > 0) toEnd(); }, { ...listen, capture: true });
+  root.addEventListener("load", () => {
+    if (restoring) view.restore();
+    else if (ended && log.clientHeight > 0) toEnd();
+  }, { ...listen, capture: true });
   // The first picture an agent sends in a chat can be a 404 for about a second, until Home has read the relay's record.
   root.addEventListener("error", (e) => {
     const img = e.target;
     if (!img.matches?.(".pic img")) return;
-    if (img.dataset.again) { img.closest("a.pic")?.replaceWith(document.createTextNode(img.alt)); return; } // a name in a sentence that is no file: its words stay
+    if (img.dataset.again) { img.closest("a.pic")?.replaceWith(document.createTextNode(img.alt)); if (restoring) view.restore(); return; } // a name in a sentence that is no file: its words stay
     img.dataset.again = "1";
     const timer = setTimeout(() => { if (img.isConnected) img.src = img.src; }, AGAIN); // the same address set again is fetched again
     over.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });

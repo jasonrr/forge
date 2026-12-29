@@ -38,7 +38,7 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null,
   const mount = ({ chat = "ab12cd34", track = "/w", assistant = false } = {}) => {
     byId = new Map(); sc = undefined;
     for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "live", "queued", "latest", "reconnecting", "said", "log", "thumbs"]) byId.set(id, el(id));
-    const ids = byId, log = sc = Object.assign(byId.get("log"), { scrollTop: top, scrollHeight: height, clientHeight: client, querySelector: () => null, getBoundingClientRect: () => ({ top: 0, bottom: client }) });
+    const ids = byId, log = sc = Object.assign(byId.get("log"), { style: {}, scrollTop: top, scrollHeight: height, clientHeight: client, querySelector: () => null, getBoundingClientRect: () => ({ top: 0, bottom: client }) });
     byId.get("chat").dataset = { chat };
     byId.get("chat").querySelector = () => answers.active ? {} : null;
     byId.get("queued").querySelectorAll = () => [force];
@@ -667,7 +667,7 @@ test("Chat puts its markup in once for each chat, keeps it when the html changes
     insertBefore(n, ref) { n.parentNode?.removeChild(n); this.childNodes.splice(ref ? this.childNodes.indexOf(ref) : this.childNodes.length, 0, n); n.parentNode = this; return n; }
     appendChild(n) { return this.insertBefore(n, null); } removeChild(n) { this.childNodes = this.childNodes.filter((x) => x !== n); n.parentNode = null; return n; } remove() { this.parentNode?.removeChild(this); }
     setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; } addEventListener() {}
-    set innerHTML(h) { this.writes.push(h); this.parts = {}; for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "log", "latest", "queued", "reconnecting", "said"]) this.parts[id] = { dataset: { chat: "a" }, scrollTop: 0, scrollHeight: 1000, clientHeight: 100, hidden: true, querySelectorAll: () => [], querySelector: () => null }; this.parts.decision = new Node(); this.parts.decision.textContent = ""; this.parts.answer = new Node(); }
+    set innerHTML(h) { this.writes.push(h); this.parts = {}; for (const id of ["choose", "files", "stop", "stopDraft", "more", "options", "images", "chat", "log", "latest", "queued", "reconnecting", "said"]) this.parts[id] = { dataset: { chat: "a" }, style: {}, scrollTop: 0, scrollHeight: 1000, clientHeight: 100, hidden: true, querySelectorAll: () => [], querySelector: () => null }; this.parts.decision = new Node(); this.parts.decision.textContent = ""; this.parts.answer = new Node(); }
     querySelectorAll() { return []; }
     querySelector(s) { return s[0] === "#" ? this.parts?.[s.slice(1)] ?? null : this.form ??= { querySelector: () => ({ value: "/w", dataset: {} }) }; }
   }
@@ -1323,6 +1323,38 @@ test("what the reader does during a replay with no saved copy outlives ready", a
   moved.log.onscroll();
   moved.ready();
   assert.equal(moved.log.scrollTop, 300);
+});
+
+test("pictures in the saved copy and after ready leave history at the saved position", async () => {
+  for (const move of [false, true]) {
+    const p = await withCopy();
+    p.log.scrollTop = 400;
+    p.log.onscroll();
+    p.unmount();
+    const q = p.mount();
+    let at = 0, most = 330;
+    const img = { naturalWidth: 0, getClientRects: () => [{}], getBoundingClientRect: () => ({ top: -100, bottom: 100 }) };
+    q.log.querySelectorAll = () => [img];
+    Object.defineProperty(q.log, "scrollTop", { get: () => at, set: (v) => { at = Math.min(v, most); } });
+    await tick();
+    assert.equal(at, 330);
+    most += 200;
+    if (q.log.style.overflowAnchor !== "none") at += 200;
+    q.log.onscroll();
+    q.listeners.load();
+    assert.equal(at, 400);
+    q.send(row("m-1", "new"));
+    most = 300;
+    q.ready();
+    q.log.onscroll();
+    assert.equal(at, 300);
+    if (move) { at = 120; q.log.onscroll(); }
+    most = 600;
+    img.naturalWidth = 200;
+    q.listeners.load();
+    assert.equal(at, move ? 120 : 400);
+    assert.equal(q.log.style.overflowAnchor, "");
+  }
 });
 
 test("a saved copy too short for the reading position keeps it for ready", async () => {
