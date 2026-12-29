@@ -565,11 +565,12 @@ async function main() {
     })()`);
     await need("Assistant before a restart", "!!window.restart && " + marker("General test results"));
     await run(composer + ".value = 'Once';" + composer + ".form.requestSubmit(); window.restart()");
-    if (!await run("!!window.sent && !document.querySelector('#toasts')?.textContent.includes('Home restarted.')")) lines.push("Home reloaded during Send");
+    const waiting = "document.querySelector('#toasts')?.textContent.includes('Waiting for a chat response before reloading.')";
+    await need("Home explains why it waits during Send", "window.__old && !!window.sent && " + waiting);
     events.length = 0;
     await run("window.sent?.()");
     await loaded(events); // Evaluating the next check in the outgoing page can lose its answer to the reload.
-    await need("An open page loads again after a restart without restoring sent text", "!window.__old && !!document.querySelector('#toasts')?.textContent.includes('Home restarted.') && " + composer + "?.value === ''");
+    await need("An open page loads again after a restart without restoring sent text", "!window.__old && !" + waiting + " && !!document.querySelector('#toasts')?.textContent.includes('Home restarted.') && " + composer + "?.value === ''");
   }
 
   // The rows of another machine (--link), with a long title: its name is in sight in each view, and its title leads to its own Home.

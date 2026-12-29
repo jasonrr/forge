@@ -74,7 +74,7 @@ const update = (patch) => {
   if (patch.route && isList(state.route.page)) store(LIST, state.under = underOf(state.route, state.under));
   if (swapped({ view: onScreen, floor: !!root.querySelector(".floor") }, shownAt(baseOf(state.route), state.under, fits))) keepPlace();
   document.title = titleOf(state);
-  if (patch.toasts) store(TOASTS, JSON.stringify(state.toasts.filter((t) => t.sticky)));
+  if (patch.toasts) store(TOASTS, JSON.stringify(state.toasts.filter((t) => t.sticky && !t.pageOnly)));
   draw(state);
 };
 
@@ -342,7 +342,7 @@ const watchUpdate = async (boot, step) => {
     for (;;) {
       const asked = Date.now();
       const now = await updateState();
-      if (now && now.boot !== boot) { await waitForChatPosts(); return restarted(result); }
+      if (now && now.boot !== boot) { await waitForChatPosts(say); return restarted(result); }
       if (now) {
         missed = 0;
         if (!now.run) return popUp({ phase: "failed", said: "Nothing ran. Try again." });
@@ -694,7 +694,7 @@ const sameHome = async () => {
   if (!BOOT || mine()) return;
   const now = await updateState();
   if (!now?.boot || now.boot === BOOT) return;
-  await waitForChatPosts();
+  await waitForChatPosts(say);
   if (!mine()) restarted({ title: "Home restarted.", hand: [], bad: false });
 };
 // The server says "changed" on each stream once it has its first digest, also after a break: what changed before it is read then.
