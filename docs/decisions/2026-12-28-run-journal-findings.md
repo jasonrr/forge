@@ -11,3 +11,7 @@ When a newer release request carries an older change, the older run loses its re
 ## Checks
 
 Use the session and release walks and Home's row and action tests. Follow the end-of-run lifecycle decision and the release roll-up decision. No new stored state.
+
+## Deviations
+
+- T1 commit 104ac676 — deviation: check recent approvals even before a replacement starts, since a confirmed dead process cannot answer and the sweep needs no second session lookup — not fixed: none
