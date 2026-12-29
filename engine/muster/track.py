@@ -95,7 +95,7 @@ def delivery_sessions(card):
 
 QUIET = 900
 IDLE = 86400
-ROWS = (("merged", "human"), ("merged", "nobody"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
+ROWS = (("merged", "human"), ("merged", "nobody"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
         ("not-live", "human"), ("not-live", "engine"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("wrapping", "nobody"), ("ready", "nobody"), ("ready", "human"),
         ("unavailable", "human"), ("unknown", "nobody"), ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
 ACTORS = dict(ROWS)
@@ -284,6 +284,10 @@ def released(run, pr):
     if state:
         actor = next(s["actor"] for s in states.STATES if s["name"] == state)
         actor = progress.who_acts((state, actor, None, {}), [], card)  # merged: the human only while a request asks
+    if change and change.get("carried_by") and actor == "cleanup" and not any(
+            r["status"] in decisions.PENDING and not r.get("release") for r in decisions.for_run_card(card)):
+        why = f"awaiting release with PR #{change['carried_by']}"
+        return {"state": "merged", "actor": "cleanup", "why": why, "text": why[:1].upper() + why[1:]}
     if enrolling or (change["state"] == "merged" and actor == "cleanup"):
         return {"state": "merged", "actor": "nobody", "why": "merged · waiting for the release pass",
                 "text": f"PR #{(change or pr)['number']} merged · waiting for the release pass"}

@@ -24,6 +24,7 @@ const ASKED = { sub: "answer", requests: [ASK] }, TO_MERGE = { sub: "merge", req
 export const ROW_STATUS = {
   "full-access": [
     ["merged", "human", "needs/release", TO_RELEASE],
+    ["merged", "cleanup", "done/done"],
     ["merged", "nobody", "flight/wrap", TO_RELEASE], // its Release now waits for CI: nothing to tap yet, and that ends without a tap
     ["not-released", null, "done/done"],
     ["releasing", "engine", "done/done"],

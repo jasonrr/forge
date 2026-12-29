@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { ICONS } from "./app/icons.js";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODES, buildWith, modeOf, neverAsks, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { termControls, TERM_OFF } from "./model.js";
+import { rowAction, termControls, TERM_OFF } from "./model.js";
 import { mockListArgs } from "./load.js";
 import { NO_ANSWER, samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, statusOf, phaseAt, trackFacts, REPO_ICONS, repoIcon, trackState, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep, handoffParts } from "./model.js";
 
@@ -758,6 +758,8 @@ test("runLive and ownsTree of a covered run", () => {
   for (const actor of [null, "cleanup"]) assert.equal(runLive({ runState: "x", actor }), false, String(actor));
   assert.equal(ownsTree({ runState: "releasing", actor: "engine" }, true), true);
   assert.equal(ownsTree({ runState: "merged", actor: "engine" }, true), false);
+  assert.equal(ownsTree({ runState: "merged", actor: "cleanup", release: { state: "held", carriedBy: 5 } }, true), true);
+  assert.equal(ownsTree({ runState: "working", actor: "session", release: { state: "deploying" } }, true), true);
 });
 const FA = { kind: "full-access", state: "working", runState: "working", actor: "session", why: "the agent is working", text: "" };
 test("full access: runs keeps kind, and runLine starts with full access and prints the engine's words once", () => {
@@ -1108,6 +1110,17 @@ test("release: a merged track with an open request needs you, deploying and live
   assert.equal(tr({ runs: [{ ...RUN, state: "live" }] }).group, "done");
   assert.equal(tr({ runs: [{ ...RUN, state: "waiting" }] }).group, "done"); // phase 4's rule stands: merged, and nothing is asked
   assert.deepEqual(["held", "deploying", "live", "released", "not-live", "rolled-back", "merged", "x"].map(releaseWord), ["held for later", "deploying", "live", "released", "not live", "rolled back", "waiting for release", null]);
+});
+test("a carried release stays in Done with its PR and no removal step", () => {
+  const text = "Awaiting release with PR #6";
+  const [run] = runs({ api: 3, runs: [{ card: "t_5", repo: "me/r", clone: "/r", branch: "feat/fast", worktree: "/w/fast",
+    kind: "full-access", state: "merged", run_state: "merged", actor: "cleanup", why: text, text, updated_at: 1e9,
+    release: { state: "held", carried_by: 6 } }] }, "files").runs;
+  const [[lane, row]] = mergedHome({ worktree: true, run });
+  assert.equal(lane, "done");
+  assert.doesNotMatch(row.meta, /held for later/);
+  assert.match(row.meta, /Awaiting release with PR #6/);
+  assert.equal(rowAction({ key: lane }, { item: { ...homeItem(null, true, run, []), requests: [] } }).step.kind, "tab");
 });
 test("release: a Done row says live, held or rolled back, by the run whose pull request it is", () => {
   const url = "https://github.com/me/r/pull/5", repos = [{ root: "/r", on: null, nwo: "me/r", tracks: [] }];

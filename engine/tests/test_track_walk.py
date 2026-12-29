@@ -598,7 +598,18 @@ def test_a_second_run_in_the_repository_with_a_held_change_goes_with_the_release
     [req] = [r for r in decisions.open_requests() if r["kind"] == "question"]
     assert req["run_card"] == card and "PR #5 is merged into main." in req["questions"][0]["text"]
     assert req["release"]["sha"] == "c5" and "c4" in [c["sha"] for c in req["release"]["changes"]]
+    carried = release.of(other)
+    assert carried["carried_by"] == 5
+    core.save_json(runs.run_dir(other) / "pr.json", {"at": s["clock"][0], "state": "merged", "number": 4, "url": URL.replace("/3", "/4")})
+    assert "PR #5" in seen(other, "merged", "cleanup")["text"]
     asked(card, release.NOW)
+    assert release.of(other)["carried_by"] == 5
+    rec = release.load("o/r")
+    target = next(c for c in rec["changes"] if c["number"] == 5)
+    # A merge queue can merge both in the same second. The request proves membership.
+    next(c for c in rec["changes"] if c["number"] == 4)["merged_at"] = target["merged_at"]
+    release.settle_asked("o/r", rec, target)
+    assert release.of(other)["carried_by"] == 5
     passes(s, 0)
     assert s["gh"].branches["production"][-1] == "c5"
     s["gh"].runs["c5"] = [deploy_run()]

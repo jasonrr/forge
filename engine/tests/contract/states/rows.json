@@ -2,6 +2,7 @@
   "full-access": [
     ["merged", "human"],
     ["merged", "nobody"],
+    ["merged", "cleanup"],
     ["not-released", null],
     ["releasing", "engine"],
     ["live", "cleanup"],

@@ -247,7 +247,8 @@ def recorded(rec, change):
                 commits = next((r["commits"] for r in rec.get("reverts", []) if r["sha"] == deploy["sha"]), [])
             if change["sha"] not in commits:
                 deploy = None
-    return {**change, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
+    carried_by = carrying_pr(rec, change) if change["state"] == "held" else None
+    return {**change, "carried_by": carried_by, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
             "deploy": deploy, "ci": (rec.get("ci") or {}).get(change["sha"])}
 
 
@@ -623,6 +624,27 @@ def carrier(rec, sha, standing=True):
         if req and not moved(rec, req) and sha in {e["sha"] for e in req["release"]["changes"]}:
             return req
     return None
+
+
+def carrying_pr(rec, change):
+    """The other PR whose release includes this held change, through the gap between a tap and begin_deploy."""
+    req = carrier(rec, change["sha"])
+    if req:
+        target = next((c for c in rec["changes"] if c["sha"] == req["release"]["sha"]), None)
+    else:
+        target = max((c for c in rec["changes"] if c.get("decision") == "release"),
+                     key=lambda c: c.get("merged_at") or "", default=None)
+        if target and target is not change:
+            # A standing request drops its id on settlement. An asked change keeps the exact list, even for tied merges.
+            commits = []
+            if target["state"] == "asked" and target.get("request"):
+                try:
+                    commits = [c["sha"] for c in decisions.load(target["request"])["release"]["changes"]]
+                except FileNotFoundError:
+                    pass
+            if change not in upto(rec, target, commits):
+                return None
+    return target["number"] if target and target["sha"] != change["sha"] else None
 
 
 def wanted(rec):
@@ -1648,7 +1670,7 @@ def public_change(change):
         return None
     deploy = change["deploy"] or {}
     run = deploy.get("failed_run") or deploy.get("run")  # the run that did not pass says why it is not live
-    return {"branch": change["branch"], "sha": change["sha"],
+    return {"branch": change["branch"], "sha": change["sha"], "carried_by": change.get("carried_by"),
             "state": "merged" if change["state"] == "asked" else change["state"],
             "deploy": (run or {}).get("url"), "live_at": change.get("live_at"),
             "ci": change.get("ci") if change["state"] in ("merged", "asked", "held") else None,
