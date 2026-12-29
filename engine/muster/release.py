@@ -247,7 +247,7 @@ def recorded(rec, change):
                 commits = next((r["commits"] for r in rec.get("reverts", []) if r["sha"] == deploy["sha"]), [])
             if change["sha"] not in commits:
                 deploy = None
-    carried_by = carrying_pr(rec, change) if change["state"] == "held" else None
+    carried_by = carrying_pr(rec, change) if change.get("state") == "held" else None
     return {**change, "carried_by": carried_by, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
             "deploy": deploy, "ci": (rec.get("ci") or {}).get(change["sha"])}
 
