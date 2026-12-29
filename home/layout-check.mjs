@@ -390,6 +390,14 @@ const PAGES = [...LISTS, ["assistant chat", "/assistant", [".assistant-page .cha
   // The fifth field "release": drawn from the release server's own port.
   ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger", '[name="code"]'], "working", "release"]];
 
+async function loaded(events) {
+  for (let i = 0; i < 200; i++) {
+    if (events.some((e) => e.method === "Page.loadEventFired")) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error("Chrome did not finish loading the page");
+}
+
 async function main() {
   const chrome = findChrome();
   if (!chrome) { console.log("layout-check: no Chrome found, skipped"); return require ? 1 : 0; }
@@ -409,7 +417,7 @@ async function main() {
         asks(label === "track asks chat");
         events.length = 0;
         await send("Page.navigate", { url: (origin === "release" ? releaseBase : base) + path });
-        for (let i = 0; i < 200 && !events.some((e) => e.method === "Page.loadEventFired"); i++) await new Promise((r) => setTimeout(r, 50));
+        await loaded(events);
         if (label === "open") { const more = "document.querySelector(" + JSON.stringify("[data-row*='t_live'] [data-open]") + ")"; await until("!!" + more); await run(more + "?.click()"); }
         const present = (sel) => "!!document.querySelector(" + JSON.stringify(sel) + ")";
         await until(must.map(present).join(" && "));
@@ -483,7 +491,7 @@ async function main() {
     }
   }
 
-  async function assistantWalk({ seeded, base, send, run, until }) {
+  async function assistantWalk({ seeded, base, events, send, run, until }) {
     const need = async (label, expression) => {
       await until(expression, 7000);
       if (!await run(expression)) lines.push(label + ": " + await run("document.body.innerText.slice(-300)"));
@@ -558,7 +566,9 @@ async function main() {
     await need("Assistant before a restart", "!!window.restart && " + marker("General test results"));
     await run(composer + ".value = 'Once';" + composer + ".form.requestSubmit(); window.restart()");
     if (!await run("!!window.sent && !document.querySelector('#toasts')?.textContent.includes('Home restarted.')")) lines.push("Home reloaded during Send");
+    events.length = 0;
     await run("window.sent?.()");
+    await loaded(events); // Evaluating the next check in the outgoing page can lose its answer to the reload.
     await need("An open page loads again after a restart without restoring sent text", "!window.__old && !!document.querySelector('#toasts')?.textContent.includes('Home restarted.') && " + composer + "?.value === ''");
   }
 
@@ -724,7 +734,7 @@ async function main() {
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     events.length = 0;
     await send("Page.navigate", { url: base + "/" });
-    for (let i = 0; i < 200 && !events.some((e) => e.method === "Page.loadEventFired"); i++) await new Promise((r) => setTimeout(r, 50));
+    await loaded(events);
     const click = (sel, text = "") => run("(() => { const e = [...document.querySelectorAll(" + JSON.stringify(sel) + ")].find((x) => x.textContent.includes(" + JSON.stringify(text) + ")); e?.click(); return !!e; })()");
     const step = async (what, sel, ready) => {
       if (sel[0] === "#repos a") await click(".hrepos");
@@ -2033,7 +2043,11 @@ async function check(chrome, walk) {
     await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error("DevTools socket failed")); });
     let id = 0; const wait = new Map(), events = [];
     ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } else events.push(d); };
-    const send = (method, params = {}, sessionId) => new Promise((r, j) => { wait.set(++id, (d) => (d.error ? j(new Error(method + ": " + d.error.message)) : r(d.result))); ws.send(JSON.stringify({ id, method, params, sessionId })); });
+    const send = async (method, params = {}, sessionId) => {
+      const reply = await new Promise((resolve) => { wait.set(++id, resolve); ws.send(JSON.stringify({ id, method, params, sessionId })); });
+      if (reply.error) throw new Error(method + ": " + reply.error.message);
+      return reply.result;
+    };
     const run = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
     const settle = () => run("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))"); // Preact's effects run after the next frame
     const until = async (cond, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms && !(await run(cond))) await new Promise((r) => setTimeout(r, 50)); };
