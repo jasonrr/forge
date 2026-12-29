@@ -662,6 +662,11 @@ async function main() {
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await send("Page.navigate", { url: base + "/" });
     await until("document.querySelectorAll('.hrow').length > 12");
+    const bare = "document.querySelector('[data-row$=bare] .hmore')";
+    await run(bare + ".click()");
+    await until("!!document.querySelector('.hopen .why')");
+    if (await run("document.querySelector('.hopen .acts').offsetTop > document.querySelector('.hopen .why').offsetTop")) lines.push("390: the short summary and Start should share a line");
+    await run(bare + ".click()");
     const counts = await run("[...document.querySelectorAll('.hgrp')].map((g) => g.querySelectorAll('.hrow').length).join()"), hold = async (what, key) => { for (const l of await run("(" + groupsHold + ")(" + JSON.stringify(counts) + "," + JSON.stringify(key) + ")")) lines.push("390 " + what + ": " + l); };
     const rowAt = (key) => "document.querySelector(\"[data-row='" + key + "']\")";
     const targets = await run("[...document.querySelectorAll('.hgrp:has(.hrow)')].flatMap((g) => { const l = [...g.querySelectorAll('.hrow:has([data-open])')]; return [l[0], l[l.length >> 1], l.at(-1), g.querySelector(\"[data-row*='t_live']\")].filter(Boolean).map((e) => e.dataset.row); })");
