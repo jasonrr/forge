@@ -1,6 +1,6 @@
 // Web Home: Home in a browser. A node:http server on 127.0.0.1 that draws the loader core's lanes as HTML. Design: docs/decisions/2026-12-06-web-home.md.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import http from "node:http";
 import { REMOVE_WARNING } from "./app/logic.js";
 import { terminalFor, openShell } from "./shell.js";
@@ -179,11 +179,13 @@ const SHELL = { "/settings": "Settings", "/": "Home", "/backlog": "Backlog", "/d
 const APP_FILES = ["settings.js", "theme.js", "icons.js", "logic.js", "taps.js", "chat.js", "views.js", "motion.js", "main.js"];
 // Home's own icon, for a tab and for Home installed as an app. icon-full.png has no margin or corners: the system cuts its shape.
 const ICONS = { "/app/icon.svg": "image/svg+xml", "/app/icon.png": "image/png", "/app/icon-full.png": "image/png" };
-const MANIFEST = JSON.stringify({ name: "Forge", id: "/", start_url: "/", display: "standalone", icons: [
+const MANIFEST = { id: "/", start_url: "/", display: "standalone", icons: [
   { src: "/app/icon.png", sizes: "512x512", type: "image/png" },
   { src: "/app/icon-full.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
-] });
+] };
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null, service = {}, repositories, probePort, readHome = fetchHome, readTerminal = () => "" }) {
+  const machine = service.name || hostname();
+  const manifest = JSON.stringify({ ...MANIFEST, name: `${machine} · Forge`, short_name: machine.split(".")[0] });
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   const machines = makeMachines({ links, read: readHome });
   // The message of a tap belongs to that tap. A POST that asked for JSON runs with a store of its own, so two at once never take each other's message; any other request uses `said`, the one-time line that the next page shows.
@@ -801,7 +803,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const appFile = method === "GET" ? /^\/app\/([a-z]+\.js)$/.exec(path)?.[1] : undefined;
     if (appFile && APP_FILES.includes(appFile)) return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./app/" + appFile, import.meta.url), "utf8") };
     if (method === "GET" && Object.hasOwn(ICONS, path)) return { status: 200, headers: { "content-type": ICONS[path] }, body: readFileSync(new URL("." + path, import.meta.url)) };
-    if (method === "GET" && path === "/manifest.webmanifest") return { status: 200, headers: { "content-type": "application/manifest+json" }, body: MANIFEST };
+    if (method === "GET" && path === "/manifest.webmanifest") return { status: 200, headers: { "content-type": "application/manifest+json" }, body: manifest };
     if (method === "GET" && path === "/favicon.ico") return { status: 204, body: "" }; // a browser asks for it on every load: no picture, and no 404 line in its log
     if (method === "GET" && path === "/home.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CSS };
     if (method === "GET" && path === "/chat.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CHAT_CSS };
