@@ -252,12 +252,19 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
       }
     } else toEnd();
     top = log.scrollTop;
-    if (restoring && caught) {
+    if (restoring && (copy || caught)) {
       const bottom = log.getBoundingClientRect().bottom;
       // Lazy pictures below the view may never load.
-      const waiting = [...log.querySelectorAll(".pic img")].some((img) =>
-        !img.naturalWidth && img.getClientRects().length && img.getBoundingClientRect().top <= bottom);
-      if (!waiting) finishRestore();
+      const waiting = [...(copy ?? chat).querySelectorAll(".pic img")].find((img) =>
+        img.naturalWidth === 0 && img.getClientRects().length && img.getBoundingClientRect().top <= bottom);
+      if (waiting && !waiting.complete) {
+        // Start even a distant picture above the reader. Keep the saved markup lazy.
+        Promise.resolve().then(() => {
+          waiting.loading = "eager";
+          waiting.loading = "lazy";
+        });
+      }
+      if (!waiting && caught) finishRestore();
     }
     ended = atEnd(log);
     showLatest(ended);

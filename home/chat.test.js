@@ -1333,8 +1333,10 @@ test("pictures in the saved copy and after ready leave history at the saved posi
     p.unmount();
     const q = p.mount();
     let at = 0, most = 330;
-    const img = { naturalWidth: 0, getClientRects: () => [{}], getBoundingClientRect: () => ({ top: -100, bottom: 100 }) };
-    q.log.querySelectorAll = () => [img];
+    let requested = false;
+    const img = { naturalWidth: 0, getClientRects: () => [{}], getBoundingClientRect: () => ({ top: -5000, bottom: -5000 }),
+      set loading(value) { if (value === "eager") requested = true; } };
+    q.byId.get("chat").querySelectorAll = () => [img];
     Object.defineProperty(q.log, "scrollTop", { get: () => at, set: (v) => { at = Math.min(v, most); } });
     await tick();
     assert.equal(at, 330);
@@ -1348,6 +1350,8 @@ test("pictures in the saved copy and after ready leave history at the saved posi
     q.ready();
     q.log.onscroll();
     assert.equal(at, 300);
+    await tick();
+    assert.ok(requested);
     if (move) { at = 120; q.log.onscroll(); }
     most = 600;
     img.naturalWidth = 200;
