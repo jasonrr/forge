@@ -38,6 +38,14 @@ export async function localFolders(fs, home, listFile) {
 
 export function createLoader(A) {
   const issueReads = new Set();
+  function filterWorktrees(root, on, data, keep) {
+    const worktrees = data.worktrees.filter(keep);
+    if (worktrees.length === data.worktrees.length) return;
+    const key = repoKey(on, root), saved = A.cache.get(key);
+    // A refresh may already have saved a different list before installing it in Home.
+    if (saved?.worktrees === data.worktrees) A.cache.set(key, { ...saved, worktrees });
+    data.worktrees = worktrees;
+  }
   return {
     force: false, warming: false,
     repos: [], found: { assigned: [], paused: [], merged: [] }, homeErr: null, hereErr: {}, meBy: {}, loaded: false, askedMuster: false, refreshing: false, issuesFor: {}, reads: {},
@@ -64,7 +72,9 @@ export function createLoader(A) {
     // A repo's last loadRepo result. Written only when it changed: setShared re-renders every mod and rewrites shared.json.
     saveRepo(root, on, d, base) {
       const v = { base, worktrees: d.worktrees, docs: d.docs, ages: d.ages, ahead: d.ahead, repoUrl: d.repoUrl, nwo: d.nwo, drafts: d.drafts }, k = repoKey(on, root);
-      if (JSON.stringify(A.cache.get(k)) !== JSON.stringify(v)) A.cache.set(k, v);
+      const saved = A.cache.get(k);
+      if (JSON.stringify(saved) !== JSON.stringify(v)) A.cache.set(k, v);
+      else d.worktrees = saved.worktrees;
     },
     // That snapshot as view data, joined with the cached PR lists, issue list and gh login (whatever their age), or null.
     snap(root, on) {
@@ -149,7 +159,7 @@ export function createLoader(A) {
           if (this.refreshing || !list.ok || !list.out) retry = true;
           if (!list.ok || !list.out) continue;
           const paths = new Set(parseWorktrees(list.out).map((w) => w.path));
-          data.worktrees = data.worktrees.filter((w) => paths.has(w.path));
+          filterWorktrees(root, on, data, (w) => paths.has(w.path));
         }
         reads.retryList = retry;
       }
@@ -214,8 +224,8 @@ export function createLoader(A) {
           const prev = this.repos.find((r) => r.root === root && r.on === on)?.data ?? emptyData();
           if (stale) { put({ root, on, data: prev, error: `can't reach ${on} — showing the last data` }); return; }
           const r = await this.loadRepo(root, on, prev);
-          put({ root, on, data: r.ok ? { ...r, prs: r.prs ?? prev.prs } : prev, error: r.ok ? r.prErr : r.error });
           if (r.ok) this.saveRepo(root, on, r, r.base);
+          put({ root, on, data: r.ok ? { ...r, prs: r.prs ?? prev.prs } : prev, error: r.ok ? r.prErr : r.error });
           if (!this.loaded) { this.repos = [...out]; call.changed(); } // very first load (no snapshot): show each repo as it arrives
         };
         const sinceDay = new Date(Date.now() - DONE_WINDOW_MS).toISOString().slice(0, 10);
@@ -273,7 +283,7 @@ export function createLoader(A) {
         // else it is drawn as an idle track with no run, also after the engine's sweep retired the run. Only a good read that began after the list was made counts: a worktree can be made again on that path.
         const e = A.cache.get(MUSTER + (on ?? "")), newer = !!e && !e.files?.error && e.at >= (data.seen ?? 0);
         const gone = new Set((newer ? mu?.runs ?? [] : []).filter((r) => r.worktreePresence === "removed").map((r) => r.worktree));
-        if (data.worktrees.some((w) => gone.has(w.path))) data.worktrees = data.worktrees.filter((w) => !gone.has(w.path));
+        if (gone.size) filterWorktrees(root, on, data, (w) => !gone.has(w.path));
         return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, files: e?.files, docs: data.docs, prs: data.prs, agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
       });
       const muster = Object.fromEntries([...new Set(["", ...this.repos.map((r) => r.on ?? "")])].map((m) => [m, this.musterOf(m || null)]).filter(([, v]) => v));
