@@ -69,12 +69,10 @@ export function createLoader(A) {
       return v;
     },
     // --- snapshots: paint the last known state at once, refresh behind it (stale-while-revalidate, every view) ---
-    // A repo's last loadRepo result. Written only when it changed: setShared re-renders every mod and rewrites shared.json.
+    // Keep each Git read distinct even when a recreated worktree has identical metadata.
     saveRepo(root, on, d, base) {
       const v = { base, worktrees: d.worktrees, docs: d.docs, ages: d.ages, ahead: d.ahead, repoUrl: d.repoUrl, nwo: d.nwo, drafts: d.drafts }, k = repoKey(on, root);
-      const saved = A.cache.get(k);
-      if (JSON.stringify(saved) !== JSON.stringify(v)) A.cache.set(k, v);
-      else d.worktrees = saved.worktrees;
+      A.cache.set(k, v);
     },
     // That snapshot as view data, joined with the cached PR lists, issue list and gh login (whatever their age), or null.
     snap(root, on) {
@@ -224,8 +222,8 @@ export function createLoader(A) {
           const prev = this.repos.find((r) => r.root === root && r.on === on)?.data ?? emptyData();
           if (stale) { put({ root, on, data: prev, error: `can't reach ${on} — showing the last data` }); return; }
           const r = await this.loadRepo(root, on, prev);
-          if (r.ok) this.saveRepo(root, on, r, r.base);
           put({ root, on, data: r.ok ? { ...r, prs: r.prs ?? prev.prs } : prev, error: r.ok ? r.prErr : r.error });
+          if (r.ok) this.saveRepo(root, on, r, r.base);
           if (!this.loaded) { this.repos = [...out]; call.changed(); } // very first load (no snapshot): show each repo as it arrives
         };
         const sinceDay = new Date(Date.now() - DONE_WINDOW_MS).toISOString().slice(0, 10);
