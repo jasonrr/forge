@@ -687,8 +687,9 @@ def unready(req, now=None, *, presence=None):
     if own:
         from . import track  # lazy: track imports this module lazily too
 
-        if (presence or track.record_presence(req["run_card"])) != "available":
-            return no(track.UNAVAILABLE, True)
+        presence = presence or track.record_presence(req["run_card"])
+        if why := track.presence_refusal(presence):
+            return no(why, presence != "unknown")
         if track.busy(req["run_card"], now):
             return no("the agent works on it", False)
     got = checks_file(req)
@@ -723,7 +724,7 @@ def unready_text(req, text, stop):
     if (req.get("run") or {}).get("kind") == "full-access":  # its text is one sentence (track.ask_merge): say the other one
         if stop["stuck"]:
             return f"The agent stopped, and {name} cannot merge: {stop['why']}. What should it do?"
-        return f"{name} is not ready to merge: {stop['why']}."
+        return f"{name} is not ready to merge: {stop['why'].rstrip('.')}."
     return f"**Not ready to merge:** {stop['why']}.\n\n{text}"
 
 
@@ -1434,8 +1435,8 @@ def _merge_locked(req, boot):
             stop("checks running" if verdict == "wait" else got and got["result"] or "the checks were not read yet",
                  refused=True)
             return
-    if own and track.record_presence(req["run_card"]) != "available":
-        stop(track.UNAVAILABLE, refused=True)
+    if own and (why := track.presence_refusal(track.record_presence(req["run_card"]))):
+        stop(why, refused=True)
         return
     stopping.check(req["run_card"])
     try:
@@ -1749,8 +1750,8 @@ def delivery_record(card, target=None, *, drain=True, presence=None):
             raise core.CommandError("The role's session evidence is still being read.")
         session = launcher.first_prompt_session(run["evidence_dir"], launch)
         return launch, launch.get("identity"), session
-    if (presence or track.record_presence(card)) != "available":
-        raise core.CommandError(track.UNAVAILABLE)
+    if why := track.presence_refusal(presence or track.record_presence(card)):
+        raise core.CommandError(why)
     if why := track.branch_refusal(run):
         raise core.CommandError(why)
     found = []
