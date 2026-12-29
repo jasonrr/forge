@@ -15,3 +15,4 @@ Use the session and release walks and Home's row and action tests. Follow the en
 ## Deviations
 
 - T1 commit 104ac676 — deviation: check recent approvals even before a replacement starts, since a confirmed dead process cannot answer and the sweep needs no second session lookup — not fixed: none
+- T2 commits 0c7ebedc and 59d83a0b — deviation: keep the standing request id in the existing request field through settlement because timestamps alone cannot distinguish tied merges — not fixed: none
