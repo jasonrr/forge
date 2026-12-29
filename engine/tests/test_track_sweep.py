@@ -1162,7 +1162,7 @@ def test_removed_sessions_end_before_retire_but_unavailable_stays(home, monkeypa
     assert journal_lines("ended")[0]["session"] == "s"
     first = track.sessions(CARD)[0]
     assert first["ended"] and first["state"] == "stopped" and not first.get("helper_asks")
-    assert retired_lines()[0]["live"] == 0
+    assert retired_lines()[0]["live"] == 1
 
 
 @pytest.mark.parametrize("evidence", [{"ended": True, "pid": 42}, {"gone": True, "unknown": True}])
@@ -1289,3 +1289,20 @@ def test_failed_owner_ps_is_unknown(run, monkeypatch, sample):
     track.gone(CARD, track.session_dir(CARD) / "a.json", NOW)
     assert not track.sessions(CARD)[0]["gone"]
     assert [line["why"] for line in journal_lines("unknown")] == [["ps-failed"]]
+
+
+@pytest.mark.parametrize("process,marked", [((False, "pid-dead"), True), ((False, "pid-reused"), True),
+                                             ((True, None), False), ((None, "ps-failed"), False)])
+def test_recent_approval_checks_only_a_proven_dead_process(run, monkeypatch, process, marked):
+    session("a", "asking", 5, ADDRESS, pid=42, started="then", session="old", ask={"kind": "approval"})
+    session("b", "working", 1, ADDRESS, pid=43, started="later", session="new")
+    monkeypatch.setattr(track, "process_status", lambda pid, started: process if pid == 42 else (True, None))
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert track.sessions(CARD)[0]["gone"] is marked
+
+
+def test_recent_other_question_keeps_its_wait(run, monkeypatch):
+    session("a", "asking", 5, ADDRESS, pid=42, started="then", ask={"kind": "question"})
+    monkeypatch.setattr(track, "process_status", lambda *args: (False, "pid-dead"))
+    sweep_with(monkeypatch, Mux())
+    assert not track.sessions(CARD)[0]["gone"]
