@@ -1185,12 +1185,24 @@ test("homeModel: a worktree that the engine calls removed is no idle track while
   const paths = (over, runs = [{ ...run, ...over }]) => { store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: [], runs, requests: [] } }); return L.homeModel().flatMap((g) => g.items).map((it) => it.path); };
   for (const over of [{ runState: "ended", actor: null }, { runState: "merged", actor: "cleanup", pr: pr.url }]) {
     L.repos = [{ root: "/r", on: null, data: { ...emptyData(), nwo: "o/r", prs: over.pr ? [pr] : [], worktrees: [{ path: "/r", branch: "main", main: true }, wt("/w/x", "feat/x"), wt("/w/y", "feat/y")] } }];
+    L.saveRepo("/r", null, L.repos[0].data, "origin/trunk");
+    L.saveHome();
     assert.deepEqual(paths(over).filter(Boolean), ["/w/y"], over.runState);
     assert.deepEqual(paths({}, []).filter(Boolean), ["/w/y"], over.runState + ", after the sweep retired the run"); // the older list must not bring it back
+    const restored = createLoader(A);
+    restored.seedHome();
+    assert.deepEqual(restored.homeModel().flatMap((g) => g.items.map((i) => i.path)).filter(Boolean), ["/w/y"]);
   }
   // A worktree made again on that path: the list is newer than the engine's read, or that read failed and kept the old runs.
   const again = (over) => { L.repos = [{ root: "/r", on: null, data: { ...emptyData(), nwo: "o/r", worktrees: [wt("/w/x", "feat/x")], ...over } }]; };
-  again({ seen: Date.now() + 1000 });
+  again({ seen: 1 });
+  L.saveRepo("/r", null, L.repos[0].data, "origin/trunk");
+  // A refresh saved an identical replacement before it finished loading the other repos.
+  const replacement = { ...structuredClone(L.repos[0].data), seen: Date.now() + 1000 };
+  L.saveRepo("/r", null, replacement, "origin/trunk");
+  assert.deepEqual(paths({ runState: "ended" }).filter(Boolean), []);
+  assert.deepEqual(L.snap("/r", null).data.worktrees.map((w) => w.path), ["/w/x"]);
+  L.repos[0].data = replacement;
   assert.deepEqual(paths({ runState: "ended", actor: null }).filter(Boolean), ["/w/x"]);
   again({ seen: 1 }); store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: [], runs: [{ ...run, runState: "ended", actor: null }], requests: [], error: "no answer" } });
   assert.deepEqual(L.homeModel().flatMap((g) => g.items).map((it) => it.path), ["/w/x"]);
@@ -1219,8 +1231,10 @@ test("retirement between polls rereads git even after an omission and a failed l
   assert.equal(row(), undefined);
   L.repos = [{ root: "/r", on: null, data }];
   L.refreshing = false;
+  L.saveRepo("/r", null, data, "origin/trunk");
   await poll();
   assert.equal(row(), undefined);
+  assert.deepEqual(L.snap("/r", null).data.worktrees, []);
 });
 
 test("retained Full access cards and dirty files survive a repository snapshot", async () => {
