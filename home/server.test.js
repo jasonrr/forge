@@ -4,7 +4,7 @@ import net from "node:net";
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp, gate, serve, muxes, pickTerminal, linksOf, agentOf, otherOrigin, CSP, RELEASE_CSP } from "./server.js";
 import { esc, link, post, reqOf, confirmPage } from "./page.js";
@@ -440,6 +440,17 @@ test("the shell links a manifest and icons, and each file they name is served wi
     assert.equal(r.status, 200, src);
     assert.equal(r.headers["content-type"], src.endsWith(".svg") ? "image/svg+xml" : "image/png");
     if (sizes) assert.equal(`${r.body.readUInt32BE(16)}x${r.body.readUInt32BE(20)}`, sizes); // the PNG's own size
+  }
+});
+
+test("installed Homes use their own service hostname, falling back to the local hostname", async () => {
+  for (const name of ["studio.example.ts.net", "laptop.example.ts.net", ""]) {
+    const app = mk(fakeCore(), { service: { name } });
+    const { body } = await app(rq({ path: "/manifest.webmanifest" }));
+    const machine = name || hostname();
+    const manifest = JSON.parse(body);
+    assert.equal(manifest.name, `${machine} · Forge`);
+    assert.equal(manifest.short_name, machine.split(".")[0]);
   }
 });
 
