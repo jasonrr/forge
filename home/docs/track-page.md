@@ -20,7 +20,9 @@ What stands in place of the track while it loads, when its load failed, when it 
 
 While the person sees less than 640 px of height (`low`, from `visualViewport`: a phone held sideways, or its keyboard is up), the narrow header makes room for Chat and the field keeps its full width as it grows.
 
-The page ends above a phone's keyboard (`--kb`). The track fills the window; the composer ends above the persistent navigation bar. `layout-check.mjs` checks the scroll owners and controls.
+The closed status stays on one centered line with a 44 px disclosure target; its expanded detail uses the available row width.
+
+The page ends above a phone's keyboard (`--kb`). The track fills the window; the glass composer and persistent navigation float over the log. The centered metadata sits beneath the input, and the log leaves enough room to reach its last content above the controls. `layout-check.mjs` checks the scroll owners and controls.
 
 Design: `docs/decisions/2026-12-28-compact-track.md`.
 

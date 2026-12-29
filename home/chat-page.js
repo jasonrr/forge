@@ -397,12 +397,13 @@ export const chatTab = ({ place, relay }) => {
   const normal = `Message ${place.assistant ? "the assistant" : relay.kind}…${term && c.hint ? " " + c.hint : ""}`, ph = off ?? normal;
   const dis = off === null ? "" : " disabled", working = relay.state === "working";
   const stopOff = working && !c?.stop ? "" : " disabled";
+  const meta = `<div class="chatmeta">${metaPiece(chatState(relay)).html}<span class="mono" id="reconnecting" role="status" hidden>Reconnecting…</span></div>`;
   const intro = place.assistant === "general" ? "Ask about connected projects, request a test, or say “Start Sandboxed in owner/repo: #123” to start work." : place.assistant ? "Ask about this run or ask the assistant to contact the worker." : term ? EMPTY.chatTextTerm : EMPTY.chatText(relay.kind);
   return `<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>${esc(EMPTY.chatTitle)}</h3><p>${esc(intro)}</p></div><div id="chat" class="chat" data-chat="${esc(relay.id)}"></div>${liveHtml("")}<div id="decision"></div></div>
 <button type="button" id="latest" class="jump" hidden>Jump to latest</button>
 <div class="compose"><p class="said bad" id="said" role="status" hidden></p><div id="queued" class="qlist"></div>${statusHtml(relay.state, relay.why, term ? tp : place)}
 <form id="interrupt" hidden method="post" action="/chat/stop">${hidden(place)}</form>
-<div class="chatmeta">${metaPiece(chatState(relay)).html}<span class="mono" id="reconnecting" role="status" hidden>Reconnecting…</span></div>
+${place.assistant === "general" ? meta : ""}
 <div id="answer"></div>
 <div class="shell"><form method="post" action="/chat/send">${hidden(place)}<div id="thumbs" class="thumbs" role="list" hidden></div><div class="entry" id="entry">
 <button type="button" class="attach" aria-label="Add pictures"${off === null ? "" : " hidden"} popovertarget="images">${svg('<path d="M12 5v14M5 12h14"/>', "", 20)}</button>
@@ -411,6 +412,7 @@ export const chatTab = ({ place, relay }) => {
 <button class="round" title="Send" aria-label="Send" disabled${working ? " hidden" : ""}>${I.up}</button>
 <button id="stop" class="round" form="interrupt" aria-label="Stop"${stopOff}${working ? "" : " hidden"}></button>
 <button form="openagent" class="toagent" hidden>${OPEN_AGENT}</button></div></form><p class="hints whyoff" hidden></p></div>
+${place.assistant === "general" ? "" : meta}
 <input type="file" hidden accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Add pictures" id="files">
 <div id="images" popover><button type="button" id="choose" autofocus>${I.image} Choose images</button><small>Or paste or drop images here</small></div>
 <div id="options" popover><button type="button" class="keys" id="keys" data-send-toggle title="Change the key that sends"><span data-k="enter"><kbd>Enter</kbd> sends</span><span data-k="mod" hidden><kbd>⌘</kbd> <kbd>Enter</kbd> sends</span></button><small><kbd>Shift</kbd> <kbd>Enter</kbd> new line</small>
