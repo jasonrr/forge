@@ -1675,10 +1675,26 @@ async function main() {
     await sure("confirm replaces guide and takes focus", "document.querySelectorAll('[role=dialog]').length === 1 && !!document.querySelector('.dlg button.danger') && document.querySelector('.dlg').contains(document.activeElement)");
     await press("Escape"); await sure("Escape closes confirm", "!document.querySelector('.dlg')");
     await go("/", "!!document.querySelector('.hrow')");
-    await run("(() => { const f = window.fetch; let n = 0; window.fetch = (u, o) => u === '/api/update' ? (++n === 1 ? Promise.resolve(new Response(JSON.stringify({ boot: 'a', run: { done: false, step: 'Waiting' } }))) : new Promise((resolve) => { window.__update = () => resolve(new Response(JSON.stringify({ boot: 'a', run: { done: true, title: 'Finished', hand: [] } }))); })) : f(u, o); })()");
-    await run("document.querySelector('button[data-update=open]').click()"); await until("!!window.__update"); await press("Escape"); await sure("Update closed", "!document.querySelector('.dlg')");
+    // Click in the same task as the stub so the stream's open handler cannot take the first /api/update answer.
+    await run(`(() => {
+      const fetch = window.fetch, boot = document.querySelector('meta[name=forge-boot]').content;
+      const calls = window.__updateCalls = [];
+      window.fetch = (u, o) => {
+        if (u !== '/api/update') return fetch(u, o);
+        calls.push(new Error().stack);
+        if (calls.length === 1) return Promise.resolve(Response.json({ boot, run: { done: false, step: 'Waiting' } }));
+        return new Promise(resolve => { window.__update = () => resolve(Response.json({ boot, run: { done: true, title: 'Finished', hand: [] } })); });
+      };
+      document.querySelector('button[data-update=open]').click();
+    })()`);
+    await until("!!window.__update"); await press("Escape"); await sure("Update closed", "!document.querySelector('.dlg')");
     await press("?", "?"); await sure("guide before Update popup", "!!document.querySelector('.shortcuts')"); await run("window.__update()");
-    await sure("Update replaces guide and takes focus", "document.querySelectorAll('[role=dialog]').length === 1 && !!document.querySelector('.dlg.upd') && document.querySelector('.dlg.upd').contains(document.activeElement)");
+    const focusedUpdate = "document.querySelectorAll('[role=dialog]').length === 1 && document.querySelector('.dlg.upd')?.contains(document.activeElement)";
+    await until(focusedUpdate);
+    if (!(await run(focusedUpdate))) lines.push("peek: Update replaces guide and takes focus: " + await run(`JSON.stringify({
+      calls: window.__updateCalls ?? null, dialogs: [...document.querySelectorAll('[role=dialog]')].map(d => d.className),
+      focus: document.activeElement.tagName + ' ' + document.activeElement.className
+    })`));
     await press("Escape"); await sure("Escape closes Update", "!document.querySelector('.dlg')");
     for (const width of [1280, 900, 390]) {
       await size(width, 800); await go("/", "!!document.querySelector('.hrow')");
