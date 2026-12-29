@@ -7,7 +7,8 @@ import { savedMap, savedChats } from "./taps.js";
 const WAIT = 5000; // ms between two reopenings of the stream by itself
 const AGAIN = 1500; // ms before a picture that failed is asked for once more
 const SAVE = 3000; // ms between two savings of a chat that changes
-const questionTop = (log) => { const slot = log.querySelector("#decision"); return slot?.firstElementChild && slot.offsetHeight > log.clientHeight ? slot.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop : null; };
+export const visibleLogHeight = (log) => log.clientHeight - (parseFloat(log.parentElement?.style.getPropertyValue("--chat-controls")) || 0);
+const questionTop = (log) => { const slot = log.querySelector("#decision"); return slot?.firstElementChild && slot.offsetHeight > visibleLogHeight(log) ? slot.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop : null; };
 // Allow fractional pixels, but respect even a short scroll into history or a question.
 const atEnd = (log) => {
   if (log.scrollHeight - log.scrollTop - log.clientHeight <= 1) return true;
@@ -122,6 +123,13 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     (id.startsWith("q-") ? queued : chat).append(div.firstElementChild);
   };
 
+  const compose = root.querySelector(".track:not(.assistant-page) .compose");
+  const measure = () => {
+    if (!compose?.offsetHeight) return;
+    const covered = log.getBoundingClientRect().bottom - compose.getBoundingClientRect().top;
+    chatbox.style.setProperty("--chat-controls", covered + "px");
+  };
+  measure(); // The first question can arrive before ResizeObserver runs.
   const toEnd = () => { if (restoring) return; log.scrollTop = questionTop(log) ?? log.scrollHeight; latest.hidden = true; };
   // A reader at the end of the log stays there when a picture loads late. Asked after the load, the log is taller and nobody is at its end, so the scroll keeps it: only a move up leaves the end.
   let ended = atEnd(log), top = log.scrollTop;
@@ -130,7 +138,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     const slot = el("decision");
     if (edge || !slot?.firstElementChild) { latest.hidden = edge; return; }
     const r = slot.getBoundingClientRect(), rect = log.getBoundingClientRect();
-    latest.hidden = r.top < rect.bottom && r.bottom > rect.top;
+    latest.hidden = r.top < rect.top + visibleLogHeight(log) && r.bottom > rect.top;
   };
   log.onscroll = () => {
     if (!log.clientHeight || view.hidden) return;
@@ -164,14 +172,16 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     else finish();
   };
 
-  // What takes room under the log (a reason, a keyboard) leaves a reader at its end there: at the end for the height before.
+  // Keep a reader at the end as the composer or the window changes.
   let high = log.clientHeight;
   const sized = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
-    const was = high;
+    const atTail = Math.abs(log.scrollHeight - log.scrollTop - high) <= 1;
     high = log.clientHeight;
-    if (high && !restoring && Math.abs(log.scrollHeight - log.scrollTop - was) <= 1) log.scrollTop = log.scrollHeight;
+    measure();
+    if (high && !restoring && atTail) log.scrollTop = log.scrollHeight;
   }) : null;
   sized?.observe(log);
+  if (compose) sized?.observe(compose);
 
   view.drawCard = (card) => {
     const slot = el("decision"), before = slot.textContent;

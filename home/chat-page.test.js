@@ -367,7 +367,7 @@ test("the tab: the log scrolls in its own box, with an empty invite, the key swi
   assert.ok(h.includes('<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>No message yet</h3><p>Tell claude what to do on this track.</p></div><div id="chat" class="chat" data-chat="a"></div><div id="live" role="status" hidden>'));
   assert.ok(h.includes('<button type="button" class="keys" id="keys" data-send-toggle title="Change the key that sends"><span data-k="enter"><kbd>Enter</kbd> sends</span><span data-k="mod" hidden>'), "one toggle, one choice shown");
   assert.ok(h.includes("<kbd>Shift</kbd> <kbd>Enter</kbd> new line") && !h.includes("Enter sends</button>"));
-  assert.match(h, /id="meta">claude<\/span>.*aria-label="Chat options".*popover.*End session/s);
+  assert.match(h, /aria-label="Chat options".*id="meta">claude<\/span>.*popover.*End session/s);
   assert.ok(!CHAT_CSS.includes(".shell .acts"));
   assert.ok(CHAT_CSS.includes("@scope (.chatbox) {") && /^:root\{/.test(CHAT_CSS) && !CHAT_CSS.includes("position:sticky;bottom:0"));
   assert.ok(CHAT_CSS.includes("field-sizing:content") && CHAT_CSS.includes("#nomsg:has(+ .chat:not(:empty)){display:none}"));

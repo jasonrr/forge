@@ -2,7 +2,7 @@
 import { html, render, useState, useEffect, useLayoutEffect } from "../vendor/htm-preact.mjs";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, answered, docTooBig, afterSave, docKeep, matches, leftPlace, covered, startKey, startDrafts, startFill, startChoose, startBody, startSaid, takeable, pairsOf, withPicture, elsewhere, unanswered, UNREACHED, isList, placeOf, listRoute, underOf, filterOf, talliesOf, themeOf, titleOf as listTitle, named, leftAs, shownAt, swapped, WIDTHS, widthAt, openOf, frameOf, toClosed, toPeek, toggled, SCROLLS, onlyEdit, selectedOf, rowAt, toTab, trackScreen, chatShown, streamOf, actsHere, screenOf, removeAsk, removeWords } from "./logic.js";
 import { Assistant, Lists, Toasts, Confirm, Start, UpdateBox, Shortcuts } from "./views.js";
-import { drafts as chatDrafts, waitForChatPosts, pastedFrom, uploadPicture } from "./chat.js";
+import { visibleLogHeight, drafts as chatDrafts, waitForChatPosts, pastedFrom, uploadPicture } from "./chat.js";
 import { tapsOf, held, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
 import { look, play } from "./motion.js";
 
@@ -838,7 +838,7 @@ function App() {
       if (e.target.matches?.(".hlist")) scrolled = { at: listAt(), top: e.target.scrollTop };
       const track = e.target.closest?.(".track"), owner = track?.classList.contains("talks") ? track.querySelector(".clog") : track?.classList.contains("t-overview") && track.clientWidth < 860 ? track.querySelector(".tbd") : track?.querySelector(".tpane:not(.chatheld)");
       if (owner !== e.target || track.contains(document.activeElement?.closest("input, textarea"))) return;
-      const slot = owner.querySelector("#decision"), question = slot?.firstElementChild && slot.offsetHeight > owner.clientHeight && slot.getBoundingClientRect().top - owner.getBoundingClientRect().top < 40;
+      const slot = owner.querySelector("#decision"), question = slot?.firstElementChild && slot.offsetHeight > visibleLogHeight(owner) && slot.getBoundingClientRect().top - owner.getBoundingClientRect().top < 40;
       const chat = owner.classList.contains("clog"), compact = track.classList.contains("compact");
       const top = owner.scrollTop, height = owner.clientHeight;
       const distance = chat ? owner.scrollHeight - top - height : top;

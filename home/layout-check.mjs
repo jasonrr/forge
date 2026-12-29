@@ -967,17 +967,25 @@ async function main() {
         return overflow;
       }) + ")()");
       if (placeholderOverflow > 0) lines.push("chat " + size9 + ": the empty message field scrolls by " + placeholderOverflow + " px");
+      await settle(); // Open agent and the placeholder can resize the composer after mount.
       if (mobile) for (const fault of await run("(" + (() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect(), label = document.querySelector("#reconnecting");
         const height = box("#log").height, faults = [];
-        const nav = document.querySelector(".track .tabs"), bottom = nav.checkVisibility() ? nav.getBoundingClientRect().top : innerHeight;
-        if (bottom - box(".shell").bottom > 11) faults.push("extra space below the reply field");
+        if (box(".chatmeta").top < box(".shell").bottom || getComputedStyle(document.querySelector(".chatmeta")).textAlign !== "center") faults.push("metadata is not centered below the reply field");
+        if (box("#log").bottom < box(".tabs").bottom - 1) faults.push("transcript does not extend behind navigation");
+        if (getComputedStyle(document.querySelector(".shell")).backdropFilter === "none") faults.push("reply field has no glass");
+        const shell = document.querySelector(".shell"), tabs = document.querySelector(".tabs"), log = document.querySelector("#log");
+        if (getComputedStyle(tabs).backdropFilter === "none") faults.push("navigation has no glass");
+        if (getComputedStyle(document.querySelector("#meta")).fontSize !== "11px") faults.push("metadata is not 11px");
+        const end = document.createElement("div"); end.textContent = "END"; log.append(end); log.scrollTop = log.scrollHeight;
+        if (end.getBoundingClientRect().bottom > shell.getBoundingClientRect().top + 1) faults.push("end content is under the controls");
+        end.remove();
         label.hidden = false;
         if (box("#log").height !== height || box("#meta").top !== box("#reconnecting").top) faults.push("connection status takes a separate line");
         label.hidden = true;
         return faults;
       }) + ")()")) lines.push("chat " + size9 + ": " + fault);
-      const wrong = await run("(() => { const s = document.querySelector('.compose .round').getBoundingClientRect(), o = document.querySelector('.toagent').getBoundingClientRect(), c = document.querySelector('.compose').getBoundingClientRect(), k = document.querySelector('.chatmeta').getBoundingClientRect(), nav = document.querySelector('.track .tabs'), bottom = nav.checkVisibility() ? nav.getBoundingClientRect().top : innerHeight; return [c.right > innerWidth + 0.5 && 'the chat box ends outside the window', k.height > 48 && 'metadata wraps', !" + shown9 + " && 'Open agent is not drawn', o.left < s.right && 'Open agent is not right of Send', o.right > innerWidth + 0.5 && 'Open agent ends outside the window', Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send', Math.abs(c.bottom - bottom) > 1 && 'the chat box does not end above navigation'].filter(Boolean).join(', '); })()");
+      const wrong = await run("(() => { const s = document.querySelector('.compose .round').getBoundingClientRect(), o = document.querySelector('.toagent').getBoundingClientRect(), c = document.querySelector('.compose').getBoundingClientRect(), k = document.querySelector('.chatmeta').getBoundingClientRect(), nav = document.querySelector('.track .tabs'), bottom = nav.checkVisibility() ? nav.getBoundingClientRect().top : innerHeight; return [c.right > innerWidth + 0.5 && 'the chat box ends outside the window', k.height > 48 && 'metadata wraps', !" + shown9 + " && 'Open agent is not drawn', o.left < s.right && 'Open agent is not right of Send', o.right > innerWidth + 0.5 && 'Open agent ends outside the window', Math.abs(s.top + s.bottom - o.top - o.bottom) > 4 && 'Open agent is not on the line of Send', Math.abs(c.bottom - bottom) > 1 && 'the chat box overlaps navigation'].filter(Boolean).join(', '); })()");
       if (wrong) lines.push("chat " + size9 + ": " + wrong);
       if (!beside) for (const l of await run("(" + inPage + ")(" + width + ",'track plan chat')")) lines.push("chat " + size9 + ": " + l);
       for (const [button, menu, side] of [["#more", "options", "right"], [".attach", "images", "left"]]) {
@@ -1399,7 +1407,7 @@ async function main() {
     await run("document.activeElement.blur(); document.querySelector('#log').scrollTop = document.querySelector('#log').scrollHeight"); await settle();
     await run("document.querySelector('#log').scrollTop = 0"); await settle();
     if (!(await run("document.querySelector('.track').classList.contains('compact')"))) lines.push("peek: scrolling into history did not compact the header");
-    if (!(await run("(() => { const a = document.querySelector('.tabs').getBoundingClientRect(), b = document.querySelector('.tbd').getBoundingClientRect(); return a.top >= b.bottom - 1; })()"))) lines.push("peek: compact navigation is not below the view");
+    if (!(await run("(() => { const a = document.querySelector('.tabs').getBoundingClientRect(), b = document.querySelector('.compose').getBoundingClientRect(); return Math.abs(a.top - b.bottom) < 1; })()"))) lines.push("peek: compact navigation is not below the composer");
     await run("document.querySelector('[data-question]').click()"); await settle();
     if (!(await run("(() => { const q = document.querySelector('#decision .tfo'), l = document.querySelector('#log'), top = q.getBoundingClientRect().top, box = l.getBoundingClientRect(); return q.open && top >= box.top - 2 && top < box.bottom; })()"))) lines.push("peek: Needs you did not reveal the question in the log");
     const last = options + "[" + options + ".length - 1]";
@@ -1427,6 +1435,7 @@ async function main() {
     await go("/?peek=/w/feat-x&tab=chat", "!!document.querySelector('.track.peek #decision button[name=text]')");
     await reveal();
     if (!(await run("(() => { const l = document.querySelector('#log'), q = l.querySelector('.tfo'), buttons = [...q.querySelectorAll('button[name=text]')]; return q.open && buttons.length === 4 && buttons.every(b => b.getBoundingClientRect().width >= b.parentElement.getBoundingClientRect().width - 2) && !document.querySelector('.track .tpane:not(:has(.chatbox)) .tfo'); })()"))) lines.push("peek: the question and its full-width choices do not share the chat log");
+    if (!(await run("(() => { const l = document.querySelector('#log'), b = [...l.querySelectorAll('#decision button[name=text]')].at(-1); l.scrollTop = l.scrollHeight; const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2)); })()"))) lines.push("peek: the final question action is covered");
     const command = "Bash: set -e\n" + "echo line\n".repeat(40) + "echo <tail>";
     Object.assign(seeded.run, { reply: false, ask: undefined, approve: { text: command, id: "long" } });
     await seeded.hooks.onChange();
@@ -1440,8 +1449,6 @@ async function main() {
       const track = document.querySelector(".track"), nav = track?.querySelector(".tabs"), faults = [];
       if (!track || !nav) return ["track or navigation missing"];
       if (track.clientWidth < 860) {
-        const nb = nav.getBoundingClientRect(), body = track.querySelector(".tbd").getBoundingClientRect();
-        if (nb.top < body.bottom - 1) faults.push("navigation overlaps the view");
         for (const a of nav.querySelectorAll("a")) {
           const b = a.getBoundingClientRect(), hit = document.elementFromPoint((b.left+b.right)/2, (b.top+b.bottom)/2);
           if (b.width < 44 || b.height < 44 || !a.contains(hit) || !a.querySelector("svg") || !a.querySelector("small")) faults.push("destination is not reachable: " + a.textContent);

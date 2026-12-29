@@ -35,3 +35,5 @@ Settings keeps the section rail and the current article independently scrollable
 Track uses the approved compact layout in `docs/decisions/2026-12-28-compact-track.md`: 330 px Overview at 860 px track width, labeled bottom navigation and scrollable sheets below it, with the question after Chat or first without it.
 
 The Home and Settings viewport grids apply the top safe-area inset once at every width, including the rail. Zero inset leaves their ordinary spacing intact.
+
+Track's composer and navigation use the Home glass treatment, with opaque surfaces when reduced transparency or higher contrast is requested. The chat log scrolls behind them and reserves room at the end for both controls.
