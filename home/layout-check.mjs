@@ -1204,13 +1204,14 @@ async function main() {
     const p = await mid(".ftok[data-row*='c9'] .htt");
     await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...p });
     if ((await mid(".ftok[data-row*='c9'] .htt")).y !== p.y) lines.push("floor: revealing the action moved the title under the pointer");
-    await clickAt(p, 1); await sure("a click on a title of the Floor", "document.querySelector('.track.peek')?.getBoundingClientRect().right <= innerWidth && !!document.querySelector('.floor')"); // the peek has slid in
+    const peekInPlace = "document.querySelector('.track.peek')?.getBoundingClientRect().right <= innerWidth && !!document.querySelector('.floor')";
+    await clickAt(p, 1); await sure("a click on a title of the Floor", peekInPlace);
     if (!(await run("!!document.elementFromPoint(" + p.x + ", " + p.y + ").closest('.track')"))) lines.push("floor: the peek does not stand where the title was, so the walk of the second click proves nothing");
     const submit = ".track form button:not(:disabled)"; await sure("a button of the peek that submits", "!!document.querySelector('" + submit + "')?.checkVisibility()");
     const q = await mid(submit); await clickAt(q, 2); if (await run("__sent || __posts.length || !location.search.includes('peek=')")) lines.push("floor: the second click of a double click presses the button that came under it");
     await clickAt(q, 1); await sure("a click of its own presses it", "__sent === 1");
     // The same for a choice of a request, whose label is no button: the second click of a double click on a title does not pick it.
-    await go("/?view=floor", "!!document.querySelector('.ftok')"); await clickAt(await mid(".ftok[data-row*='c9'] .htt"), 1); await sure("the peek, for the label", "!!document.querySelector('.track.peek')"); await settle();
+    await go("/?view=floor", "!!document.querySelector('.ftok')"); await clickAt(await mid(".ftok[data-row*='c9'] .htt"), 1); await sure("the peek, for the label", peekInPlace);
     await run("document.querySelector('.track').insertAdjacentHTML('afterbegin', '<label id=probe style=\\'display:block\\'><input type=radio> A choice</label>')");
     const at4 = await mid("#probe"); await clickAt(at4, 2); if (await run("document.querySelector('#probe input').checked")) lines.push("floor: the second click of a double click picks the choice that came under it");
     await clickAt(at4, 1); await sure("a click of its own picks it", "document.querySelector('#probe input').checked"); asks(false); seeded.run.phase = "build"; await seeded.hooks.onChange(); await go("/?view=floor", "!!document.querySelector('.ftok')");
