@@ -545,8 +545,21 @@ async function main() {
     // A page left open through a restart of Home has the stylesheet and the app of the old code. When its stream opens again and another server answers, it loads again by itself.
     await send("Page.navigate", { url: base });
     await need("Home before a restart", "!!document.querySelector('.hviews [data-view=assistant]')");
-    await run("(() => { const f = window.fetch; window.fetch = (u, o) => u === '/api/update' ? Promise.resolve(new Response(JSON.stringify({ boot: 'another', off: null, run: null }))) : f(u, o); window.__old = true; document.querySelector('.hviews [data-view=assistant]').click(); })()"); // another view opens another stream, and another server answers it
-    await need("An open page loads again after a restart", "!window.__old && !!document.querySelector('#toasts')?.textContent.includes('Home restarted.')");
+    await run(`(() => {
+      const f = window.fetch;
+      window.fetch = (u, o) => {
+        if (u === '/api/update') return new Promise(resolve => { window.restart = () => resolve(Response.json({ boot: 'another' })); });
+        if (String(u).endsWith('/chat/send')) return new Promise(resolve => { window.sent = () => resolve(Response.json({ ok: true })); });
+        return f(u, o);
+      };
+      window.__old = true;
+      document.querySelector('.hviews [data-view=assistant]').click();
+    })()`);
+    await need("Assistant before a restart", "!!window.restart && " + marker("General test results"));
+    await run(composer + ".value = 'Once';" + composer + ".form.requestSubmit(); window.restart()");
+    if (!await run("!!window.sent && !document.querySelector('#toasts')?.textContent.includes('Home restarted.')")) lines.push("Home reloaded during Send");
+    await run("window.sent?.()");
+    await need("An open page loads again after a restart without restoring sent text", "!window.__old && !!document.querySelector('#toasts')?.textContent.includes('Home restarted.') && " + composer + "?.value === ''");
   }
 
   // The rows of another machine (--link), with a long title: its name is in sight in each view, and its title leads to its own Home.
