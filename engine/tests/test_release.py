@@ -855,6 +855,18 @@ def test_release_now_saves_the_decision_and_ends_the_request(shipped):
     assert release.load("o/r") == before
 
 
+def test_standing_release_keeps_a_carried_run_through_settlement(shipped):
+    held(shipped, "t_1", 7)
+    held(shipped, "t_2", 9, "Import CSV")
+    rec = release.load("o/r")
+    for c in rec["changes"]:
+        c["merged_at"] = "2026-12-28T20:00:00Z"
+    answer(rec["standing"], release.NOW)
+    release.settle_standing("o/r", rec)
+    assert release.of("t_1")["carried_by"] == 9
+    assert release.of("t_2")["carried_by"] is None
+
+
 def test_release_now_on_the_standing_request_names_one_change(shipped):
     held(shipped, "t_1", 7)
     held(shipped, "t_2", 9, "Import CSV")

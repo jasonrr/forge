@@ -630,21 +630,19 @@ def carrying_pr(rec, change):
     """The other PR whose release includes this held change, through the gap between a tap and begin_deploy."""
     req = carrier(rec, change["sha"])
     if req:
-        target = next((c for c in rec["changes"] if c["sha"] == req["release"]["sha"]), None)
-    else:
-        target = max((c for c in rec["changes"] if c.get("decision") == "release"),
-                     key=lambda c: c.get("merged_at") or "", default=None)
-        if target and target is not change:
-            # A standing request drops its id on settlement. An asked change keeps the exact list, even for tied merges.
-            commits = []
-            if target["state"] == "asked" and target.get("request"):
-                try:
-                    commits = [c["sha"] for c in decisions.load(target["request"])["release"]["changes"]]
-                except FileNotFoundError:
-                    pass
-            if change not in upto(rec, target, commits):
-                return None
-    return target["number"] if target and target["sha"] != change["sha"] else None
+        return next((c["number"] for c in rec["changes"]
+                     if c["sha"] == req["release"]["sha"] and c["sha"] != change["sha"]), None)
+    # Settlement closes the request before deployment. Only its list proves membership for tied merges.
+    for target in rec["changes"]:
+        if target.get("decision") != "release" or not target.get("request") or target["sha"] == change["sha"]:
+            continue
+        try:
+            req = decisions.load(target["request"])
+        except FileNotFoundError:
+            continue
+        if not moved(rec, req) and any(c["sha"] == change["sha"] for c in req["release"]["changes"]):
+            return target["number"]
+    return None
 
 
 def wanted(rec):
@@ -843,7 +841,7 @@ def settle_standing(repo, rec):
     if value == NOW:
         change = next((c for c in rec["changes"] if c["sha"] == req["release"]["sha"]), None)
         if change and change["state"] == "held" and not moved(rec, req):
-            change["decision"] = "release"
+            change.update(decision="release", request=req["id"])
             save(rec)
             decisions.transition(req["id"], ("answered",), "done",
                                  outcome=RELEASING.format(branch=rec["branch"], base=rec["base"], n=change["number"]))
