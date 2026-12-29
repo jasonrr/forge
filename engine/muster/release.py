@@ -247,7 +247,8 @@ def recorded(rec, change):
                 commits = next((r["commits"] for r in rec.get("reverts", []) if r["sha"] == deploy["sha"]), [])
             if change["sha"] not in commits:
                 deploy = None
-    return {**change, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
+    carried_by = carrying_pr(rec, change) if change.get("state") == "held" else None
+    return {**change, "carried_by": carried_by, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
             "deploy": deploy, "ci": (rec.get("ci") or {}).get(change["sha"])}
 
 
@@ -625,6 +626,25 @@ def carrier(rec, sha, standing=True):
     return None
 
 
+def carrying_pr(rec, change):
+    """The other PR whose release includes this held change, through the gap between a tap and begin_deploy."""
+    req = carrier(rec, change["sha"])
+    if req:
+        return next((c["number"] for c in rec["changes"]
+                     if c["sha"] == req["release"]["sha"] and c["sha"] != change["sha"]), None)
+    # Settlement closes the request before deployment. Only its list proves membership for tied merges.
+    for target in rec["changes"]:
+        if target.get("decision") != "release" or not target.get("request") or target["sha"] == change["sha"]:
+            continue
+        try:
+            req = decisions.load(target["request"])
+        except FileNotFoundError:
+            continue
+        if not moved(rec, req) and any(c["sha"] == change["sha"] for c in req["release"]["changes"]):
+            return target["number"]
+    return None
+
+
 def wanted(rec):
     """The held change a standing request must name now: newest_held, or None while an asked change's own request
     carries it (roll_up: that one is the release request)."""
@@ -821,7 +841,7 @@ def settle_standing(repo, rec):
     if value == NOW:
         change = next((c for c in rec["changes"] if c["sha"] == req["release"]["sha"]), None)
         if change and change["state"] == "held" and not moved(rec, req):
-            change["decision"] = "release"
+            change.update(decision="release", request=req["id"])
             save(rec)
             decisions.transition(req["id"], ("answered",), "done",
                                  outcome=RELEASING.format(branch=rec["branch"], base=rec["base"], n=change["number"]))
@@ -1649,6 +1669,7 @@ def public_change(change):
     deploy = change["deploy"] or {}
     run = deploy.get("failed_run") or deploy.get("run")  # the run that did not pass says why it is not live
     return {"branch": change["branch"], "sha": change["sha"],
+            **({"carried_by": change["carried_by"]} if change.get("carried_by") else {}),
             "state": "merged" if change["state"] == "asked" else change["state"],
             "deploy": (run or {}).get("url"), "live_at": change.get("live_at"),
             "ci": change.get("ci") if change["state"] in ("merged", "asked", "held") else None,

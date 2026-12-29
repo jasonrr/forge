@@ -95,7 +95,7 @@ def delivery_sessions(card):
 
 QUIET = 900
 IDLE = 86400
-ROWS = (("merged", "human"), ("merged", "nobody"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
+ROWS = (("merged", "human"), ("merged", "nobody"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
         ("not-live", "human"), ("not-live", "engine"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("wrapping", "nobody"), ("ready", "nobody"), ("ready", "human"),
         ("unavailable", "human"), ("unknown", "nobody"), ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
 ACTORS = dict(ROWS)
@@ -284,6 +284,10 @@ def released(run, pr):
     if state:
         actor = next(s["actor"] for s in states.STATES if s["name"] == state)
         actor = progress.who_acts((state, actor, None, {}), [], card)  # merged: the human only while a request asks
+    if change and change.get("carried_by") and actor == "cleanup" and not any(
+            r["status"] in decisions.PENDING and not r.get("release") for r in decisions.for_run_card(card)):
+        why = f"awaiting release with PR #{change['carried_by']}"
+        return {"state": "merged", "actor": "cleanup", "why": why, "text": why[:1].upper() + why[1:]}
     if enrolling or (change["state"] == "merged" and actor == "cleanup"):
         return {"state": "merged", "actor": "nobody", "why": "merged · waiting for the release pass",
                 "text": f"PR #{(change or pr)['number']} merged · waiting for the release pass"}
@@ -575,7 +579,11 @@ def relay_took(relay_id):
 
     try:
         git_dir = git_path((relay.registry(relay_id) or {})["track"], "--absolute-git-dir")
-        card = json.loads((git_dir / core.CARD_FILE).read_text())["card"]
+        try:
+            card_text = (git_dir / core.CARD_FILE).read_text()
+        except FileNotFoundError:
+            return
+        card = json.loads(card_text)["card"]
         for session in sessions(card):
             address = session.get("address") or {}
             if ((address.get("multiplexer"), address.get("pane")) == ("relay", relay_id) and not session.get("gone")
@@ -1800,15 +1808,15 @@ def end(card, reason, wait=0, *, removed_at=None):
                 with pr_lock(runs.run_dir(card) / "pr.json"):
                     if release_pending(card, run, pr_of(card)):
                         return waiting
+                    live = None
+                    with contextlib.suppress(Exception):
+                        live = sum(1 for one in sessions(card) if not one.get("gone") and not one.get("ended"))
                     if removed_at is not None:
                         end_sessions(card, removed_at)
                     cleanup.mark_retired(card, reason)
                 with contextlib.suppress(Exception):  # the journal never stops a retire
                     at = time.time()
                     journal_pr(card, at)
-                    live = None  # a session file that is no JSON object: no count, and the line is still written
-                    with contextlib.suppress(Exception):
-                        live = sum(1 for one in sessions(card) if not one.get("gone") and not one.get("ended"))
                     journal.write(card, "retired", at=at, reason=reason,
                                   state=(journal.last(card, "state") or {}).get("state"), live=live)
             inbox.end_asks(card)
@@ -1849,17 +1857,24 @@ def presence(card, saved, age):
 
 
 def gone(card, path, now):
-    """Check quiet sessions and every Stop. Only a stopped session's own process can undo its mark here."""
+    """Check quiet sessions, recent approvals and every Stop. Only a stopped session can undo its mark here."""
     with open(path.with_name(path.name + ".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         saved = json.loads(path.read_text())
         state, pid = saved.get("state"), saved.get("pid")
         age = now - (saved.get("at") or 0)
-        if state not in ("working", "asking", "stopped") or (state != "stopped" and age < QUIET):
+        if state not in ("working", "asking", "stopped"):
             return
         if saved.get("gone") and not (state == "stopped" and type(pid) is int and pid > 0 and saved.get("started")):
             return
-        there, reason = presence(card, saved, age)
+        if state != "stopped" and age < QUIET:
+            if state != "asking" or (saved.get("ask") or {}).get("kind") != "approval":
+                return
+            there, reason = process_status(pid, saved.get("started"))
+            if there is not False:
+                return
+        else:
+            there, reason = presence(card, saved, age)
         unknown = there is None
         transition = unknown != bool(saved.get("unknown"))
         changed = not unknown and bool(saved.get("gone")) != (not there)

@@ -919,6 +919,9 @@ test("removeMany: one read of the engine, every check for each worktree, and one
   assert.deepEqual(x.r, { removed: 2, kept: ["B: it has changes that are not committed."], left: [] });
   assert.equal(x.e.reads(), 1); assert.equal(x.looks, 3);
   assert.deepEqual(x.said, [1, 2, 3].map((n) => `Removing worktree ${n} of 3…`));
+  x = await run([at("a", { run: { ...live, runState: "merged", release: { state: "held", carriedBy: 5 } } }),
+    at("b", { run: { ...live, runState: "releasing", actor: "engine" } }), at("c", { run: live })], ["a", "b", "c"]);
+  assert.deepEqual(x.removes, ["/w/c"]);
   x = await run([at("busy", { agents: relay("working") }), at("moved")], ["gone", "busy", "moved"], git((args, cwd) => (cwd === "/w/moved" && args.includes("--show-current") ? ok("feat/other\n") : null)));
   assert.equal(x.r.removed, 0); assert.deepEqual(x.removes, []);
   assert.deepEqual(x.r.kept.slice(0, 2), ["feat/gone: its row changed, so nothing ran for it.", "BUSY: its row changed, so nothing ran for it."]);

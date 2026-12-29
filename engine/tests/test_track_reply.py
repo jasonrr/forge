@@ -1011,3 +1011,17 @@ def test_worktree_timeout_refuses_action_with_retry(card, monkeypatch, capsys, a
     assert cli.standalone([action, card["card"], *args]) == 1
     why = capsys.readouterr().out.lower()
     assert "retry" in why and "archive" not in why
+
+
+def test_relay_send_before_card_exists_is_quiet(tmp_path, monkeypatch):
+    from muster import relay
+
+    monkeypatch.setattr(relay, "registry", lambda _: {"track": str(tmp_path)})
+    monkeypatch.setattr(track, "git_path", lambda *args: tmp_path)
+    logs = []
+    monkeypatch.setattr(core, "log", lambda *args: logs.append(args))
+    track.relay_took("r1")
+    assert not logs
+    (tmp_path / core.CARD_FILE).write_text("{")
+    track.relay_took("r1")
+    assert len(logs) == 1

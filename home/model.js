@@ -106,7 +106,7 @@ export const unavailable = (r) => r?.kind === "full-access" && r.worktreePresenc
 export const WORKTREE_UNAVAILABLE = "Worktree unavailable — run retained. Restore the folder or mount, or explicitly archive this run.";
 export const unavailableFor = (runs, { root, nwo, path, branch }) => (runs ?? []).find((r) =>
   unavailable(r) && (path && r.worktree === path || branch && r.branch === branch && (r.clone === root || sameRepo(r.repo, nwo))));
-export const ownsTree = (r, merged) => !!r?.stop || runLive(r) && (!merged || (covered(r) ? r.runState === "releasing" : r.state === "deploying"));
+export const ownsTree = (r, merged) => !!r?.stop || merged && (!!r?.release?.carriedBy || r?.release?.state === "deploying") || runLive(r) && (!merged || (covered(r) ? r.runState === "releasing" : r.state === "deploying"));
 export const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 export const asks = (requests, run) => run.stop ? [] : (requests ?? []).filter((q) => q.kind !== "cleanup" && q.run_card === run.card); // a cleanup request is a row of its own (homeGroups)
 const releaseAsk = (q) => !!q.release && q.release.ask !== "merge"; // `merge` is a build request: left over once its pull request is merged
@@ -304,7 +304,7 @@ export function runs(status, backend) {
     ...(["available", "unavailable", "removed"].includes(r.worktree_presence) ? { worktreePresence: r.worktree_presence } : {}),
     tasks: r.tasks?.total > 0 ? { done: Number(r.tasks.done) || 0, total: Number(r.tasks.total) } : null,
     pr: str(r.pr), title: str(r.title), at: Number(r.updated_at) || 0, ...activityOf(r.activity), blocked: why.get(r.card) ?? null,
-    base: str(r.base), release: r.release && typeof r.release === "object" ? { branch: str(r.release.branch), state: str(r.release.state), deploy: str(r.release.deploy) } : null,
+    base: str(r.base), release: r.release && typeof r.release === "object" ? { branch: str(r.release.branch), state: str(r.release.state), deploy: str(r.release.deploy), carriedBy: Number(r.release.carried_by) || null } : null,
   })).filter((r) => r.state !== "archived"); // its card is gone: a branch that reuses the name is a new track
   const qs = list(status.requests).filter((q) => q && str(q.id) && (str(q.run_card) || q.kind === "cleanup")).map((q) => ({ // a cleanup request may name no run
     backend, id: q.id, kind: q.kind, run_card: q.run_card, // run_card: the run's card. `card` is a permission's {command, why}, not an id
@@ -1069,7 +1069,7 @@ export function homeRow(lane, it, now = Date.now()) {
   if (it.draft) return { key: `draft:${it.on ?? ""}:${it.root}:${it.slug}`, lane, title: humanize(it.slug), meta: meta("draft on main", it.plan ? "plan written" : it.design ? "design written" : null), url: null };
   const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url ?? it.run?.card}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
   const deploy = ["deploying", "not-live"].includes(it.run?.release?.state) ? it.run.release.deploy : null;
-  if (lane === "done") return { key, lane, title, meta: meta([covered(it.run) ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release) === it.run?.why ? null : releaseWord(it.release)), url: deploy ?? url, ...(deploy ? { urlLabel: "Open deploy" } : {}) }; // a covered run prints the engine's words
+  if (lane === "done") return { key, lane, title, meta: meta([covered(it.run) ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), it.run?.release?.carriedBy || releaseWord(it.release) === it.run?.why ? null : releaseWord(it.release)), url: deploy ?? url, ...(deploy ? { urlLabel: "Open deploy" } : {}) }; // a covered run prints the engine's words
   if (it.run) {
     const rel = releaseOf(it);
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
