@@ -1002,3 +1002,12 @@ def test_a_shut_in_roles_event_file_cannot_name_an_inbox(standalone_home, tmp_pa
         os.close(folder)
     [payload] = fed
     assert payload["session_id"] == "s1" and not {"inbox", "outbox"} & set(payload)
+
+
+@pytest.mark.parametrize("action, args", [("reply", ["--text", "hello"]), ("approve", ["--expect", "x", "--allow"]),
+                                          ("interrupt", [])])
+def test_worktree_timeout_refuses_action_with_retry(card, monkeypatch, capsys, action, args):
+    monkeypatch.setattr(track, "worktree_presence", lambda run: "unknown")
+    assert cli.standalone([action, card["card"], *args]) == 1
+    why = capsys.readouterr().out.lower()
+    assert "retry" in why and "archive" not in why

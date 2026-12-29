@@ -229,6 +229,14 @@ def moved(run, git_dir=None):
     return False
 
 
+def presence_refusal(presence):
+    if presence == "available":
+        return None
+    if presence == "unknown":
+        return "Git timed out checking the worktree. Retry after the next check."
+    return UNAVAILABLE
+
+
 def branch_refusal(run):
     """Explain why this worktree cannot take a terminal action on the recorded branch."""
     try:
@@ -598,8 +606,8 @@ def approve(args):
     if not isinstance(run, dict) or not is_ours(run) or run.get("retired"):
         return say("Not sent: this is not a Full access run")
     presence = worktree_presence(run)
-    if presence != "available":
-        return say(UNAVAILABLE)
+    if why := presence_refusal(presence):
+        return say(why)
     if why := branch_refusal(run):
         return say(f"Not sent. {why}")
     target = approve_of(run, time.time(), presence)
@@ -620,8 +628,8 @@ def approve(args):
         if outcome == "ok" and detail.get("waiting") != "approval":
             return say(SERVER_SAYS["no approval waits"])
         if outcome == "ok":
-            if record_presence(run["card"]) != "available":
-                return say(UNAVAILABLE)
+            if why := presence_refusal(record_presence(run["card"])):
+                return say(why)
             if not alive(target.get("pid"), target.get("started")):
                 return say("Not sent: the agent's session is gone")
             if why := branch_refusal(run):
@@ -683,8 +691,8 @@ def reply(args):
     if not isinstance(run, dict) or not is_ours(run) or run.get("retired"):
         return say("Not sent: this is not a Full access run")
     presence = worktree_presence(run)
-    if presence != "available":
-        return say(UNAVAILABLE)
+    if why := presence_refusal(presence):
+        return say(why)
     if why := branch_refusal(run):
         return say(f"Not sent. {why}")
     session = getattr(args, "session", None)  # a chat's Send names the session it showed: only the run's chat session takes it
@@ -727,8 +735,8 @@ def reply(args):
         now = None if inbox else mux.agent(pane)
         if now is None and not inbox:
             return say("Not sent: the agent's session is gone")
-        if record_presence(run["card"]) != "available":
-            return say(UNAVAILABLE)
+        if why := presence_refusal(record_presence(run["card"])):
+            return say(why)
         if not alive(target.get("pid"), target.get("started")):
             return say("Not sent: the agent's session is gone")
         if expect is not None:
@@ -931,8 +939,8 @@ def interrupt(args):
     if not isinstance(run, dict) or not is_ours(run) or run.get("retired"):
         return say("Not stopped: this is not a Full access run")
     presence = worktree_presence(run)
-    if presence != "available":
-        return say(UNAVAILABLE)
+    if why := presence_refusal(presence):
+        return say(why)
     if why := branch_refusal(run):
         return say(f"Not stopped. {why}")
     session = getattr(args, "session", None)  # as reply: only the run's chat session
@@ -950,8 +958,8 @@ def interrupt(args):
     if not alive(target.get("pid"), target.get("started")):
         return say(gone)
     try:
-        if record_presence(run["card"]) != "available":
-            return say(UNAVAILABLE)
+        if why := presence_refusal(record_presence(run["card"])):
+            return say(why)
         if not alive(target.get("pid"), target.get("started")):
             return say(gone)
         if why := branch_refusal(run):

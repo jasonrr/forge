@@ -687,3 +687,13 @@ def test_a_stale_merge_answer_does_not_merge_an_unavailable_run(gh, tree):
     assert decisions.unready(req)["why"] == track.UNAVAILABLE
     decisions.execute(req["id"])
     assert gh.merges == []
+
+
+def test_worktree_timeout_keeps_merge_waiting(gh, monkeypatch):
+    req = answered(gh)
+    stop = decisions.unready(req, presence="unknown")
+    assert not stop["stuck"] and "retry" in stop["why"].lower() and "archive" not in stop["why"].lower()
+    monkeypatch.setattr(track, "record_presence", lambda card: "unknown")
+    decisions.execute(req["id"])
+    assert gh.merges == []
+    assert "retry" in decisions.load(req["id"])["outcome"].lower()
