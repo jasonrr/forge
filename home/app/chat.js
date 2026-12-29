@@ -44,8 +44,11 @@ const flying = savedMap("forge.flying");
 const posting = new Map(); // a chat can leave the screen and return before its Send or Stop settles
 const sending = new Map(); // form -> answer, even after the chat leaves the screen
 // A restart must wait until Send clears the saved text or restores the draft and pictures.
-export async function waitForChatPosts() {
+export async function waitForChatPosts(onToast) {
+  if (!sending.size) return;
+  const close = onToast({ title: "Home restarted.", text: "Waiting for a chat response before reloading.", sticky: true, pageOnly: true });
   while (sending.size) await Promise.all(sending.values());
+  close();
 }
 let flights = 0;
 for (const key of flying.keys().reverse()) { giveBack(JSON.parse(key)[0], flying.get(key)); flying.delete(key); } // the oldest last: giveBack puts a text above the others
