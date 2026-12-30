@@ -603,3 +603,18 @@ test("only sent images can be shared with GitHub, in the matching chat and selec
   assert.ok((await approve(pic.id)).ok);
   assert.deepEqual(JSON.parse(s.commands("relay").at(-1).at(-1)), [[0, [join(dir, pic.id)]]]);
 });
+
+test("related work opens only the matching Home track, never a model-supplied address", async () => {
+  const render = (name, card, sandbox = true) => drawn(setup({ sandbox, lines: [JSON.stringify({
+    kind: "request", n: 2, request: "1-1", tool: { kind: "issues" },
+    changes: [{ action: "create", title: "Search", repo: name, related: [{ kind: "run", card, href: "https://elsewhere.test", title: "Current work" }] }],
+  })] }));
+  for (const sandbox of [true, false]) {
+    const page = await render("o/forge", "c1", sandbox);
+    assert.match(page, /\/track\?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x/);
+    assert.doesNotMatch(page, /elsewhere\.test/);
+  }
+  for (const [name, card] of [["o/forge", "unknown"], ["o/wrong", "c1"]]) {
+    assert.doesNotMatch(await render(name, card), /\/track\?|elsewhere\.test/);
+  }
+});

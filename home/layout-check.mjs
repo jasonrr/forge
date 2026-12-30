@@ -519,9 +519,9 @@ async function main() {
       await seeded.hooks.onChange?.();
       await run(nav + "?.click()");
       await need("Assistant results at " + width, marker("General test results"));
-      await need("Issue review at " + width, "document.querySelector('.issues')?.textContent.includes('Start work on #9') && !!document.querySelector('.issues input[name=change]')");
-      await run("document.querySelector('.issues [data-prompt]')?.click()");
-      await need("Update selected issue at " + width, composer + ".value.includes('Update o/forge #9')");
+      await need("Issue review at " + width, "document.querySelector('.issues')?.textContent.includes('Draft start for #9') && !!document.querySelector('.issues input[name=change]')");
+      await run(composer + ".value='Keep this detail'; document.querySelector('.issues [data-prompt]')?.click()");
+      await need("Update selected issue at " + width, composer + ".value.includes('Update o/forge #9') && " + composer + ".value.endsWith('Keep this detail')");
       await run(composer + ".value=''; " + composer + ".dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('.issues input[name=change]')?.click()");
       await need("Selected changes at " + width, "document.querySelector('.issues .primary')?.textContent === 'Apply 1 change' && document.documentElement.scrollWidth <= innerWidth");
       a.selection = null;

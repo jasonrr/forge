@@ -839,6 +839,15 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         Object.defineProperty(at, "noReply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.noReply : relay.noReply; } });
       }
       if (scope) {
+        at.runHref = (name, card) => {
+          if (!card || (scope !== "general" && scope !== card)) return null;
+          for (const lane of core.homeLanes(null).lanes) for (const row of lane.rows) {
+            if (row.on || row.run?.card !== card || !sameRepo(row.run.repo, name) || releaseOf(row.item)) continue;
+            const repo = core.repos.find((r) => !r.on && r.root === row.item.root && sameRepo(r.data.nwo, name));
+            if (repo) return row.item.path ? trackHref(repo.root, row.item.path) : chatHref(row, repo);
+          }
+          return null;
+        };
         at.wayOf = (name) => {
           const repo = core.repos.find((r) => !r.on && sameRepo(r.data.nwo, name));
           const text = repo ? keptText(repo.root) : null;

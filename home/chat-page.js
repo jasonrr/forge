@@ -161,13 +161,15 @@ const issueTarget = (repo, number, kind = "issues") => /^[\w.-]+\/[\w.-]+$/.test
 const promptButton = (title, prompt) => `<button type="button" class="pill" data-prompt="${esc(prompt)}">${esc(title)}</button>`;
 const issueFields = { title: "Title", body: "Body", add_labels: "Add labels", remove_labels: "Remove labels", add_assignees: "Assign", remove_assignees: "Unassign", duplicate: "Duplicate of" };
 const actions = { create: "Create issue", edit: "Edit issue", comment: "Post comment", close: "Close issue", reopen: "Reopen issue" };
-const issueRow = (row, index) => {
+const issueRow = (row, index, place) => {
   const { repo, number, action } = row;
   const related = Array.isArray(row.related) ? row.related.map(obj).map((m) => {
-    const ref = m.kind === "run" ? `Run ${esc(str(m.card))}` : issueTarget(repo, m.number, m.kind === "pr" ? "pull" : "issues");
+    const href = m.kind === "run" && place.runHref?.(repo, str(m.card));
+    const run = `Run ${esc(str(m.card))}`;
+    const ref = href ? `<a href="${esc(href)}">${run}</a>` : m.kind === "run" ? run : issueTarget(repo, m.number, m.kind === "pr" ? "pull" : "issues");
     const target = `${repo} #${m.number}`;
-    const buttons = m.kind === "issue" && Number.isSafeInteger(m.number) ? promptButton("Update #" + m.number, "Update " + target + " ") +
-      (m.state === "OPEN" ? promptButton("Start work on #" + m.number, "Propose starting work on " + target) : "") : "";
+    const buttons = m.kind === "issue" && Number.isSafeInteger(m.number) ? promptButton("Draft update for #" + m.number, "Update " + target + " ") +
+      (m.state === "OPEN" ? promptButton("Draft start for #" + m.number, "Propose starting work on " + target) : "") : "";
     return `<p>${ref} · ${esc(str(m.state))} · ${esc(str(m.title))}</p>${buttons}`;
   }).join("") : "";
   const gaps = Array.isArray(row.gaps) ? row.gaps.map((gap) => `<small>${esc(str(gap))}</small>`).join("") : "";
@@ -180,7 +182,7 @@ const issueRow = (row, index) => {
     <label><input type="checkbox" name="change" value="${index}" checked> ${actions[action]} · ${issueTarget(repo, number)} ${esc(str(row.titleBefore))}</label>
     ${fields}${row.warning ? `<b>${esc(str(row.warning))}</b>` : ""}${images}</div>`;
 };
-const issueCard = (r, buttons) => `<div class="paper issues" id="${r.id}"><b>Review GitHub changes</b>${buttons ? r.changes.map(issueRow).join("") + `<div class="foot">${buttons}</div>` : ""}</div>`;
+const issueCard = (r, place, buttons) => `<div class="paper issues" id="${r.id}"><b>Review GitHub changes</b>${r.changes.map((row, i) => issueRow(row, i, place)).join("")}<div class="foot">${buttons}</div></div>`;
 const issueResults = (s, results) => {
   const rows = results.map(obj);
   const list = rows.map(({ repo, number, text, ok, action }) => {
@@ -320,7 +322,7 @@ function eventPieces(s, ev, u, kind, place) {
         s.reqs.set(token, r);
         const f = fields(place, { request: token });
         const label = r.changes.length === 1 ? actions[r.changes[0].action] : `Apply ${r.changes.length} changes`;
-        return [piece(r.id, issueCard(r, post("/chat/answer", { ...f, answer: "deny" }, "Cancel", "pill") +
+        return [piece(r.id, issueCard(r, place, post("/chat/answer", { ...f, answer: "deny" }, "Cancel", "pill") +
           post("/chat/answer", { ...f, answer: "allow" }, label, "primary")))];
       }
       const worker = place.assistant && tool.kind === "worker_message";
