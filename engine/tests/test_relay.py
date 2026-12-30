@@ -1649,3 +1649,11 @@ def test_status_does_not_reset_shell_operation():
     for extra in ({}, {"name": "ctx_execute"}):
         done = relay.slim({"update": {**update, "status": "completed", **extra}}, actions)
         assert "operation" not in done["update"]
+
+
+def test_assistant_refuses_unreadable_picture_instead_of_sending_a_path(tmp_path, monkeypatch):
+    run = relay.Relay("x", "fake", str(tmp_path), [], None, (), assistant_scope="general")
+    monkeypatch.setattr(run, "assistant_changed", lambda: None)
+    result = run.op_send("what is this?", [str(png(tmp_path))])
+    assert not result["ok"] and "image" in result["why"]
+    assert not run.queue

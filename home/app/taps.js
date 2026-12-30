@@ -8,7 +8,7 @@ const DOC = "/doc", hiddenOf = (form) => [...form.querySelectorAll("input[type=h
 export const nameOf = (form) => JSON.stringify([form.closest("[data-row]")?.dataset.row ?? null, form.getAttribute("action"), ...hiddenOf(form).filter((f) => (isDoc(form) ? ["track", "tab"].includes(f.name) : f.name !== "repo" && f.name !== "tab")).map((f) => [f.name, f.value])]);
 const wordsOf = (button) => (button.firstChild?.nodeType === 3 ? button.firstChild : null); // the text node is Preact's own: it stays. An icon has none
 
-export const fieldsOf = (el) => [...el.querySelectorAll("input:not([type=hidden]), textarea")];
+export const fieldsOf = (el) => [...el.querySelectorAll("input:not([type=hidden]), textarea")].filter((f) => f.type !== "file");
 const partsOf = (form) => [...fieldsOf(form), ...(isDoc(form) ? hiddenOf(form).filter((f) => ["base", "branch", "file"].includes(f.name)) : [])];
 // What a form holds at the moment it is sent, as [field, value, checked] of each field: typedOf's forget and find take it.
 export const sentOf = (form) => partsOf(form).map((f) => [f, f.value, f.checked]);
@@ -43,7 +43,15 @@ export function typedOf(root, kept = savedMap("forge.typed")) {
   const box = (f) => f.type === "radio" || f.type === "checkbox", keyIn = (name, f) => JSON.stringify([name, f.name, box(f) ? f.value : null]), keyOf = (form, f) => keyIn(nameOf(form), f);
   return {
     note(field) { const form = field.closest(HOLDS); if (form) for (const f of partsOf(form)) kept.set(keyOf(form, f), box(f) ? f.checked : f.value); }, // all of them: a radio that is picked takes the pick from another
-    draw() { for (const form of root.querySelectorAll(HOLDS)) for (const f of partsOf(form)) { const v = kept.get(keyOf(form, f)), at = box(f) ? "checked" : "value"; if (v !== undefined && f[at] !== v) f[at] = v; } },
+    draw() {
+      for (const form of root.querySelectorAll(HOLDS)) {
+        for (const f of partsOf(form)) {
+          const v = kept.get(keyOf(form, f)), at = box(f) ? "checked" : "value";
+          if (v !== undefined && f[at] !== v) f[at] = v;
+        }
+        form.refreshReply?.();
+      }
+    },
     // name: the form's name when it was sent; closed since, it has no row to be named by. sent: sentOf's of that moment. What the person typed after it, in the form drawn anew, stays; in a document it stays with its branch and its file, and the text that was saved is its base.
     forget(name, sent) {
       const [text, base] = ["text", "base"].map((n) => sent.find(([f]) => f.name === n));

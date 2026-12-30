@@ -30,9 +30,9 @@ export const uploadPicture = async (address, file) => {
   }
 };
 // What a paste holds for a chat or a start: null when none of its files is a picture. One that is too big or of another kind is given too, so takeable says why it is refused. only: its text is nothing but the names of the files (Finder puts them there), so it does not go into the box.
-export const pastedFrom = (data) => {
+export const pastedFrom = (data, documents = false) => {
   const files = [...data.files];
-  if (!files.some((f) => f.type.startsWith("image/"))) return null;
+  if (!files.length || (!documents && !files.some((f) => f.type.startsWith("image/")))) return null;
   return { files, only: data.getData("text/plain").split("\n").map((l) => l.trim()).filter(Boolean).every((l) => files.some((f) => f.name === l)) };
 };
 
@@ -53,6 +53,133 @@ export async function waitForChatPosts(onToast) {
 }
 let flights = 0;
 for (const key of flying.keys().reverse()) { giveBack(JSON.parse(key)[0], flying.get(key)); flying.delete(key); } // the oldest last: giveBack puts a text above the others
+
+const historyFiles = new Map();
+export const recentFiles = (chatId) => historyFiles.get(chatId) ?? [];
+const imgOf = (t) => {
+  if (!t.url) { const name = document.createElement("span"); name.textContent = t.file.name; return name; }
+  const img = document.createElement("img"); img.src = t.url; img.alt = t.file.name; return img;
+};
+const KEY = "forge.send";
+let mode = "enter";
+try { if (localStorage.getItem(KEY) === "mod") mode = "mod"; } catch { /* storage refused */ }
+
+function mountComposer(root, { form, box, chatbox, thumbRow, attach, el, over, log, toEnd, onToast, address, setBtn, off, pending }) {
+  const listen = { signal: over.signal };
+  // Files for the next message: { file, url, node, state: "up" | "ok" | "bad", id }. url is a blob address: it is let go when neither the row, nor the message shown at once, uses it.
+  let thumbs = [], urls = [];
+  const freeUrls = () => {
+    const used = over.signal.aborted ? [] : [...thumbs, ...(pending() ?? [])].map((t) => t.url);
+    for (const u of urls) if (!used.includes(u)) URL.revokeObjectURL(u);
+    urls = urls.filter((u) => used.includes(u));
+  };
+  const setThumbs = (next) => {
+    const stay = log?.clientHeight > 0 && atEnd(log); // the row takes its room from the log
+    thumbs = next;
+    thumbRow.replaceChildren(...thumbs.map((t) => t.node));
+    thumbRow.hidden = !thumbs.length;
+    if (stay) toEnd();
+    freeUrls();
+    setBtn();
+  };
+  const upload = async (t) => {
+    const r = await uploadPicture("/chat/upload?" + new URLSearchParams({ ...address, name: t.file.name }), t.file);
+    t.state = r.ok ? "ok" : "bad";
+    t.id = r.id;
+    t.kind = r.kind ?? "image";
+    t.block = r.block;
+    t.node.className = "thumb " + t.state;
+    if (!r.ok) { const why = document.createElement("span"); why.className = "mono"; why.textContent = r.said; t.node.append(why); }
+    setBtn();
+  };
+  const refuse = (title) => onToast({ tone: "stop", title, text: "", sticky: false });
+  const add = (files) => {
+    if (off()) return refuse(off());
+    const { take, refused } = takeable(files, thumbs.length);
+    refused.forEach(refuse);
+    const more = take.map((file) => {
+      const t = { file, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : null, node: document.createElement("div"), state: "up" }, x = document.createElement("button");
+      if (t.url) urls.push(t.url);
+      t.node.className = "thumb up";
+      t.node.setAttribute("role", "listitem");
+      x.type = "button";
+      x.className = "gh";
+      x.textContent = "×";
+      x.setAttribute("aria-label", (t.url ? "Remove picture " : "Remove file ") + file.name);
+      x.onclick = () => { setThumbs(thumbs.filter((o) => o !== t)); (off() ? el("more") : attach).focus(); }; // the focus does not go with the button
+      t.node.append(imgOf(t), x);
+      return t;
+    });
+    if (more.length) setThumbs([...thumbs, ...more]);
+    more.forEach(upload);
+  };
+
+  // Which key sends: Enter (Shift Enter is a new line) or Cmd/Ctrl Enter. A touch screen never sends on a key.
+  const showMode = () => { for (const k of root.querySelectorAll("[data-k]")) k.hidden = k.dataset.k !== mode; };
+  root.addEventListener("click", (e) => {
+    if (!e.target.closest("[data-send-toggle]")) return;
+    e.stopPropagation?.();
+    mode = mode === "mod" ? "enter" : "mod";
+    try { localStorage.setItem(KEY, mode); } catch { /* as above */ }
+    showMode();
+  }, listen);
+  root.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && root.querySelector(":popover-open")) {
+      e.stopPropagation();
+      return; // native dismissal returns focus to the trigger
+    }
+    if (e.target !== box || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    const may = sendable(box.value, thumbs);
+    if (mode === "mod" && !e.metaKey && !e.ctrlKey) return;
+    if (matchMedia("(pointer:coarse)").matches) return;
+    e.preventDefault();
+    if (may.ok || may.why) form.requestSubmit(); // the submit handler says why a picture holds the message back
+  }, listen);
+
+  // Files come in by paste, drop and the file input.
+  el("choose").onclick = () => { el("images")?.hidePopover(); el("files").click(); };
+  root.addEventListener("paste", (e) => {
+    const paste = e.target === box && pastedFrom(e.clipboardData, true);
+    if (!paste) return;
+    if (paste.only) e.preventDefault(); // else the words go into the box
+    add(paste.files);
+  }, listen);
+  const drags = (e) => [...e.dataTransfer.types].includes("Files") && (e.preventDefault(), true); // not prevented, the browser leaves Home for the file
+  root.addEventListener("dragover", (e) => { if (drags(e) && !off()) chatbox.classList.add("drag"); }, listen);
+  root.addEventListener("dragleave", (e) => { if (!chatbox.contains(e.relatedTarget)) chatbox.classList.remove("drag"); }, listen);
+  root.addEventListener("drop", (e) => { chatbox.classList.remove("drag"); if (drags(e)) { e.stopPropagation?.(); add([...e.dataTransfer.files]); } }, listen);
+  root.addEventListener("change", (e) => {
+    if (e.target.type !== "file" || (e.target.form && e.target.form !== form)) return;
+    const files = [...e.target.files];
+    e.target.value = ""; // the same file can be picked again
+    add(files);
+  }, listen);
+
+  showMode();
+  return { get thumbs() { return thumbs; }, freeUrls, setThumbs, refuse };
+}
+
+// Free replies keep their own /reply form, so a replaced question cannot receive an old answer.
+export function mountReply(root) {
+  if (!root) return;
+  const el = (name) => root.querySelector("[data-part=" + name + "]"), box = root.querySelector("textarea"), form = box.form;
+  const over = new AbortController(), btn = root.querySelector(".round"), note = el("note");
+  const onToast = ({ title }) => { note.textContent = title; note.hidden = false; };
+  const setBtn = () => { btn.disabled = !sendable(box.value, composer.thumbs).ok; };
+  const composer = mountComposer(root, { box, form, chatbox: root, thumbRow: el("thumbs"), attach: el("choose"), el, over,
+    onToast, address: { card: form.elements.card.value }, setBtn, off: () => false, pending: () => [] });
+  box.oninput = setBtn;
+  form.replyFiles = (body) => {
+    const may = sendable(box.value, composer.thumbs);
+    if (!may.ok) { if (may.why) composer.refuse(may.why); return false; }
+    const sent = composer.thumbs;
+    for (const t of sent) body.append("image", t.id);
+    return () => composer.setThumbs(composer.thumbs.filter((t) => !sent.includes(t)));
+  };
+  form.refreshReply = setBtn;
+  setBtn();
+  return () => { over.abort(); composer.freeUrls(); };
+}
 
 // root holds chatTab's markup. Every listener is on root or inside it. onToast(toast): a refusal. onChanged(): the track must be read again; its promise ends when that is drawn. Gives the function that unmounts.
 export function mountChat(root, { onToast, onChanged, assistant = false, view = {} }) {
@@ -195,53 +322,6 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
   const keep = () => { if (box.value.trim()) drafts.set(draftKey, box.value); else drafts.delete(draftKey); }; // after each change of the box
   root.addEventListener("input", (e) => { if (e.target === box) { keep(); setBtn(); if (ended && log.clientHeight) toEnd(); } }, listen);
 
-  // The pictures of the next message: { file, url, node, state: "up" | "ok" | "bad", id }. url is a blob address: it is let go when neither the row, nor the message shown at once, uses it.
-  let thumbs = [], urls = [];
-  const freeUrls = () => {
-    const used = over.signal.aborted ? [] : [...thumbs, ...(pending?.pics ?? [])].map((t) => t.url);
-    for (const u of urls) if (!used.includes(u)) URL.revokeObjectURL(u);
-    urls = urls.filter((u) => used.includes(u));
-  };
-  const imgOf = (t) => { const img = document.createElement("img"); img.src = t.url; img.alt = t.file.name; return img; };
-  const setThumbs = (next) => {
-    const stay = log.clientHeight > 0 && atEnd(log); // the row takes its room from the log
-    thumbs = next;
-    thumbRow.replaceChildren(...thumbs.map((t) => t.node));
-    thumbRow.hidden = !thumbs.length;
-    if (stay) toEnd();
-    freeUrls();
-    setBtn();
-  };
-  const upload = async (t) => {
-    const r = await uploadPicture("/chat/upload?" + new URLSearchParams({ repo: place("repo"), track, chat: place("chat") }), t.file);
-    t.state = r.ok ? "ok" : "bad";
-    t.id = r.id;
-    t.node.className = "thumb " + t.state;
-    if (!r.ok) { const why = document.createElement("span"); why.className = "mono"; why.textContent = r.said; t.node.append(why); }
-    setBtn();
-  };
-  const refuse = (title) => onToast({ tone: "stop", title, text: "", sticky: false });
-  const add = (files) => {
-    if (off) return refuse(off);
-    const { take, refused } = takeable(files, thumbs.length);
-    refused.forEach(refuse);
-    const more = take.map((file) => {
-      const t = { file, url: URL.createObjectURL(file), node: document.createElement("div"), state: "up" }, x = document.createElement("button");
-      urls.push(t.url);
-      t.node.className = "thumb up";
-      t.node.setAttribute("role", "listitem");
-      x.type = "button";
-      x.className = "gh";
-      x.textContent = "×";
-      x.setAttribute("aria-label", "Remove picture " + file.name);
-      x.onclick = () => { setThumbs(thumbs.filter((o) => o !== t)); (off ? el("more") : attach).focus(); }; // the focus does not go with the button
-      t.node.append(imgOf(t), x);
-      return t;
-    });
-    if (more.length) setThumbs([...thumbs, ...more]);
-    more.forEach(upload);
-  };
-
   // The copy: the chat as this browser drew it last, or as it was when the stream was lost. It shows while the stream draws #chat out of sight, and ready swaps the two.
   // inert: an old Allow, link or form in it acts on nothing. Its ids go, because a piece is found by its id and an id belongs to one connection (#742).
   let copy = null, caught = false, saving = null, bubble = null;
@@ -332,11 +412,14 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     if (!post.held && !post.guard && !post.refresh) posting.delete(id);
   };
   let off;
+  const composer = mountComposer(root, { box, form, chatbox, thumbRow, attach, el, over, log, toEnd, onToast,
+    address: { repo: place("repo"), track, chat: place("chat") }, setBtn: () => setBtn(), off: () => off, pending: () => pending?.pics });
+  const { setThumbs, freeUrls, refuse } = composer;
   const forceDisabled = () => !caught || el("status")?.dataset.working === undefined || post.held || !!post.guard || !!el("status")?.dataset.stopOff;
   const setBtn = () => {
     chat.dataset.ready = String(caught);
     const status = el("status")?.dataset;
-    const working = status?.working !== undefined, draft = !!box.value.trim() || thumbs.length > 0;
+    const working = status?.working !== undefined, draft = !!box.value.trim() || composer.thumbs.length > 0;
     const noStop = !working || post.held || !!post.guard || !!status?.stopOff;
     if (document.activeElement === stopDraft && (!draft || noStop)) {
       options.hidePopover();
@@ -348,7 +431,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     for (const button of queued.querySelectorAll('form[action="/chat/force"] button')) button.disabled = forceDisabled();
     stop.title = stopDraft.title = status?.stopOff || "Stop";
     btn.hidden = !stop.hidden;
-    btn.disabled = post.held || !!off || !sendable(box.value, thumbs).ok;
+    btn.disabled = post.held || !!off || !sendable(box.value, composer.thumbs).ok;
     btn.title = off || "Send";
   };
   const sendOff = () => {
@@ -380,7 +463,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
         if (box.value === was.text) box.value = "";
         else if (was.text && box.value.startsWith(was.text + "\n")) box.value = box.value.slice(was.text.length + 1); // what giveBack put in front of it
         keep();
-        setThumbs(thumbs.filter((t) => !was.pics.includes(t)));
+        setThumbs(composer.thumbs.filter((t) => !was.pics.includes(t)));
         if (said.textContent === was.why) said.hidden = true;
         lostToast?.();
         lostToast = null;
@@ -464,7 +547,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     if (end) return; // main.js posts it: it asks first, in the app's dialog
     e.preventDefault();
     if (sending.has(f) || (send && (post.held || off)) || (stopping && stop.disabled) || (forcing && forceDisabled())) return;
-    const may = send ? sendable(text, thumbs) : { ok: true }, pics = send ? thumbs : [], flight = JSON.stringify([draftKey, ++flights]);
+    const may = send ? sendable(text, composer.thumbs) : { ok: true }, pics = send ? composer.thumbs : [], flight = JSON.stringify([draftKey, ++flights]);
     if (!may.ok) { if (may.why) refuse(may.why); return; }
     const body = new URLSearchParams(new FormData(f));
     for (const t of pics) body.append("image", t.id);
@@ -504,6 +587,10 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
       return;
     }
     if (r.ok || (r.lost && echoed)) {
+      if (send && pics.length && assistant) {
+        const sent = pics.map((t) => ({ id: t.id, name: t.file.name, kind: t.kind }));
+        historyFiles.set(chat.dataset.chat, [...sent, ...recentFiles(chat.dataset.chat)].slice(0, 200));
+      }
       if (send) move(settle(pending, { ok: true }));
       if (!over.signal.aborted) {
         if (f.action.endsWith("/chat/restart") || (assistant && (send || f.action.endsWith("/chat/retry-review")) && events.readyState === 2)) await again();
@@ -512,7 +599,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
       return;
     }
     const stay = log.clientHeight > 0 && atEnd(log); // before the reason and the line below take room
-    if (send && !echoed) { move(settle(pending, { refused: r.said, lost: r.lost })); giveBack(draftKey, text); if (!over.signal.aborted) setThumbs([...pics, ...thumbs]); }
+    if (send && !echoed) { move(settle(pending, { refused: r.said, lost: r.lost })); giveBack(draftKey, text); if (!over.signal.aborted) setThumbs([...pics, ...composer.thumbs]); }
     if (assistant && over.signal.aborted) {
       if (!r.launch && !(f.action.endsWith("/chat/send") && !track && r.lost)) return;
     } else {
@@ -521,49 +608,6 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     }
     const close = onToast({ tone: "stop", title: r.lost ? "That may have been sent" : "That did not run", text: r.said, sticky: true });
     if (r.lost && send && !echoed) lostToast = close;
-  }, listen);
-
-  // Which key sends: Enter (Shift Enter is a new line) or Cmd/Ctrl Enter. A touch screen never sends on a key.
-  const KEY = "forge.send";
-  let mode = "enter";
-  try { if (localStorage.getItem(KEY) === "mod") mode = "mod"; } catch { /* storage refused: the pick lasts as long as the chat */ }
-  const showMode = () => { for (const k of root.querySelectorAll("[data-k]")) k.hidden = k.dataset.k !== mode; };
-  root.addEventListener("click", (e) => {
-    if (!e.target.closest("[data-send-toggle]")) return;
-    mode = mode === "mod" ? "enter" : "mod";
-    try { localStorage.setItem(KEY, mode); } catch { /* as above */ }
-    showMode();
-  }, listen);
-  root.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && root.querySelector(":popover-open")) {
-      e.stopPropagation();
-      return; // native dismissal returns focus to the trigger
-    }
-    if (e.target !== box || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
-    const may = sendable(box.value, thumbs);
-    if (mode === "mod" && !e.metaKey && !e.ctrlKey) return;
-    if (matchMedia("(pointer:coarse)").matches) return;
-    e.preventDefault();
-    if (may.ok || may.why) form.requestSubmit(); // the submit handler says why a picture holds the message back
-  }, listen);
-
-  // Pictures come in by paste, drop and the file input.
-  el("choose").onclick = () => { images.hidePopover(); el("files").click(); };
-  root.addEventListener("paste", (e) => {
-    const paste = e.target === box && pastedFrom(e.clipboardData);
-    if (!paste) return;
-    if (paste.only) e.preventDefault(); // else the words go into the box
-    add(paste.files);
-  }, listen);
-  const drags = (e) => [...e.dataTransfer.types].includes("Files") && (e.preventDefault(), true); // not prevented, the browser leaves Home for the file
-  root.addEventListener("dragover", (e) => { if (drags(e) && !off) chatbox.classList.add("drag"); }, listen);
-  root.addEventListener("dragleave", (e) => { if (!chatbox.contains(e.relatedTarget)) chatbox.classList.remove("drag"); }, listen);
-  root.addEventListener("drop", (e) => { chatbox.classList.remove("drag"); if (drags(e)) add([...e.dataTransfer.files]); }, listen);
-  root.addEventListener("change", (e) => {
-    if (e.target.type !== "file") return;
-    const files = [...e.target.files];
-    e.target.value = ""; // the same file can be picked again
-    add(files);
   }, listen);
 
   // load and error do not bubble, so both are caught on their way down.
@@ -587,7 +631,6 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
   boxes.set(draftKey, put);
   if (drafts.has(draftKey)) put(drafts.get(draftKey));
   sendOff();
-  showMode();
   connect();
   return () => {
     if (saving) keepChat();
@@ -603,6 +646,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
 
 // chat: { id, html } of GET /api/track. The parent keys it by the id, so its markup goes in once and a later html is never drawn: the stream has what is newer. hidden: another tab of the track shows.
 export function Chat({ chat, hidden, agent, card, answer, onToast, onChanged }) {
+  if (chat.files) historyFiles.set(chat.id, chat.files);
   const root = useRef(null), view = useRef({}), el = (id) => root.current?.querySelector("#" + id);
   // The parent may already have changed layout by the time this tab hides.
   // Use the last visible scroll event, not the now collapsed log.

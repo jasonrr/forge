@@ -21,7 +21,7 @@ import { tmuxMux } from "./tmux.js";
 import { orcaMux } from "./orca.js";
 import { herdrMux } from "./herdr.js";
 import { fetchHome, makeMachines } from "./machines.js";
-import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
+import { attachment, attachmentBlock, markSent, sentFiles, MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
 import { releaseOf, age, toastOf, countKnown, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
@@ -218,11 +218,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   const fresh = async (here) => { if (core.refreshing) await pending; await refresh(here); };
   // A person's picture, for a chat or a start: raw bytes in, its id out, or why not.
-  const saved = async (body) => {
+  const saved = async (body, chat, name) => {
     const { dir, off } = await pictures();
     if (off) return { ok: false, said: off };
-    const r = await save(dir, body).catch((e) => ({ refused: `The picture was not saved: ${e.message}` })); // a full disk
-    return r.refused ? { ok: false, said: r.refused } : { ok: true, id: r.id };
+    const r = await save(dir, body, undefined, chat, name).catch((e) => ({ refused: `The picture was not saved: ${e.message}` })); // a full disk
+    return r.refused ? { ok: false, said: r.refused } : { ok: true, ...r };
   };
   // The paths of the pictures a form names by id, or why not. A path is never the form's. one: what carries them, for the words.
   const pathsOf = async (ids, one) => {
@@ -232,6 +232,19 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (off) return { no: off };
     const paths = await Promise.all(ids.map((id) => pathOf(dir, id)));
     return paths.includes(null) ? { no: `Picture ${paths.indexOf(null) + 1} is missing. Remove it and add it again.` } : { paths }; // its number: the page still draws each one
+  };
+  const attachmentsOf = async (form, chat) => {
+    const ids = form.getAll("image");
+    let text = form.get("text") ?? "";
+    if (!ids.length) return { paths: [], files: [], text };
+    if (ids.length > 4) return { no: "At most 4 files in one message." };
+    const { dir, off } = await pictures();
+    if (off) return { no: off };
+    const files = await Promise.all(ids.map((id) => attachment(dir, id, chat)));
+    if (files.includes(null)) return { no: `File ${files.indexOf(null) + 1} is missing. Remove it and add it again.` };
+    for (const file of files) if (file.text) text += attachmentBlock(file.name, file.text);
+    if (Buffer.byteLength(text) > 65536) return { no: "Keep the message and extracted text under 64 KiB." };
+    return { paths: files.filter((f) => f.kind === "image").map((f) => f.path), files, text };
   };
   // One at a time, for what makes or changes a checkout, opens an agent or reads everything again (/start, /next, /remove-worktrees, /pause, /doc, /terminal, /refresh), and for the release origin's answer.
   // refuse(text): the answer to a tap that comes while another action runs.
@@ -360,11 +373,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const scope = track ? assistantScope(found?.row) : params.get("repo") ? null : "general";
     return { here, found, scope };
   };
-  const chatData = (relay, place) => relay && (relay.off ? { off: relay.off } : {
+  const chatData = async (relay, place) => relay && (relay.off ? { off: relay.off } : {
     id: relay.id, html: chatTab({ place: { ...place, chat: relay.id, assistant: relay.assistant }, relay }),
-    ...(relay.assistant ? { assistant: true, review: relay.review } : {}),
+    ...(relay.assistant ? { assistant: true, review: relay.review, files: await sentFiles((await pictures()).dir, relay.id).catch(() => []) } : {}),
   });
-  const generalData = async () => ({ chat: chatData(await assistantInfo("general"), { repo: "", track: "" }) });
+  const generalData = async () => ({ chat: await chatData(await assistantInfo("general"), { repo: "", track: "" }) });
   // What the Track page of a found row is drawn from (GET /api/track and its stream). edit: true opens the form with the file as read; { text, base, file, branch } opens it with those. steps: the row's own buttons; acts: those and Pause.
   const trackLoad = async (at, { lane, row, chatOnly }, tab, edit) => {
     const here = { ...at, root: rootOf(row, at) }; // the track's own repository: the address of a track beside the list may name another one, or none
@@ -401,7 +414,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (!quiet) tell(null);
     const overview = v.chatOnly ? null : { ...trackParts({ ...v, place: { ...place, tab: "overview" }, detail: v.overview }).pane, error: v.overview.error };
     return { title, sub, place, t: factsOf(v.lane, v.row, reposOf(await loopTexts(here)), true), tabs: v.chatOnly ? tabs.filter((item) => item.key === "chat") : tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane, overview,
-      chat: chatData(relay, place), picks: pickRows(offered(v.text)),
+      chat: await chatData(relay, place), picks: pickRows(offered(v.text)),
       rail: { state, deliveries, ask: askFor(v.lane, v.row, place, releaseBase), acts: v.acts } };
   };
   const streams = new Map(); // relay id -> open event streams (at most 4: one person's tabs, not a flood)
@@ -943,11 +956,17 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     // A person's picture for a chat: raw bytes in, the id of a file in Home's own folder out. What names the chat is in the address, because the body is the picture.
     if (method === "POST" && path === "/chat/upload") {
       const answer = (value) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(value) }), no = (text) => answer({ ok: false, said: text });
+      const card = query.get("card"), name = query.get("name") ?? "";
+      if (card && !query.get("chat")) {
+        await refreshEngine(true);
+        if (!core.musterOf(null)?.runs.some((run) => run.card === card && run.kind === "full-access" && run.reply)) return no("That run cannot receive a reply.");
+        return answer(await saved(req.body, "reply:" + card, name));
+      }
       if (query.get("track")) await open(query);
       const { found, scope } = chatAt(query, "track");
       const chat = scope ? await assistantInfo(scope) : found && chatOf(found.row);
       if (!chat || query.get("chat") !== chat.id) return no("That chat is gone.");
-      return answer(await saved(req.body));
+      return answer(await saved(req.body, chat.id, name));
     }
     // A picture for a start, which has no chat to name. Not through act or guard: four pictures upload at once.
     if (method === "POST" && path === "/start/upload") return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await saved(req.body)) };
@@ -1023,8 +1042,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
             }
             return { status: 200, headers: JSON_HEAD, body: JSON.stringify({ ok: r.ok, launch: true, said, location, ...(r.lost ? { lost: true } : {}) }) };
           }
-          const { no, paths: pics } = await pathsOf(send ? form.getAll("image") : [], "message");
+          const { no, paths: pics, text: content, files } = send ? await attachmentsOf(form, relay.id) : { paths: [] };
           if (no) return answer(no);
+          if (send) form.set("text", content);
           const a = CHAT[path](form, relay.id, pics);
           if (typeof a === "string") return answer(a, 400);
           if (a.empty) return answer("Not sent: the message is empty");
@@ -1036,6 +1056,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
             if (stale()) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
           }
           const r = await A.exec("muster", a.args);
+          if (send && !r.code && files.length) await Promise.allSettled(files.map(markSent)); // the send succeeded even if a file expired
           return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "Forge Assistant refused, and gave no reason."));
         } finally { if (held) sending.delete(relay.id); }
       }
@@ -1052,8 +1073,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (send && sending.has(relay.id)) return answer("Not sent: the message before it is still being sent.");
       if (send) sending.add(relay.id);
       try {
-      const { no, paths: pics } = await pathsOf(send ? form.getAll("image") : [], "message");
+      const { no, paths: pics, text: content } = send ? await attachmentsOf(form, relay.id) : { paths: [] };
       if (no) return answer(no);
+      if (send) form.set("text", content);
       if (relay.term) { // a terminal chat: the engine's reply and interrupt, for this session only; the other chat routes are the relay's
         if (!["/chat/send", "/chat/stop"].includes(path)) return answer("This agent runs in a terminal. That action is for a session in Forge.", 400);
         const text = form.get("text") ?? "";
@@ -1160,7 +1182,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const expectAsk = form.get("expectAsk");
       if (expectAsk === null) return gone("The Reply form changed. Load the page again.");
       const choices = [...form].filter(([name]) => /^q[0-9]+$/.test(name));
-      const r = await core.reply(form.get("card"), form.get("text") ?? "", { on: null, call, expectAsk, choices });
+      const card = form.get("card");
+      const { no, paths, text } = await attachmentsOf(form, "reply:" + card);
+      if (no) return gone(no);
+      if (choices.length && paths.length) return gone("Send files with a free reply.");
+      const r = await core.reply(card, text, { on: null, call, expectAsk, choices, images: paths });
       if (r.refused) return gone(r.refused);
       tell(r.done);
       return home;

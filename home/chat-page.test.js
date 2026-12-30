@@ -340,7 +340,7 @@ test("a receipt's how is a fixed check, not a property lookup", () => {
 });
 
 test("CHAT_CSS declares each selector once, and holds no rule of an unused piece", () => {
-  const sels = [...CHAT_CSS.replace("@scope (.chatbox) {\n", "").replace(/\}\s*$/, "").replace(/@(?:media|container)[^{]*\{(?:[^{}]*\{[^}]*\})*\}/g, "").matchAll(/(?:^|\})([^{}@]+)\{/g)].map((m) => m[1].trim());
+  const sels = [...CHAT_CSS.replace("@scope (.chatbox, form:has(>.replybox)) {\n", "").replace(/\}\s*$/, "").replace(/@(?:media|container)[^{]*\{(?:[^{}]*\{[^}]*\})*\}/g, "").matchAll(/(?:^|\})([^{}@]+)\{/g)].map((m) => m[1].trim());
   assert.equal(sels.length, new Set(sels).size, sels.filter((x, i) => sels.indexOf(x) !== i).join(" | "));
   for (const dead of [".diff", ".dl", ".term", ".blk", ".quota", ".bar4", ".subag", ".cap2", ".grid2"]) assert.ok(!CHAT_CSS.includes(dead), dead);
   assert.ok(CHAT_CSS.includes(".jump"));
@@ -369,7 +369,7 @@ test("the tab: the log scrolls in its own box, with an empty invite, the key swi
   assert.ok(h.includes("<kbd>Shift</kbd> <kbd>Enter</kbd> new line") && !h.includes("Enter sends</button>"));
   assert.match(h, /aria-label="Chat options".*id="meta">claude<\/span>.*popover.*End session/s);
   assert.ok(!CHAT_CSS.includes(".shell .acts"));
-  assert.ok(CHAT_CSS.includes("@scope (.chatbox) {") && /^:root\{/.test(CHAT_CSS) && !CHAT_CSS.includes("position:sticky;bottom:0"));
+  assert.ok(CHAT_CSS.includes("@scope (.chatbox, form:has(>.replybox)) {") && /^:root\{/.test(CHAT_CSS) && !CHAT_CSS.includes("position:sticky;bottom:0"));
   assert.ok(CHAT_CSS.includes("field-sizing:content") && CHAT_CSS.includes("#nomsg:has(+ .chat:not(:empty)){display:none}"));
 });
 
@@ -549,10 +549,10 @@ test("the box takes pictures: a picker with no name (no form field carries a fil
   const tab = (state) => chatTab({ place, relay: { id: "s1", state, kind: "claude", cwd: "/w", term: true, interrupt: true, reply: true } });
   const h = tab("idle"), input = /<input (type="file" [^>]*)>/.exec(h)?.[1] ?? "";
   assert.ok(h.includes('<div id="thumbs" class="thumbs" role="list" hidden></div><div class="entry"'));
-  for (const a of ['type="file"', 'hidden', 'accept="image/png,image/jpeg,image/gif,image/webp"', "multiple", 'aria-label="Add pictures"']) assert.ok(input.includes(a), a);
+  for (const a of ['type="file"', 'hidden', "multiple", 'aria-label="Add files"']) assert.ok(input.includes(a), a);
   assert.ok(!input.includes("name="));
-  assert.match(h, /Choose images.*paste.*drop/is);
-  assert.ok(tab("blocked").includes('class="attach" aria-label="Add pictures" hidden')); // a status piece shows it again (app/chat.js)
+  assert.match(h, /Choose files.*paste.*drop/is);
+  assert.ok(tab("blocked").includes('class="attach" aria-label="Add files" hidden')); // a status piece shows it again (app/chat.js)
 });
 
 const action = (id, operation, rest = {}) => upd({ sessionUpdate: "tool_call", toolCallId: id, title: operation, operation, status: "completed", ...rest });

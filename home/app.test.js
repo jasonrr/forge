@@ -908,7 +908,9 @@ test("Ask: the caption line, the hints of a choice, and the answers of one Reply
   assert.deepEqual(one.filter((n) => n.props.class === "hints").map(txt), ["A: why <a>"]);
   assert.deepEqual(rq({ questions: [{ html: "x", multi: true, choices }] }).filter((n) => n.tag === "small").map(txt), ["why <a>"]);
   const reply = all(html`<${Ask} ask=${{ reply: { card: "c", expectAsk: "a1", questions: [{ text: "Which?", options: ["A", "B"] }] } }} repo="/r" />`);
-  assert.deepEqual(reply.filter((n) => n.tag === "button").map((n) => [n.props.name, n.props.value, txt(n)]), [["text", "Which? A", "A"], ["text", "Which? B", "B"], [undefined, undefined, "Send"]]);
+  assert.ok(reply.some((n) => n.tag === "textarea" && n.props.name === "text"));
+  assert.ok(reply.some((n) => n.props.type === "file" && n.props.multiple));
+  assert.deepEqual(reply.filter((n) => n.tag === "button" && n.props.type !== "button").map((n) => [n.props.name, n.props.value, txt(n)]), [["text", "Which? A", "A"], ["text", "Which? B", "B"], [undefined, undefined, "↑"]]);
 });
 
 test("Start: a Sandboxed start says whose model it is, and an agent with no models why", async () => {
@@ -1445,12 +1447,12 @@ test("takeable: which files become pictures of a message, and why another does n
   const f = (name, type = "image/png", size = 1) => ({ name, type, size }), [a, b, c, d, e] = "abcde".split("").map((n) => f(n + ".png"));
   assert.equal(MAX_PICTURE, KEPT); // the page's copy of the server's limit
   assert.deepEqual(takeable([a, f("b.jpg", "image/jpeg"), f("c.gif", "image/gif"), f("d.webp", "image/webp", MAX_PICTURE)], 0).refused, []);
-  const four = "At most 4 pictures in one message.";
+  const four = "At most 4 files in one message.";
   assert.deepEqual(takeable([a, b, c, d, e], 0), { take: [a, b, c, d], refused: [four] });
   assert.deepEqual(takeable([a, b], 3), { take: [a], refused: [four] });
   assert.deepEqual(takeable([a, b], 6), { take: [], refused: [four] });
   assert.deepEqual(takeable([a, b], 3, "start"), { take: [a], refused: ["At most 4 pictures in one start."] }); // Start work's
-  assert.deepEqual(takeable([f("x.pdf", "application/pdf"), f("y.png", "image/png", MAX_PICTURE + 1), a], 3), { take: [a], refused: ["Not a PNG, JPEG, GIF or WebP picture: x.pdf", "A picture is at most 7 MiB: y.png"] });
+  assert.deepEqual(takeable([f("x.pdf", "application/pdf"), f("y.png", "image/png", MAX_PICTURE + 1), a], 2), { take: [f("x.pdf", "application/pdf"), a], refused: [ "A picture is at most 7 MiB: y.png"] });
 });
 
 test("Open agent: the terminal inside Herdr, the chat elsewhere, and off with its reason when there is neither", () => {
@@ -1474,10 +1476,10 @@ test("sendable: a text or a picture, and no picture that is on its way or failed
   const t = (state) => ({ state });
   assert.deepEqual(sendable("x", []), { ok: true });
   assert.deepEqual(sendable(" ", [t("ok")]), { ok: true });
-  assert.deepEqual(sendable("x", [t("ok"), t("up")]), { ok: false, why: "A picture is still uploading." });
-  assert.deepEqual(sendable("x", [t("bad")]), { ok: false, why: "Remove the picture that failed." });
+  assert.deepEqual(sendable("x", [t("ok"), t("up")]), { ok: false, why: "A file is still uploading." });
+  assert.deepEqual(sendable("x", [t("bad")]), { ok: false, why: "Remove the file that failed." });
   assert.deepEqual(sendable(" \n", []), { ok: false });
-  assert.deepEqual(sendable("x", [1, 2, 3, 4, 5].map(() => t("ok"))), { ok: false, why: "At most 4 pictures in one message." });
+  assert.deepEqual(sendable("x", [1, 2, 3, 4, 5].map(() => t("ok"))), { ok: false, why: "At most 4 files in one message." });
   assert.deepEqual(sendable("x", [1, 2, 3, 4].map(() => t("ok"))), { ok: true });
 });
 
@@ -1754,4 +1756,11 @@ test("Track: content markers use availability, explicit phases and running check
   assert.deepEqual(rows.map(n => [n.props["data-empty"], n.props["data-active"]]), [["true", "true"], ["false", "false"], ["false", "true"]]);
   assert.equal(links({ ...data, t: { ...data.t, phase: { word: "Building" } } })[0].props["data-active"], "false");
   assert.equal(links({ ...data, rail: { ...data.rail, state: { ...state, tone: "idle" } } })[0].props["data-active"], "false");
+});
+
+test("a document echo arriving before Send settles replaces its pending bubble", () => {
+  const block = "\n\nAttachment: a.log\ncontents\nEnd of attachment";
+  const p = { text: "look", state: "sending", pics: [{ block, id: "a.txt" }, { id: "a.png" }] };
+  assert.equal(settle(p, { piece: { said: "look" + block, pics: ["a.png"] } }), null);
+  assert.equal(settle(p, { piece: { said: "look", pics: ["a.png"] } }), p);
 });

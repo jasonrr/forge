@@ -144,11 +144,15 @@ The chat mounts only when its tab is shown for the first time for this track and
 
 ## Pictures
 
+**Attachments.** Chat and free Reply forms share the same entry behavior in `mountComposer` including expanded rows, peek, detail and question answers. Enter or Command/Ctrl Enter sends according to the shared preference. Shift Enter adds a line. On a touch screen use Send. Select, paste or drop up to four files per message. A reply keeps its card and expected question, and Chat keeps its session.
+
+Alongside pictures, Chat accepts UTF-8 text including logs and code, and PDFs with selectable text. Install Poppler’s `pdftotext` on the Home machine for PDF support. Scans without selectable text need a screenshot. The server extracts text at upload, stores only the extracted text for a PDF and sends named blocks in the message. Keep text and extracted contents together under 64 KiB. File names and IDs of sent Assistant files are available to clients of this chat for later sharing, subject to the upload folder’s retention and the same chat. A failed upload must be removed before sending.
+
 **Pictures.** A message can carry up to 4 pictures. The picture control (`.attach`, at least 32 px, and 44 px on a phone) is drawn hidden where Send is off, because a terminal chat's Send can come on later.
 
-A picture is uploaded at once, when it is picked, pasted or dropped: `POST /chat/upload?repo&track&chat` takes the raw bytes and answers `{ ok, id }` or `{ ok: false, said }` (`save` in `pictures.js` finds the kind by the file's first bytes, never by its name or the browser's type; a body over `MAX_PICTURE` is a 413 as it arrives).
+A picture is uploaded at once, when it is picked, pasted or dropped: `POST /chat/upload?repo&track&chat` takes the raw bytes and answers `{ ok, id, name, kind }` for named files or `{ ok: false, said }` (`save` in `pictures.js` finds the kind by the file's first bytes, never by its name or the browser's type; a body over `MAX_PICTURE` is a 413 as it arrives).
 
-The send posts ids (`image`), never paths: `pathOf` turns each id into a file of that folder (a regular file, no symlink) and the path goes to the engine (`muster relay send --image`, `muster reply --image`).
+The send posts ids (`image`), never paths: `attachment` checks the chat or reply card and turns each id into a file of that folder (a regular file, no symlink) and the path goes to the engine (`muster relay send --image`, `muster reply --image`).
 
 The limit is `MAX_PICTURE` = 7 MiB in `home/pictures.js` (as base64 9.8 MB, under the 10 MB a model takes for one picture, #798); `app/logic.js` holds a copy that a test keeps equal, because a browser cannot import `pictures.js`.
 

@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
@@ -7,7 +10,7 @@ import { actsHere, routeOf } from "./app/logic.js";
 const GENERAL = "assistant-general", RUN = "assistant-c1", WORKER = "ab12cd34";
 const track = "/w/feat-x", repo = "/r/forge";
 
-const setup = ({ sandbox = true, enabled = true, state = "idle", why = null, review = null, streamEnd = false, launch = () => ({ code: 0, stdout: JSON.stringify({ worktree: "/w/web-home" }) }), offer = () => ({ code: 0 }),
+const setup = ({ pictures, sandbox = true, enabled = true, state = "idle", why = null, review = null, streamEnd = false, launch = () => ({ code: 0, stdout: JSON.stringify({ worktree: "/w/web-home" }) }), offer = () => ({ code: 0 }),
   lines = [], devLoop = null, auto = false } = {}) => {
   const settings = { enabled, state, review, failOpen: false };
   const line = JSON.stringify({ kind: "said", n: 1, q: 1, text: "Transcript", queued: false });
@@ -38,12 +41,12 @@ const setup = ({ sandbox = true, enabled = true, state = "idle", why = null, rev
   const { run } = seed(f);
   f.core.refreshHome = async () => {}; // keep the fake repo inventory across starts
   Object.assign(run, { kind: sandbox ? "sandboxed" : "full-access", branch: "feat/x", worktree: track });
-  const app = createApp({ ...f, auto, script: "/x" });
+  const app = createApp({ ...f, auto, pictures, script: "/x" });
   const req = (path, fields = {}, method = "GET") => app({ method, path, query: new URLSearchParams(method === "GET" ? fields : {}), form: new URLSearchParams(method === "POST" ? fields : {}),
     headers: { accept: "application/json" } });
   const json = async (...args) => JSON.parse((await req(...args)).body);
   const commands = (...areas) => f.calls.filter((c) => c.cmd === "muster" && areas.includes(c.args[0])).map((c) => c.args);
-  return { ...f, req, json, commands, run, settings, stream };
+  return { ...f, app, req, json, commands, run, settings, stream };
 };
 
 test("Assistant has a general chat independent of repositories and opening its page is read-only", async () => {
@@ -497,4 +500,17 @@ test("only the current Sandboxed run chat routes the worker permission answer", 
   assert.equal((await s.json("/chat/answer", { ...answer, chat: WORKER }, "POST")).ok, false);
   assert.equal((await s.json("/chat/answer", { ...answer, track: "", chat: GENERAL }, "POST")).ok, false);
   assert.deepEqual(s.commands("relay"), [["relay", "answer", RUN, "--request", "7-2", "--allow"]]);
+});
+
+test("a fresh Assistant page offers sent files in this chat only, never draft uploads or document contents", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "assistant-files-")), pictures = async () => ({ dir });
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const s = setup({ pictures });
+  const add = async (name) => JSON.parse((await s.app({ method: "POST", path: "/chat/upload", query: new URLSearchParams({ chat: GENERAL, name }), form: new URLSearchParams(), headers: {}, body: Buffer.from("private text") })).body);
+  const sent = await add("test.log"), draft = await add("draft.log");
+  assert.ok(sent.ok && draft.ok);
+  assert.ok((await s.json("/chat/send", { chat: GENERAL, text: "Take a look", image: sent.id }, "POST")).ok);
+  const other = setup({ pictures });
+  assert.deepEqual((await other.json("/api/assistant")).chat.files, [{ id: sent.id, name: "test.log", kind: "text" }]);
+  assert.deepEqual((await other.json("/api/track", { repo, path: track, tab: "chat" })).chat.files, []);
 });

@@ -1174,6 +1174,8 @@ class Relay:
             pictures.checked(images)  # the relay does not trust its caller
         except pictures.Refused as refusal:
             return no(str(refusal))
+        if images and self.assistant_scope and not self.takes_images:
+            return no("This assistant cannot read images. Choose an image-capable assistant.")
         if not text.strip() and not images:
             return no("a message needs some text")
         if not os.path.isdir(self.track or self.cwd):

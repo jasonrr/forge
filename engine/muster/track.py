@@ -554,7 +554,7 @@ SERVER_SAYS = {  # what codex_server refuses an approve with, as Home says it
 
 
 def one_line(text):
-    # one line with no control character (ESC, Ctrl-C): a relay agent's message, or the reason of a Deny
+    # A denial reason has one line and no control characters.
     words = ("".join(ch for ch in word if ch >= " " and not "\x7f" <= ch <= "\x9f") for word in (text or "").split())
     return " ".join(word for word in words if word)
 
@@ -680,7 +680,7 @@ def reply(args):
     """`muster reply <card> --text <text>`: put the human's text in the inbox of the run's agent (claude, pi, omp) or send it
     through its own app-server (codex), or to a relay agent by ACP; nothing is typed.
     Prints one line for Home; 0 when it was sent."""
-    from . import chat, multiplexers  # lazy, as in gone(); chat imports track
+    from . import chat, multiplexers, relay  # lazy, as in gone(); chat imports track
 
     def say(line, code=1):
         print(line)
@@ -688,7 +688,7 @@ def reply(args):
 
     if core.agent_calling():  # as approve and muster relay send: the person's words, never an agent's (#744)
         return say("Not sent: an agent cannot send a message for the person")
-    text = one_line(args.text)
+    text = relay.clean(args.text).strip()
     images = getattr(args, "image", None) or []
     if images:
         try:
@@ -782,8 +782,6 @@ def reply(args):
             return say("Sent to the agent." if op == "start" else busy, 0)
         binding = {"expected_track": run["worktree"]}
         if relay_target and images:
-            from . import relay
-
             if why := relay.old_for_pictures(pane):
                 return say(f"Not sent: {why}")
             binding["images"] = images

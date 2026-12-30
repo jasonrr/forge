@@ -463,7 +463,7 @@ test("GET /home.css and /chat.css answer the styles, and the app links both", as
   const h = await app(rq({ path: "/home.css" })), c = await app(rq({ path: "/chat.css" }));
   for (const r of [h, c]) { assert.equal(r.status, 200); assert.equal(r.headers["content-type"], "text/css; charset=utf-8"); }
   assert.ok(h.body.startsWith(":root{") && h.body.includes("--s-4:16px"));
-  assert.ok(c.body.includes("@scope (.chatbox)"));
+  assert.ok(c.body.includes("@scope (.chatbox, form:has(>.replybox))"));
   const b = (await app(rq())).body;
   for (const css of ["/home.css", "/chat.css"]) assert.ok(b.includes(`<link rel="stylesheet" href="${css}">`), css);
   for (const s of ["<style", ' style="']) assert.ok(!b.includes(s), s);
@@ -1216,18 +1216,20 @@ test("send with pictures: the engine gets their paths, with or without a text", 
   assert.deepEqual(mus(f), [["relay", "send", "ab12cd34", "--text=look", ...flags, "--track", "/w/feat-x"], ["relay", "send", "ab12cd34", "--text=", ...flags, "--track", "/w/feat-x"]]);
   const term = termSetup({ over: { pictures } });
   await term.f.core.loadMuster(null, { changed() {} }, true);
-  assert.deepEqual(await sendWith(term.app, "look", [a], "s1"), { ok: true });
-  assert.deepEqual(await sendWith(term.app, "", [a], "s1"), { ok: true });
-  assert.deepEqual(mus(term.f), [["reply", "f1", "--text=look", "--session=s1", flags[0]], ["reply", "f1", "--text=", "--session=s1", flags[0]]]);
+  const other = (await upload(term.app, PNG, { chat: "s1" })).id, flag = "--image=" + join(dir, other);
+  assert.deepEqual(await sendWith(term.app, "look", [other], "s1"), { ok: true });
+  assert.deepEqual(await sendWith(term.app, "", [other], "s1"), { ok: true });
+  assert.deepEqual(mus(term.f), [["reply", "f1", "--text=look", "--session=s1", flag], ["reply", "f1", "--text=", "--session=s1", flag]]);
 });
 
 test("send with pictures: a bad id, a picture that is gone and a fifth one send nothing", async (t) => {
   const { pictures } = await picturesIn(t), relay = chatSetup({ over: { pictures } }), term = termSetup({ over: { pictures } });
   await term.f.core.loadMuster(null, { changed() {} }, true);
-  const good = (await upload(relay.app)).id, missing = "00000000-0000-0000-0000-000000000000.png";
+  const missing = "00000000-0000-0000-0000-000000000000.png";
   for (const [{ f, app }, chat] of [[relay, "ab12cd34"], [term, "s1"]]) {
-    for (const id of ["../x.png", missing, ""]) assert.deepEqual(await sendWith(app, "hi", [good, id], chat), refused("Picture 2 is missing. Remove it and add it again."));
-    assert.deepEqual(await sendWith(app, "hi", Array(5).fill(good), chat), refused("At most 4 pictures in one message."));
+    const good = (await upload(app, PNG, { chat })).id;
+    for (const id of ["../x.png", missing, ""]) assert.deepEqual(await sendWith(app, "hi", [good, id], chat), refused("File 2 is missing. Remove it and add it again."));
+    assert.deepEqual(await sendWith(app, "hi", Array(5).fill(good), chat), refused("At most 4 files in one message."));
     assert.deepEqual(mus(f), []);
   }
 });
@@ -1495,4 +1497,56 @@ test("only configured terminal origins extend the app shell’s frame policy, ev
     assert.equal(await policy(), CSP.replace("frame-src 'self'", "frame-src 'self' https://mac.example:7681 http://127.0.0.1:7682"));
     assert.equal(await policy(1), RELEASE_CSP);
   } finally { await s.close(); }
+});
+
+test("a chat can send named UTF-8 documents with pictures but never reuse another chat’s upload", async (t) => {
+  const { pictures } = await picturesIn(t), { app, f } = chatSetup({ over: { pictures } });
+  const log = await upload(app, Buffer.from("first\nsecond"), { name: "trace.log" });
+  assert.equal(log.ok, true, log.said);
+  assert.equal(log.kind, "text");
+  const pic = await upload(app, PNG, { name: "check.png" });
+  assert.equal((await sendWith(app, "", [log.id, pic.id])).ok, true);
+  const args = mus(f).at(-1);
+  assert.match(args[3], /trace.log[\s\S]*first\nsecond/);
+  assert.ok(args[4].endsWith(pic.id));
+  const other = termSetup({ over: { pictures } });
+  await other.f.core.loadMuster(null, { changed() {} }, true);
+  for (const id of [log.id, pic.id]) assert.equal((await sendWith(other.app, "look", [id], "s1")).ok, false);
+  for (const bytes of [Buffer.from([0, 3, 4]), Buffer.from([255]), Buffer.alloc(66000, 65), Buffer.from("%PDF-broken")])
+    assert.equal((await upload(app, bytes, { name: "oops.log" })).ok, false);
+  assert.equal((await sendWith(app, "a".repeat(65536), [log.id])).ok, false);
+});
+
+test("Reply keeps its question binding with an image-only or mixed attachment answer", async (t) => {
+  const { pictures } = await picturesIn(t), { app, f } = termSetup({ over: { pictures } });
+  const calls = [];
+  f.core.reply = async (card, text, opts) => { calls.push({ card, text, opts }); return { done: { text: "ok" } }; };
+  const add = (name, body) => upload(app, body, { card: "f1", name, chat: "" });
+  const pic = await add("screen.png", PNG), log = await add("trace.log", Buffer.from("first\nsecond"));
+  assert.ok(pic.ok && log.ok);
+  for (const ids of [[pic.id], [pic.id, log.id]]) {
+    const form = new URLSearchParams({ card: "f1", text: "", expectAsk: "current" });
+    for (const id of ids) form.append("image", id);
+    await app(rq({ method: "POST", path: "/reply", form, ...JSON_HEAD }));
+    assert.equal(calls.at(-1).opts.expectAsk, "current");
+    assert.ok(calls.at(-1).opts.images[0].endsWith(pic.id));
+  }
+  assert.match(calls.at(-1).text, /trace.log[\s\S]*first\nsecond/);
+});
+
+test("a PDF reaches chat as extracted text, never the file bytes", async (t) => {
+  const { pictures } = await picturesIn(t), { app, f } = chatSetup({ over: { pictures } });
+  const stream = "BT /F1 12 Tf 12 30 Td (Read this report) Tj ET\n";
+  const pdf = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n" +
+    "2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj\n" +
+    "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n" +
+    "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n" +
+    "5 0 obj << /Length " + stream.length + " >> stream\n" + stream + "endstream\nendobj\ntrailer << /Root 1 0 R /Size 6 >>\n%%EOF\n";
+  const doc = await upload(app, Buffer.from(pdf), { name: "case.pdf" });
+  if (doc.said?.includes("Install pdftotext")) return t.skip(doc.said);
+  assert.equal(doc.kind, "pdf", doc.said);
+  assert.equal((await sendWith(app, "", [doc.id])).ok, true);
+  const text = mus(f).at(-1)[3];
+  assert.match(text, /case.pdf\nRead this report/);
+  assert.doesNotMatch(text, /%PDF/);
 });
