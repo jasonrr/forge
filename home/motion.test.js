@@ -61,6 +61,6 @@ test("the animations of the CSS change only transform and opacity too, and a lam
   assert.ok(frames.length >= 4);
   for (const [, name, body] of frames) for (const [, css] of body.matchAll(/\{([^{}]*)\}/g)) for (const part of css.split(";").filter(Boolean)) assert.match(part.trim(), /^(transform|opacity):/, name);
   const lamps = [...CSS.matchAll(/([^{}]*\.(?:now|g-)[^{}]*)\{([^{}]*)\}/g)].filter(([, , css]) => css.includes("animation:")).map(([, sel]) => sel.trim());
-  assert.deepEqual(lamps, [".hph .now.g-work", ".hph .now.g-wrap::before", ".tph .g-work::after", ".tph .g-wrap::before"]);
+  assert.deepEqual(lamps, [".hph .now.g-work,.hph .now.g-wrap", ".tph .g-work::after", ".tph .g-wrap::before"]);
   assert.ok(!CSS.includes("@starting-style{.dlg")); // it ran on the first paint of /start too
 });
