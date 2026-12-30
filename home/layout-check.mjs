@@ -102,7 +102,7 @@ function build(png, dir) {
   seed(f, { release: true }); // rel1: Home's Release now link, and the release page
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
   d.drafts.push({ slug: "lamp", design: "docs/decisions/lamp.md", plan: "docs/plans/lamp.md" });
-  d.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: "docs/plans/x.md", designText: "", mockups: Object.keys(MOCKS) };
+  d.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: "docs/plans/x.md", designText: "Closes #1022\nIssues: #1020, #1021, #1022, #1023 and #1024", mockups: Object.keys(MOCKS) };
   d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [ ] T1\n- [ ] T2\n- [ ] T3\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
   files.runs.push({ card: "c5", backend: "files", state: "waiting", title: "Released", repo: "o/forge", clone: "/r/forge", branch: "feat/live", base: "main" });
   files.requests.find((r) => r.id === "rel1").run_card = "c5"; // a run of its own: its row links to the release page, and c1's row has Merge
@@ -487,6 +487,7 @@ async function main() {
         await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
         await run("new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))"); // the app draws for the new width: until then the header has the last width's switches
         for (const l of await run("(" + overlaps + ")()")) lines.push(width + " " + label + ": " + l);
+        if (label === "home" && !await run(`(() => { const row = document.querySelector('.hrow[data-row*=c9]'), links = [...row?.querySelectorAll('.k-is a') ?? []]; return links.length === 6 && [7, 1022, 1020, 1021, 1023, 1024].every((n, i) => links[i].href === "https://github.com/o/forge/issues/" + n && links[i].checkVisibility()); })()`)) lines.push(width + " home: design issue links missing, hidden or incorrect");
       }
     }
   }

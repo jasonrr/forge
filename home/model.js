@@ -46,6 +46,14 @@ export function linked(text) {
   return [...new Set([...(text ?? "").matchAll(/(?:^|[^A-Za-z0-9_])#(\d+)\b/g)].map((m) => Number(m[1])))];
 }
 
+const displayIssues = (closes, text, fallback = []) => {
+  const named = [...(text ?? "").replace(/(#\d+)\s*\([^\n()]*\)/g, "$1").matchAll(/\b(?:issues?|closes?|fixes|resolves)\s*:?[ \t]*#\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)#\d+)*/gim)].flatMap((m) => linked(m[0]));
+  const found = [...new Set([...closes, ...named])];
+  return found.length ? found : fallback.slice(0, 1);
+};
+export const issueNumber = (n) => Number.isSafeInteger(n) && n > 0;
+export const issueRepo = (s) => typeof s === "string" && /^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/.test(s) && ![".", ".."].includes(s.split("/")[1]) ? s : null;
+
 export function slugify(title) {
   return (title ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
 }
@@ -720,7 +728,7 @@ export function trackFacts(lane, row, { repo = null, relay = null, own = false }
     phase: phaseAt(it), plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: lastOf(it), activity: null };
   const where = r?.lockedIn ? "sandbox" : live || agents.some((a) => a.mux === "relay") ? "forge" : agents.length || r?.chat ? "terminal" : null;
   return { repo, branch: it.branch ?? null, status: statusOf(it, lane), title: row.title, line: waiting ? ["Waiting for checks", ...doingOf(said).split(" · ").filter((x) => x && !/^PR #\d+ is ready[.!]?$/.test(x))].join(" · ") : it.problem?.text ?? (r ? doingOf(said) : said), phase: phaseAt(it), plan: p?.total ? { done: p.done, total: p.total } : null,
-    issue: it.closes?.[0] ?? it.issues?.[0] ?? null, runs: { where, model: where === "forge" && live ? relay.model ?? null : null },
+    issue: it.displayIssues?.[0] ?? it.closes?.[0] ?? it.issues?.[0] ?? null, issues: (it.displayIssues ?? [it.closes?.[0] ?? it.issues?.[0]]).filter(issueNumber), issueRepo: issueRepo(it.nwo ?? it.needed?.repo), runs: { where, model: where === "forge" && live ? relay.model ?? null : null },
     pr: it.pr?.number ? { number: it.pr.number, draft: !!it.pr.isDraft, checks: c?.failed ? "failed" : c?.running ? "running" : c?.passed ? "passed" : null } : null, last: lastOf(it), activity: r?.activity ?? null };
 }
 // A repository's counts over the facts of all rows (null for a row that is only an issue). A row with no root counts for none.
@@ -860,6 +868,7 @@ export function tracks(input) {
       ahead: input.ahead?.[w.path] ?? null, // null: unknown (see reason)
       merged: covered(run) ? MERGED_RUN.has(run.runState) : pr?.state === "MERGED", // a covered run: the engine says whether its pull request merged
     };
+    t.displayIssues = displayIssues(t.closes, d.designText, t.issues);
     if (t.merged && pr?.mergedAt) t.at = Date.parse(pr.mergedAt) / 1000; // Done sorts by merge time, like the PR-only items below
     t.requests = t.run ? asks(input.requests, t.run) : [];
     t.group = group(t); t.progress = progress(pr?.body); t.reason = reason(t);
@@ -967,7 +976,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     for (const t of r.tracks) {
       if (!t.path && t.pr?.url && (seenPr.some((x) => samePr(x, t.pr)) || withPath.some((x) => samePr(x, t.pr)))) continue; // the same PR-only Done item from another machine's copy of the repo
       if (unavailable(t.run) && shown.has(spot(r.on ?? "", t.run))) continue;
-      items[t.group === "hold" ? "flight" : t.group].push({ ...t, repo, root: r.root, on: r.on ?? null, release: t.run?.release?.state ?? rel(t.pr, r.nwo) ?? null });
+      items[t.group === "hold" ? "flight" : t.group].push({ ...t, repo, nwo: r.nwo, root: r.root, on: r.on ?? null, release: t.run?.release?.state ?? rel(t.pr, r.nwo) ?? null });
       if (t.run) shown.add(spot(r.on ?? "", t.run));
       if (t.pr?.url) seenPr.push(t.pr);
       if (!t.merged && r.nwo) for (const n of t.issues) taken.add(`${r.nwo}#${n}`.toLowerCase());
@@ -977,7 +986,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
       if (r.tracks.some((t) => t.run && !over(t.run, null, Infinity) && (t.slug === d.slug || (d.plan && t.plan === d.plan) || (d.design && t.design === d.design)))) continue; // a run started: the engine removes the draft when the launch ends, and the plan's header may name another branch
       if (r.nwo) for (const n of closed(d.designText)) built.add(`${r.nwo}#${n}`.toLowerCase());
       const worktreeUnavailable = !!unavailableFor(muster[r.on ?? ""]?.runs, { root: r.root, nwo: r.nwo, branch: draftBranch(null, d.slug) });
-      items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0, worktreeUnavailable });
+      items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], displayIssues: displayIssues(closed(d.designText), d.designText), nwo: r.nwo, at: 0, worktreeUnavailable });
     }
   }
   const mergedPrs = [...merged, ...repos.flatMap((r) => r.tracks.filter((t) => t.merged && t.pr?.url).map((t) => t.pr))]; // PRs known as merged: their run is history, Done shows the PR

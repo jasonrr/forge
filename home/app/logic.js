@@ -321,7 +321,7 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false, find 
   const rows = !narrowed ? all : all.filter((row) => {
     const { t } = row;
     return (!at.needs || needsMe(row)) && picks.every(({ key, value }) => value(row) === at[key]) &&
-      (!at.q || matches([t.title, t.branch, t.repo?.label, t.issue, t.pr?.number, row.machine].join(" ").toLowerCase(), at.q));
+      (!at.q || matches([t.title, t.branch, t.repo?.label, t.issue, ...(t.issues ?? []), t.pr?.number, row.machine].join(" ").toLowerCase(), at.q));
   });
   if (!rows.length && !home.loaded) return { kind: "loading", title: "Loading" };
   if (!rows.length && home.engineDown) return GONE;

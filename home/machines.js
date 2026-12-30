@@ -1,6 +1,7 @@
 // The work of other machines (--link <name>=<address>). This server reads GET /api/home of each one and shows its rows as links to that Home.
 // It sends nothing else there, and takes only facts: no markup, form or button, and no address but its own pages and a row's https link (its pull request or its deploy, which that Home names). Threat: a linked Home that turns bad draws a button or a script in this one.
 import { httpsOnly } from "./page.js";
+import { issueNumber, issueRepo } from "./model.js";
 
 export const LINK_TTL = 15000; // ms between two reads of one machine
 const LINK_WAIT = 10000, LINK_MAX = 8 * 1024 * 1024, OLD = 60000;
@@ -41,6 +42,7 @@ export function linkedRow(row, { name, origin }) {
     t: { repo: t.repo?.label ? { root: null, label: text(t.repo.label), icon: "box" } : null, branch: text(t.branch) || null, status: { group, sub: one(SUBS, t.status.sub) }, title, line: text(t.line, 2000),
       phase: Number.isInteger(at) && at >= 0 && at <= 5 ? { at, word: text(t.phase.word) } : null,
       plan: number(t.plan?.total) ? { done: number(t.plan.done) ?? 0, total: t.plan.total } : null, issue: number(t.issue),
+      ...(Array.isArray(t.issues) ? { issues: [...new Set(t.issues.filter(issueNumber))], issueRepo: issueRepo(t.issueRepo) } : {}),
       runs: { where: one(["terminal", "forge", "sandbox"], t.runs?.where), model: text(t.runs?.model) || null },
       pr: number(t.pr?.number) ? { number: t.pr.number, draft: t.pr.draft === true, checks: one(["passed", "failed", "running"], t.pr.checks) } : null, last: number(t.last), activity: buckets(t.activity) } };
 }
