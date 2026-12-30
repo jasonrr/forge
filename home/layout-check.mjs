@@ -1454,7 +1454,7 @@ async function main() {
           if (b.width < 44 || b.height < 44 || !a.contains(hit) || !a.querySelector("svg") || !a.querySelector("small")) faults.push("destination is not reachable: " + a.textContent);
         }
       }
-      if (!!track.querySelector(".thd [data-question]") !== asks) faults.push("Needs you does not match the question");
+      if (track.querySelectorAll("[data-question]").length !== (asks ? 1 : 0) || !!track.querySelector(".thd [data-question]") !== asks) faults.push("Needs you does not match the question");
       const jump = track.querySelector(".thd [data-question]"); if (jump) { const b = jump.getBoundingClientRect(); if (!jump.contains(document.elementFromPoint((b.left+b.right)/2, (b.top+b.bottom)/2))) faults.push("Needs you is covered"); }
       return faults;
     };
@@ -1474,6 +1474,12 @@ async function main() {
     for (const width of [360, 375, 390, 1132, 1280, 1920]) await foldAt(width, 844, "page", "design", true);
     await foldAt(1280, 500, "page", "chat", true);
     await foldAt(1280, 844, "peek", "design", true); await foldAt(1280, 500, "peek", "chat", true);
+    for (const tab of ["design", "overview"]) {
+      await size(390, 844); await go("/track?path=/w/feat-x&tab=" + tab, "!!document.querySelector('.thd [data-question]')");
+      for (const fault of await run("(" + foldFaults + ")(true,true)")) lines.push(tab + ": " + fault);
+      await run("document.querySelector('.thd [data-question]').click()");
+      await sure(tab + " question jump", "new URLSearchParams(location.search).get('tab') === 'chat' && !!document.querySelector('#decision')");
+    }
     Object.assign(seeded.run, { runState: undefined, actor: undefined, reply: false, ask: undefined }); await seeded.hooks.onChange();
     for (const width of [360, 375, 390]) await foldAt(width, 844, "page", "design", false);
     const priorStatus = seeded.run.text;

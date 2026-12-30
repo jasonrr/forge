@@ -1049,6 +1049,16 @@ test("Track: a question replaces the status but keeps zero plan progress, and no
   assert.equal(isClass(draw(null), "tcount").length, 0);
 });
 
+test("Track: one question shortcut in the header with Chat and a sheet open", async () => {
+  const ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: [] }] } };
+  for (const tab of ["design", "overview"]) {
+    const data = await trackData({ tab }, { relays: [{ id: "ab12cd34", cwd: "/w/feat-x", state: "idle", kind: "claude" }] });
+    const list = trackTree({ ...data, rail: { ...data.rail, ask } });
+    assert.equal(list.filter((n) => n.props["data-question"] !== undefined).length, 1);
+    assert.equal(under(one(list, "header", "thd")).filter((n) => n.props["data-question"] !== undefined).length, 1);
+  }
+});
+
 test("Track: a multiline request is open on Overview", async () => {
   const data = await trackData({ tab: "overview" }), ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: [] }, { text: "Second question\nMore detail", options: [] }] } };
   const card = one(trackTree({ ...data, rail: { ...data.rail, ask } }), "details", "tfo long");
