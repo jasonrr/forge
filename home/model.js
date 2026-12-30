@@ -47,7 +47,7 @@ export function linked(text) {
 }
 
 function withoutIssueNotes(text) {
-  const note = /#\d+(?=\s*\()/g;
+  const note = /#\d+(?=[ \t]*(?:\r?\n[ \t]*)?\()/g;
   let result = "", start = 0;
   while (note.test(text)) {
     let depth = 1, end = text.indexOf("(", note.lastIndex) + 1;
