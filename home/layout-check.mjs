@@ -1557,7 +1557,9 @@ async function main() {
     await sure("the focus is on the row the peek came from", "document.activeElement.matches('[data-row].cur') && document.activeElement.dataset.row.includes('/w/bare')");
     // A toast goes before an open menu.
     await go("/?peek=/w/bare", "!!document.querySelector('.track details.menu')");
-    await run("window.fetch = () => Promise.reject(new Error('no answer'))"); await tap("r", "r"); await sure("a refresh with no answer says so", "!!document.querySelector('.toast')");
+    // A live update can read Home and the track before Escape. Failing those reads adds another toast.
+    await run("{ const real = window.fetch; window.fetch = (u, o) => String(u) === '/refresh' ? Promise.reject(new Error('no answer')) : real(u, o); }");
+    await tap("r", "r"); await sure("a refresh with no answer says so", "!!document.querySelector('.toast')");
     await run("document.querySelector('.track details.menu summary').click()");
     const toasts9 = "document.querySelectorAll('.toast').length", many = await run(toasts9);
     await tap("Escape"); await sure("Escape closes a toast before the menu", toasts9 + " === " + (many - 1) + " && !!document.querySelector('details.menu[open]')");
