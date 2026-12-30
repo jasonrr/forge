@@ -17,3 +17,7 @@ Remove repeated Terminal details and extra status words. The mockup key and scen
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit a5dc754c — deviation: reflected Chat's existing replay readiness in home/app/chat.js to suppress markers from old events during reconnect. All planned behavior is covered. No outstanding issues.
