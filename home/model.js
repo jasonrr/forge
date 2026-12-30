@@ -46,8 +46,27 @@ export function linked(text) {
   return [...new Set([...(text ?? "").matchAll(/(?:^|[^A-Za-z0-9_])#(\d+)\b/g)].map((m) => Number(m[1])))];
 }
 
+function withoutIssueNotes(text) {
+  const note = /#\d+(?=\s*\()/g;
+  let result = "", start = 0;
+  while (note.test(text)) {
+    let depth = 1, end = text.indexOf("(", note.lastIndex) + 1;
+    while (depth && end < text.length && text[end] !== "\n") {
+      if (text[end] === "(") depth++;
+      if (text[end] === ")") depth--;
+      end++;
+    }
+    if (!depth) {
+      result += text.slice(start, note.lastIndex);
+      start = end;
+    }
+    note.lastIndex = end;
+  }
+  return result + text.slice(start);
+}
+
 const displayIssues = (closes, text, fallback = []) => {
-  const named = [...(text ?? "").replace(/(#\d+)\s*\([^\n()]*\)/g, "$1").matchAll(/\b(?:issues?|closes?|fixes|resolves)\s*:?[ \t]*#\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)#\d+)*/gim)].flatMap((m) => linked(m[0]));
+  const named = [...withoutIssueNotes(text ?? "").matchAll(/\b(?:issues?|closes?|fixes|resolves)\s*:?[ \t]*#\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)#\d+)*/gim)].flatMap((m) => linked(m[0]));
   const found = [...new Set([...closes, ...named])];
   return found.length ? found : fallback.slice(0, 1);
 };
