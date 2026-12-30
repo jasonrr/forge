@@ -235,6 +235,38 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     else for (const row of before.values()) row.remove();
     if (focus?.isConnected && document.activeElement !== focus) focus.focus({ preventScroll:true });
   };
+  const shareFiles = (row) => {
+    const slot = row?.querySelector?.(".share-files");
+    if (!slot) return;
+    const files = recentFiles(chat.dataset.chat), start = row.querySelector('form[action="/chat/send"]');
+    if (!start || !files.length) return;
+    if (!slot.childElementCount) slot.textContent = "Share with the agent";
+    for (const file of files) {
+      if ([...slot.querySelectorAll("input")].some((box) => box.value === file.id)) continue;
+      const label = document.createElement("label"), box = document.createElement("input"), preview = document.createElement("pre");
+      box.type = "checkbox";
+      box.value = file.id;
+      label.append(box, document.createTextNode(" " + file.name));
+      preview.hidden = true;
+      slot.append(label, preview);
+      box.onchange = async () => {
+        preview.hidden = !box.checked || file.kind === "image";
+        if (preview.hidden || box.dataset.ready) return;
+        preview.textContent = "Reading file…";
+        box.disabled = true;
+        try {
+          const body = new URLSearchParams({ repo: place("repo"), track, chat: chat.dataset.chat, image: file.id });
+          const r = await (await fetch("/chat/preview", { method: "POST", body })).json();
+          if (!r.block) throw new Error();
+          preview.textContent = r.block;
+          box.dataset.ready = "yes";
+        } catch {
+          preview.textContent = "File unavailable. Send it again before sharing.";
+          box.checked = false;
+        } finally { box.disabled = false; }
+      };
+    }
+  };
   // A known id replaces its element, empty html removes it, a new id goes at the end of #chat (a queued message, "q-", at the end of #queued).
   const draw = ({ id, html: text }, old) => {
     if (text === "") { old?.remove(); return; }
@@ -457,6 +489,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
       const bottom = stay && questionTop(log) !== null && log.scrollHeight - start - log.clientHeight <= 1;
       const p = JSON.parse(e.data), old = el(p.id);
       draw(p, old);
+      if (assistant && p.html.includes("share-files")) shareFiles(el(p.id));
       const was = pending;
       move(settle(was, { piece: { ...p, known: !!old } }));
       if (was?.lost && !pending) { // the answer was lost, but the message was sent: its text must not go twice. Anything typed since stays.
@@ -550,6 +583,12 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     const may = send ? sendable(text, composer.thumbs) : { ok: true }, pics = send ? composer.thumbs : [], flight = JSON.stringify([draftKey, ++flights]);
     if (!may.ok) { if (may.why) refuse(may.why); return; }
     const body = new URLSearchParams(new FormData(f));
+    if (body.has("offer") && f.action.endsWith("/chat/send")) {
+      for (const field of f.closest?.(".offer")?.querySelectorAll(".share-files input:checked") ?? []) {
+        if (field.disabled) return refuse("Wait for the selected file preview.");
+        body.append("image", field.value);
+      }
+    }
     for (const t of pics) body.append("image", t.id);
     let answered;
     sending.set(f, new Promise((resolve) => { answered = resolve; }));
@@ -590,6 +629,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
       if (send && pics.length && assistant) {
         const sent = pics.map((t) => ({ id: t.id, name: t.file.name, kind: t.kind }));
         historyFiles.set(chat.dataset.chat, [...sent, ...recentFiles(chat.dataset.chat)].slice(0, 200));
+        for (const row of root.querySelectorAll(".offer")) shareFiles(row);
       }
       if (send) move(settle(pending, { ok: true }));
       if (!over.signal.aborted) {

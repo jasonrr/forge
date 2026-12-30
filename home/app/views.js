@@ -397,7 +397,7 @@ const Card = ({ data: d, ask, mine, first = true, fold = false, talks = false })
 const AssistantReview = ({ review, fields }) => review && html`<div class="assistant-review tcd" role="status">
   <h3>${{ waiting: "Waiting for review", active: "Review in progress", failed: "Review failed" }[review.state]}</h3>
   ${review.why ? html`<p class="why">${review.why}</p>` : null}
-  ${review.state === "failed" ? html`<${Post} action="/chat/retry-review" fields=${fields}><button class="btn">Retry review</button></${Post}>` : null}
+  ${review.state === "failed" ? html`<${Post} action="/chat/retry-review" fields=${{ ...fields, failure: review.failure }}><button class="btn">Retry review</button></${Post}>` : null}
 </div>`;
 const Phases = ({ t: { phase, status } }) => (phase ? html`<ol class="tph" aria-label="Phases">${PHASES.map((name, i) => html`<li key=${name} class=${i < phase.at ? "dn" : i === phase.at ? "now g-" + status.group : null} aria-current=${i === phase.at ? "step" : null}>${i === phase.at ? phaseWord(phase) : name}</li>`)}</ol>` : null);
 

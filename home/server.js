@@ -156,11 +156,11 @@ const JSON_HEAD = { "content-type": "application/json" };
 const wantsJson = (req) => String(req.headers?.accept ?? "").includes("application/json");
 
 // The chat's routes: each gives { args } to run, { empty }, { ask, args } (asks first), or a string (a bad value: 400).
-const START_IN_CHAT = /^Start (Full access|Sandboxed) in ([a-z0-9-]+\/[a-z0-9._-]+):([\s\S]*)$/i;
+const START_PREVIEW = /^Start (Full access|Sandboxed) in ([a-z0-9-]+\/[a-z0-9._-]+):([\s\S]*)$/i;
 const CHAT = {
   "/chat/send": (f, id, pics = []) => (f.get("text")?.trim() || pics.length ? { args: ["relay", "send", id, `--text=${f.get("text") ?? ""}`, ...pics.map((p) => `--image=${p}`)] } : { empty: true }),
   "/chat/stop": (f, id) => ({ args: ["relay", "cancel", id] }),
-  "/chat/retry-review": (f, id) => ({ args: ["relay", "send", id, "--text=Retry review"] }),
+  "/chat/retry-review": (f, id) => ({ args: ["relay", "retry-review", id, "--failure", f.get("failure")] }),
   "/chat/force": (f, id) => (queueToken(f.get("q")) ? { args: ["relay", "force", id, "--q", f.get("q")] } : "Bad message token."),
   "/chat/unqueue": (f, id) => (queueToken(f.get("q")) ? { args: ["relay", "unqueue", id, "--q", f.get("q")] } : "Bad message token."),
   "/chat/answer": (f, id) => {
@@ -581,7 +581,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // An API's answer for what is not there. While the first load still runs nobody knows, so it is not a 404: the app offers Try again.
   const missing = (error, status = 404, more = {}) => { const known = core.loaded; return { status: known ? status : 503, headers: JSON_HEAD, body: JSON.stringify(known ? { error, ...more } : { error: "Home is still loading." }) }; };
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
-  const startWork = (form) => act(async () => {
+  const startWork = (form, shared = null) => act(async () => {
     let key = null, opening = false;
     const back = (text, field, leave = false) => ({ ok: false, text, field, leave });
     try {
@@ -637,7 +637,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       }
       const title = issue ? issue.title : (form.get("title") ?? "").trim();
       if (!title) return back("Pick an issue or type a title.", "what");
-      const kept = await pathsOf(form.getAll("image"), "start");
+      const kept = shared ?? await pathsOf(form.getAll("image"), "start");
       if (kept.no) return back(kept.no, "what");
       const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
         brief: (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say, call, pictures: kept.paths });
@@ -826,11 +826,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (query.get("path")) await open(query);
       const { here, found, scope } = chatAt(query, "path");
       // A proposed start with no run type takes its repository's build-with line, so the repositories come first: a 404 is tried again after 5 s.
-      if (scope === "general" && !core.loaded) await open(query);
-      if (scope === "general" && !core.loaded) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
+      if (scope && !core.loaded) await open(query);
+      if (scope && !core.loaded) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
       const relay = scope ? await assistantInfo(scope) : found && chatOf(found.row);
       if (!relay?.id || query.get("chat") !== relay.id) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
-      if (scope === "general") await Promise.all(core.repos.filter((r) => !r.on).map((r) => loopText(r.root))); // never rejects: a failed read gives the kept text or null
+      if (scope) await Promise.all(core.repos.filter((r) => !r.on).map((r) => loopText(r.root))); // never rejects: a failed read gives the kept text or null
       if ((streams.get(relay.id) ?? 0) >= 4) return { status: 429, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Too many open chats." };
       const { root, branch, path } = found?.row.item ?? {}, track = found?.chatOnly ?? path;
       const at = { repo: found ? here?.root ?? "" : "", track: track ?? "", chat: relay.id, branch, assistant: scope, repoUrl: core.repos.find(r => r.root === root)?.data.repoUrl, ...(relay.term ? { term: true, interrupt: relay.interrupt, reply: relay.reply, noReply: relay.noReply } : {}) };
@@ -838,7 +838,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         Object.defineProperty(at, "reply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.reply : relay.reply; } });
         Object.defineProperty(at, "noReply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.noReply : relay.noReply; } });
       }
-      if (scope === "general") {
+      if (scope) {
         at.wayOf = (name) => {
           const repo = core.repos.find((r) => !r.on && sameRepo(r.data.nwo, name));
           const text = repo ? keptText(repo.root) : null;
@@ -872,7 +872,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           if (!scope) await A.look().catch(() => null);
           if (relay.term || (scope && track)) await refreshEngine();
           if (scope) assistantNow = await assistantInfo(scope);
-          if (scope === "general") for (const r of core.repos) if (!r.on) keptText(r.root); // a Settings save or a new repository: its line is read before the next proposed start
+          if (scope) for (const r of core.repos) if (!r.on) keptText(r.root); // a Settings save or a new repository: its line is read before the next proposed start
         };
         const refresh = async () => {
           await look();
@@ -968,6 +968,16 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!chat || query.get("chat") !== chat.id) return no("That chat is gone.");
       return answer(await saved(req.body, chat.id, name));
     }
+    // Only documents already sent in this conversation can be previewed for sharing.
+    if (method === "POST" && path === "/chat/preview") {
+      if (form.get("track")) await open(form);
+      const { scope } = chatAt(form, "track"), chat = scope && await assistantInfo(scope);
+      const id = form.get("image"), { dir } = await pictures();
+      if (!chat?.id || chat.id !== form.get("chat") || !(await sentFiles(dir, chat.id)).some((f) => f.id === id)) return missing("File unavailable.");
+      const file = await attachment(dir, id, chat.id);
+      if (!file?.text) return missing("File unavailable.");
+      return { status: 200, headers: JSON_HEAD, body: JSON.stringify({ block: attachmentBlock(file.name, file.text) }) };
+    }
     // A picture for a start, which has no chat to name. Not through act or guard: four pictures upload at once.
     if (method === "POST" && path === "/start/upload") return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await saved(req.body)) };
     // Relay chat buttons bypass act so a slow Start work cannot refuse an Allow tap. An Assistant start uses the shared Start work action.
@@ -987,18 +997,17 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const stale = () => form.get("chat") !== relay.id || chatAt(form, "track").scope !== scope;
         if (stale()) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
         const send = path === "/chat/send", retry = path === "/chat/retry-review";
-        if (retry && relay.review?.state !== "failed") return answer("This chat has no failed review to retry.");
-        if (!send && !retry && !(path === "/chat/answer" && scope !== "general") && !["/chat/stop", "/chat/unqueue", "/chat/decline"].includes(path)) return answer("That action is unavailable in Forge Assistant.", 400);
+        if (retry && (relay.review?.state !== "failed" || !relay.review.failure || form.get("failure") !== relay.review.failure)) return answer("This chat has no failed review to retry.");
+        if (!send && !retry && path !== "/chat/answer" && !["/chat/stop", "/chat/unqueue", "/chat/decline"].includes(path)) return answer("That action is unavailable in Forge Assistant.", 400);
         if (sending.has(relay.id)) return answer("A message in this chat is still being sent.");
         sending.add(relay.id);
         let held = true;
         try {
-          const launch = send && scope === "general" && START_IN_CHAT.exec(form.get("text") ?? "");
           const token = send && form.has("offer") ? form.get("offer") : null; // Start on a proposed start, never a typed command
+          const launch = token !== null && START_PREVIEW.exec(form.get("text") ?? "");
           if (token !== null && (!launch || !queueToken(token))) return answer("That start could not be read. Nothing started. Ask for it again.", 400);
           const offer = (how, link) => A.exec("muster", ["relay", "offer", relay.id, "--offer", token, "--how", how, ...(link ? ["--link", link] : [])]).catch(() => null);
           if (launch) {
-            if (form.has("image")) return answer("Send the start request without pictures, or attach them with Start work.");
             const [, access, name, brief] = launch, target = brief.trim().replaceAll("\r\n", "\n");
             if (!target) return answer("Name an issue, a draft or write a brief.");
             if (!core.loaded) await open(form);
@@ -1018,14 +1027,32 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
               start.set("title", title.trim());
               start.set("brief", detail.join("\n"));
             }
-            if (token) { // taken first, and only once: a second tab, a late tap or a crash of Home never starts it again
+            if (start.has("draft") && form.has("image")) return answer("Draft starts cannot take files.");
+            const selection = new URLSearchParams();
+            for (const id of form.getAll("image")) selection.append("image", id);
+            const shared = await attachmentsOf(selection, relay.id);
+            if (shared.no) return answer(shared.no);
+            if (shared.files.length) {
+              const sent = await sentFiles((await pictures()).dir, relay.id);
+              if (shared.files.some((f) => !sent.some((s) => s.id === f.id))) return answer("Share only files already sent to this chat.");
+              start.set("brief", (start.get("brief") ?? "") + shared.text);
+            }
+            { // taken first, and only once: a second tab, a late tap or a crash of Home never starts it again
               const took = await offer("taken");
               if (!took) await offer("refused"); // no answer, so it may be taken: nothing starts here, and the card opens again
               if (took?.code !== 0) return answer(`Nothing started: ${(took?.stdout || took?.stderr || "").split("\n").find((l) => l.trim()) ?? "Forge Assistant did not answer. Ask for it again."}`);
+              let stored;
+              try { stored = JSON.parse(took.stdout); } catch { /* an older relay did not return the approved start */ }
+              const loop = stored && !stored.access ? await loopText(repos[0].root) : null;
+              const way = stored?.access ?? (wayOf(null, buildWith(loop ?? "")) === "sandboxed" ? "Sandboxed" : "Full access");
+              if (stale() || stored?.offer !== token || stored.repo !== name || stored.brief !== target || way !== access) {
+                await offer("refused");
+                return answer("The proposed start changed. Nothing started. Ask for it again.");
+              }
               sending.delete(relay.id); // the relay holds a second Start of this offer, so Send and Stop work while the agent opens
               held = false;
             }
-            const r = await startWork(start);
+            const r = await startWork(start, shared);
             const location = r.track ? trackHref(r.root, r.track) : go("/", { repo: repos[0].root }).headers.location;
             if (token) {
               const how = r.ok ? "started" : r.lost ? "lost" : "refused", link = r.ok ? location : null; // link: the card then leads to what started

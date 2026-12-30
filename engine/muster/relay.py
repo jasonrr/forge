@@ -382,7 +382,7 @@ class Handler(socketserver.StreamRequestHandler):
             try:
                 if op == "assistant_tool" and (not relay.proc or peer_pid(self.connection) != relay.proc.pid):
                     return self.reply(no("This tool request did not come from the assistant."))
-                if op in ("assistant_review", "answer") and peer_pid(self.connection) != server_pid(sockets() / "serve.sock"):
+                if op in ("assistant_review", "answer", "retry-review", "offer") and peer_pid(self.connection) != server_pid(sockets() / "serve.sock"):
                     return self.reply(no("This request did not come from the engine server."))
             except OSError:
                 return self.reply(no("The assistant request could not be verified."))
@@ -484,7 +484,6 @@ class Relay:
         self.model = model
         self.mode, self.permission_mode = mode, None  # the launch's mode, and the agent's own permission mode
         self.assistant_scope = assistant_scope
-        self.assistant_instruction = None
         self.assistant_review = None
         self.assistant_tools = 0  # tool calls that run now: one can outlive its cancelled turn
         self.offer = None  # the one start proposed to the person: {"offer": token, "repo", "access", "brief"}
@@ -585,6 +584,12 @@ class Relay:
         # link: Home's own address of what started, which the card then leads to
         if how in ("taken", "declined") and self.offer and self.offer["offer"] == token:
             if how == "taken":
+                from . import assistant
+
+                checked = assistant.tool(self.assistant_scope, {"tool": "forge_propose_start", "args": self.offer},
+                                         model=self.model, review=self.assistant_review)
+                if not checked["ok"]:
+                    return checked
                 self.launching[token] = self.offer
             self.offer = None
         elif how in ("started", "refused", "lost") and token in self.launching:
@@ -598,7 +603,7 @@ class Relay:
             return no("that start is no longer open")
         self.idle_at = time.monotonic()
         self.emit("offer-ended", offer=token, how=how, **({"link": link} if how == "started" and isinstance(link, str) and link else {}))
-        return {"ok": True}
+        return {"ok": True, "start": self.launching[token]} if how == "taken" else {"ok": True}
 
     def end_offer(self, how):  # lock held
         if self.offer:
@@ -828,12 +833,9 @@ class Relay:
         if images and not text:
             text = "Picture."
         if self.assistant_scope:
-            from . import assistant_tools
-
-            self.assistant_instruction = assistant_tools.instruction("general", text) if self.assistant_scope == "general" else None
             self.assistant_review = review
         if not self.call("session/prompt", {"sessionId": self.session, "prompt": [{"type": "text", "text": text}, *blocks]}, self.turn_ended):
-            self.assistant_instruction = self.assistant_review = None
+            self.assistant_review = None
             return False
         self.turn = True
         return True
@@ -860,7 +862,6 @@ class Relay:
 
     def close_turn(self, stop):  # lock held
         self.assistant_review_finished("cancelled" if self.cancellation else stop)
-        self.assistant_instruction = None
         self.emit("turn", stop=stop)
         self.turn = self.unasked = False
         self.cancellation = None
@@ -978,13 +979,9 @@ class Relay:
             if self.ending or not self.turn or self.cancellation:
                 return no("The assistant has no active turn.")
             review, turn, messages = self.assistant_review, self.turns, self.messages
-            instruction = None
-            if request.get("tool") == "forge_message" and request.get("args") == {}:
-                # Consume before the call. A lost reply cannot authorize a second send.
-                instruction, self.assistant_instruction = self.assistant_instruction, None
             self.assistant_tools += 1
         try:
-            answer = assistant.tool(self.assistant_scope, request, model=self.model, instruction=instruction, review=review)
+            answer = assistant.tool(self.assistant_scope, request, model=self.model, review=review)
         finally:
             with self.lock:
                 self.assistant_tools -= 1
@@ -996,12 +993,13 @@ class Relay:
                 self.requests += 1
                 token = f"{self.epoch}-{self.requests}"
                 self.open[token] = {"worker_message": message}
-                self.emit("request", request=token, tool={"kind": "worker_message", "title": message},
+                self.emit("request", request=token, tool={"kind": "worker_message", "title": message["message"]},
+                          card=message["card"], repo=message["repo"],
                           options=[{"kind": "allow_once", "name": "Send"}, {"kind": "reject_once", "name": "Cancel"}])
                 self.refresh()
         if start := answer.pop("start", None):
             with self.lock:
-                if self.ending or self.state == "gone" or not self.turn or self.cancellation or self.turns != turn:
+                if self.ending or self.state == "gone" or not self.turn or self.cancellation or self.turns != turn or self.messages != messages:
                     return no("The assistant has no active turn.")
                 self.end_offer("replaced")
                 self.requests += 1
@@ -1015,7 +1013,7 @@ class Relay:
         text = "Delivery could not be confirmed."
         try:
             result = assistant.tool(self.assistant_scope, {"tool": "forge_message", "args": {}},
-                                    model=self.model, instruction=(self.assistant_scope, message))
+                                    model=self.model, instruction=message)
             text = result.get("text") or result.get("why")
             if result.get("delivery") == "uncertain":
                 text = "Delivery could not be confirmed. " + (text or "")
@@ -1049,8 +1047,7 @@ class Relay:
         if self.assistant_scope:
             if op == "assistant_tool":
                 return self.assistant_tool(request)
-            worker_answer = op == "answer" and self.assistant_scope != "general"
-            if not worker_answer and op not in ("status", "send", "cancel", "unqueue", "offer", "assistant_review") and not (op == "end" and request.get("idle") is True):
+            if op not in ("answer", "retry-review", "status", "send", "cancel", "unqueue", "offer", "assistant_review") and not (op == "end" and request.get("idle") is True):
                 return no("This action is unavailable in Forge Assistant.")
         with self.lock:
             if op == "assistant_review" and self.assistant_scope:
@@ -1139,6 +1136,21 @@ class Relay:
                         self.save()
                         return {"ok": True}
                 return no("that message is not waiting")
+            if op == "retry-review":
+                from . import assistant_reviews, runs
+
+                if not self.assistant_scope or self.assistant_scope == "general":
+                    return no("Choose a run with a failed review.")
+                if self.state != "idle" or self.queue or self.turn:
+                    return no("This chat is busy. Retry the review when it is idle.")
+                try:
+                    result = assistant_reviews.retry(self.assistant_scope, request.get("failure"))
+                except runs.ERRORS as error:
+                    return no(f"The review could not be retried: {error}")
+                if result["ok"]:
+                    self.emit("notice", text="Review retry requested.")
+                    self.save()
+                return result
             if op == "offer":
                 return self.op_offer(request.get("offer"), request.get("how"), request.get("link"))
             if op == "answer":
@@ -1189,21 +1201,6 @@ class Relay:
             if self.gone_why:
                 return no(self.gone_why)
         free = self.state == "idle" and not self.queue and not self.turn
-        if self.assistant_scope and self.assistant_scope != "general" and not images:
-            from . import assistant_reviews, runs
-
-            if assistant_reviews.RETRY.fullmatch(text.strip()):
-                if not free:
-                    return no("This chat is busy. Retry the review when it is idle.")
-                try:
-                    result = assistant_reviews.retry(self.assistant_scope)
-                except runs.ERRORS as error:
-                    return no(f"The review could not be retried: {error}")
-                if result["ok"]:
-                    self.emit("said", text=text, queued=False)
-                    self.emit("notice", text="Review retry requested.")
-                    self.save()
-                return result
         if free and not self.start_turn(text, images):
             return no(self.gone_why)
         self.messages += 1
@@ -1592,7 +1589,7 @@ def verb(args):
     """Every verb that sends one request to the server: print the answer's why on a refusal."""
     command = args.relay_command
     request = {"op": command}
-    if command in ("send", "answer", "unqueue", "cancel", "force", "end", "restart", "offer"):
+    if command in ("retry-review", "send", "answer", "unqueue", "cancel", "force", "end", "restart", "offer"):
         if person_only(args):
             return 1
     if command == "start":
@@ -1606,7 +1603,7 @@ def verb(args):
             print("The calling agent does not own this relay")
             return 1
         request["cwd"] = str(Path(args.cwd).expanduser().absolute())
-    if command in ("send", "answer", "cancel", "force", "end", "unqueue", "restart", "offer") and args.track is not None:
+    if command in ("retry-review", "send", "answer", "cancel", "force", "end", "unqueue", "restart", "offer") and args.track is not None:
         request["expected_track"] = str(Path(args.track).resolve())
     if command == "restart" and args.idle:
         request["idle"] = True
@@ -1622,6 +1619,8 @@ def verb(args):
         if not request["text"].strip() and not images:
             print("a message needs some text")
             return 1
+    elif command == "retry-review":
+        request.update(failure=args.failure)
     elif command == "answer":
         request.update(request=args.request, **({"choice": args.choice} if args.choice is not None else {"allow": args.allow}))
     elif command in ("unqueue", "force"):
@@ -1641,6 +1640,8 @@ def verb(args):
     if not answer.get("ok"):
         print(answer.get("why"))
         return 1
+    if command == "offer" and args.how == "taken":
+        print(json.dumps(answer.get("start")))
     if command == "start":
         print(answer["id"])
     return 0

@@ -49,8 +49,7 @@ def test_revoked_tools_and_run_isolation(monkeypatch):
     assert "Settings" in tool(CARD, "forge_runs")["why"]
 
 
-def test_forward_requires_current_human_instruction_and_is_attempted_once(monkeypatch):
-    from muster.assistant_tools import instruction
+def test_forward_requires_approval_and_is_attempted_once(monkeypatch):
 
     calls = []
 
@@ -66,13 +65,15 @@ def test_forward_requires_current_human_instruction_and_is_attempted_once(monkey
     monkeypatch.setattr(core, "run", message)
     request = {"tool": "forge_message", "args": {}}
     assert not session.assistant_tool(request)["ok"]
-    for directive in ("Tell the worker: Run the small suite.", "Please tell the worker to Run the small suite.",
-                      "Can you tell the worker to Run the small suite."):
-        assert instruction(CARD, directive) == (CARD, "Run the small suite.")
-    session.assistant_instruction = instruction("general", f"Tell {CARD}: Run the small suite.")
-    first = session.assistant_tool(request)
-    assert first["delivery"] == "uncertain"
+    monkeypatch.setattr(session, "call", lambda *args: True)
+    assert session.start_turn(f"Tell {CARD}: Run the small suite.")
     assert not session.assistant_tool(request)["ok"]
+    assert not calls
+    assert session.assistant_tool({**request, "args": {"card": CARD, "message": "Run the small suite."}})["ok"]
+    assert not calls
+    session.assistant_tools = 1
+    session.deliver_worker_message(next(iter(session.open.values()))["worker_message"])
+    assert "could not be confirmed" in session.events[-1]["text"]
     assert calls == [(CARD, "Run the small suite.")]
 
 
@@ -204,11 +205,16 @@ def test_retry_is_explicit_and_only_clears_the_same_run_failure(monkeypatch):
     monkeypatch.setattr(relay, "call", lambda request: seen.append(request) or {"ok": True})
     session = relay.Relay("assistant-" + CARD, "pi", "/tmp", [], None, (), model="fixture/mock", assistant_scope=CARD)
     session.state = "working"
-    with session.lock:
-        assert not session.op_send("Retry review")["ok"]
-        assert assistant_reviews.status(CARD)["state"] == "failed"
-        session.state = "idle"
-        assert session.op_send("Please retry the review.")["ok"]
+    retry = {"op": "retry-review", "failure": assistant_reviews.status(CARD)["failure"]}
+    assert not session.handle(retry)["ok"]
+    session.state = "idle"
+    monkeypatch.setattr(session, "start_turn", lambda *args: True)
+    monkeypatch.setattr(session, "refresh", lambda: None)
+    assert session.op_send("Please retry the review.")["ok"]
+    assert not seen and assistant_reviews.status(CARD)["state"] == "failed"
+    assert not session.handle({**retry, "failure": "old"})["ok"]
+    assert session.handle(retry)["ok"]
+    assert not session.handle(retry)["ok"]
     assert seen == [{"op": "assistant_reviews"}]
     assert assistant_reviews.status(CARD)["state"] == "waiting"
     assert assistant_reviews.status(OTHER)["state"] == "failed"
@@ -761,3 +767,49 @@ def test_a_worker_proposal_from_a_superseded_turn_is_discarded(monkeypatch):
     request = {"tool": "forge_message", "args": {"message": "Are you blocked?"}}
     assert not session.assistant_tool(request)["ok"]
     assert not session.open
+
+
+def test_general_worker_approval_is_bound_to_the_selected_run(monkeypatch):
+    configured(["runs"])
+    saved_run()
+    session = general()
+    request = {"tool": "forge_message", "args": {"card": CARD, "message": "Check Safari"}}
+    assert session.assistant_tool(request)["ok"]
+    event = relay.slim(session.events[-1])
+    assert event["card"] == CARD and event["repo"] == REPO
+    sent = []
+    done = threading.Event()
+    monkeypatch.setattr(session, "deliver_worker_message", lambda payload: (sent.append(payload), done.set()))
+    approve = {"op": "answer", "allow": True, "request": event["request"]}
+    assert session.handle(approve)["ok"] and done.wait(3)
+    assert not session.handle(approve)["ok"]
+    assert sent == [{"card": CARD, "repo": REPO, "message": "Check Safari"}]
+
+
+def test_start_in_run_scope_and_recheck_on_approval():
+    configured(["runs"])
+    saved_run()
+    session = general()
+    session.assistant_scope = CARD
+    assert not propose(session, repo="out/of-scope", brief="Write a test")["ok"]
+    assert propose(session, repo=REPO, brief="Write a test")["ok"]
+    token = session.offer["offer"]
+    assert session.handle({"op": "offer", "offer": token, "how": "taken"})["start"]["brief"] == "Write a test"
+    session.assistant_review = {"head": HEAD}
+    assert not propose(session, repo=REPO, brief="No")["ok"]
+
+
+def test_approval_cli_forwards_only_person_actions(monkeypatch, capsys):
+    from muster import cli
+
+    configured(["runs"])
+    calls = []
+    start = {"offer": "1-1", "repo": REPO, "access": None, "brief": "#7"}
+    monkeypatch.setattr(relay, "call", lambda request, **kw: calls.append(request) or {"ok": True, "start": start})
+    assert cli.standalone(["relay", "offer", "assistant-general", "--offer", "1-1", "--how", "taken"]) == 0
+    assert json.loads(capsys.readouterr().out) == start
+    assert cli.standalone(["relay", "retry-review", "assistant-" + CARD, "--failure", "1234"]) == 0
+    assert calls[-1] == {"op": "retry-review", "id": "assistant-" + CARD, "failure": "1234"}
+    monkeypatch.setenv("MUSTER_RELAY", "1")
+    assert cli.standalone(["relay", "retry-review", "assistant-" + CARD, "--failure", "1234"]) == 1
+    assert len(calls) == 2

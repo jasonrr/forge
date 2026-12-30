@@ -658,3 +658,15 @@ test("live targets change even when labels match and clear on completion or inte
   const reconnected = chatState();
   assert.ok(!last(pieces(reconnected, { kind: "state", state: "idle" }, place), "live"));
 });
+
+test("general worker approvals name the selected run, and drafts explain file limits", () => {
+  const [shown] = pieces(chatState(), { kind: "request", request: "1-3", repo: "o/forge", card: "t_abcdef01",
+    tool: { kind: "worker_message", title: "Check Safari" }, options: [{ kind: "allow_once", name: "Send" }] }, general);
+  assert.match(shown.html, /Send to the worker on o\/forge · t_abcdef01\?/);
+  assert.match(shown.html, />Send<\/button>/);
+  assert.match(shown.html, />Cancel<\/button>/);
+  assert.match(pieces(chatState(), offer, general)[0].html, /class="share-files"/);
+  const [draft] = pieces(chatState(), { ...offer, brief: "draft web-home" }, general);
+  assert.match(draft.html, /Draft starts cannot take files/);
+  assert.doesNotMatch(draft.html, /class="share-files"/);
+});

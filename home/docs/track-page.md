@@ -92,7 +92,7 @@ The Assistant view opens one general conversation across connected projects. Eac
 
 `muster assistant info` supplies availability, the model, and review status. Opening either chat page reads that information. Send and Retry review resume the existing session with `muster assistant open`. Open chat tabs reconnect with the same id after idle exit. The browser can show its saved transcript immediately. A browser profile with an empty cache gets the prior transcript when the session resumes on the next message or review.
 
-The run chat shows Waiting for review, Review in progress, or the failure and Retry review. View review decision leads to the existing decision on the Track page. Ask the assistant in the run chat to contact the worker. The permission card shows the proposed message. Send delivers it once through the worker inbox. Cancel closes the card. Test evidence and skipped checks appear in the assistant’s messages. Configure the assistant in Agents & models in Settings.
+The run chat shows Waiting for review, Review in progress, or the failure and Retry review. View review decision leads to the existing decision on the Track page. Ask the assistant to contact a worker in either chat. General chat can look up a run, while run chat stays with its worker. The permission card shows the repository, run and exact message. Send delivers it once through the worker inbox. Cancel closes the card. Test evidence and skipped checks appear in the assistant’s messages. Configure the assistant in Agents & models in Settings.
 
 [Assistant design](../../docs/decisions/2026-12-25-forge-assistant.md)
 

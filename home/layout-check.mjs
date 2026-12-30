@@ -69,9 +69,9 @@ function build(png, dir) {
       return { code: reply.ok ? 0 : 1, stdout: JSON.stringify(reply) };
     }
     if (area === "relay" && target?.startsWith("assistant-")) {
-      if (op === "send") {
-        assistant.sent.push([target, message]);
-        if (message === "--text=Retry review") assistant.review = { state: "waiting" };
+      if (op === "send" || op === "retry-review") {
+        assistant.sent.push([target, op === "retry-review" ? op : message]);
+        if (op === "retry-review") assistant.review = { state: "waiting" };
       }
       return { code: 0, stdout: "" };
     }
@@ -501,7 +501,7 @@ async function main() {
     const composer = "document.querySelector('.chatbox textarea')";
     for (const width of [1280, 390]) {
       a.enabled = false;
-      a.review = { state: "failed", why: "Review timed out." };
+      a.review = { state: "failed", failure: "1234", why: "Review timed out." };
       seeded.files.requests = seeded.files.requests.filter((r) => r.id !== "assistant-review");
       await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 640 });
       await send("Emulation.setTouchEmulationEnabled", { enabled: width < 640 });
@@ -518,6 +518,14 @@ async function main() {
       await need("Proposed start at " + width, "(() => { const c = document.querySelector('.chat .offer'), b = [...(c?.querySelectorAll('button') ?? [])].find((n) => n.textContent === 'Start')?.getBoundingClientRect(); return !!c && c.textContent.includes('Start this work?') && b?.width > 0 && b.left >= 0 && b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()");
       await run("document.querySelector('.chat .offer')?.scrollIntoView({ block: 'center' })");
       if (shots) writeFileSync(join(shots, "offer-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      await run(`{ const input = document.querySelector("#files"), files = new DataTransfer();
+        files.items.add(new File(["Safari only"], "mobile.log", { type: "text/plain" })); input.files = files.files;
+        input.dispatchEvent(new Event("change", { bubbles: true })); }`);
+      await need("Assistant file ready at " + width, "!!document.querySelector('#thumbs .thumb.ok')");
+      await run("document.querySelector('.compose button[aria-label=Send]')?.click()");
+      await need("Share only on opt in at " + width, "!!document.querySelector('.offer .share-files input:not(:checked)')");
+      await run("document.querySelector('.offer .share-files input')?.click()");
+      await need("Start previews document at " + width, "document.querySelector('.offer .share-files pre')?.textContent.includes('Safari only') && document.documentElement.scrollWidth <= innerWidth");
       a.ended = JSON.stringify({ n: 3, at: 1, kind: "offer-ended", offer: "1-1", how: "started", link: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x" }); // a start that worked: the card leads to it, and has no button left
       await send("Page.navigate", { url: base + "/assistant" });
       await need("Started link at " + width, "(() => { const c = document.querySelector('.chat .offer'), l = c?.querySelector('a[href^=\"/track?\"]'), b = l?.getBoundingClientRect(); return !!l && l.textContent === 'View run' && !c.querySelector('button') && b.width > 0 && b.left >= 0 && b.right <= innerWidth && (innerWidth >= 640 || b.height >= 44); })()");
@@ -538,7 +546,7 @@ async function main() {
       const before = a.sent.length;
       await run("document.querySelector('form[action=\"/chat/retry-review\"] button')?.click()");
       await need("Retry review at " + width, "document.querySelector('.assistant-review')?.textContent.includes('Waiting for review')");
-      if (JSON.stringify(a.sent[before]) !== JSON.stringify(["assistant-c7", "--text=Retry review"])) lines.push("Retry went to the wrong chat at " + width);
+      if (JSON.stringify(a.sent[before]) !== JSON.stringify(["assistant-c7", "retry-review"])) lines.push("Retry went to the wrong chat at " + width);
       a.review = null;
       seeded.files.requests.push({ ...seeded.files.requests.find((r) => r.id === "rq1"), id: "assistant-review", run_card: "c7" });
       await seeded.hooks.onChange?.();

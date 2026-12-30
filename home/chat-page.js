@@ -32,6 +32,7 @@ export const CHAT_CSS = themed(":root{--ok:light-dark(#10b981,#34d399);--fail:li
 .compose [popover]{inset:auto auto calc(var(--kb,0px) + 60px) 50%;transform:translateX(-50%);margin:0;max-height:calc(100dvh - var(--kb,0px) - 72px);overflow:auto;padding:5px;background:var(--f-hi);color:var(--f-ink);border:1px solid var(--f-line);border-radius:10px;box-shadow:0 4px 24px var(--f-drop);font-size:13px}
 @supports(bottom:anchor(top)){.compose [popover]{position-anchor:auto;bottom:anchor(top);transform:none;position-try-fallbacks:flip-block}#options{left:auto;right:anchor(right)}#images{left:anchor(left)}}
 .compose [popover] button{width:100%;justify-content:start;height:38px}
+.offer .share-files label{display:block;overflow-wrap:anywhere;padding:6px 0}.offer .share-files pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto}
 .compose small{display:block;color:var(--f-mute);padding:4px 10px}
 @container track (max-width:520px){.chat{padding:12px 16px 8px}.entry .toagent{padding:0 4px}}
 @media(max-width:639px),(pointer:coarse){.offer .foot a{min-height:44px}.entry button,.replybox.shell .entry button{width:44px;height:44px;min-height:44px}:is(#entry,.replybox .entry) .round{border-width:5px}:is(#entry,.replybox .entry) textarea{min-height:44px;padding-block:11px}}
@@ -144,16 +145,16 @@ const statusHtml = (state, why, place) => {
 };
 
 const RISKY = /^(rm |git push|git reset)/;
-const card = (r, foot) => `<div class="paper appr${r.risky ? " risky" : ""}" id="${r.id}"><div class="hd"><span class="chipi${r.risky ? " d" : ""}">${I.term}</span><div><b>${r.worker ? "Send to this run’s worker?" : r.risky ? "Run a command that can delete or overwrite work" : "Run a tool"}</b><small>needs your approval</small></div></div><div class="field ${r.worker ? "worker-message" : "cmd"}">${esc(r.title)}</div><div class="foot">${foot}</div></div>`;
+const card = (r, foot) => `<div class="paper appr${r.risky ? " risky" : ""}" id="${r.id}"><div class="hd"><span class="chipi${r.risky ? " d" : ""}">${I.term}</span><div><b>${r.worker ? (r.target ? "Send to the worker on " + esc(r.target) + "?" : "Send to this run’s worker?") : r.risky ? "Run a command that can delete or overwrite work" : "Run a tool"}</b><small>needs your approval</small></div></div><div class="field ${r.worker ? "worker-message" : "cmd"}">${esc(r.title)}</div><div class="foot">${foot}</div></div>`;
 const ALWAYS = ["allow_always", "reject_always"];
 // A plain permission has one allow_once option and at most one reject_once (its *_always options are never drawn); anything else, or an event with no options, is a question only when options say so.
 const plain = (opts) => opts === null || !opts.some((o) => !ALWAYS.includes(o.kind)) || (opts.filter((o) => o.kind === "allow_once").length === 1 && opts.filter((o) => o.kind === "reject_once").length <= 1);
 const asked = (r, foot, choices = "") => `<div class="paper opts" id="${r.id}"><div class="q">${esc(r.title)}<small>${foot}</small></div>${choices}</div>`;
 const receipt = (r, how) => r.question ? asked(r, how === "elsewhere" ? "Answered elsewhere" : how === "ended" ? "Ended" : "Answered") : receiptCard(r, how);
 const receiptCard = (r, how) => card(r, `<span class="rcpt">${how === "allowed" ? I.ok : I.fail}${how === "allowed" ? "Allowed" : how === "denied" ? "Denied" : how === "elsewhere" ? "Answered elsewhere" : "Ended"}</span>`);
-// A start that Forge Assistant proposed. Start sends the exact command that a person can type, made of the words on the card: what is shown is what starts.
+// A start that Forge Assistant proposed. Only an approval with a live token can use the preview. The relay returns the stored proposal for comparison.
 const OFFER_END = new Map([["taken", "Starting…"], ["started", "Started"], ["lost", "Not confirmed. Check Home."], ["declined", "Not started"], ["replaced", "Replaced by a newer one"]]);
-const offerCard = (o, foot) => `<div class="paper offer" id="${o.id}"><b>Start this work?</b><dl><dt>Repo</dt><dd>${esc(o.repo)}</dd><dt>Type</dt><dd>${esc(o.way ?? "Full access")}${o.way ? "" : "<small>The repository’s own choice could not be read.</small>"}</dd><dt>Brief</dt><dd>${esc(o.brief)}</dd></dl><div class="foot">${foot}</div></div>`;
+const offerCard = (o, foot) => `<div class="paper offer" id="${o.id}"><b>Start this work?</b><dl><dt>Repo</dt><dd>${esc(o.repo)}</dd><dt>Type</dt><dd>${esc(o.way ?? "Full access")}${o.way ? "" : "<small>The repository’s own choice could not be read.</small>"}</dd><dt>Brief</dt><dd>${esc(o.brief)}</dd></dl>${foot.includes("<form") ? (/^draft [^\s]+$/.test(o.brief) ? "<small>Draft starts cannot take files.</small>" : '<div class="share-files"></div>') : ""}<div class="foot">${foot}</div></div>`;
 const ended = (s, token, how) => { const r = s.reqs.get(token); s.reqs.delete(token); return r && piece(r.id, receipt(r, HOW.includes(how) ? how : "ended")); };
 
 const done = (t) => t.status === "completed" || t.status === "failed";
@@ -276,8 +277,8 @@ function eventPieces(s, ev, u, kind, place) {
     case "request": {
       const tool = obj(ev.tool), token = str(ev.request), title = str(tool.title);
       const opts = Array.isArray(ev.options) ? ev.options.map((o) => ({ name: str(obj(o).name), kind: str(obj(o).kind) })) : null;
-      const worker = place.assistant && place.assistant !== "general" && tool.kind === "worker_message";
-      const r = { id: "r-" + ++s.n, title, worker, risky: !worker && (tool.kind === "delete" || RISKY.test(title)), question: !plain(opts) };
+      const worker = place.assistant && tool.kind === "worker_message";
+      const r = { id: "r-" + ++s.n, title, worker, target: worker && str(ev.card) && str(ev.repo) ? str(ev.repo) + " · " + str(ev.card) : "", risky: !worker && (tool.kind === "delete" || RISKY.test(title)), question: !plain(opts) };
       s.reqs.set(token, r);
       const f = fields(place, { request: token });
       if (r.question) {
@@ -405,7 +406,7 @@ export const chatTab = ({ place, relay }) => {
   const dis = off === null ? "" : " disabled", working = relay.state === "working";
   const stopOff = working && !c?.stop ? "" : " disabled";
   const meta = `<div class="chatmeta">${metaPiece(chatState(relay)).html}<span class="mono" id="reconnecting" role="status" hidden>Reconnecting…</span></div>`;
-  const intro = place.assistant === "general" ? "Ask about connected projects, request a test, or say “Start Sandboxed in owner/repo: #123” to start work." : place.assistant ? "Ask about this run or ask the assistant to contact the worker." : term ? EMPTY.chatTextTerm : EMPTY.chatText(relay.kind);
+  const intro = place.assistant === "general" ? "Ask about projects, start work or contact a worker. Review the proposal before it runs." : place.assistant ? "Ask about this run or ask the assistant to contact the worker." : term ? EMPTY.chatTextTerm : EMPTY.chatText(relay.kind);
   return `<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>${esc(EMPTY.chatTitle)}</h3><p>${esc(intro)}</p></div><div id="chat" class="chat" data-chat="${esc(relay.id)}"></div>${liveHtml("")}<div id="decision"></div></div>
 <button type="button" id="latest" class="jump" hidden>Jump to latest</button>
 <div class="compose"><p class="said bad" id="said" role="status" hidden></p><div id="queued" class="qlist"></div>${statusHtml(relay.state, relay.why, term ? tp : place)}

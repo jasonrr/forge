@@ -1,5 +1,7 @@
 # Start Forge work from Assistant chat
 
+> Superseded in part (2026-12-30): Both Assistant chats require approval of the stored proposal, including for typed commands. See [Assistant actions](2026-12-30-assistant-actions.md).
+
 ## Problem
 
 A person discussing work with Forge Assistant has to switch to Start work and enter the repo and task again.

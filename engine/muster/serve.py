@@ -515,7 +515,7 @@ class Handler(socketserver.StreamRequestHandler):
             return self.reply({"ok": True})
         if not isinstance(id, str) or not ID.fullmatch(id) or (entry := relay.registry(id)) is None:
             return self.reply(no("no such relay"))
-        if op == "answer" and entry.get("assistant_scope"):
+        if op in ("answer", "retry-review", "offer") and entry.get("assistant_scope"):
             try:
                 pgid = os.getpgid(relay.peer_pid(self.connection))
             except OSError:
@@ -526,7 +526,7 @@ class Handler(socketserver.StreamRequestHandler):
                         and track.alive(other.get("pid"), other.get("started"))):
                     return self.reply(no("an agent cannot answer for the person"))
         if scope := entry.get("assistant_scope"):
-            if op not in ("watch", "status", "send", "cancel", "unqueue", "offer") and not (op == "answer" and scope != "general"):
+            if op not in ("watch", "status", "send", "cancel", "unqueue", "offer", "answer", "retry-review"):
                 return self.reply(no("This action is unavailable in Forge Assistant."))
             if op == "send" and (entry.get("state") == "gone" or not track.alive(entry.get("pid"), entry.get("started"))):
                 opened = open_assistant(scope)
