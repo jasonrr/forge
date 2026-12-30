@@ -963,7 +963,7 @@ const isClass = (list, c) => list.filter((n) => String(n.props.class ?? "").spli
 
 test("Track: the navigation has labeled icons and omits unavailable Chat", async () => {
   const data = await trackData(), links = under(one(trackTree(data), "nav", "tabs")).filter((n) => n.tag === "a");
-  assert.deepEqual(links.map(txt), ["Overview", "Plan", "Design", "Terminal", "PR"]);
+  assert.deepEqual(links.map(txt), ["Overview", "Design", "Plan", "PR", "Terminal"]);
   for (const link of links) assert.equal(under(link).filter((n) => n.tag === "svg").length, 1);
 });
 
@@ -1034,7 +1034,7 @@ test("Track: the header and labeled navigation preserve the track's places", asy
   assert.equal(txt(one(head, "span", "tcount")), "Build 1/2");
   const tabs = one(list, "nav", "tabs");
   assert.equal(tabs.props.role, "tablist");
-  assert.deepEqual(tabs.kids.map((n) => [n.tag, txt(n), n.props.href, n.props.role, n.props["aria-selected"], n.props.tabindex]), [["Overview", "overview"], ["Plan", "plan"], ["Design", "design"], ["Terminal", "terminal"], ["PR", "pr"]].map(([t, key]) => ["a", t, at(key), "tab", key === "design" ? "true" : "false", key === "design" ? "0" : "-1"]));
+  assert.deepEqual(tabs.kids.map((n) => [n.tag, txt(n), n.props.href, n.props.role, n.props["aria-selected"], n.props.tabindex]), [["Overview", "overview"], ["Design", "design"], ["Plan", "plan"], ["PR", "pr"], ["Terminal", "terminal"]].map(([t, key]) => ["a", t, at(key), "tab", key === "design" ? "true" : "false", key === "design" ? "0" : "-1"]));
   assert.equal(list.find((n) => n.props.role === "tabpanel").props["aria-label"], "Design");
   assert.match(one(pane(list), "div", "doc").props.dangerouslySetInnerHTML.__html, /<h1>The design<\/h1>/);
   assert.ok(pane(trackTree(await trackData())).some((n) => n.tag === "a" && txt(n) === "Edit" && n.props.href === at("design") + "&edit=1"));
@@ -1090,7 +1090,7 @@ test("Track: one component in two frames: beside the list it is no main, its lin
   const data = await trackData(), route = routeOf("/?group=status&peek=%2Fw%2Ffeat-x&tab=design"), list = trackTree(data, { route, frame: "peek" }), box = isClass(list, "track")[0], links = Object.fromEntries(under(one(list, "header", "thd")).filter((n) => n.tag === "a").map((n) => [n.props["aria-label"], n.props.href]));
   assert.deepEqual([box.tag, box.props.role, one(list, "h2", "ttt") && 1], ["section", "complementary", 1]);
   assert.deepEqual(links, { "Open full page": at("design"), Close: "/?group=status" });
-  assert.deepEqual(one(list, "nav", "tabs").kids.map((n) => routeOf(n.props.href).params), ["overview", "plan", "design", "terminal", "pr"].map((tab) => ({ group: "status", peek: "/w/feat-x", tab })));
+  assert.deepEqual(one(list, "nav", "tabs").kids.map((n) => routeOf(n.props.href).params), ["overview", "design", "plan", "pr", "terminal"].map((tab) => ({ group: "status", peek: "/w/feat-x", tab })));
 });
 
 test("Track: the Design tab draws the Edit button, then each mockup (a locked frame for HTML, the markdown, or why it cannot be read), then the design", async () => {
@@ -1140,7 +1140,7 @@ test("Track: Overview shows activity, tasks, checks, linked issues and run facts
   const pieces = under(one(list, "div", "tsp")).filter((n) => n.tag === "i").map(txt);
   assert.equal(pieces.length, 24);
   assert.deepEqual([3, 4, 5, 6].map((i) => pieces[i].replace(/^.+?: /, "")), ["2 tools, 1 failed", "waited 5 min for you", "1 commit", "quiet"]);
-  assert.match(txt(isClass(list, "toitem")[0].kids[0]), /Plan/);
+  assert.match(txt(isClass(list, "toitem")[0].kids[0]), /Design/);
   assert.ok(list.some((n) => n.tag === "a" && n.props.href === at("pr") && txt(n).includes("2 passed, 1 failed")));
   assert.ok(list.some((n) => n.tag === "a" && n.props.href === "https://github.com/o/forge/issues/7"));
   assert.ok(txt(one(trackTree(data), "aside", "toverview")).includes("t3 · idle"));
@@ -1738,4 +1738,20 @@ test("Confirm with a list: every worktree ticked, one box for all, and a questio
   assert.deepEqual(["mrp", "mrf", "mag"].map((c) => txt(list.find((n) => n.props.class === c))), ["forge", "#5", "1h"]);
   assert.equal(txt(list.find((n) => n.tag === "button")), "Remove 2 worktrees");
   assert.ok(all(html`<${Confirm} confirm=${{ text: "Merge now?", action: "/answer", fields: {}, label: "Merge" }} back="/" />`).some((n) => n.props.class === "dlg small"));
+});
+
+test("Track: content markers use availability, explicit phases and running checks", async () => {
+  const d = await trackData({ tab: "overview" }), links = (data) => under(one(trackTree(data), "aside", "toverview")).filter(n => n.tag === "a" && n.props["data-content"]);
+  const state = { ...d.rail.state, tone: "work", phase: "Designing", pr: { ...d.rail.state.pr, checks: { passed: 1, failed: 1, running: 1 } } };
+  const data = { ...d, t: { ...d.t, phase: { word: "Designing" } }, rail: { ...d.rail, state }, tabs: d.tabs.map(t => t.key === "design" ? { ...t, empty: true } : t) };
+  const tabs = under(one(trackTree({ ...data, chat: { id: "chat" } }), "nav", "tabs")).filter(n => n.tag === "a");
+  assert.deepEqual(tabs.map(txt), ["Chat", "Overview", "Design", "Plan", "PR", "Terminal"]);
+  assert.deepEqual(tabs.filter(n => n.props["data-content"]).map(n => [n.props["data-content"], n.props["data-empty"], n.props["data-active"]]), [["design", "true", "true"], ["plan", "false", "false"], ["pr", "false", "true"]]);
+  const rows = links(data);
+  for (const link of [...rows, ...tabs.filter(n => n.props["data-content"])]) assert.equal(isClass(under(link), "content-status").length, 1);
+  assert.ok(!trackTree(data).some(n => n.props.class === "tky"));
+  assert.deepEqual(rows.map(n => n.props["data-content"]), ["design", "plan", "pr"]);
+  assert.deepEqual(rows.map(n => [n.props["data-empty"], n.props["data-active"]]), [["true", "true"], ["false", "false"], ["false", "true"]]);
+  assert.equal(links({ ...data, t: { ...data.t, phase: { word: "Building" } } })[0].props["data-active"], "false");
+  assert.equal(links({ ...data, rail: { ...data.rail, state: { ...state, tone: "idle" } } })[0].props["data-active"], "false");
 });

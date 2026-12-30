@@ -921,9 +921,9 @@ async function main() {
     if ((await run("__posts.join() + !!document.querySelector('.hopen, .dlg')")) !== "/replyfalse") lines.push("peek: Enter in the Reply box did more than send it: " + (await run("__posts.join()")));
     await send("Page.reload"); await sure("the text of an answer that never came is there again", shows("/w/feat-x", reply + "?.value === " + JSON.stringify(words)));
     await run("{ const f = " + reply + "; f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.tabs [aria-selected=true]').focus(); }");
-    await tap("ArrowRight"); await sure("the right arrow opens the next tab", shows("/w/feat-x", "document.activeElement.textContent === 'Design' && document.querySelector('.tabs [aria-selected=true]').textContent === 'Design'"));
+    await tap("ArrowRight"); await sure("the right arrow opens the next tab", shows("/w/feat-x", "document.activeElement.textContent === 'PR' && document.querySelector('.tabs [aria-selected=true]').textContent === 'PR'"));
     await tap("ArrowRight"); await sure("Terminal opens in Peek", "!!document.querySelector('.terminal iframe')");
-    await tap("End"); await sure("End opens the last tab", "document.querySelector('.tabs [aria-selected=true]').textContent.startsWith('PR')");
+    await tap("End"); await sure("End opens the last tab", "document.querySelector('.tabs [aria-selected=true]').textContent.startsWith('Terminal')");
     await tap("ArrowRight"); await sure("the right arrow goes round", "document.querySelector('.tabs [aria-selected=true]').textContent === 'Chat' && [...document.querySelectorAll('.tabs a')].filter((a) => a.tabIndex === 0).length === 1");
     // The track goes while it is open: its place says so, and leads back.
     const all = seeded.repos[0].data.worktrees, kept9 = [...all];
@@ -1755,6 +1755,17 @@ async function main() {
     await run("document.querySelector(\"a.htt[href*='feat-x']\").click()"); await until("!!document.querySelector('.track.peek [role=tab]')");
     await press("]", "]"); await sure("next tab", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Overview')");
     await press("[", "["); await sure("back to Chat", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Chat')");
+    const marks = await run(`(() => {
+      const chat = document.querySelector('.chat'), live = document.querySelector('#live');
+      const links = [...document.querySelectorAll('[data-content="design"]')], old = [chat.dataset.ready, live.outerHTML];
+      chat.dataset.ready = 'false'; live.hidden = false; live.dataset.target = 'design';
+      const replay = links.map(a => getComputedStyle(a, '::after').content);
+      chat.dataset.ready = 'true';
+      const active = links.map(a => [getComputedStyle(a, '::after').content, getComputedStyle(a.querySelector('.i')).color, getComputedStyle(a.querySelector('.content-status'), '::after').content]);
+      chat.dataset.ready = old[0]; live.outerHTML = old[1];
+      return { replay, active };
+    })()`);
+    if (!marks || marks.replay.some(x => x.includes('◔')) || marks.active.some(x => !x[0].includes('◔') || !x[2].includes('active'))) lines.push("track: live markers and replay " + JSON.stringify(marks));
     await sure("chat is ready to type", "!!document.querySelector('.compose textarea') && document.querySelector('.compose textarea').checkVisibility()");
     await run("document.querySelector('.compose textarea').focus()");
     await sure("chat takes focus", "document.activeElement === document.querySelector('.compose textarea')");
@@ -1762,8 +1773,8 @@ async function main() {
     await sure("chat owns shortcuts", "document.querySelector('.compose textarea')?.value.includes('123[]xgt?') && !document.querySelector('.dlg') && location.search.includes('tab=chat')");
     await run("document.activeElement.blur()");
     await press("[", "["); await sure("previous tab wraps", "document.querySelector('[role=tab][aria-selected=true]') === document.querySelector('[role=tab]:last-child')");
-    await press("[", "["); await sure("previous tab", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Terminal')");
-    await press("]", "]"); await sure("next tab", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('PR')");
+    await press("[", "["); await sure("previous tab", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('PR')");
+    await press("]", "]"); await sure("next tab", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Terminal')");
     await press("]", "]"); await sure("Chat before expansion", "document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Chat')");
     await sure("Chat restores draft focus", "document.activeElement === document.querySelector('.compose textarea') && document.activeElement.value.includes('123[]xgt?')");
     await press("Escape"); await sure("Escape leaves the draft", "!document.activeElement.matches('textarea') && !!document.querySelector('.track.peek')");

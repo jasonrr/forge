@@ -6,7 +6,7 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 The Track page (`GET /track?repo=&path=&tab=` is the shell; the app draws it from `GET /api/track`) shows one track: a row whose item has a worktree links to it (not the row of a release with more than one change, until it is answered).
 
-A worktree track offers Overview, Plan, Design, Terminal and PR, plus Chat when available. `tabs` in the JSON gives each destination its name, count and `empty`; `tabEmpty` gives empty views their message and next action. A Sandboxed run without a local worktree opens only Chat. A missing tab resolves to Chat when available, otherwise Overview; explicit and legacy addresses keep their fallback. The resolved tab is kept in the address for refresh and navigation.
+A worktree track offers Overview, Design, Plan, PR and Terminal, plus Chat when available. `tabs` in the JSON gives each destination its name, count and `empty`; `tabEmpty` gives empty views their message and next action. A Sandboxed run without a local worktree opens only Chat. A missing tab resolves to Chat when available, otherwise Overview; explicit and legacy addresses keep their fallback. The resolved tab is kept in the address for refresh and navigation.
 
 The server compares `path` with its own rows and never opens it. Each form sends `track` and `tab`, so its return leads to that track.
 
@@ -27,6 +27,8 @@ The page ends above a phone's keyboard (`--kb`). The track fills the window; the
 Design: `docs/decisions/2026-12-28-compact-track.md`.
 
 ## Overview and Terminal
+
+Overview and the mobile bar mark Design, Plan and PR as empty or available, and show activity for a working design, planning or review phase and running PR checks. These signals work even before Chat opens. Once Chat catches up, an identifiable live edit can also mark its target. Finishing that edit clears the edit signal while any ongoing phase or checks stay visible. Replay and generic work do not mark a specific item.
 
 Overview reads plan tasks separately from the selected document. Old `tab=issues` addresses open Overview. Linked issues use the GitHub cache and skip numbers that resolve to pull requests; a background read does not delay Chat. Recent work and its git log read are removed.
 

@@ -334,6 +334,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
   let off;
   const forceDisabled = () => !caught || el("status")?.dataset.working === undefined || post.held || !!post.guard || !!el("status")?.dataset.stopOff;
   const setBtn = () => {
+    chat.dataset.ready = String(caught);
     const status = el("status")?.dataset;
     const working = status?.working !== undefined, draft = !!box.value.trim() || thumbs.length > 0;
     const noStop = !working || post.held || !!post.guard || !!status?.stopOff;
