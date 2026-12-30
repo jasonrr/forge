@@ -2191,6 +2191,10 @@ test("named issue lists allow annotations without including their references", (
   const designText = "Read issues #752 (including PR #1019 and its comment), #725, #669, #726, #753, #754 and #613 in full.";
   const t = tracks(input({ docs: { "/r/.claude/worktrees/ring": { designText } }, prs: [] })).find((x) => x.branch === "feat/ring");
   assert.deepEqual(t.displayIssues, [752, 725, 669, 726, 753, 754, 613]);
+  const nested = tracks(input({ docs: { "/r/.claude/worktrees/ring": { designText: "Issues #1 (detail (from PR #99)), #2" } }, prs: [] })).find((x) => x.branch === "feat/ring");
+  assert.deepEqual(nested.displayIssues, [1, 2]);
+  const separate = tracks(input({ docs: { "/r/.claude/worktrees/ring": { designText: "PR #50\n\n(Issues #1 (detail (nested)), #2)" } }, prs: [] })).find((x) => x.branch === "feat/ring");
+  assert.deepEqual(separate.displayIssues, [1, 2]);
   const wrapped = tracks(input({ docs: { "/r/.claude/worktrees/ring": { designText: "See (Issues #1, #2)." } }, prs: [] })).find((x) => x.branch === "feat/ring");
   assert.deepEqual(wrapped.displayIssues, [1, 2]);
 });
