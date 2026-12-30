@@ -48,8 +48,8 @@ const FIELDS = ".hopen :is(input, select, textarea)";
 let field = null; // { i, from, to }: which of the FIELDS, and what is selected in it
 let chatFocus = null, returnChatFocus = null;
 const rememberChatFocus = (el) => {
-  if (!el?.matches?.(".chatbox textarea, #answer input[type=text]")) return;
-  chatFocus = { path: state.track?.place.track, repo: state.track?.place.repo, selector: el.matches("textarea") ? ".chatbox textarea" : "#answer input[type=text]", from: el.selectionStart, to: el.selectionEnd };
+  if (!el?.matches?.(".chatbox textarea, .replybox textarea")) return;
+  chatFocus = { path: state.track?.place.track, repo: state.track?.place.repo, selector: el.closest("#answer") ? "#answer textarea" : el.closest(".replybox") ? ".replybox textarea" : ".chatbox #entry textarea", from: el.selectionStart, to: el.selectionEnd };
 };
 const keepPlace = () => {
   const row = root.querySelector(".cur")?.dataset.row, f = document.activeElement, i = [...root.querySelectorAll(FIELDS)].indexOf(f);
@@ -456,6 +456,8 @@ const onSubmit = async (e) => {
   if (e.target.matches(".hsearch")) { e.preventDefault(); finishSearch(true); if (state.route.page !== "backlog") return; return go(routeOf("/backlog?" + new URLSearchParams([...new FormData(e.target)].filter(([, v]) => v)))); } // Enter in the search box: a new route
   const form = e.target, start = form === startForm(), typing = start && { params: state.route.params, pick: state.pick }, focused = document.activeElement, by = e.submitter, body = new URLSearchParams(start ? pairsOf(startBody(state.start, state.pick) ?? {}) : new FormData(form)), action = form.getAttribute("action"); // getAttribute: a field named "action" would hide form.action
   e.preventDefault();
+  const filesSent = form.replyFiles?.(body);
+  if (filesSent === false) return;
   if (start && !body.has("repo")) return; // something is missing: the button says what
   if (by?.name) body.append(by.name, by.value);
   const confirm = form.closest(".dlg") ? state.confirm : null, track = confirm ? confirm.track : !!form.closest(".track"), at = placeNow(track), from = at.repo ?? state.home?.here?.root, request = confirm ? confirm.request : form.closest(".rq");
@@ -474,6 +476,7 @@ const onSubmit = async (e) => {
     const drawn = form.isConnected ? form : typed.find(sentAs, sent) ?? form, fields = fieldsOf(drawn); // the row can be closed and opened again, or drawn anew, while the POST runs
     const kept = fields.filter((f, i) => f.value !== sent[i][1] || f.checked !== sent[i][2]); // changed while the POST ran: the person's next text
     for (const f of fields) if (!kept.includes(f)) { if (["radio", "checkbox"].includes(f.type)) f.checked = f.defaultChecked; else f.value = f.defaultValue; }
+    filesSent?.();
     typed.forget(sentAs, sent);
     if (kept.length && drawn.isConnected) typed.note(kept[0]); // a form that is gone may hold less than what was typed since
     if (!kept.length) {

@@ -1,7 +1,7 @@
 """Wake a run's existing chat for its current build review."""
 
 import json
-import re
+import os
 import sys
 import threading
 from pathlib import Path
@@ -30,7 +30,6 @@ from .assistant_tools import SHA
 
 SWEEP = threading.Lock()
 ACCESS = {"runs", "github"}
-RETRY = re.compile(r"(?:please )?retry (?:the )?review[.!]?", re.IGNORECASE)
 
 
 def failure_path(card):
@@ -39,8 +38,9 @@ def failure_path(card):
 
 def failure(card):
     try:
-        got = json.loads(failure_path(card).read_text())
-        return got if isinstance(got, dict) else {}
+        with failure_path(card).open() as stream:
+            got = json.load(stream)
+            return {**got, "failure": str(os.fstat(stream.fileno()).st_mtime_ns)} if isinstance(got, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -62,7 +62,7 @@ def status(card, entry=None):
         return {"state": "active"}
     old = failure(card)
     if matches(old.get("review")) or old.get("preparing") == local_review(card):
-        return {"state": "failed", "why": old["why"]}
+        return {"state": "failed", "why": old["why"], "failure": old["failure"]}
     return {"state": "waiting"}
 
 
@@ -166,14 +166,16 @@ def wake(card, row):
         failed(card, review, result["why"])
 
 
-def retry(card):
+def retry(card, expected):
     """Honor a new, explicit retry from the person in this review’s idle chat."""
     available = assistant.availability(card)
     if not available["ok"] or not ACCESS <= set(available.get("access", [])):
         return relay.no("Forge runs and GitHub access are required to retry a review.")
     if due_row(card) is None:
         return relay.no("This run has no build review due.")
-    failure_path(card).unlink(missing_ok=True)
+    if not expected or status(card).get("failure") != expected:
+        return relay.no("This run has no failed review to retry.")
+    failure_path(card).unlink()
     try:
         result = relay.call({"op": "assistant_reviews"})
         if not result["ok"]:

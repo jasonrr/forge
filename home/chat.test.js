@@ -732,7 +732,7 @@ test("a pasted picture is a thumb at once and one upload of the file itself; pas
   assert.deepEqual([p.thumbs()[0].role, pic.tag, pic.src, pic.alt, x.type, x["aria-label"]], ["listitem", "img", "blob:a.png", "a.png", "button", "Remove picture a.png"]);
   assert.equal(p.ups.length, 1);
   const [url, init] = p.ups[0];
-  assert.equal(url, "/chat/upload?repo=%2Fr&track=%2Fw&chat=ab12cd34");
+  assert.equal(url, "/chat/upload?repo=%2Fr&track=%2Fw&chat=ab12cd34&name=a.png");
   assert.equal(init.body, f);
   assert.equal(JSON.stringify([init.method, init.headers]), '["POST",{"accept":"application/json","content-type":"application/octet-stream"}]');
   done({ ok: true, id: "one.png" }); await tick();
@@ -744,8 +744,9 @@ test("a pasted picture is a thumb at once and one upload of the file itself; pas
   assert.equal(q.thumbs().length, 1);
   assert.equal(await q.pasteText("a.png\nsee this", img()), false);
   assert.equal(await page().pasteText("  \n", img()), true);
-  assert.equal(await p.paste(img("a.pdf", "application/pdf")), false);
-  assert.deepEqual([p.ups.length, p.thumbs().length], [1, 1]);
+  assert.equal(await p.paste(img("a.pdf", "application/pdf")), true);
+  assert.deepEqual([p.ups.length, p.thumbs().length], [2, 2]);
+  assert.equal(p.thumbs()[1].children[0].textContent, "a.pdf");
 });
 
 test("a drop and a pick add pictures too; a refused file is a toast; with Send off none is taken", async () => {
@@ -761,10 +762,10 @@ test("a drop and a pick add pictures too; a refused file is a toast; with Send o
   p.listeners.dragover(words); p.listeners.drop(words);
   assert.deepEqual([words.prevented, p.classes.has("drag")], [false, false]);
   p.listeners.dragover(over);
-  const drop = ev([img("a.png"), img("b.pdf", "application/pdf")]);
+  const drop = ev([img("a.png"), img("b.svg", "image/svg+xml")]);
   p.listeners.drop(drop);
   assert.deepEqual([drop.prevented, p.classes.has("drag"), p.thumbs().length], [true, false, 1]);
-  assert.deepEqual(p.toasts.map((t) => [t.tone, t.title]), [["stop", "Not a PNG, JPEG, GIF or WebP picture: b.pdf"]]);
+  assert.deepEqual(p.toasts.map((t) => [t.tone, t.title]), [["stop", "Not a PNG, JPEG, GIF or WebP picture: b.svg"]]);
   const input = { type: "file", value: "C:\\x", get files() { return this.value ? [img("c.png")] : []; } };
   p.listeners.change({ target: input });
   assert.deepEqual([input.value, p.thumbs().length], ["", 2]);
@@ -790,10 +791,10 @@ test("while a picture uploads, and when one failed, no way to send posts anythin
     await p.submit();
     assert.deepEqual([p.posts.length, p.box.value, p.toasts.at(-1).title], [0, "look", why]);
   };
-  await tries("A picture is still uploading.");
+  await tries("A file is still uploading.");
   done({ ok: false, said: "That chat is gone." }); await tick();
   assert.deepEqual([state(p), p.thumbs()[0].children.at(-1).textContent], [["thumb bad"], "That chat is gone."]);
-  await tries("Remove the picture that failed.");
+  await tries("Remove the file that failed.");
   p.thumbs()[0].children[1].onclick();
   assert.deepEqual([p.thumbs().length, p.byId.get("thumbs").hidden, p.btn.disabled, p.blobs.gone], [0, true, false, ["blob:a.png"]]);
   await p.submit();

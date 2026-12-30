@@ -127,7 +127,7 @@ function machineFields(section, state, v, edit) {
     ${[
       ["runs", "Forge runs", "Read progress, message agents and record reviews."],
       ["project", "Local project", "Read branches, worktrees, changed paths and recent commits for reports."],
-      ["github", "GitHub", "Read issues, pull requests and checks for connected repos."],
+      ["github", "GitHub", "Read issues, pull requests and checks for connected repos. Apply issue changes only after you approve them."],
       ["tests", "Local tests", "Run commands in a temporary copy without your logins."],
       ["browser", "Browser", "Test pages in a separate browser profile."],
       ["web", "Public web", "Search and read public pages."],

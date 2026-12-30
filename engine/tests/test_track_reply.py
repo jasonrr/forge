@@ -167,10 +167,10 @@ def test_a_relay_whose_agent_is_gone_is_sent_nothing(card, fake, monkeypatch, ca
     assert said(capsys) == "Not sent: the agent's session is gone"
 
 
-def test_a_relay_text_is_one_line_and_not_empty(card, fake, monkeypatch, capsys):
+def test_a_relay_text_keeps_line_breaks_and_is_not_empty(card, fake, monkeypatch, capsys):
     relay_session(card, monkeypatch)
     assert send(card, "a\x1b[201~b\x03c\nd") == 0
-    assert [c[:3] for c in fake.calls] == [("prompt", "r1", "a[201~bc d")]
+    assert [c[:3] for c in fake.calls] == [("prompt", "r1", "a[201~bc\nd")]
     fake.calls.clear()
     capsys.readouterr()
     assert send(card, "  \x1b\x03 ") == 1 and fake.calls == []

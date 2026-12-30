@@ -3,7 +3,7 @@
 import { html } from "../vendor/htm-preact.mjs";
 import { ICONS, SVG_ATTRS } from "./icons.js";
 import { hrefOf, NOT_IN_HERDR, CODE_CHANGED, buttonOf, iconOf, phaseWord, whereOf, ago, traceOf, needsMe, VIEWS, NAV_VIEWS, filtersOf, clearFilters, placeHref, toView, toRepo, toGroup, toNeeds, filterOf, talliesOf, countOf, screenOf, rowAt, startOff, headOf, needsSay, NOWHERE, startSays, listRoute, openOf, frameOf, toTab, toFull, toClosed, statusWords, stepLabel, pendingMerge, bucketsOf, PHASES, tabEmpty, toShape, drawnOf, floorOf, footOf, OPEN_AGENT, railOf, machineSays, unsure, hasWork, removables } from "./logic.js";
-import { Chat } from "./chat.js";
+import { Chat, mountReply } from "./chat.js";
 
 // Icon and Markdown are the only places that set HTML: an icon is ours, and the server made a question's html and a problem card's parts safe (markdown.js).
 const SVG = Object.fromEntries([...SVG_ATTRS.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
@@ -58,7 +58,16 @@ const Request = ({ q, place, quiet = false, pending = false }) => {
 };
 
 const Question = ({ text, children }) => html`<fieldset class="qb"><legend class="q">${text}</legend>${children}</fieldset>`;
-const ReplyText = ({ answer = false }) => html`<input type="text" name="text" placeholder=${answer ? "Write an answer…" : "message to the agent"} /><button>Send</button>`;
+const ReplyText = ({ answer = false }) => html`<div class="replybox shell" ref=${mountReply}>
+  <div class="thumbs" data-part="thumbs" role="list" hidden></div>
+  <div class="entry">
+    <button type="button" class="attach" aria-label="Add files" data-part="choose">＋</button>
+    <textarea name="text" rows="1" aria-label=${answer ? "Answer" : "Message"} placeholder=${answer ? "Answer…" : "Reply…"}></textarea>
+    <button type="button" data-send-toggle title="Change the key that sends" aria-label="Change the send key"><span data-k="enter">↵</span><span data-k="mod" hidden>⌘↵</span></button>
+    <button class="round" aria-label="Send" title="Send">↑</button>
+  </div>
+  <input type="file" hidden multiple aria-label="Add files" data-part="files" />
+  <small role="status" data-part="note" hidden></small></div>`;
 
 // What a row asks: its open requests, else the command its agent wants approved, else the Reply box. An approval and a Reply are keyed by their run and the id they answer.
 // place: the fields that say where a tap comes back to: Home's repository, or a track's { repo, track, tab }.
@@ -388,7 +397,7 @@ const Card = ({ data: d, ask, mine, first = true, fold = false, talks = false })
 const AssistantReview = ({ review, fields }) => review && html`<div class="assistant-review tcd" role="status">
   <h3>${{ waiting: "Waiting for review", active: "Review in progress", failed: "Review failed" }[review.state]}</h3>
   ${review.why ? html`<p class="why">${review.why}</p>` : null}
-  ${review.state === "failed" ? html`<${Post} action="/chat/retry-review" fields=${fields}><button class="btn">Retry review</button></${Post}>` : null}
+  ${review.state === "failed" ? html`<${Post} action="/chat/retry-review" fields=${{ ...fields, failure: review.failure }}><button class="btn">Retry review</button></${Post}>` : null}
 </div>`;
 const Phases = ({ t: { phase, status } }) => (phase ? html`<ol class="tph" aria-label="Phases">${PHASES.map((name, i) => html`<li key=${name} class=${i < phase.at ? "dn" : i === phase.at ? "now g-" + status.group : null} aria-current=${i === phase.at ? "step" : null}>${i === phase.at ? phaseWord(phase) : name}</li>`)}</ol>` : null);
 

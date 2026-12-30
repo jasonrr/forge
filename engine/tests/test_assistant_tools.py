@@ -49,8 +49,7 @@ def test_revoked_tools_and_run_isolation(monkeypatch):
     assert "Settings" in tool(CARD, "forge_runs")["why"]
 
 
-def test_forward_requires_current_human_instruction_and_is_attempted_once(monkeypatch):
-    from muster.assistant_tools import instruction
+def test_forward_requires_approval_and_is_attempted_once(monkeypatch):
 
     calls = []
 
@@ -66,13 +65,15 @@ def test_forward_requires_current_human_instruction_and_is_attempted_once(monkey
     monkeypatch.setattr(core, "run", message)
     request = {"tool": "forge_message", "args": {}}
     assert not session.assistant_tool(request)["ok"]
-    for directive in ("Tell the worker: Run the small suite.", "Please tell the worker to Run the small suite.",
-                      "Can you tell the worker to Run the small suite."):
-        assert instruction(CARD, directive) == (CARD, "Run the small suite.")
-    session.assistant_instruction = instruction("general", f"Tell {CARD}: Run the small suite.")
-    first = session.assistant_tool(request)
-    assert first["delivery"] == "uncertain"
+    monkeypatch.setattr(session, "call", lambda *args: True)
+    assert session.start_turn(f"Tell {CARD}: Run the small suite.")
     assert not session.assistant_tool(request)["ok"]
+    assert not calls
+    assert session.assistant_tool({**request, "args": {"card": CARD, "message": "Run the small suite."}})["ok"]
+    assert not calls
+    session.assistant_tools = 1
+    session.deliver_worker_message(next(iter(session.open.values()))["worker_message"])
+    assert "could not be confirmed" in session.events[-1]["text"]
     assert calls == [(CARD, "Run the small suite.")]
 
 
@@ -204,11 +205,16 @@ def test_retry_is_explicit_and_only_clears_the_same_run_failure(monkeypatch):
     monkeypatch.setattr(relay, "call", lambda request: seen.append(request) or {"ok": True})
     session = relay.Relay("assistant-" + CARD, "pi", "/tmp", [], None, (), model="fixture/mock", assistant_scope=CARD)
     session.state = "working"
-    with session.lock:
-        assert not session.op_send("Retry review")["ok"]
-        assert assistant_reviews.status(CARD)["state"] == "failed"
-        session.state = "idle"
-        assert session.op_send("Please retry the review.")["ok"]
+    retry = {"op": "retry-review", "failure": assistant_reviews.status(CARD)["failure"]}
+    assert not session.handle(retry)["ok"]
+    session.state = "idle"
+    monkeypatch.setattr(session, "start_turn", lambda *args: True)
+    monkeypatch.setattr(session, "refresh", lambda: None)
+    assert session.op_send("Please retry the review.")["ok"]
+    assert not seen and assistant_reviews.status(CARD)["state"] == "failed"
+    assert not session.handle({**retry, "failure": "old"})["ok"]
+    assert session.handle(retry)["ok"]
+    assert not session.handle(retry)["ok"]
     assert seen == [{"op": "assistant_reviews"}]
     assert assistant_reviews.status(CARD)["state"] == "waiting"
     assert assistant_reviews.status(OTHER)["state"] == "failed"
@@ -761,3 +767,228 @@ def test_a_worker_proposal_from_a_superseded_turn_is_discarded(monkeypatch):
     request = {"tool": "forge_message", "args": {"message": "Are you blocked?"}}
     assert not session.assistant_tool(request)["ok"]
     assert not session.open
+
+
+def test_general_worker_approval_is_bound_to_the_selected_run(monkeypatch):
+    configured(["runs"])
+    saved_run()
+    session = general()
+    request = {"tool": "forge_message", "args": {"card": CARD, "message": "Check Safari"}}
+    assert session.assistant_tool(request)["ok"]
+    event = relay.slim(session.events[-1])
+    assert event["card"] == CARD and event["repo"] == REPO
+    sent = []
+    done = threading.Event()
+    monkeypatch.setattr(session, "deliver_worker_message", lambda payload: (sent.append(payload), done.set()))
+    approve = {"op": "answer", "allow": True, "request": event["request"]}
+    assert session.handle(approve)["ok"] and done.wait(3)
+    assert not session.handle(approve)["ok"]
+    assert sent == [{"card": CARD, "repo": REPO, "message": "Check Safari"}]
+
+
+def test_start_in_run_scope_and_recheck_on_approval():
+    configured(["runs"])
+    saved_run()
+    session = general()
+    session.assistant_scope = CARD
+    assert not propose(session, repo="out/of-scope", brief="Write a test")["ok"]
+    assert propose(session, repo=REPO, brief="Write a test")["ok"]
+    token = session.offer["offer"]
+    assert session.handle({"op": "offer", "offer": token, "how": "taken"})["start"]["brief"] == "Write a test"
+    session.assistant_review = {"head": HEAD}
+    assert not propose(session, repo=REPO, brief="No")["ok"]
+
+
+def test_approval_cli_forwards_only_person_actions(monkeypatch, capsys):
+    from muster import cli
+
+    configured(["runs"])
+    calls = []
+    start = {"offer": "1-1", "repo": REPO, "access": None, "brief": "#7"}
+    monkeypatch.setattr(relay, "call", lambda request, **kw: calls.append(request) or {"ok": True, "start": start})
+    assert cli.standalone(["relay", "offer", "assistant-general", "--offer", "1-1", "--how", "taken"]) == 0
+    assert json.loads(capsys.readouterr().out) == start
+    assert cli.standalone(["relay", "retry-review", "assistant-" + CARD, "--failure", "1234"]) == 0
+    assert calls[-1] == {"op": "retry-review", "id": "assistant-" + CARD, "failure": "1234"}
+    monkeypatch.setenv("MUSTER_RELAY", "1")
+    assert cli.standalone(["relay", "retry-review", "assistant-" + CARD, "--failure", "1234"]) == 1
+    assert len(calls) == 2
+
+
+def issue_fixture(monkeypatch):
+    configured(["runs", "github"])
+    session = general()
+    changes = []
+    views = {i: {"id": i, "number": i, "title": f"Title {i}", "updated_at": "now",
+                 "html_url": f"https://github.com/{REPO}/issues/{i}"} for i in range(1, 7)}
+
+    def gh(argv, **kwargs):
+        assert argv[0] == "gh"
+        if argv[1] == "api":
+            return json.dumps(views[int(argv[-1].split("/")[-1])])
+        if argv[2] == "list":
+            assert "--search" in argv
+            return json.dumps([{"number": 1, "title": "Search result", "state": "OPEN",
+                                "url": views[1]["html_url"] if argv[1] == "issue" else f"https://github.com/{REPO}/pull/1"}])
+        changes.append(argv)
+        return views[2]["html_url"]
+
+    monkeypatch.setattr(core, "run", gh)
+    return session, changes, views
+
+
+def test_issue_approval_selection_and_replay(monkeypatch):
+    session, writes, views = issue_fixture(monkeypatch)
+    request = {"tool": "forge_issues", "args": {"repo": REPO, "changes": [
+        {"action": "edit", "number": 1, "add_labels": ["agent-ready"], "add_assignees": ["js"]},
+        {"action": "comment", "number": 2, "body": "Hello $(whoami)"},
+        {"action": "close", "number": 3, "duplicate": 4}]}}
+    assert session.assistant_tool(request)["ok"]
+    event = relay.slim(session.events[-1])
+    assert event["changes"][0]["warning"] and not writes
+    token = event["request"]
+    answer = {"op": "answer", "request": token, "allow": True}
+    assert not session.handle(answer)["ok"]
+    assert not session.handle(dict(answer, changes=[[0, []], [0, []]]))["ok"]
+    assert not session.handle(dict(answer, changes=[[3, []]]))["ok"]
+    views[3]["updated_at"] = "later"
+    done = threading.Event()
+    emit = session.emit
+
+    def record(kind, **values):
+        emit(kind, **values)
+        if kind == "issue-results":
+            done.set()
+
+    monkeypatch.setattr(session, "emit", record)
+    selected = dict(answer, changes=[[1, []], [2, []]])
+    assert session.handle(selected)["ok"] and done.wait(5)
+    assert not session.handle(selected)["ok"]
+    assert len(writes) == 1 and writes[0][2] == "comment" and "Hello $(whoami)" in writes[0]
+    results = session.events[-1]["results"]
+    assert results[0]["ok"] and "changed" in results[1]["text"]
+    assert session.assistant_tool(request)["ok"]
+    assert session.handle({"op": "answer", "request": session.events[-1]["request"], "allow": False})["ok"]
+    assert len(writes) == 1
+
+
+@pytest.mark.parametrize("changes", [
+    [{"action": "edit", "number": 1, "title": "New"}, {"action": "comment", "number": 1, "body": "Hi"}],
+    [{"action": "close", "number": 1, "duplicate": 2}, {"action": "edit", "number": 2, "title": "New"}],
+])
+def test_issue_batch_rejects_overlapping_targets(monkeypatch, changes):
+    _, writes, _ = issue_fixture(monkeypatch)
+    result = tool("general", "forge_issues", repo=REPO, changes=changes)
+    assert not result["ok"] and "separate approval" in str(result)
+    assert not writes
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("title", "Changed"), ("body", "Changed"), ("state", "closed"),
+    ("state_reason", "completed"), ("labels", [{"name": "bug"}]),
+    ("assignees", [{"login": "someone"}]),
+])
+def test_issue_same_timestamp_changes_are_rejected_after_image_validation(monkeypatch, field, value):
+    from muster import pictures
+
+    _, writes, views = issue_fixture(monkeypatch)
+    row = tool("general", "forge_issues", repo=REPO, changes=[{"action": "edit", "number": 1, "title": "New"}])["issues"][0]
+    def checked(images):
+        views[1][field] = value
+        return []
+    monkeypatch.setattr(pictures, "checked", checked)
+    result = assistant.tool("general", {"tool": "forge_issues", "args": {}}, instruction=(row, []))
+    assert not result["ok"] and not writes
+
+
+def test_issue_tools_search_related_and_recheck(monkeypatch):
+    session, writes, views = issue_fixture(monkeypatch)
+    saved_run(issue=1)
+    assert "Search result" in tool("general", "forge_github", repo=REPO, kind="issue", query="Search")["output"]
+    args = {"repo": REPO, "changes": [{"action": "create", "title": "Search", "body": "Evidence"}]}
+    assert session.assistant_tool({"tool": "forge_issues", "args": args})["ok"]
+    row = session.events[-1]["changes"][0]
+    assert {r["kind"] for r in row["related"]} >= {"issue", "pr"}
+    configured([])
+    assert not assistant.tool("general", {"tool": "forge_issues", "args": {}}, instruction=(row, []))["ok"]
+    configured(["github"])
+    assert not assistant.tool("general", {"tool": "forge_issues", "args": args}, review={"head": HEAD})["ok"]
+    assert not tool("general", "forge_issues", repo="other/repo", changes=args["changes"])["ok"]
+    views[2]["pull_request"] = {}
+    for bad in [{"action": "close", "number": 2}, {"action": "edit", "number": 1, "add_labels": ["other,agent-ready"]},
+                {"action": "create", "title": "Unsafe", "images": ["/tmp/path"]}]:
+        assert not tool("general", "forge_issues", repo=REPO, changes=[bad])["ok"]
+    assert not writes
+
+
+@pytest.mark.parametrize(("change", "expected"), [
+    ({"action": "create", "title": "Test", "body": "Body", "add_assignees": ["@me"], "add_labels": ["bug"]},
+     ["--assignee", "@me", "--label", "bug", "--body", "Body", "--title", "Test"]),
+    ({"action": "edit", "number": 1, "remove_labels": ["old"], "remove_assignees": ["user"], "title": "-changed"},
+     ["--remove-assignee", "user", "--remove-label", "old", "--title", "-changed"]),
+    ({"action": "close", "number": 1, "duplicate": 2}, ["--duplicate-of", "2"]),
+    ({"action": "reopen", "number": 1}, []),
+])
+def test_issue_approved_writes(monkeypatch, change, expected):
+    session, writes, _ = issue_fixture(monkeypatch)
+    row = tool("general", "forge_issues", repo=REPO, changes=[change])["issues"][0]
+    assert not writes
+    result = assistant.tool("general", {"tool": "forge_issues", "args": {}}, instruction=(row, []))
+    assert result["ok"] and result["number"] == change.get("number", 2)
+    args = ["gh", "issue", change["action"]]
+    if "number" in change:
+        args.append(str(change["number"]))
+    assert writes == [args + ["--repo", "github.com/" + REPO] + expected]
+
+
+def test_issue_partial_upload_no_retries(monkeypatch, tmp_path):
+    session, writes, views = issue_fixture(monkeypatch)
+    row = tool("general", "forge_issues", repo=REPO, changes=[{"action": "create", "title": "Test"}])["issues"][0]
+    image = tmp_path / "shot.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    def partial(argv, **kwargs):
+        writes.append(argv)
+        raise core.CommandError("exit 1", stdout=views[2]["html_url"], stderr="Image not uploaded")
+
+    monkeypatch.setattr(core, "run", partial)
+    call = {"tool": "forge_issues", "args": {}}
+    result = assistant.tool("general", call, instruction=(row, [str(image)]))
+    assert not result["ok"] and result["number"] == 2 and "missing" in result["text"]
+    assert writes[0][-2:] == ["--attach", str(image)]
+    image.unlink()
+    assert not assistant.tool("general", call, instruction=(row, [str(image)]))["ok"]
+    assert len(writes) == 1
+
+
+def test_issue_approval_never_publishes_after_label_change(monkeypatch):
+    _, writes, _ = issue_fixture(monkeypatch)
+    row = tool("general", "forge_issues", repo=REPO, changes=[{"action": "edit", "number": 1, "add_labels": ["go"]}])["issues"][0]
+    with (config.home() / "config.toml").open("a") as f:
+        f.write('label = "go"\n')
+    result = assistant.tool("general", {"tool": "forge_issues", "args": {}}, instruction=(row, []))
+    assert not result["ok"] and not writes
+
+
+def test_issue_approval_cli_preserves_indices(monkeypatch):
+    from muster import cli
+
+    configured(["github"])
+    calls = []
+    monkeypatch.setattr(relay, "call", lambda request, **kw: calls.append(request) or {"ok": True})
+    assert cli.standalone(["relay", "answer", "assistant-general", "--request", "9-1", "--allow", "--changes", "[[2,[]]]"]) == 0
+    assert calls[-1]["changes"] == [[2, []]]
+
+
+def test_related_work_includes_full_access_and_sandboxed_runs_in_scope(monkeypatch):
+    from muster import track
+
+    issue_fixture(monkeypatch)
+    saved_run(kind="full-access", issue=1)
+    saved_run(OTHER, issue=1, state={"name": "working"})
+    monkeypatch.setattr(track, "deciding_session", lambda *args: {"state": "working"})
+    change = {"action": "create", "title": "Search"}
+    row = tool("general", "forge_issues", repo=REPO, changes=[change])["issues"][0]
+    assert {r["card"] for r in row["related"] if r["kind"] == "run"} == {CARD, OTHER}
+    row = tool(OTHER, "forge_issues", changes=[change])["issues"][0]
+    assert {r["card"] for r in row["related"] if r["kind"] == "run"} == {OTHER}

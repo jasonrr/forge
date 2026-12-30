@@ -92,9 +92,13 @@ The Assistant view opens one general conversation across connected projects. Eac
 
 `muster assistant info` supplies availability, the model, and review status. Opening either chat page reads that information. Send and Retry review resume the existing session with `muster assistant open`. Open chat tabs reconnect with the same id after idle exit. The browser can show its saved transcript immediately. A browser profile with an empty cache gets the prior transcript when the session resumes on the next message or review.
 
-The run chat shows Waiting for review, Review in progress, or the failure and Retry review. View review decision leads to the existing decision on the Track page. Ask the assistant in the run chat to contact the worker. The permission card shows the proposed message. Send delivers it once through the worker inbox. Cancel closes the card. Test evidence and skipped checks appear in the assistant’s messages. Configure the assistant in Agents & models in Settings.
+The run chat shows Waiting for review, Review in progress, or the failure and Retry review. View review decision leads to the existing decision on the Track page. Ask the assistant to contact a worker in either chat. General chat can look up a run, while run chat stays with its worker. The permission card shows the repository, run and exact message. Send delivers it once through the worker inbox. Cancel closes the card. Test evidence and skipped checks appear in the assistant’s messages. Configure the assistant in Agents & models in Settings.
 
-[Assistant design](../../docs/decisions/2026-12-25-forge-assistant.md)
+With GitHub enabled, ask Assistant to search issues and pull requests, file an issue, change its title, description, labels or assignees, comment, close a duplicate or reopen it. A proposed new issue includes matches from the chosen repository and any gaps in the search. Open a matching run from its Home link. Draft update and Draft start put a request before any words already in the composer for you to review and send. Run chat stays within the run’s repository and reads only its own run record.
+
+Review GitHub changes shows one repository per batch, up to 20 changes. Uncheck any rows you want to leave out. Each change that can upload images has a separate choice of pictures already sent in this chat. Logs and PDFs stay out of GitHub unless their text is included in the preview. An approval label can start work. Apply runs the checked changes once and shows a result for each. If an issue changed, review it again. GitHub does not offer conditional issue writes, so a change between the final read and the write can still be overwritten. If GitHub did not confirm a write, check the issue before trying again.
+
+[Assistant design](../../docs/decisions/2026-12-25-forge-assistant.md) · [Assistant actions](../../docs/decisions/2026-12-30-assistant-actions.md)
 
 ## The relay's posts and the chat id
 
@@ -144,11 +148,15 @@ The chat mounts only when its tab is shown for the first time for this track and
 
 ## Pictures
 
+**Attachments.** Chat and free Reply forms share the same entry behavior in `mountComposer` including expanded rows, peek, detail and question answers. Enter or Command/Ctrl Enter sends according to the shared preference. Shift Enter adds a line. On a touch screen use Send. Select, paste or drop up to four files per message. A reply keeps its card and expected question, and Chat keeps its session.
+
+Alongside pictures, Chat accepts UTF-8 text including logs and code, and PDFs with selectable text. Install Poppler’s `pdftotext` on the Home machine for PDF support. Scans without selectable text need a screenshot. The server extracts text at upload, stores only the extracted text for a PDF and sends named blocks in the message. Keep text and extracted contents together under 64 KiB. File names and IDs of sent Assistant files are available to clients of this chat for later sharing, subject to the upload folder’s retention and the same chat. A failed upload must be removed before sending.
+
 **Pictures.** A message can carry up to 4 pictures. The picture control (`.attach`, at least 32 px, and 44 px on a phone) is drawn hidden where Send is off, because a terminal chat's Send can come on later.
 
-A picture is uploaded at once, when it is picked, pasted or dropped: `POST /chat/upload?repo&track&chat` takes the raw bytes and answers `{ ok, id }` or `{ ok: false, said }` (`save` in `pictures.js` finds the kind by the file's first bytes, never by its name or the browser's type; a body over `MAX_PICTURE` is a 413 as it arrives).
+A picture is uploaded at once, when it is picked, pasted or dropped: `POST /chat/upload?repo&track&chat` takes the raw bytes and answers `{ ok, id, name, kind }` for named files or `{ ok: false, said }` (`save` in `pictures.js` finds the kind by the file's first bytes, never by its name or the browser's type; a body over `MAX_PICTURE` is a 413 as it arrives).
 
-The send posts ids (`image`), never paths: `pathOf` turns each id into a file of that folder (a regular file, no symlink) and the path goes to the engine (`muster relay send --image`, `muster reply --image`).
+The send posts ids (`image`), never paths: `attachment` checks the chat or reply card and turns each id into a file of that folder (a regular file, no symlink) and the path goes to the engine (`muster relay send --image`, `muster reply --image`).
 
 The limit is `MAX_PICTURE` = 7 MiB in `home/pictures.js` (as base64 9.8 MB, under the 10 MB a model takes for one picture, #798); `app/logic.js` holds a copy that a test keeps equal, because a browser cannot import `pictures.js`.
 

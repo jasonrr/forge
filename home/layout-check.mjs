@@ -56,8 +56,11 @@ function build(png, dir) {
   const assistant = { enabled: true, state: {}, review: null, streams: [], sent: [], ended: null }; // ended: the line that ends the proposed start
   const lines = (id) => {
     const title = id === "assistant-general" ? "General test results" : "Run test results";
+    const issues = JSON.stringify({ n: 4, at: 1, kind: "request", request: "1-2", tool: { kind: "issues" }, changes: [
+      { repo: "o/forge", action: "create", title: "Search does not open", related: [{ kind: "issue", title: "Search bug", state: "OPEN", number: 9 }] },
+      { repo: "o/forge", action: "edit", number: 7, add_labels: ["bug"] }] });
     const offer = JSON.stringify({ n: 2, at: 1, kind: "offer", offer: "1-1", repo: "o/forge", access: null, brief: "Add a search to the list\nKeep the page size.\nSee " + "averylongunbrokenword".repeat(8) + "\nInclude empty results." });
-    return [upd(1, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "**" + title + "**\n\n- Passed: setup retained its provider.\n- Skipped: signed-in browser." } }), ...(id === "assistant-general" ? [offer, ...(assistant.ended ? [assistant.ended] : [])] : [])];
+    return [upd(1, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "**" + title + "**\n\n- Passed: setup retained its provider.\n- Skipped: signed-in browser." } }), ...(id === "assistant-general" ? [offer, ...(assistant.ended ? [assistant.ended] : []), issues] : [])];
   };
   const assistantCommand = (args) => {
     const [area, op, target, message] = args;
@@ -69,9 +72,10 @@ function build(png, dir) {
       return { code: reply.ok ? 0 : 1, stdout: JSON.stringify(reply) };
     }
     if (area === "relay" && target?.startsWith("assistant-")) {
-      if (op === "send") {
-        assistant.sent.push([target, message]);
-        if (message === "--text=Retry review") assistant.review = { state: "waiting" };
+      if (op === "answer") assistant.selection = args.at(-1);
+      if (op === "send" || op === "retry-review") {
+        assistant.sent.push([target, op === "retry-review" ? op : message]);
+        if (op === "retry-review") assistant.review = { state: "waiting" };
       }
       return { code: 0, stdout: "" };
     }
@@ -260,7 +264,7 @@ function inPage(width, label) {
     if (!label.endsWith("chat") && ![pane, body, overview].some((e) => e && visible(e) && scrolls(e))) out.push("j: the open sheet does not scroll");
     if (overview && visible(overview) && track.clientWidth >= 860 && label !== "track overview" && visible(pane) && box(overview).left < box(pane).right - 0.5) out.push("j: Overview lies over the open view");
     for (const e of document.querySelectorAll(width < 600 ? ".track :is(a,button,summary,select,textarea,.attach,input[type=text])" : matchMedia("(pointer:coarse)").matches ? ".track :is(button,.btn,.tabs a,.tbk,textarea,.attach)" : "x-none") /* on a phone held sideways: its controls */) if (visible(e) && !e.closest(".doc, .asst p, .asst li") /* a link in a sentence */ && box(e).height < 43.5) out.push("m: a target of " + Math.round(box(e).height) + " px, under 44: " + name(e) + " '" + e.textContent.trim().slice(0, 20) + "'");
-    for (const e of document.querySelectorAll(".tft input[type=text], .compose textarea, #answer input[type=text]")) if (visible(e) && !e.closest("[inert]")) { const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); if (hit !== e || b.bottom > innerHeight) out.push("j: the reply box is covered or below the window: " + name(e)); }
+    for (const e of document.querySelectorAll(".tft textarea, .compose textarea, #answer textarea")) if (visible(e) && !e.closest("[inert]")) { const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); if (hit !== e || b.bottom > innerHeight) out.push("j: the reply box is covered or below the window: " + name(e)); }
     const log = document.querySelector(".clog");
     if (label.endsWith("chat") && log && box(log).height < 120) out.push("j: the chat log is " + Math.round(box(log).height) + " px high, under 120: .clog"); // with the question, a phone's keyboard or both
     if (label === "track chat" && width >= 900) {
@@ -501,7 +505,7 @@ async function main() {
     const composer = "document.querySelector('.chatbox textarea')";
     for (const width of [1280, 390]) {
       a.enabled = false;
-      a.review = { state: "failed", why: "Review timed out." };
+      a.review = { state: "failed", failure: "1234", why: "Review timed out." };
       seeded.files.requests = seeded.files.requests.filter((r) => r.id !== "assistant-review");
       await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 640 });
       await send("Emulation.setTouchEmulationEnabled", { enabled: width < 640 });
@@ -515,9 +519,26 @@ async function main() {
       await seeded.hooks.onChange?.();
       await run(nav + "?.click()");
       await need("Assistant results at " + width, marker("General test results"));
+      await need("Issue review at " + width, "document.querySelector('.issues')?.textContent.includes('Draft start for #9') && !!document.querySelector('.issues input[name=change]')");
+      await run(composer + ".value='Keep this detail'; document.querySelector('.issues [data-prompt]')?.click()");
+      await need("Update selected issue at " + width, composer + ".value.includes('Update o/forge #9') && " + composer + ".value.endsWith('Keep this detail')");
+      await run(composer + ".value=''; " + composer + ".dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('.issues input[name=change]')?.click()");
+      await need("Selected changes at " + width, "document.querySelector('.issues .primary')?.textContent === 'Apply 1 change' && document.documentElement.scrollWidth <= innerWidth");
+      a.selection = null;
+      await run("document.querySelector('.issues .primary')?.click()");
+      await until("!document.querySelector('.issues .primary')?.disabled");
       await need("Proposed start at " + width, "(() => { const c = document.querySelector('.chat .offer'), b = [...(c?.querySelectorAll('button') ?? [])].find((n) => n.textContent === 'Start')?.getBoundingClientRect(); return !!c && c.textContent.includes('Start this work?') && b?.width > 0 && b.left >= 0 && b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()");
       await run("document.querySelector('.chat .offer')?.scrollIntoView({ block: 'center' })");
       if (shots) writeFileSync(join(shots, "offer-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      await run(`{ const input = document.querySelector("#files"), files = new DataTransfer();
+        files.items.add(new File(["Safari only"], "mobile.log", { type: "text/plain" })); input.files = files.files;
+        input.dispatchEvent(new Event("change", { bubbles: true })); }`);
+      await need("Assistant file ready at " + width, "!!document.querySelector('#thumbs .thumb.ok')");
+      await run("document.querySelector('.compose button[aria-label=Send]')?.click()");
+      await need("Share only on opt in at " + width, "!!document.querySelector('.offer .share-files input:not(:checked)')");
+      await run("document.querySelector('.offer .share-files input')?.click()");
+      await need("Start previews document at " + width, "document.querySelector('.offer .share-files pre')?.textContent.includes('Safari only') && document.documentElement.scrollWidth <= innerWidth");
+      if (a.selection !== "[[1,[]]]") lines.push("Wrong GitHub issue selection at " + width + ": " + a.selection);
       a.ended = JSON.stringify({ n: 3, at: 1, kind: "offer-ended", offer: "1-1", how: "started", link: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x" }); // a start that worked: the card leads to it, and has no button left
       await send("Page.navigate", { url: base + "/assistant" });
       await need("Started link at " + width, "(() => { const c = document.querySelector('.chat .offer'), l = c?.querySelector('a[href^=\"/track?\"]'), b = l?.getBoundingClientRect(); return !!l && l.textContent === 'View run' && !c.querySelector('button') && b.width > 0 && b.left >= 0 && b.right <= innerWidth && (innerWidth >= 640 || b.height >= 44); })()");
@@ -538,7 +559,7 @@ async function main() {
       const before = a.sent.length;
       await run("document.querySelector('form[action=\"/chat/retry-review\"] button')?.click()");
       await need("Retry review at " + width, "document.querySelector('.assistant-review')?.textContent.includes('Waiting for review')");
-      if (JSON.stringify(a.sent[before]) !== JSON.stringify(["assistant-c7", "--text=Retry review"])) lines.push("Retry went to the wrong chat at " + width);
+      if (JSON.stringify(a.sent[before]) !== JSON.stringify(["assistant-c7", "retry-review"])) lines.push("Retry went to the wrong chat at " + width);
       a.review = null;
       seeded.files.requests.push({ ...seeded.files.requests.find((r) => r.id === "rq1"), id: "assistant-review", run_card: "c7" });
       await seeded.hooks.onChange?.();
@@ -902,7 +923,7 @@ async function main() {
     // The peek with keys: Space, j and k, a text that waits, Enter in its box, the arrows of the tabs, Escape.
     const KEYS = { Enter: 13, " ": 32, Escape: 27, End: 35, Home: 36, ArrowLeft: 37, ArrowRight: 39, ArrowDown: 40 }, tap = async (key, text) => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key === " " ? "Space" : key, windowsVirtualKeyCode: KEYS[key] ?? key.toUpperCase().charCodeAt(0), ...(type === "keyDown" && text ? { text } : {}) }); };
     const sure = async (what, ready) => { await until(ready); if (!(await run(ready))) lines.push("peek: " + what + ": " + (await run("location.search + ' ' + document.querySelector('.cur')?.dataset.row + ' ' + document.querySelector('.ttt')?.textContent"))); };
-    const shows = (path, more = "true") => "new URLSearchParams(location.search).get('peek') === " + JSON.stringify(path) + " && " + more, reply = "document.querySelector('.track .tft input[type=text]')", words = "keep these words j";
+    const shows = (path, more = "true") => "new URLSearchParams(location.search).get('peek') === " + JSON.stringify(path) + " && " + more, reply = "document.querySelector('.track .tft textarea')", words = "keep these words j";
     const toRow = async (id) => { await tap("Home"); for (let i = 0; i < 20 && !(await run("(document.querySelector('.cur')?.dataset.row ?? '').includes('" + id + "')")); i++) { await tap("j", "j"); await new Promise((r) => setTimeout(r, 30)); } };
     await toRow("c9");
     await tap(" "); await sure("Space opens the selected row", shows("/w/feat-x", "document.querySelector('.track.peek .ttt')?.textContent === 'Feature x' && !!document.querySelector('.track .tabs')"));
@@ -938,7 +959,7 @@ async function main() {
     // The person reads in the peek: after a click there the keys that scroll are its own, and the selection stays. j still moves it.
     const go = async (path, ready = "!!document.querySelector('.track .tabs')") => { await send("Page.navigate", { url: base + path }); await sure("open " + path, ready); }, size = async (width, height) => { await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); await settle(); }; /* the rail's width is drawn by the script, so a check waits for that frame */
     // The foot of a track: inside Herdr the Reply box and Open agent are on one line; elsewhere Open agent is a link to the chat.
-    const replied = seeded.run.reply, send9 = ".tft form[action='/reply'] button", open9 = ".tft form[action='/focus'] button", foot9 = "/track?repo=/r/forge&path=/w/feat-x&tab=plan";
+    const replied = seeded.run.reply, send9 = ".tft form[action='/reply'] .round", open9 = ".tft form[action='/focus'] button", foot9 = "/track?repo=/r/forge&path=/w/feat-x&tab=plan";
     seeded.run.reply = true;
     for (const [width, mobile] of [[390, true], [1280, false]]) {
       await send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
@@ -956,11 +977,11 @@ async function main() {
     // Open Overview from Chat so the live conversation stays mounted behind the sheet.
     await size(421, 760); await go(chat9, "!!document.querySelector('.chatbox')");
     await run("document.querySelector('.tabs a[href*=overview]').click()");
-    await sure("Overview over Chat", "!!document.querySelector('.t-overview .chatheld') && !!document.querySelector('.tft input[type=text]')");
-    await run("document.querySelector('.tft input[type=text]').focus()");
+    await sure("Overview over Chat", "!!document.querySelector('.t-overview .chatheld') && !!document.querySelector('.tft textarea')");
+    await run("document.querySelector('.tft textarea').focus()");
     await settle();
     if (!(await run("document.querySelector('.toverview').getBoundingClientRect().bottom === innerHeight"))) lines.push("Overview ends above the message bar");
-    if (!(await run("document.activeElement.matches('.tft input') && getComputedStyle(document.activeElement).outlineStyle === 'none' && getComputedStyle(document.activeElement).borderWidth === '0px'"))) lines.push("Overview has a box inside the focused reply field");
+    if (!(await run("document.activeElement.matches('.tft textarea') && getComputedStyle(document.activeElement).outlineStyle === 'none' && getComputedStyle(document.activeElement).borderWidth === '0px'"))) lines.push("Overview has a box inside the focused reply field");
     if (await run("document.querySelector('.tft a')?.checkVisibility()")) lines.push("Overview repeats the Chat tab beside Send");
     if (shots) writeFileSync(join(shots, "overview-reply.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     await size(800, 760);
@@ -1105,7 +1126,7 @@ async function main() {
     await press1(".track .tpane h3"); await scrolls([" ", " "], "Space scrolls it and does not close it", same9 + " && " + top9 + " > 0"); // with its character: a key with none scrolls nothing
     await tap("j", "j"); await sure("j leaves the peek's text and moves the selection", "!(" + same9 + ") && document.activeElement === document.body");
     // A text that is typed stays when the window crosses the width of the peek, and back: the reply and the chat's box, in the peek and on the page.
-    for (const [path, sel] of [["/?peek=/w/feat-x&tab=plan", ".tft input[type=text]"], ["/?peek=/w/feat-x&tab=chat", ".compose textarea"], ["/track?path=/w/feat-x&tab=plan", ".tft input[type=text]"], ["/track?path=/w/feat-x&tab=chat", ".compose textarea"]]) {
+    for (const [path, sel] of [["/?peek=/w/feat-x&tab=plan", ".tft textarea"], ["/?peek=/w/feat-x&tab=chat", ".compose textarea"], ["/track?path=/w/feat-x&tab=plan", ".tft textarea"], ["/track?path=/w/feat-x&tab=chat", ".compose textarea"]]) {
       const box = "document.querySelector('.track " + sel + "')";
       await size(1280, 800); await go(path, "!!" + box);
       await run(box + ".focus()"); await send("Input.insertText", { text: "typed before" });
@@ -1402,7 +1423,12 @@ async function main() {
     for (let i = 0; i < 3; i++) { await run("document.querySelector('#log').scrollTop += 20"); await settle(); }
     if (!(await run("!document.querySelector('.track').classList.contains('compact') && Math.abs(document.querySelector('#log').scrollTop - " + (questionTop + 60) + ") < 2"))) lines.push("peek: scrolling inside a tall question collapsed the header or moved the reader");
     await run("document.querySelector('#log').scrollTop = " + questionTop); await settle();
-    const answer = "document.querySelector('#answer input[name=text]')", options = "document.querySelectorAll('#decision button[name=text]')";
+    const answer = "document.querySelector('#answer textarea[name=text]')", options = "document.querySelectorAll('#decision button[name=text]')";
+    await run(`{ const input = document.querySelector("#answer input[type=file]"), files = new DataTransfer();
+      files.items.add(new File(["first\\nsecond"], "trace.log", { type: "text/plain" })); input.files = files.files;
+      input.dispatchEvent(new Event("change", { bubbles: true })); }`);
+    await sure("a question attachment belongs only to its own reply", "!!document.querySelector('#answer .thumb.ok') && !document.querySelector('#thumbs .thumb') && !document.querySelector('#answer .round').disabled");
+    await run("document.querySelector('#answer .thumb button')?.click()");
     await run(answer + ".value = 'My custom answer'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true })); " + answer + ".focus(); " + answer + ".setSelectionRange(3, 3)");
     await step("Plan with a question", [".tabs a", "Plan"], "!!document.querySelector('.tsheethead') && !document.querySelector('.tpane:not(.chatpane) .ask')");
     await run("document.querySelector('.tpane:not(.chatpane)').appendChild(Object.assign(document.createElement('div'), { style: 'height: 2000px' }))");
@@ -1432,7 +1458,7 @@ async function main() {
     seeded.run.ask = { ...longAsk, id: "custom-ask" }; await seeded.hooks.onChange();
     await sure("the new question owns its answer", "document.querySelector('#answer input[name=expectAsk]')?.value === 'custom-ask' && " + answer + "?.value === ''");
     await reveal();
-    await run(answer + ".value = 'A custom choice'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#answer form button').click()");
+    await run(answer + ".value = 'A custom choice'; " + answer + ".dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#answer form .round').click()");
     await until("__answerPosts.length === 2");
     if (!(await run("__answerPosts[1] === 'A custom choice'"))) lines.push("peek: the custom answer was not submitted");
     seeded.run.ask = { id: "two-asks", questions: [{ text: "Which layout?", options: ["One", "Two"] }, { text: "Which colour?", options: ["Dark", "Light"] }] };

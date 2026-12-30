@@ -1,5 +1,7 @@
 # Forge Assistant proposes a start and waits for a tap
 
+> Superseded in part (2026-12-30): Both Assistant chats require approval of the stored proposal, including for typed commands. See [Assistant actions](2026-12-30-assistant-actions.md).
+
 ## Problem
 
 A person can start work from Assistant chat only with the exact `Start Full access in owner/repo: <brief>` command. When they ask in their own words, the assistant cannot help.

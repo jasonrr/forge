@@ -122,7 +122,8 @@ export function settle(pending, { piece, open, ready, refused, lost }) {
   if (!piece) return pending.seen ? null : { ...pending, state: "sent" }; // seen: its copy came in the replay before the answer, so nothing is left to wait for
   if (piece.said === undefined || piece.known) return pending;
   if (pending.state === "sent" && !pending.replay) return null; // a terminal chat can rewrite the text
-  const same = norm(piece.said) === norm(pending.text) && sameList(piece.pics ?? [], (pending.pics ?? []).map((t) => t.id)); // a message of only pictures has no words: its pictures tell it from another
+  const files = pending.pics ?? [], text = pending.text + files.map((f) => f.block ?? "").join("");
+  const same = norm(piece.said) === norm(text) && sameList(piece.pics ?? [], files.filter((t) => !t.block).map((t) => t.id)); // a message of only pictures has no words: its pictures tell it from another
   if (!pending.replay || pending.state === "sent") return same ? null : pending; // a sent one in a replay: an older message with other words is not it
   return pending.state === "sending" && !pending.seen && same ? { ...pending, seen: true } : pending; // a replay: the bubble stays until the post answers
 }
@@ -134,19 +135,19 @@ const MAX_PICTURES = 4, PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif",
 export function takeable(files, have, one = "message") {
   const take = [], refused = [];
   for (const f of files) {
-    if (!PICTURE_TYPES.includes(f.type)) refused.push("Not a PNG, JPEG, GIF or WebP picture: " + f.name);
+    if (!PICTURE_TYPES.includes(f.type) && (one === "start" || f.type.startsWith("image/"))) refused.push("Not a PNG, JPEG, GIF or WebP picture: " + f.name);
     else if (f.size > MAX_PICTURE) refused.push("A picture is at most 7 MiB: " + f.name);
     else take.push(f);
   }
   const room = Math.max(0, MAX_PICTURES - have);
-  return { take: take.slice(0, room), refused: take.length > room ? [...refused, `At most 4 pictures in one ${one}.`] : refused };
+  return { take: take.slice(0, room), refused: take.length > room ? [...refused, `At most 4 ${one === "start" ? "pictures" : "files"} in one ${one}.`] : refused };
 }
 
 // The one rule that decides whether a chat message can go. thumbs: its pictures, { state: "up" (it uploads) | "ok" | "bad" }. No why: there is nothing to send yet.
 export function sendable(text, thumbs) {
-  if (thumbs.some((t) => t.state === "up")) return { ok: false, why: "A picture is still uploading." };
-  if (thumbs.some((t) => t.state === "bad")) return { ok: false, why: "Remove the picture that failed." };
-  if (thumbs.length > MAX_PICTURES) return { ok: false, why: "At most 4 pictures in one message." };
+  if (thumbs.some((t) => t.state === "up")) return { ok: false, why: "A file is still uploading." };
+  if (thumbs.some((t) => t.state === "bad")) return { ok: false, why: "Remove the file that failed." };
+  if (thumbs.length > MAX_PICTURES) return { ok: false, why: "At most 4 files in one message." };
   return { ok: !!text.trim() || thumbs.length > 0 };
 }
 

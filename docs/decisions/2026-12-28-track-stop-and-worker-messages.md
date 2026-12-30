@@ -1,5 +1,7 @@
 # Track Stop and worker messages
 
+> Superseded in part (2026-12-30): Both Assistant chats show the proposed worker message and require Send. See [Assistant actions](2026-12-30-assistant-actions.md).
+
 ## Problem
 
 On Overview, Stop sits in the working status card while the messaging action sits at the bottom. Sandboxed run chat rejects ordinary requests to contact the worker unless the person uses a particular phrase.

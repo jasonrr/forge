@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
@@ -7,7 +10,7 @@ import { actsHere, routeOf } from "./app/logic.js";
 const GENERAL = "assistant-general", RUN = "assistant-c1", WORKER = "ab12cd34";
 const track = "/w/feat-x", repo = "/r/forge";
 
-const setup = ({ sandbox = true, enabled = true, state = "idle", why = null, review = null, streamEnd = false, launch = () => ({ code: 0, stdout: JSON.stringify({ worktree: "/w/web-home" }) }), offer = () => ({ code: 0 }),
+const setup = ({ pictures, sandbox = true, enabled = true, state = "idle", why = null, review = null, streamEnd = false, launch = () => ({ code: 0, stdout: JSON.stringify({ worktree: "/w/web-home" }) }), offer = () => ({ code: 0 }),
   lines = [], devLoop = null, auto = false } = {}) => {
   const settings = { enabled, state, review, failOpen: false };
   const line = JSON.stringify({ kind: "said", n: 1, q: 1, text: "Transcript", queued: false });
@@ -19,7 +22,14 @@ const setup = ({ sandbox = true, enabled = true, state = "idle", why = null, rev
     if (cmd === "cat") return devLoop ? { code: 0, stdout: "dev-loop.sh" } : {};
     if (cmd === "bash") return devLoop && opts.cwd === repo ? { code: 0, stdout: devLoop } : {};
     if (cmd !== "muster") return {};
-    if (args[0] === "relay" && args[1] === "offer") return offer(args);
+    if (args[0] === "relay" && args[1] === "offer") {
+      const r = offer(args);
+      if (r.code === 0 && args.includes("taken") && r.stdout === undefined) {
+        if (args[2] !== (settings.offerChat ?? GENERAL)) return { code: 1, stdout: "that start is no longer open" };
+        return { ...r, stdout: JSON.stringify(settings.proposal ?? { offer: "5-1", access: "Full access", repo: "o/forge", brief: "Add a search" }) };
+      }
+      return r;
+    }
     if (args[0] === "launch") return launch();
     const [area, op, scope] = args;
     if (area === "assistant" && op === "info") {
@@ -38,12 +48,12 @@ const setup = ({ sandbox = true, enabled = true, state = "idle", why = null, rev
   const { run } = seed(f);
   f.core.refreshHome = async () => {}; // keep the fake repo inventory across starts
   Object.assign(run, { kind: sandbox ? "sandboxed" : "full-access", branch: "feat/x", worktree: track });
-  const app = createApp({ ...f, auto, script: "/x" });
+  const app = createApp({ ...f, auto, pictures, script: "/x" });
   const req = (path, fields = {}, method = "GET") => app({ method, path, query: new URLSearchParams(method === "GET" ? fields : {}), form: new URLSearchParams(method === "POST" ? fields : {}),
     headers: { accept: "application/json" } });
   const json = async (...args) => JSON.parse((await req(...args)).body);
   const commands = (...areas) => f.calls.filter((c) => c.cmd === "muster" && areas.includes(c.args[0])).map((c) => c.args);
-  return { ...f, req, json, commands, run, settings, stream };
+  return { ...f, app, req, json, commands, run, settings, stream };
 };
 
 test("Assistant has a general chat independent of repositories and opening its page is read-only", async () => {
@@ -125,11 +135,11 @@ test("disabled assistant, failed open, and obsolete review commands do not send"
   s.settings.failOpen = true;
   assert.match((await s.json("/chat/send", { chat: GENERAL, text: "Hi" }, "POST")).said, /Provider refused/);
   s.settings.failOpen = false;
-  const retry = { repo, track, chat: RUN };
+  const retry = { repo, track, chat: RUN, failure: "1234" };
   assert.equal((await s.json("/chat/retry-review", retry, "POST")).ok, false);
-  s.settings.review = { state: "failed", why: "Review failed" };
+  s.settings.review = { state: "failed", failure: "1234", why: "Review failed" };
   assert.equal((await s.json("/chat/retry-review", retry, "POST")).ok, true);
-  assert.deepEqual(s.commands("relay"), [["relay", "send", RUN, "--text=Retry review"]]);
+  assert.deepEqual(s.commands("relay"), [["relay", "retry-review", RUN, "--failure", "1234"]]);
 });
 
 test("Full access keeps its bound relay and cannot use the assistant routes for that track", async () => {
@@ -206,13 +216,18 @@ test("a run replacement ends its old stream before another piece can be sent", a
 
 
 const start = (s, text, fields = {}) => s.json("/chat/send", { chat: GENERAL, text, ...fields }, "POST");
+const approve = (s, text, fields = {}) => {
+  const [, access, repo, brief] = /^Start (Full access|Sandboxed) in (.+?):([\s\S]*)$/.exec(text);
+  s.settings.proposal = { offer: "5-1", access, repo, brief: brief.trim().replaceAll("\r\n", "\n") };
+  return start(s, text, { offer: "5-1", ...fields });
+};
 const homeLink = "/?repo=%2Fr%2Fforge";
 
 test("Assistant starts a Full access brief in the usual worktree and shares Start work's duplicate check", async () => {
   const s = setup();
   const worktree = "/home/u/.forge/worktrees/forge/feat-add-a-search";
   const command = "Start Full access in O/Forge: Add a search\r\nKeep the page size.\r\nInclude empty results.";
-  const r = await start(s, command);
+  const r = await approve(s, command);
   assert.equal(r.ok, true);
   assert.match(r.said, /Agent started/);
   assert.equal(r.location, "/track?repo=%2Fr%2Fforge&path=" + encodeURIComponent(worktree));
@@ -223,7 +238,7 @@ test("Assistant starts a Full access brief in the usual worktree and shares Star
   assert.equal(duplicate.ok, false);
   assert.match(duplicate.toast.text, /started already/);
   assert.equal(s.opened.length, 1);
-  assert.deepEqual(s.commands("relay"), []);
+  assert.ok(s.commands("relay").every((args) => args[1] === "offer"));
 });
 
 test("chat and Start work cannot open agents concurrently", { timeout: 5000 }, async () => {
@@ -231,7 +246,7 @@ test("chat and Start work cannot open agents concurrently", { timeout: 5000 }, a
   const { promise: entered, resolve: entering } = Promise.withResolvers();
   const { promise: held, resolve: release } = Promise.withResolvers();
   s.A.openAgent = async (args) => { entering(); await held; return open(args); };
-  const launch = start(s, "Start Full access in o/forge: Add a search");
+  const launch = approve(s, "Start Full access in o/forge: Add a search");
   await entered;
   try {
     const duplicate = await s.json("/start", { repo, title: "Add a search", way: "full-access" }, "POST");
@@ -244,26 +259,26 @@ test("chat and Start work cannot open agents concurrently", { timeout: 5000 }, a
 
 test("Assistant opens Sandboxed intake for an issue and launches a Sandboxed draft directly", async () => {
   const s = setup();
-  const issue = await start(s, "Start Sandboxed in o/forge: #7");
+  const issue = await approve(s, "Start Sandboxed in o/forge: #7");
   assert.equal(issue.ok, true);
   assert.match(issue.said, /intake agent for #7/);
   assert.equal(issue.location, homeLink);
   assert.equal(s.opened.length, 1);
   assert.equal(s.opened[0].folder, repo);
   assert.match(s.opened[0].task, /#7 --mode ask --sandboxed --agent claude$/);
-  const draft = await start(s, "Start Sandboxed in o/forge: draft web-home");
+  const draft = await approve(s, "Start Sandboxed in o/forge: draft web-home");
   assert.equal(draft.ok, true);
   assert.match(draft.said, /run started on the branch feat\/web-home/i);
   assert.equal(draft.location, "/track?repo=%2Fr%2Fforge&path=%2Fw%2Fweb-home");
   assert.equal(s.opened.length, 1);
   assert.equal(s.commands("launch").length, 1);
   assert.ok(s.commands("launch")[0].includes("docs/decisions/2026-12-06-web-home.md"));
-  assert.deepEqual(s.commands("relay"), []);
+  assert.ok(s.commands("relay").every((args) => args[1] === "offer"));
 });
 
 test("Assistant opens a Full access draft's agent in the repo before a track exists", async () => {
   const s = setup();
-  const r = await start(s, "Start Full access in o/forge: draft web-home");
+  const r = await approve(s, "Start Full access in o/forge: draft web-home");
   assert.equal(r.ok, true);
   assert.match(r.said, /continue the draft/);
   assert.equal(r.location, homeLink);
@@ -276,7 +291,7 @@ test("Assistant refuses unsafe or unknown launch targets and keeps ordinary chat
   const command = "Start Sandboxed in o/forge: #7";
   for (const [text, fields, reason] of [
     [command, { chat: RUN }, /chat changed/],
-    [command, { image: "x" }, /picture/i],
+    [command, { image: "x" }, /file/i],
     ["Start Sandboxed in o/other: #7", {}, /connected repository/i],
     ["Start Sandboxed in o/forge: #0", {}, /issue number/],
     ["Start Sandboxed in o/forge: #9007199254740992", {}, /issue number/],
@@ -284,18 +299,18 @@ test("Assistant refuses unsafe or unknown launch targets and keeps ordinary chat
     ["Start Sandboxed in o/forge: draft missing", {}, /draft/i],
     ["Start Sandboxed in o/forge:  ", {}, /brief/i],
   ]) {
-    const r = await start(s, text, fields);
+    const r = await approve(s, text, fields);
     assert.equal(r.ok, false, text);
     assert.match(r.said, reason, text);
   }
   s.core.repos.push({ ...s.core.repos[0], root: "/r/other" });
-  assert.match((await start(s, command)).said, /more than one|ambiguous/i);
+  assert.match((await approve(s, command)).said, /more than one|ambiguous/i);
   s.settings.enabled = false;
-  assert.match((await start(s, command)).said, /disabled/);
+  assert.match((await approve(s, command)).said, /disabled/);
   s.settings.enabled = true;
   for (const text of ['"' + command + '"', "Example: " + command]) assert.equal((await start(s, text)).ok, true);
   assert.equal((await start(s, command, { repo, track, chat: RUN })).ok, true);
-  assert.equal(s.commands("relay").length, 3);
+  assert.equal(s.commands("relay").filter((args) => args[1] === "send").length, 3);
   assert.equal(s.opened.length, 0);
   assert.deepEqual(s.commands("launch"), []);
 });
@@ -307,16 +322,16 @@ test("Assistant holds the Start work key when an opener or launch loses its ackn
     let attempts = 0;
     s.A.openAgent = async () => { attempts++; throw failure; };
     const command = "Start Full access in o/forge: Add a search";
-    const r = await start(s, command);
+    const r = await approve(s, command);
     assert.equal(r.ok, false);
     assert.equal(r.lost, true);
     assert.equal(r.location, homeLink);
-    assert.match((await start(s, command)).said, /started already/);
+    assert.match((await approve(s, command)).said, /started already/);
     assert.equal(attempts, 1);
   }
 
   const s = setup({ launch: () => killed });
-  const r = await start(s, "Start Sandboxed in o/forge: draft web-home");
+  const r = await approve(s, "Start Sandboxed in o/forge: draft web-home");
   assert.equal(r.ok, false);
   assert.equal(r.lost, true);
   assert.equal(r.location, homeLink);
@@ -328,13 +343,13 @@ test("Assistant holds the Start work key when an opener or launch loses its ackn
 
 test("Assistant reports a refused engine launch and links to Home", async () => {
   const s = setup({ launch: () => ({ code: 1, stderr: "muster launch: first role did not take its brief" }) });
-  const receipt = await start(s, "Start Sandboxed in o/forge: draft web-home");
+  const receipt = await approve(s, "Start Sandboxed in o/forge: draft web-home");
   assert.equal(receipt.ok, false);
   assert.equal(receipt.lost, undefined);
   assert.equal(receipt.said, "first role did not take its brief");
   assert.equal(receipt.location, homeLink);
   assert.equal(s.commands("launch").length, 1);
-  assert.deepEqual(s.commands("relay"), []);
+  assert.ok(s.commands("relay").every((args) => args[1] === "offer"));
 });
 
 test("a timed-out draft branch check leaves the launch available to retry", async () => {
@@ -348,12 +363,12 @@ test("a timed-out draft branch check leaves the launch available to retry", asyn
     return exec(cmd, args, opts);
   };
   const command = "Start Sandboxed in o/forge: draft web-home";
-  const receipt = await start(s, command);
+  const receipt = await approve(s, command);
   assert.equal(receipt.ok, false);
   assert.equal(receipt.lost, undefined);
   assert.equal(receipt.said, "branch check timed out");
   assert.deepEqual(s.commands("launch"), []);
-  assert.equal((await start(s, command)).ok, true);
+  assert.equal((await approve(s, command)).ok, true);
   assert.equal(s.commands("launch").length, 1);
 });
 
@@ -387,7 +402,7 @@ test("an offer that cannot be taken starts nothing", async () => {
 
 test("a refused start opens the offer again, and a lost one does not", async () => {
   const refused = setup();
-  await start(refused, "Start Full access in o/forge: Add a search");
+  await refused.json("/start", { repo, title: "Add a search", way: "full-access" }, "POST");
   assert.equal((await tap(refused)).ok, false);
   assert.deepEqual(refused.commands("relay"), [STEP("taken"), STEP("refused")]);
   assert.equal(refused.opened.length, 1);
@@ -408,7 +423,7 @@ test("the outcome of a start is said again when the relay gave no answer", async
   assert.deepEqual(old.commands("relay"), [STEP("taken"), STEP("started", AT), STEP("started")]);
   calls = 0;
   const refused = setup({ offer: () => (++calls === 2 ? new Error("timed out") : { code: 0 }) });
-  await start(refused, "Start Full access in o/forge: Add a search");
+  await refused.json("/start", { repo, title: "Add a search", way: "full-access" }, "POST");
   assert.equal((await tap(refused)).ok, false);
   assert.deepEqual(refused.commands("relay"), [STEP("taken"), STEP("refused")]); // once: said again, it could open an offer that a second tap launches now
 });
@@ -442,7 +457,7 @@ test("an offer that names no usable start leaves it open and starts nothing", as
     assert.equal((await tap(s, text, token)).ok, false);
   }
   assert.equal((await tap(s, "Start Full access in o/forge: Add a search", "5-1", { chat: RUN, repo, track })).ok, false);
-  assert.deepEqual(s.commands("relay"), []);
+  assert.deepEqual(s.commands("relay"), [["relay", "offer", RUN, "--offer", "5-1", "--how", "taken"]]);
   assert.equal(s.opened.length, 0);
 });
 
@@ -490,11 +505,116 @@ test("after a restart of Home the card waits for the repositories, and is not dr
   assert.equal(never.stream.made.length, 0);
 });
 
-test("only the current Sandboxed run chat routes the worker permission answer", async () => {
+test("worker permission answers go only to the selected chat", async () => {
   const s = setup();
   const answer = { repo, track, chat: RUN, request: "7-2", answer: "allow" };
   assert.equal((await s.json("/chat/answer", answer, "POST")).ok, true);
   assert.equal((await s.json("/chat/answer", { ...answer, chat: WORKER }, "POST")).ok, false);
   assert.equal((await s.json("/chat/answer", { ...answer, track: "", chat: GENERAL }, "POST")).ok, false);
-  assert.deepEqual(s.commands("relay"), [["relay", "answer", RUN, "--request", "7-2", "--allow"]]);
+  assert.equal((await s.json("/chat/answer", { ...answer, repo: "", track: "", chat: GENERAL }, "POST")).ok, true);
+  assert.deepEqual(s.commands("relay"), [RUN, GENERAL].map((id) => ["relay", "answer", id, "--request", "7-2", "--allow"]));
+});
+
+test("a fresh Assistant page offers sent files in this chat only, never draft uploads or document contents", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "assistant-files-")), pictures = async () => ({ dir });
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const s = setup({ pictures });
+  const add = async (name) => JSON.parse((await s.app({ method: "POST", path: "/chat/upload", query: new URLSearchParams({ chat: GENERAL, name }), form: new URLSearchParams(), headers: {}, body: Buffer.from("private text") })).body);
+  const sent = await add("test.log"), draft = await add("draft.log");
+  assert.ok(sent.ok && draft.ok);
+  assert.ok((await s.json("/chat/send", { chat: GENERAL, text: "Take a look", image: sent.id }, "POST")).ok);
+  const other = setup({ pictures });
+  assert.deepEqual((await other.json("/api/assistant")).chat.files, [{ id: sent.id, name: "test.log", kind: "text" }]);
+  assert.deepEqual((await other.json("/api/track", { repo, path: track, tab: "chat" })).chat.files, []);
+});
+
+test("typed commands are ordinary messages in either chat and cannot approve a start", async () => {
+  const s = setup();
+  for (const address of [{ chat: GENERAL }, { chat: RUN, repo, track }]) {
+    for (const text of ["Start Full access in o/forge: Add a search", "Tell t_abcdef01: try again", "Retry review", "Please get someone started"]) {
+      const result = await s.json("/chat/send", { ...address, text }, "POST");
+      assert.equal(result.ok, true);
+      assert.equal(result.launch, undefined);
+      assert.deepEqual(s.commands("relay").at(-1), ["relay", "send", address.chat, "--text=" + text]);
+    }
+  }
+  assert.equal(s.opened.length, 0);
+});
+
+test("a changed start cannot use the token of a different proposal", async () => {
+  const s = setup({ offer: () => ({ code: 0, stdout: JSON.stringify({ offer: "5-1", repo: "o/forge", access: "Sandboxed", brief: "Other work" }) }) });
+  assert.equal((await tap(s)).ok, false);
+  assert.equal(s.opened.length, 0);
+});
+
+test("only selected, previously sent files go to a start with the same document preview", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "start-files-")), pictures = async () => ({ dir });
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const s = setup({ pictures });
+  const upload = async (name, bytes) => JSON.parse((await s.app({ method: "POST", path: "/chat/upload", query: new URLSearchParams({ chat: GENERAL, name }), form: new URLSearchParams(), headers: {}, body: Buffer.from(bytes) })).body);
+  const doc = await upload("details.log", "first\nsecond"), draft = await upload("draft.txt", "private");
+  const png = await upload("shot.png", [137, 80, 78, 71, 13, 10, 26, 10]);
+  const preview = (id) => s.json("/chat/preview", { chat: GENERAL, image: id }, "POST");
+  for (const f of [doc, png]) assert.ok((await start(s, "Look", { image: f.id })).ok);
+  assert.equal((await preview(draft.id)).block, undefined);
+  const block = (await preview(doc.id)).block;
+  assert.match(block, /details.log\nfirst\nsecond/);
+  assert.equal((await tap(s, undefined, undefined, { image: draft.id })).ok, false);
+  assert.equal((await approve(s, "Start Full access in o/forge: draft web-home", { image: doc.id })).ok, false);
+  assert.equal(s.opened.length, 0);
+  const result = await approve(s, "Start Full access in o/forge: #7", { image: doc.id });
+  assert.ok(result.ok, result.said);
+  assert.ok(s.opened[0].task.includes(block.trim()));
+  assert.doesNotMatch(s.opened[0].task, /private|Picture:/);
+  assert.ok((await approve(s, "Start Sandboxed in o/forge: Another", { image: png.id })).ok);
+  assert.ok(s.opened[1].task.includes("Picture: " + join(dir, png.id)));
+  await rm(join(dir, png.id));
+  assert.match((await approve(s, "Start Sandboxed in o/forge: Missing", { image: png.id })).said, /missing/);
+  assert.equal(s.opened.length, 2);
+});
+
+test("a run can approve a start in its own repo and a stale review button cannot retry another failure", async () => {
+  const s = setup({ review: { state: "failed", failure: "1234" } });
+  s.settings.offerChat = RUN;
+  const fields = { repo, track, chat: RUN };
+  assert.ok((await approve(s, "Start Full access in o/forge: Add a search", fields)).ok);
+  assert.equal((await s.json("/chat/retry-review", { ...fields, failure: "1233" }, "POST")).ok, false);
+});
+
+test("issue approval sends only selected indexes and validated files to the relay", async () => {
+  const s = setup(), f = { chat: GENERAL, request: "2-1", answer: "allow", change: "1" };
+  const approve = (fields) => s.json("/chat/answer", fields, "POST");
+  assert.equal((await approve({ ...f, "image1": "gone" })).ok, false);
+  assert.equal((await approve({ ...f, change: "-1" })).ok, false);
+  assert.equal((await approve(f)).ok, true);
+  assert.deepEqual(s.commands("relay").at(-1).slice(-2), ["--changes", "[[1,[]]]"]);
+});
+
+test("only sent images can be shared with GitHub, in the matching chat and selected row", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "issue-share-")), s = setup({ pictures: async () => ({ dir }) });
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const upload = async (name, bytes) => JSON.parse((await s.app({ method: "POST", path: "/chat/upload", query: new URLSearchParams({ chat: GENERAL, name }), form: new URLSearchParams(), headers: {}, body: Buffer.from(bytes) })).body);
+  const pic = await upload("shot.png", [137, 80, 78, 71, 13, 10, 26, 10]), note = await upload("private.log", "private");
+  const approve = (image0, fields = {}) => s.json("/chat/answer", { chat: GENERAL, answer: "allow", change: "0", request: "2-2", image0, ...fields }, "POST");
+  assert.equal((await approve(pic.id)).ok, false);
+  for (const image of [pic.id, note.id]) assert.ok((await start(s, "Check", { image })).ok);
+  assert.equal((await approve(note.id)).ok, false);
+  assert.equal((await approve(pic.id, { chat: RUN, repo, track })).ok, false);
+  assert.ok((await approve(pic.id)).ok);
+  assert.deepEqual(JSON.parse(s.commands("relay").at(-1).at(-1)), [[0, [join(dir, pic.id)]]]);
+});
+
+test("related work opens only the matching Home track, never a model-supplied address", async () => {
+  const render = (name, card, sandbox = true) => drawn(setup({ sandbox, lines: [JSON.stringify({
+    kind: "request", n: 2, request: "1-1", tool: { kind: "issues" },
+    changes: [{ action: "create", title: "Search", repo: name, related: [{ kind: "run", card, href: "https://elsewhere.test", title: "Current work" }] }],
+  })] }));
+  for (const sandbox of [true, false]) {
+    const page = await render("o/forge", "c1", sandbox);
+    assert.match(page, /\/track\?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x/);
+    assert.doesNotMatch(page, /elsewhere\.test/);
+  }
+  for (const [name, card] of [["o/forge", "unknown"], ["o/wrong", "c1"]]) {
+    assert.doesNotMatch(await render(name, card), /\/track\?|elsewhere\.test/);
+  }
 });

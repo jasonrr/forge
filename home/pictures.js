@@ -1,7 +1,8 @@
 // The one place that decides what a picture is and which file may be read as one.
 import { constants, promises as fs } from "node:fs";
-import { randomUUID } from "node:crypto";
-import { isAbsolute, join, sep } from "node:path";
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { basename, isAbsolute, join, sep } from "node:path";
 import { tmpdir } from "node:os";
 
 export const MAX_PICTURE = 7 * 1024 * 1024; // a person's picture: as base64 9.8 MB, under the 10 MB a model takes (#798)
@@ -42,23 +43,84 @@ async function filesOf(dir) {
   const files = await Promise.all((await fs.readdir(dir)).map(async (name) => {
     const path = join(dir, name);
     const info = await fs.lstat(path).catch(() => null);
-    return info?.isFile() ? { path, mtime: info.mtimeMs } : null;
+    return info?.isFile() ? { path, mtime: info.mtimeMs, mode: info.mode } : null;
   }));
   return files.filter(Boolean).sort((a, b) => a.mtime - b.mtime);
 }
 const remove = (files) => Promise.all(files.map((f) => fs.rm(f.path, { force: true })));
 
-export async function save(dir, buf, maxFiles = MAX_FILES) {
+const MAX_TEXT = 65536;
+export const attachmentBlock = (name, text) => `\n\nAttachment: ${name}\n${text}\nEnd of attachment`;
+const prefix = (chat) => createHash("sha256").update(chat).digest("hex").slice(0, 12);
+const documentText = async (buf, pdf) => {
+  if (pdf) buf = await new Promise((resolve, reject) => {
+    const child = execFile("pdftotext", ["-enc", "UTF-8", "-", "-"], { encoding: "buffer", maxBuffer: MAX_TEXT, timeout: 10000 }, (error, data) => {
+      if (!error) resolve(data);
+      else reject(new Error(error.code === "ENOENT" ? "Install pdftotext on the Home machine to read PDFs." :
+        error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "PDF text exceeds 64 KiB." : "Could not read this PDF. Try an unlocked PDF with selectable text."));
+    });
+    child.stdin?.on("error", () => {}).end(buf); // the extractor can stop before consuming all input
+  });
+  if (buf.length > MAX_TEXT) throw new Error("Text files are limited to 64 KiB.");
+  let text;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { /* binary file */ }
+  if (!text || !text.trim()) throw new Error(pdf ? "This PDF has no readable text. Try a screenshot." : "Choose nonempty UTF-8 text, a PDF or a picture.");
+  if (/[\0-\x08\x0b\x0e-\x1f]/.test(text)) throw new Error("Binary files are not supported.");
+  return text;
+};
+
+export async function save(dir, buf, maxFiles = MAX_FILES, chat = "", name = "") {
   if (buf.length > MAX_PICTURE) return { refused: "A picture is at most 7 MiB." };
-  const kind = kindOf(buf);
+  let kind = kindOf(buf);
+  if (chat && name) {
+    if (/[\p{C}\\/]/u.test(name) || Buffer.byteLength(name) > 144) return { refused: "Choose a shorter filename without control characters or slashes." };
+    if (!kind) {
+      const pdf = buf.subarray(0, 5).toString() === "%PDF-";
+      if (!pdf && /\.(pdf|png|jpe?g|gif|webp|svg)$/i.test(name)) return { refused: "The file is not a supported picture or PDF." };
+      try { buf = Buffer.from(await documentText(buf, pdf)); } catch (error) { return { refused: error.message }; }
+      kind = { ext: pdf ? "pdf" : "txt" };
+    }
+  }
   if (!kind) return { refused: "Not a PNG, JPEG, GIF or WebP picture (SVG is not accepted)." };
   // ponytail: a count cap, not bytes; 200 x the limit is the ceiling. A picture that waits in a relay's queue can be
   // deleted here; the engine then says "(the file is gone)". Saves at the same moment can pass the cap; the next save deletes the excess.
   const files = await filesOf(dir);
   await remove(files.slice(0, Math.max(0, files.length - maxFiles + 1)));
-  const id = `${randomUUID()}.${kind.ext}`;
+  // Include the chat in the stored name: a changed scope or filename no longer names the uploaded file.
+  const uuid = randomUUID(), token = chat ? uuid.slice(0, 24) + prefix(chat) : uuid;
+  const id = token + (name ? "." + Buffer.from(name).toString("base64url") : "") + "." + kind.ext;
   await fs.writeFile(join(dir, id), buf, { flag: "wx", mode: 0o600 });
-  return { id };
+  if (!name) return { id };
+  if (kind.mime) return { id, name, kind: "image" };
+  return { id, name, kind: kind.ext === "pdf" ? "pdf" : "text", block: attachmentBlock(name, buf.toString()) };
+}
+
+function metadata(id, chat) {
+  const match = /^([0-9a-f-]{36})(?:\.([a-zA-Z0-9_-]{1,192}))?\.(png|jpg|gif|webp|txt|pdf)$/.exec(id);
+  if (!match || !match[1].endsWith(prefix(chat))) return null;
+  const name = match[2] ? Buffer.from(match[2], "base64url").toString() : id;
+  return { id, name, kind: match[3] === "txt" ? "text" : match[3] === "pdf" ? "pdf" : "image" };
+}
+
+// Make accepted uploads read-only. Fresh clients can offer these without including unsent drafts.
+export async function markSent({ path }) {
+  const file = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try { await file.chmod(0o400); } finally { await file.close(); }
+}
+
+export async function sentFiles(dir, chat) {
+  if (!dir) return [];
+  return (await filesOf(dir)).reverse().filter((f) => !(f.mode & 0o200)).map((f) => metadata(basename(f.path), chat)).filter(Boolean);
+}
+
+export async function attachment(dir, id, chat) {
+  const file = metadata(id, chat);
+  if (!file) return null;
+  const path = join(dir, id);
+  if (!(await fs.lstat(path).catch(() => null))?.isFile()) return null;
+  if (file.kind === "image") return { ...file, path };
+  const text = await fs.readFile(path, { encoding: "utf8", flag: constants.O_RDONLY | constants.O_NOFOLLOW }).catch(() => null);
+  return text ? { ...file, path, text } : null;
 }
 
 // The path of a saved picture, or null. An id is never a path.
