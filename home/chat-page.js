@@ -80,7 +80,7 @@ const I = {
   stop: svg('<rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor"/>', "", 10), err: svg('<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>', "fail", 16),
 };
 
-export const chatState = (relay = {}) => ({ agent: relay.kind, term: relay.term === true, n: 0, msg: null, thought: null, user: null, tools: new Map(), group: null, pending: new Set(), active: null, live: "", gn: 0, offers: new Map(), reqs: new Map(), queued: new Map(), model: relay.model, pct: null, last: null });
+export const chatState = (relay = {}) => ({ agent: relay.kind, term: relay.term === true, n: 0, msg: null, thought: null, user: null, tools: new Map(), group: null, pending: new Set(), active: null, live: "", liveTarget: "", gn: 0, offers: new Map(), reqs: new Map(), queued: new Map(), model: relay.model, pct: null, last: null });
 
 // An event comes from an agent: any JSON value can be in any field. str and obj take only the type drawing needs; qn only a count.
 const str = (v) => (typeof v === "string" ? v : "");
@@ -173,7 +173,7 @@ function label(t) {
   return [prefix, pair[done(t) ? 0 : 1], target];
 }
 const group = s => s.group ??= { id: "g-" + ++s.gn, items: [] };
-const liveHtml = text => `<div id="live" role="status"${text ? "" : " hidden"}><span class="bars" aria-hidden="true">${"<i></i>".repeat(7)}</span>${esc(text)}</div>`;
+const liveHtml = (text, target = "") => `<div id="live" role="status"${target ? ` data-target="${target}"` : ""}${text ? "" : " hidden"}><span class="bars" aria-hidden="true">${"<i></i>".repeat(7)}</span>${esc(text)}</div>`;
 const count = (n, noun) => n + " " + noun + (n === 1 ? "" : "s");
 
 function actionRow(run, place) {
@@ -257,8 +257,11 @@ export function pieces(s, event, place) {
   s.active = active;
   s.dirty = null;
   for (const g of changed) out.unshift(piece(g.id, groupHtml(g, active, place)));
-  if (live !== s.live) out.push(piece("live", liveHtml(live)));
-  s.live = live;
+  const detail = active?.detail ?? "", op = active?.operation;
+  const destination = ["edit", "write"].includes(op) ? /(?:^|\/)docs\/(decisions|plans)\//.exec(detail)?.[1] : op === "execute" && /^\s*gh\s+pr\s+(?:create|edit|ready|merge|close|reopen)\b/.test(detail) ? "pr" : "";
+  const marked = destination === "decisions" ? "design" : destination === "plans" ? "plan" : destination || "";
+  if (live !== s.live || marked !== s.liveTarget) out.push(piece("live", liveHtml(live, marked)));
+  s.live = live; s.liveTarget = marked;
   return out;
 }
 

@@ -635,3 +635,26 @@ test("a worker permission previews escaped text and offers Send or Cancel", () =
   assert.equal(ended.id, shown.id);
   assert.doesNotMatch(ended.html, /<form/);
 });
+
+test("the live tail marks only identifiable active document edits", () => {
+  const s = chatState();
+  pieces(s, { kind: "state", state: "working" }, place);
+  const live = (ev) => last(pieces(s, ev, place), "live")?.html;
+  assert.match(live(action("edit", "edit", { detail: "docs/plans/example.md", status: "pending" })), /data-target="plan"/);
+  assert.doesNotMatch(live(action("other", "read", { detail: "docs/plans/example.md", status: "pending" })), /data-target=/);
+});
+
+test("live targets change even when labels match and clear on completion or interruption", () => {
+  const s = chatState(), live = ev => last(pieces(s, ev, place), "live")?.html;
+  pieces(s, { kind: "state", state: "working" }, place);
+  assert.match(live(action("a", "edit", { detail: "docs/plans/a.md", status: "pending" })), /data-target="plan"/);
+  assert.doesNotMatch(live(upd({ sessionUpdate: "tool_call_update", toolCallId: "a", detail: "other/a.md" })), /data-target=/);
+  assert.match(live(upd({ sessionUpdate: "tool_call_update", toolCallId: "a", detail: "docs/decisions/a.md" })), /data-target="design"/);
+  assert.match(live(upd({ sessionUpdate: "tool_call_update", toolCallId: "a", status: "completed" })), /Working/);
+  assert.doesNotMatch(live(action("b", "execute", { detail: "echo gh pr edit 1", status: "pending" })), /data-target=/);
+  assert.match(live(action("c", "execute", { detail: "gh pr edit 1 --title x", status: "pending" })), /data-target="pr"/);
+  assert.match(live(action("d", "execute", { detail: "gh pr create --title x", status: "pending" })), /data-target="pr"/);
+  assert.match(live({ kind: "state", state: "idle" }), /hidden/);
+  const reconnected = chatState();
+  assert.ok(!last(pieces(reconnected, { kind: "state", state: "idle" }, place), "live"));
+});
