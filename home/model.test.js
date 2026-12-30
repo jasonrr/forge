@@ -1674,8 +1674,8 @@ test("trackFacts: a row's facts for the screen, and null where nothing is known"
   const repo = { root: "/r", label: "r", icon: "hammer" }, activity = { step: 300, end: 9, tools: [1], failed: [0], waiting: [0], commits: [0] };
   const row = (over, more = {}) => ({ title: "Ring", meta: "r · m", item: T5({ group: "flight", reason: "working · editing", ...over }), ...more });
   assert.deepEqual(trackFacts("flight", row({ at: 5, closes: [7], issues: [3, 7], plan: "p.md", progress: { done: 1, total: 4 }, pr: { number: 9, state: "OPEN", isDraft: true, checks: { passed: 3, failed: 0, running: 0 } }, agents: [{ status: "working", status_ms: 8000 }], run: { kind: "full-access", phase: "build", at: 6, activity } }), { repo }),
-    { repo, branch: "feat/a", status: { group: "work", sub: null }, title: "Ring", line: "editing", phase: { at: 2, word: "Building" }, plan: { done: 1, total: 4 }, issue: 7, runs: { where: "terminal", model: null }, pr: { number: 9, draft: true, checks: "passed" }, last: 8000, activity });
-  assert.deepEqual(trackFacts("hold", row({ group: "hold" })), { repo: null, branch: "feat/a", status: { group: "idle", sub: null }, title: "Ring", line: "working · editing", phase: null, plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: null, activity: null });
+    { repo, branch: "feat/a", status: { group: "work", sub: null }, title: "Ring", line: "editing", phase: { at: 2, word: "Building" }, plan: { done: 1, total: 4 }, issue: 7, issues: [7], issueRepo: null, runs: { where: "terminal", model: null }, pr: { number: 9, draft: true, checks: "passed" }, last: 8000, activity });
+  assert.deepEqual(trackFacts("hold", row({ group: "hold" })), { repo: null, branch: "feat/a", status: { group: "idle", sub: null }, title: "Ring", line: "working · editing", phase: null, plan: null, issue: null, issues: [], issueRepo: null, runs: { where: null, model: null }, pr: null, last: null, activity: null });
   const of = (over, more) => trackFacts("flight", row(over), more);
   for (const [checks, want] of [[{ passed: 1, failed: 1, running: 1 }, "failed"], [{ passed: 1, failed: 0, running: 1 }, "running"], [{ passed: 1, failed: 0, running: 0 }, "passed"], [null, null]]) assert.equal(of({ pr: { number: 1, checks } }).pr.checks, want);
   assert.deepEqual(of({ issues: [3], run: { kind: "sandboxed", tasks: { done: 2, total: 5 } } }).plan, { done: 2, total: 5 });
@@ -2167,4 +2167,22 @@ test("closed PR lookup uses the owning PR number even after five newer closures"
   assert.ok(query.includes("p0=79"));
   const closed = { number: 79, state: "CLOSED", headRefName: "feat/x" };
   assert.deepEqual(openPrsOf({ data: { repository: { p0: closed, p1: { state: "MERGED" } } } }).map((p) => p.number), [79]);
+});
+
+test("track and draft facts show every explicitly associated design issue", () => {
+  const designText = "Closes #1022\nIssues: #1020, #1021, #1022, #1023 and #1024\nBackground PR #1019";
+  const ts = tracks(input({ docs: { "/r/.claude/worktrees/ring": { designText } }, prs: [] }));
+  const groups = homeGroups({ repos: [{ root: "/r", nwo: "o/r", tracks: ts, drafts: [{ slug: "draft", designText }] }] });
+  const items = groups.flatMap((g) => g.items);
+  for (const it of [items.find((i) => i.branch === "feat/ring"), items.find((i) => i.draft)]) {
+    const facts = trackFacts("flight", { item: it, title: "X", meta: "" });
+    assert.deepEqual(facts.issues, [1022, 1020, 1021, 1023, 1024]);
+    assert.equal(facts.issueRepo, "o/r");
+  }
+});
+
+test("named issue lists accept Oxford commas and prose", () => {
+  const designText = "Issues #638, #639, #641, #652, and #653 expose it.\nIssues: Closes #415, #416, #427, #428, #430.";
+  const t = tracks(input({ docs: { "/r/.claude/worktrees/ring": { designText } }, prs: [] })).find((x) => x.branch === "feat/ring");
+  assert.deepEqual(t.displayIssues, [638, 639, 641, 652, 653, 415, 416, 427, 428, 430]);
 });

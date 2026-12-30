@@ -265,3 +265,10 @@ test("fetchHome passes the lock as Tailscale Serve sets it, and is refused witho
   assert.ok((await fetchHome(`http://127.0.0.1:${proxy.address().port}`)).lanes.length);
   await assert.rejects(fetchHome(`http://127.0.0.1:${port}`), { status: 403 });
 });
+
+test("linked issue facts validate numbers and repository", () => {
+  const facts = (more) => linkedRow(rowOf({}, more), AT).t;
+  assert.deepEqual(facts({ issues: [1, 2, 2, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "3"], issueRepo: "owner/repo" }).issues, [1, 2]);
+  assert.equal(facts({ issues: [1], issueRepo: "evil/x?y" }).issueRepo, null);
+  assert.equal(facts({ issue: 636 }).issue, 636);
+});

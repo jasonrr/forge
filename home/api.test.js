@@ -40,7 +40,7 @@ test("GET /api/home: t holds a row's facts, null for an issue, and the Track pag
   const activity = { step: 300, end: 1000, tools: [2], failed: [0], waiting: [0], commits: [1] };
   const { f, app } = setup({ full: { worktree: "/w/feat-x", branch: "feat/x", runState: "working", actor: "session", phase: "build", activity }, over: { relays: () => [{ id: "a1", state: "working", track: "/w/feat-x", model: "opus" }, { id: "a2", state: "idle", track: null, model: "fable" }] } });
   const d = await home(app), t = rowOf(d, "run::f1:/r/forge").t, repo = { root: "/r/forge", label: "forge", icon: "hammer" };
-  assert.deepEqual(t, { repo, branch: "feat/x", status: { group: "work", sub: null }, title: "Full access run", line: "it waits", phase: { at: 2, word: "Building" }, plan: null, issue: null, runs: { where: "forge", model: "opus" }, pr: null, last: t.last, activity });
+  assert.deepEqual(t, { repo, branch: "feat/x", status: { group: "work", sub: null }, title: "Full access run", line: "it waits", phase: { at: 2, word: "Building" }, plan: null, issue: null, issues: [], issueRepo: "o/forge", runs: { where: "forge", model: "opus" }, pr: null, last: t.last, activity });
   assert.ok(Number.isInteger(t.last));
   assert.deepEqual(rowOf(d, "run::c1:/r/forge").t.status, { group: "needs", sub: "merge" });
   assert.deepEqual(rowOf(d, "run::c1:/r/forge").t.runs, { where: null, model: null }); // it has no worktree: a relay with no track is not its own

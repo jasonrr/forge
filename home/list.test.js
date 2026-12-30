@@ -691,3 +691,11 @@ test("a generated review line and question do not echo the PR or the open prompt
   const question = ROW(T("needs", "answer", { line: "Go?" }), { ask: { requests: [reqOf({ kind: "question", questions: [{ text: "Go?" }], choices: [["Yes"]] })] } });
   assert.ok(!draw(question, { open: true }).some((n) => has(n, "why")));
 });
+
+test("all issue numbers are searchable and link to their repository", () => {
+  const row = ROW(T("work", null, { issue: 1, issues: [1, 2], issueRepo: "owner/repo" }), { lane: "flight" });
+  assert.equal(screenOf({ ...AT, q: "#2" }, { home: HOME([row]) }).groups[0].rows[0], row);
+  const links = draw(row).filter((n) => n.tag === "a" && n.props.href?.includes("/issues/"));
+  assert.deepEqual(links.map((n) => [n.props.href, n.props.target, n.props.rel, n.props["data-out"]]), [["https://github.com/owner/repo/issues/1", "_blank", "noreferrer", undefined], ["https://github.com/owner/repo/issues/2", "_blank", "noreferrer", undefined]]);
+  assert.equal(draw(ROW(T("work", null, { issues: [1], issueRepo: null }))).filter((n) => n.tag === "a" && n.props.href?.includes("/issues/")).length, 0);
+});

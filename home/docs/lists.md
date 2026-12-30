@@ -180,3 +180,5 @@ The engine's rows come from `engine/tests/contract/states/rows.json`, which `eng
 A row that is wrong today is in `DIFFERS` with the status it has `today`, and its test is a `todo`; when you fix it, change its row and take its line out.
 
 Test: `node --test home/states.test.js`.
+
+Track row facts carry `issues`, the distinct closing and explicitly named design issues, and `issueRepo`, the owning checkout's owner/repository. Older rows can carry only `issue`. With no owner, issue numbers are text; release rows show no issues.
