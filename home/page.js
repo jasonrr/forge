@@ -207,7 +207,7 @@ const TRACK_CSS = `
 .tax{display:flex;justify-content:space-between;max-width:760px;margin-top:-17px!important;font-size:12px;line-height:16px;color:var(--f-mute)}
 .tck .c-passed{color:var(--f-runt)}.tck .c-failed{color:var(--f-red)}
 .track .doc{max-width:70ch;padding:0;line-height:1.5}.track .doc h1{font-size:18px}.ttk+.doc,.ttk+.ted{margin-top:16px}.ted{margin:0 0 10px}.tpr{margin:4px 0 14px;color:var(--f-mid)}.track .row.dense{padding:0}.track .row:hover{background:none}.track .hnil{padding:0}.hnil+.tbl{margin-top:22px}.track .docedit{padding:0}.track .dbar{top:-15px;padding:8px 0;background:var(--bg)}.track .dbar .primary{background:var(--f-cap);color:var(--f-capt)}.track .note{padding:0;color:var(--f-mid)}.track .note:not(:empty)+*{margin-top:8px}
-.tft{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:11px 20px 13px;border-top:1px solid var(--f-line)}.tft .reply[open]{flex:1 1 0;min-width:0;max-width:850px}.tft .reply form{margin:0;gap:8px}.tft .reply input[type=text]{min-width:0}.tft .acts{padding:0}.tft>.hints{flex:1 0 100%}.tft .acts .btn{height:32px}.tft input[type=text]{height:32px}.tft button{height:32px}.tft .hints{margin:0;color:var(--f-mute)}
+.tft{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:11px 20px 13px;border-top:1px solid var(--f-line)}.tft .reply[open]{flex:1 1 0;min-width:0;max-width:850px}.tft .reply form{margin:0;gap:8px}.tft .reply input[type=text]{min-width:0;border:0;background:transparent;outline:0;caret-color:var(--f-focus)}.track .tft .reply form:has(input:focus){background:var(--f-tone)}.tft .acts{padding:0}.tft>.hints{flex:1 0 100%}.tft .acts .btn{height:32px}.tft input[type=text]{height:32px}.tft button{height:32px}.tft .hints{margin:0;color:var(--f-mute)}
 @media(max-height:400px){.track:has(.tbd .ask) .tft:not(:has(form[action="/stop"])){display:none}}
 @container track (max-width:859px){.low.talks .tph{display:none}}
 @media(max-width:639px){#decision{padding-inline:16px}.thd{padding:2px 16px 0}.tl{min-height:44px}.tl .icon{width:44px;height:44px}.tbk{min-height:44px;padding-right:6px}.ttt{font-size:25px}.tst{font-size:14px}.tln>summary{min-height:44px}.track .tpane{padding:14px 16px}.tcd{margin-inline:0}.tft{padding:9px 16px max(13px,env(safe-area-inset-bottom))}:is(.tft,.tcd) :is(input[type=text],button,.btn),.tft .acts .btn{height:44px;font-size:15px}.tft input[type=text]{font-size:16px}.tbl{font-size:14px}.track .hlink{min-height:44px}.track .row.dense{padding:0}.tl .hbr{font-size:12px}}
@@ -243,12 +243,14 @@ const TRACK_CSS = `
 .track:not(.assistant-page) :is(.tbd,.tft){--nav:calc(64px + env(safe-area-inset-bottom))}
 .track:not(.assistant-page) .tabs{position:absolute;left:0;right:0;bottom:env(safe-area-inset-bottom)}
 .track:not(.assistant-page) .compose{padding-bottom:0}
-.track:not(.assistant-page) .tft{position:relative;z-index:2;border:0;padding-block:6px;margin-bottom:var(--nav);margin-top:calc(-56px - var(--nav));pointer-events:none}
+.track:not(.assistant-page) .tft{position:absolute;inset:auto 0 var(--nav);z-index:2;border:0;padding-block:6px;pointer-events:none}
 .track:not(.assistant-page) .tft>*{pointer-events:auto}
+.track.has-chat .tft .acts:has(>a[href*="tab=chat"]){display:none}
 .track:not(.assistant-page) .tft .reply form{border-radius:24px;padding-inline:6px}
+.track:not(.assistant-page) .tft .reply button{border-radius:24px}
 .track:not(.assistant-page) .tbd{--clear:calc(var(--nav) + 12px)}
 .track:not(.assistant-page) .tbd:has(+ .tft){--clear:calc(var(--nav) + 68px)}
-.track:not(.assistant-page):not(.t-overview,.t-chat) .tpane:not(.chatpane),.track.t-overview .tbd{scroll-padding-bottom:var(--clear);padding-bottom:var(--clear)}
+.track:not(.assistant-page):not(.t-overview,.t-chat) .tpane:not(.chatpane),.track.t-overview:not(:has(.chatpane)) .tbd,.track.t-overview:has(.chatpane) .toverview{scroll-padding-bottom:var(--clear);padding-bottom:var(--clear)}
 }
 @container track (max-width:859px){.toitem>a{min-height:44px}.track .toitem [data-content]::after{top:calc(50% - 12px)}.track .thd .tst{min-height:22px}.track .thd .tjump{margin:-11px 0}.track.low.talks .thd{padding-block:0}.track.low.talks .ttt{display:none}}
 @container track (max-width:859px){.track.t-overview .tbd{overflow:auto}.track:not(.assistant-page).t-overview .tpane:not(.chatpane){flex:none;min-height:0;height:auto;margin:0}.track.t-overview .toverview{display:block;position:relative;z-index:1;overflow:visible;border:0;background:var(--f-plate)}}
