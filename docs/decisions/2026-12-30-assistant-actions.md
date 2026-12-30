@@ -26,3 +26,4 @@ None.
 
 - T1 commit e534bbf3 — deviation: none — not fixed: none
 - T2 commit 68328269 — deviation: also updated serve.py to enforce who can approve and bound Retry to the displayed failure — not fixed: none
+- T3 commit e4f3af55 — deviation: none — not fixed: none
