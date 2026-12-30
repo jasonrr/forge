@@ -28,7 +28,7 @@ Design: `docs/decisions/2026-12-28-compact-track.md`.
 
 ## Overview and Terminal
 
-Overview and the mobile bar mark Design, Plan and PR as empty or available, and show activity for a working design, planning or review phase and running PR checks. Direct Overview uses the phase and checks until Chat has mounted and its stream identifies a live edit. Replay and generic work do not mark a specific item.
+Overview and the mobile bar mark Design, Plan and PR as empty or available, and show activity for a working design, planning or review phase and running PR checks. These signals work even before Chat opens. Once Chat catches up, an identifiable live edit can also mark its target. Finishing that edit clears the edit signal while any ongoing phase or checks stay visible. Replay and generic work do not mark a specific item.
 
 Overview reads plan tasks separately from the selected document. Old `tab=issues` addresses open Overview. Linked issues use the GitHub cache and skip numbers that resolve to pull requests; a background read does not delay Chat. Recent work and its git log read are removed.
 
