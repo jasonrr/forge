@@ -953,6 +953,18 @@ async function main() {
     }
     // The Chat tab: inside Herdr Open agent stands right of Send in the chat's own box, also over a phone's keyboard; elsewhere it is not drawn.
     const chat9 = "/track?repo=/r/forge&path=/w/feat-x&tab=chat", shown9 = "!!document.querySelector('.toagent')?.checkVisibility()";
+    // Open Overview from Chat so the live conversation stays mounted behind the sheet.
+    await size(421, 760); await go(chat9, "!!document.querySelector('.chatbox')");
+    await run("document.querySelector('.tabs a[href*=overview]').click()");
+    await sure("Overview over Chat", "!!document.querySelector('.t-overview .chatheld') && !!document.querySelector('.tft input[type=text]')");
+    await run("document.querySelector('.tft input[type=text]').focus()");
+    await settle();
+    if (!(await run("document.querySelector('.toverview').getBoundingClientRect().bottom === innerHeight"))) lines.push("Overview ends above the message bar");
+    if (!(await run("document.activeElement.matches('.tft input') && getComputedStyle(document.activeElement).outlineStyle === 'none' && getComputedStyle(document.activeElement).borderWidth === '0px'"))) lines.push("Overview has a box inside the focused reply field");
+    if (await run("document.querySelector('.tft a')?.checkVisibility()")) lines.push("Overview repeats the Chat tab beside Send");
+    if (shots) writeFileSync(join(shots, "overview-reply.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+    await size(800, 760);
+    if (!(await run("document.querySelector('.toverview').getBoundingClientRect().bottom === innerHeight"))) lines.push("Overview extends below the window with a compact reply field");
     // beside: in the peek, the narrowest box of a wide window. The meta is a terminal chat's longest usual one: the relay of the seed has a short one.
     for (const [width, height, mobile, beside = false] of [[390, 844, true], [360, 639, true], [410, 640, true], [390, 500, true], [1280, 844, false], [1280, 844, false, true]]) {
       await send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
