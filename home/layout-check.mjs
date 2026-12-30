@@ -487,6 +487,7 @@ async function main() {
         await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
         await run("new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))"); // the app draws for the new width: until then the header has the last width's switches
         for (const l of await run("(" + overlaps + ")()")) lines.push(width + " " + label + ": " + l);
+        if (label === "home" && !await run(`(() => { const row = document.querySelector('.hrow[data-row*=c9]'), links = [...row?.querySelectorAll('.k-is a') ?? []]; return links.length === 6 && [7, 1022, 1020, 1021, 1023, 1024].every((n, i) => links[i].href === "https://github.com/o/forge/issues/" + n && links[i].checkVisibility()); })()`)) lines.push(width + " home: design issue links missing, hidden or incorrect");
       }
     }
   }
