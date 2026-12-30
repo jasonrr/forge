@@ -2186,3 +2186,17 @@ test("named issue lists accept Oxford commas and prose", () => {
   const t = tracks(input({ docs: { "/r/.claude/worktrees/ring": { designText } }, prs: [] })).find((x) => x.branch === "feat/ring");
   assert.deepEqual(t.displayIssues, [638, 639, 641, 652, 653, 415, 416, 427, 428, 430]);
 });
+
+test("named issue lists allow annotations without including their references", () => {
+  const designText = "Read issues #752 (including PR #1019 and its comment), #725, #669, #726, #753, #754 and #613 in full.";
+  const t = tracks(input({ docs: { "/r/.claude/worktrees/ring": { designText } }, prs: [] })).find((x) => x.branch === "feat/ring");
+  assert.deepEqual(t.displayIssues, [752, 725, 669, 726, 753, 754, 613]);
+  const wrapped = tracks(input({ docs: { "/r/.claude/worktrees/ring": { designText: "See (Issues #1, #2)." } }, prs: [] })).find((x) => x.branch === "feat/ring");
+  assert.deepEqual(wrapped.displayIssues, [1, 2]);
+});
+
+test("design closing lists show each issue", () => {
+  const designText = "Paths are from the repository root. Fixes #575, #578 and #579\nCloses #382, #384 and #392";
+  const t = tracks(input({ docs: { "/r/.claude/worktrees/ring": { designText } }, prs: [] })).find((x) => x.branch === "feat/ring");
+  assert.deepEqual(t.displayIssues, [575, 382, 578, 579, 384, 392]);
+});

@@ -47,7 +47,7 @@ export function linked(text) {
 }
 
 const displayIssues = (closes, text, fallback = []) => {
-  const named = [...(text ?? "").matchAll(/\bissues?\s*:?[ \t]*(?:(?:closes?|fixes|resolves)\s+)?#\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)#\d+)*/gi)].flatMap((m) => linked(m[0]));
+  const named = [...(text ?? "").replace(/(#\d+)\s*\([^\n()]*\)/g, "$1").matchAll(/\b(?:issues?|closes?|fixes|resolves)\s*:?[ \t]*#\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)#\d+)*/gim)].flatMap((m) => linked(m[0]));
   const found = [...new Set([...closes, ...named])];
   return found.length ? found : fallback.slice(0, 1);
 };
