@@ -21,3 +21,7 @@ No separate issue editor or transcript store. Chat already holds approvals and r
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit e534bbf3 — deviation: none — not fixed: none
