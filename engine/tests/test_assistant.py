@@ -306,4 +306,4 @@ def test_worker_answer_needs_serve_as_its_socket_peer(chats, monkeypatch):
         patch.setattr(relay, "server_pid", lambda path: -1)
         assert relay.ask(serve.sock(run), request) == relay.no("This request did not come from the engine server.")
     # Serve forwards the person's request to the right relay, which rejects the stale token.
-    assert relay.call({**request, "id": run}) == relay.no("That worker message is no longer open.")
+    assert relay.call({**request, "id": run}) == relay.no("That approval is no longer open.")

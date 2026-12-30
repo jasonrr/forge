@@ -28,6 +28,8 @@ The lock, each control with the threat it stops. Do not remove one without a new
 
 ## Reply and approve
 
+A GitHub approval uses the same person-only relay answer as a worker message. Home resolves the chat and accepts selected row numbers and sent image IDs only. The relay owns the proposed changes, consumes the approval once and checks access, repository, approval label and GitHub issue identity and update time before each write. This prevents a stale form or an agent from substituting a change or reusing approval in another chat. The GitHub CLI can partially apply a change, so a failed write is never retried automatically.
+
 Chat upload IDs are bound to the chat or Reply card. Only a saved regular file from the same scope can be sent. A PDF runs through `pdftotext` on stdin with a timeout and bounded output. This keeps a malformed or large PDF from blocking Home or filling a command argument. Only the existing picture route serves files, and it checks the image bytes.
 
 `POST /reply` sends a Full access run's id and the text; the loader core's `reply` finds the run again in its own data and runs `muster reply`. The run's optional `ask` gives Home and Track each nonblocking question and its choices. A multi-question form submits all answers together. The core assembles the reply from the question text and option indices after reading status again. Every Reply form carries `expectAsk` for the displayed occurrence or an empty value when it shows no question. The engine checks it again after it finds the agent's session.

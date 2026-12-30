@@ -94,7 +94,11 @@ The Assistant view opens one general conversation across connected projects. Eac
 
 The run chat shows Waiting for review, Review in progress, or the failure and Retry review. View review decision leads to the existing decision on the Track page. Ask the assistant to contact a worker in either chat. General chat can look up a run, while run chat stays with its worker. The permission card shows the repository, run and exact message. Send delivers it once through the worker inbox. Cancel closes the card. Test evidence and skipped checks appear in the assistant’s messages. Configure the assistant in Agents & models in Settings.
 
-[Assistant design](../../docs/decisions/2026-12-25-forge-assistant.md)
+With GitHub enabled, ask Assistant to search issues and pull requests, file an issue, change its title, description, labels or assignees, comment, close a duplicate or reopen it. A proposed new issue includes matches from the chosen repository and any gaps in the search. Update and Start work on a match fill in a message for you to send. Run chat stays within the run’s repository and reads only its own run record.
+
+Review GitHub changes shows one repository per batch, up to 20 changes. Uncheck any rows you want to leave out. Each change that can upload images has a separate choice of pictures already sent in this chat. Logs and PDFs stay out of GitHub unless their text is included in the preview. An approval label can start work. Apply runs the checked changes once and shows a result for each. If an issue changed, review it again. If GitHub did not confirm a write, check the issue before trying again.
+
+[Assistant design](../../docs/decisions/2026-12-25-forge-assistant.md) · [Assistant actions](../../docs/decisions/2026-12-30-assistant-actions.md)
 
 ## The relay's posts and the chat id
 

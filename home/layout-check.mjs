@@ -56,8 +56,11 @@ function build(png, dir) {
   const assistant = { enabled: true, state: {}, review: null, streams: [], sent: [], ended: null }; // ended: the line that ends the proposed start
   const lines = (id) => {
     const title = id === "assistant-general" ? "General test results" : "Run test results";
+    const issues = JSON.stringify({ n: 4, at: 1, kind: "request", request: "1-2", tool: { kind: "issues" }, changes: [
+      { repo: "o/forge", action: "create", title: "Search does not open", related: [{ kind: "issue", title: "Search bug", state: "OPEN", number: 9 }] },
+      { repo: "o/forge", action: "edit", number: 7, add_labels: ["bug"] }] });
     const offer = JSON.stringify({ n: 2, at: 1, kind: "offer", offer: "1-1", repo: "o/forge", access: null, brief: "Add a search to the list\nKeep the page size.\nSee " + "averylongunbrokenword".repeat(8) + "\nInclude empty results." });
-    return [upd(1, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "**" + title + "**\n\n- Passed: setup retained its provider.\n- Skipped: signed-in browser." } }), ...(id === "assistant-general" ? [offer, ...(assistant.ended ? [assistant.ended] : [])] : [])];
+    return [upd(1, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "**" + title + "**\n\n- Passed: setup retained its provider.\n- Skipped: signed-in browser." } }), ...(id === "assistant-general" ? [offer, ...(assistant.ended ? [assistant.ended] : []), issues] : [])];
   };
   const assistantCommand = (args) => {
     const [area, op, target, message] = args;
@@ -69,6 +72,7 @@ function build(png, dir) {
       return { code: reply.ok ? 0 : 1, stdout: JSON.stringify(reply) };
     }
     if (area === "relay" && target?.startsWith("assistant-")) {
+      if (op === "answer") assistant.selection = args.at(-1);
       if (op === "send" || op === "retry-review") {
         assistant.sent.push([target, op === "retry-review" ? op : message]);
         if (op === "retry-review") assistant.review = { state: "waiting" };
@@ -515,6 +519,14 @@ async function main() {
       await seeded.hooks.onChange?.();
       await run(nav + "?.click()");
       await need("Assistant results at " + width, marker("General test results"));
+      await need("Issue review at " + width, "document.querySelector('.issues')?.textContent.includes('Start work on #9') && !!document.querySelector('.issues input[name=change]')");
+      await run("document.querySelector('.issues [data-prompt]')?.click()");
+      await need("Update selected issue at " + width, composer + ".value.includes('Update o/forge #9')");
+      await run(composer + ".value=''; " + composer + ".dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('.issues input[name=change]')?.click()");
+      await need("Selected changes at " + width, "document.querySelector('.issues .primary')?.textContent === 'Apply 1 change' && document.documentElement.scrollWidth <= innerWidth");
+      a.selection = null;
+      await run("document.querySelector('.issues .primary')?.click()");
+      await until("!document.querySelector('.issues .primary')?.disabled");
       await need("Proposed start at " + width, "(() => { const c = document.querySelector('.chat .offer'), b = [...(c?.querySelectorAll('button') ?? [])].find((n) => n.textContent === 'Start')?.getBoundingClientRect(); return !!c && c.textContent.includes('Start this work?') && b?.width > 0 && b.left >= 0 && b.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()");
       await run("document.querySelector('.chat .offer')?.scrollIntoView({ block: 'center' })");
       if (shots) writeFileSync(join(shots, "offer-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
@@ -526,6 +538,7 @@ async function main() {
       await need("Share only on opt in at " + width, "!!document.querySelector('.offer .share-files input:not(:checked)')");
       await run("document.querySelector('.offer .share-files input')?.click()");
       await need("Start previews document at " + width, "document.querySelector('.offer .share-files pre')?.textContent.includes('Safari only') && document.documentElement.scrollWidth <= innerWidth");
+      if (a.selection !== "[[1,[]]]") lines.push("Wrong GitHub issue selection at " + width + ": " + a.selection);
       a.ended = JSON.stringify({ n: 3, at: 1, kind: "offer-ended", offer: "1-1", how: "started", link: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x" }); // a start that worked: the card leads to it, and has no button left
       await send("Page.navigate", { url: base + "/assistant" });
       await need("Started link at " + width, "(() => { const c = document.querySelector('.chat .offer'), l = c?.querySelector('a[href^=\"/track?\"]'), b = l?.getBoundingClientRect(); return !!l && l.textContent === 'View run' && !c.querySelector('button') && b.width > 0 && b.left >= 0 && b.right <= innerWidth && (innerWidth >= 640 || b.height >= 44); })()");

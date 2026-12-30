@@ -22,7 +22,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlencode, urlsplit
 from xml.etree import ElementTree
 
-from . import carries, config, core, decisions, relay, roles, runs, sandbox, states, track
+from . import assistant_issues, carries, config, core, decisions, relay, roles, runs, sandbox, states, track
 
 OUTPUT = 12000
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -155,6 +155,19 @@ def report(scope, args, values, **unused):
     return answer
 
 
+def search(slug, kind, query=None):
+    # Search qualifiers must not expand a read beyond the connected repository.
+    argv = ["gh", kind, "list", "-R", f"github.com/{slug}", "--state", "all", "--limit", "20",
+            "--json", "number,title,state,url"]
+    if query is not None:
+        if not isinstance(query, str) or not query.strip() or len(query) > 256:
+            raise ValueError("Choose search terms up to 256 characters.")
+        argv += ["--search", query]
+    rows = json.loads(core.run(argv, timeout=20))
+    base = f"https://github.com/{slug}/{'issues' if kind == 'issue' else 'pull'}/"
+    return [r for r in rows if r["url"].lower() == (base + str(r["number"])).lower()]
+
+
 def github(scope, args, values, **unused):
     slug, _ = selected_repo(scope, args, values)
     kind, number = args.get("kind"), args.get("number")
@@ -168,8 +181,7 @@ def github(scope, args, values, **unused):
             return relay.no("Choose a PR number for the diff.")
         command += ["diff", f"https://github.com/{slug}/pull/{number}", "--patch"]
     elif number is None:
-        command += ["list", "-R", f"github.com/{slug}", "--state", "all", "--limit", "20",
-                    "--json", "number,title,state,url"]
+        return evidence(search(slug, kind, args.get("query")), f"{slug} {kind}")
     else:
         command += ["view", f"https://github.com/{slug}/{'issues' if kind == 'issue' else 'pull'}/{number}", "--json", fields]
     output = core.run(command, timeout=20)
@@ -420,5 +432,5 @@ def browser(scope, args, values, *, review=None, **unused):
 
 
 TOOLS = {"forge_report": (None, report), "forge_runs": ("runs", run_facts), "forge_github": ("github", github), "forge_message": ("runs", forward),
-         "forge_propose_start": ("runs", propose),
+         "forge_propose_start": ("runs", propose), "forge_issues": ("github", assistant_issues.issues),
          "forge_tests": ("tests", tests), "forge_web": ("web", web), "forge_browser": ("browser", browser)}

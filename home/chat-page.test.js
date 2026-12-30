@@ -670,3 +670,21 @@ test("general worker approvals name the selected run, and drafts explain file li
   assert.match(draft.html, /Draft starts cannot take files/);
   assert.doesNotMatch(draft.html, /class="share-files"/);
 });
+
+test("Assistant issue approvals escape text and end the entire selection on one tap", () => {
+  const s = chatState(), at = { ...place, assistant: "general" };
+  const ev = { kind: "request", request: "5-2", tool: { kind: "issues" }, changes: [
+    { repo: "o/forge", action: "comment", number: 2, body: "<script>bad</script>", titleBefore: "T" },
+    { repo: "o/forge", action: "edit", number: 4, add_labels: ["go"], warning: "Can start work" }] };
+  const [p] = pieces(s, ev, at);
+  assert.match(p.html, /Apply 2 changes/);
+  assert.match(p.html, /Can start work/);
+  assert.match(p.html, /&lt;script&gt;bad/);
+  assert.doesNotMatch(p.html, /<script>/);
+  const [end] = pieces(s, { kind: "request-ended", request: "5-2", how: "allowed" }, at);
+  assert.equal(end.id, p.id);
+  assert.doesNotMatch(end.html, /<form/);
+  const [result] = pieces(s, { kind: "issue-results", results: [{ repo: "o/forge", number: 2, ok: true, text: "Applied" }, { repo: "o/forge", number: 4, ok: false, text: "Issue changed" }] }, at);
+  assert.match(result.html, /1 of 2 applied/);
+  assert.match(result.html, /Review again/);
+});

@@ -236,6 +236,19 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     if (focus?.isConnected && document.activeElement !== focus) focus.focus({ preventScroll:true });
   };
   const shareFiles = (row) => {
+    if (row?.classList?.contains("issues")) {
+      for (const slot of row.querySelectorAll(".share-files")) {
+        for (const file of recentFiles(chat.dataset.chat)) {
+          if (file.kind !== "image" || [...slot.querySelectorAll("input")].some((box) => box.value === file.id)) continue;
+          const label = document.createElement("label"), check = document.createElement("input");
+          check.type = "checkbox";
+          check.value = file.id;
+          label.append(check, document.createTextNode(" Include " + file.name + " on GitHub"));
+          slot.append(label);
+        }
+      }
+      return;
+    }
     const slot = row?.querySelector?.(".share-files");
     if (!slot) return;
     const files = recentFiles(chat.dataset.chat), start = row.querySelector('form[action="/chat/send"]');
@@ -572,6 +585,22 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
   };
   latest.onclick = jump;
 
+  if (assistant) root.addEventListener("click", (e) => {
+    const prompt = e.target.closest(".issues [data-prompt]")?.dataset.prompt;
+    if (!prompt) return;
+    box.value = prompt + (box.value ? "\n" + box.value : "");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    box.focus();
+  }, listen);
+  if (assistant) root.addEventListener("change", (e) => {
+    if (e.target.name !== "change") return;
+    const card = e.target.closest(".issues");
+    if (!card) return;
+    const count = card.querySelectorAll("[name=change]:checked").length, apply = card.querySelector(".primary");
+    apply.disabled = !count;
+    if (card.querySelectorAll("[name=change]").length > 1) apply.textContent = `Apply ${count} change${count === 1 ? "" : "s"}`;
+    for (const image of e.target.closest(".change").querySelectorAll(".share-files input")) image.disabled = !e.target.checked;
+  }, listen);
   root.addEventListener("submit", async (e) => {
     const f = e.target, send = f === form, text = send ? box.value : "";
     if (!f.action.includes("/chat/")) return;
@@ -583,6 +612,14 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
     const may = send ? sendable(text, composer.thumbs) : { ok: true }, pics = send ? composer.thumbs : [], flight = JSON.stringify([draftKey, ++flights]);
     if (!may.ok) { if (may.why) refuse(may.why); return; }
     const body = new URLSearchParams(new FormData(f));
+    const batch = f.closest?.(".issues");
+    if (batch && body.get("answer") === "allow") {
+      for (const pick of batch.querySelectorAll("[name=change]:checked")) {
+        body.append("change", pick.value);
+        for (const image of pick.closest(".change").querySelectorAll(".share-files input:checked")) body.append("image" + pick.value, image.value);
+      }
+      if (!body.has("change")) return refuse("Choose at least one issue change.");
+    }
     if (body.has("offer") && f.action.endsWith("/chat/send")) {
       for (const field of f.closest?.(".offer")?.querySelectorAll(".share-files input:checked") ?? []) {
         if (field.disabled) return refuse("Wait for the selected file preview.");
@@ -629,7 +666,7 @@ export function mountChat(root, { onToast, onChanged, assistant = false, view = 
       if (send && pics.length && assistant) {
         const sent = pics.map((t) => ({ id: t.id, name: t.file.name, kind: t.kind }));
         historyFiles.set(chat.dataset.chat, [...sent, ...recentFiles(chat.dataset.chat)].slice(0, 200));
-        for (const row of root.querySelectorAll(".offer")) shareFiles(row);
+        for (const row of root.querySelectorAll(".offer, .issues")) shareFiles(row);
       }
       if (send) move(settle(pending, { ok: true }));
       if (!over.signal.aborted) {

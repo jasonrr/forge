@@ -580,3 +580,26 @@ test("a run can approve a start in its own repo and a stale review button cannot
   assert.ok((await approve(s, "Start Full access in o/forge: Add a search", fields)).ok);
   assert.equal((await s.json("/chat/retry-review", { ...fields, failure: "1233" }, "POST")).ok, false);
 });
+
+test("issue approval sends only selected indexes and validated files to the relay", async () => {
+  const s = setup(), f = { chat: GENERAL, request: "2-1", answer: "allow", change: "1" };
+  const approve = (fields) => s.json("/chat/answer", fields, "POST");
+  assert.equal((await approve({ ...f, "image1": "gone" })).ok, false);
+  assert.equal((await approve({ ...f, change: "-1" })).ok, false);
+  assert.equal((await approve(f)).ok, true);
+  assert.deepEqual(s.commands("relay").at(-1).slice(-2), ["--changes", "[[1,[]]]"]);
+});
+
+test("only sent images can be shared with GitHub, in the matching chat and selected row", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "issue-share-")), s = setup({ pictures: async () => ({ dir }) });
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const upload = async (name, bytes) => JSON.parse((await s.app({ method: "POST", path: "/chat/upload", query: new URLSearchParams({ chat: GENERAL, name }), form: new URLSearchParams(), headers: {}, body: Buffer.from(bytes) })).body);
+  const pic = await upload("shot.png", [137, 80, 78, 71, 13, 10, 26, 10]), note = await upload("private.log", "private");
+  const approve = (image0, fields = {}) => s.json("/chat/answer", { chat: GENERAL, answer: "allow", change: "0", request: "2-2", image0, ...fields }, "POST");
+  assert.equal((await approve(pic.id)).ok, false);
+  for (const image of [pic.id, note.id]) assert.ok((await start(s, "Check", { image })).ok);
+  assert.equal((await approve(note.id)).ok, false);
+  assert.equal((await approve(pic.id, { chat: RUN, repo, track })).ok, false);
+  assert.ok((await approve(pic.id)).ok);
+  assert.deepEqual(JSON.parse(s.commands("relay").at(-1).at(-1)), [[0, [join(dir, pic.id)]]]);
+});

@@ -172,6 +172,7 @@ def setup(parser):
             p.add_argument("--failure", required=True, help="the review failure displayed in Home")
         if name == "answer":
             p.add_argument("--request", required=True)
+            p.add_argument("--changes", help="selected Assistant issue change indexes and images as JSON")
             how = p.add_mutually_exclusive_group(required=True)
             how.add_argument("--allow", action="store_true")
             how.add_argument("--deny", action="store_true")

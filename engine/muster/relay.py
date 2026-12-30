@@ -571,7 +571,7 @@ class Relay:
 
     @staticmethod
     def late(entry):
-        return "worker_message" in entry or bool((entry.get("form") or {}).get("late"))
+        return "worker_message" in entry or "issues" in entry or bool((entry.get("form") or {}).get("late"))
 
     def end_requests(self, how, only=None):
         tokens = [t for t, r in self.open.items() if only is None or only(r)]
@@ -985,17 +985,23 @@ class Relay:
         finally:
             with self.lock:
                 self.assistant_tools -= 1
-        if message := answer.pop("worker_message", None):
+        changes = answer.pop("issues", None)
+        message = answer.pop("worker_message", None)
+        if changes or message:
             with self.lock:
                 if self.ending or self.state == "gone" or not self.turn or self.cancellation or self.turns != turn or self.messages != messages:
-                    return no("The assistant’s worker message was superseded.")
-                self.end_requests("ended", lambda entry: "worker_message" in entry)
+                    return no("The assistant’s proposal was superseded.")
+                self.end_requests("ended", lambda entry: "worker_message" in entry or "issues" in entry)
                 self.requests += 1
                 token = f"{self.epoch}-{self.requests}"
-                self.open[token] = {"worker_message": message}
-                self.emit("request", request=token, tool={"kind": "worker_message", "title": message["message"]},
-                          card=message["card"], repo=message["repo"],
-                          options=[{"kind": "allow_once", "name": "Send"}, {"kind": "reject_once", "name": "Cancel"}])
+                if changes:
+                    self.open[token] = {"issues": changes}
+                    self.emit("request", request=token, tool={"kind": "issues"}, changes=changes)
+                else:
+                    self.open[token] = {"worker_message": message}
+                    self.emit("request", request=token, tool={"kind": "worker_message", "title": message["message"]},
+                              card=message["card"], repo=message["repo"],
+                              options=[{"kind": "allow_once", "name": "Send"}, {"kind": "reject_once", "name": "Cancel"}])
                 self.refresh()
         if start := answer.pop("start", None):
             with self.lock:
@@ -1006,6 +1012,21 @@ class Relay:
                 self.offer = {"offer": f"{self.epoch}-{self.requests}", **start}
                 self.emit("offer", **self.offer)
         return answer
+
+    def deliver_issues(self, selected):
+        from . import assistant
+
+        results = []
+        try:
+            for row, images in selected:
+                result = assistant.tool(self.assistant_scope, {"tool": "forge_issues", "args": {}},
+                                        model=self.model, instruction=(row, images))
+                results.append({"repo": row["repo"], "action": row["action"], "number": result.get("number", row.get("number")),
+                                "ok": result["ok"], "text": result.get("text") or result.get("why")})
+        finally:
+            with self.lock:
+                self.assistant_tools -= 1
+                self.emit("issue-results", results=results)
 
     def deliver_worker_message(self, message):
         from . import assistant
@@ -1110,7 +1131,7 @@ class Relay:
             if op == "cancel":
                 if not self.turn:
                     return no("no turn is running")
-                self.end_requests("ended", lambda entry: "worker_message" in entry)
+                self.end_requests("ended", lambda entry: "worker_message" in entry or "issues" in entry)
                 for token, entry in list(self.open.items()):  # ACP: a cancelled turn answers each open request as cancelled
                     if self.late(entry):  # it outlives its turn, and the person did not cancel it
                         continue
@@ -1159,14 +1180,35 @@ class Relay:
                     return self.op_answer(token, request)
                 entry = self.open.get(token) if isinstance(token, str) else None
                 allow = request.get("allow")
-                if not entry or "worker_message" not in entry:
-                    return no("That worker message is no longer open.")
+                if not entry or not ("worker_message" in entry or "issues" in entry):
+                    return no("That approval is no longer open.")
+                selected = []
+                if "issues" in entry and allow is True:
+                    rows, picks = entry["issues"], request.get("changes")
+                    if not isinstance(picks, list) or not picks or self.assistant_review:
+                        return no("Choose the issue changes to apply.")
+                    seen = set()
+                    for pick in picks:
+                        if not isinstance(pick, list) or len(pick) != 2:
+                            return no("Choose a valid issue change.")
+                        index, images = pick
+                        if (type(index) is not int or not 0 <= index < len(rows) or index in seen or
+                                not isinstance(images, list) or not all(isinstance(path, str) for path in images) or
+                                (images and rows[index]["action"] not in ("create", "edit", "comment"))):
+                            return no("Choose valid issue changes and images.")
+                        selected.append((rows[index], images))
+                        seen.add(index)
+                elif "changes" in request:
+                    return no("That selection does not match this approval.")
                 if not isinstance(allow, bool) or "choice" in request:
                     return no("Choose Send or Cancel.")
                 self.end_requests("allowed" if allow else "denied", lambda pending: pending is entry)
                 if allow:
                     self.assistant_tools += 1
-                    threading.Thread(target=self.deliver_worker_message, args=(entry["worker_message"],), daemon=True).start()
+                    if selected:
+                        threading.Thread(target=self.deliver_issues, args=(selected,), daemon=True).start()
+                    else:
+                        threading.Thread(target=self.deliver_worker_message, args=(entry["worker_message"],), daemon=True).start()
                 self.refresh()
                 return {"ok": True}
         return no(f"unknown op {op!r}")
@@ -1194,7 +1236,7 @@ class Relay:
             self.gone_why = "its folder is gone"
             threading.Thread(target=self.kill, daemon=True).start()
             return no("its folder is gone")
-        if self.assistant_scope and self.end_requests("ended", lambda entry: "worker_message" in entry):
+        if self.assistant_scope and self.end_requests("ended", lambda entry: "worker_message" in entry or "issues" in entry):
             self.refresh()
         if self.queue:
             self.next_queued()
@@ -1622,6 +1664,12 @@ def verb(args):
     elif command == "retry-review":
         request.update(failure=args.failure)
     elif command == "answer":
+        if getattr(args, "changes", None) is not None:
+            try:
+                request["changes"] = json.loads(args.changes)
+            except ValueError:
+                print("Invalid issue selection.")
+                return 1
         request.update(request=args.request, **({"choice": args.choice} if args.choice is not None else {"allow": args.allow}))
     elif command in ("unqueue", "force"):
         request["q"] = args.q

@@ -1075,6 +1075,22 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           const a = CHAT[path](form, relay.id, pics);
           if (typeof a === "string") return answer(a, 400);
           if (a.empty) return answer("Not sent: the message is empty");
+          if (path === "/chat/answer" && form.has("change")) {
+            const picks = form.getAll("change"), selected = [];
+            if (form.get("answer") !== "allow" || new Set(picks).size !== picks.length || picks.some((n) => !/^(?:[0-9]|1[0-9])$/.test(n))) return answer("Invalid issue selection.");
+            const sent = await sentFiles((await pictures()).dir, relay.id);
+            for (const n of picks) {
+              const images = new URLSearchParams();
+              for (const id of form.getAll("image" + n)) {
+                if (!sent.some((f) => f.id === id && f.kind === "image")) return answer("Choose images already sent in this chat.");
+                images.append("image", id);
+              }
+              const shared = await attachmentsOf(images, relay.id);
+              if (shared.no) return answer(shared.no);
+              selected.push([Number(n), shared.paths]);
+            }
+            a.args.push("--changes", JSON.stringify(selected));
+          }
           if (stale()) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
           if (send || retry) {
             const opened = await assistantCommand(A.exec, "open", scope);

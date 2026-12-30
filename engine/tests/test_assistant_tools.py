@@ -813,3 +813,153 @@ def test_approval_cli_forwards_only_person_actions(monkeypatch, capsys):
     monkeypatch.setenv("MUSTER_RELAY", "1")
     assert cli.standalone(["relay", "retry-review", "assistant-" + CARD, "--failure", "1234"]) == 1
     assert len(calls) == 2
+
+
+def issue_fixture(monkeypatch):
+    configured(["runs", "github"])
+    session = general()
+    changes = []
+    views = {i: {"id": i, "number": i, "title": f"Title {i}", "updated_at": "now",
+                 "html_url": f"https://github.com/{REPO}/issues/{i}"} for i in range(1, 7)}
+
+    def gh(argv, **kwargs):
+        assert argv[0] == "gh"
+        if argv[1] == "api":
+            return json.dumps(views[int(argv[-1].split("/")[-1])])
+        if argv[2] == "list":
+            assert "--search" in argv
+            return json.dumps([{"number": 1, "title": "Search result", "state": "OPEN",
+                                "url": views[1]["html_url"] if argv[1] == "issue" else f"https://github.com/{REPO}/pull/1"}])
+        changes.append(argv)
+        return views[2]["html_url"]
+
+    monkeypatch.setattr(core, "run", gh)
+    return session, changes, views
+
+
+def test_issue_approval_selection_and_replay(monkeypatch):
+    session, writes, views = issue_fixture(monkeypatch)
+    request = {"tool": "forge_issues", "args": {"repo": REPO, "changes": [
+        {"action": "edit", "number": 1, "add_labels": ["agent-ready"], "add_assignees": ["js"]},
+        {"action": "comment", "number": 2, "body": "Hello $(whoami)"},
+        {"action": "close", "number": 3, "duplicate": 2}]}}
+    assert session.assistant_tool(request)["ok"]
+    event = relay.slim(session.events[-1])
+    assert event["changes"][0]["warning"] and not writes
+    token = event["request"]
+    answer = {"op": "answer", "request": token, "allow": True}
+    assert not session.handle(answer)["ok"]
+    assert not session.handle(dict(answer, changes=[[0, []], [0, []]]))["ok"]
+    assert not session.handle(dict(answer, changes=[[3, []]]))["ok"]
+    views[3]["updated_at"] = "later"
+    done = threading.Event()
+    emit = session.emit
+
+    def record(kind, **values):
+        emit(kind, **values)
+        if kind == "issue-results":
+            done.set()
+
+    monkeypatch.setattr(session, "emit", record)
+    selected = dict(answer, changes=[[1, []], [2, []]])
+    assert session.handle(selected)["ok"] and done.wait(5)
+    assert not session.handle(selected)["ok"]
+    assert len(writes) == 1 and writes[0][2] == "comment" and "Hello $(whoami)" in writes[0]
+    results = session.events[-1]["results"]
+    assert results[0]["ok"] and "changed" in results[1]["text"]
+    assert session.assistant_tool(request)["ok"]
+    assert session.handle({"op": "answer", "request": session.events[-1]["request"], "allow": False})["ok"]
+    assert len(writes) == 1
+
+
+def test_issue_tools_search_related_and_recheck(monkeypatch):
+    session, writes, views = issue_fixture(monkeypatch)
+    saved_run(issue=1)
+    assert "Search result" in tool("general", "forge_github", repo=REPO, kind="issue", query="Search")["output"]
+    args = {"repo": REPO, "changes": [{"action": "create", "title": "Search", "body": "Evidence"}]}
+    assert session.assistant_tool({"tool": "forge_issues", "args": args})["ok"]
+    row = session.events[-1]["changes"][0]
+    assert {r["kind"] for r in row["related"]} >= {"issue", "pr"}
+    configured([])
+    assert not assistant.tool("general", {"tool": "forge_issues", "args": {}}, instruction=(row, []))["ok"]
+    configured(["github"])
+    assert not assistant.tool("general", {"tool": "forge_issues", "args": args}, review={"head": HEAD})["ok"]
+    assert not tool("general", "forge_issues", repo="other/repo", changes=args["changes"])["ok"]
+    views[2]["pull_request"] = {}
+    for bad in [{"action": "close", "number": 2}, {"action": "edit", "number": 1, "add_labels": ["other,agent-ready"]},
+                {"action": "create", "title": "Unsafe", "images": ["/tmp/path"]}]:
+        assert not tool("general", "forge_issues", repo=REPO, changes=[bad])["ok"]
+    assert not writes
+
+
+@pytest.mark.parametrize(("change", "expected"), [
+    ({"action": "create", "title": "Test", "body": "Body", "add_assignees": ["@me"], "add_labels": ["bug"]},
+     ["--assignee", "@me", "--label", "bug", "--body", "Body", "--title", "Test"]),
+    ({"action": "edit", "number": 1, "remove_labels": ["old"], "remove_assignees": ["user"], "title": "-changed"},
+     ["--remove-assignee", "user", "--remove-label", "old", "--title", "-changed"]),
+    ({"action": "close", "number": 1, "duplicate": 2}, ["--duplicate-of", "2"]),
+    ({"action": "reopen", "number": 1}, []),
+])
+def test_issue_approved_writes(monkeypatch, change, expected):
+    session, writes, _ = issue_fixture(monkeypatch)
+    row = tool("general", "forge_issues", repo=REPO, changes=[change])["issues"][0]
+    assert not writes
+    result = assistant.tool("general", {"tool": "forge_issues", "args": {}}, instruction=(row, []))
+    assert result["ok"] and result["number"] == change.get("number", 2)
+    args = ["gh", "issue", change["action"]]
+    if "number" in change:
+        args.append(str(change["number"]))
+    assert writes == [args + ["--repo", "github.com/" + REPO] + expected]
+
+
+def test_issue_partial_upload_no_retries(monkeypatch, tmp_path):
+    session, writes, views = issue_fixture(monkeypatch)
+    row = tool("general", "forge_issues", repo=REPO, changes=[{"action": "create", "title": "Test"}])["issues"][0]
+    image = tmp_path / "shot.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    def partial(argv, **kwargs):
+        writes.append(argv)
+        raise core.CommandError("exit 1", stdout=views[2]["html_url"], stderr="Image not uploaded")
+
+    monkeypatch.setattr(core, "run", partial)
+    call = {"tool": "forge_issues", "args": {}}
+    result = assistant.tool("general", call, instruction=(row, [str(image)]))
+    assert not result["ok"] and result["number"] == 2 and "missing" in result["text"]
+    assert writes[0][-2:] == ["--attach", str(image)]
+    image.unlink()
+    assert not assistant.tool("general", call, instruction=(row, [str(image)]))["ok"]
+    assert len(writes) == 1
+
+
+def test_issue_approval_never_publishes_after_label_change(monkeypatch):
+    _, writes, _ = issue_fixture(monkeypatch)
+    row = tool("general", "forge_issues", repo=REPO, changes=[{"action": "edit", "number": 1, "add_labels": ["go"]}])["issues"][0]
+    with (config.home() / "config.toml").open("a") as f:
+        f.write('label = "go"\n')
+    result = assistant.tool("general", {"tool": "forge_issues", "args": {}}, instruction=(row, []))
+    assert not result["ok"] and not writes
+
+
+def test_issue_approval_cli_preserves_indices(monkeypatch):
+    from muster import cli
+
+    configured(["github"])
+    calls = []
+    monkeypatch.setattr(relay, "call", lambda request, **kw: calls.append(request) or {"ok": True})
+    assert cli.standalone(["relay", "answer", "assistant-general", "--request", "9-1", "--allow", "--changes", "[[2,[]]]"]) == 0
+    assert calls[-1]["changes"] == [[2, []]]
+
+
+def test_related_work_includes_full_access_and_sandboxed_runs_in_scope(monkeypatch):
+    from muster import track
+
+    issue_fixture(monkeypatch)
+    saved_run(kind="full-access", issue=1)
+    saved_run(OTHER, issue=1, state={"name": "working"})
+    monkeypatch.setattr(track, "deciding_session", lambda *args: {"state": "working"})
+    change = {"action": "create", "title": "Search"}
+    row = tool("general", "forge_issues", repo=REPO, changes=[change])["issues"][0]
+    assert {r["card"] for r in row["related"] if r["kind"] == "run"} == {CARD, OTHER}
+    row = tool(OTHER, "forge_issues", changes=[change])["issues"][0]
+    assert {r["card"] for r in row["related"] if r["kind"] == "run"} == {OTHER}
