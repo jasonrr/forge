@@ -1,5 +1,6 @@
 """GitHub issue proposals. Only an approved relay request supplies the write instruction."""
 
+import hashlib
 import json
 import re
 
@@ -22,7 +23,11 @@ def read_issue(repo, number):
     if ("pull_request" in issue or issue["html_url"].lower() != f"https://github.com/{repo}/issues/{number}".lower()
             or not issue["updated_at"] or not issue["id"]):
         raise ValueError(f"#{number} is not an issue in {repo}.")
-    return {"titleBefore": core.display(issue["title"]), "version": [issue["id"], issue["updated_at"]]}
+    fields = [issue.get(key) for key in ("title", "body", "state", "state_reason")]
+    fields += [sorted(item[key] for item in issue.get(name, []))
+               for name, key in (("labels", "name"), ("assignees", "login"))]
+    digest = hashlib.sha256(json.dumps(fields, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()
+    return {"titleBefore": core.display(issue["title"]), "version": [issue["id"], issue["updated_at"], digest]}
 
 
 def related(scope, repo, query, values):
@@ -112,10 +117,6 @@ def stage(scope, repo, change, values):
 
 def apply(row, images, values):
     repo, action, number = row["repo"], row["action"], row.get("number")
-    if (warning(row, values) != row["warning"] or
-            (number and read_issue(repo, number)["version"] != row["version"]) or
-            ("duplicate" in row and read_issue(repo, row["duplicate"])["version"] != row["duplicateVersion"])):
-        raise ValueError("Issue or approval label changed since preview. Review again.")
     argv = ["gh", "issue", action, *([str(number)] if number else []), "--repo", f"github.com/{repo}"]
     for key in sorted(ALLOWED[action] & row.keys() - {"query"}):
         flag = key.replace("_", "-").removesuffix("s")
@@ -130,6 +131,10 @@ def apply(row, images, values):
             argv.extend(["--attach", path])
     except pictures.Refused as error:
         raise ValueError("Selected image is unavailable. Nothing posted.") from error
+    if (warning(row, values) != row["warning"] or
+            (number and read_issue(repo, number)["version"] != row["version"]) or
+            ("duplicate" in row and read_issue(repo, row["duplicate"])["version"] != row["duplicateVersion"])):
+        raise ValueError("Issue or approval label changed since preview. Review again.")
     try:
         output = core.run(argv, timeout=30)
         ok, text = True, "Applied"
@@ -158,5 +163,9 @@ def issues(scope, args, values, *, instruction, review=None):
     changes = args.get("changes")
     if not isinstance(changes, list) or not 1 <= len(changes) <= 20 or len(json.dumps(changes)) > 48000:
         raise ValueError("Propose 1 to 20 issue changes in one repository, up to 48 KB.")
-    return {"ok": True, "issues": [stage(scope, repo, change, values) for change in changes],
+    rows = [stage(scope, repo, change, values) for change in changes]
+    targets = [row["number"] for row in rows if "number" in row]
+    if len(targets) != len(set(targets)) or any(row.get("duplicate") in targets for row in rows if "duplicate" in row):
+        raise ValueError("Use one row per issue and keep duplicate targets unchanged in the batch. Combine edits or request a separate approval.")
+    return {"ok": True, "issues": rows,
             "note": "Home shows related work and the changes for approval. Nothing has been applied."}

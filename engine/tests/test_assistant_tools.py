@@ -842,7 +842,7 @@ def test_issue_approval_selection_and_replay(monkeypatch):
     request = {"tool": "forge_issues", "args": {"repo": REPO, "changes": [
         {"action": "edit", "number": 1, "add_labels": ["agent-ready"], "add_assignees": ["js"]},
         {"action": "comment", "number": 2, "body": "Hello $(whoami)"},
-        {"action": "close", "number": 3, "duplicate": 2}]}}
+        {"action": "close", "number": 3, "duplicate": 4}]}}
     assert session.assistant_tool(request)["ok"]
     event = relay.slim(session.events[-1])
     assert event["changes"][0]["warning"] and not writes
@@ -870,6 +870,35 @@ def test_issue_approval_selection_and_replay(monkeypatch):
     assert session.assistant_tool(request)["ok"]
     assert session.handle({"op": "answer", "request": session.events[-1]["request"], "allow": False})["ok"]
     assert len(writes) == 1
+
+
+@pytest.mark.parametrize("changes", [
+    [{"action": "edit", "number": 1, "title": "New"}, {"action": "comment", "number": 1, "body": "Hi"}],
+    [{"action": "close", "number": 1, "duplicate": 2}, {"action": "edit", "number": 2, "title": "New"}],
+])
+def test_issue_batch_rejects_overlapping_targets(monkeypatch, changes):
+    _, writes, _ = issue_fixture(monkeypatch)
+    result = tool("general", "forge_issues", repo=REPO, changes=changes)
+    assert not result["ok"] and "separate approval" in str(result)
+    assert not writes
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("title", "Changed"), ("body", "Changed"), ("state", "closed"),
+    ("state_reason", "completed"), ("labels", [{"name": "bug"}]),
+    ("assignees", [{"login": "someone"}]),
+])
+def test_issue_same_timestamp_changes_are_rejected_after_image_validation(monkeypatch, field, value):
+    from muster import pictures
+
+    _, writes, views = issue_fixture(monkeypatch)
+    row = tool("general", "forge_issues", repo=REPO, changes=[{"action": "edit", "number": 1, "title": "New"}])["issues"][0]
+    def checked(images):
+        views[1][field] = value
+        return []
+    monkeypatch.setattr(pictures, "checked", checked)
+    result = assistant.tool("general", {"tool": "forge_issues", "args": {}}, instruction=(row, []))
+    assert not result["ok"] and not writes
 
 
 def test_issue_tools_search_related_and_recheck(monkeypatch):
