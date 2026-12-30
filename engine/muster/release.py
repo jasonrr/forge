@@ -248,7 +248,13 @@ def recorded(rec, change):
             if change["sha"] not in commits:
                 deploy = None
     carried_by = carrying_pr(rec, change) if change.get("state") == "held" else None
-    return {**change, "carried_by": carried_by, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
+    accepted = False
+    if change["state"] in ("asked", "held"):
+        rid = change.get("request") if change["state"] == "asked" else rec.get("standing")
+        req, value = answered(rid) if rid else (None, None)
+        accepted = change.get("decision") == "release" or bool(
+            req and value == NOW and not moved(rec, req) and req["release"].get("sha") == change["sha"])
+    return {**change, "accepted": accepted, "carried_by": carried_by, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
             "deploy": deploy, "ci": (rec.get("ci") or {}).get(change["sha"])}
 
 

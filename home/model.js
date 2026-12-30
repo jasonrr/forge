@@ -695,7 +695,7 @@ const PHASE_AT = { Designing: 0, Planning: 1, Building: 2, Debugging: 2, Reviewi
 export function phaseAt(t) {
   const r = t.run, qs = t.requests ?? [], release = t.release ?? r?.release?.state, known = phaseOf(r), p = t.progress;
   if (t.merged || t.pr?.state === "MERGED" || covered(r) && MERGED_RUN.has(r.runState)) {
-    if (r?.runState === "live" || release === "live" || release === "released") return { at: 5, word: "Live" };
+    if (release === "live" || r?.runState === "live" && release !== "released") return { at: 5, word: "Live" };
     return release || covered(r) && r.runState !== "merged" && MERGED_RUN.has(r.runState) || qs.some(releaseAsk) ? { at: 5, word: "Release" } : { at: 4, word: "Merged" };
   }
   if (qs.some((q) => (q.actions ?? []).some((_, j) => isMerge(q, j))) || ["recommended", "deciding-merge", "merging"].includes(r?.runState)) return { at: 4, word: "Merging" };

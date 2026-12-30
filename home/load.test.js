@@ -890,6 +890,9 @@ test("single removal confirmation follows directory and agent identity", async (
   directory = "original";
   item = aTrack({ merged: true, agents: [{ address: "new", status: "idle", mux: "relay", track: "/w/x" }] });
   assert.match((await send(first.confirm.token)).refused, /changed/);
+  item = aTrack({ merged: true, run: { card: "c9", branch: "feat/x", runState: "releasing", actor: "engine", release: { state: "merged" } } });
+  assert.equal((await send(first.confirm.token)).refused, "That row has no step to start now.");
+  item = aTrack({ merged: true });
   directory = null;
   assert.match((await send(first.confirm.token)).refused, /Nothing ran/);
   directory = "original";
@@ -920,7 +923,7 @@ test("removeMany: one read of the engine, every check for each worktree, and one
   assert.equal(x.e.reads(), 1); assert.equal(x.looks, 3);
   assert.deepEqual(x.said, [1, 2, 3].map((n) => `Removing worktree ${n} of 3…`));
   x = await run([at("a", { run: { ...live, runState: "merged", release: { state: "held", carriedBy: 5 } } }),
-    at("b", { run: { ...live, runState: "releasing", actor: "engine" } }), at("c", { run: live })], ["a", "b", "c"]);
+    at("b", { run: { ...live, runState: "releasing", actor: "engine", release: { state: "merged" } } }), at("c", { run: live })], ["a", "b", "c"]);
   assert.deepEqual(x.removes, ["/w/c"]);
   x = await run([at("busy", { agents: relay("working") }), at("moved")], ["gone", "busy", "moved"], git((args, cwd) => (cwd === "/w/moved" && args.includes("--show-current") ? ok("feat/other\n") : null)));
   assert.equal(x.r.removed, 0); assert.deepEqual(x.removes, []);

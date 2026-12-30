@@ -1717,6 +1717,14 @@ test("Done this week says how many still have a worktree, and the button is not 
   assert.deepEqual(draw([doneRow({ acts: [] })]), ["Cooled: 1 track is done and needs nothing more.", false]);
 });
 
+test("collapsed Done rows show release progress", () => {
+  for (const line of ["PR #5 · waiting for release", "PR #5 released to production · following the deploy", "PR #5 released to production · not checked live"]) {
+    const row = doneRow({ t: { ...doneRow().t, line, phase: { at: 5 } } });
+    const list = all(html`<${Lists} at=${placeOf(routeOf("/done"))} home=${{ loaded: true, countKnown: true, repos: [], machines: [], links: [], warns: [], picks: {}, here: {}, lanes: [{ key: "done", rows: [row] }] }} />`);
+    assert.ok(list.some((n) => n.props.class === "hsb2" && txt(n) === line));
+  }
+});
+
 test("Confirm with a list: every worktree ticked, one box for all, and a question said", () => {
   const list = all(html`<${Confirm} confirm=${removeAsk([doneRow(), doneRow({ title: "B", acts: [{ ...REMOVE, waiting: true, fields: { key: "t::/w/b", branch: "feat/b" } }] })], "/r")} back="/done" />`);
   assert.ok(list.some((n) => n.props.class === "dlg many"));
