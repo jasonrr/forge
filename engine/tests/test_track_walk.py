@@ -575,12 +575,19 @@ def test_a_second_run_in_the_repository_with_a_held_change_goes_with_the_release
     wt2 = s["wt"].parent / "wt2"
     sh("git", "-C", str(s["main"]), "worktree", "add", "-b", "feat/y", str(wt2))
     other = track.make(wt2)
-    assert other and other != card
+    wt3 = s["wt"].parent / "wt3"
+    sh("git", "-C", str(s["main"]), "worktree", "add", "-b", "feat/z", str(wt3))
+    third = track.make(wt3)
+    assert other and third and len({card, other, third}) == 3
     tap(builds(card)[0])
     passes(s)
     s["gh"].branches["main"].append("c4")  # the other run's PR #4 was merged and its release held for later
     s["gh"].messages["c4"] = "Change 4 (#4)"
     rec = release.load("o/r")
+    s["gh"].branches["main"].append("c2")
+    s["gh"].messages["c2"] = "Change 2 (#2)"
+    rec["changes"].append({"card": third, "number": 2, "pr": URL.replace("/3", "/2"), "sha": "c2", "title": "Change 2",
+                           "run_branch": "feat/z", "merged_at": None, "state": "held", "request": None, "decision": None})
     rec["changes"].append({"card": other, "number": 4, "pr": URL.replace("/3", "/4"), "sha": "c4", "title": "Change 4",
                            "run_branch": "feat/y", "merged_at": None, "state": "held", "request": None, "decision": None})
     core.save_json(release.path("o/r"), rec)
@@ -594,27 +601,30 @@ def test_a_second_run_in_the_repository_with_a_held_change_goes_with_the_release
     s["gh"].ci["c5"] = [deploy_run(n=2)]
     for _ in range(3):
         passes(s)
-    assert {c["number"]: c["state"] for c in release.load("o/r")["changes"]} == {4: "held", 5: "asked"}
+    assert {c["number"]: c["state"] for c in release.load("o/r")["changes"]} == {2: "held", 4: "held", 5: "asked"}
     [req] = [r for r in decisions.open_requests() if r["kind"] == "question"]
     assert req["run_card"] == card and "PR #5 is merged into main." in req["questions"][0]["text"]
-    assert req["release"]["sha"] == "c5" and "c4" in [c["sha"] for c in req["release"]["changes"]]
+    assert req["release"]["sha"] == "c5" and {"c2", "c4", "c5"} <= {c["sha"] for c in req["release"]["changes"]}
+    assert release.of(third)["carried_by"] == 5
     carried = release.of(other)
     assert carried["carried_by"] == 5
     core.save_json(runs.run_dir(other) / "pr.json", {"at": s["clock"][0], "state": "merged", "number": 4, "url": URL.replace("/3", "/4")})
     assert "PR #5" in seen(other, "merged", "cleanup")["text"]
     asked(card, release.NOW)
     assert release.of(other)["carried_by"] == 5
+    assert "waiting" in seen(card, "releasing", "engine")["text"].lower()
     rec = release.load("o/r")
     target = next(c for c in rec["changes"] if c["number"] == 5)
     # A merge queue can merge both in the same second. The request proves membership.
     next(c for c in rec["changes"] if c["number"] == 4)["merged_at"] = target["merged_at"]
     release.settle_asked("o/r", rec, target)
+    assert "waiting" in seen(card, "releasing", "engine")["text"].lower()
     assert release.of(other)["carried_by"] == 5
     passes(s, 0)
     assert s["gh"].branches["production"][-1] == "c5"
     s["gh"].runs["c5"] = [deploy_run()]
     release.tick()
-    assert {c["number"]: c["state"] for c in release.load("o/r")["changes"]} == {4: "live", 5: "live"}
+    assert {c["number"]: c["state"] for c in release.load("o/r")["changes"]} == {2: "live", 4: "live", 5: "live"}
     assert "PR #5" in seen(card, "live", "cleanup")["text"]
 
 

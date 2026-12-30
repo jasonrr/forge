@@ -861,8 +861,11 @@ def test_standing_release_keeps_a_carried_run_through_settlement(shipped):
     rec = release.load("o/r")
     for c in rec["changes"]:
         c["merged_at"] = "2026-12-28T20:00:00Z"
+    assert not release.of("t_2")["accepted"]
     answer(rec["standing"], release.NOW)
+    assert release.of("t_2")["accepted"]
     release.settle_standing("o/r", rec)
+    assert release.of("t_2")["accepted"]
     assert release.of("t_1")["carried_by"] == 9
     assert release.of("t_2")["carried_by"] is None
 

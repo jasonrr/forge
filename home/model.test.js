@@ -1212,6 +1212,18 @@ test("release: the row of a release with several changes says nothing of the one
   const t = trackFacts("needs", one); // one change: the row is that change
   assert.deepEqual([one.title, t.branch, t.pr.number, t.activity], ["Faster list", "feat/fast", 5, activity]);
 });
+test("accepted release is Done and owns its worktree until Live", () => {
+  for (const [state, actor, releaseState, lane] of [["releasing", "engine", "merged", "done"], ["releasing", "engine", "deploying", "done"], ["live", "cleanup", "live", "done"]]) {
+    const run = { kind: "full-access", runState: state, actor, text: "PR #5 · waiting for release", worktree: "/w/fast", worktreeOwn: true, release: { state: releaseState } };
+    const [[group, row]] = mergedHome({ run });
+    assert.equal(group, lane);
+    row.item = homeItem(row, true, run, []);
+    const facts = trackFacts(group, row);
+    assert.equal(facts.phase.at, 5);
+    assert.ok(facts.line);
+    assert.equal(ownsTree(run, true), state === "releasing");
+  }
+});
 test("release: a not-live run that asks reads waiting, and its row still links to the deploy", () => {
   const deploy = "https://github.com/me/r/actions/runs/55";
   const [[lane, row]] = mergedHome({ run: { state: "waiting", release: { branch: "production", state: "not-live", deploy } }, requests: [{ ...ASK, run_card: "t_5", release: { ask: "not-live" } }] });
@@ -1629,7 +1641,8 @@ test("phaseAt: every line of its table, and which one wins", () => {
   const full = (more) => ({ kind: "full-access", ...more }), box = (step) => ({ kind: "sandboxed", step }), pr = { number: 9, state: "OPEN", isDraft: false }, draft = { ...pr, isDraft: true };
   const merge = { kind: "build", actions: ["merge"] }, release = { kind: "question", release: { ask: "waiting" } };
   // 1. it merged and a release is known
-  for (const release of ["live", "released"]) assert.deepEqual(at({ merged: true, release }), [5, "Live"]);
+  assert.deepEqual(at({ merged: true, release: "live" }), [5, "Live"]);
+  assert.deepEqual(at({ merged: true, release: "released" }), [5, "Release"]);
   for (const release of ["merged", "deploying", "held", "not-live", "rolled-back", "unreleased"]) assert.deepEqual(at({ merged: true, release }), [5, "Release"]);
   assert.deepEqual(at({ run: full({ runState: "live", actor: "cleanup" }) }), [5, "Live"]);
   for (const runState of ["not-released", "releasing", "not-live"]) assert.deepEqual(at({ run: full({ runState, actor: "engine" }) }), [5, "Release"]);

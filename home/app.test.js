@@ -1049,6 +1049,16 @@ test("Track: a question replaces the status but keeps zero plan progress, and no
   assert.equal(isClass(draw(null), "tcount").length, 0);
 });
 
+test("Track: one question shortcut in the header with Chat and a sheet open", async () => {
+  const ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: [] }] } };
+  for (const tab of ["design", "overview"]) {
+    const data = await trackData({ tab }, { relays: [{ id: "ab12cd34", cwd: "/w/feat-x", state: "idle", kind: "claude" }] });
+    const list = trackTree({ ...data, rail: { ...data.rail, ask } });
+    assert.equal(list.filter((n) => n.props["data-question"] !== undefined).length, 1);
+    assert.equal(under(one(list, "header", "thd")).filter((n) => n.props["data-question"] !== undefined).length, 1);
+  }
+});
+
 test("Track: a multiline request is open on Overview", async () => {
   const data = await trackData({ tab: "overview" }), ask = { reply: { card: "f1", expectAsk: "a1", questions: [{ text: "Which?", options: [] }, { text: "Second question\nMore detail", options: [] }] } };
   const card = one(trackTree({ ...data, rail: { ...data.rail, ask } }), "details", "tfo long");
@@ -1705,6 +1715,14 @@ test("Done this week says how many still have a worktree, and the button is not 
   assert.deepEqual(draw([doneRow()]), ["1 track is done. 1 still has a worktree on this machine.", true]);
   assert.deepEqual(draw([doneRow(), doneRow({ key: "b" }), doneRow({ key: "c", acts: [] })]), ["3 tracks are done. 2 still have a worktree on this machine.", true]);
   assert.deepEqual(draw([doneRow({ acts: [] })]), ["Cooled: 1 track is done and needs nothing more.", false]);
+});
+
+test("collapsed Done rows show release progress", () => {
+  for (const line of ["PR #5 · waiting for release", "PR #5 released to production · following the deploy", "PR #5 released to production · not checked live"]) {
+    const row = doneRow({ t: { ...doneRow().t, line, phase: { at: 5 } } });
+    const list = all(html`<${Lists} at=${placeOf(routeOf("/done"))} home=${{ loaded: true, countKnown: true, repos: [], machines: [], links: [], warns: [], picks: {}, here: {}, lanes: [{ key: "done", rows: [row] }] }} />`);
+    assert.ok(list.some((n) => n.props.class === "hsb2" && txt(n) === line));
+  }
 });
 
 test("Confirm with a list: every worktree ticked, one box for all, and a question said", () => {

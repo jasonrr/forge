@@ -284,8 +284,13 @@ def released(run, pr):
     if state:
         actor = next(s["actor"] for s in states.STATES if s["name"] == state)
         actor = progress.who_acts((state, actor, None, {}), [], card)  # merged: the human only while a request asks
-    if change and change.get("carried_by") and actor == "cleanup" and not any(
-            r["status"] in decisions.PENDING and not r.get("release") for r in decisions.for_run_card(card)):
+    pending = bool(change and (change.get("accepted") or change.get("carried_by")) and any(
+        r["status"] in decisions.PENDING and (not r.get("release") or r["status"] == "open")
+        for r in decisions.for_run_card(card)))
+    if change and change.get("accepted") and not pending:
+        return {"state": "releasing", "actor": "engine", "why": "waiting for release",
+                "text": f"PR #{change['number']} · waiting for release"}
+    if change and change.get("carried_by") and actor == "cleanup" and not pending:
         why = f"awaiting release with PR #{change['carried_by']}"
         return {"state": "merged", "actor": "cleanup", "why": why, "text": why[:1].upper() + why[1:]}
     if enrolling or (change["state"] == "merged" and actor == "cleanup"):
