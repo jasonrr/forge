@@ -249,7 +249,7 @@ def recorded(rec, change):
                 deploy = None
     carried_by = carrying_pr(rec, change) if change.get("state") == "held" else None
     accepted = False
-    if change["state"] in ("asked", "held"):
+    if change.get("state") in ("asked", "held"):
         rid = change.get("request") if change["state"] == "asked" else rec.get("standing")
         req, value = answered(rid) if rid else (None, None)
         accepted = change.get("decision") == "release" or bool(
