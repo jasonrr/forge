@@ -1277,7 +1277,7 @@ async function main() {
           const token = document.querySelector('.ftok.fon'), cell = token.closest('.fcell'), panel = document.querySelector('.fpanel'), open = document.querySelector('.fopen');
           if (!panel) return null;
           const t = token.getBoundingClientRect(), c = cell.getBoundingClientRect(), p = panel.getBoundingClientRect(), o = open.getBoundingClientRect(), arrow = getComputedStyle(cell, '::after'), style = getComputedStyle(panel);
-          return { left: o.left, right: o.right, pointer: arrow.content !== 'none' && Math.abs(c.left + parseFloat(arrow.left) - (t.left + t.right) / 2) < 1 && Math.abs(c.bottom - p.top) < 1, tint: style.backgroundColor === getComputedStyle(token).backgroundColor, border: getComputedStyle(token).boxShadow.includes(style.borderTopColor) };
+          return { left: o.left, right: o.right, pointer: arrow.content !== 'none' && arrow.backgroundColor === style.borderTopColor && Math.abs(c.left + parseFloat(arrow.left) - (t.left + t.right) / 2) < 1 && Math.abs(c.bottom - p.top) < 1, tint: style.backgroundColor === getComputedStyle(token).backgroundColor, border: getComputedStyle(token).boxShadow.includes(style.borderTopColor) };
         })()`);
         if (!panel || !panel.pointer || !panel.tint || !panel.border || (previous && (Math.abs(panel.left - previous.left) > 1 || Math.abs(panel.right - previous.right) > 1))) lines.push(width + " floor: panel, pointer or status does not match " + id + ": " + JSON.stringify(panel));
         previous = panel;
