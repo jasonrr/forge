@@ -192,6 +192,18 @@ def test_a_wait_beside_a_merge_that_a_rule_makes_rings_when_the_agent_asks(home,
     assert [w["kind"] for w in waiting()] == ["wait"] * rings
 
 
+def test_a_wait_that_a_flush_writes_after_the_answer_is_told_by_the_time_of_its_hook(home, waiting):
+    stored.make("t_1", {"repo": "o/r", "launch": {"branch": "b"}, "card": "t_1"}, "asking")
+    rid = request("permission")["id"]
+    fired = time.time_ns()
+    decisions.transition(rid, ("open",), "done", outcome="Allowed")
+    wait = stored.wait("t_1", key=f"t_1:wait:{fired}")
+    assert waiting() == []
+    decisions.transition(wait["id"], ("open",), "done", outcome="prompt")
+    stored.wait("t_1", key=f"t_1:wait:{time.time_ns()}")
+    assert [w["kind"] for w in waiting()] == ["wait"], "a later ask of the agent rings"
+
+
 def test_a_wait_that_began_under_a_permission_request_rings_no_second_time_after_the_answer(home, waiting):
     stored.make("t_1", {"repo": "o/r", "launch": {"branch": "b"}, "card": "t_1"}, "asking")
     rid = request("permission")["id"]

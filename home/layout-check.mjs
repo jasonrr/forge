@@ -707,8 +707,8 @@ async function main() {
     }
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: pushes });
     // The address of a notification: the question is in sight and open, on whichever tab it is; a row on Home opens.
-    const lands = async (path, ready) => { // by way of another page: a step to only another hash loads nothing
-      await open("?section=folders"); await send("Page.navigate", { url: base + path }); await until(ready); if (!await run(ready)) lines.push("notification: " + path + " does not show its question: " + await run("location.href + ' ' + document.body.innerText.slice(0, 200)")); };
+    const lands = async (path, ready) => { // by way of another page: a step to only another hash loads nothing. 8 s: with this many pages in a row the chat can meet the limit of 4 streams (429), and tries again after 5 s
+      await open("?section=folders"); await send("Page.navigate", { url: base + path }); await until(ready, 8000); if (!await run(ready)) lines.push("notification: " + path + " does not show its question: " + await run("location.href + ' ' + document.body.innerText.slice(0, 200)")); };
     const seen = (el) => `(() => { const e = ${el}, b = e?.getBoundingClientRect(); return !!b && b.height > 0 && b.top >= 0 && b.top < innerHeight; })()`;
     asks(true);
     for (const width of [390, 1280]) {

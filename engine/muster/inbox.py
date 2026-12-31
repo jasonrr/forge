@@ -253,8 +253,11 @@ def waiting():
 
 def told(wait):
     """Whether the wait began while a question or a permission request of the run was open: that request told the person.
-    The wait outlives it, until the agent's next event."""
-    return any(r["created_at"] <= wait.get("created_at", 0) <= r["audit"][-1]["at"]
+    The wait outlives it, until the agent's next event. Its key names when the hook fired (runs.enqueue): the wait is
+    written later, at a flush."""
+    fired = re.search(r":wait:(\d{16,})$", wait.get("key") or "")
+    at = int(fired[1]) / 1e9 if fired else wait.get("created_at", 0)
+    return any(r["created_at"] <= at <= r["audit"][-1]["at"]
                for kind in ("question", "permission") for r in decisions.for_run_card(wait["run_card"], kind)
                if not r.get("release"))
 
