@@ -17,3 +17,7 @@ No second stripe on the panel, connecting line across other cards, extra control
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commits f4dcf243, 1b82cbb3 — deviation: none — not fixed: none
