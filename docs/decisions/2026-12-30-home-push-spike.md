@@ -20,7 +20,7 @@ Evidence:
 
 - Documented: Safari on iOS 18.4 (Home Screen apps only) and macOS 18.5 shows a `{"web_push": 8030, "notification": {title, body, navigate}}` message with no script, and a tap opens `navigate`. No Apple developer account is needed ([WebKit](https://webkit.org/blog/16535/meet-declarative-web-push/), [Apple](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)).
 - Documented: Safari has no notification buttons (`actions`) on iOS or macOS ([caniuse](https://caniuse.com/mdn-api_notification_actions)). A native app has them, and can ask for an unlocked phone first ([Apple](https://developer.apple.com/documentation/usernotifications/unnotificationactionoptions/authenticationrequired)).
-- Third party, iOS 27.0.1: a second push with the same `tag` shows a second notification, and a page cannot close a declarative one ([findings](https://github.com/rexdotsh/declarative-web-push/blob/main/docs/findings/2026-10-27-ios.md)). So the sender must remove duplicates.
+- Third party, an iPhone with Safari 27.0.1: a second push with the same `tag` shows a second notification, and a page cannot close a declarative one ([findings](https://github.com/rexdotsh/declarative-web-push/blob/main/docs/findings/2026-10-27-ios.md)). So the sender must remove duplicates.
 - Third party, open: one report of pushes that Apple accepted (201) and never showed on iOS 18.7 ([bug 319865](https://bugs.webkit.org/show_bug.cgi?id=319865)). So "accepted" is not "shown".
 
 **The prototype** is one folder, `prototypes/home-push/`. Nothing under `home/`, `engine/` or `scripts/` changes.
