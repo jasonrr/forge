@@ -363,6 +363,8 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
   let written: unknown;
   let timer: ReturnType<typeof setInterval> | undefined;
   let off: unknown;
+  let runs = false; // a turn runs: between pi's agent_start and agent_settled
+  const held: { cmd: any; session: unknown }[] = [];
   let settle = () => {};
   const ready = new Promise<void>((resolve) => { settle = resolve; });
   try {
@@ -373,7 +375,8 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
   } catch {}
   if (!open) settle();
   else {
-    try { off = pi.on("agent_start", (_e: any, ctx: any) => { if (ctx?.agent?.kind !== "sub") turn++; }); } catch {}
+    try { off = pi.on("agent_start", (_e: any, ctx: any) => { if (ctx?.agent?.kind !== "sub") { turn++; runs = true; } }); } catch {}
+    try { if (kind === "pi") pi.on("agent_settled", () => { runs = false; }); } catch {}
   }
   const sessionOf = (ctx: any) => {
     try { return ctx?.sessionManager?.getSessionId?.() ?? null; } catch { return null; }
@@ -397,6 +400,16 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
       { customType: report ? "forge-report" : "forge-coordinator", content: (report ? FROM_WORKER : FROM_COORDINATOR) + cmd.text, display: true },
       deliverAs ? { triggerTurn: true, deliverAs } : { triggerTurn: true });
   };
+  // pi is busy with no turn: it compacts the chat (/compact, a /tree summary). It has no queue then: pi 1.12.0 starts a
+  // turn on the old chat for sendMessage and refuses sendUserMessage, with any deliverAs (#816). omp queues both itself.
+  const compacts = (ctx: any) => kind === "pi" && !runs && !ctx.isIdle();
+  // Kept in memory like pi's own queue: a message for a session that is gone is dropped.
+  const release = (ctx: any) => {
+    while (held.length && !compacts(ctx)) {
+      const { cmd, session } = held.shift()!;
+      if (session === sessionOf(ctx)) deliver(cmd, "followUp"); // also when idle: the one before may have begun a turn
+    }
+  };
   const run = async (cmd: any, ctx: any): Promise<Record<string, unknown>> => {
     const no = (refused: string) => ({ ok: false, refused });
     const session = sessionOf(ctx);
@@ -412,7 +425,11 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
     }
     if (cmd.origin === "worker" && !(Buffer.byteLength(cmd.text) <= 2000 && REPORT.test(cmd.text) && !CONTROL.test(cmd.text))) return no("not a report line");
     if (cmd.op === "start" && busy) return no("a turn runs");
-    if (cmd.op === "steer" && !busy) return no("no turn runs");
+    if (cmd.op === "steer" && (!busy || compacts(ctx))) return no("no turn runs");
+    if (compacts(ctx)) {
+      held.push({ cmd, session });
+      return { ok: true };
+    }
     deliver(cmd, busy ? (cmd.op === "steer" ? "steer" : "followUp") : undefined);
     return { ok: true };
   };
@@ -446,6 +463,7 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
     running = true;
     try {
       syncReady(current);
+      release(current);
       for (const name of fs.readdirSync(inDir).filter((n) => n.endsWith(".json")).sort()) {
         if (taken.has(name)) continue;
         taken.add(name); // before the first await: a second pass must not run it again

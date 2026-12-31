@@ -64,7 +64,7 @@
     {
       "name": "follow_up busy",
       "busy": true,
-      "turn": 0,
+      "turn": 1,
       "session": "s1",
       "holding": false,
       "command": {
@@ -105,7 +105,7 @@
     {
       "name": "steer busy",
       "busy": true,
-      "turn": 0,
+      "turn": 1,
       "session": "s1",
       "holding": false,
       "command": {
@@ -296,7 +296,7 @@
     {
       "name": "worker steer busy",
       "busy": true,
-      "turn": 0,
+      "turn": 1,
       "session": "s1",
       "holding": false,
       "command": {
@@ -431,7 +431,7 @@
     {
       "name": "coordinator follow_up busy",
       "busy": true,
-      "turn": 0,
+      "turn": 1,
       "session": "s1",
       "holding": false,
       "command": {

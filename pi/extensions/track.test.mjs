@@ -786,6 +786,57 @@ for (const [name, m] of [['track.ts', mod], ['pi_events.ts', engineMod]]) {
   })
 }
 
+// #816 (pi 1.12.0): while /compact runs, isIdle() is false with no turn. pi then starts a turn for a sendMessage and
+// refuses a sendUserMessage, whatever deliverAs says. omp 19.8.14 holds both by itself.
+for (const [name, m] of [['track.ts', mod], ['pi_events.ts', engineMod]]) {
+  test('inbox (' + name + '): pi gets what came during a compaction when it ends, in order', async () => {
+    const o = { busy: true }
+    await withInbox(async ({ h, reader, write, answer }) => {
+      h.ctx.isIdle = () => !o.busy
+      const at = Date.now()
+      const report = write({ op: 'follow_up', origin: 'worker', text: REPORT }, fresh(at - 3))
+      const human = write({ op: 'follow_up', origin: 'human', text: 'hello' }, fresh(at - 2))
+      const steer = write({ op: 'steer', origin: 'human', text: 'now' }, fresh(at - 1))
+      await reader.tick(h.ctx)
+      await reader.tick(h.ctx)
+      assert.deepEqual(h.calls, [])
+      assert.deepEqual([report, human].map(answer), [{ ok: true }, { ok: true }])
+      assert.deepEqual(answer(steer), { ok: false, refused: 'no turn runs' })
+      o.busy = false
+      await reader.tick(h.ctx)
+      await reader.tick(h.ctx)
+      assert.deepEqual(h.calls, [
+        ['sendMessage', 'forge-report', m.FROM_WORKER + REPORT, { triggerTurn: true, deliverAs: 'followUp' }],
+        ['sendUserMessage', 'hello', { deliverAs: 'followUp' }],
+      ])
+    }, { m })
+  })
+
+  test('inbox (' + name + '): a compaction after a turn holds too, and a turn does not', async () => {
+    await withInbox(async ({ h, reader, write }) => {
+      h.handlers.agent_start({}, h.ctx)
+      write({ op: 'follow_up', origin: 'human', text: 'in the turn' })
+      await reader.tick(h.ctx)
+      assert.equal(h.calls.length, 1)
+      h.handlers.agent_settled({}, h.ctx)
+      write({ op: 'follow_up', origin: 'human', text: 'in the compaction' })
+      await reader.tick(h.ctx)
+      assert.equal(h.calls.length, 1)
+      h.handlers.agent_start({}, h.ctx) // the person's next prompt came first: queued into that turn
+      await reader.tick(h.ctx)
+      assert.deepEqual(h.calls[1], ['sendUserMessage', 'in the compaction', { deliverAs: 'followUp' }])
+    }, { busy: true, m })
+  })
+}
+
+test('inbox: omp holds a message during a compaction by itself, so it gets it at once', async () => {
+  await withInbox(async ({ h, reader, write }) => {
+    write({ op: 'follow_up', origin: 'worker', text: REPORT })
+    await reader.tick(h.ctx)
+    assert.equal(h.calls.length, 1)
+  }, { busy: true, kind: 'omp' })
+})
+
 test('inbox: the two files carry the same constants', () => {
   assert.equal(engineMod.REPORT.source, mod.REPORT.source)
   assert.equal(engineMod.CONTROL.source, mod.CONTROL.source)
