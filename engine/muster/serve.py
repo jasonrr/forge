@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from . import assistant, core, relay, runs, track
+from . import assistant, chat, core, multiplexers, redact, relay, runs, track
 from .relay import ADAPTERS, ID, PINNED
 
 which = shutil.which
@@ -331,6 +331,30 @@ def end_idle(entry, expected_track=None):
     return wait_relay_lock(id)
 
 
+def background(entry):
+    """What an idle relay's agent still does after its turn, or None. The relay is told of no background work, so this
+    reads the agent's processes and its own session files (chat.working). A process that is not known to be at rest
+    counts as work, an MCP server too: its name does not say what it does."""
+    if entry.get("blank"):
+        return None  # no message yet: nothing was asked of it
+    root, kind = entry.get("agent_pgid"), entry["kind"]
+    try:
+        table = multiplexers.processes()
+        started = track.start_time(root) if root in table else None
+        if not started:
+            return "its agent's process was not found"
+        since = calendar.timegm(time.strptime(started, "%a %b %d %H:%M:%S %Y"))  # UTC, as in ours()
+    except (core.CommandError, OSError, ValueError) as error:
+        return f"its processes cannot be read ({error})"
+    adapter = not multiplexers.runs(table[root][1].split(), kind)  # omp is its own adapter
+    busy = [(depth, pid, command) for pid, depth, command in multiplexers.under(root, table)
+            if not (adapter and depth == 1 and multiplexers.runs(command.split(), kind))
+            and not multiplexers.codex_idle_child(pid, table) and not multiplexers.claude_watcher(pid, table)]
+    if busy:  # the deepest one names the work: the ones above it are shells
+        return " ".join(redact.display(max(busy)[2]).split())[:80]
+    return chat.working(kind, entry.get("session"), since, entry.get("rest_at") or entry["at"])  # at: older code, and any later save moves it
+
+
 def end_removed(now=None):
     """End each idle relay whose work is over: its folders are gone, and the run of its worktree is archived and removed.
     Whoever removed it (Home, a skill, a person) only ran git, and Home then has no row to end the agent from. The
@@ -411,6 +435,9 @@ def restart(entry, expected_track=None, idle=False):
                 core.lock_path("serve-restart").parent.mkdir(parents=True, exist_ok=True)
                 hold = os.open(core.lock_path("serve-restart"), os.O_CREAT | os.O_RDWR, 0o600)
                 fcntl.flock(hold, fcntl.LOCK_SH)  # restart_server waits: no server stop between the end and the start again
+                # here and not in the relay: one that started before this code would not look
+                if entry.get("state") == "idle" and (work := background(entry)):
+                    return no(f"{relay.BACKGROUND}{work}")
                 why = end_idle(entry, expected_track)
                 if why:
                     return no(why)

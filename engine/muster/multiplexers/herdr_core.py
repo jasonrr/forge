@@ -359,7 +359,7 @@ def quiet(workspace):
     """Each terminal's evidence. NotReady when one is busy or unknown: an agent not idle or done, a program other
     than a QUIET one in a shell with no agent, or anything under a terminal's shell but its foreground program and
     MCP/language servers (a job started with &, an agent's background command; under srt the harness itself is not
-    one, and neither is an idle Codex's own two: codex_idle_child). Terminals: every live one in the checkout, muster's or not (the space's own shell, a person's). None at all
+    one, and neither is an idle Codex's own children: codex_idle_child). Terminals: every live one in the checkout, muster's or not (the space's own shell, a person's). None at all
     is quiet only when no process has its cwd there, including after a failed removal is retried."""
     from .orca import cwd_pids
 

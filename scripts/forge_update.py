@@ -41,7 +41,7 @@ USAGE = ("usage: forge update [--check]\n"
          "       forge restart [home|relay] [--agents]\n"
          "  restart: web Home (home) and muster serve (relay), or the one named; relay agents keep running.\n"
          "  relay also ends each Forge Assistant that is idle: its next message opens the same chat with the new code. One that is not idle is skipped.\n"
-         "  --agents: also restart each relay agent that is idle; one that is not idle is skipped. Work an idle agent has in the background is stopped.")
+         "  --agents: also restart each relay agent that is idle; one that is not idle, or that may still work in the background, is skipped.")
 NATIVE_GIT_ACTIONS = {
     "claude": {tuple(CLAUDE_UPDATE[0][1:]), (*CLAUDE_UPDATE[1][1:], "--scope", "user")},
     "codex": {("plugin", "marketplace", "upgrade", "forge")},
@@ -1911,6 +1911,8 @@ def restart_agents(m, muster, out):
             out(f"restarted: {name})")
         elif last_line(text) == "not idle":
             out(skipped)
+        elif last_line(text).startswith("works in the background: "):
+            out(f"skipped: {name}; {last_line(text)}; run again when that is over)")
         else:
             out(f"failed: relay {id} ({last_line(text) or f'exit {status}'}); "
                 f"if it ended, start it again: muster relay restart {id}")

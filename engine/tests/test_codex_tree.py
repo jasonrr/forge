@@ -136,3 +136,50 @@ def test_herdr_reads_one_codex_under_the_wrapper_though_its_server_shares_the_fo
             herdr.quiet("w1")
     finally:
         del RUNNING[31437]
+
+
+CUA = "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/"
+REPL = f"{CUA}node_repl"
+LAUNCH = f"{CUA}node /Users/a/.codex/plugins/cache/openai-bundled/unified-computer-use/26.903.61454/scripts/launch.mjs"
+KERNEL = f"{CUA}node --experimental-vm-modules /var/folders/x/T/.tmpnawzYx/kernel.js --session-id 1"
+# Codex 0.180.0 on 2026-12-30, before its first tool call: both plugins' programs (#824)
+PLUGINS = {**IDLE, 42273: (30967, REPL), 42284: (30967, LAUNCH), 42287: (42284, REPL)}
+
+
+def test_a_plugin_program_that_holds_no_code_is_idle():
+    for pid in (42273, 42284, 42287):
+        assert multiplexers.codex_idle_child(pid, PLUGINS)
+
+
+@pytest.mark.parametrize("change, busy", [
+    ({5: (42273, KERNEL)}, 42273),  # it ran code: a timer may be left in there
+    ({5: (42287, KERNEL)}, 42287),
+    ({5: (42287, KERNEL)}, 42284),
+    ({5: (42273, KERNEL)}, 5),
+    ({5: (42284, "sleep 9")}, 42284),
+    ({42287: (1, REPL)}, 42284),  # a launcher whose node_repl has not started yet
+    ({42273: (30967, f"{REPL} x.js")}, 42273),
+    ({42273: (30967, "/Users/a/bin/node_repl")}, 42273),  # the name alone proves nothing
+    ({42273: (30967, "node_repl")}, 42273),
+    ({42273: (14429, REPL)}, 42273),  # not Codex's
+    ({6: (30967, "zsh"), 42273: (6, REPL)}, 42273),
+    ({42273: (30967, f"{CUA}node work.js")}, 42273),
+    ({42284: (30967, f"{CUA}node /Users/a/launch.mjs")}, 42284),
+    ({42284: (30967, f"{CUA}node /Users/a/launch.mjs")}, 42287),
+    ({42284: (14429, LAUNCH)}, 42287),
+])
+def test_any_other_plugin_program_is_work(change, busy):
+    assert not multiplexers.codex_idle_child(busy, {**PLUGINS, **change})
+
+
+WATCH = multiplexers.CLAUDE_WATCH + "/usr/bin/git -c core.quotePath=false fsmonitor--daemon run"
+CLAUDE = {10: (1, "node /opt/homebrew/bin/claude-agent-acp"), 11: (10, "/Users/a/.local/bin/claude --verbose"), 12: (11, WATCH),
+          13: (12, "/usr/bin/git -c core.quotePath=false fsmonitor--daemon run"), 14: (12, WATCH)}
+
+
+def test_claudes_own_file_watcher_is_no_work_and_a_lookalike_is():
+    assert all(multiplexers.claude_watcher(pid, CLAUDE) for pid in (12, 13, 14))
+    assert not multiplexers.claude_watcher(11, CLAUDE)
+    for pid, row in ((12, (11, WATCH.replace("fsmonitor--daemon run", "push"))), (12, (10, WATCH)), (13, (12, "sleep 9")),
+                     (13, (11, "git fsmonitor--daemon run"))):
+        assert not multiplexers.claude_watcher(pid, {**CLAUDE, pid: row})

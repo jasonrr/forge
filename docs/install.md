@@ -119,7 +119,7 @@ If you cannot confirm all of them, stop. Otherwise run, in the shell that has `f
 
 `restart home --agents` is refused, because `--agents` is about relay agents.
 
-A restarted relay agent keeps its chat. Work it still has in the background (a subagent, a command) is stopped. An agent that is not idle is skipped and named in the output, so that you can run the command again later. Run `--agents` in your own shell: it is refused inside an agent that muster started.
+A restarted relay agent keeps its chat. One that still works in the background (a subagent, a command), or that has a process forge cannot tell is at rest (such as a local MCP server), is skipped, and the line says what it found. An agent that is not idle is skipped and named in the output, so that you can run the command again later. Run `--agents` in your own shell: it is refused inside an agent that muster started.
 
 ## Web Home
 

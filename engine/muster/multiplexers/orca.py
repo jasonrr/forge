@@ -507,7 +507,7 @@ def owned_agent(row, kind):
 def quiet(workspace):
     """Each terminal's evidence. NotReady when one is busy or unknown: an orphaned terminal (Orca shows no agent for
     it), an agent not idle or done, a Claude process Orca shows no agent for, anything under a terminal's shell but
-    the agent, an idle Codex's own two (codex_idle_child), a nested shell or an MCP/language server, a process in the checkout outside any terminal's shell, or
+    the agent, an idle Codex's own children (codex_idle_child), a nested shell or an MCP/language server, a process in the checkout outside any terminal's shell, or
     fewer shells in the checkout than Orca has terminals (one left it, so its jobs cannot be seen). Orca shows no
     shell pid per terminal, so shells are found by working directory (lsof)."""
     path = workspace.split("::", 1)[1]

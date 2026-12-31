@@ -351,6 +351,7 @@ def restart_server(args=None):
 
 TRACK_CHANGED = "This relay changed tracks. Load the track again."
 NOT_IDLE = "not idle"
+BACKGROUND = "works in the background: "  # and what; scripts/forge_update.py reads these words
 ENDING = "the relay is ending"
 ENDED = "the agent has ended"
 OLD_SERVER_SAYS = "this muster serve runs older code than the command that asked"
@@ -489,6 +490,7 @@ class Relay:
         self.offer = None  # the one start proposed to the person: {"offer": token, "repo", "access", "brief"}
         self.launching = {}  # token -> an offer whose Start the person tapped, until Home says how it ended
         self.idle_at = time.monotonic()
+        self.rest_at = None  # the wall clock when the state last became idle: serve.background compares files with it
         self.track = None if assistant_scope else bound_track or worktree(cwd)
         self.owner = None
         self.owner_at = 0
@@ -534,7 +536,7 @@ class Relay:
         core.save_json(folder() / (self.id + ".json"), {
             "id": self.id, "pid": os.getpid(), "started": self.started, "kind": self.kind, "cwd": self.cwd,
             "session": self.session or self.load, "state": self.state, "why": self.why, "seq": len(self.events),
-            "turns": self.turns, "blank": self.load is None and not self.turn and not self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
+            "turns": self.turns, "blank": self.load is None and not self.turn and not self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(), "rest_at": self.rest_at,
             "agent_pgid": self.proc.pid if self.proc else None, "model": self.model, "mode": self.mode,
             "track": self.track, "track_version": 1, "images": True, "hook_owner": self.owner,
             **({"assistant_scope": self.assistant_scope, "review": self.assistant_review} if self.assistant_scope else {}),
@@ -549,7 +551,7 @@ class Relay:
         if new != self.state:
             self.state, self.why = new, None
             if new == "idle":
-                self.idle_at = time.monotonic()
+                self.idle_at, self.rest_at = time.monotonic(), time.time()
             self.emit("state", state=new, why=None)
             self.save()
 
@@ -1702,6 +1704,7 @@ def list_command(args):
         entry.pop("images", None)
         entry.pop("hook_owner", None)
         entry.pop("blank", None)
+        entry.pop("rest_at", None)
         entry.pop("mode", None)
     print(json.dumps({"relays": redacted(entries)}))
     return 0

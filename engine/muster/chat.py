@@ -4,6 +4,7 @@ Each agent writes its own file format; Web Home draws only the relay's events
 (design docs/decisions/2026-12-17-terminal-chat.md).
 """
 
+import datetime
 import hashlib
 import json
 import os
@@ -147,6 +148,112 @@ def children(kind, session_id, path, home=None, judged=None):
         except (OSError, ValueError):
             continue
     return sorted(out, key=lambda c: str(c[2]))
+
+
+def _over(kind, row, child):
+    """Whether this line shows the agent's turn over (True) or going on (False); None when it says neither."""
+    m = row.get("message") if isinstance(row.get("message"), dict) else {}
+    if kind == "codex":
+        p = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        return {"task_started": False, "task_complete": True, "turn_aborted": True}.get(
+            p.get("type")) if row.get("type") == "event_msg" else None
+    if kind == "claude":
+        if (row.get("type") not in ("user", "assistant") or row.get("isMeta") or row.get("isCompactSummary")
+                or row.get("isSidechain") and not child):
+            return None
+        if row["type"] == "assistant":
+            return m.get("stop_reason") in ("end_turn", "stop_sequence", "max_tokens", "refusal")
+        said = m.get("content")  # only the line's own text: a tool result can quote these words
+        texts = [b.get("text") for b in said if isinstance(b, dict)] if isinstance(said, list) else [said]
+        return any(isinstance(t, str) and t.startswith("[Request interrupted by user") for t in texts)
+    if row.get("type") != "message":
+        return None
+    # omp's child agent ends with the result of its tool `yield`
+    return (m.get("role") == "assistant" and m.get("stopReason") in ("stop", "length", "aborted", "error")
+            or child and m.get("role") == "toolResult" and m.get("toolName") == "yield")
+
+
+def _turn(kind, path, child=False):
+    """(over, time) of the newest line that says whether a turn runs, or None: no such line, or the file cannot be read."""
+    try:
+        if not path.is_file():  # an open of a pipe would never return
+            return None
+        with open(path, "rb") as f:
+            f.seek(max(0, os.fstat(f.fileno()).st_size - TAIL))
+            lines = f.read().split(b"\n")
+    except OSError:
+        return None
+    results = None  # a Claude child agent's newest line when it holds tool results: the ids they answer, and its time
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+            over = _over(kind, row, child) if isinstance(row, dict) else None
+            if over is None:
+                continue
+            content = row["message"].get("content") if kind == "claude" and child else None
+            blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+            if results:  # the line before them: a child is over once it handed its report back
+                return any(b.get("name") == "SubagentHandback" and b.get("id") in results[0] for b in blocks), results[1]
+            at = datetime.datetime.fromisoformat(row["timestamp"]).timestamp()
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+        answered = [b.get("tool_use_id") for b in blocks if b.get("type") == "tool_result"]
+        if over or not answered:
+            return over, at
+        results = answered, at
+    return None
+
+
+def _below(kind, session_id, path, since):
+    """The session files, written since then, of the session's child agents and of theirs. A Codex or omp file whose
+    first line cannot be read may be a child's, so it counts as one."""
+    root = pathlib.Path.home() / _ROOTS[kind][0]
+    if kind == "claude":  # below, too: a workflow keeps its agents in folders of its own
+        found = list((path.with_suffix("") / "subagents").rglob("agent-*.jsonl"))
+    elif kind == "codex":  # one pass over the files: children() reads the first line of each file since the parent's day
+        real, rows, found, left = root.resolve(), [], [], [session_id]
+        for p in root.glob("*/*/*/rollout-*.jsonl"):
+            if p != path and p.stat().st_mtime >= since:
+                row = _json(p, root, real)
+                meta = (row or {}).get("payload")
+                meta = meta if isinstance(meta, dict) else {}
+                rows.append((session_id if row is None else meta.get("parent_thread_id"), meta.get("id"), p))
+        while left:
+            parent = left.pop()
+            below = [row for row in rows if row[0] == parent]
+            rows = [row for row in rows if row[0] != parent]  # each file once, so a loop of parents ends
+            found += [p for _, _, p in below]
+            left += [id for _, id, _ in below if id]
+    else:
+        found, left = [], [path]
+        while left:
+            for p in left.pop().with_suffix("").glob("*.jsonl"):
+                row = _json(p, root, root.resolve())
+                if row is None or row.get("type") in ("title", "session"):  # omp keeps other files here too
+                    found.append(p)
+                    left.append(p)
+    return [p for p in found if p.stat().st_mtime >= since]
+
+
+def working(kind, session_id, since, idle):
+    """What the agent still does after its turn ended at idle, from its own session files, or None: a turn it started by
+    itself (Claude does when its background command ends), or a child agent whose turn is not over. since: when the
+    agent's process started; an older child file is of an earlier process. What cannot be read counts as work. pi's
+    child agents are processes of their own, so the caller sees them."""
+    if kind not in _ROOTS:
+        return None
+    path = find(kind, session_id)
+    turn = _turn(kind, path) if path else None
+    if turn is None:
+        return "its session file does not say whether it works"
+    if not turn[0] and turn[1] > idle:
+        return "a turn it started by itself"
+    try:
+        if kind != "pi" and any(not (_turn(kind, p, child=True) or (False,))[0] for p in _below(kind, session_id, path, since)):
+            return "a subagent"
+    except OSError:
+        return "its subagents' files cannot be read"
+    return None
 
 
 def _said(text):
