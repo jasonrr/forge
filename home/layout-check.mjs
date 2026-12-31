@@ -51,16 +51,27 @@ const FILES = {
 const LONG = "A backlog title that runs on and on so that it has to wrap on a phone and still keep its margin, and then goes past one hundred and twenty characters";
 const issue = (number, title, labels) => ({ number, title, url: "https://github.com/o/forge/issues/" + number, createdAt: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })), author: null, body: "" });
 
+const CLOSE = [775, 389, 87, 211].map((number, i) => ({ repo: "o/forge", action: "close", number, titleBefore: i % 2 ? "[p3] Stop a run" : "[p2] " + LONG + (i ? "" : " " + "averylongunbrokenword".repeat(8)) }));
+const CARDS = [
+  { kind: "request", request: "2-1", tool: { kind: "issues" }, changes: CLOSE },
+  { kind: "request", request: "2-2", tool: { kind: "issues" }, changes: CLOSE }, { kind: "request-ended", request: "2-2", how: "allowed" },
+  { kind: "request", request: "2-3", tool: { kind: "issues" }, changes: CLOSE }, { kind: "request-ended", request: "2-3", how: "denied" },
+  { kind: "issue-results", results: [{ repo: "o/forge", number: 775, action: "close", ok: true, text: "Applied" }, { repo: "o/forge", number: 87, action: "close", ok: false, text: "The issue changed after the preview, so nothing was written. Review it again." }] },
+  { kind: "request", request: "2-4", tool: { kind: "worker_message", title: "Keep the page size." }, repo: "o/forge", card: "c7" },
+  { kind: "request", request: "2-5", tool: { kind: "worker_message", title: "Run the tests." }, repo: "o/forge", card: "c7" }, { kind: "request-ended", request: "2-5", how: "allowed" },
+  { kind: "request", request: "2-6", tool: { title: "Which repository?" }, options: [{ name: LONG, kind: "allow_once" }, { name: "o/other", kind: "allow_once" }] },
+].map((line, i) => JSON.stringify({ n: 5 + i, at: 1, ...line }));
+
 function build(png, dir) {
   const st = fakeStream(chatOf(png)), slow = { open: null }, hooks = {}, down = new Set(); // down: the places that are off (terminal, forge); slow.open: ends the engine command that a tap walk holds; hooks.onChange: what a watched file's change does; hooks.hold: a promise that GET /events waits for
-  const assistant = { enabled: true, state: {}, review: null, streams: [], sent: [], ended: null }; // ended: the line that ends the proposed start
+  const assistant = { enabled: true, state: {}, review: null, streams: [], sent: [], ended: null, cards: [] }; // ended: the line that ends the proposed start; cards: more lines, one for each kind and state of a card
   const lines = (id) => {
     const title = id === "assistant-general" ? "General test results" : "Run test results";
     const issues = JSON.stringify({ n: 4, at: 1, kind: "request", request: "1-2", tool: { kind: "issues" }, changes: [
       { repo: "o/forge", action: "create", title: "Search does not open", related: [{ kind: "issue", title: "Search bug", state: "OPEN", number: 9 }] },
       { repo: "o/forge", action: "edit", number: 7, add_labels: ["bug"] }] });
     const offer = JSON.stringify({ n: 2, at: 1, kind: "offer", offer: "1-1", repo: "o/forge", access: null, brief: "Add a search to the list\nKeep the page size.\nSee " + "averylongunbrokenword".repeat(8) + "\nInclude empty results." });
-    return [upd(1, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "**" + title + "**\n\n- Passed: setup retained its provider.\n- Skipped: signed-in browser." } }), ...(id === "assistant-general" ? [offer, ...(assistant.ended ? [assistant.ended] : []), issues] : [])];
+    return [upd(1, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "**" + title + "**\n\n- Passed: setup retained its provider.\n- Skipped: signed-in browser." } }), ...(id === "assistant-general" ? [offer, ...(assistant.ended ? [assistant.ended] : []), issues, ...assistant.cards] : [])];
   };
   const assistantCommand = (args) => {
     const [area, op, target, message] = args;
@@ -545,6 +556,22 @@ async function main() {
       await run("document.querySelector('.chat .offer')?.scrollIntoView({ block: 'center' })");
       if (shots) writeFileSync(join(shots, "offer-started-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       a.ended = null;
+      a.cards = CARDS;
+      await send("Page.navigate", { url: base + "/assistant" });
+      await need("Every Assistant card at " + width, "document.querySelectorAll('.chat .paper').length === 9 && document.querySelector('.chat').textContent.includes('1 of 2 applied')");
+      // Text and controls of a card stay 8 px or more inside each edge.
+      lines.push(...(await run(`[...document.querySelectorAll('.chat .paper')].flatMap((card) => {
+        const box = card.getBoundingClientRect(), walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT), rects = [...card.querySelectorAll('button, input, a')].map((n) => n.getBoundingClientRect());
+        for (let n; (n = walk.nextNode());) if (n.data.trim()) { const range = document.createRange(); range.selectNodeContents(n); rects.push(...range.getClientRects()); }
+        const gap = Math.min(...rects.filter((r) => r.width && r.height).flatMap((r) => [r.left - box.left, box.right - r.right, r.top - box.top, box.bottom - r.bottom]));
+        return gap >= 8 ? [] : ["Card content " + Math.round(gap) + " px from its edge at " + innerWidth + ": " + card.textContent.trim().slice(0, 40)];
+      })`)));
+      await need("Assistant cards fit at " + width, "document.documentElement.scrollWidth <= innerWidth");
+      if (shots) for (const [i, name] of ["offer", "issues", "batch", "approved", "cancelled", "applied", "worker", "allowed", "question"].entries()) {
+        await run("document.querySelectorAll('.chat .paper')[" + i + "]?.scrollIntoView({ block: 'center' })");
+        writeFileSync(join(shots, "card-" + name + "-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      }
+      a.cards = [];
       await need("No filtering in Assistant at " + width, "!document.querySelector('.hfilter, .hlist') && [...document.querySelectorAll('[data-start]')].some(n=>n.checkVisibility())");
       await run("[...document.querySelectorAll('[data-start]')].find(n=>n.checkVisibility())?.click()");
       await need("Start is separate at " + width, "!!document.querySelector('.assistant-page') && !!document.querySelector('form.start')");
