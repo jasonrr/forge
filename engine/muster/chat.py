@@ -176,6 +176,8 @@ def _over(kind, row, child):
 def _turn(kind, path, child=False):
     """(over, time) of the newest line that says whether a turn runs, or None: no such line, or the file cannot be read."""
     try:
+        if not path.is_file():  # an open of a pipe would never return
+            return None
         with open(path, "rb") as f:
             f.seek(max(0, os.fstat(f.fileno()).st_size - TAIL))
             lines = f.read().split(b"\n")
@@ -203,8 +205,8 @@ def _turn(kind, path, child=False):
 
 
 def _below(kind, session_id, path, since):
-    """The session files, written since then, of the session's child agents and of theirs. A Codex file whose first
-    line cannot be read may be a child's, so it counts as one."""
+    """The session files, written since then, of the session's child agents and of theirs. A Codex or omp file whose
+    first line cannot be read may be a child's, so it counts as one."""
     root = pathlib.Path.home() / _ROOTS[kind][0]
     if kind == "claude":  # below, too: a workflow keeps its agents in folders of its own
         found = list((path.with_suffix("") / "subagents").rglob("agent-*.jsonl"))
@@ -225,9 +227,11 @@ def _below(kind, session_id, path, since):
     else:
         found, left = [], [path]
         while left:
-            below = [p for _, _, p in children(kind, session_id, left.pop())]
-            found += below
-            left += below
+            for p in left.pop().with_suffix("").glob("*.jsonl"):
+                row = _json(p, root, root.resolve())
+                if row is None or row.get("type") in ("title", "session"):  # omp keeps other files here too
+                    found.append(p)
+                    left.append(p)
     return [p for p in found if p.stat().st_mtime >= since]
 
 

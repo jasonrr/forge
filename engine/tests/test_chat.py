@@ -526,6 +526,9 @@ def test_working_sees_a_claude_child_agent_until_it_hands_back(home):
     _put(child, "")
     assert _works("claude") == "a subagent"  # nothing written yet
     child.unlink()
+    os.mkfifo(child)
+    assert _works("claude") == "a subagent"  # and it does not wait for the pipe
+    child.unlink()
     _rows(child.parent / "workflows/wf_1/agent-b.jsonl", *last("Bash"))
     assert _works("claude") == "a subagent"
 
@@ -566,4 +569,7 @@ def test_working_reads_pi_and_omp_and_an_unreadable_session_is_work(home):
     _rows(child, title, _pi_row(11, "toolResult", toolName="bash"))
     assert _works("omp") == "a subagent"
     _rows(child, title, _pi_row(11, "toolResult", toolName="yield"))
+    _rows(child.with_name("changes.jsonl"), {"type": "change"})
     assert _works("omp") is None
+    _put(child.with_suffix("") / "Below.jsonl", '{"type": "ti')
+    assert _works("omp") == "a subagent"
