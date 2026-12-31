@@ -4,7 +4,6 @@ Each agent writes its own file format; Web Home draws only the relay's events
 (design docs/decisions/2026-12-17-terminal-chat.md).
 """
 
-import contextlib
 import datetime
 import hashlib
 import json
@@ -164,7 +163,9 @@ def _over(kind, row, child):
             return None
         if row["type"] == "assistant":
             return m.get("stop_reason") in ("end_turn", "stop_sequence", "max_tokens", "refusal")
-        return "[Request interrupted by user" in json.dumps(m.get("content"))
+        said = m.get("content")  # only the line's own text: a tool result can quote these words
+        texts = [b.get("text") for b in said if isinstance(b, dict)] if isinstance(said, list) else [said]
+        return any(isinstance(t, str) and t.startswith("[Request interrupted by user") for t in texts)
     if row.get("type") != "message":
         return None
     # omp's child agent ends with the result of its tool `yield`
@@ -194,7 +195,7 @@ def _turn(kind, path, child=False):
             at = datetime.datetime.fromisoformat(row["timestamp"]).timestamp()
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             continue
-        answered = {b.get("tool_use_id") for b in blocks if b.get("type") == "tool_result"}
+        answered = [b.get("tool_use_id") for b in blocks if b.get("type") == "tool_result"]
         if over or not answered:
             return over, at
         results = answered, at
@@ -202,24 +203,31 @@ def _turn(kind, path, child=False):
 
 
 def _below(kind, session_id, path, since):
-    """The session files, written since then, of the session's child agents and of theirs."""
-    if kind == "codex":  # one pass over the files: children() reads the first line of each file since the parent's day
-        root = pathlib.Path.home() / _ROOTS[kind][0]
-        real, rows, found, new = root.resolve(), [], [], {session_id}
+    """The session files, written since then, of the session's child agents and of theirs. A Codex file whose first
+    line cannot be read may be a child's, so it counts as one."""
+    root = pathlib.Path.home() / _ROOTS[kind][0]
+    if kind == "claude":  # below, too: a workflow keeps its agents in folders of its own
+        found = list((path.with_suffix("") / "subagents").rglob("agent-*.jsonl"))
+    elif kind == "codex":  # one pass over the files: children() reads the first line of each file since the parent's day
+        real, rows, found, left = root.resolve(), [], [], [session_id]
         for p in root.glob("*/*/*/rollout-*.jsonl"):
-            with contextlib.suppress(OSError):
-                meta = (p != path and p.stat().st_mtime >= since and _json(p, root, real) or {}).get("payload")
-                if isinstance(meta, dict) and meta.get("parent_thread_id"):
-                    rows.append((meta["parent_thread_id"], meta.get("id"), p))
-        while new:
-            found += [p for parent, _, p in rows if parent in new]
-            new = {id for parent, id, _ in rows if parent in new}
-        return found
-    found, left = [], [path]
-    while left:
-        below = [p for _, _, p in children(kind, session_id, left.pop())]
-        found += below
-        left += below if kind == "omp" else []  # Claude keeps every child in one folder
+            if p != path and p.stat().st_mtime >= since:
+                row = _json(p, root, real)
+                meta = (row or {}).get("payload")
+                meta = meta if isinstance(meta, dict) else {}
+                rows.append((session_id if row is None else meta.get("parent_thread_id"), meta.get("id"), p))
+        while left:
+            parent = left.pop()
+            below = [row for row in rows if row[0] == parent]
+            rows = [row for row in rows if row[0] != parent]  # each file once, so a loop of parents ends
+            found += [p for _, _, p in below]
+            left += [id for _, id, _ in below if id]
+    else:
+        found, left = [], [path]
+        while left:
+            below = [p for _, _, p in children(kind, session_id, left.pop())]
+            found += below
+            left += below
     return [p for p in found if p.stat().st_mtime >= since]
 
 

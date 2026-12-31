@@ -351,8 +351,8 @@ def background(entry):
             if not (adapter and depth == 1 and multiplexers.runs(command.split(), kind))
             and not multiplexers.codex_idle_child(pid, table) and not multiplexers.claude_watcher(pid, table)]
     if busy:  # the deepest one names the work: the ones above it are shells
-        return " ".join(redact.secrets(max(busy)[2]).split())[:80]
-    return chat.working(kind, entry.get("session"), since, entry["at"])
+        return " ".join(redact.display(max(busy)[2]).split())[:80]
+    return chat.working(kind, entry.get("session"), since, entry.get("rest_at") or entry["at"])  # at: older code, and any later save moves it
 
 
 def end_removed(now=None):

@@ -287,6 +287,7 @@ def one_turn(repo, kind="claude"):
     ((12, (11, "/bin/zsh -c sleep 45; touch late.txt")), "/bin/zsh -c sleep 45; touch late.txt"),
     ((12, (11, "node /x/foo-mcp")), "node /x/foo-mcp"),  # a helper's name does not say that it rests
     ((12, (11, f"curl -H {TOKEN}")), "curl -H [redacted]"),
+    ((12, (11, "sleep 9 \x1b]52;c;eA==\x07x")), "sleep 9 \\x1b]52;c;eA==\\x07x"),  # no control character reaches the person's terminal
 ])
 def test_restart_idle_keeps_a_relay_whose_agent_left_a_process(world, repo, monkeypatch, row, what):
     id = one_turn(repo)

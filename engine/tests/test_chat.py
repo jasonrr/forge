@@ -513,8 +513,21 @@ def test_working_sees_a_claude_child_agent_until_it_hands_back(home):
     assert _works("claude") is None
     _rows(child, *last("Bash"), {**_claude_row(13, "assistant", [], "end_turn"), "isSidechain": True})
     assert _works("claude") is None
+    quoted = last("Bash")
+    quoted[1]["message"]["content"][0]["content"] = "[Request interrupted by user]"  # it read a file with these words
+    _rows(child, *quoted)
+    assert _works("claude") == "a subagent"
+    _rows(child, {**_claude_row(12, "user", [{"type": "text", "text": "[Request interrupted by user]"}]), "isSidechain": True})
+    assert _works("claude") is None
+    odd = last("Bash")
+    odd[1]["message"]["content"][0]["tool_use_id"] = {}
+    _rows(child, *odd)
+    assert _works("claude") == "a subagent"
     _put(child, "")
     assert _works("claude") == "a subagent"  # nothing written yet
+    child.unlink()
+    _rows(child.parent / "workflows/wf_1/agent-b.jsonl", *last("Bash"))
+    assert _works("claude") == "a subagent"
 
 
 def test_working_sees_a_codex_child_agent_and_its_own_child(home):
@@ -531,6 +544,11 @@ def test_working_sees_a_codex_child_agent_and_its_own_child(home):
     assert _works("codex") == "a subagent"
     _rows(two, meta["C2"], _event(5, "task_started"), _event(6, "turn_aborted"))
     assert _works("codex") is None
+    for id, parent in (("S", "S"), ("C1", "C2"), ({}, {})):  # a loop of parents ends, and an odd value is nobody's
+        _rows(other, json.loads(_meta(id, parent=parent)), _event(6, "task_complete"))
+        assert _works("codex") is None
+    _put(other, '{"type": "session_meta"')  # its first line cannot be read: it may be a child
+    assert _works("codex") == "a subagent"
 
 
 def test_working_reads_pi_and_omp_and_an_unreadable_session_is_work(home):
