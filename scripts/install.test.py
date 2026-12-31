@@ -2007,6 +2007,9 @@ def update_repo(updater):
         base = Path(tmp).resolve()
         home = base / "home"
         home.mkdir()
+        # git's automatic maintenance runs on after the command ends and packs a scratch repository while a test copies
+        # it: two objects whose ids start with 17 are enough. gc.auto=0 does not stop it.
+        (home / ".gitconfig").write_text("[maintenance]\n\tauto = false\n")
         clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         clean_env.update(HOME=str(home), XDG_CONFIG_HOME=str(home), GIT_CONFIG_NOSYSTEM="1",
                          GIT_AUTHOR_NAME="Forge Test", GIT_AUTHOR_EMAIL="test@example.invalid",
@@ -2051,6 +2054,19 @@ def update_repo(updater):
                     return super().run(argv, timeout=timeout, cwd=cwd)
 
             yield Scratch(), remote, git
+
+
+@test
+def update_repo_runs_no_background_maintenance():
+    with update_repo(load_updater()) as (_, remote, git):
+        trace = remote.parent / "trace"
+        for name, text in (("a", "32"), ("b", "119")):  # two blobs with ids that start with 17: git would repack here
+            (remote / name).write_text(text)
+            assert git(remote, "hash-object", name).startswith("17"), name
+        git(remote, "add", ".")
+        with patch.dict(os.environ, GIT_TRACE2_EVENT=str(trace)):
+            git(remote, "commit", "-qm", "two objects in 17")
+        assert '"commit"' in trace.read_text() and '"maintenance"' not in trace.read_text()
 
 
 def update_commit(path, git, file="incoming"):
