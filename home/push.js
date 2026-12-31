@@ -58,7 +58,8 @@ export function makePush({ dir, origin, waiting, post = fetch, now = Date.now, l
   const readKey = () => JSON.parse(readFileSync(keyFile, "utf8"));
   let jwk;
   try { jwk = readKey(); } catch (e) {
-    if (e.code !== "ENOENT") throw e; // a new key would lose every device: a damaged one is said, not replaced
+    if (e.code !== "ENOENT" && statSync(keyFile).size) throw e; // a new key would lose every device: a damaged one is said, not replaced
+    if (e.code !== "ENOENT") rmSync(keyFile); // empty: the first write was cut off, so no device has it
     try { writeFileSync(keyFile, JSON.stringify(generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ format: "jwk" })), { mode: 0o600, flag: "wx" }); } catch (w) { if (w.code !== "EEXIST") throw w; }
     jwk = readKey();
   }
@@ -97,11 +98,13 @@ export function makePush({ dir, origin, waiting, post = fetch, now = Date.now, l
     if (!mark(w.id, d.device)) return; // before the send: a crash can lose one, and never repeats one
     if (await deliver(d, messageOf("Forge needs you", BODY[w.kind], `${origin}/request?id=${w.id}`)) === "unsent") rmSync(join(sent, `${w.id}-${d.device}`), { force: true }); // the next look tries again
   };
-  let before = new Set(), looking = null, timer = null;
+  let before = new Set(), looking = null, timer = null, blind = false;
   const look = async () => {
     if (!mine().length) { before = new Set(); return; } // no device: the engine is not asked
     const found = await waiting();
-    if (!found) return;
+    if (!found && !blind) log("push: the engine does not say what waits: no notification is sent until it does");
+    blind = !found;
+    if (blind) return;
     const due = found.filter((w) => before.has(w.id)); // two looks in a row: an answer given at once rings nothing
     const ids = new Set(found.map((w) => w.id));
     before = ids;

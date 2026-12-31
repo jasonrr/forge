@@ -206,38 +206,57 @@ def waiting():
     def add(rid, kind, card, request=None):
         found.append({"id": rid, "kind": kind, "run_card": card, "request": request})
 
-    found, asked, builds = [], set(), set()
+    found, asked, merging, held = [], set(), set(), set()
     for req in decisions.open_requests(orchestrated=True):
         card, kind = req["run_card"], req["kind"]
         dialog = kind in ("question", "permission") and not req.get("release")
         if dialog:
             asked.add(card)  # also one that is held, or answered and not delivered yet: its session still says asking
-        elif kind == "build" and not (decisions.unready(req) or {}).get("stuck"):
-            builds.add(card)  # its merge tells the person, now or when its checks end; a stuck one does not, so a wait does
-        if req["status"] != "open" or req.get("holder") or req.get("questions") and not slots(req) or stopping.cancelled(card):
+        if req["status"] != "open" or req.get("questions") and not slots(req) or stopping.cancelled(card):
             continue
-        if dialog:
+        if dialog and not req.get("holder"):
             add(req["id"], kind, card, req["id"])
-        elif (kind == "build" and "merge" in (req.get("actions") or []) and (req.get("rule") or {}).get("state") != "wait"
-                and decisions.unready(req) is None and not unread(req)):
-            add(track.fingerprint("merge", [req.get("pr"), sent_back(card)])[:16], "merge", card, req["id"])
+        elif kind == "build" and "merge" in (req.get("actions") or []):
+            stop = decisions.unready(req)
+            if req.get("holder") or (req.get("rule") or {}).get("state") == "wait":
+                held.add(card)  # somebody else merges it
+            elif stop is None or not stop["stuck"]:
+                merging.add(card)  # it tells the person, now or when its checks end; a stuck one does not
+                if stop is None and not unread(req):
+                    add(track.fingerprint("merge", [req.get("pr"), sent_back(card)])[:16], "merge", card, req["id"])
     now = time.time()
     for card, rec, _ in status.records():
-        if not track.is_ours(rec) or card in asked:
+        if not track.is_ours(rec) or stopping.cancelled(card):
             continue
         for session in track.sessions(card):  # the files first: track.answer asks git, and most runs ask nothing
             ask = session.get("ask") or {}
-            if session.get("state") != "asking" or session.get("gone") or ask.get("held"):
-                continue  # held: it has, or had, a request of its own
-            if track.answer(rec, now, only=session.get("session"))["state"] != "asking":
+            asks = [(a, a.get("at")) for a in (session.get("helper_asks") or {}).values()]  # each helper's own dialog
+            if session.get("state") == "asking" and not (ask.get("helper") or ask.get("held") or card in asked):
+                asks.append((ask, session.get("ask_opened")))  # held: it has, or had, a request of its own
+            if not asks or session.get("gone") or track.answer(rec, now, only=session.get("session"))["state"] != "asking":
                 continue
-            stamp = ask.get("at") if ask.get("helper") else session.get("ask_opened")
-            add(track.fingerprint("waiting", [card, session.get("session"), stamp])[:16],
-                "permission" if ask.get("kind") == "approval" else "question", card)
-    for wait in blocked():
-        if wait["block_kind"] == "needs_input" and ID.fullmatch(wait["card"]) and wait["run_card"] not in asked | builds:
-            add(wait["card"], "wait", wait["run_card"])
+            for one, stamp in asks:
+                add(track.fingerprint("waiting", [card, session.get("session"), stamp])[:16],
+                    "permission" if one.get("kind") == "approval" else "question", card)
+    waits = {w["id"]: w for w in decisions.waits()}
+    for row in blocked():
+        wait = waits.get(row["card"])
+        if not wait or not ID.fullmatch(wait["id"]):
+            continue
+        card = wait["run_card"]
+        if (card in asked | merging or stopping.cancelled(card) or told(wait)
+                or card in held and wait.get("opened") in ("idle", "step", "build")):  # the agent only finished its turn
+            continue
+        add(wait["id"], "wait", card)
     return found
+
+
+def told(wait):
+    """Whether the wait began while a question or a permission request of the run was open: that request told the person.
+    The wait outlives it, until the agent's next event."""
+    return any(r["created_at"] <= wait.get("created_at", 0) <= r["audit"][-1]["at"]
+               for kind in ("question", "permission") for r in decisions.for_run_card(wait["run_card"], kind)
+               if not r.get("release"))
 
 
 def sent_back(card):

@@ -726,7 +726,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (release) return releaseApp(req);
     if ((method === "GET" && ["/api/settings", "/api/settings/repo"].includes(path)) || (method === "POST" && path === "/settings")) {
       const json = (data) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(data) });
-      const run = async () => { const r = await config.api(req); return json(path === "/api/settings" && !r.error ? { ...r, push: push && { key: push.key, origin: push.origin } } : r); };
+      const run = async () => { const r = await config.api(req); return json(path === "/api/settings" && !r.error ? { ...r, push: push && { key: push.key ?? null, origin: push.origin } } : r); };
       return method === "GET" ? run() : act(run, (error) => json({ ok: false, error }));
     }
     // Notifications on this device (push.js). A device is kept only for the address that a notification opens, so the local port refuses it.
@@ -734,7 +734,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const json = (data) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(data) }), sub = subscriptionOf(form);
       if (!push || req.headers.origin !== push.origin) return json({ ok: false, said: "Open Home at its Tailscale address first." });
       if (!sub) return json({ ok: false, said: "This browser gave no Apple push address." });
-      if (path === "/push/test") return json({ ok: true, sent: await push.test(sub.endpoint) });
+      if (path === "/push/test") {
+        const sent = await push.test(sub.endpoint);
+        return json({ ok: true, sent: sent === "accepted" && !(await waiting()) ? "blind" : sent });
+      }
       if (path === "/push/on") { push.on(sub); push.look(); } else push.off(sub.endpoint);
       return json({ ok: true });
     }
@@ -1458,7 +1461,7 @@ export function linksOf(argv) {
 
 export async function serve({ port, allow = [], origin, app, multiplexer, links = [], name = "", push = null }) {
   if (!app) {
-    if (allow.length) try { push = makePush({ dir: join(homedir(), ".forge/push"), origin, waiting: waitingOf(run) }); } catch (e) { process.stderr.write(`Notifications are off: ${e.message}\n`); }
+    if (allow.length) try { push = makePush({ dir: join(homedir(), ".forge/push"), origin, waiting: waitingOf(run) }); } catch (e) { process.stderr.write(`Notifications are off: ${e.message}\n`); push = { origin: null, start() {}, stop() {} }; } // Settings says it: no key
     uploadsDir().then(({ dir }) => dir && sweep(dir)).catch(() => {}); // old pictures go; a failure stops nothing
     const A = nodeAdapter({ muxes: muxes(multiplexer, run, process.env) }); const core = createLoader(A);
     await pickTerminal(A); // before the first request, so none opens an agent in the wrong program

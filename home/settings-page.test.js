@@ -84,6 +84,7 @@ test("the notifications row says why this browser cannot, or offers Turn on", as
   const why = (over, p = push) => { const d = deviceOf(p, { origin: "https://m.example", manager: {}, permission: "default", phone: false, standalone: false, ...over }); return d.can ? "can" : d.why; };
   assert.equal(why({}), "can");
   assert.match(why({}, null), /^Set up access from other devices first/);
+  assert.match(why({}, { key: null, origin: null }), /^Home cannot read its notification files/);
   assert.match(why({ origin: "http://127.0.0.1:8801" }), /^Open Home at its Tailscale address/);
   assert.match(why({ manager: undefined, phone: true }), /^Add Home to the Home Screen first/);
   assert.match(why({ manager: undefined, phone: true, standalone: true }), /iOS 18\.4/);

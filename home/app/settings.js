@@ -86,6 +86,7 @@ function bots(list, repos, edit) {
 // The row "Notifications on this device". device: what this browser can do, from deviceOf; note: what the last tap did.
 export function deviceOf(push, { origin, manager, permission, phone, standalone }) {
   if (!push) return { why: "Set up access from other devices first (below). A notification needs an address that your devices can open." };
+  if (!push.key) return { why: "Home cannot read its notification files on this machine. Its error log says why." };
   if (origin !== push.origin) return { why: "Open Home at its Tailscale address to turn this on. A tap on a notification opens that address.", href: push.origin + "/settings?section=home" };
   if (!manager) return { why: phone && !standalone ? "Add Home to the Home Screen first: tap Share, then Add to Home Screen. Then open it there." : phone ? "This iPhone needs iOS 18.4 or later." : "This browser cannot do this. Use Safari on a Mac, or Home on the Home Screen of an iPhone." };
   if (permission === "denied") return { why: "Safari blocks notifications from Home. Allow them in the device’s settings, under Notifications." };
@@ -93,7 +94,7 @@ export function deviceOf(push, { origin, manager, permission, phone, standalone 
 }
 // has: the key of the browser's subscription, as bytes; a browser that does not tell it is believed.
 export const sameKey = (has, key) => !has || btoa(String.fromCharCode(...new Uint8Array(has))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") === key;
-const SENT = { accepted: "Test sent. It can take a few seconds.", gone: "Apple no longer knows this device. Turn it on again.", unsent: "Not sent: Apple could not be reached. Try again.", refused: "Not sent: Apple refused it. Turn this off and on again.", unknown: "Apple did not answer. The test can still come." };
+const SENT = { blind: "Test sent. But Home cannot read what waits for you, so nothing else comes. Update Forge on this machine.", accepted: "Test sent. It can take a few seconds.", gone: "Apple no longer knows this device. Turn it on again.", unsent: "Not sent: Apple could not be reached. Try again.", refused: "Not sent: Apple refused it. Turn this off and on again.", unknown: "Apple did not answer. The test can still come." };
 const pushRow = ({ device, on, said, busy }, act) => html`<div class="setting push"><span>Notifications on this device<small>${device.why ?? (on ? "On. To answer, Tailscale must be on. If your Mac also shows iPhone notifications, you can get two."
     : "Get told when an agent asks you something or a pull request is ready to merge. The message shows no code, question or repo name. To answer, Tailscale must be on.")}</small><small role="status">${said}</small></span>
   <span class="sbtns">${device.href ? link(device.href, "Open") : on ? html`${button("Send a test", () => act("test"), false, busy)}${button("Turn off", () => act("off"), false, busy)}` : button("Turn on", () => act("on"), false, busy || !device.can)}</span></div>`;

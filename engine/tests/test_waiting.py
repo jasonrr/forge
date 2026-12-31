@@ -105,6 +105,17 @@ def test_a_helpers_dialog_waits_once(card, waiting, monkeypatch):
     assert waiting() == [first], "the parent's own work is no new dialog"
 
 
+def test_each_open_dialog_waits_also_beside_a_question_that_does_not_hold_the_agent(card, waiting, monkeypatch):
+    now = time.time()
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go", at=now - 20)
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input={}, at=now - 15)
+    [question] = waiting()
+    hook(monkeypatch, card, "ask", at=now - 10, **HELPER_ASK)
+    assert sorted(w["kind"] for w in waiting()) == ["permission", "question"] and question in waiting()
+    hook(monkeypatch, card, "ask", at=now - 9, **{**HELPER_ASK, "agent_id": "another"})
+    assert len({w["id"] for w in waiting()}) == 3
+
+
 def test_a_held_dialog_is_its_request_and_nothing_more_once_that_ended(card, waiting, monkeypatch):
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="go")
     track.hooked({"card": card["card"], "worktree": card["cwd"]}, "ask",
@@ -170,6 +181,23 @@ def test_a_wait_rings_when_the_runs_merge_is_stuck_and_not_while_its_checks_run(
     monkeypatch.setattr(decisions, "unready", lambda *a, **k: stop)
     assert [(w["id"], w["kind"]) for w in waiting()] == [(wait, "wait")]
     stop = {**stop, "stuck": False}
+    assert waiting() == []
+
+
+@pytest.mark.parametrize("opened,rings", [("asked", True), ("conflicts", True), ("idle", False)])
+def test_a_wait_beside_a_merge_that_a_rule_makes_rings_when_the_agent_asks(home, waiting, opened, rings):
+    stored.make("t_1", {"repo": "o/r", "launch": {"branch": "b"}, "card": "t_1"}, "asking")
+    stored.wait("t_1", opened=opened)
+    build(rule={"state": "wait"})
+    assert [w["kind"] for w in waiting()] == ["wait"] * rings
+
+
+def test_a_wait_that_began_under_a_permission_request_rings_no_second_time_after_the_answer(home, waiting):
+    stored.make("t_1", {"repo": "o/r", "launch": {"branch": "b"}, "card": "t_1"}, "asking")
+    rid = request("permission")["id"]
+    stored.wait("t_1")
+    assert [w["id"] for w in waiting()] == [rid]
+    decisions.transition(rid, ("open",), "done", outcome="Allowed")
     assert waiting() == []
 
 

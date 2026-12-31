@@ -81,7 +81,8 @@ test("a read that fails is not an empty list", async () => {
   const s = make();
   await on(s);
   s.list = [ask(A)]; await s.looks(1);
-  s.list = null; await s.looks(1);
+  s.list = null; await s.looks(2);
+  assert.equal(s.said.length, 1, "said once");
   s.list = [ask(A)];
   assert.equal(await s.looks(1), 1);
 });
@@ -140,6 +141,8 @@ test("the files are private, the key is kept, and a damaged key is not replaced"
   for (const d of ["", "devices", "sent"]) assert.equal(statSync(join(s.dir, d)).mode & 0o777, 0o700);
   for (const f of ["vapid.json", ...readdirSync(join(s.dir, "devices")).map((x) => "devices/" + x)]) assert.equal(statSync(join(s.dir, f)).mode & 0o777, 0o600);
   assert.equal(s.open().key, s.push.key);
+  writeFileSync(join(s.dir, "vapid.json"), "");
+  assert.ok(s.open().key, "a first write that was cut off");
   writeFileSync(join(s.dir, "vapid.json"), "{");
   assert.throws(() => s.open());
 });

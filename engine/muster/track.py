@@ -582,6 +582,8 @@ def noted(card):
     from . import decisions
 
     try:
+        if not is_ours(runs.load(card)):
+            return
         for req in decisions.open_requests(orchestrated=True):
             if req.get("run_card") == card and req.get("kind") == "build" and req.get("status") == "open":
                 decisions.update(req["id"], noted=(req.get("noted") or 0) + 1, noted_at=time.time())
@@ -737,7 +739,6 @@ def reply(args):
     pane = target["address"]["pane"]
 
     def taken():
-        noted(run["card"])
         # the person answered a no-wait question with this message: the row stops asking now, not when a busy agent
         # reads it (#973)
         if target.get("state") == "asking":
@@ -745,6 +746,7 @@ def reply(args):
                 answered(run["card"], target)
             except (OSError, ValueError) as error:  # the message was sent: a record that cannot be written never unsays it
                 core.log("track", f"{args.card} reply: {' '.join(str(error).split())}")
+        noted(run["card"])  # last: answered() stamps the session, and only an event of the agent may be later
 
     inbox = by_inbox(target)
     if inbox:

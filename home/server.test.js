@@ -1583,13 +1583,14 @@ test("a notification whose question is over says so on Home; with no answer from
 
 test("a device is turned on, tested and off only at the address that its notifications open", async () => {
   const f = fakeCore(); seed(f);
-  const did = [], origin = "https://m.example.ts.net:8802";
+  const did = [], origin = "https://m.example.ts.net:8802"; let list = [];
   const push = { key: "K", origin, on: (s) => did.push(["on", s.endpoint]), off: (e) => did.push(["off", e]), test: async (e) => { did.push(["test", e]); return "accepted"; }, look: () => did.push(["look"]) };
   const keys = createECDH("prime256v1").generateKeys().toString("base64url"), endpoint = "https://web.push.apple.com/a";
-  const tap = async (what, { app = mk(f, { push }), from = origin, form = {} } = {}) => JSON.parse((await app({ ...POSTJ("/push/" + what, { endpoint, p256dh: keys, auth: "A".repeat(22), ...form }), headers: { origin: from } })).body);
+  const tap = async (what, { app = mk(f, { push, waiting: async () => list }), from = origin, form = {} } = {}) => JSON.parse((await app({ ...POSTJ("/push/" + what, { endpoint, p256dh: keys, auth: "A".repeat(22), ...form }), headers: { origin: from } })).body);
   assert.deepEqual(await tap("on"), { ok: true });
   assert.deepEqual(await tap("test"), { ok: true, sent: "accepted" });
   assert.deepEqual(await tap("off"), { ok: true });
+  list = null; assert.equal((await tap("test")).sent, "blind", "it arrives, and nothing real would"); did.pop();
   const right = [["on", endpoint], ["look"], ["test", endpoint], ["off", endpoint]];
   assert.deepEqual(did, right);
   for (const o of [{ from: "http://127.0.0.1:8801" }, { app: mk(f) }, { form: { endpoint: "https://evil.example/a" } }]) assert.equal((await tap("on", o)).ok, false);
