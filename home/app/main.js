@@ -28,6 +28,9 @@ const storedToasts = () => { try { return JSON.parse(read(TOASTS)).filter((t) =>
 // Read before the address is rewritten below.
 const MOCK_HASH = "#m-";
 let wantMock = location.hash.startsWith(MOCK_HASH) ? location.hash : "", wantFrom = 0; // wantFrom: the read that the click or the load started
+// What a notification opened, as the address's hash: #q-<request's id, or nothing> on a track, #r-<row's key> on Home. Shown once, after the draw that has it (an effect of App).
+const decoded = (s) => { try { return decodeURIComponent(s); } catch { return ""; } };
+let wantAsk = /^#[qr]-/.test(location.hash) ? { key: decoded(location.hash.slice(3)), row: location.hash[1] === "r" } : null; // went: its tab is asked for, once
 const here = () => { const route = routeOf(location.pathname + location.search), to = named(route, shapeNow()); if (to !== route) history.replaceState(history.state, "", hrefOf(to)); return to; }; // the address says what is drawn from the first draw on
 
 const drafts = startDrafts(); // the typed text of each Start dialog, also of one that was closed
@@ -400,7 +403,7 @@ const show = (to, rest = false) => {
 };
 // replace: a step of the arrow keys or of j and k: Back does not walk them again. rest: one of j and k.
 const go = (to, replace = false, rest = false) => {
-  wantMock = ""; // the person went on: nothing scrolls later
+  wantMock = ""; wantAsk = null; // the person went on: nothing scrolls later
   const route = named(to, shapeNow()), href = hrefOf(route);
   const fromAssistant = route.page === "start" && baseOf(state.route).page === "assistant";
   if (href !== hrefOf(state.route)) history[replace ? "replaceState" : "pushState"](fromAssistant ? { fromAssistant } : null, "", href);
@@ -507,14 +510,13 @@ const onSubmit = async (e) => {
   if (next.load) load();
 };
 
-let wantQuestion = false;
 const onClick = (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const expandSheet = e.target.closest("[data-expand-sheet]");
   if (expandSheet) { const expanded = expandSheet.closest(".track").classList.toggle("sheet-expanded"); expandSheet.setAttribute("aria-expanded", String(expanded)); expandSheet.setAttribute("aria-label", expanded ? "Shrink sheet" : "Expand sheet"); return; }
   if (e.target.closest("[data-question]")) {
     const target = state.track?.chat?.id ? "chat" : "overview";
-    if (state.track?.place.tab !== target) { wantQuestion = true; go(toTab(baseOf(state.route), target)); }
+    if (state.track?.place.tab !== target) { go(toTab(baseOf(state.route), target)); wantAsk = { key: "", went: true }; }
     else { const card = root.querySelector(".track .tpane:not(.chatheld) .tfo"); if (card) { card.open = true; card.scrollIntoView({ block: "start" }); } }
     return;
   }
@@ -879,9 +881,21 @@ function App() {
   useEffect(() => { if (stream === followed) return; const t = setTimeout(() => follow(stream), live ? REST : 0); return () => clearTimeout(t); }, [stream]); // the rows with no track are passed too
   useLayoutEffect(() => { root.querySelector(".track")?.classList.remove("sheet-expanded"); root.querySelector(".track:not(.talks)")?.classList.remove("compact"); for (const e of root.querySelectorAll(".tbd, .tpane:not(.chatpane)")) e.scrollTop = 0; }, [track?.place.track, track?.place.tab]); // the chat keeps its own reading position
   useEffect(() => {
-    if (!wantQuestion || track?.place.tab !== (track?.chat?.id ? "chat" : "overview")) return;
-    const card = root.querySelector(".track .tpane:not(.chatheld) .tfo");
-    if (card) { wantQuestion = false; card.open = true; card.scrollIntoView({ block: "start" }); }
+    if (!wantAsk) return;
+    const want = wantAsk, { key } = want;
+    if (want.row) {
+      if (!home || !rowsNow().some((r) => r.key === key)) return;
+      wantAsk = null; mark(key, true); return update({ open: key });
+    }
+    if (!track) return;
+    const tab = track.chat?.id ? "chat" : "overview";
+    if (track.place.tab !== tab) { if (!want.went) { go(toTab(baseOf(state.route), tab), true); wantAsk = { key, went: true }; } return; }
+    const el = (key && document.getElementById("q-" + key)) || root.querySelector(".track .tpane:not(.chatheld) .tfo");
+    if (!el) return; // the chat's card comes with a later draw
+    wantAsk = null;
+    const card = el.closest("details");
+    if (card) card.open = true;
+    el.scrollIntoView({ block: "start" });
   });
   useEffect(() => { // after it: the mockup that a link asked for comes into view, once
     const el = wantMock && document.getElementById(wantMock.slice(1)); // an id is A-Za-z0-9._-/ and so is not encoded

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
 import http from "node:http";
+import { createECDH } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
@@ -1549,4 +1550,51 @@ test("a PDF reaches chat as extracted text, never the file bytes", async (t) => 
   const text = mus(f).at(-1)[3];
   assert.match(text, /case.pdf\nRead this report/);
   assert.doesNotMatch(text, /%PDF/);
+});
+
+// Notifications (push.js). The engine's list is a stand-in here; engine/tests/test_waiting.py holds the real one.
+const ASK = "00112233445566aa";
+const toRequest = async (over = {}, list = [{ id: ASK, kind: "merge", run_card: "c1", request: "rq1" }], id = ASK) => {
+  const f = fakeCore(); seed(f); over.seed?.(f);
+  return mk(f, { waiting: async () => list, ...over.app })(rq({ path: "/request", query: new URLSearchParams({ id }) }));
+};
+
+test("a notification opens its request: on the track, in a Sandboxed run's chat, or on its Home row", async () => {
+  const work = (more) => (f) => Object.assign(f.store.get("forge.muster.").files.runs[0], more);
+  const at = async (over, list) => { const r = await toRequest(over, list); assert.equal(r.status, 303); return r.headers.location; };
+  assert.equal(await at({ seed: work({ branch: "feat/x", worktree: "/w/feat-x" }) }), "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x#q-rq1");
+  assert.match(await at({}), /^\/#r-/);
+  assert.match(await at({ seed: work({ branch: "feat/x", worktree: "/w/feat-x" }) }, [{ id: ASK, kind: "question", run_card: "c1", request: null }]), /^\/track\?.*#q-$/, "an ask in the session's own window has no request");
+});
+
+test("a notification whose question is over says so on Home; with no answer from the engine nothing is said to be over", async () => {
+  const over = await toRequest({}, []);
+  assert.deepEqual([over.status, over.headers.location], [303, "/?gone=wait"]);
+  const f = fakeCore(); seed(f);
+  assert.match(JSON.stringify((await homeOf(mk(f), "gone=wait")).toasts), /does not wait for you now/);
+  for (const id of [ASK, '"><b>']) {
+    const none = await toRequest({}, null, id);
+    assert.equal(none.status, 503);
+    assert.equal(none.body.includes(`href="/request?id=${ASK}"`), id === ASK);
+    assert.ok(!none.body.includes("<b>"));
+  }
+  assert.equal((await toRequest({}, [{ id: ASK, kind: "question", run_card: "nowhere", request: null }])).status, 503, "it waits, and Home has no row for it");
+});
+
+test("a device is turned on, tested and off only at the address that its notifications open", async () => {
+  const f = fakeCore(); seed(f);
+  const did = [], origin = "https://m.example.ts.net:8802";
+  const push = { key: "K", origin, on: (s) => did.push(["on", s.endpoint]), off: (e) => did.push(["off", e]), test: async (e) => { did.push(["test", e]); return "accepted"; }, look: () => did.push(["look"]) };
+  const keys = createECDH("prime256v1").generateKeys().toString("base64url"), endpoint = "https://web.push.apple.com/a";
+  const tap = async (what, { app = mk(f, { push }), from = origin, form = {} } = {}) => JSON.parse((await app({ ...POSTJ("/push/" + what, { endpoint, p256dh: keys, auth: "A".repeat(22), ...form }), headers: { origin: from } })).body);
+  assert.deepEqual(await tap("on"), { ok: true });
+  assert.deepEqual(await tap("test"), { ok: true, sent: "accepted" });
+  assert.deepEqual(await tap("off"), { ok: true });
+  const right = [["on", endpoint], ["look"], ["test", endpoint], ["off", endpoint]];
+  assert.deepEqual(did, right);
+  for (const o of [{ from: "http://127.0.0.1:8801" }, { app: mk(f) }, { form: { endpoint: "https://evil.example/a" } }]) assert.equal((await tap("on", o)).ok, false);
+  assert.deepEqual(did, right);
+  const settings = async (over) => JSON.parse((await mk(f, over)(rq({ path: "/api/settings" }))).body);
+  const shown = await settings({ push });
+  if (!shown.error) assert.deepEqual([shown.push, (await settings({})).push], [{ key: "K", origin }, null]);
 });
