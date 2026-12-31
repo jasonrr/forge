@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Reports a session's events to muster for a Full access run. Never fails. Prints nothing and never waits, with three
-# exceptions: a PermissionRequest of an agent whose dialog stays on screen while a hook waits (every agent but Codex) is
+# Reports a session's events to muster for a Full access run. Never fails. Prints nothing and never waits, with four
+# exceptions: a relay EnterWorktree finishes before the next tool, a PermissionRequest of an agent whose dialog stays on screen while a hook waits (every agent but Codex) is
 # held in the foreground, and prints the decision that Home's tap gave when the tap came before an answer in the terminal.
 # With FORGE_NEVER_ASK=1 a Claude PermissionRequest is denied at once and not reported (see below).
 # And the Stop of a Claude on a Full access run whose message ends with a question is blocked once and not reported.
@@ -118,6 +118,11 @@ if [ -n "$codex_server" ]; then  # the client's address (muster/codex_server.py)
   [ -z "$codex_started" ] || payload="$(jq -c --arg s "$codex_socket" --argjson p "$codex_server" --arg t "$codex_started" \
     '.codex = {socket: $s, pid: $p, started: $t}' <<<"$payload")"
 fi
+# Finish a session move before the next tool reports against the old track.
+entered=""
+if [ "$event" = PostToolUse ] && [ -n "${MUSTER_RELAY:-}" ] && [ -z "$helper" ]; then
+  entered="$(jq -r 'select(.agent == "claude" and .tool_name == "EnterWorktree") | .tool_response.worktreePath | strings | select(startswith("/"))' <<<"$payload")"
+fi
 report() {
   local cwd gd common no to ibx pid info proof started reporter mux pane kind rc bound=0 native=0
   if [ -z "${MUSTER_RELAY:-}" ] && [ -n "${TMUX:-}${TMUX_PANE:-}" ]; then
@@ -149,6 +154,7 @@ report() {
   cwd="$(jq -r '.cwd // empty' <<<"$payload")"; [ -n "$cwd" ] || cwd="$PWD"
   if [ -n "${MUSTER_RELAY:-}" ]; then
     cwd="$(muster relay route <<<"$payload")" && [ -n "$cwd" ] || return 0
+    [ -z "$entered" ] || cwd="$entered"
     payload="$(jq -c --arg cwd "$cwd" '.cwd = $cwd' <<<"$payload")"
   fi
   if [ "$(jq -r '.address.multiplexer // empty' <<<"$payload")" = herdr-core ]; then
@@ -204,6 +210,9 @@ report() {
   common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
   [ "$gd" != "$common" ] || return 0
   (cd "$cwd" && bash "$here/tracking.sh" 2>/dev/null) || return 0
+  if [ -n "$entered" ]; then
+    muster relay track "$MUSTER_RELAY" --cwd "$entered" || return 0
+  fi
   if [ -n "$helper" ] && [ "$bound" != 1 ] && [ "$native" != 1 ]; then
     [ -f "$gd/muster-card.json" ] || return 0  # a helper in a worktree of its own: its event never makes a run
   elif [ ! -f "$gd/muster-card.json" ] && [ "$bound" != 1 ] && [ "$native" != 1 ]; then
@@ -242,5 +251,7 @@ report() {
   fi
   muster hook "$to" <<<"$payload" >/dev/null 2>&1
 }
-if [ "$held" = 1 ]; then report 2>/dev/null; else report >/dev/null 2>&1 </dev/null & fi
+if [ "$held" = 1 ]; then report 2>/dev/null
+elif [ -n "$entered" ]; then report >/dev/null 2>&1
+else report >/dev/null 2>&1 </dev/null & fi
 exit 0
