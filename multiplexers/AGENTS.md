@@ -24,6 +24,7 @@ Also read "Agent inbox" in `hooks/AGENTS.md` before you change how `multiplexers
 - `rex.py list`, `launch` and `focus` are for Web Home (`home/terminal.js`, for `home/rex.js`), a caller outside a block. `list` and `focus` judge an agent by presence (`program_is`: the block's own program, whatever child programs it has); `owned` stays the rule before a close.
 - `list` leaves out shell blocks and blocks of another host, and exits 1 on any failed read, so a partial list is never given.
 - `launch` exit 2 means the start is uncertain: the block may be running, so it is never tried again.
+- `close` after a restart of the Rex server (same `host_id`, new `instance_id`): Rex restores the block with its id and session, and an idle shell in it. `close` ends it without the `owned` rule, but only in a `forge-<kind>-<hex>` session of the given kind and only while it holds that idle shell or an ended program; a block that is already gone is success. A loop of shell builtins has no child process, so it reads as idle, as in the engine's sweep, and what a person typed in that shell before goes with it. `observe` still refuses the old address.
 - A `$REX_BLOCK` that Rex cannot prove means work in this session: Detect goes on to no other multiplexer, because their variables may be inherited from the Rex server.
 
 ## Track bindings

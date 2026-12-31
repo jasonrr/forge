@@ -133,6 +133,8 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
         else:
             entry = stage_credentials(lambda: omp.credentials().get(provider))
             assert entry, f"no omp credential for {provider}"
+            (store / "agent").mkdir(mode=0o700)
+            (store / "agent" / "config.yml").write_text(omp.CONFIG)  # a new store opens omp's setup wizard
             stage_credentials(omp.carry, store, provider, entry)
             env.update(PI_CONFIG_DIR=os.path.relpath(store, session_home), PI_CODING_AGENT_DIR=str(store / "agent"),
                        OMP_AUTH_ENCRYPT="false")

@@ -75,7 +75,7 @@ def check_role(models, clone, base):
         core.run(["git", "-C", str(clone), "cat-file", "-e", f"origin/{base}:.codex"])
     except core.CommandError:
         return codex_home
-    # The untrusted-folder alternative: issue #119.
+    # The untrusted-folder alternative: issue #112.
     raise core.LaunchError(f".codex is on origin/{base}: a Codex role cannot be walled in a repository that "
                            f"ships Codex settings (they can widen the wall). Run this role with --agent claude")
 
@@ -130,7 +130,7 @@ def write(hook_cmd, settings, contract=None, cwd=None):
     # Cut test: without this a repository file widens the wall of every Codex role run on it. A trusted folder's
     # .codex/config.toml is loaded and merges into permissions.<name>.filesystem; a walled agent cannot create .codex
     # (measured 2026-11-29), so a check before each start is enough (adhoc.launch_run checks the base first).
-    # lexists: a dangling link is refused too. The untrusted-folder alternative: issue #119.
+    # lexists: a dangling link is refused too. The untrusted-folder alternative: issue #112.
     codex_dir = Path(cwd) / ".codex"
     if os.path.lexists(codex_dir):
         raise core.LaunchError(f"{codex_dir} exists: a Codex role cannot be walled in a repository that ships Codex "

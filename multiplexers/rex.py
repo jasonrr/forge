@@ -15,12 +15,17 @@ import tmux  # the process rules a pane and a block share: start time, descent, 
 start_time = tmux.start_time
 KINDS = tmux.KINDS
 FIELDS = ('server', 'instance_id', 'host_id', 'block_id', 'pid', 'started')
+SHELLS = ('zsh', 'bash', 'sh', 'fish')  # as engine/muster/multiplexers/__init__.py
 SESSION = re.compile(r'forge-(claude|codex|pi|omp)-[0-9a-f]{8}')
 ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError)
 
 
 class LaunchUncertain(Exception):
     pass
+
+
+class Restarted(ValueError):
+    """The address's server and host answer, as a new server process."""
 
 
 def command(*args, env=None, deadline=None):
@@ -84,7 +89,7 @@ def observe(row):
         raise ValueError('rex: address')
     identity = server(row['server'])
     if identity != {key: row[key] for key in identity}:
-        raise ValueError('rex: server changed')
+        raise (Restarted if identity['host_id'] == row['host_id'] else ValueError)('rex: server changed')
     done = command('-S', row['server'], 'block', 'inspect', row['block_id'], '--json')
     if done.returncode == 3:
         return None
@@ -304,10 +309,49 @@ def sweep(endpoint):
         pass  # the block is closed; an empty session left behind does no harm
 
 
+def restored_shell(pid, table):
+    """An idle shell with no argument, alone or as the one child of macOS's `login`: what a restarted Rex server puts in
+    a restored block, whose program it does not run again."""
+    def children(parent):
+        return [child for child, entry in table.items() if entry[0] == parent]
+
+    if pid in table and os.path.basename(table[pid][3].split()[0]) == 'login' and len(children(pid)) == 1:
+        (pid,) = children(pid)
+    words = table[pid][3].split() if pid in table else []
+    return len(words) == 1 and os.path.basename(words[0]).lstrip('-') in SHELLS and not children(pid)
+
+
+def close_restored(row, kind):
+    """After a restart of the Rex server: close the address's block. Rex keeps its id and its session. Only an idle
+    shell in a forge session of this kind is closed; anything else there is a person's."""
+    def ask(*args):
+        return command('-S', row['server'], *args)
+
+    done = ask('block', 'inspect', row['block_id'], '--json')
+    if done.returncode == 3:
+        return
+    session = answer(done, 'block inspection')['session_id']
+    (label,) = [each['label'] for each in answer(ask('ls', '--json', '--short=false'), 'session list')['sessions']
+                if each['session_id'] == session]
+    if not SESSION.fullmatch(label) or not label.startswith(f'forge-{kind}-'):
+        raise ValueError('rex: close uncertain')
+    data = answer(process(row['server'], row['block_id']), 'block process')
+    if not ended(data) and not restored_shell(data['child']['pid'], processes()):
+        raise ValueError('rex: close uncertain')
+    ask('block', 'close', row['block_id'])
+    if ask('block', 'inspect', row['block_id'], '--json').returncode != 3:
+        raise ValueError('rex: close uncertain')
+
+
 def guarded(row, kind):
     if kind not in KINDS:
         raise ValueError('rex: invalid kind')
-    if observe(row) is not None:
+    try:
+        found = observe(row)
+    except Restarted:
+        close_restored(row, kind)
+        return sweep(row['server'])
+    if found is not None:
         if not owned(row, kind):
             raise ValueError('rex: close uncertain')
         command('-S', row['server'], 'block', 'close', row['block_id'])

@@ -34,7 +34,7 @@ The brief holds the return address JSON and the absolute helper path. The child'
 
 ### A space you opened
 
-After the skill's gates pass and a terminal report (a `blocked` report never authorizes close), run `python3 <plugin>/multiplexers/rex.py close '<child-address-json>' <child-kind>`, then the ordinary `git worktree remove` without force. If either refuses, preserve the work and tell the human.
+After the skill's gates pass and a terminal report (a `blocked` report never authorizes close), run `python3 <plugin>/multiplexers/rex.py close '<child-address-json>' <child-kind>`, then the ordinary `git worktree remove` without force. After a restart of the Rex server the same command closes the worker's restored block, when it holds only an idle shell. If either refuses, preserve the work and tell the human.
 
 ### The space you are in
 
