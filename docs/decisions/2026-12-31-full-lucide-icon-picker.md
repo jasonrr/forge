@@ -31,3 +31,7 @@ Follows `2026-12-22-home-redesign.md` (the icon by name, and the `icon:` line) a
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit cdc2bb33 — deviation: a slow or failed read of a folder's settings file gives the icon by name after 1 s, so Settings never waits for it; a folder whose read hangs is read again at each Settings load (review p3, ends at the 20 s limit of a command) — not fixed: none
