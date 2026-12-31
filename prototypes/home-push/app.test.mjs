@@ -51,6 +51,7 @@ for (const [kind, path, answer] of [["question", "/w/feat-x", { pick: "Yes" }], 
     assert.equal(tap.status, 303);
     const at = new URL(tap.headers.get("location"), ORIGIN);
     assert.equal(at.pathname, "/track"); assert.equal(at.searchParams.get("path"), path);
+    await call("/refresh", { form: { repo: "/r/forge" } }); // the person may press Refresh
     const track = await (await call(`/api/track?${at.searchParams}`)).json();
     assert.deepEqual(track.rail.ask.requests.map((r) => r.id), [id]);
     const done = await call("/answer", { form: { id, repo: "/r/forge", track: path, ...answer } });

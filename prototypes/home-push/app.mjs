@@ -19,6 +19,7 @@ export function makeApp({ dir, origin, post, wait = (fn, ms) => setTimeout(fn, m
   const store = () => f.store.get("forge.muster.").files;
   seed(f);
   f.core.homeIssues = () => {};
+  f.core.refreshHome = async () => {}; // Refresh would run the fake git, which fails, and empty the list
   const files = store(), data = f.core.repos[0].data;
   files.runs = []; files.requests = [];
   data.worktrees.push({ path: "/w/feat-y", branch: "feat/y", main: false });
