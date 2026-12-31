@@ -15,7 +15,9 @@
         [
           "sendUserMessage",
           "hello",
-          null
+          {
+            "deliverAs": "followUp"
+          }
         ]
       ],
       "answer": {
@@ -54,7 +56,9 @@
         [
           "sendUserMessage",
           "hello",
-          null
+          {
+            "deliverAs": "followUp"
+          }
         ]
       ],
       "answer": {
@@ -260,7 +264,8 @@
           "forge-report",
           "<FROM_WORKER>demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none",
           {
-            "triggerTurn": true
+            "triggerTurn": true,
+            "deliverAs": "followUp"
           }
         ]
       ],
@@ -285,7 +290,8 @@
           "forge-coordinator",
           "<FROM_COORDINATOR>hello",
           {
-            "triggerTurn": true
+            "triggerTurn": true,
+            "deliverAs": "followUp"
           }
         ]
       ],
@@ -420,7 +426,8 @@
           "forge-report",
           "<FROM_WORKER>demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none",
           {
-            "triggerTurn": true
+            "triggerTurn": true,
+            "deliverAs": "followUp"
           }
         ]
       ],

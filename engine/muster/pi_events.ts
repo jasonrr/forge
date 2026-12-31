@@ -84,7 +84,8 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
   let timer: ReturnType<typeof setInterval> | undefined;
   let off: unknown;
   let runs = false; // a turn runs: between pi's agent_start and agent_settled
-  const held: { cmd: any; session: unknown }[] = [];
+  let gave = false; // this pass gave an idle agent a message: the next one waits a pass, so the turn can start first
+  const held: { name: string; cmd: any }[] = []; // commands that wait for the end of a compaction
   let settle = () => {};
   const ready = new Promise<void>((resolve) => { settle = resolve; });
   try {
@@ -120,17 +121,11 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
       { customType: report ? "forge-report" : "forge-coordinator", content: (report ? FROM_WORKER : FROM_COORDINATOR) + cmd.text, display: true },
       deliverAs ? { triggerTurn: true, deliverAs } : { triggerTurn: true });
   };
-  // pi is busy with no turn: it compacts the chat (/compact, a /tree summary). It has no queue then: pi 1.12.0 starts a
-  // turn on the old chat for sendMessage and refuses sendUserMessage, with any deliverAs (#816). omp queues both itself.
+  // pi is busy with no turn: it compacts the chat (/compact, a /tree summary), or a turn is about to start. While it
+  // compacts it has no queue: pi 1.12.0 starts a turn on the old chat for sendMessage and refuses sendUserMessage, with
+  // any deliverAs (#816). omp queues both itself.
   const compacts = (ctx: any) => kind === "pi" && !runs && !ctx.isIdle();
-  // Kept in memory like pi's own queue: a message for a session that is gone is dropped.
-  const release = (ctx: any) => {
-    while (held.length && !compacts(ctx)) {
-      const { cmd, session } = held.shift()!;
-      if (session === sessionOf(ctx)) deliver(cmd, "followUp"); // also when idle: the one before may have begun a turn
-    }
-  };
-  const run = async (cmd: any, ctx: any): Promise<Record<string, unknown>> => {
+  const run = async (cmd: any, ctx: any): Promise<Record<string, unknown> | null> => { // null: not now, hold it
     const no = (refused: string) => ({ ok: false, refused });
     const session = sessionOf(ctx);
     if (cmd.session !== undefined && cmd.session !== session) return no("another session");
@@ -146,11 +141,10 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
     if (cmd.origin === "worker" && !(Buffer.byteLength(cmd.text) <= 2000 && REPORT.test(cmd.text) && !CONTROL.test(cmd.text))) return no("not a report line");
     if (cmd.op === "start" && busy) return no("a turn runs");
     if (cmd.op === "steer" && (!busy || compacts(ctx))) return no("no turn runs");
-    if (compacts(ctx)) {
-      held.push({ cmd, session });
-      return { ok: true };
-    }
-    deliver(cmd, busy ? (cmd.op === "steer" ? "steer" : "followUp") : undefined);
+    if (compacts(ctx)) return null;
+    gave = !busy;
+    // pi drops a second message with no deliverAs while the first one's turn starts, and ignores deliverAs when idle
+    deliver(cmd, cmd.op === "steer" ? "steer" : busy || kind === "pi" ? "followUp" : undefined);
     return { ok: true };
   };
   const shaped = (cmd: any, id: string) => {
@@ -165,15 +159,19 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
     const stamp = /^(\d{13})-[0-9a-f]{8}$/.exec(id);
     if (!stamp || now() - Number(stamp[1]) > STALE_MS) return; // stale or not a command: never answered
     if (fs.existsSync(path.join(outDir, id + ".json"))) return; // answered before a reload
-    let answer: Record<string, unknown>;
+    let answer: Record<string, unknown> | null;
+    let cmd: any;
     try {
-      let cmd: any;
       try { cmd = JSON.parse(fs.readFileSync(path.join(inDir, name), "utf8")); } catch {}
       answer = shaped(cmd, id) ? await run(cmd, ctx) : { ok: false, refused: "bad command" };
     } catch {
       answer = { ok: false, refused: "delivery failed" };
     }
-    putJson(path.join(outDir, id + ".json"), answer);
+    if (answer) finish(name, answer);
+    else held.push({ name, cmd });
+  };
+  const finish = (name: string, answer: Record<string, unknown>) => {
+    putJson(path.join(outDir, name), answer);
     try { fs.unlinkSync(path.join(inDir, name)); } catch {} // in a role the folder is read-only
   };
   async function tick(ctx?: any) {
@@ -183,8 +181,15 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
     running = true;
     try {
       syncReady(current);
-      release(current);
+      gave = false;
+      // A held command has no answer until pi has the message, so a chat that is replaced first leaves no false "sent".
+      while (held.length && !gave && !compacts(current)) {
+        const { name, cmd } = held.shift()!;
+        const answer = await run(cmd, current).catch(() => ({ ok: false, refused: "delivery failed" }));
+        if (answer && fs.existsSync(path.join(inDir, name))) finish(name, answer); // gone: the sender stopped waiting
+      }
       for (const name of fs.readdirSync(inDir).filter((n) => n.endsWith(".json")).sort()) {
+        if (gave) break;
         if (taken.has(name)) continue;
         taken.add(name); // before the first await: a second pass must not run it again
         await handle(name, current);
