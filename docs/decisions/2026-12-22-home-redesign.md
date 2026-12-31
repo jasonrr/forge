@@ -1,5 +1,6 @@
 # Web Home redesign
 
+> Superseded in part (2026-12-31): Home sends notifications to an iPhone or a Mac. [Decision](2026-12-31-home-notifications.md).
 > Superseded in part (2026-12-28): Track opens on Chat when available and uses compact Overview and bottom sheets instead of attached tabs. [Decision](2026-12-28-compact-track.md).
 
 > Superseded in part (2026-12-24): The rail lists views. Repository and Needs you filters moved to the toolbar. See [Filter the current view in Home](2026-12-24-home-filter-toolbar.md).
