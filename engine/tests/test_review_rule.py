@@ -59,3 +59,12 @@ def test_a_run_that_cannot_be_read_still_gets_its_reading(world, monkeypatch):
     monkeypatch.setattr(decisions, "run_of", gone)
     decisions.reading(req, review_only(world))
     assert decisions.checks_file(req)["review"] is False
+
+
+def test_a_review_only_reading_is_read_again_as_soon_as_a_passed_one(world, monkeypatch):
+    on_tap(world, monkeypatch)
+    req = decisions.load(build(world, {"action": "merge"}))
+    decisions.reading(req, review_only(world), now=1000)
+    saved = decisions.checks_file(req)
+    assert decisions.checks_due(req, saved, 1000 + decisions.CHECKS_OLD)
+    assert not decisions.checks_due(req, {**saved, "review": False, "verdict": "wait"}, 1000 + decisions.CHECKS_OLD)

@@ -116,3 +116,4 @@ only with `on-tap`; `on-tap` with no `gh_config_dir` is a config error.
 ## Deviations
 
 - T1 commit f86dcf97 — deviation: the manual no longer says "Muster reads no ruleset", because the tap reads one to see that stale approvals are dismissed — not fixed: none
+- T2 commit ac7e2f6c — deviation: unready also lets a review-only BLOCKED past its next state check; reading also catches core.CommandError (run_of raises it for a missing run); checks_due reads a review-only reading again after CHECKS_OLD, not CHECKS_STUCK — not fixed: none

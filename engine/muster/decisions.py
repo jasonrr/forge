@@ -774,7 +774,7 @@ def checks_due(req, saved, now):
     verdict, state, waiting = saved.get("verdict"), saved.get("state"), saved.get("waiting")
     if (saved.get("failed") or verdict == "no"
             or state not in (None, "UNKNOWN", "DRAFT", "BLOCKED", *MERGEABLE)
-            or (state == "BLOCKED" and not waiting)
+            or (state == "BLOCKED" and not waiting and not saved.get("review"))
             or (verdict == "wait" and waiting is False and state != "UNKNOWN")):
         return now - at >= CHECKS_STUCK
     return now - at >= (CHECKS_SOON if verdict == "wait" or waiting else CHECKS_OLD)
