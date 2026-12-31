@@ -454,7 +454,7 @@ RULE_LINES = {"merge": "**By itself:** this repo's merge rule holds. It is merge
               "ask": "**Needs your tap:** it does not merge by itself, because {why}."}
 SUMMARY_MAX = 900  # characters: the card shows this summary whole; the full review is attached as a Markdown file
 PR_FIELDS = "url,state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository"  # what refusal checks
-CHECK_FIELDS = "mergeStateStatus,statusCheckRollup"  # what release.checks reads
+CHECK_FIELDS = "mergeStateStatus,statusCheckRollup,reviewDecision"  # what release.checks reads
 CHECKS_SOON = 60  # s: checks still run or GitHub is still working out the merge state
 CHECKS_OLD = 180  # s: a reading (or a failed try) older than this is read again when status is asked
 CHECKS_STUCK = 600  # s: failed checks or a merge state that needs intervention
@@ -699,10 +699,10 @@ def unready(req, now=None, *, presence=None):
         return no(got["result"], True)
     if state in STUCK_STATE:
         return no(STUCK_STATE[state].format(base=base), True)
-    if state == "BLOCKED":
+    if state == "BLOCKED" and not got.get("review"):
         return (no("its checks still run", False) if got.get("waiting")
                 else no("GitHub blocks the merge: a required check or review is missing", True))
-    if state not in (None, "UNKNOWN", "DRAFT", *MERGEABLE):
+    if state not in (None, "UNKNOWN", "DRAFT", "BLOCKED", *MERGEABLE):  # a BLOCKED left here is review-only
         return no(f"GitHub's merge state is {state}", True)
     if own and not read:
         return no("its checks are not read yet", False)
@@ -749,9 +749,15 @@ def reading(req, pr, now=None):
     now = int(time.time() if now is None else now)
     verdict, why = release.checks(pr)
     waiting, failed = release.rollup(pr)
+    try:
+        review = release.review_only(run_of(req["run_card"])["repo"], pr)
+    except (OSError, ValueError, KeyError, core.CommandError):  # CommandError: run_of found no run
+        review = False
+    if review:
+        verdict = "green"
     got = {"head": req["head"], "result": {"green": "passed", "wait": "running"}.get(verdict, why), "verdict": verdict,
            "failed": failed[0] if failed else None, "at": now, "tried": now,
-           "state": pr.get("mergeStateStatus"), "waiting": bool(waiting)}
+           "state": pr.get("mergeStateStatus"), "review": review, "waiting": bool(waiting)}
     core.save_json(checks_path(req), got)
     return checks_of(req)
 

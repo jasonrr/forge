@@ -165,7 +165,7 @@ class World:
     def __init__(self, tmp):
         self.pr = {"url": URL, "state": "OPEN", "headRefOid": HEAD, "headRefName": "muster/3", "baseRefName": "main",
                    "isDraft": False, "isCrossRepository": False, "mergeStateStatus": "CLEAN",
-                   "autoMergeRequest": None, "mergeCommit": None, "statusCheckRollup": []}
+                   "autoMergeRequest": None, "mergeCommit": None, "statusCheckRollup": [], "reviewDecision": ""}
         self.calls, self.prompts, self.evidence = [], [], tmp / "evidence"
         self.agent = {"agent_status": "idle"}  # None: no agent
         self.merge_error = self.gh_missing = self.prompt_error = None

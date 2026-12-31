@@ -93,6 +93,16 @@ def checks(pr):
     return "no", f"GitHub's merge state is {state}"
 
 
+def review_only(repo, pr):
+    """True when a missing review is all GitHub names against the merge and the repo's review_rule lets a human's
+    Merge tap approve first (config.review_on_tap): REVIEW_REQUIRED, BLOCKED, and no check failed or still runs.
+    GitHub can block for a reason this read does not show (a required check that never started), so the tap reads
+    the state again after it approved (decisions._merge_locked)."""
+    waiting, failed = rollup(pr)
+    return (config.review_on_tap(repo) and pr.get("reviewDecision") == "REVIEW_REQUIRED"
+            and pr.get("mergeStateStatus") == "BLOCKED" and not waiting and not failed)
+
+
 def reviewer_verdict(run):
     """The pipeline's saved verdict for this run's card ({"head", "clean"}), or None: not a pipeline run, or one that
     did not finish its branch review."""
@@ -136,9 +146,11 @@ def merge_rule(run, pr_url, head, by="rule"):
         if outside:
             more = f" (and {len(outside) - 1} more)" if len(outside) > 1 else ""
             return "ask", f"{outside[0]} is outside the paths this repo lists{more}"
-    pr = decisions.view(pr_url, "mergeStateStatus,statusCheckRollup", decisions.human_gh_env())
+    pr = decisions.view(pr_url, "mergeStateStatus,statusCheckRollup,reviewDecision", decisions.human_gh_env())
     if by == "orchestrator" and not pr.get("statusCheckRollup"):
         return "ask", "the pull request has no checks, so nothing shows the change works"
+    if config.review_on_tap(repo) and pr.get("reviewDecision") == "REVIEW_REQUIRED":  # only a person's tap approves
+        return "ask", "this repository requires a review, so it waits for your tap"
     word, why = checks(pr)
     if by == "orchestrator" and word == "green" and not any(
             c.get("conclusion") == "SUCCESS" or c.get("state") == "SUCCESS" for c in pr["statusCheckRollup"]):
