@@ -271,8 +271,7 @@ in the repository, so a change cannot rewrite the rule that gates it.
 | `rollback_rule` | `ask-me`, `by-itself` | Ask me |
 
 `release_rule` and `live_check` need a `deploy_branch` for the same repo. `rollback_rule` set to `by-itself` needs a
-`live_check`. `review_rule` set to `on-tap` needs
-`gh_config_dir`: with one login nothing can approve.
+`live_check`. `review_rule` set to `on-tap` needs `gh_config_dir`: with one login nothing can approve.
 
 In `~/.muster/config.toml`:
 
@@ -321,7 +320,7 @@ With `review_rule` set to `on-tap`, your Merge tap gives that review first:
 - It acts only on your own tap, never for a merge by itself. A repository with `merge_rule` set to `by-itself` that
   requires a review waits for your tap.
 - It acts only when GitHub says a review is required (`reviewDecision` is `REVIEW_REQUIRED`) and nothing else is
-  known to block the merge. Muster reads no ruleset: a repository that requires no review is not approved.
+  known to block the merge. A repository that requires no review is not approved.
 - The review is your own login's, unless you wrote the pull request; then it is the bot login's (`gh_config_dir`).
   It is pinned to the reviewed commit, and its text says it came from your Merge tap.
 - It approves only when the base branch's ruleset dismisses stale approvals on a push. Without that, an approval

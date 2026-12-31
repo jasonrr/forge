@@ -112,3 +112,7 @@ only with `on-tap`; `on-tap` with no `gh_config_dir` is a config error.
    before the rule is called done; if GitHub still blocks, the tap stops with the reason and nothing is lost.
 2. Audit: with `on-tap` the same person decides and a login they control approves. That is what happens by hand
    today. If an auditor needs a second human, this rule does not give one.
+
+## Deviations
+
+- T1 commit f86dcf97 — deviation: the manual no longer says "Muster reads no ruleset", because the tap reads one to see that stale approvals are dismissed — not fixed: none
