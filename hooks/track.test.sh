@@ -24,6 +24,7 @@ if [ "$1 $2" = "track --detect" ]; then
   printf "%s\n" "$found"
   exit 0
 fi
+if [ "$1 $2" = "relay track" ] && [ -n "${BUSY:-}" ]; then exit 1; fi
 if [ "$1 $2" = "relay route" ]; then
   cat >/dev/null
   [ -n "${RELAY_TRACK:-}" ] || exit 1
@@ -328,6 +329,17 @@ wt feat-visit
 MUSTER_RELAY=r7 RELAY_TRACK="$w" fire Stop "{\"cwd\":\"$t/feat-visit\"}"
 [ "$(sed -n 1p "$log")" = "hook stop" ] || bad "a relay visit tried to create a run: $(cat "$log")"
 sed -n 2p "$log" | jq -e '.cwd=="'"$w"'"' >/dev/null || bad "a visit changed the relay hook cwd"
+enter='{"tool_name":"EnterWorktree","cwd":"'"$w"'","tool_response":{"worktreePath":"'"$t/feat-visit"'"}}'
+MUSTER_RELAY=r7 RELAY_TRACK="$w" held PostToolUse "$enter"
+[ "$(head -1 "$log")" = "relay track r7 --cwd $t/feat-visit" ] || bad "EnterWorktree did not move before returning"
+grep -Fxq "track --cwd $t/feat-visit" "$log" || bad "entry reported on old track"
+[ -z "$held_out" ] || bad "entry printed output"
+MUSTER_RELAY=r7 RELAY_TRACK="$w" BUSY=1 held PostToolUse "$enter"
+[ "$(cat "$log")" = "relay track r7 --cwd $t/feat-visit" ] || bad "reported a refused move"
+MUSTER_RELAY=r7 RELAY_TRACK="$w" fire PostToolUseFailure "$enter"
+! grep -q '^relay track' "$log" || bad "failed entry moved the relay"
+MUSTER_RELAY=r7 RELAY_TRACK="$w" fire PostToolUse "$(jq '.agent_id="child"' <<<"$enter")"
+! grep -q '^relay track' "$log" || bad "helper moved the relay"
 # main checkout, routing off, MUSTER_PANE
 none UserPromptSubmit "{\"cwd\":\"$main\"}" "main checkout"
 mkdir -p "$t/off/.claude"; git -C "$t/off" init -q -b main; printf 'routing: off\n' > "$t/off/.claude/dev-loop.md"; $g -C "$t/off" add -f .claude; $g -C "$t/off" commit -qm a
