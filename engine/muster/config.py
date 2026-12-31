@@ -37,6 +37,7 @@ DEFAULTS = {
     "release_rule": [],  # ["owner/name=ask-me|by-itself|never"]: how merged work reaches deploy_branch; default ask-me
     "live_check": [],  # ["owner/name=command"]: exits 0 when the release is live; run outside every checkout
     "rollback_rule": [],  # ["owner/name=by-itself"]: revert a release that is not live without asking; default ask-me
+    "review_rule": [],  # ["owner/name=on-tap"]: the Merge tap first approves the pull request with the login that did not write it; else never
     "model_names": [],  # ["sonnet=gpt-6.2-sol"]: what haiku, sonnet, opus mean for a role or pipeline on another kind
 }
 settings = dict(DEFAULTS)  # a module global; cli.main fills it; tests assign into it
@@ -195,8 +196,9 @@ def is_id(value):
 
 
 REPO_RULES = {"merge_rule": ("ask-me", "by-itself"), "release_rule": ("ask-me", "by-itself", "never"),
-              "rollback_rule": ("ask-me", "by-itself")}
-REPO_KEYS = ("merge_rule", "merge_paths", "deploy_branch", "release_rule", "live_check", "rollback_rule")
+              "rollback_rule": ("ask-me", "by-itself"), "review_rule": ("never", "on-tap")}
+REPO_KEYS = ("merge_rule", "merge_paths", "deploy_branch", "release_rule", "live_check", "rollback_rule",
+             "review_rule")
 
 
 def repo_value(key, repo):
@@ -211,6 +213,11 @@ def repo_value(key, repo):
 def merge_paths(repo):
     """The folders (ending "/") and files a by-itself merge must stay inside. [] when the repo lists none."""
     return [p.strip() for p in (repo_value("merge_paths", repo) or "").split(",") if p.strip()]
+
+
+def review_on_tap(repo):
+    """True when the repo's review_rule lets a human's Merge tap approve the pull request first."""
+    return repo_value("review_rule", repo) == "on-tap"
 
 
 def require_rules():
@@ -239,6 +246,8 @@ def require_rules():
                                   f"(README.md) inside the repo")
         if repo_value("merge_rule", slug) == "by-itself" and not merge_paths(slug):
             raise ConfigError(f"muster: merge_rule {slug}=by-itself needs a merge_paths entry for {slug}")
+        if repo_value("review_rule", slug) == "on-tap" and not settings["gh_config_dir"]:
+            raise ConfigError(f"muster: review_rule {slug}=on-tap needs gh_config_dir: with one login nothing can approve")
         branch = repo_value("deploy_branch", slug)
         if branch and subprocess.run(["git", "check-ref-format", "--branch", branch], capture_output=True).returncode:
             raise ConfigError(f"muster: deploy_branch entry {slug}={branch} is not a valid branch name")

@@ -264,13 +264,15 @@ in the repository, so a change cannot rewrite the rule that gates it.
 |---|---|---|
 | `merge_rule` | `ask-me`, `by-itself` | Ask me |
 | `merge_paths` | The folders (`src/`) and files (`README.md`) a change must stay inside to merge by itself, comma-separated | `by-itself` is refused when muster starts |
+| `review_rule` | `never`, `on-tap` | Never: a base branch that requires a review refuses the tap until someone approves |
 | `deploy_branch` | The branch that deploys, for example `production`. It may be the base branch | No release step. No deploy is followed |
 | `release_rule` | `ask-me`, `by-itself`, `never` | Ask me |
 | `live_check` | One command that exits 0 when the release is live | The deploy run is followed. Nothing is called live |
 | `rollback_rule` | `ask-me`, `by-itself` | Ask me |
 
 `release_rule` and `live_check` need a `deploy_branch` for the same repo. `rollback_rule` set to `by-itself` needs a
-`live_check`.
+`live_check`. `review_rule` set to `on-tap` needs
+`gh_config_dir`: with one login nothing can approve.
 
 In `~/.muster/config.toml`:
 
@@ -280,6 +282,7 @@ merge_paths   = ["jasonrr/site=src/,docs/decisions/,README.md"]
 deploy_branch = ["jasonrr/site=production"]
 release_rule  = ["jasonrr/site=ask-me"]
 live_check    = ["jasonrr/site=curl -fsS https://site.example/health"]
+review_rule   = ["jasonrr/site=on-tap"]
 ```
 
 Muster acts on these rules in `flush`, once a minute.
@@ -309,6 +312,26 @@ Cautions:
 - List `docs/decisions/` when runs start from a design, because the run carries its design file.
 - Do not list `.github/`. A change there can alter what the checks and the deploy do.
 - A repo with no checks is "green" with none.
+
+### Approving on the tap
+
+Some repositories require an approving review on the base branch, from a login that did not write the pull request.
+With `review_rule` set to `on-tap`, your Merge tap gives that review first:
+
+- It acts only on your own tap, never for a merge by itself. A repository with `merge_rule` set to `by-itself` that
+  requires a review waits for your tap.
+- It acts only when GitHub says a review is required (`reviewDecision` is `REVIEW_REQUIRED`) and nothing else is
+  known to block the merge. Muster reads no ruleset: a repository that requires no review is not approved.
+- The review is your own login's, unless you wrote the pull request; then it is the bot login's (`gh_config_dir`).
+  It is pinned to the reviewed commit, and its text says it came from your Merge tap.
+- It approves only when the base branch's ruleset dismisses stale approvals on a push. Without that, an approval
+  for one commit would let later commits merge with no tap, so the tap stops and says to turn it on.
+- It does not approve while auto-merge is on for the pull request, or when an agent answered the request.
+- When GitHub still blocks the merge after the review (changes were requested, a required check is missing, two
+  reviews are needed), the tap stops and says so. The review stays on the pull request.
+
+Branch protection is still never bypassed: the rule adds a real review by a second login on your decision. It sets
+no bypass and changes no rule of the repository. It does not give you a second person.
 
 ### Releasing
 
