@@ -1208,6 +1208,13 @@ async function main() {
       await run("{ const f = " + box + "; f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); }");
     }
     await size(1280, 900); await go("/?view=floor", "!!document.querySelector('.fgo a')");
+    await run("document.querySelector('.ftok[data-row*=c9] [data-open]').click()");
+    await sure("Floor reply controls align and Send stays round", `(() => {
+      const entry = document.querySelector(".fopen .replybox .entry");
+      return !!entry && getComputedStyle(entry.querySelector(".round")).borderRadius === "50%" &&
+        [...entry.querySelectorAll("button")].every(b => b.offsetWidth === b.offsetHeight && b.offsetHeight === entry.querySelector("textarea").offsetHeight);
+    })()`);
+    await tap("Escape");
     await sure("Floor release returns to All repos", "new URL(document.querySelector('.fgo a').href).searchParams.get('back') === '/?view=floor'");
     await step("select forge on the Floor", [".floor a.fnm", "forge"], "!!document.querySelector('.fgo a') && new URLSearchParams(location.search).get('repo') === '/r/forge'");
     await sure("Floor release returns to the selected repo", "new URL(document.querySelector('.fgo a').href).searchParams.get('back') === location.pathname + location.search + location.hash");
