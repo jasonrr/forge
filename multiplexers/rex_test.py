@@ -231,11 +231,41 @@ class CloseTest(unittest.TestCase):
 
     def test_close_refuses_without_closing(self):
         changed = done({'endpoint': ROW['server'], 'instance_id': 'j', 'host_id': 'h'})
-        for results, owner, row in (([changed], True, ROW), (LIVE, False, ROW), ([], True, {**ROW, 'extra': 1})):
+        for results, owner, row in (([changed, done(code=4)], True, ROW), (LIVE, False, ROW), ([], True, {**ROW, 'extra': 1})):
             with self.subTest(owner=owner, row=row), native(*results) as run, patch.object(rex, 'owned', return_value=owner):
                 with self.assertRaises(ValueError):
                     rex.guarded(row, 'claude')
                 self.assertNotIn('close', [arg for call in run.call_args_list for arg in call.args])
+
+    def test_close_after_a_restart_ends_only_the_restored_shell_of_forges_own_session(self):
+        """A restarted Rex server puts an idle shell in the block and keeps its id and its session (#980)."""
+        restarted = done({'endpoint': ROW['server'], 'instance_id': 'j', 'host_id': 'h'})
+        sessions = done({'sessions': [{'session_id': 'session:s', 'label': 'forge-claude-0123abcd'}]})
+        theirs = done({'sessions': [{'session_id': 'session:s', 'label': 'work'}]})
+        shell = done({'child': {'pid': 9}, 'last_exit': None})
+        ended = [restarted, INSPECT, sessions, shell, done(), GONE, sessions, done({'blocks': []}), done()]
+        for table in ('9 1 9 9 /bin/zsh', '9 1 9 9 login -flp me\n10 9 10 10 -zsh'):
+            with self.subTest(table=table), native(*ended, table=table) as run:
+                rex.guarded(ROW, 'claude')
+                calls = [call.args[2:] for call in run.call_args_list]
+                self.assertEqual(calls[4], ('block', 'close', BLOCK))
+                self.assertEqual(calls[-1], ('kill', 'session:s'))
+        with native(restarted, GONE, sessions, done({'blocks': []}), done()) as run:  # the block is already closed
+            rex.guarded(ROW, 'claude')
+            self.assertEqual(run.call_args_list[-1].args[2:], ('kill', 'session:s'))
+        refused = {'a person\'s session': ([theirs], ''), 'another kind': ([sessions], '', 'pi'),
+                   'an agent': ([sessions, shell], '9 1 9 9 claude'),
+                   'a shell with work': ([sessions, shell], '9 1 9 9 -zsh\n10 9 10 10 sleep 9'),
+                   'a script': ([sessions, shell], '9 1 9 9 /bin/sh -c script'),
+                   'login with other work': ([sessions, shell], '9 1 9 9 login -flp me\n10 9 10 10 vim')}
+        for name, (results, table, *kind) in refused.items():
+            with self.subTest(name), native(restarted, INSPECT, *results, table=table or '9 1 9 9 zsh') as run:
+                with self.assertRaisesRegex(ValueError, '^rex: close uncertain$'):
+                    rex.guarded(ROW, *(kind or ['claude']))
+                self.assertNotIn('close', [arg for call in run.call_args_list for arg in call.args])
+        foreign = done({'endpoint': ROW['server'], 'instance_id': 'j', 'host_id': 'other'})
+        with native(foreign), self.assertRaisesRegex(ValueError, '^rex: server changed$'):
+            rex.guarded(ROW, 'claude')
 
     def test_close_that_leaves_the_block_is_uncertain(self):
         with native(*LIVE, done(), *LIVE), patch.object(rex, 'owned', return_value=True), \
@@ -463,14 +493,15 @@ class CliTest(unittest.TestCase):
 class LiveTest(unittest.TestCase):
     """A private server of its own; the person's Rex server is never touched."""
 
-    def private_server(self):
+    def private_server(self, folder=None, restore='false'):
         """(folder, endpoint) of a new server, stopped and removed after the test."""
-        folder = tempfile.mkdtemp(dir='/tmp')  # short: a socket path is at most 104 bytes on a Mac
-        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        if folder is None:
+            folder = tempfile.mkdtemp(dir='/tmp')  # short: a socket path is at most 104 bytes on a Mac
+            self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
         endpoint = f'unix://{folder}/s'
         binary = shutil.which('rex')
         server = subprocess.Popen(
-            [binary, 'server', 'run', '--listen', endpoint, '--state-dir', f'{folder}/state', '--restore=false', '--config', '/dev/null'],
+            [binary, 'server', 'run', '--listen', endpoint, '--state-dir', f'{folder}/state', f'--restore={restore}', '--config', '/dev/null'],
             env={'PATH': f'/usr/bin:/bin:{os.path.dirname(binary)}', 'HOME': os.environ['HOME']},
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -482,8 +513,9 @@ class LiveTest(unittest.TestCase):
                 server.kill()
 
         self.addCleanup(stop)
+        self.stop_server = stop
         deadline = time.monotonic() + 10
-        while not os.path.exists(f'{folder}/s'):
+        while subprocess.run([binary, '--autostart=false', '-S', endpoint, 'whoami'], capture_output=True).returncode:
             self.assertLess(time.monotonic(), deadline, 'the private server did not start')
             time.sleep(0.05)
         return folder, endpoint
@@ -505,6 +537,27 @@ class LiveTest(unittest.TestCase):
             rex.guarded(row, 'pi')
             self.assertEqual(rex.command('-S', endpoint, 'block', 'inspect', block, '--json').returncode, 3)
             self.assert_no_forge_session()
+
+    def test_close_after_a_restart_leaves_only_the_persons_session(self):
+        folder, endpoint = self.private_server(restore='true')
+        os.symlink('/bin/sleep', f'{folder}/pi')
+        with patch.dict(os.environ, {'REX_SERVER': endpoint, 'PATH': f"{folder}:{os.environ['PATH']}"}):
+            row = rex.start(folder, 'pi', '["pi","600"]')
+            rex.command('new', 'work')
+            self.stop_server()
+            self.private_server(folder, restore='true')
+            with self.assertRaises(rex.Restarted):
+                rex.observe(row)
+            deadline = time.monotonic() + 10
+            while True:  # the restored shell may still run its start files
+                try:
+                    rex.guarded(row, 'pi')
+                    break
+                except ValueError:
+                    self.assertLess(time.monotonic(), deadline, 'the restored block was not closed')
+                    time.sleep(0.1)
+            sessions = json.loads(rex.command('ls', '--json', '--short=false').stdout)['sessions']
+            self.assertEqual([each['label'] for each in sessions], ['work'])
 
     def test_a_launched_program_is_listed(self):
         folder, endpoint = self.private_server()

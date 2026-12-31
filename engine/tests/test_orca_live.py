@@ -265,6 +265,7 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
                 provider_env = [f"PI_CODING_AGENT_DIR={store}"]
             else:
                 (store / "agent").mkdir(mode=0o700)
+                (store / "agent" / "config.yml").write_text(omp.CONFIG)  # a new store opens omp's setup wizard
                 with monkeypatch.context() as patch:
                     patch.setenv("HOME", str(real_home))
                     stage_credentials(omp.carry, store, provider, entry)
@@ -307,6 +308,8 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
         rec = launcher.plan(card, "scratch/live", clone, "muster-live/1", "main", "live", name, model,
                             settings, "l", env, kind=kind)
         rec["tools"] = tools
+        if tools:
+            rec.update(adhoc.role_inbox(kind, settings))  # as adhoc.launch_run does
         plain_pi = kind == "pi" and mode == "plain"
         record_path = run_dir / "launch.json"
         shown = None
