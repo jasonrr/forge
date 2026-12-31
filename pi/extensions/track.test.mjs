@@ -839,6 +839,21 @@ for (const [name, m] of [['track.ts', mod], ['pi_events.ts', engineMod]]) {
     }, { m })
   })
 
+  test('inbox (' + name + '): a Stop that ends the compaction keeps the order', async () => {
+    const o = { busy: true }
+    await withInbox(async ({ h, reader, write }) => {
+      h.ctx.isIdle = () => !o.busy
+      h.ctx.abort = async () => { o.busy = false }
+      write({ op: 'follow_up', origin: 'human', text: 'one' })
+      await reader.tick(h.ctx)
+      const at = Date.now()
+      write({ op: 'interrupt', turn: 0 }, fresh(at))
+      write({ op: 'follow_up', origin: 'human', text: 'two' }, fresh(at + 1))
+      for (let i = 0; i < 3; i++) await reader.tick(h.ctx)
+      assert.deepEqual(h.calls.map((c) => c[1]), ['one', 'two'])
+    }, { m })
+  })
+
   test('inbox (' + name + '): a sender that stopped waiting gets no late answer, and pi still gets the message', async () => {
     const o = { busy: true }
     await withInbox(async ({ dir, h, reader, write }) => {

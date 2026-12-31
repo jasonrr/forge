@@ -189,7 +189,7 @@ export function inboxReader(pi: any, kind: "pi" | "omp", inDir: string, outDir: 
         if (answer && fs.existsSync(path.join(inDir, name))) finish(name, answer); // gone: the sender stopped waiting
       }
       for (const name of fs.readdirSync(inDir).filter((n) => n.endsWith(".json")).sort()) {
-        if (gave) break;
+        if (gave || (held.length && !compacts(current))) break; // a Stop in this pass ended the compaction: the held go first
         if (taken.has(name)) continue;
         taken.add(name); // before the first await: a second pass must not run it again
         await handle(name, current);
