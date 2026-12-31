@@ -26,7 +26,7 @@ import { ID, makePush, subscriptionOf, waitingOf } from "./push.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
 import { releaseOf, age, toastOf, countKnown, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, NONE_PROVEN, REFUSED, modelsOf, noModels, MOCK_ID, pickedModel, lead, withLabels, slugify, sameRepo, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines, buildWith } from "./model.js";
+  MODES, PLACES, NO_KIND, NO_OPENER, noPlace, notHere, NONE_PROVEN, REFUSED, modelsOf, noModels, MOCK_ID, pickedModel, lead, withLabels, slugify, sameRepo, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines, buildWith, withArt } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -726,7 +726,15 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (release) return releaseApp(req);
     if ((method === "GET" && ["/api/settings", "/api/settings/repo"].includes(path)) || (method === "POST" && path === "/settings")) {
       const json = (data) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(data) });
-      const run = async () => { const r = await config.api(req); return json(path === "/api/settings" && !r.error ? { ...r, push: push && { key: push.key ?? null, origin: push.origin } } : r); };
+      const run = async () => {
+        const r = await config.api(req);
+        if (r.error || method !== "GET") return json(r);
+        if (path !== "/api/settings") return json(withArt(r, [r.values?.icon]));
+        // A folder that hangs or cannot be read holds up nothing: its name picks the icon.
+        const icons = Object.fromEntries(await Promise.all([...new Set([...r.repos.map((x) => x.path), ...r.folders])].map(async (root) =>
+          [root, repoIcon(root, await Promise.race([loopText(root).catch(() => null), new Promise((done) => setTimeout(done, 1000, null))]))])));
+        return json(withArt({ ...r, push: push && { key: push.key ?? null, origin: push.origin }, icons }, Object.values(icons)));
+      };
       return method === "GET" ? run() : act(run, (error) => json({ ok: false, error }));
     }
     // Notifications on this device (push.js). A device is kept only for the address that a notification opens, so the local port refuses it.
@@ -767,7 +775,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const asks = ({ text, action, fields, label, code = false }) => ({ status: 200, body: confirmPage({ text, action, fields, label, back: home.headers.location, code }), confirm: { text, action, fields, label } });
     if (method === "GET" && path === "/api/home") {
       const here = await open(query);
-      return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await homeData(here, query, { quiet: query.get("auto") === "1", releaseBase: other })) };
+      const data = await homeData(here, query, { quiet: query.get("auto") === "1", releaseBase: other });
+      const shown = [...data.repos, ...data.machines.flatMap((m) => m.rows.map((row) => row.t.repo))]; // a row of another machine may name a repository that is not here
+      return { status: 200, headers: JSON_HEAD, body: JSON.stringify(withArt(data, shown.map((r) => r?.icon))) };
     }
     if (method === "GET" && path === "/api/assistant") return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await generalData()) };
     // The Backlog as data. A repository that is named and unknown is a 404, not the first one.
@@ -793,7 +803,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const v = await startOf(query);
       if (v.gone) return missing("That draft is gone.", 410);
       if (!v.repo && (query.get("repo") || !core.loaded)) return missing("No such repository.");
-      return { status: 200, headers: JSON_HEAD, body: JSON.stringify(startData(v)) };
+      const data = startData(v);
+      return { status: 200, headers: JSON_HEAD, body: JSON.stringify(withArt(data, data.repos.map((r) => r.icon))) };
     }
     if (method === "GET" && SHELL[path]) {
       const frames = [...terminalOrigins(readTerminal).values()];
@@ -840,8 +851,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         return missing("That track is gone (paused, merged or removed).", 404, { location: away.headers.location });
       }
       const tab = tabOf(query), o = { quiet: query.get("auto") === "1", releaseBase: other, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") };
-      return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await trackData(here, found, tab, o)) };
+      const data = await trackData(here, found, tab, o);
+      return { status: 200, headers: JSON_HEAD, body: JSON.stringify(withArt(data, [data.t?.repo?.icon])) };
     }
+    if (method === "GET" && path === "/vendor/lucide.json") return { status: 200, headers: { "content-type": "application/json; charset=utf-8" }, body: readFileSync(new URL("./vendor/lucide.json", import.meta.url), "utf8") };
     if (method === "GET" && path === "/vendor/htm-preact.mjs") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./vendor/htm-preact.mjs", import.meta.url), "utf8") };
     const appFile = method === "GET" ? /^\/app\/([a-z]+\.js)$/.exec(path)?.[1] : undefined;
     if (appFile && APP_FILES.includes(appFile)) return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./app/" + appFile, import.meta.url), "utf8") };

@@ -58,7 +58,7 @@ The other skills follow the same pattern.
 | `build-with` | `full-access`, `sandboxed` | The answer offered first to "Where does it work?". Written only when muster works. |
 | `build-model` | a model name | The model of the build agent that plan starts. |
 | `codex-models`, `pi-models`, `omp-models` | `<name>=<model>` entries separated by spaces | What `haiku`, `sonnet`, `opus` and `fable` mean in that harness. A missing line or name means the agent's own default model. |
-| `icon` | `box`, `book-open`, `layers`, `hammer`, `chart-column`, `leaf`, `app-window`, `key-round`, `flask-conical`, `blend`, `anchor`, `funnel` | The icon of the repository in web Home. With no line, or another name, the name of the repository's folder picks one. |
+| `icon` | Any Lucide name (https://lucide.dev/icons) | The icon of the repository in web Home, chosen in Home's Settings. With no line, or another name, the name of the repository's folder picks one of 12. |
 
 The file can also hold a `## Lenses` section of reviewer lenses for review-branch. The skill `setup` writes the file and says how to undo it: `rm .claude/dev-loop.md`; `routing: off` stops routing and `tracking: off` stops tracking. When `tracking:` is absent, exact `routing: on` enables tracking for older files. Malformed or conflicting tracking settings disable it.
 

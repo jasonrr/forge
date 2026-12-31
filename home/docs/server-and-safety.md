@@ -52,6 +52,7 @@ The server draws HTML only for the shell, the confirm page of a form posted with
 A POST without the JSON header keeps its plain answers, the server's fallback: a 303 to the page, a confirm page, a plain text 4xx for a refusal (`POST /doc`: 303 when saved, else a 409 with the reason; nothing is drawn again).
 
 - `vendor/markdown-it.cjs` is markdown-it's built file, unchanged: replace it whole, never edit it.
+- `vendor/lucide.json` is every icon of the npm package `lucide-static` 1.98.0, name to inner SVG markup and search words. `Icon` sets that markup as HTML, so `app.test.js` holds the file's sha256 and allows only drawing elements and their shape attributes. Markup never comes from a repository or another machine: an answer's `art` is taken from this file.
 - `vendor/htm-preact.mjs` is htm 3.1.1's build of Preact with htm, unchanged, the one vendor file the browser runs: `app.test.js` holds its sha256, and an update is a pull request of its own that a person reviews (threat: a vendor release that turns bad reaches Home unseen).
 
 Before a change to a command line in `herdr-app.js`, check it against `herdr-app commands` and `hc --help`.

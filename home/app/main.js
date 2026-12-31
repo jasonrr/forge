@@ -5,6 +5,7 @@ import { Assistant, Lists, Toasts, Confirm, Start, UpdateBox, Shortcuts } from "
 import { visibleLogHeight, drafts as chatDrafts, waitForChatPosts, pastedFrom, uploadPicture } from "./chat.js";
 import { tapsOf, held, typedOf, fieldsOf, nameOf, sentOf } from "./taps.js";
 import { look, play } from "./motion.js";
+import { addArt } from "./icons.js";
 
 const root = document.getElementById("app");
 const CUR = "forge.cur", LIST = "forge.list", TOASTS = "forge.toasts"; // sessionStorage: the selected row, the address of the last list, and the sticky toasts, which survive a load until they are closed
@@ -124,6 +125,7 @@ const loadHome = async (auto) => {
     const r = await fetch("/api/home?" + q, { headers: JSON_HEAD });
     if (r.status !== 200) throw new Error(r.status);
     home = await r.json();
+    addArt(home.art);
   } catch {
     if (n > applied) { failed = true; update({ lost: true }); say({ tone: "stop", title: UNREACHED }); }
     return;
@@ -174,6 +176,7 @@ const loadTrack = async (auto = false) => {
   try {
     r = await fetch("/api/track?" + q, { headers: JSON_HEAD });
     data = await r.json();
+    addArt(data?.art);
     if (r.status !== 200 && r.status !== 404) throw new Error(r.status);
   } catch {
     if (n > appliedT && which() === at) { update({ lostTrack: true }); say({ tone: "stop", title: data?.error ?? UNREACHED }); }
@@ -213,6 +216,7 @@ const loadStart = async (left = false) => {
   try {
     r = await fetch("/api/start?" + new URLSearchParams({ ...params, ...(repo ? { repo } : {}) }), { headers: JSON_HEAD });
     data = await r.json();
+    addArt(data?.art);
     if (![200, 404, 410].includes(r.status)) throw new Error(r.status);
   } catch {
     if (n === askedD) { update({ dlgFailed: true }); say({ tone: "stop", title: UNREACHED }); }

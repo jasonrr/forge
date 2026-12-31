@@ -1,6 +1,8 @@
 // Pure derivation: the panel is a function of git worktrees, the docs on each branch, gh
 // PRs/issues and the multiplexer's agents. No herdr import, so `node --test` runs it.
+import { readFileSync } from "node:fs";
 import { TONE_LABEL } from "./design.js";
+import { REPO_ICONS, iconByName } from "./app/icons.js";
 export const DONE_WINDOW_MS = 7 * 86400 * 1000; // merged PRs stay under Done this long after their worktree is gone — gh is the memory, nothing is stored
 
 // `git worktree list --porcelain`: blocks of "worktree <path>\nHEAD <sha>\n(branch refs/heads/x|detached)"; the first block is the main checkout.
@@ -505,10 +507,16 @@ export const buildWith = (text) => setting(text, "build-with", ["full-access", "
 export const modeOf = (text) => setting(text, "mode", ["ask", "auto", "yolo"]);
 // Whether the agent is started never to ask (#880): a Claude at auto or yolo.
 export const neverAsks = (key, mode) => key === "claude" && (mode === "auto" || mode === "yolo");
-// A repository's icon, a name in app/icons.js: the exact line `icon: <name>` of its dev-loop file when the name is in this list, else the one the base name of its folder picks (path; not its label, which gets longer when two folders share a name).
-// ponytail: twelve icons, so two repositories can share one; the line is the way out. The order is part of the pick: a new icon at the end moves the icons of the repositories with no line.
-export const REPO_ICONS = ["box", "book-open", "layers", "hammer", "chart-column", "leaf", "app-window", "key-round", "flask-conical", "blend", "anchor", "funnel"];
-export const repoIcon = (path, text = null) => setting(text, "icon", REPO_ICONS) ?? REPO_ICONS[[...path.split("/").pop()].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 0) % REPO_ICONS.length];
+// Every icon of Lucide: name -> [markup, search words].
+const LUCIDE = JSON.parse(readFileSync(new URL("./vendor/lucide.json", import.meta.url), "utf8")), LUCIDE_NAMES = Object.keys(LUCIDE);
+export { REPO_ICONS };
+// A repository's icon: the exact line `icon: <name>` of its dev-loop file when Lucide has the name, else the one the base name of its folder picks (path; not its label, which gets longer when two folders share a name).
+export const repoIcon = (path, text = null) => setting(text, "icon", LUCIDE_NAMES) ?? iconByName(path);
+// The answer with the drawings of the icons that app/icons.js may not have. Markup comes only from the vendored file, never from a repository or another machine.
+export const withArt = (data, names) => {
+  const art = Object.fromEntries(names.filter((n) => Object.hasOwn(LUCIDE, n) && !REPO_ICONS.includes(n)).map((n) => [n, LUCIDE[n][0]]));
+  return Object.keys(art).length ? { ...data, art } : data;
+};
 // The answers Start runs with: the person's pick, else the repo's line (build-with: sandboxed picks Sandboxed, anything else Full access; mode:), else Full access and Ask.
 export const wayOf = (pick, line) => pick ?? (line === "sandboxed" ? "sandboxed" : "full-access");
 export const REFUSED = "That agent cannot start a run yet. Pick another agent, or another place.";

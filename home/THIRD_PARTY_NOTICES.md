@@ -28,6 +28,7 @@ SOFTWARE.
 - In cockpit: the icons in `app/mods/cockpit/icons/`, some with a thinner stroke.
 - Taken from Lucide itself, with the paths unchanged, as the icons of repositories: `box`, `book-open`, `layers`, `hammer`, `chart-column`, `leaf`, `app-window`, `key-round`, `flask-conical`, `blend`, `anchor`, `funnel`.
 - Taken from Lucide itself, with the paths unchanged, for the Update button: `circle-arrow-up`.
+- `vendor/lucide.json` is every icon of the npm package `lucide-static` 1.98.0, with unchanged drawings: from `icon-nodes.json` (each node as one element) and `tags.json` (joined by a space), names sorted, one icon on a line.
 
 ```text
 ISC License
