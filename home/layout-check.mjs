@@ -986,6 +986,7 @@ async function main() {
         const on = getComputedStyle(document.querySelector(".tabs .on"));
         if (!parseFloat(on.borderTopLeftRadius) || !document.querySelector(".tabs .on svg")) out.push("the selected destination has no rounded icon");
         if (beside) {
+          if (getComputedStyle(document.querySelector(".track")).boxShadow === "none") out.push("the peek has no shadow beside the list");
           for (const sel of [".cur .hph .now", ".tph .now"]) if (!getComputedStyle(document.querySelector(sel)).clipPath.startsWith("polygon")) out.push(sel + " has no chevron");
           const count = document.querySelector(".cur .hpn");
           if (!count.checkVisibility() || count.textContent !== "0/3" || count.scrollWidth > count.clientWidth) out.push("missing List progress: " + count.textContent);
@@ -1238,6 +1239,7 @@ async function main() {
       const narrow = await run("Math.min(...[...document.querySelectorAll('.fcols b')].map((e) => e.getBoundingClientRect().width)) + ((l) => l.offsetWidth - l.clientWidth)(document.querySelector('.hlist')) / 6"); /* a scroll bar that takes room is shared by the six */ if (!(narrow >= 145)) lines.push(width + " floor: a column is " + narrow + " px wide, under 145");
       if (!path.includes("peek")) wide[width] = await run(floorWide);
       else { // before overlaps and inPage, which scroll each token into view and so the list sideways too
+        if (await run("getComputedStyle(document.querySelector('.track.peek')).boxShadow === 'none'")) lines.push(width + " Floor: the peek has no shadow");
         await sure("the selected token is beside the peek at " + width, whole(".ftok.cur"));
         const got = await run("[" + floorWide + ", ((l) => l.scrollWidth - l.clientWidth)(document.querySelector('.hlist')), document.documentElement.scrollWidth - innerWidth, ((b) => [b.width, innerWidth - b.right])(document.querySelector('.track.peek').getBoundingClientRect())].flat()"), [floor, scrolls, page, peek, past] = got;
         if (!(Math.abs(floor - wide[width]) <= 1 && scrolls >= 409 && page <= 0 && peek === 410 && past === 0)) lines.push(width + " floor behind the peek: its width, the list's sideways scroll, the page's, the peek's width and its gap to the edge are " + got + "; without the peek the Floor has " + wide[width]);
