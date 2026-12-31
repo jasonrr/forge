@@ -78,3 +78,17 @@ test("general settings forward assistant model and access to muster", async () =
   assert.deepEqual(await api({ path: "/settings", form }), { ok: true });
   assert.deepEqual(calls.at(-1), { version: "v", values });
 });
+
+test("the notifications row says why this browser cannot, or offers Turn on", async () => {
+  const { deviceOf } = await import("./app/settings.js"), push = { key: "K", origin: "https://m.example" };
+  const why = (over, p = push) => { const d = deviceOf(p, { origin: "https://m.example", manager: {}, permission: "default", phone: false, standalone: false, ...over }); return d.can ? "can" : d.why; };
+  assert.equal(why({}), "can");
+  assert.match(why({}, null), /^Set up access from other devices first/);
+  assert.match(why({ origin: "http://127.0.0.1:8801" }), /^Open Home at its Tailscale address/);
+  assert.match(why({ manager: undefined, phone: true }), /^Add Home to the Home Screen first/);
+  assert.match(why({ manager: undefined, phone: true, standalone: true }), /iOS 18\.4/);
+  assert.match(why({ manager: undefined }), /^This browser cannot do this/);
+  assert.match(why({ permission: "denied" }), /^Safari blocks notifications/);
+  const { sameKey } = await import("./app/settings.js"), bytes = Uint8Array.from([4, 251, 255, 62]);
+  assert.deepEqual([sameKey(bytes.buffer, "BPv_Pg"), sameKey(bytes.buffer, "BPv_Pw"), sameKey(undefined, "K")], [true, false, true]);
+});

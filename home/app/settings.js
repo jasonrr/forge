@@ -26,7 +26,7 @@ const hookKeys = ["tracking", "routing", "mode", "build-with"];
 const entries = (list) => Object.fromEntries(list.map((pair) => pair.split("=").map((s) => s.trim())));
 const lines = (s) => s.split("\n").map((v) => v.trim()).filter(Boolean);
 const note = (text) => html`<div class="snote">${text}</div>`;
-const button = (label, click, primary = false) => html`<button type="button" class=${primary ? "hb pri" : "hb key"} onClick=${click}>${label}</button>`;
+const button = (label, click, primary = false, off = false) => html`<button type="button" class=${primary ? "hb pri" : "hb key"} disabled=${off} onClick=${click}>${label}</button>`;
 const link = (href, text) => html`<a class="hb key" href=${href}>${text}</a>`;
 const requestLink = (pr) => /^https:\/\/github\.com\//.test(pr) && html`<a href=${pr} target="_blank" rel="noreferrer">View pull request ↗</a>`;
 const choice = (title, hint, checked, set, radio) => html`<label class="schoice">
@@ -83,7 +83,22 @@ function bots(list, repos, edit) {
     ${button("＋ Add bot", () => save([...list, { login: "", repos: [] }]))}`;
 }
 
-function machineFields(section, state, v, edit) {
+// The row "Notifications on this device". device: what this browser can do, from deviceOf; note: what the last tap did.
+export function deviceOf(push, { origin, manager, permission, phone, standalone }) {
+  if (!push) return { why: "Set up access from other devices first (below). A notification needs an address that your devices can open." };
+  if (origin !== push.origin) return { why: "Open Home at its Tailscale address to turn this on. A tap on a notification opens that address.", href: push.origin + "/settings?section=home" };
+  if (!manager) return { why: phone && !standalone ? "Add Home to the Home Screen first: tap Share, then Add to Home Screen. Then open it there." : phone ? "This iPhone needs iOS 18.4 or later." : "This browser cannot do this. Use Safari on a Mac, or Home on the Home Screen of an iPhone." };
+  if (permission === "denied") return { why: "Safari blocks notifications from Home. Allow them in the device’s settings, under Notifications." };
+  return { can: true };
+}
+// has: the key of the browser's subscription, as bytes; a browser that does not tell it is believed.
+export const sameKey = (has, key) => !has || btoa(String.fromCharCode(...new Uint8Array(has))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") === key;
+const SENT = { accepted: "Test sent. It can take a few seconds.", gone: "Apple no longer knows this device. Turn it on again.", unsent: "Not sent: Apple could not be reached. Try again.", refused: "Not sent: Apple refused it. Turn this off and on again.", unknown: "Apple did not answer. The test can still come." };
+const pushRow = ({ device, on, said, busy }, act) => html`<div class="setting push"><span>Notifications on this device<small>${device.why ?? (on ? "On. To answer, Tailscale must be on. If your Mac also shows iPhone notifications, you can get two."
+    : "Get told when an agent asks you something or a pull request is ready to merge. The message shows no code, question or repo name. To answer, Tailscale must be on.")}</small><small role="status">${said}</small></span>
+  <span class="sbtns">${device.href ? link(device.href, "Open") : on ? html`${button("Send a test", () => act("test"), false, busy)}${button("Turn off", () => act("off"), false, busy)}` : button("Turn on", () => act("on"), false, busy || !device.can)}</span></div>`;
+
+function machineFields(section, state, v, edit, push) {
   const f = (key, title, hint, options, props) => field(title, hint, v[key], (s) => edit(key, s), options, props);
   const multi = (key, title, hint) => field(title, hint, (v[key] || []).join("\n"), (s) => edit(key, s.split("\n")), "long");
   const { machine, service } = state;
@@ -94,6 +109,7 @@ function machineFields(section, state, v, edit) {
         document.documentElement.dataset.theme = s;
         try { localStorage.setItem("forge.theme", s); } catch { /* This page only. */ }
       }, { light: "Light", dark: "Dark" })}
+      ${push}
       <h2>${machine}</h2>${service.off && note(service.off)}
       <fieldset disabled=${!service.enabled}>
       ${f("multiplexer", "Start work in", "The first choice in Start work when both are available.", { "herdr-app": "Terminal", relay: "In Forge" })}
@@ -241,6 +257,41 @@ function settings(root) {
     error = null;
     draw();
   }
+  let push = null; // { device, sub, on, said, busy }, on the Home section
+  const pushTo = async (what, sub) => {
+    const { endpoint, keys } = sub.toJSON();
+    try { return await (await fetch("/push/" + what, { method: "POST", headers: { accept: "application/json" }, body: new URLSearchParams({ endpoint, ...keys }) })).json(); } catch { return { ok: false, said: "Home did not answer. Try again." }; }
+  };
+  const pushSet = (patch) => { push = { ...push, ...patch }; draw(); };
+  // A device that this browser still has is given to Home again, so a Home that lost it sends to it.
+  async function pushLoad() {
+    const phone = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    push = { device: deviceOf(state.push, { origin: location.origin, manager: window.pushManager, permission: window.Notification?.permission, phone, standalone: matchMedia("(display-mode:standalone)").matches }), sub: null, on: false, said: "", busy: true };
+    if (!push.device.can) return pushSet({ busy: false });
+    let sub = await window.pushManager.getSubscription().catch(() => null);
+    // Home has another key (its folder was lost): Apple refuses each send to the old one, and a new Turn on needs it gone.
+    if (sub && !sameKey(sub.options?.applicationServerKey, state.push.key)) { await sub.unsubscribe().catch(() => {}); sub = null; }
+    const r = sub && await pushTo("on", sub);
+    pushSet({ sub, on: !!r?.ok, busy: false, said: r && !r.ok ? r.said : "" });
+  }
+  async function pushAct(what) {
+    if (what === "on") {
+      let sub;
+      const asked = window.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: state.push.key }); // the first thing in the tap: Safari asks for permission here
+      pushSet({ busy: true, said: "" });
+      try { sub = await asked; } catch (e) {
+        const denied = window.Notification?.permission === "denied";
+        return pushSet({ busy: false, ...(denied ? { device: deviceOf(state.push, { origin: location.origin, manager: true, permission: "denied" }) } : { said: `Not turned on: ${e.name}` }) });
+      }
+      const r = await pushTo("on", sub);
+      return pushSet({ sub, on: !!r.ok, busy: false, said: r.ok ? "" : r.said });
+    }
+    pushSet({ busy: true, said: "" });
+    const r = await pushTo(what, push.sub);
+    if (!r.ok) return pushSet({ busy: false, said: r.said });
+    if (what === "off" || r.sent === "gone") { await push.sub.unsubscribe().catch(() => {}); return pushSet({ sub: null, on: false, busy: false, said: what === "off" ? "" : SENT.gone }); }
+    pushSet({ busy: false, said: SENT[r.sent] });
+  }
   const known = (s) => s.repos.find((r) => r.path === path);
   const short = (s) => s.startsWith(state.home + "/") ? "~" + s.slice(state.home.length) : s;
   const signedIn = () => state.user && html`<p><strong>✓ Signed in to GitHub as ${state.user.login}</strong></p>`;
@@ -266,6 +317,7 @@ function settings(root) {
       if (!first && source.path && !clone) return inspect(source.path);
     } else before = draft = valuesFor(state, action, item, repo);
     draw();
+    if (section === "home") pushLoad();
   }
   async function inspect(folder) {
     busy = "Checking GitHub access…";
@@ -469,7 +521,7 @@ function settings(root) {
         ${repo?.pending && note(html`A settings pull request is open. Current settings still apply. ${requestLink(repo.pending)}`)}
         ${repoFields(tab, state, item, draft, edit)}
         ${local && tab === "models" && repo.sharedLenses && note("This repo shares review instructions in docs/review-lenses.md. Changes to those instructions go through a pull request.")}
-        ${local && scope()}` : html`<h1>${general[section]}</h1>${machineFields(section, state, draft, edit)}`;
+        ${local && scope()}` : html`<h1>${general[section]}</h1>${machineFields(section, state, draft, edit, push && pushRow(push, pushAct))}`;
     const submitText = compare ? "Review changes…" : review ? addingRepo ? clone ? "Clone and add repo" : "Add repo" : shared() ? "Open pull request" : action === "service" ? "Save and restart Home" : "Save changes" :
       addingRepo ? first ? "Choose repo…" : inspected ? "Review setup…" : "Check repo" : action === "release" || shared() || ["home", "github"].includes(section) ? "Review changes…" : "Save changes";
     const canSubmit = !addingRepo || first || (inspected ? !inspected.registered : clone || add === "path");
