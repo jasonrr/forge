@@ -361,6 +361,8 @@ function overlaps() {
   for (const r of document.querySelectorAll(".hrow")) if (r.querySelector(".k-pr[href]") && ![...r.querySelectorAll(".k-pr[href], .hpl")].some((a) => a.checkVisibility())) out.push("p: no link to the pull request is drawn: " + r.dataset.row);
   for (const t of document.querySelectorAll(".ftok")) { // t: a token stands in its own column, over no other, and its valve is free
     const b = t.getBoundingClientRect(), c = t.closest(".fcell").getBoundingClientRect(), head = document.querySelectorAll(".fcols b")[+t.dataset.column].getBoundingClientRect(), under = t.parentElement.nextElementSibling?.getBoundingClientRect(), valve = t.parentElement.querySelector(".fvl")?.getBoundingClientRect();
+    const action = t.querySelector(".hact .hb")?.getBoundingClientRect(), title = t.querySelector(".htt").getBoundingClientRect();
+    if (action?.width && (Math.abs(action.left - title.left) > 1 || Math.abs(action.right - title.right) > 1 || action.top < t.querySelector(".hsb").getBoundingClientRect().bottom)) out.push("t: action is not a full-width footer: " + t.dataset.row);
     if (Math.abs(c.left - head.left) > 1 || b.left < c.left || b.right > c.right || (under && b.bottom > under.top + 0.5) || (valve && (valve.left < b.right - 2 || valve.right > c.right + 0.5))) out.push("t: a token is not in its column: " + t.dataset.row);
   }
   for (const line of document.querySelectorAll(".ftok, .fcols, .fhd, .hrow, .hrow2, .hgh, .hcols, .htop, .hnav, .hfilter")) {
