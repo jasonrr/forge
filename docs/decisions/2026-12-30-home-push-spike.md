@@ -69,3 +69,4 @@ They need the person's yes, because they enrol real devices and add one temporar
 - T2 commit fee4c2aa, 7ff64c94 — deviation: the review found that Home's Refresh emptied the fake repository; the prototype now does nothing on Refresh, and the test presses it — not fixed: none
 - T3 commit f4d25a89 — deviation: the first Mac check was a copy of the iPhone's notification (the log showed no Mac device), so it was done again; the versions of the Mac and of Safari were not recorded — not fixed: none
 - T4 commit 7df559c2 — deviation: none — not fixed: none
+- review commit 1eaf049b — deviation: the findings name five sources (the design named three with an id), and the plan starts with one list in the engine. Check 5 showed that Apple's `Topic` does not join waiting copies, as the chosen approach expected — not fixed: none
