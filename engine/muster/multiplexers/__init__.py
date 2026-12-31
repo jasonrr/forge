@@ -340,23 +340,70 @@ def codex_server_child(pid, table):
             and above.split()[1:] != CODEX_FILE_HELPER)
 
 
+CUA = "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/"  # where the Codex app keeps its plugins' own programs
+CUA_LAUNCH = re.compile(r"/\S+/plugins/cache/openai-bundled/unified-computer-use/[^/\s]+/scripts/launch\.mjs")
+
+
+def codex_unused_repl(pid, table):
+    """A JavaScript plugin program of Codex that holds no code (#824): the app's own node_repl, by its whole path and with
+    no argument, that Codex started directly or through its computer-use plugin's launcher, or that launcher itself.
+    The name proves nothing. The proof is that node_repl has no child: it runs all JavaScript in a child it starts at the
+    first call and keeps after it (live 2026-12-30, Codex 0.180.0), so one with no child has no code, timer or
+    command. One with a child may hold a timer that no reader shows, so it still counts as work. Cut test: without it
+    cleanup refuses each workspace whose idle Full access Codex has these plugins."""
+    parent, command = table[pid]
+    under_pid = [child for child, (up, _) in table.items() if up == pid]
+    own, above = command.split(), table.get(parent, (0, ""))[1].split()
+    if own == [f"{CUA}node_repl"]:
+        if under_pid:
+            return False
+        if cua_launcher(above):
+            above = table.get(table[parent][0], (0, ""))[1].split()
+    elif not cua_launcher(own) or len(under_pid) != 1 or not (
+            table[under_pid[0]][1].split() == [f"{CUA}node_repl"] and codex_unused_repl(under_pid[0], table)):
+        return False
+    return bool(above) and above[0].rsplit("/", 1)[-1] == "codex" and above[1:] != CODEX_FILE_HELPER
+
+
+def cua_launcher(argv):
+    return len(argv) == 2 and argv[0] == f"{CUA}node" and CUA_LAUNCH.fullmatch(argv[1]) is not None
+
+
 CODEX_CODE_MODE = ["--listen", "grpc+stdio://"]
 
 
 def codex_idle_child(pid, table):
     """A child an idle Codex keeps open, which is no work that cleanup would end: its file helper, Codex's own server
     (codex_server_child, whose code-mode-host and file helper are judged as the screen's were; a tool command under it
-    is work), or the JavaScript process
+    is work), a plugin program that holds no code (codex_unused_repl), or the JavaScript process
     it starts at its first tool call (0.179.0, walled or not): its direct child, that program, these arguments. Codex runs
     what that process asks for only in a turn (checked live and in Codex's source, 2026-12-20), and a command already
     started is Codex's own child, which still counts. Known limit: a sub-agent has a turn of its own, and no multiplexer
-    shows it once the main turn ended; cleanup's 30 unchanged minutes and its git checks are what is left. A person approved exactly these
-    two (2026-12-20, #821). Cut test: without it cleanup refuses each workspace whose idle Codex has used a tool."""
+    shows it once the main turn ended; cleanup's 30 unchanged minutes and its git checks are what is left. A person approved the file helper and this
+    process (2026-12-20, #821), and asked for a plugin program to pass on proof that it rests (2026-12-30, #824). Cut test: without it cleanup refuses each workspace whose idle Codex has used a tool."""
     parent, command = table[pid]
     own, above = command.split(), table.get(parent, (0, ""))[1].split()
-    return codex_file_helper(pid, table) or codex_server_child(pid, table) or (
+    return codex_file_helper(pid, table) or codex_server_child(pid, table) or codex_unused_repl(pid, table) or (
         bool(own and above) and own[0].rsplit("/", 1)[-1] == "codex-code-mode-host" and own[1:] == CODEX_CODE_MODE
         and above[0].rsplit("/", 1)[-1] == "codex" and above[1:] != CODEX_FILE_HELPER)
+
+
+# How Claude Code starts git's file watcher for its checkout; ps shows the script as one word after `/bin/sh -c`.
+CLAUDE_WATCH = '/bin/sh -c exec 3<&0; "$@" & watcher=$!; (read -r _ <&3; kill 0) & stopper=$!; wait $watcher; kill $stopper sh '
+FSMONITOR = " fsmonitor--daemon run"
+
+
+def claude_watcher(pid, table):
+    """Claude Code's own `git fsmonitor--daemon run`, which only reports file changes: the script Claude starts it with,
+    as Claude's direct child, and that script's own two children. A command the agent runs is under a shell of its own."""
+    def script(command):
+        return command.startswith(CLAUDE_WATCH) and command.endswith(FSMONITOR)
+
+    parent, command = table[pid]
+    above, over = table.get(parent, (0, ""))[1], table.get(table.get(parent, (0, ""))[0], (0, ""))[1]
+    if script(command) and program(above) == "claude":
+        return True
+    return (script(command) or program(command) == "git" and command.endswith(FSMONITOR)) and script(above) and program(over) == "claude"
 
 
 def process_identity(multiplexer, pane, pid):

@@ -1,5 +1,6 @@
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -449,3 +450,102 @@ def test_terminal_tool_operations():
     ):
         assert chat._call("t", name, {})[0]["update"]["operation"] == operation
     assert "operation" not in chat.tool_detail("unknown", {})
+
+
+AT = {n: f"2026-12-30T10:00:{n:02d}.000Z" for n in range(60)}
+BASE = 1798624800.0  # AT[0]
+
+
+def _rows(path, *rows):
+    return _put(path, "".join(json.dumps(r) + "\n" for r in rows))
+
+
+def _claude_row(n, kind, content, stop=None):
+    return {"type": kind, "timestamp": AT[n], "message": {"content": content, "stop_reason": stop}}
+
+
+def _event(n, name):
+    return {"type": "event_msg", "timestamp": AT[n], "payload": {"type": name}}
+
+
+def _pi_row(n, role, **kw):
+    return {"type": "message", "timestamp": AT[n], "message": {"role": role, "content": [], **kw}}
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    return tmp_path
+
+
+def _works(kind, idle=20, since=0):
+    return chat.working(kind, "S", since, BASE + idle)
+
+
+def test_working_sees_the_turn_claude_starts_when_its_background_command_ends(home):
+    main = home / ".claude/projects/p/S.jsonl"
+    end = _claude_row(10, "assistant", [{"type": "text", "text": "started"}], "end_turn")
+    note = _claude_row(30, "user", "<task-notification>done</task-notification>")
+    tool = _claude_row(31, "assistant", [{"type": "tool_use", "id": "t", "name": "Bash"}], "tool_use")
+    _rows(main, end)
+    assert _works("claude") is None
+    for more in ([note], [note, tool]):
+        _rows(main, end, *more, {"type": "last-prompt"})
+        assert _works("claude") == "a turn it started by itself"
+    _rows(main, end, note, tool, {**end, "timestamp": AT[35]})
+    assert _works("claude") is None
+    _rows(main, _claude_row(10, "user", "go"))  # the relay saw this turn end (a Stop): nothing newer than that
+    assert _works("claude") is None
+
+
+def test_working_sees_a_claude_child_agent_until_it_hands_back(home):
+    _rows(home / ".claude/projects/p/S.jsonl", _claude_row(10, "assistant", [], "end_turn"))
+    child = home / ".claude/projects/p/S/subagents/agent-a1.jsonl"
+
+    def last(name):
+        return [{**row, "isSidechain": True} for row in (
+            _claude_row(11, "assistant", [{"type": "tool_use", "id": "t", "name": name}], "tool_use"),
+            _claude_row(12, "user", [{"type": "tool_result", "tool_use_id": "t"}]))]
+    _rows(child, *last("Bash"))
+    assert _works("claude") == "a subagent"
+    assert _works("claude", since=time.time() + 60) is None  # the file of an earlier process
+    _rows(child, *last("SubagentHandback"))
+    assert _works("claude") is None
+    _rows(child, *last("Bash"), {**_claude_row(13, "assistant", [], "end_turn"), "isSidechain": True})
+    assert _works("claude") is None
+    _put(child, "")
+    assert _works("claude") == "a subagent"  # nothing written yet
+
+
+def test_working_sees_a_codex_child_agent_and_its_own_child(home):
+    folder = home / CODEX_DIR
+    meta = {id: json.loads(_meta(id, parent=parent)) for id, parent in (("C1", "S"), ("C2", "C1"), ("X", "other"))}
+    _rows(folder / "rollout-2026-12-18T10-00-00-S.jsonl", _event(1, "task_started"), _event(10, "task_complete"))
+    one, two, other = (folder / f"rollout-2026-12-18T10-0{n}-00-{id}.jsonl" for n, id in ((1, "C1"), (2, "C2"), (3, "X")))
+    _rows(other, meta["X"], _event(5, "task_started"))
+    assert _works("codex") is None
+    _rows(one, meta["C1"], _event(5, "task_started"))
+    assert _works("codex") == "a subagent"
+    _rows(one, meta["C1"], _event(5, "task_started"), _event(6, "task_complete"))
+    _rows(two, meta["C2"], _event(5, "task_started"))
+    assert _works("codex") == "a subagent"
+    _rows(two, meta["C2"], _event(5, "task_started"), _event(6, "turn_aborted"))
+    assert _works("codex") is None
+
+
+def test_working_reads_pi_and_omp_and_an_unreadable_session_is_work(home):
+    assert _works("fake") is None  # no agent of ours
+    for kind, folder in (("pi", ".pi"), ("omp", ".omp")):
+        assert _works(kind) == "its session file does not say whether it works"
+        main = home / folder / "agent/sessions/w/1_S.jsonl"
+        _rows(main, _pi_row(10, "assistant", stopReason="stop"))
+        assert _works(kind) is None
+        _rows(main, _pi_row(10, "assistant", stopReason="stop"), _pi_row(30, "user"))
+        assert _works(kind) == "a turn it started by itself"
+        _rows(main, _pi_row(10, "assistant", stopReason="stop"))
+    child = home / ".omp/agent/sessions/w/1_S/Rev.jsonl"
+    title = {"type": "title"}
+    _rows(child, title, _pi_row(11, "toolResult", toolName="bash"))
+    assert _works("omp") == "a subagent"
+    _rows(child, title, _pi_row(11, "toolResult", toolName="yield"))
+    assert _works("omp") is None

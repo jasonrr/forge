@@ -75,8 +75,13 @@ class Stub:
 
 
 @pytest.fixture
-def world(monkeypatch):
+def world(monkeypatch, tmp_path):
     w = World()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    chat = tmp_path / "home" / ".claude/projects/p/s1.jsonl"  # the fake agent's session, at rest
+    chat.parent.mkdir(parents=True)
+    chat.write_text(json.dumps({"type": "assistant", "timestamp": "2026-12-30T10:00:00.000Z",
+                                "message": {"content": [], "stop_reason": "end_turn"}}) + "\n")
     monkeypatch.setattr(serve, "spawn", w.spawn)
     monkeypatch.setattr(serve, "which", lambda command: "/bin/" + command)
     monkeypatch.setattr(serve, "children", [])
@@ -260,6 +265,85 @@ def test_restart_idle_of_a_relay_with_a_turn_loads_its_session_each_time(world, 
         assert len(world.argvs) == count and argv[argv.index("--load") + 1] == session
 
 
+def behind(monkeypatch, id, *rows, kind="claude"):
+    """The relay's process tree as ps would show it: the adapter, the agent (pid 11) and rows."""
+    root = relay.registry(id)["agent_pgid"]
+    adapter = {"claude": "node /b/claude-agent-acp", "codex": "node /b/codex-acp"}[kind]
+    table = {root: (1, adapter), 11: (root, f"/b/{kind} --x"), **dict(rows)}
+    monkeypatch.setattr(serve.multiplexers, "processes", lambda: table)
+
+
+def one_turn(repo, kind="claude"):
+    id = started(repo, kind)
+    assert relay.call({"op": "send", "id": id, "text": "hi"})["ok"]
+    end = time.time() + 5
+    while relay.registry(id)["turns"] != 1 and time.time() < end:
+        time.sleep(0.02)
+    wait_state(id, "idle")
+    return id
+
+
+@pytest.mark.parametrize("row, what", [
+    ((12, (11, "/bin/zsh -c sleep 45; touch late.txt")), "/bin/zsh -c sleep 45; touch late.txt"),
+    ((12, (11, "node /x/foo-mcp")), "node /x/foo-mcp"),  # a helper's name does not say that it rests
+    ((12, (11, f"curl -H {TOKEN}")), "curl -H [redacted]"),
+])
+def test_restart_idle_keeps_a_relay_whose_agent_left_a_process(world, repo, monkeypatch, row, what):
+    id = one_turn(repo)
+    behind(monkeypatch, id, row)
+    refused = {"ok": False, "why": f"works in the background: {what}"}
+    assert relay.call({"op": "restart", "id": id, "idle": True}) == refused
+    assert len(world.argvs) == 1 and relay.call({"op": "send", "id": id, "text": "more"})["ok"]  # still running
+    end = time.time() + 5
+    while relay.registry(id)["turns"] != 2 and time.time() < end:
+        time.sleep(0.02)
+    behind(monkeypatch, id)  # it ended
+    assert relay.call({"op": "restart", "id": id, "idle": True}, timeout=30) == {"ok": True, "id": id}
+
+
+def test_restart_idle_names_the_command_and_not_the_shell_above_it(world, repo, monkeypatch):
+    id = one_turn(repo)
+    behind(monkeypatch, id, (12, (11, "/bin/zsh -c source snapshot")), (13, (12, "sleep 45")))
+    assert relay.call({"op": "restart", "id": id, "idle": True})["why"] == "works in the background: sleep 45"
+
+
+def test_restart_idle_restarts_a_codex_with_its_unused_plugin_programs(world, repo, monkeypatch):
+    id, cua = one_turn(repo, "codex"), "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/"
+    monkeypatch.setattr(serve.chat, "working", lambda *a: None)
+    rows = ((12, (11, f"{cua}node_repl")), (13, (11, "/b/codex-code-mode-host --listen grpc+stdio://")))
+    behind(monkeypatch, id, *rows, (14, (12, f"{cua}node kernel.js")), kind="codex")
+    assert relay.call({"op": "restart", "id": id, "idle": True})["ok"] is False
+    behind(monkeypatch, id, *rows, kind="codex")
+    assert relay.call({"op": "restart", "id": id, "idle": True}, timeout=30) == {"ok": True, "id": id}
+
+
+def test_restart_idle_keeps_a_relay_that_works_with_no_process_or_cannot_be_read(world, repo, monkeypatch):
+    id = one_turn(repo)
+    behind(monkeypatch, id)
+    with monkeypatch.context() as m:
+        m.setattr(serve.chat, "working", lambda *a: "a subagent")
+        assert relay.call({"op": "restart", "id": id, "idle": True})["why"] == "works in the background: a subagent"
+    for broken in (lambda: {}, lambda: (_ for _ in ()).throw(serve.multiplexers.PsFailed("no ps"))):
+        monkeypatch.setattr(serve.multiplexers, "processes", broken)
+        assert relay.call({"op": "restart", "id": id, "idle": True})["why"].startswith("works in the background: its ")
+    assert len(world.argvs) == 1
+
+
+def test_a_real_child_process_keeps_the_relay(world, repo, monkeypatch):
+    """The whole path with a real process table: the adapter group's leader is a shell with a job under it."""
+    id = one_turn(repo)
+    shell = subprocess.Popen(["/bin/sh", "-c", "sleep 47 & wait"], start_new_session=True)
+    try:
+        entry = {**relay.registry(id), "agent_pgid": shell.pid}
+        end = time.time() + 5
+        while (why := serve.background(entry)) != "sleep 47" and time.time() < end:
+            time.sleep(0.05)
+        assert why == "sleep 47"
+    finally:
+        os.killpg(shell.pid, 9)
+        shell.wait()
+
+
 def test_restart_idle_refuses_a_record_with_no_blank_key_and_no_turns(world, repo, monkeypatch):
     id = started(repo)
     entry, real = relay.registry(id), relay.registry
@@ -277,6 +361,8 @@ def test_restart_idle_says_why_when_the_agent_cannot_load_the_session(world, rep
     wait_state(id, "idle")
     entry, real = relay.registry(id), relay.registry
     monkeypatch.setattr(relay, "registry", lambda i: {**entry, "blank": False, "session": "bad"} if i == id else real(i))
+    chat = Path.home() / ".claude/projects/p/s1.jsonl"
+    shutil.copy(chat, chat.with_name("bad.jsonl"))
     launch = serve.launch
 
     def launch_after_the_end(*args, **kw):  # the new relay's own file must be read again

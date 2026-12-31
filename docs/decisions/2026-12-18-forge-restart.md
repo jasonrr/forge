@@ -1,5 +1,7 @@
 # forge restart
 
+> Superseded in part (2026-12-30): `muster relay restart --idle` no longer stops background work of an idle agent; it refuses and says what still runs (`serve.background`, #788).
+
 ## Problem
 
 After a change to the code, two processes that stay up keep the old code: web Home (the launchd agent `com.forge.home`) and `muster serve` (the one engine process that knows every relay). Today the person must remember `launchctl kickstart -k gui/$(id -u)/com.forge.home` for Home, and must find and kill the `muster serve` process by hand (no command stops it). `forge update` and Home's "different code" warning only print the long launchctl line.

@@ -574,6 +574,20 @@ def test_quiet_passes_a_codex_server_and_its_idle_children_but_not_its_tool_comm
         herdr_core.quiet(path)
 
 
+def test_quiet_passes_an_idle_codex_plugin_program_until_it_has_run_code(w):
+    w.kind = "codex"
+    path, a = w.hc_live(w.clone, "muster/7", "run-x", state="done")
+    codex, cua = w.hc[a]["foreground"]["pid"], "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/"
+    w.procs[990] = (codex, f"{cua}node_repl")
+    w.procs[991] = (codex, f"{cua}node /Users/a/.codex/plugins/cache/openai-bundled/unified-computer-use/26.9/scripts/launch.mjs")
+    w.procs[992] = (991, f"{cua}node_repl")
+    herdr_core.quiet(path)
+    for repl in (990, 992):
+        w.procs[999] = (repl, f"{cua}node --experimental-vm-modules /tmp/x/kernel.js")
+        with pytest.raises(NotReady, match="background"):
+            herdr_core.quiet(path)
+
+
 def test_quiet_refuses_a_second_agent_under_one_not_inside_srt(w):
     w.kind = "pi"
     path, a = w.hc_live(w.clone, "muster/7", "run-x", state="done")

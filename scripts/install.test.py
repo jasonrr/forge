@@ -2439,6 +2439,11 @@ def restart_agents():
         assert [list(c[1]) for c in m.calls if c[1][1:3] == ("relay", "restart")] == [
             ["/bin/muster", "relay", "restart", i, "--idle"] for i in ("a1", "d4", "e5")], m.calls
         assert u.main(["restart", "relay", "--agents"], machine(e5=False), lambda _: None) == 0
+        m = machine(e5=False)
+        m.runs[("/bin/muster", "relay", "restart", "a1", "--idle")] = (1, "works in the background: sleep 45\n")
+        rows = []
+        assert u.main(["restart", "relay", "--agents"], m, rows.append) == 0
+        assert rows[1] == "skipped: relay a1 (claude, feat-one; works in the background: sleep 45; run again when that is over)", rows
         for listing in ((1, ""), (0, "not json")):
             rows = []
             assert u.main(["restart", "relay", "--agents"], machine(listing=listing), rows.append) == 1

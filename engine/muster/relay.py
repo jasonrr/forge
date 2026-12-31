@@ -351,6 +351,7 @@ def restart_server(args=None):
 
 TRACK_CHANGED = "This relay changed tracks. Load the track again."
 NOT_IDLE = "not idle"
+BACKGROUND = "works in the background: "  # and what; scripts/forge_update.py reads these words
 ENDING = "the relay is ending"
 ENDED = "the agent has ended"
 OLD_SERVER_SAYS = "this muster serve runs older code than the command that asked"
