@@ -92,13 +92,13 @@
       "plain": {
         "result": "pass",
         "version": "Herdr 0.9.5",
-        "observation": "Interactive #805: omp 19.7.1 openai-codex/gpt-6-luna, named scratch session: plain argv, matching prompt hash and prompt/tool/stop hooks, distinct reply and cleanup passed despite native prompt wait stalling. No resend. 2026-12-30, Herdr 0.9.5 (still the newest stable release; it has no OSC 7501 support), omp 19.8.14, openai-codex/gpt-6-luna: native agent prompt --wait stalled again ; the matching prompt, tool and stop hooks and a distinct reply arrived with no resend.",
+        "observation": "Interactive #805: omp 19.7.1 openai-codex/gpt-6-luna, named scratch session: plain argv, matching prompt hash and prompt/tool/stop hooks, distinct reply and cleanup passed despite native prompt wait stalling. No resend. 2026-12-30, Herdr 0.9.5 (still the newest stable release; it has no OSC 7501 support), omp 19.8.14, openai-codex/gpt-6-luna: native agent prompt --wait stalled again; the matching prompt, tool and stop hooks and a distinct reply arrived with no resend.",
         "mode": "plain"
       },
       "role": {
         "result": "pass",
         "version": "Herdr 0.9.5",
-        "observation": "Interactive #805: omp 19.7.1 openai-codex/gpt-6-luna, named scratch session: exact srt role argv wrapper and direct foreground omp child, matching checkout, native name assignment, actual launcher.take_agent startup and persisted identity recovery passed. Native prompt wait stalled; matching sandbox events, distinct reply, write and read boundaries and cleanup passed without a resend. Offline launcher stalled-receipt recovery checks original identity. 2026-12-30, Herdr 0.9.5 (still the newest stable release; it has no OSC 7501 support), omp 19.8.14, openai-codex/gpt-6-luna: native agent prompt --wait stalled again ; production startup, saved recovery, matching sandbox events, distinct reply and boundaries passed with no resend.",
+        "observation": "Interactive #805: omp 19.7.1 openai-codex/gpt-6-luna, named scratch session: exact srt role argv wrapper and direct foreground omp child, matching checkout, native name assignment, actual launcher.take_agent startup and persisted identity recovery passed. Native prompt wait stalled; matching sandbox events, distinct reply, write and read boundaries and cleanup passed without a resend. Offline launcher stalled-receipt recovery checks original identity. 2026-12-30, Herdr 0.9.5 (still the newest stable release; it has no OSC 7501 support), omp 19.8.14, openai-codex/gpt-6-luna: native agent prompt --wait stalled again; production startup, saved recovery, matching sandbox events, distinct reply and boundaries passed with no resend.",
         "mode": "role"
       }
     }

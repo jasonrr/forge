@@ -1,5 +1,7 @@
 # Rex multiplexer adapter
 
+> Superseded in part (2026-12-30): `rex.py close` no longer refuses every changed address. After a restart of the Rex server it closes the worker's restored block when that holds only an idle shell or an ended program (#980).
+
 Draft for approval · 2026-12-25 · `feat/build-the-rex-multiplexer-adapter`
 
 ## Problem
