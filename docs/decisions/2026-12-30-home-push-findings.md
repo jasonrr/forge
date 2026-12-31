@@ -43,30 +43,36 @@ A native app also needs the paid Apple Developer Program for push, an Apple sign
 
 ## Where the questions are
 
-Read in the code of the engine. An agent can wait for a person in five ways, and no single list holds them all:
+Read in the code of the engine. An agent can wait for a person in six ways, and no single list holds them all:
 
 | What waits | Where it shows | Its id |
 |---|---|---|
 | A question, a permission request, a Release request, a build | `requests` of `muster decisions list --json` and of `muster status --json` | one for each |
-| A Sandboxed agent that stopped or waits (a "wait") | `blocked` of both, with `block_kind: needs_input` | its `card`, one for each |
+| A Sandboxed agent that stopped or waits (a "wait") | `blocked` of both, with `block_kind: needs_input`; blocked runs and activation rows have that word too | its `card`, one for each |
 | A Full access question that does not hold the agent | only `muster status`: the run's `ask` | one for each |
-| A Codex approval | only `muster status`: the run's `approve` | a hash of the command: the same command asked twice has the same id |
+| A Codex approval that Home can answer | only `muster status`: the run's `approve` | a hash of the command: the same command asked twice has the same id |
+| A dialog that Home cannot answer: a Codex started by hand, or a subagent of a Full access run | only `muster status`: the run's state, with "Answer in terminal" for Codex | none |
 | A Full access agent that stopped with a plain-text question | only `muster status`: the run's state | none |
 
+- One question can stand in two of them: a question of a Sandboxed run can open a request and a wait, with two ids. A sender that reads both rings twice.
 - `decisions list` took about 0.2 s here, `status` about 1.8 s.
 - **With every page closed, Home reads none of these.** It reads the engine on a timer only while a page is open (`GET /events` in `home/server.js`).
 
 ## The smallest plan
 
-1. **One list, in the engine:** `muster decisions list --json` also gives the `ask` and the `approve` of a Full access run, each with an id for that one occurrence (the engine already stamps each ask: `ask_opened` in `engine/muster/track.py`). Then Home can read everything that has an id in one quick call.
-2. **Sender:** `push.mjs` becomes `home/push.js` and its test `home/push.test.js`. The key, the devices and the sent-files stay in a private folder of that Home. A send that Apple refused with 429 or 5xx is tried again at the next read. A send with no answer is not: it can have arrived.
-3. **Watch with no page open:** while a device is on, Home reads the list every 10 s and sends for each new question, permission request, wait, `ask` and `approve`. It leaves out what the run's orchestrator still holds (`with`), and does not mark it, because the same id can come to the person later. Turning on any device marks for that device what would be sent now, so nobody gets a pile. It sends only for what two reads in a row show, so an answer given at once in the terminal makes no phone ring. A failed read sends nothing and forgets nothing.
-4. **Address:** `GET /request?id=<id>`. It first makes a fresh read of the engine, because with every page closed Home's own copy is old. It opens the track or the chat with that one request in view; a request with neither (a Release request for several changes, a run whose worktree is gone) opens Home's list at its row. An id that is gone says "answered or ended". A failed read says that Home cannot tell.
+1. **One list, in the engine:** `muster decisions list --json` gets a key `waiting`: one entry for each thing that waits for the person now, with an id for that one occurrence, its kind and its run. The engine knows what belongs together, so the rules live there and not in Home:
+   - It holds questions, permission requests, waits, the `ask`, the `approve`, and the dialogs that Home cannot answer. The engine already stamps each ask of a Full access session (`ask_opened` in `engine/muster/track.py`), which can make the missing ids.
+   - It has no wait for a run that has an open question or permission request.
+   - It leaves out what the run's orchestrator still holds, builds, Release requests, blocked runs and activation rows.
+   - Measure it first: the 0.2 s above is without the `ask` and the `approve`, and part of what makes `status` slow can be needed for them.
+2. **Sender:** `push.mjs` becomes `home/push.js` and its test `home/push.test.js`. The key, the devices and the sent-files stay in a private folder of that Home. A send is tried again at the next read when Apple refused it with 429 or 5xx, or when no connection was made (the Mac was offline). A send that went out and got no answer is not: it can have arrived.
+3. **Watch with no page open:** while a device is on, Home reads `waiting` every 10 s and sends once for each new entry and device. Turning on any device marks for that device what is in the list now, so nobody gets a pile. It sends only for what two reads in a row show, so an answer given at once in the terminal makes no phone ring. A failed read sends nothing and forgets nothing.
+4. **Address:** `GET /request?id=<id>`. It first makes a fresh read of the engine, because with every page closed Home's own copy is old. It opens the track or the chat with that one request in view; a request with neither (a Release request for several changes, a run whose worktree is gone) opens Home's list at its row. A dialog that Home cannot answer opens its track, which says to answer in the terminal. An id that is gone says "answered or ended". A failed read says that Home cannot tell.
 5. **Settings:** "Notifications on this device", on and off. The browser half is `client.js` and the two POST routes of the prototype: `window.pushManager.subscribe` is the first act of the tap, and the server takes only an Apple push address. The address in the message is Home's `--origin`, so a Home with no `--allow` cannot offer it and says why. It says the same in a browser with no `window.pushManager`. It needs iOS 18.4 with Home on the Home Screen, or Safari 18.5 on a Mac. One line says that Tailscale must be on to answer. Each machine's Home is turned on by itself.
 
-All five ship together. No step needs a new port or a change to the content policy. The step that no test here covered is 4: the prototype read its requests from memory.
+All five ship together. No step needs a new port or a change to the content policy. The spike tested the sending, the browser half and the tap. It did not test step 1, step 3, the second try of step 2, or a tap that needs a fresh read of the engine: the prototype kept its requests in memory.
 
 ## Open questions
 
 - Must a finished build or a Release request notify too? Default: neither, because each merge can make a new Release request.
-- A Full access agent that stopped with a plain-text question has no id. Leave it out (default: the agents are told to ask with their question dialog), or have the engine make a wait for it, as it does for a Sandboxed agent?
+- A Full access agent that stopped with a plain-text question has no id. Leave it out (default: where routing is on, the agents are told to ask with their question dialog), or have the engine make a wait for it, as it does for a Sandboxed agent?
