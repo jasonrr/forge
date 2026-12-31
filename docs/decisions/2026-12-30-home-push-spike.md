@@ -62,3 +62,8 @@ They need the person's yes, because they enrol real devices and add one temporar
 
 - Which kinds notify in the real feature? Default: `question` and `permission` only.
 - The Mac must be awake and online to send. The findings state this limit; the spike does not solve it.
+
+## Deviations
+
+- T1 commit 323a3c94 — deviation: the code was copied from the plan by script, with no coder agent, because the plan held the whole tested code; one reviewer read T1 and T2 together — not fixed: none
+- T2 commit fee4c2aa, 7ff64c94 — deviation: the review found that Home's Refresh emptied the fake repository; the prototype now does nothing on Refresh, and the test presses it — not fixed: none
