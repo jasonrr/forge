@@ -1456,6 +1456,17 @@ async function main() {
     if (!(await run("!document.querySelector('.track').classList.contains('compact') && Math.abs(document.querySelector('#log').scrollTop - " + (questionTop + 60) + ") < 2"))) lines.push("peek: scrolling inside a tall question collapsed the header or moved the reader");
     await run("document.querySelector('#log').scrollTop = " + questionTop); await settle();
     const answer = "document.querySelector('#answer textarea[name=text]')", options = "document.querySelectorAll('#decision button[name=text]')";
+    const fitsAnswer = await run(`(() => {
+      const stop = document.querySelector("#stop"), hidden = stop.hidden;
+      const box = document.querySelector("#answer .replybox"), right = document.querySelector(".compose").getBoundingClientRect().right - 16;
+      stop.hidden = true;
+      const fills = Math.abs(box.getBoundingClientRect().right - right) < 1;
+      stop.hidden = false;
+      const a = box.getBoundingClientRect(), b = stop.getBoundingClientRect();
+      stop.hidden = hidden;
+      return fills && a.right <= b.left && b.left - a.right < 12 && b.top >= a.top && b.bottom <= a.bottom;
+    })()`);
+    if (!fitsAnswer) lines.push("peek: the answer should fill the row and share it with Stop when working");
     await run(`{ const input = document.querySelector("#answer input[type=file]"), files = new DataTransfer();
       files.items.add(new File(["first\\nsecond"], "trace.log", { type: "text/plain" })); input.files = files.files;
       input.dispatchEvent(new Event("change", { bubbles: true })); }`);
