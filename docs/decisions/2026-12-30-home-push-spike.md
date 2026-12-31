@@ -67,3 +67,5 @@ They need the person's yes, because they enrol real devices and add one temporar
 
 - T1 commit 323a3c94 — deviation: the code was copied from the plan by script, with no coder agent, because the plan held the whole tested code; one reviewer read T1 and T2 together — not fixed: none
 - T2 commit fee4c2aa, 7ff64c94 — deviation: the review found that Home's Refresh emptied the fake repository; the prototype now does nothing on Refresh, and the test presses it — not fixed: none
+- T3 commit f4d25a89 — deviation: the first Mac check was a copy of the iPhone's notification (the log showed no Mac device), so it was done again; the versions of the Mac and of Safari were not recorded — not fixed: none
+- T4 commit 7df559c2 — deviation: none — not fixed: none
