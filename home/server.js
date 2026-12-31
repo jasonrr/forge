@@ -776,8 +776,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "GET" && path === "/api/home") {
       const here = await open(query);
       const data = await homeData(here, query, { quiet: query.get("auto") === "1", releaseBase: other });
-      const shown = [...data.repos, ...data.machines.flatMap((m) => m.rows.map((row) => row.t.repo))]; // a row of another machine may name a repository that is not here
-      return { status: 200, headers: JSON_HEAD, body: JSON.stringify(withArt(data, shown.map((r) => r?.icon))) };
+      return { status: 200, headers: JSON_HEAD, body: JSON.stringify(withArt(data, data.repos.map((r) => r.icon))) };
     }
     if (method === "GET" && path === "/api/assistant") return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await generalData()) };
     // The Backlog as data. A repository that is named and unknown is a 404, not the first one.
