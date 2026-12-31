@@ -1305,7 +1305,9 @@ def test_hostile_event_files_are_dropped_and_none_is_followed_or_waited_on(machi
     d, folder = walled_run(), runs.run_dir("t_walled") / "cache" / "events"
     secret = tmp_path / "secret.json"
     secret.write_text(json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "s"}))
-    (folder / f"{1:021d}-prompt").symlink_to(secret)
+    alone = tmp_path / "alone.json"  # one link, unlike secret below: only the refusal to follow a link stops this one
+    alone.write_text(secret.read_text())
+    (folder / f"{1:021d}-prompt").symlink_to(alone)
     os.link(secret, folder / f"{2:021d}-prompt")
     os.mkfifo(folder / f"{3:021d}-prompt")
     event_file(d, 4, "notification", {"hook_event_name": "Notification", "message": "hi"})
