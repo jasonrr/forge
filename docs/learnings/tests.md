@@ -200,7 +200,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## ci-speed-and-flakes (2026-12-18)
 
 - muster: a test that removes a request's file with no lock, while `bridge.poll` runs → poll's `decisions.update` (read, then write, under the lock) read it just before and writes it back, and the loop never ends (two CI runs on main cut off at 12 min) → a test removes a record under `decisions.locked`, as `decisions.save` does.
-- muster: a test that counts open descriptors before and after a call → an earlier test's unreachable open files close when the collector happens to run inside the call, and the count drops (`assert 14 == 16`) → `gc.collect()` before the first count.
+- muster: a test that counts all open descriptors before and after a call → an earlier test's unreachable files or a thread close others inside the call, and the count drops (`assert 14 == 16`) → check that no open descriptor is one of the test's own files, by device and inode (`gc.collect()` before the count stops only the first).
 
 ## forge-restart (PR #787, 2026-12-18)
 

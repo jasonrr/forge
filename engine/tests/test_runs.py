@@ -1,8 +1,8 @@
 """runs: an ad-hoc run's hooks become verified, saved events; a turn end is not success."""
 
 import argparse
+import contextlib
 import fcntl
-import gc
 import hashlib
 import io
 import json
@@ -1290,11 +1290,24 @@ def test_a_walled_roles_heartbeat_is_evidence_and_nothing_else(machine, monkeypa
     assert done == [] and list((d / "cache" / "events").iterdir()) == []  # it stops before the outbox is read
 
 
+def inodes(root):
+    return {(s.st_dev, s.st_ino) for s in (p.lstat() for p in (root, *root.rglob("*")))}
+
+
+def open_files():
+    for fd in map(int, os.listdir("/dev/fd")):
+        with contextlib.suppress(OSError):  # the listing's own descriptor is closed by now
+            s = os.fstat(fd)
+            yield fd, (s.st_dev, s.st_ino)
+
+
 def test_hostile_event_files_are_dropped_and_none_is_followed_or_waited_on(machine, fed, tmp_path):
     d, folder = walled_run(), runs.run_dir("t_walled") / "cache" / "events"
     secret = tmp_path / "secret.json"
     secret.write_text(json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "s"}))
-    (folder / f"{1:021d}-prompt").symlink_to(secret)
+    alone = tmp_path / "alone.json"  # one link, unlike secret below: only the refusal to follow a link stops this one
+    alone.write_text(secret.read_text())
+    (folder / f"{1:021d}-prompt").symlink_to(alone)
     os.link(secret, folder / f"{2:021d}-prompt")
     os.mkfifo(folder / f"{3:021d}-prompt")
     event_file(d, 4, "notification", {"hook_event_name": "Notification", "message": "hi"})
@@ -1305,10 +1318,12 @@ def test_hostile_event_files_are_dropped_and_none_is_followed_or_waited_on(machi
     event_file(d, 9, "prompt", "[" * 100_000)
     (folder / f"{10:021d}-prompt").mkdir()
     (folder / ".000000000000001000000-prompt.77").write_text("{}")  # the writer's own, half written
-    gc.collect()  # an earlier test's unreachable open files close now, not inside the drain where they would change the count
-    before = len(os.listdir("/dev/fd"))
+    ours = inodes(tmp_path)
     events.drain(d)
-    assert len(os.listdir("/dev/fd")) == before  # every descriptor taken is closed, the folder's too
+    ours |= inodes(tmp_path)  # the lock and the log, which the drain made
+    # Every descriptor taken is closed, the folder's too. Only this test's own files count: a thread or a collected
+    # object of an earlier test can close or open others in this process at any time.
+    assert [fd for fd, inode in open_files() if inode in ours] == []
     assert fed == [] and json.loads(secret.read_text())["prompt"] == "s"
     assert sorted(p.name for p in folder.iterdir()) == [".000000000000001000000-prompt.77"]  # the empty folder went too
 
