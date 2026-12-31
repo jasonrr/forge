@@ -60,6 +60,11 @@ const CARDS = [
   { kind: "request", request: "2-4", tool: { kind: "worker_message", title: "Keep the page size." }, repo: "o/forge", card: "c7" },
   { kind: "request", request: "2-5", tool: { kind: "worker_message", title: "Run the tests." }, repo: "o/forge", card: "c7" }, { kind: "request-ended", request: "2-5", how: "allowed" },
   { kind: "request", request: "2-6", tool: { title: "Which repository?" }, options: [{ name: LONG, kind: "allow_once" }, { name: "o/other", kind: "allow_once" }] },
+  { kind: "request", request: "2-7", tool: { title: "Which branch?" }, options: [{ name: "main", kind: "allow_once" }, { name: "next", kind: "allow_once" }] }, { kind: "request-ended", request: "2-7", how: "allowed" },
+  { kind: "request", request: "2-8", tool: { kind: "worker_message", title: "Stop here." }, repo: "o/forge", card: "c7" }, { kind: "request-ended", request: "2-8", how: "denied" },
+  { kind: "request", request: "2-9", tool: { kind: "execute", title: "git status" } },
+  { kind: "request", request: "2-10", tool: { kind: "delete", title: "rm notes.md" } },
+  { kind: "offer", offer: "2-11", repo: "o/forge", access: null, brief: "Add a filter" }, { kind: "offer-ended", offer: "2-11", how: "declined" },
 ].map((line, i) => JSON.stringify({ n: 5 + i, at: 1, ...line }));
 
 function build(png, dir) {
@@ -558,7 +563,7 @@ async function main() {
       a.ended = null;
       a.cards = CARDS;
       await send("Page.navigate", { url: base + "/assistant" });
-      await need("Every Assistant card at " + width, "document.querySelectorAll('.chat .paper').length === 9 && document.querySelector('.chat').textContent.includes('1 of 2 applied')");
+      await need("Every Assistant card at " + width, "document.querySelectorAll('.chat .paper').length === 14 && document.querySelector('.chat').textContent.includes('1 of 2 applied')");
       // Text and controls of a card stay 8 px or more inside each edge.
       lines.push(...(await run(`[...document.querySelectorAll('.chat .paper')].flatMap((card) => {
         const box = card.getBoundingClientRect(), walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT), rects = [...card.querySelectorAll('button, input, a')].map((n) => n.getBoundingClientRect());
@@ -567,7 +572,7 @@ async function main() {
         return gap >= 8 ? [] : ["Card content " + Math.round(gap) + " px from its edge at " + innerWidth + ": " + card.textContent.trim().slice(0, 40)];
       })`)));
       await need("Assistant cards fit at " + width, "document.documentElement.scrollWidth <= innerWidth");
-      if (shots) for (const [i, name] of ["offer", "issues", "batch", "approved", "cancelled", "applied", "worker", "allowed", "question"].entries()) {
+      if (shots) for (const [i, name] of ["offer", "issues", "batch", "approved", "cancelled", "applied", "worker", "allowed", "question", "answered", "denied", "tool", "risky", "declined"].entries()) {
         await run("document.querySelectorAll('.chat .paper')[" + i + "]?.scrollIntoView({ block: 'center' })");
         writeFileSync(join(shots, "card-" + name + "-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       }
