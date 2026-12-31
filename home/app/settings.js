@@ -204,7 +204,7 @@ function IconPicker({ path, value, set }) {
       <input type="search" aria-label="Find an icon" placeholder="Find an icon, for example rocket or mail" value=${text} onInput=${(e) => setText(e.target.value)} />
       ${search ? cells(hits) : html`<h3>Used when you choose none</h3>${cells(REPO_ICONS)}<h3>All icons</h3>${cells(hits.filter((n) => !REPO_ICONS.includes(n)))}`}
       <p role="status">${search ? hits.length + (hits.length === 1 ? " icon matches." : " icons match.") : Object.keys(lucide).length + " icons from Lucide."}</p>`}
-      ${value && button("Choose from repo name", () => set(""))}</div>`}`;
+      ${button("Choose from repo name", () => set("")) /* always there: a button that goes takes the focus with it */}</div>`}`;
 }
 
 function hooks(v, edit, setup, path) {
@@ -277,6 +277,7 @@ function settings(root) {
   let state, section, action, item, repo, before, draft, error, busy, result, review, compare, inspected, first, share;
   let setup = {}, source = { path: query.get("path") || "", slug: "", clone };
   const edited = () => changed(before, draft);
+  const railIcon = (name) => { state.icons = { ...state.icons, [path]: isRepoIcon(name) ? name : iconByName(path) }; };
   const dirty = () => !result && before && (Object.keys(edited()).length || share || (action === "add" && (inspected || source.path || source.slug || setup.approver_login !== state.user?.login && setup.approver_login)));
   const guard = (e) => { if (dirty() || busy) { e.preventDefault(); e.returnValue = true; } };
   window.addEventListener("beforeunload", guard);
@@ -450,6 +451,7 @@ function settings(root) {
     if (fresh && (fresh.path !== inspected.path || fresh.slug !== inspected.slug)) { error = { error: "The checkout changed. Choose the repo again." }; return draw(); }
     if (latest.error) { error = { ...latest, stale: true }; return draw(); }
     addArt(latest.art);
+    if (local) railIcon(latest.values.icon);
     if (!local && item && known(latest)?.slug !== item.slug) { error = { error: "This checkout changed. Reload settings before editing it." }; return draw(); }
     const saved = fresh ? fresh.repo?.values || {} : local ? latest.values : valuesFor(latest, action, item && known(latest));
     compare = { latest, fresh, saved, useMine: {} };
@@ -523,7 +525,7 @@ function settings(root) {
     if (!r.ok) { error = r; draw(); root.querySelector("[role=alert]")?.focus(); return; }
     if (r.location) return go(r.location);
     result = r;
-    if (action === "repo" && !r.pr && "icon" in data.values) state.icons = { ...state.icons, [path]: isRepoIcon(draft.icon) ? draft.icon : iconByName(path) };
+    if (action === "repo" && !r.pr && "icon" in data.values) railIcon(draft.icon);
     if (action === "add") state.repos.push({ path: r.path, slug: inspected.slug, base: setup.base });
     if (r.address) {
       result.message = "Restarting Home. Open the new address after the restart.";

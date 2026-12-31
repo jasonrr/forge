@@ -35,3 +35,4 @@ None.
 ## Deviations
 
 - T1 commit cdc2bb33 — deviation: a slow or failed read of a folder's settings file gives the icon by name after 1 s, so Settings never waits for it; a folder whose read hangs is read again at each Settings load (review p3, ends at the 20 s limit of a command) — not fixed: none
+- T2 commit 2d84584a — deviation: Choose from repo name is always in the open picker, so the focus stays; the menu also takes the icon of a compare with newer settings (review p3s) — not fixed: none
