@@ -196,13 +196,95 @@ def blocked():
     return found
 
 
+def waiting():
+    """Everything that waits for the person now, one entry each: {"id", "kind", "run_card", "request"}. Home sends one
+    notification for each id, so an id is of one occurrence: a second ask with the same words has another one.
+    kind: question, permission, wait or merge. request: the id of the open request, else None. Not what the run's
+    orchestrator holds, a Release request, or a Full access agent that only stopped."""
+    from . import status, stopping, track  # lazy: status imports this module
+
+    def add(rid, kind, card, request=None):
+        found.append({"id": rid, "kind": kind, "run_card": card, "request": request})
+
+    found, asked, merging, held = [], set(), set(), set()
+    for req in decisions.open_requests(orchestrated=True):
+        card, kind = req["run_card"], req["kind"]
+        dialog = kind in ("question", "permission") and not req.get("release")
+        if dialog:
+            asked.add(card)  # also one that is held, or answered and not delivered yet: its session still says asking
+        if req["status"] != "open" or req.get("questions") and not slots(req) or stopping.cancelled(card):
+            continue
+        if dialog and not req.get("holder"):
+            add(req["id"], kind, card, req["id"])
+        elif kind == "build" and "merge" in (req.get("actions") or []):
+            stop = decisions.unready(req)
+            if req.get("holder") or (req.get("rule") or {}).get("state") == "wait":
+                held.add(card)  # somebody else merges it
+            elif stop is None or not stop["stuck"]:
+                merging.add(card)  # it tells the person, now or when its checks end; a stuck one does not
+                if stop is None and not unread(req):
+                    add(track.fingerprint("merge", [req.get("pr"), sent_back(card)])[:16], "merge", card, req["id"])
+    now = time.time()
+    for card, rec, _ in status.records():
+        if not track.is_ours(rec) or stopping.cancelled(card):
+            continue
+        for session in track.sessions(card):  # the files first: track.answer asks git, and most runs ask nothing
+            ask = session.get("ask") or {}
+            asks = [(a, a.get("at")) for a in (session.get("helper_asks") or {}).values()]  # each helper's own dialog
+            if session.get("state") == "asking" and not (ask.get("helper") or ask.get("held") or card in asked):
+                asks.append((ask, session.get("ask_opened")))  # held: it has, or had, a request of its own
+            if not asks or session.get("gone") or track.answer(rec, now, only=session.get("session"))["state"] != "asking":
+                continue
+            for one, stamp in asks:
+                add(track.fingerprint("waiting", [card, session.get("session"), stamp])[:16],
+                    "permission" if one.get("kind") == "approval" else "question", card)
+    waits = {w["id"]: w for w in decisions.waits()}
+    for row in blocked():
+        wait = waits.get(row["card"])
+        if not wait or not ID.fullmatch(wait["id"]):
+            continue
+        card = wait["run_card"]
+        if (card in asked | merging or stopping.cancelled(card) or told(wait)
+                or card in held and wait.get("opened") in ("idle", "step", "build")):  # the agent only finished its turn
+            continue
+        add(wait["id"], "wait", card)
+    return found
+
+
+def told(wait):
+    """Whether the wait began while a question or a permission request of the run was open: that request told the person.
+    The wait outlives it, until the agent's next event. Its key names when the hook fired (runs.enqueue): the wait is
+    written later, at a flush."""
+    fired = re.search(r":wait:(\d{16,})$", wait.get("key") or "")
+    at = int(fired[1]) / 1e9 if fired else wait.get("created_at", 0)
+    return any(r["created_at"] <= at <= r["audit"][-1]["at"]
+               for kind in ("question", "permission") for r in decisions.for_run_card(wait["run_card"], kind)
+               if not r.get("release"))
+
+
+def sent_back(card):
+    """How many times the person sent the run's finished work back: a send-back, or a message to a Full access agent whose
+    Merge request is open (track.noted). After it, the same pull request is ready anew."""
+    return sum((r.get("noted") or 0) + (not (r.get("answer") or {}).get("by") and (
+        (r.get("answer") or {}).get("action") == "send-back" or "text" in (r.get("answer") or {})))
+        for r in decisions.for_run_card(card, "build"))
+
+
+def unread(req):
+    """Whether the person's last message about this Merge request has had no event of the agent after it: the work was
+    sent back a moment ago and is not ready anew."""
+    from . import track
+
+    return bool(req.get("noted_at")) and not any(track.seen(s) > req["noted_at"] for s in track.sessions(req["run_card"]))
+
+
 def list_(args):
     from . import status  # lazy: status imports this module
 
     out = {"api": core.API, "requests": requests()}
     out.update(reviews=reviews(), blocked=blocked(), problems=status.run_problems())
     if args.json:
-        print(json.dumps(out))
+        print(json.dumps({**out, "waiting": waiting()}))
         return
     for r in out["requests"]:
         asked = " | ".join(q["text"] for q in r["questions"]) or (r["tool"] or {}).get("name", "")

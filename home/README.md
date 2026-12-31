@@ -52,6 +52,17 @@ A new checkout starts with progress and questions visible in Home. Automatic ski
 
 General settings apply to the machine, except for the theme, which belongs to this browser. Changes to the Home service require a restart. Check the address before confirming it. When the saved settings have changed, **Compare changes** lets you choose the saved value or your own edit before saving again.
 
+## Notifications
+
+Home can tell an iPhone (iOS 18.4 or later, with Home on the Home Screen) or a Mac (Safari 18.5 or later) that an agent waits, also with Home closed. Open Home at its Tailscale address on that device and turn on **Notifications on this device** under **Settings**, **Home**. **Send a test** shows if they arrive.
+
+A question, a permission request, an agent that waits and a pull request that is ready to merge each ring once. An agent that only stopped does not. The message says only what kind of thing waits. A tap opens it in Home, so Tailscale must be on to answer.
+
+- A command that you allow in the terminal and that runs for more than about 10 seconds can still ring: the agent does not tell Forge of the answer before the command ends.
+- The machine that runs Home must be awake and online to send. What still waits is sent when it wakes.
+- Each machine's Home is turned on by itself.
+- A Mac that also shows iPhone notifications can show two.
+
 ## Actions
 
 | Action | What it runs |

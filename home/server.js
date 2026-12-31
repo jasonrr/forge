@@ -22,6 +22,7 @@ import { orcaMux } from "./orca.js";
 import { herdrMux } from "./herdr.js";
 import { fetchHome, makeMachines } from "./machines.js";
 import { attachment, attachmentBlock, markSent, sentFiles, MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
+import { ID, makePush, subscriptionOf, waitingOf } from "./push.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, problemParts, trackParts, trackHref, TABS } from "./page.js";
 import { releaseOf, age, toastOf, countKnown, repoLabel, repoIcon, repoCounts, trackFacts, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
@@ -183,7 +184,7 @@ const MANIFEST = { id: "/", start_url: "/", display: "standalone", icons: [
   { src: "/app/icon.png", sizes: "512x512", type: "image/png" },
   { src: "/app/icon-full.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
 ] };
-export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null, service = {}, repositories, probePort, readHome = fetchHome, readTerminal = () => "" }) {
+export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null, service = {}, repositories, probePort, readHome = fetchHome, readTerminal = () => "", push = null, waiting = waitingOf(A.exec) }) {
   const machine = service.name || hostname();
   const manifest = JSON.stringify({ ...MANIFEST, name: `${machine} · Forge`, short_name: machine.split(".")[0] });
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
@@ -433,7 +434,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const homeData = async (here, query, { quiet, issues = true, releaseBase = "" }) => {
     const texts = await loopTexts(here), repos = reposOf(texts);
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
-    const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
+    // wait: a notification led here, and what it told of waits no longer.
+    const lost = query.get("gone") === "wait" ? { text: "That does not wait for you now.", bad: false } : query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
     const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: HOWS.some((how) => A.up(how)), said: (quiet ? null : told()) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
     if (!quiet) tell(null);
@@ -489,7 +491,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     engineRead = core.loadMuster(null, call, true).catch(() => false).finally(() => { engineRead = null; });
     return engineRead;
   };
-  const rereadEngine = async () => { await engineRead; await refreshEngine(true); }; // after a change: a read that is under way began before it
+  const rereadEngine = async () => { await engineRead; return refreshEngine(true); }; // after a change: a read that is under way began before it
   const readMachines = (force) => machines.refresh(() => check(), force); // the other machines (--link); a read holds back nothing else
   const startTimers = () => {
     readMachines().catch(() => {});
@@ -724,8 +726,36 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (release) return releaseApp(req);
     if ((method === "GET" && ["/api/settings", "/api/settings/repo"].includes(path)) || (method === "POST" && path === "/settings")) {
       const json = (data) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(data) });
-      const run = async () => json(await config.api(req));
+      const run = async () => { const r = await config.api(req); return json(path === "/api/settings" && !r.error ? { ...r, push: push && { key: push.key ?? null, origin: push.origin } } : r); };
       return method === "GET" ? run() : act(run, (error) => json({ ok: false, error }));
+    }
+    // Notifications on this device (push.js). A device is kept only for the address that a notification opens, so the local port refuses it.
+    if (method === "POST" && ["/push/on", "/push/off", "/push/test"].includes(path)) {
+      const json = (data) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(data) }), sub = subscriptionOf(form);
+      if (!push || req.headers.origin !== push.origin) return json({ ok: false, said: "Open Home at its Tailscale address first." });
+      if (!sub) return json({ ok: false, said: "This browser gave no Apple push address." });
+      if (path === "/push/test") {
+        const sent = await push.test(sub.endpoint);
+        return json({ ok: true, sent: sent === "accepted" && !(await waiting()) ? "blind" : sent });
+      }
+      if (path === "/push/on") { push.on(sub); push.look(); } else push.off(sub.endpoint);
+      return json({ ok: true });
+    }
+    // The address in a notification. It reads the engine: with every page closed, the rows here are old.
+    if (method === "GET" && path === "/request") {
+      const id = query.get("id") ?? "", found = await waiting(), one = found?.find((w) => w.id === id);
+      if (found && !one) return go("/", { gone: "wait" });
+      const rowOf = () => { const rows = core.homeLanes(hereOf(query)).lanes.flatMap((l) => l.rows); return rows.find((r) => one.request && r.requests?.some((q) => q.id === one.request)) ?? rows.find((r) => r.run?.card === one.run_card) ?? null; };
+      let row = null;
+      if (one) {
+        if (auto && !core.loaded) await open(query);
+        const read = await rereadEngine();
+        row = rowOf();
+        if (auto && !row?.item?.path && read !== false) { await Promise.race([fresh(hereOf(query)), new Promise((r) => setTimeout(r, 8000).unref())]); row = rowOf(); } // a worktree made since the last read
+      }
+      if (!row) return { status: 503, body: layout("Home", `<main><h1>Home cannot tell now</h1><p>Home could not read what waits for you. It can still be open.</p><p>${ID.test(id) ? link(`/request?id=${id}`, "Try again") : ""} ${link("/", "Home")}</p></main>`) };
+      const at = row.item?.path && !releaseOf(row.item) ? trackHref(rootOf(row, null) ?? "", row.item.path) : runChat(row) && !releaseOf(row.item) ? trackHref(rootOf(row, null) ?? "", runChat(row), "chat") : null;
+      return { status: 303, headers: { location: at ? `${at}#q-${one.request ?? ""}` : `/#r-${encodeURIComponent(row.key)}` } };
     }
     if (path === "/release") return { status: 404, body: link("/", "Home") };
     // The server keeps no page state: each form sends the repository it was drawn for, and each way back to Home (a redirect, Cancel) names it again.
@@ -1429,12 +1459,13 @@ export function linksOf(argv) {
   return out;
 }
 
-export async function serve({ port, allow = [], origin, app, multiplexer, links = [], name = "" }) {
+export async function serve({ port, allow = [], origin, app, multiplexer, links = [], name = "", push = null }) {
   if (!app) {
+    if (allow.length) try { push = makePush({ dir: join(homedir(), ".forge/push"), origin, waiting: waitingOf(run) }); } catch (e) { process.stderr.write(`Notifications are off: ${e.message}\n`); push = { origin: null, start() {}, stop() {} }; } // Settings says it: no key
     uploadsDir().then(({ dir }) => dir && sweep(dir)).catch(() => {}); // old pictures go; a failure stops nothing
     const A = nodeAdapter({ muxes: muxes(multiplexer, run, process.env) }); const core = createLoader(A);
     await pickTerminal(A); // before the first request, so none opens an agent in the wrong program
-    app = createApp({ core, A, readTerminal: () => readFileSync(join(homedir(), ".forge/person-terminal"), "utf8"), script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links, service: { port, allow, name: origin ? new URL(origin).hostname : name, multiplexer: multiplexer ?? "herdr-app" }, update: makeUpdate({ exec: run }) });
+    app = createApp({ core, A, readTerminal: () => readFileSync(join(homedir(), ".forge/person-terminal"), "utf8"), script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), push, watch: (o) => follow({ ...o, events: A.events }), links, service: { port, allow, name: origin ? new URL(origin).hostname : name, multiplexer: multiplexer ?? "herdr-app" }, update: makeUpdate({ exec: run }) });
   }
   const local = { tailnet: false, allow: [], names: [], origins: [], release: false };
   const servers = [http.createServer(handler(app, local))];
@@ -1460,7 +1491,8 @@ export async function serve({ port, allow = [], origin, app, multiplexer, links 
     release.push(s); servers.push(s);
     await up(s, port === 0 ? 0 : port + 3);
   }
-  const close = () => Promise.all(servers.map((s) => new Promise((r) => { s.close(() => r()); s.closeAllConnections?.(); })));
+  push?.start();
+  const close = () => (push?.stop(), Promise.all(servers.map((s) => new Promise((r) => { s.close(() => r()); s.closeAllConnections?.(); }))));
   return { servers, release, close };
 }
 

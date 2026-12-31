@@ -21,6 +21,8 @@ export const SETTINGS_CSS = `
 .settings p{margin:6px 0 10px;white-space:pre-wrap}
 .settings strong{color:var(--f-runt)}
 .setting{border-bottom:1px solid var(--f-line);padding:14px 0;justify-content:space-between}
+.sbtns{display:flex;flex:none;gap:8px}
+.settings .push button:disabled{opacity:.45}
 .setting small,.schoice small{display:block;margin-top:3px}
 .settings :is(select,input,textarea){width:222px;max-width:100%;height:auto;flex:none;font:inherit;color:inherit;background:var(--f-hi);border:1px solid var(--f-off);border-radius:6px;padding:8px 12px}
 .settings textarea{font:13px/1.5 monospace;resize:vertical}

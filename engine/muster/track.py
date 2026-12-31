@@ -576,6 +576,21 @@ def answered(card, target):
         launcher.append_receipt(runs.run_dir(card), {"event": "answer"}, {"session_id": saved.get("session")}, now)
 
 
+def noted(card):
+    """The person sent the run's agent a message. When its Merge request is open, that sends the work back, so the pull
+    request rings again when it is ready again (inbox.waiting). Best effort, as relay_took."""
+    from . import decisions
+
+    try:
+        if not is_ours(runs.load(card)):
+            return
+        for req in decisions.open_requests(orchestrated=True):
+            if req.get("run_card") == card and req.get("kind") == "build" and req.get("status") == "open":
+                decisions.update(req["id"], noted=(req.get("noted") or 0) + 1, noted_at=time.time())
+    except (OSError, ValueError) as error:
+        core.log("track", f"{card} noted: {' '.join(str(error).split())}")
+
+
 def relay_took(relay_id):
     """`muster relay send` (Home's chat) gave the relay the person's message: it answers the no-wait question of that
     relay's session, as a Reply does, so the row stops asking before a busy agent reads it (#973). Best effort: the
@@ -594,6 +609,7 @@ def relay_took(relay_id):
             if ((address.get("multiplexer"), address.get("pane")) == ("relay", relay_id) and not session.get("gone")
                     and session.get("state") == "asking" and (session.get("ask") or {}).get("nowait")):
                 answered(card, session)
+        noted(card)
     except (OSError, ValueError, KeyError, TypeError, core.CommandError) as error:
         core.log("track", f"relay {relay_id} send: {' '.join(str(error).split())}")
 
@@ -730,6 +746,7 @@ def reply(args):
                 answered(run["card"], target)
             except (OSError, ValueError) as error:  # the message was sent: a record that cannot be written never unsays it
                 core.log("track", f"{args.card} reply: {' '.join(str(error).split())}")
+        noted(run["card"])  # last: answered() stamps the session, and only an event of the agent may be later
 
     inbox = by_inbox(target)
     if inbox:

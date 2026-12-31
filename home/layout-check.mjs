@@ -157,7 +157,7 @@ function build(png, dir) {
   const update = { state: () => ({ boot: "b1", off: null, run: null }), check: async () => check, running: () => false, start() {} };
   const app = createApp({ changedCode: () => false, readTerminal: () => "herdr-app http://127.0.0.1:1", core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", update, links: [{ name: "mini", url: "https://mini.example" }], readHome: async () => hooks.machine ?? { loaded: true, countKnown: true, repos: [], lanes: [] }, watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
   // Keep writes in memory. The server contract has its own tests with fake external commands.
-  const settings = { first: false, saved: null };
+  const settings = { first: false, saved: null, push: null, pushed: [] };
   function settingsResponse(req) {
     const info = { path: "/r/harbor", slug: "o/harbor", base: "main" };
     const repo = { version: "one", configured: true, base: "main", values: { tracking: "on", routing: "on", mode: "ask", lenses: "- Rules: Check the rules." } };
@@ -166,7 +166,7 @@ function build(png, dir) {
       exists: !settings.first, available: true, home: "/r", machine: "Mac", user: { login: "alice" }, version: "first",
       repos: settings.first ? [] : [{ path: "/r/forge", slug: "o/forge", base: "main" }], folders: [info.path],
       values: { agent_kind: "codex", multiplexer: "herdr", branch_prefix: "feature/" },
-      service: { port: 8801, links: [], allow: [], enabled: true, multiplexer: "relay" },
+      service: { port: 8801, links: [], allow: [], enabled: true, multiplexer: "relay" }, push: settings.push,
     };
     const data = JSON.parse(req.form.get("data"));
     if (data.action === "inspect") return { ok: true, ...info, repo: { version: "new", configured: false, values: {} } };
@@ -176,6 +176,7 @@ function build(png, dir) {
     return stale ? { ok: false, stale: true, error: "Settings changed." } : { ok: true, path: data.path };
   }
   return { assistant, settings, emit: line => emit(line), app: async (req) => {
+    if (req.path.startsWith("/push/")) { settings.pushed.push(req.path.slice(6) + " " + req.form.get("endpoint")); return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ ok: true, sent: "accepted" }) }; }
     if (req.path.startsWith("/api/settings") || (req.path === "/settings" && req.method === "POST")) return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(settingsResponse(req)) };
     if (req.path === "/events") await hooks.hold; return app(req); }, run, slow, hooks, files, A: f.A, down, repos: f.core.repos, issues: (data) => { const k = f.core.issuesKey(null, "/r/forge"), was = f.store.get(k); f.store.set(k, { at: Date.now(), data: typeof data === "function" ? data(was.data) : data }); return was.data; } }; // GET /events opens, and nothing changes while a page is drawn
 }
@@ -655,7 +656,7 @@ async function main() {
     seeded.hooks.machine = null;
   }
 
-  async function settingsWalk({ seeded, base, send, run, until }) {
+  async function settingsWalk({ seeded, asks, base, send, run, until }) {
     const open = async (query, ready = "form h1") => {
       await send("Page.navigate", { url: base + "/settings" + query });
       await until("location.search === " + JSON.stringify(query) + " && !!document.querySelector(" + JSON.stringify(ready) + ")");
@@ -678,6 +679,45 @@ async function main() {
       await expect("document.body.innerText.includes('Choose Never')", "release explanation");
       if (shots) writeFileSync(join(shots, "settings-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     }
+    // Notifications: the browser's push is a stand-in, since only Safari has the real one. What it cannot do is said; then on, test and off, at both widths.
+    const { identifier: pushes } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { let sub = null; const one = { toJSON: () => ({ endpoint: "https://web.push.apple.com/a", keys: { p256dh: "p", auth: "a" } }), unsubscribe: async () => { sub = null; return true; } };
+      window.pushManager = { getSubscription: async () => sub, subscribe: async (o) => { window.__key = o.applicationServerKey; return (sub = one); } }; Object.defineProperty(window, "Notification", { value: { permission: "default" } }); })()` });
+    for (const width of [390, 1280]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width === 390 });
+      const row = "document.querySelector('.push')", tap = (text) => run(`[...document.querySelectorAll('.push button')].find((b) => b.textContent === ${JSON.stringify(text)} && !b.disabled)?.click()`);
+      const wide = async (what) => { if (await run("document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('.push button')].some((b) => b.getBoundingClientRect().height < 24 || b.scrollWidth > b.clientWidth)")) lines.push("Settings: the notifications row does not fit at " + width + ": " + what); };
+      seeded.settings.push = null; seeded.settings.pushed = [];
+      await open("?section=home", ".push");
+      await expect(row + ".textContent.includes('Set up access from other devices first') && " + row + ".querySelector('button').disabled", "notifications without an address");
+      seeded.settings.push = { key: "K", origin: "https://mac.example" };
+      await open("?section=home", ".push a");
+      if (await run(row + ".querySelector('a').getAttribute('href')") !== "https://mac.example/settings?section=home") lines.push("Settings: no way to the Tailscale address");
+      seeded.settings.push = { key: "K", origin: base };
+      await open("?section=home", ".push button:not(:disabled)");
+      await wide("off"); await tap("Turn on");
+      await expect(row + ".textContent.includes('On. To answer') && window.__key === 'K'", "notifications on");
+      await tap("Send a test");
+      await expect("document.body.innerText.includes('Test sent. It can take a few seconds.')", "a test notification");
+      await wide("on");
+      if (await run("!document.querySelector('form button[type=submit]').disabled")) lines.push("Settings: notifications made the form changed");
+      if (shots) writeFileSync(join(shots, "settings-push-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      await tap("Turn off");
+      await expect(row + ".textContent.includes('Get told when') && !!" + row + ".querySelector('button:not(:disabled)')", "notifications off");
+      if (seeded.settings.pushed.join() !== ["on", "test", "off"].map((x) => x + " https://web.push.apple.com/a").join()) lines.push("Settings: notifications sent " + seeded.settings.pushed);
+    }
+    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: pushes });
+    // The address of a notification: the question is in sight and open, on whichever tab it is; a row on Home opens.
+    const lands = async (path, ready) => { // by way of another page: a step to only another hash loads nothing. 8 s: with this many pages in a row the chat can meet the limit of 4 streams (429), and tries again after 5 s
+      await open("?section=folders"); await send("Page.navigate", { url: base + path }); await until(ready, 8000); if (!await run(ready)) lines.push("notification: " + path + " does not show its question: " + await run("location.href + ' ' + document.body.innerText.slice(0, 200)")); };
+    const seen = (el) => `(() => { const e = ${el}, b = e?.getBoundingClientRect(); return !!b && b.height > 0 && b.top >= 0 && b.top < innerHeight; })()`;
+    asks(true);
+    for (const width of [390, 1280]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width === 390 });
+      for (const tab of ["", "&tab=design"]) for (const id of ["", "nothing"]) await lands("/track?repo=/r/forge&path=/w/feat-x" + tab + "#q-" + id, seen("document.querySelector('.track .tpane:not(.chatheld) .tfo[open]')"));
+      const key = await (async () => { await lands("/", "!!document.querySelector('[data-row*=c6]')"); return run("document.querySelector('[data-row*=c6]').dataset.row"); })();
+      await lands("/#r-" + encodeURIComponent(key), seen("document.querySelector('[data-row*=c6] .hopen')"));
+    }
+    asks(false);
     await open("?repo=/r/forge");
     await run("document.querySelector('.schoice input').focus()");
     for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: " ", code: "Space", windowsVirtualKeyCode: 32, ...(type === "keyDown" && { text: " " }) });

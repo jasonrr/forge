@@ -114,6 +114,8 @@ The values of `state`: `working`, `quiet`, `waiting`, `wrapping`, `reviewing`, `
 
 `requests`, `reviews` and `blocked` are what `muster decisions list --json` prints. `reviews` and `blocked` are read from the run records, the requests and the intake records (`engine/muster/inbox.py`).
 
+`decisions list --json` also prints `waiting`, which `status --json` has not: one entry `{"id", "kind", "run_card", "request"}` for each thing that waits for the person now. `kind` is `question`, `permission`, `wait` (a Sandboxed agent that waits) or `merge` (a pull request that can be merged now). `request` is the id of the open request, or `null` when no request holds it: a Sandboxed wait, a question that does not hold the agent, a Codex approval, a helper's dialog. The `id` is of one occurrence: the same question asked again has a new one, and a pull request gets a new one only after the person sends it back or sends its agent a message. It leaves out what the run's orchestrator holds, a Release request and an agent that only stopped.
+
 A request has `questions` and `choices`. A request's `release` is `null`, or `ask` (`merge`, `release`, `waiting` or `not-live`), `repo`, `branch`, `sha` and `changes`. A surface that does not know `release` shows the run by its `text` and the request by its `questions` and `choices`.
 
 Joins:
