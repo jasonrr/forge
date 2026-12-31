@@ -196,13 +196,73 @@ def blocked():
     return found
 
 
+def waiting():
+    """Everything that waits for the person now, one entry each: {"id", "kind", "run_card", "request"}. Home sends one
+    notification for each id, so an id is of one occurrence: a second ask with the same words has another one.
+    kind: question, permission, wait or merge. request: the id of the open request, else None. Not what the run's
+    orchestrator holds, a Release request, or a Full access agent that only stopped."""
+    from . import status, stopping, track  # lazy: status imports this module
+
+    def add(rid, kind, card, request=None):
+        found.append({"id": rid, "kind": kind, "run_card": card, "request": request})
+
+    found, asked, builds = [], set(), set()
+    for req in decisions.open_requests(orchestrated=True):
+        card, kind = req["run_card"], req["kind"]
+        dialog = kind in ("question", "permission") and not req.get("release")
+        if dialog:
+            asked.add(card)  # also one that is held, or answered and not delivered yet: its session still says asking
+        elif kind == "build" and not (decisions.unready(req) or {}).get("stuck"):
+            builds.add(card)  # its merge tells the person, now or when its checks end; a stuck one does not, so a wait does
+        if req["status"] != "open" or req.get("holder") or req.get("questions") and not slots(req) or stopping.cancelled(card):
+            continue
+        if dialog:
+            add(req["id"], kind, card, req["id"])
+        elif (kind == "build" and "merge" in (req.get("actions") or []) and (req.get("rule") or {}).get("state") != "wait"
+                and decisions.unready(req) is None and not unread(req)):
+            add(track.fingerprint("merge", [req.get("pr"), sent_back(card)])[:16], "merge", card, req["id"])
+    now = time.time()
+    for card, rec, _ in status.records():
+        if not track.is_ours(rec) or card in asked:
+            continue
+        for session in track.sessions(card):  # the files first: track.answer asks git, and most runs ask nothing
+            ask = session.get("ask") or {}
+            if session.get("state") != "asking" or session.get("gone") or ask.get("held"):
+                continue  # held: it has, or had, a request of its own
+            if track.answer(rec, now, only=session.get("session"))["state"] != "asking":
+                continue
+            stamp = ask.get("at") if ask.get("helper") else session.get("ask_opened")
+            add(track.fingerprint("waiting", [card, session.get("session"), stamp])[:16],
+                "permission" if ask.get("kind") == "approval" else "question", card)
+    for wait in blocked():
+        if wait["block_kind"] == "needs_input" and ID.fullmatch(wait["card"]) and wait["run_card"] not in asked | builds:
+            add(wait["card"], "wait", wait["run_card"])
+    return found
+
+
+def sent_back(card):
+    """How many times the person sent the run's finished work back: a send-back, or a message to a Full access agent whose
+    Merge request is open (track.noted). After it, the same pull request is ready anew."""
+    return sum((r.get("noted") or 0) + (not (r.get("answer") or {}).get("by") and (
+        (r.get("answer") or {}).get("action") == "send-back" or "text" in (r.get("answer") or {})))
+        for r in decisions.for_run_card(card, "build"))
+
+
+def unread(req):
+    """Whether the person's last message about this Merge request has had no event of the agent after it: the work was
+    sent back a moment ago and is not ready anew."""
+    from . import track
+
+    return bool(req.get("noted_at")) and not any(track.seen(s) > req["noted_at"] for s in track.sessions(req["run_card"]))
+
+
 def list_(args):
     from . import status  # lazy: status imports this module
 
     out = {"api": core.API, "requests": requests()}
     out.update(reviews=reviews(), blocked=blocked(), problems=status.run_problems())
     if args.json:
-        print(json.dumps(out))
+        print(json.dumps({**out, "waiting": waiting()}))
         return
     for r in out["requests"]:
         asked = " | ".join(q["text"] for q in r["questions"]) or (r["tool"] or {}).get("name", "")

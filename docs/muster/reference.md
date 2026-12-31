@@ -577,7 +577,7 @@ No prompt has an override: change one by editing its file.
 
 `muster` shows and answers requests from the command line. An agent pane cannot run `answer` or `card`.
 
-- `muster decisions list [--json]` lists the open requests, the work that awaits a review, and the blocked runs, the activations that are not verified and the starts that failed. With `--json` it also prints `problems` (the run problems, as `muster status --json` does).
+- `muster decisions list [--json]` lists the open requests, the work that awaits a review, and the blocked runs, the activations that are not verified and the starts that failed. With `--json` it also prints `problems` (the run problems, as `muster status --json` does) and `waiting` (what Home's notifications tell you of).
   A question the run's orchestrator holds is not shown on any page until it is handed to you. `muster decisions list` and `muster status` show it, marked as with the run's orchestrator, and `muster decisions answer` answers it: the first answer wins, yours included. It is handed to you when the orchestrator has not answered in 10 minutes.
 - `muster decisions show <id>` prints one request as JSON. An id is 16 lowercase hex characters.
 - `muster decisions answer <id> ...` answers one request:
@@ -606,7 +606,8 @@ delivered. A delivered answer has no entry. Home shows these outcomes on the run
                 "questions": [], "choices": [], "actions": null, "recommended": null, "card": "...", "tool": null}],
   "reviews": [{"kind": "build|design-needed|start-needed", "run_card": "<run>", "head": "<sha>",
                "card": "<run>", "repo": "owner/name", "issue": 7, "title": "..."}],
-  "blocked": [{"card": "...", "title": "...", "block_kind": "...", "reason": "...", "run_card": "<run, for an activation>"}]
+  "blocked": [{"card": "...", "title": "...", "block_kind": "...", "reason": "...", "run_card": "<run, for an activation>"}],
+  "waiting": [{"id": "...", "kind": "question|permission|wait|merge", "run_card": "<run>", "request": "<id or null>"}]
 }
 ```
 
