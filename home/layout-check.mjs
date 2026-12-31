@@ -9,7 +9,7 @@ import { delimiter, join } from "node:path";
 import { createApp, serve } from "./server.js";
 import { fakeCore, fakeStream, seed } from "./fake.js";
 import { emptyData } from "./load.js";
-import { MOCK_LIST } from "./model.js";
+import { MOCK_LIST, withArt } from "./model.js";
 
 let part, require, shots;
 try {
@@ -157,22 +157,25 @@ function build(png, dir) {
   const update = { state: () => ({ boot: "b1", off: null, run: null }), check: async () => check, running: () => false, start() {} };
   const app = createApp({ changedCode: () => false, readTerminal: () => "herdr-app http://127.0.0.1:1", core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", update, links: [{ name: "mini", url: "https://mini.example" }], readHome: async () => hooks.machine ?? { loaded: true, countKnown: true, repos: [], lanes: [] }, watch: ({ onChange }) => { hooks.onChange = onChange; return { sync() {}, stop() {} }; }, every: () => 0, never() {}, pictures: async () => ({ dir }) });
   // Keep writes in memory. The server contract has its own tests with fake external commands.
-  const settings = { first: false, saved: null, push: null, pushed: [] };
+  const settings = { first: false, saved: null, push: null, pushed: [], icon: undefined };
   function settingsResponse(req) {
     const info = { path: "/r/harbor", slug: "o/harbor", base: "main" };
     const repo = { version: "one", configured: true, base: "main", values: { tracking: "on", routing: "on", mode: "ask", lenses: "- Rules: Check the rules." } };
-    if (req.path === "/api/settings/repo") return repo;
-    if (req.path === "/api/settings") return {
+    const icon = settings.icon, chosen = icon && { ...repo, values: { ...repo.values, icon } };
+    if (req.path === "/api/settings/repo") return withArt(chosen || repo, [icon]);
+    if (req.path === "/api/settings") return withArt({
       exists: !settings.first, available: true, home: "/r", machine: "Mac", user: { login: "alice" }, version: "first",
       repos: settings.first ? [] : [{ path: "/r/forge", slug: "o/forge", base: "main" }], folders: [info.path],
       values: { agent_kind: "codex", multiplexer: "herdr", branch_prefix: "feature/" },
       service: { port: 8801, links: [], allow: [], enabled: true, multiplexer: "relay" }, push: settings.push,
-    };
+      icons: { "/r/forge": icon ?? "hammer" },
+    }, [icon]);
     const data = JSON.parse(req.form.get("data"));
     if (data.action === "inspect") return { ok: true, ...info, repo: { version: "new", configured: false, values: {} } };
     if (data.action === "add" && data.approver_login === "pat") return { ok: false, error: "Check the approver." };
     const stale = settings.saved?.action !== data.action && data.action !== "general";
     settings.saved = data;
+    if (!stale && data.values?.icon !== undefined) settings.icon = data.values.icon || undefined;
     return stale ? { ok: false, stale: true, error: "Settings changed." } : { ok: true, path: data.path };
   }
   return { assistant, settings, emit: line => emit(line), app: async (req) => {
@@ -657,6 +660,10 @@ async function main() {
   }
 
   async function settingsWalk({ seeded, asks, base, send, run, until }) {
+    // The dev-loop text of /r/forge for the seeded app's own answers (Home, Start, Track): from the walk's first load, since the server keeps the text for a minute.
+    const exec = seeded.A.exec;
+    seeded.A.exec = async (cmd, args, opts) => (cmd === "cat" && args[0] === "/x/dev-loop.sh" ? { code: 0, stdout: "loop-text" }
+      : cmd === "bash" && args[1] === "loop-text" && opts?.cwd === "/r/forge" ? { code: 0, stdout: "icon: rocket\n" } : exec(cmd, args, opts));
     const open = async (query, ready = "form h1") => {
       await send("Page.navigate", { url: base + "/settings" + query });
       await until("location.search === " + JSON.stringify(query) + " && !!document.querySelector(" + JSON.stringify(ready) + ")");
@@ -729,6 +736,7 @@ async function main() {
     await save();
     await expect("document.body.innerText.includes('Saved on')", "save after comparing");
     if (JSON.stringify(seeded.settings.saved?.values) !== '{"tracking":"off"}') lines.push("Settings: tracking changed routing or another setting");
+    await iconWalk({ lines, seeded, base, send, run, until, open, expect, save, input });
     await open("?section=folders");
     await input("Branch prefix for GitHub issues", "");
     await save();
@@ -2191,6 +2199,79 @@ async function main() {
     seeded.slow.open?.();
     await until("!document.querySelector('form.start')");
     if (await run("!!document.querySelector('form.start')")) lines.push("walk: a start that worked left its dialog open");
+  }
+}
+
+// The icon picker (part of the Settings walk): every icon is seen, found by a word, tapped and saved, and each page draws the chosen one.
+async function iconWalk({ lines, seeded, base, send, run, until, open, expect, save, input }) {
+  const lucide = JSON.parse(readFileSync(new URL("./vendor/lucide.json", import.meta.url), "utf8")), longest = Object.keys(lucide).reduce((a, b) => (b.length > a.length ? b : a));
+  const size = async (width) => { await send("Emulation.setTouchEmulationEnabled", { enabled: width === 390 }); await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width === 390 }); };
+  // Whether every element of the list draws the rocket of the vendored file, and there is one.
+  const rockets = (list) => `(() => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.innerHTML = ${JSON.stringify(lucide.rocket[0])}; const all = ${list}; return all.length > 0 && all.every((e) => e && e.innerHTML === s.innerHTML); })()`;
+  const button = (text) => `[...document.querySelectorAll(".inow button, .ipick button")].find((b) => b.textContent === ${JSON.stringify(text)})`;
+  const radio = (name) => `document.querySelector('.igrid input[aria-label="${name}"]')`;
+  const rail = `[...document.querySelectorAll('.settings aside a[href*="repo=%2Fr%2Fforge"] svg.i')]`;
+  // A click at the middle: what lies on top there gets it.
+  const clickAt = async (el) => {
+    const { x, y } = await run(`(() => { const e = ${el}; e.scrollIntoView({ block: "center" }); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+  };
+  const enter = async (el) => {
+    await run(el + ".focus()");
+    for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" && { text: "\r" }) });
+  };
+  for (const width of [390, 1280]) {
+    seeded.settings.icon = undefined;
+    await size(width);
+    await open("?repo=/r/forge", ".inow");
+    if (width === 1280) await expect(rail + ".length === 1 && !!" + rail + "[0].innerHTML", "the rail draws no icon of the repository");
+    const blocked = width === 390; // once: the file cannot be read, then it can
+    if (blocked) await send("Network.setBlockedURLs", { urls: ["*/vendor/lucide.json"] });
+    await clickAt(button("Change"));
+    if (blocked) {
+      await expect("!!" + button("Try again"), "no way to read the icons again");
+      await send("Network.setBlockedURLs", { urls: [] });
+      await clickAt(button("Try again"));
+    }
+    const all = "document.querySelectorAll('.igrid input').length > 2000";
+    await until(all, 8000);
+    await expect(all, "the picker shows too few icons");
+    const small = await run(`[...document.querySelectorAll(".igrid label")].slice(0, 12).filter((l) => { l.scrollIntoView({ block: "center" }); const b = l.getBoundingClientRect(); return b.width < 44 || b.height < 44 || document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) !== l.querySelector("input"); }).map((l) => l.title).join()`);
+    if (small) lines.push("Settings: icons too small to tap, or covered, at " + width + ": " + small);
+    if (await run("[document.documentElement, document.querySelector('.settings main')].some((e) => e.scrollWidth > e.clientWidth)")) lines.push("Settings: the open picker scrolls sideways at " + width);
+    await input("Find an icon", "launch");
+    await expect("!!" + radio("rocket") + " && document.querySelectorAll('.igrid input').length < 100", "launch does not find rocket");
+    await clickAt(radio("rocket"));
+    await expect("document.querySelector('.inow b').textContent === 'rocket' && !!document.querySelector('.inow svg').innerHTML", "a tap does not pick rocket at " + width);
+    if (shots) writeFileSync(join(shots, "settings-icons-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+    const before = seeded.settings.saved;
+    await enter(radio("rocket"));
+    await enter("document.querySelector('.ipick input[type=search]')");
+    await new Promise((r) => setTimeout(r, 300));
+    if (seeded.settings.saved !== before) lines.push("Settings: Enter in the picker sent the form");
+    await save();
+    await until("!!document.querySelector('h1') && /^(Review|Saved on)/.test(document.querySelector('h1').textContent)");
+    if (await run("document.querySelector('h1').textContent.startsWith('Review')")) await save();
+    await expect("document.body.innerText.includes('Saved on')", "save the icon");
+    if (JSON.stringify(seeded.settings.saved?.values) !== '{"icon":"rocket"}') lines.push("Settings: the icon save sent " + JSON.stringify(seeded.settings.saved?.values));
+    if (width === 1280) await expect(rockets(rail), "the rail does not follow the saved icon");
+  }
+  seeded.settings.icon = longest;
+  await size(390);
+  await open("?repo=/r/forge", ".inow");
+  if (!await run(`(() => { const e = ${button("Change")}; e.scrollIntoView({ block: "center" }); const b = e.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === e; })()`)) lines.push("Settings: Change is out of reach beside " + longest);
+  // A fresh page with no picker opened: only the answer's art can draw the icon.
+  seeded.settings.icon = "rocket";
+  await size(1280);
+  for (const [path, list] of [
+    ["/", `[...document.querySelectorAll("#repos a, .hgh, .fnm")].filter((e) => e.textContent.trim().startsWith("forge")).map((e) => e.querySelector("svg.i"))`],
+    ["/start?repo=/r/forge", `[document.querySelector('.wpl button[value="/r/forge"] svg.i')].filter((e) => e)`],
+    ["/track?repo=/r/forge&path=/w/feat-x", `[document.querySelector(".thd .tl b")?.previousElementSibling].filter((e) => e)`],
+    ["/settings?repo=/r/forge", rail + ".concat([...document.querySelectorAll('.inow svg')])"],
+  ]) {
+    await send("Page.navigate", { url: base + path });
+    await until(rockets(list), 8000);
+    if (!await run(rockets(list))) lines.push("Settings: " + path + " does not draw the rocket: " + await run(list + ".map((e) => e?.outerHTML.slice(0, 200)).join(' | ')"));
   }
 }
 
