@@ -15,7 +15,9 @@
         [
           "sendUserMessage",
           "hello",
-          null
+          {
+            "deliverAs": "followUp"
+          }
         ]
       ],
       "answer": {
@@ -54,7 +56,9 @@
         [
           "sendUserMessage",
           "hello",
-          null
+          {
+            "deliverAs": "followUp"
+          }
         ]
       ],
       "answer": {
@@ -64,7 +68,7 @@
     {
       "name": "follow_up busy",
       "busy": true,
-      "turn": 0,
+      "turn": 1,
       "session": "s1",
       "holding": false,
       "command": {
@@ -105,7 +109,7 @@
     {
       "name": "steer busy",
       "busy": true,
-      "turn": 0,
+      "turn": 1,
       "session": "s1",
       "holding": false,
       "command": {
@@ -260,7 +264,8 @@
           "forge-report",
           "<FROM_WORKER>demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none",
           {
-            "triggerTurn": true
+            "triggerTurn": true,
+            "deliverAs": "followUp"
           }
         ]
       ],
@@ -285,7 +290,8 @@
           "forge-coordinator",
           "<FROM_COORDINATOR>hello",
           {
-            "triggerTurn": true
+            "triggerTurn": true,
+            "deliverAs": "followUp"
           }
         ]
       ],
@@ -296,7 +302,7 @@
     {
       "name": "worker steer busy",
       "busy": true,
-      "turn": 0,
+      "turn": 1,
       "session": "s1",
       "holding": false,
       "command": {
@@ -420,7 +426,8 @@
           "forge-report",
           "<FROM_WORKER>demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none",
           {
-            "triggerTurn": true
+            "triggerTurn": true,
+            "deliverAs": "followUp"
           }
         ]
       ],
@@ -431,7 +438,7 @@
     {
       "name": "coordinator follow_up busy",
       "busy": true,
-      "turn": 0,
+      "turn": 1,
       "session": "s1",
       "holding": false,
       "command": {

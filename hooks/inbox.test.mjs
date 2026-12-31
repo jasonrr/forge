@@ -197,13 +197,13 @@ function registered(register = mod.register) {
 }
 const sections = async (fire, $) => (await fire('prompt.compose', $, {})).sections
 
-test('forge mode: session.start makes nothing, runs nothing, adds no section', async () => {
+test('forge mode: session.start makes nothing and runs nothing; the first prompt has the origin section (#827)', async () => {
   const s = stand({ env: { MUSTER_INBOX: '/x/in', MUSTER_OUTBOX: '/x/out' } })
   const { fire } = registered()
   await fire('session.start', s.$, {})
   assert.equal(fs.existsSync(s.data + '/inbox'), false)
   assert.deepEqual(s.runs, [])
-  assert.deepEqual(await sections(fire, s.$), [])
+  assert.deepEqual(await sections(fire, s.$), [mod.ORIGIN])
   assert.deepEqual(s.tools, [])
   assert.deepEqual(s.every.map(([ms]) => ms), [2000])
 })
@@ -217,7 +217,7 @@ for (const name of ['HC_TERMINAL_ID', 'HERDR_ENV', 'ORCA_TERMINAL_HANDLE', 'TMUX
   })
 }
 
-test('forge mode opens when the folder appears, once, and adds the section last', async () => {
+test('forge mode opens when the folder appears, once; the section stays one and last', async () => {
   const s = stand()
   const { fire } = registered()
   await fire('session.start', s.$, {})
@@ -225,8 +225,8 @@ test('forge mode opens when the folder appears, once, and adds the section last'
   fs.mkdirSync(s.data + '/inbox/4242/out')
   await s.every[0][1]()
   assert.ok(fs.existsSync(s.data + '/inbox/4242/out/ready.json'))
-  const composed = await fire('prompt.compose', s.$, {})
-  assert.deepEqual(composed.sections.map((x) => x.id), ['forge:inbox-origin'])
+  const composed = await registered().h['prompt.compose'](s.$, {}, async () => ({ sections: [mod.ORIGIN, { id: 'other' }] }))
+  assert.deepEqual(composed.sections.map((x) => x.id), ['other', 'forge:inbox-origin'])
   assert.equal(composed.sections.at(-1), mod.ORIGIN)
   await fire('session.start', s.$, {})
   assert.deepEqual(s.every.map(([ms]) => ms), [2000, 250])
@@ -286,7 +286,6 @@ test('engine mode with one folder unset opens nothing', async () => {
   const { fire } = registered()
   await fire('session.start', s.$, {})
   assert.deepEqual(s.every, [])
-  assert.deepEqual(await sections(fire, s.$), [])
 })
 
 test('events before the reader opens count', async () => {

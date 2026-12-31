@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync, unlinkSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 
 // an agent's own session sets these, and the extension then acts on them; a test that needs one sets it itself
@@ -785,6 +785,113 @@ for (const [name, m] of [['track.ts', mod], ['pi_events.ts', engineMod]]) {
     } finally { process.env.PATH = saved }
   })
 }
+
+// #816 (pi 1.12.0): while /compact runs, isIdle() is false with no turn. pi then starts a turn for a sendMessage and
+// refuses a sendUserMessage, whatever deliverAs says. omp 19.8.14 holds both by itself.
+for (const [name, m] of [['track.ts', mod], ['pi_events.ts', engineMod]]) {
+  test('inbox (' + name + '): pi gets what came during a compaction when it ends, one a pass, and only then the answer', async () => {
+    const o = { busy: true }
+    await withInbox(async ({ dir, h, reader, write, answer }) => {
+      h.ctx.isIdle = () => !o.busy
+      const at = Date.now()
+      const human = write({ op: 'follow_up', origin: 'human', text: 'hello' }, fresh(at - 3))
+      const report = write({ op: 'follow_up', origin: 'worker', text: REPORT }, fresh(at - 2))
+      const steer = write({ op: 'steer', origin: 'human', text: 'now' }, fresh(at - 1))
+      const answered = (id) => existsSync(join(dir, 'out', id + '.json'))
+      await reader.tick(h.ctx)
+      await reader.tick(h.ctx)
+      assert.deepEqual(h.calls, [])
+      assert.deepEqual([human, report].map(answered), [false, false]) // pi does not have them yet
+      assert.deepEqual(answer(steer), { ok: false, refused: 'no turn runs' })
+      o.busy = false
+      const late = write({ op: 'follow_up', origin: 'human', text: 'late' }, fresh(at))
+      await reader.tick(h.ctx)
+      assert.deepEqual(h.calls, [['sendUserMessage', 'hello', { deliverAs: 'followUp' }]])
+      assert.deepEqual([human, report, late].map(answered), [true, false, false])
+      await reader.tick(h.ctx)
+      await reader.tick(h.ctx)
+      assert.deepEqual(h.calls.slice(1), [
+        ['sendMessage', 'forge-report', m.FROM_WORKER + REPORT, { triggerTurn: true, deliverAs: 'followUp' }],
+        ['sendUserMessage', 'late', { deliverAs: 'followUp' }],
+      ])
+      assert.deepEqual([human, report, late].map(answer), [{ ok: true }, { ok: true }, { ok: true }])
+    }, { m })
+  })
+
+  test('inbox (' + name + '): a chat replaced during a compaction never says sent', async () => {
+    const o = { busy: true, session: 's1' }
+    await withInbox(async ({ dir, h, reader, write, answer }) => {
+      h.ctx.isIdle = () => !o.busy
+      h.ctx.sessionManager.getSessionId = () => o.session
+      const given = write({ op: 'follow_up', origin: 'human', text: 'one', session: 's1' })
+      const left = write({ op: 'follow_up', origin: 'human', text: 'two' })
+      await reader.tick(h.ctx)
+      reader.close() // /new: pi closes this reader, and the next one finds the commands
+      Object.assign(o, { busy: false, session: 's2' })
+      unlinkSync(join(dir, 'in', left + '.json')) // its sender stopped waiting
+      const next = m.inboxReader(h.pi, 'pi', join(dir, 'in'), join(dir, 'out'))
+      try {
+        await next.tick(h.ctx)
+        assert.deepEqual(h.calls, [])
+        assert.deepEqual(answer(given), { ok: false, refused: 'another session' })
+        assert.equal(existsSync(join(dir, 'out', left + '.json')), false)
+      } finally { next.close() }
+    }, { m })
+  })
+
+  test('inbox (' + name + '): a Stop that ends the compaction keeps the order', async () => {
+    const o = { busy: true }
+    await withInbox(async ({ h, reader, write }) => {
+      h.ctx.isIdle = () => !o.busy
+      h.ctx.abort = async () => { o.busy = false }
+      write({ op: 'follow_up', origin: 'human', text: 'one' })
+      await reader.tick(h.ctx)
+      const at = Date.now()
+      write({ op: 'interrupt', turn: 0 }, fresh(at))
+      write({ op: 'follow_up', origin: 'human', text: 'two' }, fresh(at + 1))
+      for (let i = 0; i < 3; i++) await reader.tick(h.ctx)
+      assert.deepEqual(h.calls.map((c) => c[1]), ['one', 'two'])
+    }, { m })
+  })
+
+  test('inbox (' + name + '): a sender that stopped waiting gets no late answer, and pi still gets the message', async () => {
+    const o = { busy: true }
+    await withInbox(async ({ dir, h, reader, write }) => {
+      h.ctx.isIdle = () => !o.busy
+      const id = write({ op: 'follow_up', origin: 'human', text: 'hello' })
+      await reader.tick(h.ctx)
+      unlinkSync(join(dir, 'in', id + '.json'))
+      o.busy = false
+      await reader.tick(h.ctx)
+      assert.equal(h.calls.length, 1)
+      assert.equal(existsSync(join(dir, 'out', id + '.json')), false)
+    }, { m })
+  })
+
+  test('inbox (' + name + '): a compaction after a turn holds too, and a turn does not', async () => {
+    await withInbox(async ({ h, reader, write }) => {
+      h.handlers.agent_start({}, h.ctx)
+      write({ op: 'follow_up', origin: 'human', text: 'in the turn' })
+      await reader.tick(h.ctx)
+      assert.equal(h.calls.length, 1)
+      h.handlers.agent_settled({}, h.ctx)
+      write({ op: 'follow_up', origin: 'human', text: 'in the compaction' })
+      await reader.tick(h.ctx)
+      assert.equal(h.calls.length, 1)
+      h.handlers.agent_start({}, h.ctx) // the person's next prompt came first: queued into that turn
+      await reader.tick(h.ctx)
+      assert.deepEqual(h.calls[1], ['sendUserMessage', 'in the compaction', { deliverAs: 'followUp' }])
+    }, { busy: true, m })
+  })
+}
+
+test('inbox: omp holds a message during a compaction by itself, so it gets it at once', async () => {
+  await withInbox(async ({ h, reader, write }) => {
+    write({ op: 'follow_up', origin: 'worker', text: REPORT })
+    await reader.tick(h.ctx)
+    assert.equal(h.calls.length, 1)
+  }, { busy: true, kind: 'omp' })
+})
 
 test('inbox: the two files carry the same constants', () => {
   assert.equal(engineMod.REPORT.source, mod.REPORT.source)

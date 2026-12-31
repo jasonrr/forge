@@ -235,9 +235,10 @@ export async function inboxStart($, st, e, next) {
   return result
 }
 
-export async function inboxCompose($, st, e, next) {
+// In every session, open inbox or not: Claude Code takes the sections once, at the first prompt, and forge's inbox opens
+// after it (#827). It makes and runs nothing.
+export async function inboxCompose(e, next) {
   const composed = await next(e)
-  if (!st.reader) return composed
   return { ...composed, sections: [...composed.sections.filter((s) => s.id !== ORIGIN.id), ORIGIN] }
 }
 
@@ -272,5 +273,5 @@ export function register(on) {
   const st = inboxState()
   registerInbox(on, st)
   on('session.start', ($, e, next) => inboxStart($, st, e, next))
-  on('prompt.compose', ($, e, next) => inboxCompose($, st, e, next))
+  on('prompt.compose', ($, e, next) => inboxCompose(e, next))
 }

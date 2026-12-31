@@ -7,5 +7,5 @@ export function register(on) {
   const st = inboxState()
   registerInbox(on, st)
   on('session.start', ($, e, next) => inboxStart($, st, e, next))
-  on('prompt.compose', ($, e, next) => inboxCompose($, st, e, next))
+  on('prompt.compose', ($, e, next) => inboxCompose(e, next))
 }

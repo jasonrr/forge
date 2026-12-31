@@ -246,7 +246,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - Claude's trust dialog for a scratch git folder under `/tmp` ("Trust this folder?" or "Trust this repository?") has "No, exit" as its first choice → a live test that may trust its own folder moves the selection down before Enter; Enter alone ends the session.
 - A role started with `--setting-sources ""` loads no project skill, so a person's `/skill` there fails → a live proof of a command in a role brings its skill in a plugin folder of the test's own.
 - haiku ran "sleep 20" in the background unless told otherwise, and the finished background command started a turn of its own later → a live test that needs a busy turn says "in the foreground", or a later case meets a turn it did not start.
-- A system prompt section that a hooks module adds after the session's first prompt did not reach the model (it quoted the section only when the reader opened before the first prompt) → decide a section before the first prompt, or expect it only after `/clear` or a compaction.
 - Claude draws a message that waits behind an open permission dialog above that dialog, and the running tool's clock counts → a whole-pane equality check during a Claude dialog fails by the inbox too; compare from the dialog's top rule down, or choose another rule.
 - An inbox reader that answers only after a turn starts keeps its taken set in memory → a plugin reload in that window delivers the prompt again; mark a command taken in OUT before delivering it.
 
