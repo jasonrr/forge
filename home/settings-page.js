@@ -41,6 +41,18 @@ export const SETTINGS_CSS = `
 .schoice{align-items:flex-start;gap:10px;margin:14px 0;cursor:pointer}
 .settings .schoice input{width:18px;height:18px;margin:1px 0;accent-color:var(--f-ink)}
 .settings header select{display:none}
+.settings .i{width:20px;height:20px;flex:none}
+.inow{display:flex;align-items:center;gap:10px;min-width:0;max-width:100%}
+.inow b{min-width:0;overflow-wrap:anywhere}
+.settings .inow .hb{flex:none;white-space:nowrap}
+.ipick{padding:14px 0}
+.settings .ipick input[type=search]{width:100%;box-sizing:border-box}
+.igrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));max-height:276px;overflow:auto}
+.igrid label{position:relative;display:grid;place-items:center;height:44px;border-radius:7px;cursor:pointer}
+.igrid label:is(:hover,:has(:checked)){background:var(--f-hi)}
+.igrid label:has(:checked){outline:2px solid var(--f-ink);outline-offset:-2px}
+.igrid label:has(:focus-visible){outline:2px solid var(--f-focus);outline-offset:-2px}
+.settings .igrid input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 @media(max-width:760px){
 .settings{grid-template-columns:minmax(0,1fr)}
 .settings aside,.settings header small{display:none}

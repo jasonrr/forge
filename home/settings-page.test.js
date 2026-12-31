@@ -93,3 +93,15 @@ test("the notifications row says why this browser cannot, or offers Turn on", as
   const { sameKey } = await import("./app/settings.js"), bytes = Uint8Array.from([4, 251, 255, 62]);
   assert.deepEqual([sameKey(bytes.buffer, "BPv_Pg"), sameKey(bytes.buffer, "BPv_Pw"), sameKey(undefined, "K")], [true, false, true]);
 });
+
+test("the icon search finds by name and by search words, names first", async () => {
+  const { iconHits } = await import("./app/settings.js");
+  const set = { api: ["", "plug"], box: ["", "package"], rocket: ["", "Launch space"], server: ["", "API host launch"], "launch-pad": ["", "start"] };
+  assert.deepEqual(iconHits(set, ""), Object.keys(set));
+  assert.deepEqual(iconHits(set, "launch"), ["launch-pad", "rocket", "server"]);
+  assert.deepEqual(iconHits(set, "Rocket "), ["rocket"]);
+  assert.deepEqual(iconHits(set, "api"), ["api", "server"]);
+  assert.deepEqual(iconHits(set, "rocket space"), ["rocket"]);
+  assert.deepEqual(iconHits(set, "rocket host"), []);
+  assert.deepEqual(iconHits(set, "zzz"), []);
+});

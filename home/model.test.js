@@ -2056,7 +2056,8 @@ test("repoIcon: a repository's name picks its icon, always the same one, and the
   assert.deepEqual(["forge", "RC-Data-Tools", "radicalcandorai", "radicalcandorwebsite", "hermes-rc-engineering-intake", "show"].map((n) => repoIcon(n)), ["hammer", "chart-column", "blend", "app-window", "funnel", "leaf"]);
   for (const path of ["/r/forge", "/q/forge", "r/forge"]) assert.equal(repoIcon(path), "hammer", path); // the folder's base name, never the longer label
   assert.equal(repoIcon("/r/forge", "routing: on\nicon: anchor\n"), "anchor");
-  for (const text of [null, "", "icon: rocket\n", "icon:anchor\n", "# icon: anchor\n"]) assert.equal(repoIcon("forge", text), "hammer", String(text)); // not in the set, or not the line: the name's own
+  assert.equal(repoIcon("forge", "icon: rocket\n"), "rocket");
+  for (const text of [null, "", "icon: nope\n", "icon: logo\n", "icon: s-you\n", "icon: constructor\n", "icon:anchor\n", "# icon: anchor\n"]) assert.equal(repoIcon("forge", text), "hammer", String(text)); // not in the set, or not the line: the name's own
   assert.ok(REPO_ICONS.includes(repoIcon("")));
 });
 test("handoffParts: one part per handoff label, on lines or after the end of a sentence", () => {

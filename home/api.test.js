@@ -61,9 +61,10 @@ test("GET /api/home: a repository's icon line is read for each repository, also 
   const run = (cmd, args, opts) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 0, stdout: opts.cwd === "/r/show" ? "icon: anchor\n" : "icon: rocket\n" } : {});
   const { f, app } = setup({ run });
   f.core.repos.push({ ...f.core.repos[0], root: "/r/show", data: { ...emptyData() } });
-  assert.deepEqual((await home(app)).repos.map((r) => r.icon), ["hammer", "leaf"]); // it has no row: its read runs beside the draw, and its name picks the icon until then
+  assert.deepEqual((await home(app)).repos.map((r) => r.icon), ["rocket", "leaf"]); // it has no row: its read runs beside the draw, and its name picks the icon until then
   await landed();
-  assert.deepEqual((await home(app)).repos.map((r) => r.icon), ["hammer", "anchor"]);
+  const d = await home(app);
+  assert.deepEqual([d.repos.map((r) => r.icon), Object.keys(d.art)], [["rocket", "anchor"], ["rocket"]]); // anchor is one of the 12
   await landed();
   assert.deepEqual(f.calls.filter((c) => c.cmd === "bash").map((c) => c.opts.cwd).sort(), ["/r/forge", "/r/show"]);
 });
@@ -428,6 +429,31 @@ test("GET /api/start: the issues, the modes, the places, and their agent kinds a
   assert.match(d.sandNote, /^This model is for the agent that opens\./);
   assert.deepEqual(kinds.map((k) => [k.key, k.name, k.on]), [["claude", "Claude Code", true], ["codex", "Codex", false]]);
   assert.deepEqual([kinds[1].models.map((m) => m.value), kinds[1].none], [["haiku:gpt-6-luna", "opus:gpt-6.2-sol"], null]);
+});
+
+test("GET /api/start and /api/track carry the drawing of a chosen icon", async () => {
+  const landed = () => new Promise((r) => setTimeout(r, 20));
+  const { app } = setup({ run: withLoop("icon: rocket\n"), full: { worktree: "/w/feat-x", branch: "feat/x" } });
+  await start(app); await landed();
+  const d = await start(app), track = JSON.parse((await app(rq({ path: "/api/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x") }))).body);
+  assert.deepEqual([d.repos[0].icon, Object.keys(d.art), track.t.repo.icon, Object.keys(track.art)], ["rocket", ["rocket"], "rocket", ["rocket"]]);
+});
+
+test("GET /api/settings names each folder's icon with its drawing, and a folder that hangs holds up nothing", async () => {
+  const state = { version: "v", exists: true, user: null, values: {}, repos: [{ slug: "o/forge", path: "/r/forge" }, { slug: "o/slow", path: "/r/slow" }] };
+  const run = (cmd, args, opts) => (cmd === "muster" ? { code: 0, stdout: JSON.stringify(state) } : cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? (opts.cwd === "/r/slow" ? new Promise(() => {}) : { code: 0, stdout: "icon: rocket\n" }) : { code: 0, stdout: "" });
+  const { app } = setup({ run });
+  const d = JSON.parse((await app(rq({ path: "/api/settings" }))).body);
+  assert.deepEqual([d.icons, Object.keys(d.art)], [{ "/r/forge": "rocket", "/r/slow": repoIcon("/r/slow") }, ["rocket"]]);
+});
+
+test("GET /api/settings/repo carries the drawing of its own icon", async () => {
+  for (const [icon, art] of [["rocket", ["rocket"]], ["anchor", null], [undefined, null], ["nope", null]]) {
+    const f = fakeCore(); seed(f);
+    const app = createApp({ core: f.core, A: { ...f.A, exec: async () => ({ code: 0, stdout: JSON.stringify({ repos: [{ path: "/r/forge" }], values: {} }) }) }, auto: false, script: "/x/dev-loop.sh", repositories: { read: async () => ({ version: "r", values: { icon } }) } });
+    const d = JSON.parse((await app(rq({ path: "/api/settings/repo", query: new URLSearchParams("path=/r/forge") }))).body);
+    assert.deepEqual(d.art && Object.keys(d.art), art ?? undefined, String(icon));
+  }
 });
 
 test("GET /api/start: a kind with no models says why; picks that were sent come back as the defaults", async () => {

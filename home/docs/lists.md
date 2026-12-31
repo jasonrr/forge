@@ -18,7 +18,7 @@ The data holds only what `app/` reads: a lane is its `key` and its `rows`, a row
 
 The `line` of `t` says only what the agent does: `trackFacts` takes a run's reason without "full access", "sandboxed run", "not locked in", "task n of m" and a bare "blocked", which the columns show; the row of a release with more than one change (`releaseOf`) is the release's and not the run's whose card asks: `trackFacts` gives it no branch, pull request, plan, activity or place, its line names each change, and it leads to no track (`own` gives the run's facts, for its Track page; #915); the card of the Track page has the whole text (`runLine`), but not when the header's line is its end.
 
-A repository has an icon: `repoIcon` in `model.js` takes the line `icon: <name>` of its dev-loop file when the name is in `REPO_ICONS`, else the one that the base name of its folder picks.
+A repository has an icon: `repoIcon` in `model.js` takes the line `icon: <name>` of its dev-loop file when Lucide has the name (`vendor/lucide.json`), else the one of the 12 in `REPO_ICONS` (`app/icons.js`) that the base name of its folder picks.
 
 ## A row's action
 

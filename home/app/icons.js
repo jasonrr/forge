@@ -42,3 +42,10 @@ export const ICONS = {
   "s-work": "<g transform=\"scale(1.5)\" stroke=\"none\"><path class=\"p-g p-1\" d=\"M2 5h3v8H2z\"/><path class=\"p-g p-2\" d=\"M6.5 2.5h3V13h-3z\"/><path class=\"p-g p-3\" d=\"M11 6h3v7h-3z\"/></g>",
   "s-wrap": "<g transform=\"scale(1.5)\" stroke=\"none\"><circle class=\"p-o\" cx=\"8\" cy=\"8\" r=\"6.4\"/><path class=\"p-g p-t\" d=\"M8 8V3.2A4.8 4.8 0 0 1 12.8 8z\"/></g>",
 };
+// The icons a repository gets by its name. The order is part of the pick: a change here moves the icons of the repositories with no `icon:` line. The person can choose any other icon of Lucide.
+export const REPO_ICONS = ["box", "book-open", "layers", "hammer", "chart-column", "leaf", "app-window", "key-round", "flask-conical", "blend", "anchor", "funnel"];
+export const iconByName = (path) => REPO_ICONS[[...path.split("/").pop()].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 0) % REPO_ICONS.length];
+// The rest of Lucide (vendor/lucide.json) is too large for each load: an answer carries the drawings that its repositories use (`art`), and the open picker reads the file. A name that Home draws itself (search, list, settings) keeps Home's drawing, in the picker too.
+const lucide = new Set(REPO_ICONS);
+export const addArt = (art) => { for (const [name, markup] of Object.entries(art ?? {})) { lucide.add(name); if (!Object.hasOwn(ICONS, name)) ICONS[name] = markup; } };
+export const isRepoIcon = (name) => lucide.has(name);

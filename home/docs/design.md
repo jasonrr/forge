@@ -10,7 +10,7 @@ A colour has its light and its dark value in one `light-dark()` (`COLORS` in `de
 
 `light-dark()` needs Chrome 123, Safari 17.5 or Firefox 120: `themed` in `design.js` writes the light values plain first and the pairs inside `@supports`, so an older browser gets the light page.
 
-The size and tone tokens in `design.js` and the icons in `app/icons.js` are covered by `THIRD_PARTY_NOTICES.md`.
+The size and tone tokens in `design.js` and the icons in `app/icons.js` and `vendor/lucide.json` are covered by `THIRD_PARTY_NOTICES.md`.
 
 ## Motion
 

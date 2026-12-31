@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
-import { ICONS } from "./app/icons.js";
+import { ICONS, REPO_ICONS, addArt, isRepoIcon } from "./app/icons.js";
 import { EMPTY } from "./model.js";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, placeHref, toView, toNeeds, clearFilters, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf, removables, removeWords, removeAsk, openOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
@@ -31,6 +31,26 @@ test("the vendor file is the one a person reviewed", () => {
     createHash("sha256").update(b).digest("hex") === "72284e8e9079c87817145df1110f74e8a2aa040b2fc384922e18dfcb46fc1fd7" && b.length === 13194,
     "home/vendor/htm-preact.mjs changed: a vendor update is a pull request of its own that a person reviews",
   );
+});
+
+test("the Lucide file is the one a person reviewed, and holds only drawings", async () => {
+  const b = readFileSync(new URL("./vendor/lucide.json", import.meta.url));
+  assert.equal(createHash("sha256").update(b).digest("hex"), "f65b5942b4fe1e50660d45a330dc2aa647fa36933bd895e70a3676b6973377ea", "home/vendor/lucide.json changed: a vendor update is a pull request of its own that a person reviews");
+  const lucide = JSON.parse(b), DRAWING = /^(<(path|rect|circle|line|ellipse|polyline)( (d|x|y|width|height|rx|ry|cx|cy|r|x1|x2|y1|y2|fill|points)="[^"<>&]*")+\/>)+$/;
+  for (const [name, [markup]] of Object.entries(lucide)) { assert.match(name, /^[a-z0-9-]+$/); assert.match(markup, DRAWING, name); }
+  for (const n of REPO_ICONS) assert.ok(Object.hasOwn(lucide, n), n);
+  const r = await app()(rq("/vendor/lucide.json"));
+  assert.equal(r.status, 200); assert.equal(r.headers["content-type"], "application/json; charset=utf-8");
+});
+
+test("addArt adds a name that Home does not draw, and only that", () => {
+  const own = ICONS.search;
+  addArt(undefined);
+  addArt({ "test-art": "<path/>", search: "<path/>" });
+  assert.equal(ICONS["test-art"], "<path/>"); assert.equal(ICONS.search, own);
+  for (const n of [...REPO_ICONS, "test-art"]) assert.ok(isRepoIcon(n), n);
+  assert.ok(!isRepoIcon("logo"));
+  delete ICONS["test-art"];
 });
 
 test("the vendor file exports Preact, its hooks and htm, and does no I/O", async () => {

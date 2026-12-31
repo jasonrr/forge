@@ -1,6 +1,7 @@
-import { html, render } from "../vendor/htm-preact.mjs";
+import { html, render, useState } from "../vendor/htm-preact.mjs";
 import { Icon } from "./views.js";
 import { themeOf } from "./logic.js";
+import { REPO_ICONS, iconByName, addArt, isRepoIcon } from "./icons.js";
 
 const general = { agents: "Agents & models", github: "GitHub & approvals", folders: "Folders & branches", sandbox: "Sandbox", home: "Home" };
 const tabs = { hooks: "Hooks & skills", models: "Models & review", branch: "Branch & setup", release: "Merge & release" };
@@ -12,7 +13,6 @@ const approvals = {
   auto: "You approve the design. The agent makes routine decisions and waits for you to merge.",
   yolo: "You approve the design. The agent makes routine decisions and merges the pull request once tests and review pass.",
 };
-const icons = { "": "Choose from repo name", box: "Box", "book-open": "Book", layers: "Layers", hammer: "Hammer", "chart-column": "Chart", leaf: "Leaf", "app-window": "Window", "key-round": "Key", "flask-conical": "Flask", blend: "Blend", anchor: "Anchor", funnel: "Funnel" };
 const policy = ["merge_rule", "merge_paths", "deploy_branch", "release_rule", "live_check", "rollback_rule"];
 const url = (params) => "/settings?" + new URLSearchParams(params);
 const repoUrl = (repo, tab = "hooks") => url({ repo, tab });
@@ -176,7 +176,38 @@ function machineFields(section, state, v, edit, push) {
     ${multi("role_agent_domains", "Model API hosts for pi and omp", "List each hostname without https:// or wildcards. Without a host, these agents can’t reach their models.")}`;
 }
 
-function hooks(v, edit, setup) {
+export const iconHits = (set, text) => {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = Object.keys(set).filter((name) => words.every((w) => name.includes(w) || set[name][1].toLowerCase().includes(w)));
+  const named = (name) => words.every((w) => name.includes(w));
+  return words.length ? [...hits.filter(named), ...hits.filter((n) => !named(n))] : hits;
+};
+let lucide = null; // every icon, read when a picker opens first
+function IconPicker({ path, value, set }) {
+  const [open, setOpen] = useState(false), [text, setText] = useState(""), [failed, setFailed] = useState(""), [, drawn] = useState(0);
+  const now = isRepoIcon(value) ? value : iconByName(path), hits = lucide && iconHits(lucide, text), search = !!text.trim();
+  const read = async () => {
+    setFailed("");
+    try {
+      const r = await fetch("/vendor/lucide.json");
+      if (!r.ok) throw new Error("Home answered " + r.status + ".");
+      const all = await r.json();
+      addArt(Object.fromEntries(Object.entries(all).map(([name, [markup]]) => [name, markup])));
+      lucide = all;
+      drawn((n) => n + 1);
+    } catch (e) { setFailed(e instanceof TypeError ? "Home did not answer." : e.message); }
+  };
+  const cells = (names) => html`<div class="igrid">${names.map((name) => html`<label key=${name} title=${name}><input type="radio" name="repo-icon" aria-label=${name} checked=${name === value} onChange=${() => set(name)} /><${Icon} name=${name} /></label>`)}</div>`;
+  return html`<div class="setting"><span>Repository icon in Home<small>${isRepoIcon(value) ? "Shown beside the repo’s name in Home." : "Chosen from the repo’s name."}</small></span>
+      <span class="inow"><${Icon} name=${now} /><b>${now}</b>${button(open ? "Close" : "Change", () => { setOpen(!open); if (!open && !lucide) read(); })}</span></div>
+    ${open && html`<div class="ipick" onKeyDown=${(e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") e.preventDefault(); }}>${failed ? html`<div class="snote" role="alert">The icons could not be read. ${failed} ${button("Try again", read)}</div>` : !lucide ? html`<p role="status">Reading the icons…</p>` : html`
+      <input type="search" aria-label="Find an icon" placeholder="Find an icon, for example rocket or mail" value=${text} onInput=${(e) => setText(e.target.value)} />
+      ${search ? cells(hits) : html`<h3>Used when you choose none</h3>${cells(REPO_ICONS)}<h3>All icons</h3>${cells(hits.filter((n) => !REPO_ICONS.includes(n)))}`}
+      <p role="status">${search ? hits.length + (hits.length === 1 ? " icon matches." : " icons match.") : Object.keys(lucide).length + " icons from Lucide."}</p>`}
+      ${button("Choose from repo name", () => set("")) /* always there: a button that goes takes the focus with it */}</div>`}`;
+}
+
+function hooks(v, edit, setup, path) {
   const mode = v.mode || "ask", access = v["build-with"] || "full-access", model = v["build-model"];
   const codex = entries((v["codex-models"] || "").split(/\s+/))[model];
   return html`<h2>Agent hooks for this repo</h2>
@@ -186,12 +217,12 @@ function hooks(v, edit, setup) {
     ${field("When the agent needs your approval", approvals[mode], mode, (s) => edit("mode", s), modes)}
     ${field("Default access", access === "sandboxed" ? "The agent works on a copy with limited network access and no signed-in accounts." : "With full access, the agent can use your tools and signed-in accounts. You can choose a sandbox when you start work.", access, (s) => edit("build-with", s), { "full-access": "Full access", sandboxed: "Sandboxed" })}
     ${!setup && html`${field("Model for new build sessions", codex ? "When you start a separate session to carry out a plan, Codex uses " + codex + " for “" + model + "”." : "This model applies when you start a separate session to carry out a plan.", model, (s) => edit("build-model", s), { "": "Use the default", haiku: "haiku", sonnet: "sonnet", opus: "opus", fable: "fable" })}
-      <details><summary>Repository icon in Home</summary>${field("Icon", "", v.icon, (s) => edit("icon", s), icons)}</details>`}`;
+      <${IconPicker} path=${path} value=${v.icon} set=${(s) => edit("icon", s)} />`}`;
 }
 
-function repoFields(tab, state, item, v, edit) {
+function repoFields(tab, state, item, v, edit, path) {
   const f = (key, title, hint, options) => field(title, hint, v[key], (s) => edit(key, s), options);
-  if (tab === "hooks") return hooks(v, edit, false);
+  if (tab === "hooks") return hooks(v, edit, false, path);
   if (tab === "models") return html`<h2>Models for Full access sessions</h2>
     <p>Choose the model each harness uses when a Forge skill asks for a model by name. A blank field uses the harness default. For pi and omp, include the provider, for example openai/gpt-5.4.</p>
     ${mappings(v, edit, true)}${lenses(v.lenses, edit)}`;
@@ -246,6 +277,7 @@ function settings(root) {
   let state, section, action, item, repo, before, draft, error, busy, result, review, compare, inspected, first, share;
   let setup = {}, source = { path: query.get("path") || "", slug: "", clone };
   const edited = () => changed(before, draft);
+  const railIcon = (name) => { state.icons = { ...state.icons, [path]: isRepoIcon(name) ? name : iconByName(path) }; };
   const dirty = () => !result && before && (Object.keys(edited()).length || share || (action === "add" && (inspected || source.path || source.slug || setup.approver_login !== state.user?.login && setup.approver_login)));
   const guard = (e) => { if (dirty() || busy) { e.preventDefault(); e.returnValue = true; } };
   window.addEventListener("beforeunload", guard);
@@ -299,6 +331,7 @@ function settings(root) {
   async function load() {
     state = await api("/api/settings");
     if (state.error) { error = state; state = null; return draw(); }
+    addArt(state.art);
     section = Object.hasOwn(general, query.get("section")) ? query.get("section") : state.exists ? "agents" : state.available ? "add" : "home";
     if (add) section = "add";
     item = known(state);
@@ -309,6 +342,7 @@ function settings(root) {
       if (action === "repo") {
         repo = await readRepo(path);
         if (repo.error) { error = repo; return draw(); }
+        addArt(repo.art);
       }
     } else action = section === "home" ? "service" : section === "add" ? "add" : "general";
     if (action === "add") {
@@ -416,6 +450,8 @@ function settings(root) {
     if (fresh?.registered) { error = { error: "This repo is already in Home.", path: fresh.registered }; return draw(); }
     if (fresh && (fresh.path !== inspected.path || fresh.slug !== inspected.slug)) { error = { error: "The checkout changed. Choose the repo again." }; return draw(); }
     if (latest.error) { error = { ...latest, stale: true }; return draw(); }
+    addArt(latest.art);
+    if (local) railIcon(latest.values.icon);
     if (!local && item && known(latest)?.slug !== item.slug) { error = { error: "This checkout changed. Reload settings before editing it." }; return draw(); }
     const saved = fresh ? fresh.repo?.values || {} : local ? latest.values : valuesFor(latest, action, item && known(latest));
     compare = { latest, fresh, saved, useMine: {} };
@@ -489,6 +525,7 @@ function settings(root) {
     if (!r.ok) { error = r; draw(); root.querySelector("[role=alert]")?.focus(); return; }
     if (r.location) return go(r.location);
     result = r;
+    if (action === "repo" && !r.pr && "icon" in data.values) railIcon(draft.icon);
     if (action === "add") state.repos.push({ path: r.path, slug: inspected.slug, base: setup.base });
     if (r.address) {
       result.message = "Restarting Home. Open the new address after the restart.";
@@ -520,7 +557,7 @@ function settings(root) {
       html`<h1>${last(item?.slug || path)}</h1><p>${item && item.slug + " · "}${short(path)}</p>
         ${navigate(item ? tabs : { hooks: tabs.hooks, models: tabs.models }, tab, (key) => repoUrl(path, key))}
         ${repo?.pending && note(html`A settings pull request is open. Current settings still apply. ${requestLink(repo.pending)}`)}
-        ${repoFields(tab, state, item, draft, edit)}
+        ${repoFields(tab, state, item, draft, edit, path)}
         ${local && tab === "models" && repo.sharedLenses && note("This repo shares review instructions in docs/review-lenses.md. Changes to those instructions go through a pull request.")}
         ${local && scope()}` : html`<h1>${general[section]}</h1>${machineFields(section, state, draft, edit, push && pushRow(push, pushAct))}`;
     const submitText = compare ? "Review changes…" : review ? addingRepo ? clone ? "Clone and add repo" : "Add repo" : shared() ? "Open pull request" : action === "service" ? "Save and restart Home" : "Save changes" :
@@ -537,13 +574,13 @@ function settings(root) {
   }
   function draw(top = false) {
     const destinations = Object.entries(general).map(([key, label]) => [url({ section: key }), label, key === section]);
-    const repos = (state?.repos || []).map((r) => [repoUrl(r.path), last(r.slug), path === r.path]);
+    const repos = (state?.repos || []).map((r) => [repoUrl(r.path), last(r.slug), path === r.path, false, r.path]);
     for (const p of state?.folders || []) {
       if (state.repos.some((r) => r.path === p)) continue;
-      repos.push([state.available ? url({ add: "found", path: p }) : repoUrl(p), last(p), path === p, state.available]);
+      repos.push([state.available ? url({ add: "found", path: p }) : repoUrl(p), last(p), path === p, state.available, p]);
     }
     repos.push([url({ add: "found" }), "＋ Add repo", section === "add"]);
-    const links = (rows) => rows.map(([href, label, active, setup]) => html`<a href=${href} aria-current=${active ? "page" : null}>${href.includes("?repo=") && html`<${Icon} name="box" />`}${label}${setup && html`<small>Set up</small>`}</a>`);
+    const links = (rows) => rows.map(([href, label, active, setup, folder]) => html`<a href=${href} aria-current=${active ? "page" : null}>${folder && html`<${Icon} name=${state.icons?.[folder] ?? iconByName(folder)} />`}${label}${setup && html`<small>Set up</small>`}</a>`);
     const menu = [...destinations, ...repos];
     render(html`<div class="settings">
       <header><a href="/" aria-label="Back to Home">←</a> Settings <small>Forge　 /　 ${state?.machine}</small>
