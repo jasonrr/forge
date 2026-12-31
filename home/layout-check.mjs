@@ -1208,6 +1208,13 @@ async function main() {
       await run("{ const f = " + box + "; f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); }");
     }
     await size(1280, 900); await go("/?view=floor", "!!document.querySelector('.fgo a')");
+    await run("document.querySelector('.ftok[data-row*=c9] [data-open]').click()");
+    await sure("Floor reply controls align and Send stays round", `(() => {
+      const entry = document.querySelector(".fopen .replybox .entry");
+      return !!entry && getComputedStyle(entry.querySelector(".round")).borderRadius === "50%" &&
+        [...entry.querySelectorAll("button")].every(b => b.offsetWidth === b.offsetHeight && b.offsetHeight === entry.querySelector("textarea").offsetHeight);
+    })()`);
+    await tap("Escape");
     await sure("Floor release returns to All repos", "new URL(document.querySelector('.fgo a').href).searchParams.get('back') === '/?view=floor'");
     await step("select forge on the Floor", [".floor a.fnm", "forge"], "!!document.querySelector('.fgo a') && new URLSearchParams(location.search).get('repo') === '/r/forge'");
     await sure("Floor release returns to the selected repo", "new URL(document.querySelector('.fgo a').href).searchParams.get('back') === location.pathname + location.search + location.hash");
@@ -1260,6 +1267,32 @@ async function main() {
     await size(1100, 900); await go("/?view=floor&needs=1&peek=/w/feat-x", "!!document.querySelector('.track.peek') && !!document.querySelector('.ftok')");
     await sure("Needs you stays active beside the peek", "document.querySelector('.hneeds[aria-current]')?.checkVisibility() && " + whole(".hsearch"));
     for (const l of await run("(" + overlaps + ")()")) lines.push("1100 floor, needs, peek: " + l);
+    // The panel stays fixed while its pointer follows the open card, including a stack of equal statuses.
+    for (const width of [1100, 1650]) {
+      await size(width, 900); await go("/?view=floor", "!!document.querySelector('.ftok[data-row*=harbor1] [data-open]')");
+      let previous;
+      for (const id of ["harbor1", "harbor2"]) {
+        await run("document.querySelector('.ftok[data-row*=" + id + "] [data-open]').click()"); await until("document.querySelector('.fopen')?.dataset.row.includes('" + id + "')"); await settle();
+        const panel = await run(`(() => {
+          const token = document.querySelector('.ftok.fon'), cell = token.closest('.fcell'), panel = document.querySelector('.fpanel'), open = document.querySelector('.fopen');
+          if (!panel) return null;
+          const t = token.getBoundingClientRect(), c = cell.getBoundingClientRect(), p = panel.getBoundingClientRect(), o = open.getBoundingClientRect(), arrow = getComputedStyle(cell, '::after'), style = getComputedStyle(panel);
+          return { left: o.left, right: o.right, pointer: arrow.content !== 'none' && arrow.backgroundColor === style.borderTopColor && Math.abs(c.left + parseFloat(arrow.left) - (t.left + t.right) / 2) < 1 && Math.abs(c.bottom - p.top) < 1, tint: style.backgroundColor === getComputedStyle(token).backgroundColor, border: getComputedStyle(token).boxShadow.includes(style.borderTopColor) };
+        })()`);
+        if (!panel || !panel.pointer || !panel.tint || !panel.border || (previous && (Math.abs(panel.left - previous.left) > 1 || Math.abs(panel.right - previous.right) > 1))) lines.push(width + " floor: panel, pointer or status does not match " + id + ": " + JSON.stringify(panel));
+        previous = panel;
+      }
+      // Probe a different status and the last column without changing the seeded data.
+      await run("{ const t = document.querySelector('.ftok.fon'), line = t.closest('.fline'); t.classList.remove('g-needs'); t.classList.add('g-work'); line.insertBefore(t.closest('.fcell'), line.querySelector('.fpanel')); }");
+      for (const theme of ["light", "dark"]) {
+        await run("document.documentElement.dataset.theme = '" + theme + "'");
+        const at = await run("(() => { const t = document.querySelector('.ftok.fon'); t.scrollIntoView({ block: 'center' }); const b = t.getBoundingClientRect(); return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 }; })()");
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+        const ok = await run(`(() => { const t = document.querySelector('.ftok.fon'), c = t.closest('.fcell'), p = document.querySelector('.fpanel'), a = getComputedStyle(c, '::after'), b = t.getBoundingClientRect(), cs = getComputedStyle(t), ps = getComputedStyle(p); return Math.abs(c.getBoundingClientRect().left + parseFloat(a.left) - (b.left + b.right) / 2) < 1 && cs.backgroundColor === ps.backgroundColor && cs.boxShadow.includes(ps.borderTopColor); })()`);
+        if (!ok) lines.push(width + " floor: last column or work tint under " + theme + " hover");
+      }
+      await run("delete document.documentElement.dataset.theme");
+    }
     // The open part of a token, beside the peek: inside the part of the list that is in sight, with the list at its start and at its end. c6 stands in the first column, so at 1100 px its open part has the whole list to fill.
     await size(1100, 900); await go("/?view=floor&peek=/w/feat-x", "!!document.querySelector(\".ftok[data-row*='c6'] [data-open]\")"); await run("document.querySelector(\".ftok[data-row*='c6'] [data-open]\").click()"); await until("!!document.querySelector('.fopen')"); await settle();
     for (const at of [0, 410]) { await run("document.querySelector('.hlist').scrollLeft = " + at); await sure("the open part beside the peek, the list at " + at, whole(".fopen")); }
