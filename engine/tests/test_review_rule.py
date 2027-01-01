@@ -256,3 +256,15 @@ def test_a_stop_during_the_read_back_ends_the_merge(world, tap, monkeypatch):
     monkeypatch.setattr(stopping, "check", check)
     tap()
     assert len(world.review_calls()) == 1 and world.merge_calls() == []
+
+
+@pytest.mark.parametrize("rule", [True, False])
+def test_a_tap_reads_the_checks_of_a_sandboxed_run_only_with_the_rule(world, tap, monkeypatch, rule):
+    """A token that reads the pull request and not its checks still merges where no rule needs them."""
+    world.pr.update(mergeStateStatus="CLEAN", reviewDecision="")
+    if not rule:
+        monkeypatch.setitem(config.settings, "review_rule", [])
+    tap()
+    views = [a for a, _ in world.calls if a[:3] == ["gh", "pr", "view"]]
+    assert any("statusCheckRollup" in a[-1] for a in views) is rule
+    assert len(world.merge_calls()) == 1

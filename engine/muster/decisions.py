@@ -1386,11 +1386,13 @@ def _merge_locked(req, boot):
             track.reread(req["run_card"])  # its saved reading is of a pull request that is gone: read GitHub again
 
     env = human_gh_env()
-    fields = ("state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,autoMergeRequest,author,"
-              f"{CHECK_FIELDS}")  # every re-read below judges checks too
+    fields = ("state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,mergeStateStatus,"
+              "autoMergeRequest,reviewDecision,author")
     try:
         run = run_of(req["run_card"])
         own = run["kind"] == "full-access"
+        if own or config.review_on_tap(run["repo"]):  # not else: a token may read the pull request and not its checks
+            fields += ",statusCheckRollup"  # every re-read below judges checks too
         pr = view(req["pr"], fields, env)
     except (OSError, ValueError, KeyError, core.CommandError) as caught:
         stop(caught, refused=True)  # the answer could not be read
