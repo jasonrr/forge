@@ -462,6 +462,9 @@ test("Backlog disclosure preserves cached plain text and omits empty details", (
   assert.equal(txt(one(walk(rows[0].kids), "hbody")), "First <tag>\nSecond");
   assert.equal(one(walk(rows[0].kids), "hichev").props["aria-expanded"], "true");
   assert.ok(!walk(rows[1].kids).some((n) => "data-open" in n.props));
+  const cleared = { ...data, rows: data.rows.map((r) => ({ ...r, body: "" })) };
+  const refreshed = page({ view: "backlog", repo: "/r/a" }, { ...props, backlogs: { "/r/a": cleared } });
+  assert.ok(!refreshed.some((n) => has(n, "hopen") || "data-open" in n.props));
 });
 
 test("Backlog: a repository whose issues could not be read keeps its heading, says so and offers Try again", () => {

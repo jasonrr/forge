@@ -357,6 +357,13 @@ function inPage(width, label) {
   return out;
 }
 
+function detailMeasures(selector) {
+  const row = document.querySelector(selector), detail = row?.querySelector(".hopen");
+  if (!detail) return null;
+  const outer = row.getBoundingClientRect(), inner = detail.getBoundingClientRect();
+  return { left: inner.left - outer.left, right: outer.right - inner.right, controls: [...detail.querySelectorAll("a, button")].map((el) => { const r = el.getBoundingClientRect(); return { height: r.height, left: r.left - outer.left, right: outer.right - r.right }; }) };
+}
+
 // Runs in the page, at each width of the sweep: no two texts or controls of one line lie over each other, each pull request has a link, and no sideways scroll. What an ancestor clips is cut off first.
 function overlaps() {
   const out = [], de = document.documentElement;
@@ -960,6 +967,12 @@ async function main() {
       const escape = async () => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await settle(); };
       const open = async () => { await run(button + "?.click()"); await must("the list opens with 2 ticked lines", "document.querySelectorAll('.dlg.many input[name=track]:checked').length === 2 && " + red + "?.textContent === 'Remove 2 worktrees'"); await until("document.querySelector('.dlg.many').getAnimations().length === 0"); };
       await must("the button is there", "!!" + button);
+      await run("document.querySelector('.hdn [data-open]').click()");
+      await must("a local Done row opens", "!!document.querySelector('.hdn .hopen .acts button')");
+      const detail = await run("(" + detailMeasures + ")('.hdn.hon')"), inset = width < 640 ? 12 : 16;
+      if (!detail || Math.abs(detail.left - inset) > 0.5 || Math.abs(detail.right - inset) > 0.5 || !detail.controls.length || detail.controls.some((c) => c.height < 44 || c.left < inset - 0.5 || c.right < inset - 0.5)) lines.push(width + " Done detail: " + JSON.stringify(detail));
+      else console.log("Done detail " + width + ": " + JSON.stringify(detail));
+      if (shots) writeFileSync(join(shots, "done-local-open-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       await open();
       for (const l of await run("(" + inPage + ")(" + width + ",'remove')")) lines.push(width + " remove: " + l);
       if (shots) writeFileSync(join(shots, "remove-" + width + "x844.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
@@ -1837,6 +1850,9 @@ async function main() {
       await go("/backlog?repo=/r/forge", "!!document.querySelector('.his [data-open]')");
       await run("document.querySelector('.his strong').click()");
       await sure("Backlog opens cached text", "document.querySelector('.his .hbody')?.textContent === 'First line\\nSecond line'");
+      const detail = await run("(" + detailMeasures + ")('.his.hon')"), inset = width < 640 ? 12 : 16;
+      if (!detail || Math.abs(detail.left - inset) > 0.5 || Math.abs(detail.right - inset) > 0.5 || detail.controls.some((c) => c.left < inset - 0.5 || c.right < inset - 0.5)) lines.push(width + " Backlog detail: " + JSON.stringify(detail));
+      else console.log("Backlog detail " + width + ": " + JSON.stringify(detail));
       if (shots) writeFileSync(join(shots, "backlog-open-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       await tap("Escape");
       await sure("Escape folds Backlog", "!document.querySelector('.his .hopen')");
