@@ -1303,6 +1303,12 @@ test("idle chat removal rechecks base, pull requests and session", async () => {
   run.runState = "asking"; assert.ok((await send(first.confirm.token)).refused);
   run.runState = "waiting"; run.chat.state = "working"; assert.ok((await send(first.confirm.token)).refused);
   run.chat.state = "idle"; run.chat.id = "s2"; assert.ok((await send(first.confirm.token)).refused);
-  run.chat.id = "s1"; assert.ok((await send(first.confirm.token)).done);
+  run.chat.id = "s1";
+  e.L.saveRepo("/r", null, { worktrees: [] }, null);
+  e.L.repos[0].data = e.L.snap("/r", null).data;
+  assert.match((await send(first.confirm.token)).refused, /base could not be read/);
+  e.L.saveRepo("/r", null, { worktrees: [] }, "origin/main");
+  e.L.repos[0].data = e.L.snap("/r", null).data;
+  assert.ok((await send(first.confirm.token)).done);
   assert.ok(gitCalls(e).some((c) => c.args.includes("origin/main..HEAD")));
 });
