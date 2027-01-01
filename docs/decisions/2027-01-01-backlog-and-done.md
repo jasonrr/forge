@@ -19,3 +19,7 @@ No extra fetch, new state or new filters. Use cached issue text, which can be sh
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commits ff18c27d and c6b0e687 — deviation: updated the compact worktree summary assertions in home/app.test.js to match the approved mockup — not fixed: none
