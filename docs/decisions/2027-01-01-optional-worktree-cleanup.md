@@ -7,3 +7,4 @@ Keep removal manual, as agreed in the December 28 end-of-run decision. Put settl
 ## Deviations
 
 - T1 commits de3b7c61 and 128f79b8 — deviation: Chrome clipped the longer button label at 390 and 1280 pixels, so the button says “Reply or end” and the expanded row spells out “Remove worktree”. Herdr reports the idle terminal as done, which also qualifies. — not fixed: none
+- Review commits e695e601 and 3119d015 — deviation: linked Homes needed the new status in their allowed list. A restored repository keeps its base separately. Cleanup reads it there and refuses when it is missing. — not fixed: none
