@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backlog and Done this week</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#d7dad5;font:14px/1.4 "Helvetica Neue",Arial,sans-serif;color:#191b1a;padding:24px;display:grid;grid-template-columns:minmax(600px,820px) 378px;gap:24px;justify-content:center}
+main{padding:22px;background:var(--plate);--plate:#e6e8e4;--hi:#f6f7f4;--line:#ced2cc;--mute:#525854;--tone:#d2d6d0;--ok:#0a5f40;--bad:#b3251a;--key:#fdfdfb;--wall:#949b95;border-radius:12px}
+.phone{--plate:#272a27;--hi:#323632;--line:#393d39;--mute:#abb1ab;--tone:#454a45;--ok:#74dca7;--bad:#ff705c;--key:#4e544e;--wall:#101110;color:#eef0eb;padding:16px 4px}.phone h1{padding-inline:12px}
+h1{font-size:20px;letter-spacing:-.45px;margin:0 0 14px}section+section{margin-top:34px}header,article,footer{display:flex;align-items:center;gap:12px;padding:12px 16px}header{font-size:15px;font-weight:bold;padding-top:0}small,p,aside{color:var(--mute);font-size:13px;font-weight:400;margin:0}article{border-top:1px solid var(--line)}div{flex:1;min-width:0}strong{display:block;line-height:19px}p{margin:2px 0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}aside{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px}span{background:var(--tone);border-radius:4px;padding:1px 6px;font-size:12px}button{color:inherit;background:var(--key);font:600 13px "Helvetica Neue",Arial;border:none;border-radius:6px;box-shadow:0 2px var(--wall);height:30px;min-width:96px;padding:0 10px}a{font-weight:500;text-decoration:underline;text-underline-offset:3px}em,b{font-style:normal;color:var(--ok)}em{font-size:18px;font-weight:bold}b{font-size:13px;min-width:78px;text-align:right}.bad :is(em,b,p){color:var(--bad)}.open{background:var(--hi);border-radius:6px 6px 0 0;border-color:transparent}footer{background:var(--hi);border-radius:0 0 6px 6px;border-top:1px solid var(--line);padding-inline:16px}footer small,header small{flex:1}i{font-style:normal;color:var(--mute);font-weight:400}
+.phone :is(article,header){padding-inline:12px;gap:7px}.phone footer{padding-inline:12px}.phone p{display:none}.phone .bad p{display:block;white-space:normal}.phone b{min-width:auto}.phone button{min-width:84px}.phone header{flex-wrap:wrap}.phone header small{font-size:12px}.phone section+section{margin-top:24px}
+@media(max-width:1050px){body{display:block;padding:0}main{max-width:820px;margin:auto}.phone{max-width:390px;margin:16px auto}body:has(.phone){overflow-wrap:anywhere}}
+@media(max-width:600px){main:first-child{display:none}.phone{margin:0}}
+
+summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}
+summary article:before{content:"";width:7px;height:7px;border:solid var(--mute);border-width:0 1.6px 1.6px 0;transform:rotate(45deg);flex:none;margin:0 4px 3px}
+details[open] article:before{transform:rotate(225deg);margin-bottom:-4px}
+details[open] article{background:var(--hi);border-radius:6px 6px 0 0;border-color:transparent}
+details[open] article p{display:none}footer{font-size:13px;flex-wrap:wrap;gap:6px 12px}footer a{color:var(--mute);font-weight:600}
+details[open] footer{padding-block:14px 16px}details[open] footer div{flex-basis:100%}
+.phone article[style]{padding-left:34px!important}section+section article:before{display:none}section+section b:after{content:" ﹀"}details[open] b:after{content:" ︿"}
+</style>
+<main class=wide>
+<section><h1>Backlog</h1>
+<header>◇ Forge <small>3 open issues</small></header>
+<details name="issuesFalse" open><summary><article><div><strong>Keep the reply box above the keyboard</strong><p>On a phone the last line slips behind the glass bar.</p><aside><a>#941</a><span>bug</span><span>mobile</span> you · 2h</aside></div><button>Start work</button></article></summary><footer><div>On a phone the last line slips behind the glass bar.</div><div>Keep the draft visible when the keyboard opens and when switching back from Overview.</div><a>View issue ↗</a></footer></details>
+<details name="issuesFalse"><summary><article><div><strong>Show checks in the PR tab</strong><p>Keep the last result visible while a check runs.</p><aside><a>#927</a><span>paused</span> agent · 1d</aside></div><button>Resume</button></article></summary><footer><div>Keep the last result visible while a check runs.</div><a>View issue ↗</a></footer></details>
+<article style="padding-left:43px"><div><strong>Remember the last repository</strong><aside><a>#915</a> you · 3d</aside></div><button>Start work</button></article>
+</section>
+<section><h1>Done this week</h1>
+<header><small>3 tracks · 1 local worktree</small><button>Remove worktrees…</button></header>
+<details name="tracksFalse"><summary><article><em>✓</em><div><strong>Make filters easier to clear</strong><aside>Forge · <a>#936</a> · 32m</aside></div><b>Done</b></article></summary><footer><div>Merged · Checks passed</div><a>Open track →</a></footer></details>
+<details name="tracksFalse"><summary><article class="bad"><em>⚠</em><div><strong>Update the release check</strong><aside>Website · <a>#118</a> · 2h</aside><p>Live check failed · Expected version missing</p></div><b>Not live</b></article></summary><footer><div>Live check failed · Expected version missing</div><a>Open track →</a></footer></details>
+<details name="tracksFalse" open><summary><article><em>✓</em><div><strong>Restore the last Chat draft</strong><aside>Forge · <a>#921</a> · 1d</aside></div><b>Done</b></article></summary><footer><a>Open track →</a><small>Merged</small><button>Remove worktree</button></footer></details>
+</section></main>
+<main class=phone>
+<section><h1>Backlog</h1>
+<header>◇ Forge <small>3 open issues</small></header>
+<details name="issuesTrue" open><summary><article><div><strong>Keep the reply box above the keyboard</strong><p>On a phone the last line slips behind the glass bar.</p><aside><a>#941</a><span>bug</span><span>mobile</span> you · 2h</aside></div><button>Start work</button></article></summary><footer><div>On a phone the last line slips behind the glass bar.</div><div>Keep the draft visible when the keyboard opens and when switching back from Overview.</div><a>View issue ↗</a></footer></details>
+<details name="issuesTrue"><summary><article><div><strong>Show checks in the PR tab</strong><p>Keep the last result visible while a check runs.</p><aside><a>#927</a><span>paused</span> agent · 1d</aside></div><button>Resume</button></article></summary><footer><div>Keep the last result visible while a check runs.</div><a>View issue ↗</a></footer></details>
+<article style="padding-left:43px"><div><strong>Remember the last repository</strong><aside><a>#915</a> you · 3d</aside></div><button>Start work</button></article>
+</section>
+<section><h1>Done this week</h1>
+<header><small>3 tracks · 1 local worktree</small><button>Remove worktrees…</button></header>
+<details name="tracksTrue"><summary><article><em>✓</em><div><strong>Make filters easier to clear</strong><aside>Forge · <a>#936</a> · 32m</aside></div><b>Done</b></article></summary><footer><div>Merged · Checks passed</div><a>Open track →</a></footer></details>
+<details name="tracksTrue"><summary><article class="bad"><em>⚠</em><div><strong>Update the release check</strong><aside>Website · <a>#118</a> · 2h</aside><p>Live check failed · Expected version missing</p></div><b>Not live</b></article></summary><footer><div>Live check failed · Expected version missing</div><a>Open track →</a></footer></details>
+<details name="tracksTrue" open><summary><article><em>✓</em><div><strong>Restore the last Chat draft</strong><aside>Forge · <a>#921</a> · 1d</aside></div><b>Done</b></article></summary><footer><a>Open track →</a><small>Merged</small><button>Remove worktree</button></footer></details>
+</section></main>
+</html>

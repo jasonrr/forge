@@ -355,9 +355,10 @@ test("GET /api/backlog: every issue, its cells, the filters and the chips", asyn
   assert.deepEqual(d.filters, [{ key: "all", label: "All", on: true }, { key: "agent", label: "Created by agents", on: false }]); // no login: no Yours
   assert.deepEqual(d.labels, [{ name: "bug", count: 2, on: false }, { name: "paused", count: 1, on: false }, { name: "ui", count: 1, on: false }]);
   const [one, , gamma, agent] = d.rows;
-  assert.deepEqual(one, { number: 1, ref: "#1", url: "https://github.com/o/forge/issues/1", title: "Alpha", sub: "", labels: ["bug"], from: null, by: "", age: one.age, start: "Start", text: "1 alpha  bug" });
+  assert.deepEqual(one, { number: 1, ref: "#1", url: "https://github.com/o/forge/issues/1", title: "Alpha", body: "", sub: "", labels: ["bug"], from: null, by: "", age: one.age, start: "Start", text: "1 alpha  bug" });
   assert.match(one.age, /^\d+[mhd]$/);
   assert.equal(gamma.start, "Resume");
+  assert.equal(agent.body, "Found in review.\nFrom PR #9");
   assert.deepEqual([agent.sub, agent.from, agent.by, agent.text], ["Found in review.", "From PR #9", "agent", "4 [p2] agent made found in review. "]);
 });
 

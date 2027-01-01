@@ -1734,8 +1734,8 @@ test("removables: the done tracks of this machine whose worktree can go", () => 
 
 test("Done this week says how many still have a worktree, and the button is not drawn at zero", () => {
   const draw = (rows) => { const list = all(html`<${Lists} at=${placeOf(routeOf("/done"))} home=${{ loaded: true, countKnown: true, repos: [{ root: "/r", label: "forge" }], machines: [], links: [], warns: [], picks: {}, here: { root: "/r" }, lanes: [{ key: "done", rows }] }} />`), say = list.find((n) => String(n.props.class).startsWith("hsay")); return [txt([say, ...walk(say.kids)].find((n) => n.tag === "p")), list.some((n) => "data-remove-worktrees" in n.props)]; };
-  assert.deepEqual(draw([doneRow()]), ["1 track is done. 1 still has a worktree on this machine.", true]);
-  assert.deepEqual(draw([doneRow(), doneRow({ key: "b" }), doneRow({ key: "c", acts: [] })]), ["3 tracks are done. 2 still have a worktree on this machine.", true]);
+  assert.deepEqual(draw([doneRow()]), ["1 track · 1 local worktree", true]);
+  assert.deepEqual(draw([doneRow(), doneRow({ key: "b" }), doneRow({ key: "c", acts: [] })]), ["3 tracks · 2 local worktrees", true]);
   assert.deepEqual(draw([doneRow({ acts: [] })]), ["Cooled: 1 track is done and needs nothing more.", false]);
 });
 

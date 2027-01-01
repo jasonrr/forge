@@ -787,7 +787,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const { here, issues, shown, picked, q, by, me, stale } = b, now = Date.now(), up = HOWS.some((how) => A.up(how));
       const rows = shown.map((i) => {
         const c = backlogCells(i, { me, now });
-        return { number: i.number, ref: c.ref, url: typeof c.url === "string" && c.url.startsWith("https://") ? c.url : null, title: c.title, sub: c.sub, labels: c.labels, from: c.from, by: c.by, age: c.age,
+        return { number: i.number, ref: c.ref, url: typeof c.url === "string" && c.url.startsWith("https://") ? c.url : null, title: c.title, body: i.body ?? "", sub: c.sub, labels: c.labels, from: c.from, by: c.by, age: c.age,
           start: pausedBranch(i) !== null ? "Resume" : "Start", text: `${i.number} ${c.title} ${c.sub} ${c.labels.join(" ")}`.toLowerCase() };
       });
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify({
