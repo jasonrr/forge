@@ -11,9 +11,10 @@ const general = ["label", "bug_label", "approver_login", "auto_approvers", "clon
 const labels = {
   merge_rule: "Merge a pull request", merge_paths: "Paths eligible for automatic merge", deploy_branch: "Deploy branch",
   release_rule: "Release merged work", live_check: "Command to verify the live version", rollback_rule: "If deployment fails",
+  review_rule: "Approve on the Merge tap",
   role_prepare: "Setup command", reviewer_model: "Reviewer model", path: "Local checkout", base: "Base branch",
 };
-const policy = ["merge_rule", "merge_paths", "deploy_branch", "release_rule", "live_check", "rollback_rule"];
+const policy = ["merge_rule", "merge_paths", "review_rule", "deploy_branch", "release_rule", "live_check", "rollback_rule"];
 const actions = {
   inspect: ["path", "slug", "clone"], add: ["path", "slug", "clone", "base", "version", "repoVersion", "values", "share", "approver_login", "multiplexer"],
   repo: ["path", "version", "values", "share"], general: ["version", "values"], service: ["service", "previous"],
@@ -30,7 +31,7 @@ const matches = (slug) => (item) => item.toLowerCase().startsWith(slug.toLowerCa
 const valueOf = (values, key, slug) => values[key]?.find(matches(slug))?.slice(slug.length + 1).trim() || "";
 const display = (key, value) => {
   if (!value) return key === "base" ? "GitHub default" : "Not set";
-  if (key.endsWith("_rule")) return ({ "by-itself": "Automatically", "ask-me": "Ask me", never: "Never" })[value];
+  if (key.endsWith("_rule")) return ({ "by-itself": "Automatically", "ask-me": "Ask me", never: "Never", "on-tap": "On my Merge tap" })[value];
   return value;
 };
 const diff = (key, old, next) => labels[key] + " · " + display(key, old) + " → " + display(key, next);
@@ -66,6 +67,7 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
     if (r.code || data.error) {
       if (/needs a merge_paths/.test(data.error)) fail("Add at least one file or folder before allowing automatic merges.");
       if (/no deploy_branch/.test(data.error)) fail("Choose a deploy branch before adding a live check or release rule.");
+      if (/needs gh_config_dir/.test(data.error)) fail("Set up a bot login before approving on the Merge tap.");
       if (/needs a live_check/.test(data.error)) fail("Add a verification command before allowing automatic rollback.");
       if (/reuses label/.test(data.error)) fail("Choose a bot label different from the issue approval label.");
       if (/Forge setup/.test(data.error)) fail("Run Forge setup on this machine to verify the assistant’s provider login and model.");
@@ -211,7 +213,8 @@ export function settings({ A, core, script, repositories = repoSettings(A, scrip
       }
       for (const [key, v] of Object.entries(fields)) {
         if (!line(v) || (v && !v.trim())) fail("Enter a single line or leave the field blank to clear it.");
-        if (key.endsWith("_rule") && !["", "ask-me", "by-itself"].includes(v) && !(key === "release_rule" && v === "never")) fail("Choose an available rule.");
+        const choices = key === "review_rule" ? ["", "never", "on-tap"] : ["", "ask-me", "by-itself", ...(key === "release_rule" ? ["never"] : [])];
+        if (key.endsWith("_rule") && !choices.includes(v)) fail("Choose an available rule.");
         const before = valueOf(old, key, slug);
         if (before === v) continue;
         values[key] = (old[key] ?? []).filter((entry) => !matches(slug)(entry));

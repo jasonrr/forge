@@ -340,6 +340,22 @@ def test_a_running_check_waits(ready):
     assert release.merge_rule(RUN, URL, HEAD)[0] == "wait"
 
 
+@pytest.mark.parametrize("rule, want", [
+    (["o/r=on-tap"], ("ask", "this repository requires a review, so it waits for your tap")),
+    ([], ("wait", "GitHub's merge state is no longer BLOCKED"))])
+def test_a_required_review_waits_for_the_tap_only_with_the_review_rule(ready, monkeypatch, rule, want):
+    monkeypatch.setitem(config.settings, "review_rule", rule)
+    ready.prs[URL].update(mergeStateStatus="BLOCKED", reviewDecision="REVIEW_REQUIRED")
+    assert release.merge_rule(RUN, URL, HEAD) == want
+
+
+def test_a_failed_check_is_named_before_a_required_review(ready, monkeypatch):
+    monkeypatch.setitem(config.settings, "review_rule", ["o/r=on-tap"])
+    ready.prs[URL].update(mergeStateStatus="BLOCKED", reviewDecision="REVIEW_REQUIRED",
+                          statusCheckRollup=[run_check(conclusion="FAILURE")])
+    assert "did not pass" in release.merge_rule(RUN, URL, HEAD)[1]
+
+
 # -- the pass that acts on the rule (task 3) -------------------------------------------------------------------------
 
 

@@ -165,7 +165,11 @@ class World:
     def __init__(self, tmp):
         self.pr = {"url": URL, "state": "OPEN", "headRefOid": HEAD, "headRefName": "muster/3", "baseRefName": "main",
                    "isDraft": False, "isCrossRepository": False, "mergeStateStatus": "CLEAN",
-                   "autoMergeRequest": None, "mergeCommit": None, "statusCheckRollup": []}
+                   "autoMergeRequest": None, "mergeCommit": None, "statusCheckRollup": [], "reviewDecision": "",
+                   "author": {"login": "jasonrr"}}
+        self.review_error = None
+        self.review_effect = {"reviewDecision": "APPROVED", "mergeStateStatus": "CLEAN"}  # what an approving review changes
+        self.rules = [{"type": "pull_request", "parameters": {"dismiss_stale_reviews_on_push": True}}]
         self.calls, self.prompts, self.evidence = [], [], tmp / "evidence"
         self.agent = {"agent_status": "idle"}  # None: no agent
         self.merge_error = self.gh_missing = self.prompt_error = None
@@ -188,6 +192,13 @@ class World:
                 else:
                     self.lagging -= 1
             return json.dumps({k: self.pr[k] for k in argv[argv.index("--json") + 1].split(",")})
+        if argv[:2] == ["gh", "api"] and argv[2].endswith("/reviews"):
+            if self.review_error:
+                raise core.CommandError(self.review_error)
+            self.pr.update(self.review_effect)
+            return "{}"
+        if argv[:2] == ["gh", "api"] and "/rules/branches/" in argv[2]:
+            return json.dumps(self.rules)
         if argv[:3] == ["gh", "api", "graphql"]:
             return queue_reply(self.pr)
         if argv[:3] == ["gh", "pr", "merge"]:
@@ -217,6 +228,9 @@ class World:
 
     def merge_calls(self):
         return [a for a, _ in self.calls if a[:3] == ["gh", "pr", "merge"]]
+
+    def review_calls(self):
+        return [(a, e) for a, e in self.calls if a[:2] == ["gh", "api"] and a[2].endswith("/reviews")]
 
 
 def pasted(text):

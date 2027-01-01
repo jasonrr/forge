@@ -224,6 +224,9 @@ _Avoid_: backend, files backend, board, kanban, store, activity store, ledger
 A check of work by an agent that did not do the work. Always said with its subject: plan review, task review, branch review or design review.
 _Avoid_: review with no subject
 
+**Approving review**:
+A review on GitHub that a login gives a pull request, for a base branch that requires one. The `review_rule` setting is about this, not about a check by an agent.
+
 **Lens**:
 One angle from which a reviewer reads a change.
 

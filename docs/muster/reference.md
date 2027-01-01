@@ -374,7 +374,8 @@ triggers: …") and what is left after it ("After merge: …").
 - **Leave PR open** records your choice.
 - **Merge** first re-checks that the pull request is still the run's own (same branch, base and
   repository, not a fork or, unless the pipeline finished with skipped work, a draft), that its head is the reviewed commit, and that GitHub reports it
-  mergeable (`mergeStateStatus` CLEAN, HAS_HOOKS or UNSTABLE). Required checks are GitHub's call, so
+  mergeable (`mergeStateStatus` CLEAN, HAS_HOOKS or UNSTABLE). With `review_rule` set to `on-tap`, a pull request
+  that only lacks a required review is approved first ("Approving on the tap" in `setup.md`). Required checks are GitHub's call, so
   without branch protection a red check does not block it. Muster then runs
   `gh pr merge --squash --match-head-commit <sha>` with **your own** `gh` login, not the bot's, and reads
   back MERGED before saying it merged. A merge never implies a deploy: the message says "Not confirmed

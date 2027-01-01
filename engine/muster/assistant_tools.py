@@ -174,7 +174,7 @@ def github(scope, args, values, **unused):
     if kind not in ("issue", "pr", "diff") or (number is not None and (type(number) is not int or number < 1)):
         return relay.no("Choose an issue or PR, or a diff with a PR number.")
     fields = ("number,title,state,url,body,comments" if kind == "issue"
-              else f"number,title,reviewDecision,reviews,{decisions.PR_FIELDS},{decisions.CHECK_FIELDS},body,comments")
+              else f"number,title,reviews,{decisions.PR_FIELDS},{decisions.CHECK_FIELDS},body,comments")
     command = ["gh", "issue" if kind == "issue" else "pr"]
     if kind == "diff":
         if number is None:

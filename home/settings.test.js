@@ -194,7 +194,7 @@ test("empty checkout paths use the clone folder and need release review", async 
 
 test("reject padded automatic rules before showing a misleading review", async () => {
   const { post, writes } = fixture();
-  for (const key of ["release_rule", "merge_rule", "rollback_rule"]) {
+  for (const key of ["release_rule", "merge_rule", "rollback_rule", "review_rule"]) {
     assert.equal((await post({ ...release, values: { [key]: " by-itself " } })).ok, false);
   }
   assert.deepEqual(writes, []);
@@ -215,13 +215,17 @@ test("a changed checkout identity blocks a reviewed checkout, base or clone fold
 });
 
 test("release rules accept only the exact choices and blank clears", async () => {
-  const { post, state } = fixture();
+  const { post, review, state } = fixture();
   for (const values of [{ release_rule: "\u0085by-itself" }, { release_rule: "unknown" }, { merge_rule: "never" },
-    { rollback_rule: "never" }, { live_check: "echo\u0090ok" }]) {
+    { rollback_rule: "never" }, { review_rule: "always" }, { review_rule: "by-itself" }, { live_check: "echo\u0090ok" }]) {
     assert.equal((await post({ ...release, values })).ok, false);
   }
   state.values.release_rule.push(slug + "=ask-me");
   for (const release_rule of ["", "never"]) assert.ok((await post({ ...release, values: { release_rule } })).location);
+  for (const [review_rule, shown] of [["on-tap", "On my Merge tap"], ["never", "Never"]]) {
+    const { location } = await post({ ...release, values: { review_rule } });
+    assert.match(await review(location), new RegExp("Approve on the Merge tap · Not set → " + shown));
+  }
 });
 
 test("reject parent components before clone folder expansion can collapse a symlink", async () => {
@@ -270,4 +274,11 @@ test("a concurrent edit during setup reports both registration and recovery", as
   const result = await post({ ...add, values: { mode: "auto" }, share: true });
   assert.match(result.error, /added to Home.*previous\.md/);
   assert.equal(result.path, path);
+});
+
+test("approving on the Merge tap without a bot login says what is missing", async () => {
+  const { post, A } = fixture();
+  const exec = A.exec;
+  A.exec = async (cmd, args, o) => JSON.parse(o?.input ?? "{}").values ? { code: 1, stdout: '{"error":"muster: review_rule org/app=on-tap needs gh_config_dir"}' } : exec(cmd, args, o);
+  assert.match((await post({ ...release, values: { review_rule: "on-tap" } })).error, /bot login/);
 });

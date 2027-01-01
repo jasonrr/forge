@@ -291,6 +291,27 @@ def test_require_rejects_bad_rule_settings(changes, match):
         config.require()
 
 
+def test_review_rule_takes_only_its_values():
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, review_rule=["o/a=always"])
+    with pytest.raises(config.ConfigError, match="never, on-tap"):
+        config.require()
+
+
+def test_review_rule_on_tap_needs_a_second_login():
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, review_rule=["o/a=on-tap"],
+                           gh_config_dir="")
+    with pytest.raises(config.ConfigError, match="needs gh_config_dir"):
+        config.require()
+    config.settings["gh_config_dir"] = "~/.config/gh-bot"
+    config.require()
+    assert config.review_on_tap("o/a") is True
+
+
+def test_review_on_tap_is_off_by_default():
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7)
+    assert config.review_on_tap("o/a") is False
+
+
 def test_agent_model_belongs_to_the_configured_kind(monkeypatch):
     monkeypatch.setitem(config.settings, "agent_kind", "claude")
     monkeypatch.setitem(config.settings, "agent_model", "sonnet")
