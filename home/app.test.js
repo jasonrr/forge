@@ -1790,3 +1790,23 @@ test("idle chat compact row offers reply or end", () => {
   assert.deepEqual(statusWords(row), ["Agent idle", null]);
   assert.equal(buttonOf(row).button.label, "Reply or end");
 });
+
+test("idle chat removal posts a confirmation and refuses a stale session", async () => {
+  const f = fakeCore({}, (cmd, args) => cmd === "git" ? { code: 0, stdout: args.includes("--count") ? "0" : "" } : cmd === "gh" ? { code: 0, stdout: "[]" } : {});
+  seed(f);
+  const data = f.core.repos[0].data, cache = f.store.get("forge.muster.").files;
+  data.ahead["/w/feat-x"] = 0; data.base = "origin/main";
+  const run = { card: "c_idle", kind: "full-access", state: "waiting", runState: "waiting", actor: "human", title: "Idle chat", repo: "o/forge", clone: "/r/forge", branch: "feat/x", worktree: "/w/feat-x", worktreeOwn: true, worktreePresence: "available", reply: true, chat: { id: "s1", state: "idle", reply: true } };
+  cache.runs.push(run);
+  const a = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
+  const query = new URLSearchParams({ repo: "/r/forge" });
+  const home = JSON.parse((await a({ ...rq("/api/home"), query })).body);
+  const row = home.lanes.flatMap((l) => l.rows).find((r) => r.key.includes("c_idle"));
+  const remove = row.acts.find((x) => x.label === "Remove worktree");
+  const send = (fields) => a({ ...rq("/next"), method: "POST", form: new URLSearchParams(fields) });
+  const confirm = await send(remove.fields);
+  const token = confirm.body.match(/name="confirmed" value="([^"]+)"/)[1];
+  run.chat.id = "s2";
+  await send({ ...remove.fields, confirmed: token });
+  assert.equal(f.calls.some((c) => c.cmd === "git" && c.args.includes("remove")), false);
+});
