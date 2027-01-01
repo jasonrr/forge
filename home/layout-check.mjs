@@ -49,7 +49,7 @@ const FILES = {
   "/r/forge/.git/worktrees/bare/gitdir": "/w/bare/.git",
   ...Object.fromEntries(Object.entries(MOCKS).map(([id, text]) => ["/w/feat-x/docs/decisions/" + id, text])), "/w/feat-x/docs/decisions/x.md": "# The design\n\nOne margin on a phone.\n\n- one\n- two\n", "/w/feat-x/docs/plans/x.md": "# Plan\n\n## Task 1\n**First**\n\n## Task 2\n**Second**\n\n## Task 3\n**Third**\n" };
 const LONG = "A backlog title that runs on and on so that it has to wrap on a phone and still keep its margin, and then goes past one hundred and twenty characters";
-const issue = (number, title, labels) => ({ number, title, url: "https://github.com/o/forge/issues/" + number, createdAt: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })), author: null, body: "" });
+const issue = (number, title, labels) => ({ number, title, url: "https://github.com/o/forge/issues/" + number, createdAt: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })), author: null, body: number === 1 ? "First line\nSecond line" : "" });
 
 const CLOSE = [775, 389, 87, 211].map((number, i) => ({ repo: "o/forge", action: "close", number, titleBefore: i % 2 ? "[p3] Stop a run" : "[p2] " + LONG + (i ? "" : " " + "averylongunbrokenword".repeat(8)) }));
 const CARDS = [
@@ -645,7 +645,7 @@ async function main() {
       await send("Page.navigate", { url: base + path });
       await until("!!document.querySelector('[data-row*=far-] .hmc')", 7000);
       await settle();
-      const seen = await run("(() => { const rows = [...document.querySelectorAll('[data-row*=far-]')]; return { n: rows.length, names: rows.filter((r) => { const m = r.querySelector('.hmc'), b = m?.getBoundingClientRect(), o = r.getBoundingClientRect(); return m?.checkVisibility() && m.textContent === '· mini' && b.width > 20 && b.left >= o.left - 0.5 && b.right <= o.right + 0.5; }).length, away: rows.filter((r) => r.querySelector('a.htt, a.hti')?.href.startsWith('https://mini.example/')).length }; })()");
+      const seen = await run("(() => { const rows = [...document.querySelectorAll('[data-row*=far-]')]; return { n: rows.length, names: rows.filter((r) => { const m = r.querySelector('.hmc'), b = m?.getBoundingClientRect(), o = r.getBoundingClientRect(); return m?.checkVisibility() && m.textContent === '· mini' && b.width > 20 && b.left >= o.left - 0.5 && b.right <= o.right + 0.5; }).length, away: rows.filter((r) => (r.dataset.href || r.querySelector('a.htt, a.hti')?.href || '').startsWith('https://mini.example/')).length }; })()");
       if (seen.n !== (path === "/done" ? 1 : 2) || seen.names !== seen.n || seen.away !== seen.n) lines.push(what + "rows " + seen.n + ", with the name in sight " + seen.names + ", with a link to its Home " + seen.away);
       for (const l of await run("(" + overlaps + ")()")) lines.push(what + l);
       // Enter's link opens a new tab, which would take the window from the walk: held after the app's own handlers.
@@ -655,6 +655,13 @@ async function main() {
       await key("Enter", 13, "\r");
       await settle();
       if (path !== "/done" && !(await run("window.__out.startsWith('https://mini.example/')"))) lines.push(what + "Enter on its row does not open its Home");
+      if (path === "/done") {
+        await run("document.querySelector('[data-row*=far-done] .hin strong').click()");
+        await until("!!document.querySelector('[data-row*=far-done] .hopen .hti')");
+        const detail = await run("(() => { const r = document.querySelector('[data-row*=far-done]'); return { href: r.querySelector('.hti').href, forms: r.querySelectorAll('form').length, expanded: r.querySelector('[data-open]').getAttribute('aria-expanded') }; })()");
+        if (!detail.href.startsWith("https://mini.example/") || detail.forms || detail.expanded !== "true") lines.push(what + "remote detail has wrong destination or actions");
+        if (shots) writeFileSync(join(shots, "machine-done-open-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      }
       for (const { method, params: p } of events) if (method === "Runtime.exceptionThrown") lines.push(what + "script: " + p.exceptionDetails.exception?.description);
       if (shots) writeFileSync(join(shots, ("machine " + width + " " + path).replace(/[^\w]+/g, "-") + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     }
@@ -1825,7 +1832,20 @@ async function main() {
         await run("history.back()"); await sure("Back restores rows", "!!document.querySelector('.hrow') && !document.querySelector('.hsearch input').value");
       }
     }
+    for (const width of [390, 1280]) {
+      await size(width, 800);
+      await go("/backlog?repo=/r/forge", "!!document.querySelector('.his [data-open]')");
+      await run("document.querySelector('.his strong').click()");
+      await sure("Backlog opens cached text", "document.querySelector('.his .hbody')?.textContent === 'First line\\nSecond line'");
+      if (shots) writeFileSync(join(shots, "backlog-open-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      await tap("Escape");
+      await sure("Escape folds Backlog", "!document.querySelector('.his .hopen')");
+    }
     await size(1280, 800);
+    await go("/done", "!!document.querySelector('.hdn')");
+    await tap("j", "j"); await tap(" ", " ");
+    await sure("Space peeks from a closed Done row", "location.search.includes('peek=') && !document.querySelector('.hdn .hopen')");
+    await tap("Escape");
     await go("/done", "!!document.querySelector('.hdn')");
     await tap("/", "/"); await send("Input.insertText", { text: "unmatched" }); await tap("Enter", "\r");
     await sure("Enter stays on Done", "location.pathname === '/done' && " + noMatch);

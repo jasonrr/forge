@@ -96,6 +96,8 @@ A PR tab button says Review PR; an agent step says Start review. A running merge
 
 The open part draws the same `Ask` and `Acts` as before, one row is open at a time (`open` in `main.js`), and while it is open the row's own button is not drawn, so no form is there twice.
 
+Backlog and Done rows expand from the title, chevron or unused row space; links, controls and selected text keep their own behavior. Backlog shows cached issue text as plain text and links to the original. Done keeps Open track inside its detail, while Space can peek at a closed local row.
+
 A tap anywhere on a row whose title is no link (it has no track to open, such as a release) opens and closes it, as its chevron or its Answer… button does (`bare` in `main.js`); a drag that marks text does not.
 
 The row that a person opens becomes the selected one, its open part takes the focus (never its text box), and Enter inside an open part belongs to that part's controls (`inside` in `homeKey`).
@@ -130,7 +132,7 @@ Done this week says how many of the tracks on screen still have a worktree on th
 
 `machines` in `/api/home` has one entry for each `--link`, with its rows (`machines.js`). `lanesOf` in `logic.js` is the one place that puts them with this machine's rows, so the lists, the Floor, the filters, the search and the counts all have them. `rowAt` reads `lanes` only: a worktree of another machine can have the same path as one here.
 
-A row of another machine shows the machine's name after its title. Its title and its one button ("Open ↗") are links to its track page on its own Home, in a new tab. A row with no track page there (a release, a cleanup) leads to the list it is in. It has no form and no open part.
+A row of another machine shows the machine's name after its title. Its title and its one button ("Open ↗") are links to its track page on its own Home, in a new tab. A row with no track page there (a release, a cleanup) leads to the list it is in. It has no form and no open part, except on Done: a remote row expands to show its information and Open track, without local actions.
 
 It stands under the repository here that has the same GitHub address, or the same name when one side does not know the address; else under a heading of its own, with no Start work. A change that both machines list in Done shows once, by its repository and pull request (one with an answer that did not arrive stays). No other row is left out, because it may be a request.
 

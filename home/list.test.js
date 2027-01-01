@@ -277,7 +277,7 @@ test("the top: the title names the view, Group is a switch of links on Home only
 
 test("Done: the line of a done track shows on its time", () => {
   assert.match(CSS, /\.hc\[title\][^{}]*\{pointer-events:auto\}/);
-  assert.ok(page({ view: "done" }, { home: HOME([], { lanes: [{ key: "done", rows: [ROW(T("done", null, { line: "Merged it" }), { key: "d", lane: "done" })] }] }) }).some((n) => has(n, "hc") && n.props.title === "Merged it"));
+  assert.ok(page({ view: "done" }, { home: HOME([], { lanes: [{ key: "done", rows: [ROW(T("done", null, { line: "Merged it" }), { key: "d", lane: "done" })] }] }) }).some((n) => has(n, "hstatus") && n.props.title === "Done"));
 });
 
 test("on a phone an idle repository still says Idle", () => {
@@ -440,7 +440,7 @@ test("a token's button shows while the token has the focus itself, as a tap give
 
 test("Backlog: a row, its Start link, and for one repository the chips; the search box is defaultValue and its form keeps the filters", () => {
   const find = { q: "alp", by: "agent", label: ["bug"] }, list = page({ view: "backlog", repo: "/r/a" }, { find }), bl = part(list, "hlist");
-  assert.deepEqual(bl.filter((n) => has(n, "his")).map((n) => [n.props["data-row"], n.props["data-text"], txt(one(walk(n.kids), "hif"))]), [["issue:/r/a#1", "1 alpha first bug", "bug · agent · 3d"], ["issue:/r/a#3", "3 gamma", "From PR #9 · 1h"]]);
+  assert.deepEqual(bl.filter((n) => has(n, "his")).map((n) => [n.props["data-row"], n.props["data-text"], txt(one(walk(n.kids), "hif"))]), [["issue:/r/a#1", "1 alpha first bug", "#1 bug agent · 3d"], ["issue:/r/a#3", "3 gamma", "#3  From PR #9 · 1h"]]);
   assert.deepEqual(bl.filter((n) => "data-do" in n.props).map((n) => [n.props.href, txt(n)]), [["/start?repo=%2Fr%2Fa&issue=1", "Start work"], ["/start?repo=%2Fr%2Fa&issue=3", "Resume"]]);
   assert.deepEqual(list.filter((n) => has(n, "chip")).map((n) => [n.props.href, n.props.class, n.props["aria-current"]]), [
     ["/backlog?repo=%2Fr%2Fa&q=alp&label=bug", "chip", null], ["/backlog?repo=%2Fr%2Fa&q=alp&by=agent&label=bug", "chip on", "true"],
@@ -455,6 +455,15 @@ test("Backlog: a row, its Start link, and for one repository the chips; the sear
   assert.ok(!all2.some((n) => has(n, "chip")) && txt(one(all2, "hgh")) === "a2 open issues"); // labels differ between repositories
 });
 
+test("Backlog disclosure preserves cached plain text and omits empty details", () => {
+  const data = { ...ISSUES, rows: ISSUES.rows.map((r, i) => ({ ...r, body: i ? "  " : "First <tag>\nSecond" })) };
+  const props = { backlogs: { "/r/a": data }, open: "issue:/r/a#1" };
+  const rows = part(page({ view: "backlog", repo: "/r/a" }, props), "hlist").filter((n) => has(n, "his"));
+  assert.equal(txt(one(walk(rows[0].kids), "hbody")), "First <tag>\nSecond");
+  assert.equal(one(walk(rows[0].kids), "hichev").props["aria-expanded"], "true");
+  assert.ok(!walk(rows[1].kids).some((n) => "data-open" in n.props));
+});
+
 test("Backlog: a repository whose issues could not be read keeps its heading, says so and offers Try again", () => {
   const list = part(page({ view: "backlog" }, { backlogs: { "/r/a": ISSUES, "/r/b": "failed" } }), "hlist"), lost = one(list, "hfail");
   assert.deepEqual(list.filter((n) => has(n, "hgh")).map(txt), ["a2 open issues", "b"]);
@@ -465,10 +474,18 @@ test("Backlog: a repository whose issues could not be read keeps its heading, sa
 test("Done this week: the tracks that are done, each with its pull request, how long ago, and its repository when all are shown", () => {
   const done = ROW(T("done", null, { last: 1e12 - 3 * 3600e3, line: "Merged #842" }), { key: "d", lane: "done", title: "Split", ref: "#842", url: "https://github.com/o/a/pull/842", acts: [STOP] }), home = HOME([], { lanes: [{ key: "done", rows: [done] }] });
   const list = part(page({ view: "done" }, { home }), "hlist"), row = one(list, "hdn");
-  assert.deepEqual([txt(one(list, "hsay")), one(walk(row.kids), "hti").props.href, one(walk(row.kids), "hpr").props.href, txt(one(walk(row.kids), "k-la")), txt(one(walk(row.kids), "hdr"))], ["Cooled: 1 track is done and needs nothing more.", done.href, "https://github.com/o/a/pull/842", "3h", "a"]);
+  assert.deepEqual([txt(one(list, "hsay")), one(part(page({ view: "done" }, { home, open: "d" }), "hopen"), "hti").props.href, one(walk(row.kids), "hpr").props.href, txt(one(walk(row.kids), "k-la")), txt(one(walk(row.kids), "hdr"))], ["Cooled: 1 track is done and needs nothing more.", done.href, "https://github.com/o/a/pull/842", "3h", "a"]);
+  assert.ok(!walk(row.kids).some((n) => has(n, "hti")));
   assert.ok(!page({ view: "done", repo: "/r/a" }, { home }).some((n) => has(n, "hdr")));
   assert.deepEqual(part(page({ view: "done" }, { home, open: "d" }), "hopen").filter((n) => n.tag === "form").map((n) => n.props.action), ["/stop"]);
   assert.equal(txt(one(part(page({ view: "done" }, { home: HOME([], { lanes: [{ key: "done", rows: [{ ...done, deliveries: ["Answer delivery failed"] }] }] }) }), "hdn"), "hdl")), "Answer delivery failed");
+});
+
+test("Done names a pull request from its track or URL", () => {
+  const row = ROW(T("done", null, { pr: { number: 123, draft: false, checks: "passed" } }), { lane: "done", ref: null, url: "https://github.com/o/a/pull/123" });
+  const show = (r) => txt(one(page({ view: "done" }, { home: HOME([], { lanes: [{ key: "done", rows: [r] }] }) }), "hpr"));
+  assert.match(show(row), /#123/);
+  assert.equal(show({ ...row, t: { ...row.t, pr: null } }), "#123");
 });
 
 test("an empty state is one title, one text and one action; loading is three bars with a word for a screen reader", () => {
@@ -602,8 +619,8 @@ test("a row of a machine is a link to its own Home, with the machine's name and 
   assert.deepEqual(acts(list), []);
   const token = tokens(floor({}, { home: farHome([FAR("needs", { t: T("needs", "answer", { phase: { at: 2, word: "Building" } }) })]) }))[0];
   assert.deepEqual([link(walk(token.kids), "htt")[2], txt(one(walk(token.kids), "hmc")), acts(walk(token.kids))], ["_blank", "· mini", []]);
-  const done = page({ view: "done" }, { home: farHome([FAR("done", { lane: "done", deliveries: ["Not delivered"] })]) }), line = walk(done.find((n) => has(n, "hdn")).kids);
-  assert.deepEqual([link(line, "hti"), txt(one(line, "hmc")), acts(line)], [["a", true, "_blank", "noreferrer"], "· mini", []]);
+  const done = page({ view: "done" }, { home: farHome([FAR("done", { lane: "done", deliveries: ["Not delivered"] })]), open: FAR("done", { lane: "done" }).key }), line = walk(done.find((n) => has(n, "hdn")).kids);
+  assert.deepEqual([link(line, "hti"), txt(one(line, "hmc")), line.filter((n) => n.tag === "form").length, line.filter((n) => "data-open" in n.props).length], [["a", true, "_blank", "noreferrer"], "· mini", 0, 1]);
 });
 
 test("a machine that is not read in full: nothing is said to be quiet, and one line names it", () => {
@@ -673,7 +690,7 @@ test("Done shows an adverse outcome", () => {
   const list = page({ view: "done" }, { home: HOME([], { lanes: [{ key: "done", rows: [row] }] }) });
   assert.ok(list.some((n) => has(n, "hsb2") && txt(n) === row.t.line));
   assert.equal(txt(one(list, "hstatus")), "Not live");
-  assert.ok(!list.some((n) => has(n, "hmore")));
+  assert.ok(list.some((n) => has(n, "hmore")));
 });
 
 test("a pending merge preserves other context without the generated ready claim", () => {

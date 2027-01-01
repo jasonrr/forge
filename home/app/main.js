@@ -558,7 +558,7 @@ const onClick = (e) => {
   if (unpic) return removePicture(unpic.dataset.unpic);
   const made = e.target.closest("button[data-pick]");
   if (made) { pickBy(made); const box = made.dataset.pick === "q" && root.querySelector(".wq"); if (box) { box.value = ""; box.focus(); } return; }
-  const bare = e.detail < 2 && getSelection().isCollapsed && !e.target.closest("a, button, .hopen") && e.target.closest("[data-row]:not(:has(a.htt, a.hti))")?.querySelector("[data-open]"); // a row whose title leads nowhere (a release): a tap on it is one on what opens it, its chevron or its button. The second click of a double click may be on another row by now, and a drag that marked text is no tap
+  const bare = e.detail < 2 && getSelection().isCollapsed && !e.target.closest("a, button, .hopen") && e.target.closest("[data-row]:is(.his, .hdn, :not(:has(a.htt, a.hti)))")?.querySelector("[data-open]"); // a row whose title leads nowhere (a release): a tap on it is one on what opens it, its chevron or its button. The second click of a double click may be on another row by now, and a drag that marked text is no tap
   if (bare) return bare.click();
   const a = e.target.closest("a");
   if (!a || a.target || a.origin !== location.origin) return;
@@ -592,7 +592,7 @@ const onClick = (e) => {
 };
 
 const visible = (selector) => [...root.querySelectorAll(selector)].find((el) => el.checkVisibility());
-const shortcutActions = () => ({ search: !!searchInput(), list: !!visible(".hmain") && !!rowEls().length, peek: !!visible(".hmain") && rowEls().some((row) => row.querySelector("a.htt, a.hti")), tabs: !!visible('[role=tab][aria-selected=true]'), full: !!visible('.track a[title="Open full page"]'), view: !!visible('[data-flip=View] .hsw'), group: !!visible('[data-flip=Group] .hsw'), theme: true, rail: !!visible('[data-rail-to]:not(:disabled)') });
+const shortcutActions = () => ({ search: !!searchInput(), list: !!visible(".hmain") && !!rowEls().length, peek: !!visible(".hmain") && rowEls().some((row) => (row.dataset.href || row.querySelector("a.htt, a.hti"))), tabs: !!visible('[role=tab][aria-selected=true]'), full: !!visible('.track a[title="Open full page"]'), view: !!visible('[data-flip=View] .hsw'), group: !!visible('[data-flip=Group] .hsw'), theme: true, rail: !!visible('[data-rail-to]:not(:disabled)') });
 const openShortcuts = (from) => {
   if (dialogOn(state)) return;
   opener = from;
@@ -631,7 +631,7 @@ const mark = (key, moved = false) => { // moved: the person moved the selection;
   el.scrollIntoView({ block: "nearest" });
 };
 // The rows that are drawn, as homeKey and selectedOf read them. line and column: on the Floor. path: the row's worktree, from its title's link, or null.
-const rowsNow = () => rowEls().map((e) => { const href = e.querySelector("a.htt, a.hti")?.getAttribute("href"); return { key: e.dataset.row, lane: e.dataset.lane, ...(e.dataset.column ? { line: +e.dataset.line, column: +e.dataset.column } : {}), path: (href && routeOf(href)?.params.path) || null }; });
+const rowsNow = () => rowEls().map((e) => { const href = e.dataset.href || e.querySelector("a.htt, a.hti")?.getAttribute("href"); return { key: e.dataset.row, lane: e.dataset.lane, ...(e.dataset.column ? { line: +e.dataset.line, column: +e.dataset.column } : {}), path: (href && routeOf(href)?.params.path) || null }; });
 const selected = () => selectedOf(rowsNow(), baseOf(state.route), read(CUR));
 // The person moved the selection: an open peek goes with it, so the row that Enter acts on is the one that is shown.
 const select = (key) => { mark(key, true); if (isList(state.route.page) && openNow()) go(toPeek(state.route, rowsNow().find((r) => r.key === key)?.path), true, true); };
