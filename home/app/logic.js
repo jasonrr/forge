@@ -265,8 +265,8 @@ export function countOf(view, repo, home, backlogs = {}) {
   return all.length && all.every((b) => b?.total !== undefined && !b.stale) ? all.reduce((n, b) => n + b.total, 0) : null;
 }
 
-// The groups of Home by status, in their order: [key, heading, icon]. "Needs you" is its five sub-groups.
-const GROUPS = [["agent-idle", "Agent idle", "s-you"], ["answer", "Answer", "s-answer"], ["review", "Review", "s-review"], ["merge", "Merge", "s-merge"], ["release", "Release", "s-release"], ["other", "Other", "s-you"], ["stuck", "Stuck", "s-stuck"], ["wrap", "Wrapping up", "s-wrap"], ["work", "Working", "s-work"], ["idle", "Idle", null]];
+// The groups of Home by status, in their order: [key, heading, icon]. "Needs you" is its six sub-groups.
+const GROUPS = [["answer", "Answer", "s-answer"], ["review", "Review", "s-review"], ["merge", "Merge", "s-merge"], ["release", "Release", "s-release"], ["agent-idle", "Agent idle", "s-you"], ["other", "Other", "s-you"], ["stuck", "Stuck", "s-stuck"], ["wrap", "Wrapping up", "s-wrap"], ["work", "Working", "s-work"], ["idle", "Idle", null]];
 const groupKey = ({ t: { status } }) => (status.group === "needs" ? status.sub ?? "other" : status.group === "done" ? "idle" : status.group);
 const FILTERS = [
   { key: "phase", label: "Phase", value: ({ t }) => PHASES[t.phase?.at]?.toLowerCase(), choices: () => PHASES.map((p) => [p.toLowerCase(), p]) },
@@ -283,7 +283,7 @@ export const filtersOf = (home) => {
 };
 export const iconOf = (row) => GROUPS.find(([k]) => k === groupKey(row))?.[2] ?? null;
 // Inside a repository: what needs the person first (a release after the rest), then stuck, wrapping up, working, idle.
-const RANK = ["answer", "review", "merge", "release", "agent-idle", "other", "stuck", "wrap", "work", "idle"];
+const RANK = ["answer", "review", "merge", "other", "release", "agent-idle", "stuck", "wrap", "work", "idle"];
 const ranked = (rows) => rows.map((r, i) => [RANK.indexOf(groupKey(r)), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , r]) => r);
 const byStatus = (rows, needs, why) => {
   const groups = GROUPS.map(([key, label, icon]) => ({ key, label, icon, rows: rows.filter((r) => groupKey(r) === key) })), mine = rows.some(needsMe);

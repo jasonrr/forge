@@ -1292,7 +1292,8 @@ test("idle chat removal rechecks base, pull requests and session", async () => {
   const item = aTrack({ ahead: 0, run, requests: [] });
   let ahead = "0", prs = "[]", ghFailed = false;
   const e = engineOf([], [], (cmd, args) => cmd === "git" ? ok(args.includes("--show-current") ? "feat/x\n" : args.includes("--count") ? ahead : "") : cmd === "gh" ? (ghFailed ? bad : ok(prs)) : bad);
-  e.L.repos = [{ root: "/r", on: null, data: { base: "origin/main" } }];
+  e.L.saveRepo("/r", null, { worktrees: [] }, "origin/main");
+  e.L.repos = [{ root: "/r", on: null, data: e.L.snap("/r", null).data }];
   const send = (confirmed) => e.L.step(rowOf(item, "needs"), { ...e.o, label: "Remove worktree", branch: "feat/x", confirmed });
   const first = await send();
   assert.ok(first.confirm);

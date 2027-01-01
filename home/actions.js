@@ -290,7 +290,7 @@ export const engineActions = (A) => ({
         const token = (A.digest ?? ((s) => s))(JSON.stringify([folder, it.path, branch, it.run?.card, it.run?.branch, it.pr?.url, !!s.waiting, directory, agents, ...(idleCleanup(it) ? [it.run.chat.id] : [])]));
         if (confirmed !== token) return confirmed === null ? { confirm: { token, waiting: s.waiting } } : { refused: "This worktree changed. Nothing ran." };
         if (idleCleanup(it)) {
-          const base = this.repos.find((r) => r.root === it.root && (r.on ?? null) === on)?.data.base;
+          const base = this.repos.find((r) => r.root === it.root && (r.on ?? null) === on)?.data.base ?? this.snap(it.root, on)?.base;
           if (!base) return { refused: "The repository base could not be read. Nothing ran." };
           const ahead = await this.git(["rev-list", "--count", `${base}..HEAD`], it.path, on);
           const prs = await this.gh(["pr", "list", "--state", "open", "--head", branch, "--json", "number"], folder, on);
