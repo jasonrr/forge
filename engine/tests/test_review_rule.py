@@ -1,8 +1,9 @@
-"""review_rule on-tap: a pull request that only lacks a review is not refused before the tap."""
+"""review_rule on-tap: a pull request that only lacks a review is not refused before the tap, and a person's Merge tap
+approves it, reads it again and merges it."""
 
 import pytest
 
-from muster import config, core, decisions, release
+from muster import config, core, decisions, release, stopping, track
 from tests.test_decisions import HEAD, URL, build, state, world  # noqa: F401 - world: fixture
 
 
@@ -68,3 +69,190 @@ def test_a_review_only_reading_is_read_again_as_soon_as_a_passed_one(world, monk
     saved = decisions.checks_file(req)
     assert decisions.checks_due(req, saved, 1000 + decisions.CHECKS_OLD)
     assert not decisions.checks_due(req, {**saved, "review": False, "verdict": "wait"}, 1000 + decisions.CHECKS_OLD)
+
+
+# -- the tap ---------------------------------------------------------------------------------------------------------
+
+KINDS = ("adhoc", "full-access")
+RUNNING = [{"__typename": "CheckRun", "name": "ci", "status": "IN_PROGRESS"}]
+FAILED = [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "FAILURE"}]
+
+
+@pytest.fixture
+def tap(world, monkeypatch):
+    """The rule is set and the pull request only lacks a review; tap() answers a fresh request and carries it out."""
+    on_tap(world, monkeypatch)
+    review_only(world)
+    monkeypatch.setenv("GH_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.setenv("GH_CONFIG_DIR", "/elsewhere")
+
+    def go(answer=None, kind="adhoc"):
+        if kind == "full-access":
+            world.run_dict.update(kind=kind, pane=None)
+            monkeypatch.setattr(track, "branch_refusal", lambda run: None)
+            monkeypatch.setattr(track, "record_presence", lambda card: "available")
+        rid = build(world, answer or {"action": "merge"})
+        decisions.execute(rid)
+        return rid
+    return go
+
+
+def untouched(world):
+    return world.review_calls() == [] and world.merge_calls() == []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_tap_approves_the_persons_pull_request_as_the_bot_then_merges(world, tap, kind):
+    rid = tap(kind=kind)
+    [(argv, env)] = world.review_calls()
+    assert argv[2] == f"repos/{world.run_dict['repo']}/pulls/{decisions.pr_number(URL)}/reviews"
+    assert "event=APPROVE" in argv and f"commit_id={HEAD}" in argv
+    assert env["GH_CONFIG_DIR"] == str(core.gh_config_dir()) and env["GH_TOKEN"] == env["GITHUB_TOKEN"] == ""
+    [(merge, merge_env)] = [(a, e) for a, e in world.calls if a[:3] == ["gh", "pr", "merge"]]
+    assert "GH_CONFIG_DIR" not in merge_env
+    assert world.calls.index((argv, env)) < world.calls.index((merge, merge_env))
+    assert state(rid)[0] == "done" and "Merged" in state(rid)[1]
+
+
+def test_a_tap_approves_the_bots_pull_request_as_the_person(world, tap):
+    world.pr["author"] = {"login": "candor-bot"}
+    rid = tap()
+    [(_, env)] = world.review_calls()
+    assert not {"GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN"} & set(env)
+    assert state(rid)[0] == "done" and len(world.merge_calls()) == 1
+
+
+def test_the_authors_login_matches_in_any_case(world, tap):
+    world.pr["author"] = {"login": "JasonRR"}
+    tap()
+    [(_, env)] = world.review_calls()
+    assert env["GH_CONFIG_DIR"] == str(core.gh_config_dir())
+
+
+def test_without_the_rule_a_tap_approves_nothing(world, tap, monkeypatch):
+    monkeypatch.setitem(config.settings, "review_rule", [])
+    rid = tap()
+    assert untouched(world) and "BLOCKED" in state(rid)[1]
+
+
+def test_a_block_that_is_not_a_missing_review_is_not_approved(world, tap):
+    world.pr["reviewDecision"] = ""
+    tap()
+    assert untouched(world)
+
+
+@pytest.mark.parametrize("by", decisions.BY_ITSELF)
+def test_an_answer_that_no_person_gave_approves_nothing(world, tap, monkeypatch, by):
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
+    tap({"action": "merge", "by": by})
+    assert untouched(world)
+
+
+def test_an_agent_that_answers_approves_nothing(world, tap, monkeypatch):
+    monkeypatch.setattr(core, "agent_calling", lambda: True)
+    tap()
+    assert untouched(world)
+
+
+def test_an_agents_answer_that_another_process_carries_out_approves_nothing(world, tap, monkeypatch):
+    """The agent's own process ended after its answer was saved: the next flush carries it out (inbox.sweep)."""
+    req = decisions.fresh(decisions.load(build(world, {"action": "merge"})))
+    monkeypatch.setattr(core, "agent_calling", lambda: True)
+    decisions.answer_part(req["id"], 0, decisions.shape(req, 0, "Merge (squash)"), 1,
+                          lambda parts: decisions.compose(req, parts))
+    monkeypatch.setattr(core, "agent_calling", lambda: False)
+    decisions.execute(req["id"])
+    assert untouched(world) and "BLOCKED" in state(req["id"])[1]
+
+
+def test_a_pull_request_with_auto_merge_on_is_not_approved(world, tap):
+    world.pr["autoMergeRequest"] = {"enabledAt": "2026-12-31T00:00:00Z"}
+    tap()
+    assert untouched(world)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("checks", [FAILED, RUNNING])
+def test_a_pull_request_whose_checks_did_not_pass_is_not_approved(world, tap, kind, checks):
+    world.pr["statusCheckRollup"] = checks
+    tap(kind=kind)
+    assert untouched(world)
+
+
+@pytest.mark.parametrize("rules", [
+    [], [{"type": "pull_request", "parameters": {"dismiss_stale_reviews_on_push": False}}]])
+def test_nothing_is_approved_where_an_approval_outlives_a_push(world, tap, rules):
+    world.rules = rules
+    rid = tap()
+    assert untouched(world) and "dismiss stale" in state(rid)[1]
+
+
+def test_a_merge_still_blocked_after_the_review_stops(world, tap):
+    world.review_effect = {"reviewDecision": "APPROVED"}
+    rid = tap()
+    assert len(world.review_calls()) == 1 and world.merge_calls() == []
+    assert state(rid)[0] != "done" and "still BLOCKED" in state(rid)[1]
+
+
+def test_a_refused_review_stops_and_is_not_tried_again(world, tap):
+    world.review_error = "gh api: exit 1\nHTTP 422: Can not approve your own pull request"
+    rid = tap()
+    assert len(world.review_calls()) == 1 and world.merge_calls() == []
+    assert "Can not approve" in state(rid)[1]
+
+
+def test_a_state_unknown_after_the_review_leaves_the_card_open_and_the_next_tap_approves_nothing(world, tap):
+    world.review_effect = {"reviewDecision": "APPROVED", "mergeStateStatus": "UNKNOWN"}
+    rid = tap()
+    assert len(world.review_calls()) == 1 and world.merge_calls() == []
+    assert state(rid)[0] == "stale" and state(rid)[1].startswith("Not merged yet: GitHub is still working out")
+    [card] = [r for r in decisions.for_run_card("t_1", "build") if r["id"] != rid]
+    assert card["status"] == "open" and "answer" not in card
+    world.pr["mergeStateStatus"] = "CLEAN"
+    decisions.transition(card["id"], ("open",), "answered", answer={"action": "merge"})
+    decisions.execute(card["id"])
+    assert state(card["id"])[0] == "done" and len(world.merge_calls()) == 1
+    assert len(world.review_calls()) == 1
+
+
+def test_a_pull_request_that_merged_during_the_read_back_is_merged(world, tap):
+    world.review_effect = {"reviewDecision": "APPROVED", "state": "MERGED", "mergeCommit": {"oid": "c" * 40},
+                           "mergeStateStatus": "UNKNOWN"}
+    rid = tap()
+    assert state(rid)[0] == "done" and "Merged" in state(rid)[1]
+
+
+def test_a_push_during_the_read_back_stops_the_merge(world, tap):
+    world.review_effect = {"reviewDecision": "REVIEW_REQUIRED", "mergeStateStatus": "UNKNOWN", "headRefOid": "b" * 40}
+    rid = tap()
+    assert len(world.review_calls()) == 1 and world.merge_calls() == []
+    assert "stale: PR moved to bbbbbbb" in state(rid)[1]
+
+
+def test_a_read_back_that_always_fails_says_so(world, tap, monkeypatch):
+    plain = core.run
+
+    def run(argv, env=None, timeout=300):
+        if argv[:3] == ["gh", "pr", "view"] and world.review_calls():
+            raise core.CommandError("gh pr view: exit 1\nHTTP 502")
+        return plain(argv, env)
+    monkeypatch.setattr(core, "run", run)
+    rid = tap()
+    assert world.merge_calls() == [] and "approved" in state(rid)[1] and "HTTP 502" in state(rid)[1]
+
+
+def test_a_check_that_the_review_starts_stops_a_full_access_merge(world, tap):
+    world.review_effect = {"reviewDecision": "APPROVED", "mergeStateStatus": "UNSTABLE", "statusCheckRollup": RUNNING}
+    rid = tap(kind="full-access")
+    assert len(world.review_calls()) == 1 and world.merge_calls() == []
+    assert "checks running" in state(rid)[1]
+
+
+def test_a_stop_during_the_read_back_ends_the_merge(world, tap, monkeypatch):
+    def check(card):
+        if world.review_calls():
+            raise stopping.Cancelled(f"{card}: Stop requested")
+    monkeypatch.setattr(stopping, "check", check)
+    tap()
+    assert len(world.review_calls()) == 1 and world.merge_calls() == []

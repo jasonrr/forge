@@ -181,6 +181,8 @@ def answer_part(rid, n, part, total, compose, by=None, reason=None):
         partial[str(n)] = list(part)
         req["audit"].append({"at": time.time(), "step": "part", "result": str(n),
                              **({"by": by, "reason": reason or ""} if by else {})})
+        if core.agent_calling():  # kept here: another process may carry the answer out (inbox.sweep)
+            req["agent_answered"] = True
         done = len(partial) == total
         if done:
             req.update(answer=compose([partial[str(i)] for i in range(total)]), status="answered",
@@ -1026,6 +1028,33 @@ def human_gh_env():
     return {k: v for k, v in os.environ.items() if k not in HUMAN_GH_DROP}
 
 
+def review_env(pr):
+    """The gh environment that approves on a Merge tap: the human's own login, unless the human wrote the pull
+    request (author is approver_login, whatever the case); then the bot's (publish.bot_env)."""
+    if str((pr.get("author") or {}).get("login", "")).lower() == config.settings["approver_login"].lower():
+        from . import publish  # lazy, as the other imports of publish in this module
+
+        return publish.bot_env()
+    return human_gh_env()
+
+
+def stale_dismissed(repo, base, env):
+    """True when a ruleset on the base branch dismisses approving reviews on a push. Without it an approval given
+    for one commit lets later commits merge with no tap, so approve() is never called. Classic branch protection
+    is not read: it answers False. Raises core.CommandError, ValueError."""
+    rules = json.loads(core.run(["gh", "api", f"repos/{repo}/rules/branches/{base}"], env=env))
+    return any(r.get("type") == "pull_request"
+               and (r.get("parameters") or {}).get("dismiss_stale_reviews_on_push") is True for r in rules)
+
+
+def approve(repo, url, head, pr):
+    """One approving review of the pull request, pinned to head, from review_env's login. Raises core.CommandError."""
+    who = config.settings["approver_login"]
+    core.run(["gh", "api", f"repos/{repo}/pulls/{pr_number(url)}/reviews", "-f", "event=APPROVE",
+              "-f", f"commit_id={head}", "-f", f"body=Approved on {who}'s Merge tap in forge, at {head[:12]}."],
+             env=review_env(pr))
+
+
 def redact(text):
     return core.SECRET.sub("[redacted]", str(text))
 
@@ -1357,13 +1386,11 @@ def _merge_locked(req, boot):
             track.reread(req["run_card"])  # its saved reading is of a pull request that is gone: read GitHub again
 
     env = human_gh_env()
-    fields = ("state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,mergeStateStatus,"
-              "autoMergeRequest")
+    fields = ("state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,autoMergeRequest,author,"
+              f"{CHECK_FIELDS}")  # every re-read below judges checks too
     try:
         run = run_of(req["run_card"])
         own = run["kind"] == "full-access"
-        if own:
-            fields += ",statusCheckRollup"  # every re-read below judges checks too
         pr = view(req["pr"], fields, env)
     except (OSError, ValueError, KeyError, core.CommandError) as caught:
         stop(caught, refused=True)  # the answer could not be read
@@ -1410,7 +1437,10 @@ def _merge_locked(req, boot):
     if not why and not waits and pr.get("mergeStateStatus") == "UNKNOWN":
         retap(req)
         return
-    if not why and pr.get("mergeStateStatus") not in MERGEABLE:
+    # only a person's own tap approves, and never while GitHub would merge a later push by itself
+    review = (not why and not by_rule and not core.agent_calling() and not req.get("agent_answered")
+              and not pr.get("autoMergeRequest") and release.review_only(run["repo"], pr))
+    if not why and not review and pr.get("mergeStateStatus") not in MERGEABLE:
         if waits and pr.get("mergeStateStatus") in release.WAITS:  # GitHub still works it out, as release.checks reads
             rewait(req, f"GitHub's merge state is no longer {pr.get('mergeStateStatus')}")
             return
@@ -1429,22 +1459,64 @@ def _merge_locked(req, boot):
     if why:
         stop(why, code=code)
         return
-    if own:  # a Full access run merges only on passed checks
+
+    def held(pr):  # why a Full access run does not merge now, or None: it merges only on passed checks
         from . import track  # lazy: track imports this module lazily too
 
         if track.busy(req["run_card"], time.time()):
-            stop("the agent works on it", refused=True)
-            return
+            return "the agent works on it"
         got = reading(req, pr)
         verdict = verdict_of(req)[0] if got else None
         if verdict != "green":
-            stop("checks running" if verdict == "wait" else got and got["result"] or "the checks were not read yet",
-                 refused=True)
-            return
-    if own and (why := track.presence_refusal(track.record_presence(req["run_card"]))):
+            return "checks running" if verdict == "wait" else got and got["result"] or "the checks were not read yet"
+        return track.presence_refusal(track.record_presence(req["run_card"]))
+
+    if own and (why := held(pr)):
         stop(why, refused=True)
         return
     stopping.check(req["run_card"])
+    if review:  # approve once, then judge the pull request again from fresh reads
+        try:
+            dismissed = stale_dismissed(run["repo"], pr["baseRefName"], env)
+            if dismissed:
+                approve(run["repo"], req["pr"], head, pr)
+        except (OSError, ValueError, core.CommandError) as caught:
+            stop((str(caught).strip().splitlines() or ["the approving review failed"])[-1], refused=True)
+            return
+        if not dismissed:
+            stop(f"review_rule needs GitHub to dismiss stale approvals on a push to {pr['baseRefName']}: turn that on "
+                 "in its ruleset", refused=True)
+            return
+        after = read_error = None
+        for attempt in range(READBACK_TRIES):
+            if attempt:
+                time.sleep(READBACK_WAIT)
+            try:
+                after = view(req["pr"], fields, env)
+            except (OSError, ValueError, core.CommandError) as caught:
+                read_error = caught
+                continue
+            if after.get("state") == "MERGED" or after.get("mergeStateStatus") in MERGEABLE:
+                break
+        if after is None:
+            stop(f"it was approved, and then could not be read: {read_error}", refused=True)
+            return
+        if after.get("state") != "MERGED":  # merged meanwhile: the merge call below reads that back and records it
+            code, why = refusal(run, req["pr"], after, head)  # still the run's own, at the approved commit?
+            if why:
+                stop(why, code=code)
+                return
+            merge_state = after.get("mergeStateStatus")
+            if merge_state == "UNKNOWN":
+                retap(req)
+                return
+            if merge_state not in MERGEABLE:
+                stop(f"it was approved, and the merge state is still {merge_state}", refused=True)
+                return
+            stopping.check(req["run_card"])
+            if own and (why := held(after)):
+                stop(why, refused=True)
+                return
     try:
         core.run(["gh", "pr", "merge", req["pr"], "--squash", "--match-head-commit", head], env=env)
         error = None

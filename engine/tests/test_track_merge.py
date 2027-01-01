@@ -26,7 +26,7 @@ class Gh:
     def __init__(self):
         self.pr = {"number": 3, "url": URL, "state": "OPEN", "isDraft": False, "headRefOid": "h1", "headRefName": "feat/x",
                    "baseRefName": "main", "isCrossRepository": False, "body": "", "mergeStateStatus": "CLEAN",
-                   "autoMergeRequest": None, "mergeCommit": None, "reviewDecision": "",
+                   "autoMergeRequest": None, "mergeCommit": None, "reviewDecision": "", "author": {"login": "jasonrr"},
                    "statusCheckRollup": [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
         self.merges = []
         self.views = []
