@@ -1,6 +1,6 @@
 # Design: approve on the Merge tap
 
-Date: 2026-12-31. Branch: `feat/approve-on-merge`. Status: waiting for the human's approval.
+Date: 2026-12-31. Branch: `feat/approve-on-merge`. Status: built in PR #1093; the merge is the human's.
 
 ## Problem
 
@@ -119,3 +119,4 @@ only with `on-tap`; `on-tap` with no `gh_config_dir` is a config error.
 - T2 commit ac7e2f6c — deviation: unready also lets a review-only BLOCKED past its next state check; reading also catches core.CommandError (run_of raises it for a missing run); checks_due reads a review-only reading again after CHECKS_OLD, not CHECKS_STUCK — not fixed: none
 - T3 commit c558034d — deviation: answer_part saves agent_answered, so an agent answer that a flush carries out approves nothing; the ownership and head check runs on every read-back that is not merged; a read-back that always fails says so; the tap reads statusCheckRollup for a Full access run or with the rule on, not for every run, because a token may read a pull request and not its checks — not fixed: none
 - T4 commit d00ed1ca — deviation: the server check in home/settings.js takes the values of this rule (it refused on-tap); a save without a bot login says what is missing — not fixed: none
+- review commit 64db7d08 — deviation: muster saves the approved commit in the run's checks.json, so a commit is approved once and the Merge button goes off when that did not help; the pull request is read again right before the review (head, auto-merge, checks); a failed check is named before a missing review. Known limit: a push in the moment between that read and the review call leaves a review on the old commit, and how GitHub counts it was not verified — not fixed: https://github.com/jasonrr/forge/issues/1094
