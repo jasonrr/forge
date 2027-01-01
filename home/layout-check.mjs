@@ -716,13 +716,13 @@ async function main() {
     }
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: pushes });
     // The address of a notification: the question is in sight and open, on whichever tab it is; a row on Home opens.
-    const lands = async (path, ready) => { // by way of another page: a step to only another hash loads nothing. 8 s: with this many pages in a row the chat can meet the limit of 4 streams (429), and tries again after 5 s
-      await open("?section=folders"); await send("Page.navigate", { url: base + path }); await until(ready, 8000); if (!await run(ready)) lines.push("notification: " + path + " does not show its question: " + await run("location.href + ' ' + document.body.innerText.slice(0, 200)")); };
+    const lands = async (path, ready) => { // by way of another page: a step to only another hash loads nothing. 12 s: with this many pages in a row the chat can meet the limit of 4 streams (429), and tries again after 5 s
+      await open("?section=folders"); await send("Page.navigate", { url: base + path }); await until(ready, 12000); if (!await run(ready)) lines.push("notification: " + path + " does not show its question: " + await run("location.href + ' ' + document.body.innerText.slice(0, 200)")); };
     const seen = (el) => `(() => { const e = ${el}, b = e?.getBoundingClientRect(); return !!b && b.height > 0 && b.top >= 0 && b.top < innerHeight; })()`;
     asks(true);
     for (const width of [390, 1280]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width === 390 });
-      for (const tab of ["", "&tab=design"]) for (const id of ["", "nothing"]) await lands("/track?repo=/r/forge&path=/w/feat-x" + tab + "#q-" + id, seen("document.querySelector('.track .tpane:not(.chatheld) .tfo[open]')"));
+      for (const tab of ["", "&tab=design"]) for (const id of ["", "nothing"]) await lands("/track?repo=/r/forge&path=/w/feat-x" + tab + "#q-" + id, "!!document.querySelector('.track .chatpane:not(.chatheld) [data-ready=true]') && " + seen("document.querySelector('.track .tpane:not(.chatheld) .tfo[open]')")); // ready: while the chat draws its messages the card leaves the window for a moment
       const key = await (async () => { await lands("/", "!!document.querySelector('[data-row*=c6]')"); return run("document.querySelector('[data-row*=c6]').dataset.row"); })();
       await lands("/#r-" + encodeURIComponent(key), seen("document.querySelector('[data-row*=c6] .hopen')"));
     }
