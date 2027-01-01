@@ -65,7 +65,9 @@ for (const m of MODIFIERS) test(`row status: ${m.name}`, () => {
 test("row status: the statuses are the ones Home gives, and each has a tone of design.js", () => {
   const none = tracks({ worktrees: [{ path: PATH, branch: "feat/ring", main: false }], prs: [], agents: [], now: NOW, root: "/r", nwo: "me/r" })[0]; // a track with no run
   assert.equal(said(none), "hold/idle");
-  const given = [said(none), ...rows.map((r) => r.status), ...MODIFIERS.flatMap((m) => takes(m).map((r) => made(m, r)))];
+  const idle = { ...none, group: "needs", ahead: 0, run: { kind: "full-access", runState: "waiting", actor: "human", worktree: PATH, worktreeOwn: true, worktreePresence: "available", branch: "feat/ring", reply: true, chat: { id: "s1", state: "idle", reply: true } }, requests: [] };
+  assert.equal(said(idle), "needs/agent-idle");
+  const given = [said(idle), said(none), ...rows.map((r) => r.status), ...MODIFIERS.flatMap((m) => takes(m).map((r) => made(m, r)))];
   assert.deepEqual([...new Set(given)].sort(), [...STATUSES].sort());
   for (const r of rows) assert.ok(TONES.includes(toneOf(trackOf(r.kind, r.row, {}, r.own))), nameOf(r));
 });

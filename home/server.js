@@ -122,7 +122,7 @@ function stepOf(lane, row, { here, started = () => false, agents = null }) {
 // chat: on Open agent only, the address of the track's Chat tab when it has a chat: what the button does in a browser outside Herdr.
 export function actsOf(lane, row, { here, up, why = NO_OPENER, tab = up ? null : why, started, agents, extra = {}, chat = null }) {
   const withChat = (a) => (chat && step?.focus ? { ...a, chat } : a);
-  const a = stepOf(lane, row, { here, started, agents }), o = rowAction(lane, row, here), r = removeAct(a, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
+  const a = stepOf(lane, row, { here, started, agents }), o = rowAction(lane, row, here), r = removeAct(o.step?.kind !== "tab" ? a : { post: "/next", fields: { key: row.key, repo: here?.root ?? "", branch: row.item?.branch } }, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
   const off = up ? null : why, step = !a ? null : a.done ? a : a.href ? { label: a.label, cls: "btn", href: a.href } : a.post === "/focus" ? { label: a.label, focus: { ...a.fields, ...extra }, ...(a.raise ? { raise: true } : {}) }
     : { label: a.label, post: a.post, fields: { ...a.fields, ...extra }, ...(a.nokey ? { nokey: true } : { pick: true }), ...(a.waiting ? { waiting: true } : {}) };
   return [withChat(offAct(step, step?.focus ? tab : off)),

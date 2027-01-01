@@ -182,3 +182,5 @@ A row that is wrong today is in `DIFFERS` with the status it has `today`, and it
 Test: `node --test home/states.test.js`.
 
 Track row facts carry `issues`, the distinct closing and explicitly named design issues, and `issueRepo`, the owning checkout's owner/repository. Older rows can carry only `issue`. With no owner, issue numbers are text; release rows show no issues.
+
+A clean, idle Full access chat with no pending work offers Reply or Remove worktree. The compact row says Agent idle and Reply or end. Removal is optional and confirmed individually; Home checks for new commits and open pull requests again before it removes the folder.

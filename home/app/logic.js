@@ -266,7 +266,7 @@ export function countOf(view, repo, home, backlogs = {}) {
 }
 
 // The groups of Home by status, in their order: [key, heading, icon]. "Needs you" is its five sub-groups.
-const GROUPS = [["answer", "Answer", "s-answer"], ["review", "Review", "s-review"], ["merge", "Merge", "s-merge"], ["release", "Release", "s-release"], ["other", "Other", "s-you"], ["stuck", "Stuck", "s-stuck"], ["wrap", "Wrapping up", "s-wrap"], ["work", "Working", "s-work"], ["idle", "Idle", null]];
+const GROUPS = [["agent-idle", "Agent idle", "s-you"], ["answer", "Answer", "s-answer"], ["review", "Review", "s-review"], ["merge", "Merge", "s-merge"], ["release", "Release", "s-release"], ["other", "Other", "s-you"], ["stuck", "Stuck", "s-stuck"], ["wrap", "Wrapping up", "s-wrap"], ["work", "Working", "s-work"], ["idle", "Idle", null]];
 const groupKey = ({ t: { status } }) => (status.group === "needs" ? status.sub ?? "other" : status.group === "done" ? "idle" : status.group);
 const FILTERS = [
   { key: "phase", label: "Phase", value: ({ t }) => PHASES[t.phase?.at]?.toLowerCase(), choices: () => PHASES.map((p) => [p.toLowerCase(), p]) },
@@ -283,7 +283,7 @@ export const filtersOf = (home) => {
 };
 export const iconOf = (row) => GROUPS.find(([k]) => k === groupKey(row))?.[2] ?? null;
 // Inside a repository: what needs the person first (a release after the rest), then stuck, wrapping up, working, idle.
-const RANK = ["answer", "review", "merge", "other", "release", "stuck", "wrap", "work", "idle"];
+const RANK = ["answer", "review", "merge", "release", "agent-idle", "other", "stuck", "wrap", "work", "idle"];
 const ranked = (rows) => rows.map((r, i) => [RANK.indexOf(groupKey(r)), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , r]) => r);
 const byStatus = (rows, needs, why) => {
   const groups = GROUPS.map(([key, label, icon]) => ({ key, label, icon, rows: rows.filter((r) => groupKey(r) === key) })), mine = rows.some(needsMe);
@@ -483,6 +483,7 @@ export const stepLabel = (step) => step.post === "/next" && step.label === "Revi
 export const pendingMerge = (row) => row.t.pr?.checks === "running" && !!row.ask?.requests?.some((q) => q.questions.some((x) => x.choices.some((c) => c.merge)));
 export const statusWords = (row) => {
   const { group, sub } = row.t.status;
+  if (sub === "agent-idle") return ["Agent idle", null];
   if ((group === "wrap" && row.t.line?.startsWith("Waiting for checks")) || (sub === "merge" || group === "wrap") && pendingMerge(row)) return ["Waiting for checks", null];
   const [, label] = GROUPS.find(([k]) => k === groupKey(row)); return group === "needs" ? ["Needs you", label === "Other" ? null : label] : [group === "done" ? "Done" : label, null]; };
 // The 24 pieces of an activity as texts: the time, then what happened in it. a: { step, end (seconds), tools, failed, waiting, commits }.
@@ -544,7 +545,7 @@ export function buttonOf(row, repo = "") {
   if (approve) return open("Allow…");
   if (reply?.questions.length) return open("Answer…");
   if (row.t.status.sub === "review" && row.href) return { button: { kind: "link", label: "Review PR", href: hrefOf({ page: "track", params: { ...routeOf(row.href).params, tab: "pr" } }), keep: true }, more: true };
-  if (reply && mine) return open("Reply…");
+  if (reply && mine) return open(row.t.status.sub === "agent-idle" ? "Reply or end" : "Reply…");
   const more = rest.length > 0 || said || !!reply || !!noReply || !!step?.pick;
   if (step?.off) return { button: { kind: "off", label: stepLabel(step), why: step.off }, more: true }; // the open part says why
   if (step) return { button: step.href ? { kind: "link", label: stepLabel(step), href: step.href } : { kind: "post", label: stepLabel(step), action: step.focus ? "/focus" : step.post, fields: { repo, ...(step.focus ?? step.fields) } }, more };

@@ -169,6 +169,7 @@ function group(t) {
   if (t.run?.deliveries?.some((d) => d.phase === "waiting" || d.phase === "sending")) return "flight";
   // Following a deploy keeps the worktree busy, but the shipped PR belongs in Done.
   if (t.run?.runState === "releasing" && t.run.actor === "engine" && !t.run.stop) return "done";
+  if (t.run?.kind === "full-access" && t.run.runState === "merged" && t.run.actor === "human" && !t.run.deliveries?.length && !t.requests?.length && !t.run.ask && !t.run.approve && !t.run.blocked && !t.run.stop && !t.run.release && !(t.agents ?? []).some((a) => !["idle", "done"].includes(a.status))) return "done";
   if (covered(t.run)) return t.run.actor === "human" || relayWaiting(t) ? "needs" : ACTS.has(t.run.actor) ? "flight" : "done"; // null or cleanup: an end state, or live and waiting only for cleanup
   const st = t.agents.map((a) => a.status), merged = t.pr?.state === "MERGED";
   if (st.includes("blocked")) return "needs";
@@ -615,12 +616,21 @@ const rowStep = (lane, it) => {
 // row: a row of homeLanes. here: the repository Home shows, or null. Gives { ask, step, remove, archive, retry }:
 // ask: "answer" (the row has open requests), "approve" (none, and its run's Codex agent shows an approval dialog a key can answer), "reply" (none, and its run takes a Reply) or null. step: see rowStep and STEP_KINDS; a backlog row has an issue
 // and no item. remove: a second step, "Remove worktree", for an empty track whose step is an agent step (isEmpty), else null. archive: whether Archive is offered (archivable). retry: whether Try again is offered (retryable). activated: whether Done is offered (a Make it live row). ask and step are two fields because web Home shows a track's step beside a Reply.
+export const idleCleanup = (t) => {
+  const r = t?.run;
+  return !!(t?.path && t.branch && !t.merged && t.ahead === 0 && !t.dirty && !t.pr && !t.omitted && !t.worktreeUnavailable
+    && r?.kind === "full-access" && r.runState === "waiting" && r.actor === "human"
+    && r.worktreePresence === "available" && r.worktreeOwn === true && r.worktree === t.path && r.branch === t.branch
+    && r.reply && r.chat?.id && r.chat.state === "idle" && r.chat.reply && !r.pr && !r.ask && !r.approve
+    && !r.blocked && !r.stop && !r.release && !r.deliveries?.length && !t.requests?.length
+    && (t.agents ?? []).every((a) => ["idle", "done"].includes(a.status)));
+};
 export function rowAction(lane, row, here = null) {
   const it = row.item ?? null;
   if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, remove: null, archive: false, retry: false, activated: false };
   const step = it.run?.stop ? null : rowStep(lane, it);
   const stop = stopLabel(it.run);
-  return { ...(stop ? { stop } : {}), ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && (it.archived || isEmpty(it)) ? REMOVE_STEP : null, archive: archivable(it.run, it.requests ?? []), retry: !unavailable(it.run) && retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
+  return { ...(stop ? { stop } : {}), ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: idleCleanup(it) || step?.kind === "agent" && (it.archived || isEmpty(it)) ? REMOVE_STEP : null, archive: archivable(it.run, it.requests ?? []), retry: !unavailable(it.run) && retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
 }
 // --- what each screen shows, in order ---
 // gh's statusCheckRollup as counts, or null for no list or an empty one. An entry is a CheckRun {status, conclusion} or a status context {state}.
@@ -649,6 +659,7 @@ const rests = (r) => covered(r) && r.actor === "nobody" && r.runState === "idle"
 function needsWhat(t) {
   const r = t.run, qs = t.requests ?? [], merges = qs.filter((q) => (q.actions ?? []).some((_, j) => isMerge(q, j)));
   const waits = covered(r) && r.kind === "full-access" && r.runState === "waiting" && r.actor === "human";
+  if (idleCleanup(t)) return "agent-idle";
   if (qs.some(releaseAsk)) return "release";
   if (unavailable(r)) return "other";
   if (qs.some((q) => ["question", "permission", "feedback"].includes(q.kind)) || r?.approve || r?.ask || covered(r) && r.runState === "asking" && r.actor === "human"
@@ -678,6 +689,7 @@ function headline(t, tone) {
   if (message) return "Merged · " + message;
   if (t.run?.stop) return ({ requested: "Stop requested", stopping: "Stop requested", failed: "Stopping failed", stopped: "Stopped", merged: "Merged" })[t.run.stop.phase];
   if (tone === "stop") return "The run is blocked";
+  if (tone === "you" && idleCleanup(t)) return "Agent idle";
   if (tone === "you") {
     const qs = unavailable(t.run) ? (t.requests ?? []).filter(releaseAsk) : t.requests ?? [];
     if (qs.some(releaseAsk)) return "Release it";
@@ -754,7 +766,7 @@ export function trackFacts(lane, row, { repo = null, relay = null, own = false }
   if (rel) return { repo, branch: null, status: statusOf(it, lane), title: row.title, line: [rel.changes.map((x) => (x.number != null ? `#${x.number}` : String(x.sha).slice(0, 7))).join(", "), ...doingOf(said).split(" · ").filter((p) => p && !/^PR #\d+ merged$/.test(p))].join(" · "),
     phase: phaseAt(it), plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: lastOf(it), activity: null };
   const where = r?.lockedIn ? "sandbox" : live || agents.some((a) => a.mux === "relay") ? "forge" : agents.length || r?.chat ? "terminal" : null;
-  return { repo, branch: it.branch ?? null, status: statusOf(it, lane), title: row.title, line: waiting ? ["Waiting for checks", ...doingOf(said).split(" · ").filter((x) => x && !/^PR #\d+ is ready[.!]?$/.test(x))].join(" · ") : it.problem?.text ?? (r ? doingOf(said) : said), phase: phaseAt(it), plan: p?.total ? { done: p.done, total: p.total } : null,
+  return { repo, branch: it.branch ?? null, status: statusOf(it, lane), title: row.title, line: idleCleanup(it) ? "Agent idle. Reply to continue, or choose Remove worktree if you’re finished." : waiting ? ["Waiting for checks", ...doingOf(said).split(" · ").filter((x) => x && !/^PR #\d+ is ready[.!]?$/.test(x))].join(" · ") : it.problem?.text ?? (r ? doingOf(said) : said), phase: phaseAt(it), plan: p?.total ? { done: p.done, total: p.total } : null,
     issue: it.displayIssues?.[0] ?? it.closes?.[0] ?? it.issues?.[0] ?? null, issues: (it.displayIssues ?? [it.closes?.[0] ?? it.issues?.[0]]).filter(issueNumber), issueRepo: issueRepo(it.nwo ?? it.needed?.repo), runs: { where, model: where === "forge" && live ? relay.model ?? null : null },
     pr: it.pr?.number ? { number: it.pr.number, draft: !!it.pr.isDraft, checks: c?.failed ? "failed" : c?.running ? "running" : c?.passed ? "passed" : null } : null, last: lastOf(it), activity: r?.activity ?? null };
 }

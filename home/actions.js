@@ -2,7 +2,7 @@
 // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
 // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
 // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
-import { musterCmd, answerArgv, answeredLine, replyArgv, interruptArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, stopLabel, stopArgv, asks, confirmOf, notNow, isMerge, RELEASE_CODE, RELEASE_PICKS, RELEASE_ELSEWHERE, RELEASE_ONLY, rowAction, pausable, unavailable, WORKTREE_UNAVAILABLE, branchFor } from "./model.js";
+import { musterCmd, answerArgv, answeredLine, replyArgv, interruptArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, stopLabel, stopArgv, asks, confirmOf, notNow, isMerge, RELEASE_CODE, RELEASE_PICKS, RELEASE_ELSEWHERE, RELEASE_ONLY, rowAction, pausable, unavailable, WORKTREE_UNAVAILABLE, branchFor, idleCleanup } from "./model.js";
 
 // The line an engine command printed, as Home shows it. what: "answer", "reply" or "approval".
 const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || (r.code === 0 && what === "answer" ? "" : `the ${what} command exited ${r.code}`), bad: r.code !== 0 });
@@ -287,8 +287,15 @@ export const engineActions = (A) => ({
         try { directory = await A.directoryId(it.path); } catch { return { refused: "The worktree identity could not be read. Nothing ran." }; }
         if (!directory) return { refused: "The worktree identity could not be read. Nothing ran." };
         const agents = (it.agents ?? []).map((a) => [a.mux, a.address, a.track]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-        const token = (A.digest ?? ((s) => s))(JSON.stringify([folder, it.path, branch, it.run?.card, it.run?.branch, it.pr?.url, !!s.waiting, directory, agents]));
+        const token = (A.digest ?? ((s) => s))(JSON.stringify([folder, it.path, branch, it.run?.card, it.run?.branch, it.pr?.url, !!s.waiting, directory, agents, ...(idleCleanup(it) ? [it.run.chat.id] : [])]));
         if (confirmed !== token) return confirmed === null ? { confirm: { token, waiting: s.waiting } } : { refused: "This worktree changed. Nothing ran." };
+        if (idleCleanup(it)) {
+          const base = this.repos.find((r) => r.root === it.root && (r.on ?? null) === on)?.data.base;
+          if (!base) return { refused: "The repository base could not be read. Nothing ran." };
+          const ahead = await this.git(["rev-list", "--count", `${base}..HEAD`], it.path, on);
+          const prs = await this.gh(["pr", "list", "--state", "open", "--head", branch, "--json", "number"], folder, on);
+          if (!ahead.ok || ahead.out.trim() !== "0" || !Array.isArray(prs) || prs.length) return { refused: "The worktree or pull requests changed or could not be read. Nothing ran." };
+        }
         return removeWorktree(this, A, it, folder, on, call);
       }
       return startAgent(this, read, on, it, branch, folder, call, () => this.openAgent(folder, s.task, { agent, on, model, script, loop, ...(s.kind === "design" ? {} : { track: it }) }));

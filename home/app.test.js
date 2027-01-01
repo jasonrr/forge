@@ -6,7 +6,7 @@ import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS, REPO_ICONS, addArt, isRepoIcon } from "./app/icons.js";
 import { EMPTY } from "./model.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, placeHref, toView, toNeeds, clearFilters, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf, removables, removeWords, removeAsk, openOf } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, answered, confirmWaits, matches, leftPlace, covered, startDrafts, startFill, startChoose, startBody, startKey, doing, unanswered, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE, streamOf, pairsOf, onlyEdit, placeOf, placeHref, toView, toNeeds, clearFilters, rowsOf, tabEmpty, toPeek, toClosed, chatShown, trackScreen, actsHere, OPEN_AGENT, NOT_IN_HERDR, footOf, removables, removeWords, removeAsk, openOf, statusWords, buttonOf } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { tapsOf, held, typedOf, nameOf, sentOf, savedMap } from "./app/taps.js";
 import { Lists, Ask, Toasts, Confirm, Markdown, Icon, Start, Track, Doc, UpdateBox, Shortcuts } from "./app/views.js";
@@ -1783,4 +1783,10 @@ test("a document echo arriving before Send settles replaces its pending bubble",
   const p = { text: "look", state: "sending", pics: [{ block, id: "a.txt" }, { id: "a.png" }] };
   assert.equal(settle(p, { piece: { said: "look" + block, pics: ["a.png"] } }), null);
   assert.equal(settle(p, { piece: { said: "look", pics: ["a.png"] } }), p);
+});
+
+test("idle chat compact row offers reply or end", () => {
+  const row = { t: { status: { group: "needs", sub: "agent-idle" } }, acts: [{ label: "Remove worktree", post: "/next", nokey: true }], ask: { reply: { questions: [] } }, deliveries: [] };
+  assert.deepEqual(statusWords(row), ["Agent idle", null]);
+  assert.equal(buttonOf(row).button.label, "Reply or end");
 });
