@@ -1286,3 +1286,29 @@ test("Archive of a stuck Full access merge confirms the current request and keep
     assert.equal(model.archivable({ ...run, ...over }, [q]), false);
   assert.equal(model.archivable(run, [q, perm]), false);
 });
+
+test("idle chat removal rechecks base, pull requests and session", async () => {
+  const run = { card: "c9", branch: "feat/x", kind: "full-access", runState: "waiting", actor: "human", reply: true, worktree: "/w/x", worktreeOwn: true, worktreePresence: "available", chat: { id: "s1", state: "idle", reply: true } };
+  const item = aTrack({ ahead: 0, run, requests: [] });
+  let ahead = "0", prs = "[]", ghFailed = false;
+  const e = engineOf([], [], (cmd, args) => cmd === "git" ? ok(args.includes("--show-current") ? "feat/x\n" : args.includes("--count") ? ahead : "") : cmd === "gh" ? (ghFailed ? bad : ok(prs)) : bad);
+  e.L.saveRepo("/r", null, { worktrees: [] }, "origin/main");
+  e.L.repos = [{ root: "/r", on: null, data: e.L.snap("/r", null).data }];
+  const send = (confirmed) => e.L.step(rowOf(item, "needs"), { ...e.o, label: "Remove worktree", branch: "feat/x", confirmed });
+  const first = await send();
+  assert.ok(first.confirm);
+  ahead = "1"; assert.ok((await send(first.confirm.token)).refused);
+  ahead = "0"; prs = '[{"number":1}]'; assert.ok((await send(first.confirm.token)).refused);
+  prs = "[]"; ghFailed = true; assert.ok((await send(first.confirm.token)).refused); ghFailed = false;
+  run.runState = "asking"; assert.ok((await send(first.confirm.token)).refused);
+  run.runState = "waiting"; run.chat.state = "working"; assert.ok((await send(first.confirm.token)).refused);
+  run.chat.state = "idle"; run.chat.id = "s2"; assert.ok((await send(first.confirm.token)).refused);
+  run.chat.id = "s1";
+  e.L.saveRepo("/r", null, { worktrees: [] }, null);
+  e.L.repos[0].data = e.L.snap("/r", null).data;
+  assert.match((await send(first.confirm.token)).refused, /base could not be read/);
+  e.L.saveRepo("/r", null, { worktrees: [] }, "origin/main");
+  e.L.repos[0].data = e.L.snap("/r", null).data;
+  assert.ok((await send(first.confirm.token)).done);
+  assert.ok(gitCalls(e).some((c) => c.args.includes("origin/main..HEAD")));
+});

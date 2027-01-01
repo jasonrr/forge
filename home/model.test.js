@@ -2205,3 +2205,11 @@ test("design closing lists show each issue", () => {
   const t = tracks(input({ docs: { "/r/.claude/worktrees/ring": { designText } }, prs: [] })).find((x) => x.branch === "feat/ring");
   assert.deepEqual(t.displayIssues, [575, 382, 578, 579, 384, 392]);
 });
+
+test("merged Full access run with no outstanding work is Done without GitHub data", () => {
+  const path = "/w/x", branch = "feat/x";
+  const run = { ...COV, kind: "full-access", runState: "merged", actor: "human", worktree: path, worktreeOwn: true, worktreePresence: "available", branch, repo: "o/r", clone: "/r", pr: "https://github.com/o/r/pull/1" };
+  const [t] = tracks({ root: "/r", nwo: "o/r", worktrees: [{ path, branch }], runs: [run], requests: [], prs: [], agents: [] });
+  assert.equal(t.group, "done");
+  assert.equal(nextStep(t).kind, "remove");
+});

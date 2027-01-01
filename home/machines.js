@@ -5,7 +5,7 @@ import { issueNumber, issueRepo } from "./model.js";
 
 export const LINK_TTL = 15000; // ms between two reads of one machine
 const LINK_WAIT = 10000, LINK_MAX = 8 * 1024 * 1024, OLD = 60000;
-export const GROUPS = ["needs", "stuck", "wrap", "work", "idle", "done"], SUBS = ["answer", "review", "merge", "release", "other"]; // statusOf's words (model.js)
+export const GROUPS = ["needs", "stuck", "wrap", "work", "idle", "done"], SUBS = ["answer", "review", "merge", "release", "agent-idle", "other"]; // statusOf's words (model.js)
 const LANES = ["needs", "flight", "done"];
 
 export async function fetchHome(origin, { wait = LINK_WAIT, max = LINK_MAX } = {}) {

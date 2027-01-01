@@ -78,7 +78,7 @@ export function createLoader(A) {
     snap(root, on) {
       const s = A.cache.get(repoKey(on, root)); if (!Array.isArray(s?.worktrees)) return null;
       const { base, ...d } = s, k = `${on ?? ""}:${root}`, o = A.cache.get(`forge.gh.pr-open:${k}`)?.data, m = A.cache.get(`forge.gh.pr-merged:${k}`)?.data;
-      return { base: base ?? "origin/main", data: { ...emptyData(), ...d, prs: o && m ? [...o, ...m] : [], issues: A.cache.get(this.issuesKey(on, root))?.data ?? [], me: A.cache.get(`forge.gh.me:${on ?? ""}`)?.data ?? null } };
+      return { base, data: { ...emptyData(), ...d, prs: o && m ? [...o, ...m] : [], issues: A.cache.get(this.issuesKey(on, root))?.data ?? [], me: A.cache.get(`forge.gh.me:${on ?? ""}`)?.data ?? null } };
     },
     knownRepos() { return (A.cache.get("forge.home")?.repos ?? []).map((r) => ({ root: r.root, on: r.on ?? null, worktrees: A.cache.get(repoKey(r.on, r.root))?.worktrees ?? r.data?.worktrees ?? [] })); },
     // The open issues, whole (the views search bodies); a slim copy goes to shared.json for the next open. null: gh failed.

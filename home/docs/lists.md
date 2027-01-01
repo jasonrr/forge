@@ -52,7 +52,7 @@ A run with `worktree_presence: "removed"` never shows as a track: `homeModel` ta
 
 Home's rows and the header of an open track draw loop phase beside activity using the same map in model.js. Sandboxed runs use their current step or role. Full access runs use the optional phase in muster status, which is that of the agent that entered a skill last. Beside an open pull request a Full access phase of design or plan does not count (`phaseAt`): the build opened it, and a Codex that builds from a brief reports no skill. Known phase remains visible while that session waits or is idle.
 
-`statusOf` in `model.js` is the one rule for what a row says: its `group` (needs, stuck, wrap, work, idle, done) and, for needs, its `sub` (answer, review, merge, release, other; the first that holds in the order release, answer, merge, review, other, but an unavailable worktree gives `other` before `answer`; a Merge request that the engine calls stuck is no merge, and a Full access run whose agent stopped and waits is `answer` unless a merge that can be tapped now waits, or a review with no Merge request that is off).
+`statusOf` in `model.js` is the one rule for what a row says: its `group` (needs, stuck, wrap, work, idle, done) and, for needs, its `sub` (answer, review, merge, release, agent-idle, other; the first that holds in the order release, answer, merge, review, agent-idle, other, but an unavailable worktree gives `other` before `answer`; a Merge request that the engine calls stuck is no merge, and a Full access run whose agent stopped and waits is `answer` unless a merge that can be tapped now waits, or a review with no Merge request that is off).
 
 `trackFacts` gives a row as facts (the `t` of a row on the wire), and `phaseAt` its place on the way Design, Plan, Build, Review, Merge, Live: the rule table is the comment above it.
 
@@ -182,3 +182,5 @@ A row that is wrong today is in `DIFFERS` with the status it has `today`, and it
 Test: `node --test home/states.test.js`.
 
 Track row facts carry `issues`, the distinct closing and explicitly named design issues, and `issueRepo`, the owning checkout's owner/repository. Older rows can carry only `issue`. With no owner, issue numbers are text; release rows show no issues.
+
+A clean, idle Full access chat with no pending work offers Reply or Remove worktree. The compact row says Agent idle and Reply or end. Removal is optional and confirmed individually; Home checks for new commits and open pull requests again before it removes the folder.

@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { rowAction, STEP_KINDS } from "./model.js";
+import { rowAction, statusOf, trackFacts, STEP_KINDS } from "./model.js";
 import { actOf, actsOf, removeAct, WEB_STEPS } from "./server.js";
 
 const here = { root: "/r/forge", on: null };
@@ -111,7 +111,7 @@ test("the walk, web Home: actsOf gives each row's buttons as data, in the order 
   const next = (step) => ({ key: "t::/w/x", repo: "/r/forge", branch: "feat/x", step, track: "/w/x", tab: "plan" });
   assert.deepEqual(actsOf(lane, row(track({ ahead: 0 })), { here, up: false, why: "No window." }), [{ label: "Start", off: "No window." }, { label: "Remove worktree", post: "/next", fields: { key: "t::/w/x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" }, nokey: true }]); // it opens no agent, so it needs no place
   assert.deepEqual(actsOf(lane, row(track({ ahead: 0 })), { here, up: true, extra: { track: "/w/x", tab: "plan" } }), [{ label: "Start", post: "/next", fields: next("Start"), pick: true }, { label: "Remove worktree", post: "/next", fields: next("Remove worktree"), nokey: true }]);
-  assert.deepEqual(actsOf(lane, row(track()), { here, up: true, started: () => true }), [{ label: "Started", done: true }]);
+  assert.deepEqual(actsOf(lane, row(track({ ahead: 0 })), { here, up: true, started: () => true }), [{ label: "Started", done: true }]);
   const run = { card: "t_stop", runState: "working", kind: "sandboxed", stop: null, canStop: true };
   assert.deepEqual(actsOf(lane, row(track({ run })), { here, up: false, why: "No window." }), [{ label: "Start", off: "No window." }, { label: "Stop", post: "/stop", fields: { card: "t_stop", repo: "/r/forge", label: "Stop" }, nokey: true }]);
   assert.deepEqual(labels(row(track({ run: { ...run, canStop: false, stop: { phase: "stopped" } } })), { up: false }), ["Archive"]);
@@ -161,4 +161,30 @@ test("an archived folder with commits offers Start and Remove worktree", () => {
   const item = track({ archived: true, ahead: 3, design: "d.md" });
   const acts = actsOf({ key: "flight" }, { key: "t::/w/x", item }, { here, up: true });
   assert.deepEqual(acts.map((a) => a.label), ["Start", "Remove worktree"]);
+});
+
+test("an idle waiting Full access chat offers Reply and optional removal", () => {
+  const run = { card: "t_idle", kind: "full-access", runState: "waiting", actor: "human", reply: true, worktree: "/w/x", worktreeOwn: true, worktreePresence: "available", branch: "feat/x", chat: { id: "s1", state: "idle", reply: true } };
+  const item = track({ ahead: 0, run });
+  const row = { key: "run::t_idle:/r/forge", item, run, reply: "t_idle", requests: [] };
+  item.group = "needs";
+  assert.deepEqual(statusOf(item), { group: "needs", sub: "agent-idle" });
+  assert.match(trackFacts("needs", row).line, /Reply to continue, or choose Remove worktree/);
+  const action = rowAction({ key: "needs" }, row, here);
+  assert.equal(action.ask, "reply");
+  assert.deepEqual(action.remove, { kind: "remove", label: "Remove worktree" });
+  const remove = actsOf({ key: "needs" }, row, { here, up: true }).find((a) => a.label === "Remove worktree");
+  assert.deepEqual(remove, { label: "Remove worktree", post: "/next", fields: { key: row.key, repo: here.root, branch: "feat/x", step: "Remove worktree" }, nokey: true });
+  for (const status of ["idle", "done"]) {
+    item.agents = [{ mux: "relay", status }];
+    assert.ok(rowAction({ key: "needs" }, row, here).remove);
+  }
+  for (const status of ["working", "blocked", "unknown"]) {
+    item.agents = [{ status }];
+    assert.equal(rowAction({ key: "needs" }, row, here).remove, null);
+  }
+  item.agents = [];
+  for (const change of [{ dirty: true }, { pr: { number: 1 } }, { requests: [{}] }, { ahead: 1 }]) {
+    assert.equal(rowAction({ key: "needs" }, { ...row, item: { ...item, ...change } }, here).remove, null);
+  }
 });
