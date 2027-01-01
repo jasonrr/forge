@@ -268,3 +268,39 @@ def test_a_tap_reads_the_checks_of_a_sandboxed_run_only_with_the_rule(world, tap
     views = [a for a, _ in world.calls if a[:3] == ["gh", "pr", "view"]]
     assert any("statusCheckRollup" in a[-1] for a in views) is rule
     assert len(world.merge_calls()) == 1
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_an_approval_that_does_not_count_is_given_once_and_turns_the_button_off(world, tap, kind):
+    """Two reviews are required, or the login's review does not count: GitHub goes on asking for a review."""
+    world.review_effect = {}
+    rid = tap(kind=kind)
+    assert len(world.review_calls()) == 1 and "still BLOCKED" in state(rid)[1]
+    card = decisions.fresh(decisions.load(rid))
+    assert "review is missing" in decisions.unready(card, presence="available")["why"]
+    decisions.reading(card, world.pr)  # a later read of GitHub does not turn it on again
+    assert "review is missing" in decisions.unready(card, presence="available")["why"]
+    decisions.transition(card["id"], ("open",), "answered", answer={"action": "merge"})
+    decisions.execute(card["id"])
+    assert len(world.review_calls()) == 1 and world.merge_calls() == []
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"headRefOid": "b" * 40}, "stale: PR moved to bbbbbbb"),
+    ({"autoMergeRequest": {"enabledAt": "2026-12-31T00:00:00Z"}}, "changed while muster checked it"),
+    ({"statusCheckRollup": RUNNING}, "changed while muster checked it")])
+def test_a_change_while_the_rules_are_read_is_not_approved(world, tap, monkeypatch, change, why):
+    plain = core.run
+
+    def run(argv, env=None, timeout=300):
+        if "/rules/branches/" in argv[2]:
+            world.pr.update(change)
+        return plain(argv, env)
+    monkeypatch.setattr(core, "run", run)
+    rid = tap()
+    assert untouched(world) and why in state(rid)[1]
+
+
+def test_the_rules_are_read_for_the_whole_branch_name(world):
+    decisions.stale_dismissed("o/r", "release/a#1", {})
+    assert world.calls[-1][0][2] == "repos/o/r/rules/branches/release/a%231"

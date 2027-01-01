@@ -149,9 +149,9 @@ def merge_rule(run, pr_url, head, by="rule"):
     pr = decisions.view(pr_url, "mergeStateStatus,statusCheckRollup,reviewDecision", decisions.human_gh_env())
     if by == "orchestrator" and not pr.get("statusCheckRollup"):
         return "ask", "the pull request has no checks, so nothing shows the change works"
-    if config.review_on_tap(repo) and pr.get("reviewDecision") == "REVIEW_REQUIRED":  # only a person's tap approves
-        return "ask", "this repository requires a review, so it waits for your tap"
     word, why = checks(pr)
+    if word != "no" and config.review_on_tap(repo) and pr.get("reviewDecision") == "REVIEW_REQUIRED":
+        return "ask", "this repository requires a review, so it waits for your tap"  # only a person's tap approves
     if by == "orchestrator" and word == "green" and not any(
             c.get("conclusion") == "SUCCESS" or c.get("state") == "SUCCESS" for c in pr["statusCheckRollup"]):
         return "ask", "no check actually passed (every one was skipped or neutral), so nothing shows the change works"

@@ -325,7 +325,10 @@ With `review_rule` set to `on-tap`, your Merge tap gives that review first:
   It is pinned to the reviewed commit, and its text says it came from your Merge tap.
 - It approves only when the base branch's ruleset dismisses stale approvals on a push. Without that, an approval
   for one commit would let later commits merge with no tap, so the tap stops and says to turn it on.
-- It does not approve while auto-merge is on for the pull request, or when an agent answered the request.
+- It does not approve while auto-merge is on for the pull request, or when an agent answered the request. Muster
+  knows an agent only by its pane or relay: one in a plain terminal that runs `muster decisions answer` looks like
+  you.
+- It approves one commit once. If GitHub still asks for a review after that, the Merge button stays off.
 - When GitHub still blocks the merge after the review (changes were requested, a required check is missing, two
   reviews are needed), the tap stops and says so. The review stays on the pull request.
 

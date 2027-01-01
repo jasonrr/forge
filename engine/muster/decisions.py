@@ -18,6 +18,7 @@ import secrets
 import sys
 import time
 from pathlib import Path
+from urllib.parse import quote as quote_url
 
 from . import agent_inbox, config, core, events, launcher, multiplexers, orchestrator, progress, sendback, states
 from .sendback import DELIVERED
@@ -755,11 +756,15 @@ def reading(req, pr, now=None):
         review = release.review_only(run_of(req["run_card"])["repo"], pr)
     except (OSError, ValueError, KeyError, core.CommandError):  # CommandError: run_of found no run
         review = False
+    approved = checks_file(req).get("approved") == req["head"]  # by an earlier tap, and GitHub still wants a review
+    review = review and not approved
     if review:
         verdict = "green"
     got = {"head": req["head"], "result": {"green": "passed", "wait": "running"}.get(verdict, why), "verdict": verdict,
            "failed": failed[0] if failed else None, "at": now, "tried": now,
            "state": pr.get("mergeStateStatus"), "review": review, "waiting": bool(waiting)}
+    if approved:
+        got["approved"] = req["head"]
     core.save_json(checks_path(req), got)
     return checks_of(req)
 
@@ -1042,7 +1047,7 @@ def stale_dismissed(repo, base, env):
     """True when a ruleset on the base branch dismisses approving reviews on a push. Without it an approval given
     for one commit lets later commits merge with no tap, so approve() is never called. Classic branch protection
     is not read: it answers False. Raises core.CommandError, ValueError."""
-    rules = json.loads(core.run(["gh", "api", f"repos/{repo}/rules/branches/{base}"], env=env))
+    rules = json.loads(core.run(["gh", "api", f"repos/{repo}/rules/branches/{quote_url(base)}"], env=env))
     return any(r.get("type") == "pull_request"
                and (r.get("parameters") or {}).get("dismiss_stale_reviews_on_push") is True for r in rules)
 
@@ -1441,7 +1446,8 @@ def _merge_locked(req, boot):
         return
     # only a person's own tap approves, and never while GitHub would merge a later push by itself
     review = (not why and not by_rule and not core.agent_calling() and not req.get("agent_answered")
-              and not pr.get("autoMergeRequest") and release.review_only(run["repo"], pr))
+              and not pr.get("autoMergeRequest") and release.review_only(run["repo"], pr)
+              and checks_file(req).get("approved") != head)  # one approval for a commit: a second would not help
     if not why and not review and pr.get("mergeStateStatus") not in MERGEABLE:
         if waits and pr.get("mergeStateStatus") in release.WAITS:  # GitHub still works it out, as release.checks reads
             rewait(req, f"GitHub's merge state is no longer {pr.get('mergeStateStatus')}")
@@ -1479,15 +1485,22 @@ def _merge_locked(req, boot):
     stopping.check(req["run_card"])
     if review:  # approve once, then judge the pull request again from fresh reads
         try:
-            dismissed = stale_dismissed(run["repo"], pr["baseRefName"], env)
-            if dismissed:
-                approve(run["repo"], req["pr"], head, pr)
+            if not stale_dismissed(run["repo"], pr["baseRefName"], env):
+                stop(f"review_rule needs GitHub to dismiss stale approvals on a push to {pr['baseRefName']}: turn that "
+                     "on in its ruleset", refused=True)
+                return
+            pr = view(req["pr"], fields, env)  # the checks above took time: a push or auto-merge meanwhile
+            code, why = refusal(run, req["pr"], pr, head)
+            if why:
+                stop(why, code=code)
+                return
+            if pr.get("autoMergeRequest") or not release.review_only(run["repo"], pr):
+                stop("the pull request changed while muster checked it, so it was not approved", refused=True)
+                return
+            approve(run["repo"], req["pr"], head, pr)
+            core.save_json(checks_path(req), {**checks_file(req), "approved": head})
         except (OSError, ValueError, core.CommandError) as caught:
             stop((str(caught).strip().splitlines() or ["the approving review failed"])[-1], refused=True)
-            return
-        if not dismissed:
-            stop(f"review_rule needs GitHub to dismiss stale approvals on a push to {pr['baseRefName']}: turn that on "
-                 "in its ruleset", refused=True)
             return
         after = read_error = None
         for attempt in range(READBACK_TRIES):
@@ -1513,6 +1526,7 @@ def _merge_locked(req, boot):
                 retap(req)
                 return
             if merge_state not in MERGEABLE:
+                reading(req, after)  # the new card's button shows this at once
                 stop(f"it was approved, and the merge state is still {merge_state}", refused=True)
                 return
             stopping.check(req["run_card"])
