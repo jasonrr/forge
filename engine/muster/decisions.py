@@ -793,7 +793,7 @@ def save_check_try(req, now):
     if max(saved.get("at", 0), saved.get("tried", 0)) > now:
         return  # another read finished while this one was waiting
     if saved.get("head") != req["head"]:
-        saved = {"head": req["head"]}
+        saved = {"head": req["head"], **({"approved": req["head"]} if saved.get("approved") == req["head"] else {})}
     try:
         core.save_json(checks_path(req), {**saved, "tried": int(now)})
     except OSError as caught:

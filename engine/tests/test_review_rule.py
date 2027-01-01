@@ -304,3 +304,11 @@ def test_a_change_while_the_rules_are_read_is_not_approved(world, tap, monkeypat
 def test_the_rules_are_read_for_the_whole_branch_name(world):
     decisions.stale_dismissed("o/r", "release/a#1", {})
     assert world.calls[-1][0][2] == "repos/o/r/rules/branches/release/a%231"
+
+
+def test_a_failed_read_of_github_keeps_the_mark_of_the_approval(world, tap):
+    world.review_effect = {"mergeStateStatus": "UNKNOWN"}  # the tap ends with no reading saved for this head
+    card = decisions.load(tap())
+    decisions.save_check_try(card, 2e9)
+    got = decisions.checks_file(card)
+    assert got["approved"] == got["head"] == HEAD and got["tried"] == 2e9
