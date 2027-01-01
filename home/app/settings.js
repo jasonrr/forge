@@ -13,7 +13,7 @@ const approvals = {
   auto: "You approve the design. The agent makes routine decisions and waits for you to merge.",
   yolo: "You approve the design. The agent makes routine decisions and merges the pull request once tests and review pass.",
 };
-const policy = ["merge_rule", "merge_paths", "deploy_branch", "release_rule", "live_check", "rollback_rule"];
+const policy = ["merge_rule", "merge_paths", "review_rule", "deploy_branch", "release_rule", "live_check", "rollback_rule"];
 const url = (params) => "/settings?" + new URLSearchParams(params);
 const repoUrl = (repo, tab = "hooks") => url({ repo, tab });
 const last = (path) => path.split("/").pop();
@@ -236,6 +236,7 @@ function repoFields(tab, state, item, v, edit, path) {
     <h2>Merging sandboxed work</h2>
     ${f("merge_rule", "Merge a pull request", "Automatic merges require a complete review with no major findings, passing checks and a recommendation to merge. Otherwise Forge asks you.", { "": "Ask me", "by-itself": "Automatically for allowed paths" })}
     ${f("merge_paths", "Paths eligible for automatic merge", "All changed files must match. Separate paths with commas. End folder names with a slash. Avoid allowing workflow changes under .github/.")}
+    ${f("review_rule", "Approve on the Merge tap", "For a repository that requires a review. Your Merge tap approves with the login that did not write the pull request, then merges. Needs a bot login.", { "": "Never", "on-tap": "On my Merge tap" })}
     <h2>Releasing merged work</h2>
     ${f("deploy_branch", "Deploy branch", "Choose an existing branch. Leave blank if Forge shouldn’t manage releases.")}
     ${v.deploy_branch && v.deploy_branch === item.base && note("This repo deploys from " + item.base + ". Merging releases the change immediately.")}
@@ -249,6 +250,7 @@ const titleOf = (key) => names[key] || key[0].toUpperCase() + key.slice(1).repla
 function display(key, value) {
   if (Array.isArray(value)) return value.map((v) => v.login ? v.login + " · " + (v.label || "automatic-approval") + " · " + v.repos.join(", ") : v.url ? v.name + " · " + v.url : v).join("\n") || "None";
   const labels = { mode: modes, agent_kind: agents, multiplexer: { ...multiplexers, "herdr-app": "Terminal" }, "build-with": { "full-access": "Full access", sandboxed: "Sandboxed" } };
+  if (key === "review_rule") return value === "on-tap" ? "On my Merge tap" : "Never";
   return labels[key]?.[value] || (key.endsWith("_rule") && ({ "by-itself": "Automatically", never: "Never", "": "Ask me" })[value]) || value || "Use the default";
 }
 function valuesFor(state, action, item, repo) {
@@ -257,7 +259,7 @@ function valuesFor(state, action, item, repo) {
   if (action === "general") return { ...state.values, branch_prefix: state.values.branch_prefix === defaultPrefix ? "" : state.values.branch_prefix };
   const read = (k) => state.values[k]?.find((s) => s.toLowerCase().startsWith(item.slug.toLowerCase() + "="))?.slice(item.slug.length + 1).trim() || "";
   if (action === "checkout") return { path: item.path, base: item.base || "", role_prepare: read("role_prepare"), reviewer_model: read("reviewer_model") };
-  return Object.fromEntries(policy.map((k) => [k, k.endsWith("_rule") && read(k) === "ask-me" ? "" : read(k)]));
+  return Object.fromEntries(policy.map((k) => [k, k.endsWith("_rule") && read(k) === (k === "review_rule" ? "never" : "ask-me") ? "" : read(k)]));
 }
 async function api(path, data) {
   try {
