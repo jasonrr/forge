@@ -186,6 +186,8 @@ const loadTrack = async (auto = false) => {
   if (n < appliedT || which() !== at) return;
   appliedT = n;
   if (r.status === 404) return update({ gone: true, track: null, pendingTrack: null, lostTrack: false }); // its page says so; what was typed on it is kept, and shown there
+  // Old Overview addresses return to Chat in a narrow track; a wide explicit link still opens Overview.
+  if (data.place.tab === "overview" && data.chat?.id && (document.querySelector(".track")?.clientWidth ?? (frameOf(state.route, innerWidth) === "peek" ? 410 : innerWidth)) < 860) { go(toTab(state.route, "chat"), true); return; }
   if (tab === undefined) {
     const route = toTab(state.route, data.place.tab, edit);
     history.replaceState(history.state, "", hrefOf(route) + location.hash);
