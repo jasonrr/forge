@@ -208,7 +208,7 @@ export const WHERE_DATA = {
   "not known": { home: "unknown", backlog: "noissues", done: "unknown" }, // a source failed (countKnown is false)
   "nothing to show": { home: null, backlog: "noissues", done: "nodone" },
   rows: { home: null, backlog: null, done: null },
-  "another machine cannot be read": { home: "unknown", backlog: "noissues", done: "unknown" }, // nothing here, and its work is not known
+  "another machine cannot be read": { home: null, backlog: "noissues", done: "nodone" }, // this machine is read: the texts name it (partial)
   "only another machine has work": { home: null, backlog: "norepos", done: null }, // no repository here, rows of a machine
 };
 
