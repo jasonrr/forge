@@ -43,3 +43,8 @@ The change is in `logic.js`, the places in `views.js` that draw a count, `WHERE_
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 6d51295d — deviation: the hover text is "Counts may leave out work of mbp-dev", because kept old rows are counted; on a phone a long repository name is cut sooner beside "Idle on this machine" — not fixed: none
+- review commit 5189d905 — deviation: a heading with no folder here says "Can't tell" only when all its rows are of other machines; the unread machine has a layout walk of its own, because a Refresh in the seeded Home ends in a failed local read — not fixed: none
