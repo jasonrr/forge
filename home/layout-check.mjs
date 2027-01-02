@@ -437,7 +437,7 @@ async function main() {
   if (shots) mkdirSync(shots, { recursive: true });
   const lines = [];
   if (part !== "interactions") await check(chrome, layout);
-  if (part !== "layout") { await check(chrome, assistantWalk); await check(chrome, interactions); await check(chrome, settingsWalk); await check(chrome, machinesWalk); }
+  if (part !== "layout") { await check(chrome, assistantWalk); await check(chrome, interactions); await check(chrome, settingsWalk); await check(chrome, machinesWalk); await check(chrome, unreadWalk); }
   for (const l of new Set(lines)) console.log(l);
   return lines.length ? 1 : 0;
 
@@ -672,10 +672,13 @@ async function main() {
       for (const { method, params: p } of events) if (method === "Runtime.exceptionThrown") lines.push(what + "script: " + p.exceptionDetails.exception?.description);
       if (shots) writeFileSync(join(shots, ("machine " + width + " " + path).replace(/[^\w]+/g, "-") + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     }
-    // A linked machine that is not read in full: the headings name this machine, and the longer text neither is cut nor pushes Start work out of its line.
+    seeded.hooks.machine = null;
+  }
+
+  // A linked machine that is not read in full: the headings name this machine, and the longer text neither is cut nor pushes Start work out of its line.
+  // A walk of its own, with a new server: that keeps a machine's last read for 15 s, and a Refresh here ends in a failed read of this machine (gh is a fake that fails).
+  async function unreadWalk({ seeded, base, events, send, run, until, settle }) {
     seeded.hooks.machine = { loaded: true, countKnown: false, warns: ["a read failed"], repos: [], lanes: [] };
-    await run("document.querySelector(\"form[action='/refresh'] button\").click()"); // the server keeps a machine's last read for 15 s
-    await until("!!document.querySelector('.hwarn[data-machine]')", 7000);
     for (const [width, path] of [[390, "/"], [1280, "/"], [1280, "/?view=floor"]]) {
       const what = "machine not read " + width + " " + path + ": ";
       await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 900 });
@@ -691,7 +694,6 @@ async function main() {
       if (shots) await run("[...document.querySelectorAll('.hcnt')].find((c) => c.textContent === 'Idle on this machine')?.scrollIntoView({ block: 'center' })"); // the picture is of the text it is about
       if (shots) writeFileSync(join(shots, ("machine unread " + width + " " + path).replace(/[^\w]+/g, "-") + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     }
-    seeded.hooks.machine = null;
   }
 
   async function settingsWalk({ seeded, asks, base, send, run, until }) {

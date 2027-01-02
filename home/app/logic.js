@@ -298,7 +298,7 @@ const byRepo = (rows, repos, needs, why, here) => { // idle: what a heading with
   const known = new Set(repos.map((r) => r.root)), other = rows.filter((r) => !known.has(r.t.repo?.root)), names = [...new Set(other.map((r) => r.t.repo?.label ?? "No repo"))];
   return [...repos.map((r) => ({ key: r.root, root: r.root, label: r.label, icon: r.icon, rows: ranked(rows.filter((x) => x.t.repo?.root === r.root)) })),
     ...names.map((label) => ({ key: "other:" + label, root: null, label, icon: null, rows: ranked(other.filter((r) => (r.t.repo?.label ?? "No repo") === label)) }))].filter((g) => g.rows.length || !needs)
-    .map((g) => ({ ...g, needs: g.rows.filter(needsMe).length, working: g.rows.filter(atWork).length, idle: why !== null || (here && !g.root) ? "Can't tell" : here ? "Idle on this machine" : "Idle" })); // no root: that repository is not on this machine
+    .map((g) => ({ ...g, needs: g.rows.filter(needsMe).length, working: g.rows.filter(atWork).length, idle: why !== null || (here && !g.root && g.rows.every((r) => r.machine)) ? "Can't tell" : here ? "Idle on this machine" : "Idle" })); // rows of other machines only, and no root: that repository is not on this machine
 };
 
 // What the list of a view shows: { kind: "rows", groups } or one empty state, { kind, title, text?, act? }. The one place that decides it, so a page is never blank.

@@ -700,6 +700,8 @@ test("a heading of a repository that is not here says Can't tell while a machine
   const idle = FAR("idle", { lane: "flight", machine: "other", t: T("idle", null, { repo: { root: null, label: "far", icon: "box" } }) });
   const says = (m) => screenOf(AT, { home: HOME([], { machines: [{ name: "mini", why: null, note: null, old: false, at: null, reading: false, rows: [], ...m }, { name: "other", why: null, note: null, old: false, at: null, reading: false, rows: [idle] }] }) }).groups.find((g) => g.label === "far").idle;
   assert.deepEqual([says({ why: "x." }), says({})], ["Can't tell", "Idle"]);
+  const own = farHome([], { why: "x." }, { lanes: [{ key: "flight", rows: [ROW(T("idle", null, { repo: null }), { key: "own" })] }] }); // a row of this machine with no repository folder
+  assert.equal(screenOf(AT, { home: own }).groups.find((g) => g.label === "No repo").idle, "Idle on this machine");
 });
 
 test("pending checks block a recommended merge and distinguish review actions", () => {
