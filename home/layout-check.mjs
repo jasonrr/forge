@@ -1688,6 +1688,9 @@ async function main() {
     await send("Emulation.setFocusEmulationEnabled", { enabled: false });
     // A legacy Overview address resolves both on entry and on resizing a wide track.
     await size(1280, 800); await go("/track?path=/w/feat-x&tab=overview", "!!document.querySelector('.t-overview.has-chat')");
+    // A failed refresh leaves the last track visible and must not block the resize redirect.
+    await run(`window.__trackFetch = window.fetch; window.__failedTrack = false; window.fetch = (url, opts) => { if (String(url).startsWith('/api/track?')) { window.fetch = window.__trackFetch; window.__failedTrack = true; return Promise.reject(new Error('offline')); } return window.__trackFetch(url, opts); }`);
+    await seeded.hooks.onChange(); await sure("track refresh failed", "window.__failedTrack && !!document.querySelector('.t-overview.has-chat')");
     await size(390, 800); await sure("wide Overview returns to Chat when narrow", "new URLSearchParams(location.search).get('tab') === 'chat' && !!document.querySelector('.t-chat')");
     await go("/track?path=/w/feat-x&tab=overview", "new URLSearchParams(location.search).get('tab') === 'chat' && !!document.querySelector('.t-chat')");
     await go("/track?path=/w/bare&tab=overview", "!!document.querySelector('.t-overview:not(.has-chat)')");

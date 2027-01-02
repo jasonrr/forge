@@ -841,7 +841,7 @@ function App() {
     addEventListener("resize", () => requestAnimationFrame(() => {
       restoreHiddenSearch();
       const open = openNow(), track = root.querySelector(".track");
-      if (state.route.page !== "start" && open?.tab === "overview" && state.track?.place.tab === "overview" && open.path === state.track.place.track && state.track.chat?.id && askedT === appliedT && track?.clientWidth < 860) { go(toTab(state.route, "chat"), true); return; }
+      if (state.route.page !== "start" && open?.tab === "overview" && state.track?.place.tab === "overview" && open.path === state.track.place.track && state.track.chat?.id && track?.clientWidth < 860) { go(toTab(state.route, "chat"), true); return; }
       if (state.shortcuts) update({ shortcuts: shortcutActions() });
       const picker = root.querySelector(".hpicker[open]");
       if (picker?.id === "controls" && innerWidth >= 640) return picker.close();
