@@ -186,6 +186,8 @@ const loadTrack = async (auto = false) => {
   if (n < appliedT || which() !== at) return;
   appliedT = n;
   if (r.status === 404) return update({ gone: true, track: null, pendingTrack: null, lostTrack: false }); // its page says so; what was typed on it is kept, and shown there
+  // Old Overview addresses return to Chat in a narrow track; a wide explicit link still opens Overview.
+  if (data.place.tab === "overview" && data.chat?.id && (document.querySelector(".track")?.clientWidth ?? (frameOf(state.route, innerWidth) === "peek" ? 410 : innerWidth)) < 860) { go(toTab(state.route, "chat"), true); return; }
   if (tab === undefined) {
     const route = toTab(state.route, data.place.tab, edit);
     history.replaceState(history.state, "", hrefOf(route) + location.hash);
@@ -592,7 +594,7 @@ const onClick = (e) => {
 };
 
 const visible = (selector) => [...root.querySelectorAll(selector)].find((el) => el.checkVisibility());
-const shortcutActions = () => ({ search: !!searchInput(), list: !!visible(".hmain") && !!rowEls().length, peek: !!visible(".hmain") && rowEls().some((row) => (row.dataset.href || row.querySelector("a.htt, a.hti"))), tabs: !!visible('[role=tab][aria-selected=true]'), full: !!visible('.track a[title="Open full page"]'), view: !!visible('[data-flip=View] .hsw'), group: !!visible('[data-flip=Group] .hsw'), theme: true, rail: !!visible('[data-rail-to]:not(:disabled)') });
+const shortcutActions = () => ({ search: !!searchInput(), list: !!visible(".hmain") && !!rowEls().length, peek: !!visible(".hmain") && rowEls().some((row) => (row.dataset.href || row.querySelector("a.htt, a.hti"))), tabs: !!visible('[role=tab][tabindex="0"]'), full: !!visible('.track a[title="Open full page"]'), view: !!visible('[data-flip=View] .hsw'), group: !!visible('[data-flip=Group] .hsw'), theme: true, rail: !!visible('[data-rail-to]:not(:disabled)') });
 const openShortcuts = (from) => {
   if (dialogOn(state)) return;
   opener = from;
@@ -668,7 +670,8 @@ const onKey = (e) => {
   const cur = root.querySelector(".cur"), rows = rowsNow(), reading = !!at(".track") || (!rows.length && !!openNow()), typing = !!at("input, textarea, select, [contenteditable]"); // a track that is alone has the keys wherever the focus is. A field keeps its keys, and Escape leaves it, but not the search box
   if (e.key === "Escape" && reading && !typing && !toast && state.track) {
     const target = state.track.chat?.id ? "chat" : "overview";
-    if (state.track.place.tab !== target) { e.preventDefault(); go(toTab(baseOf(state.route), target)); return; }
+    // The address changes before the new sheet arrives. Escape cancels that navigation too.
+    if ((openNow()?.tab ?? state.track.place.tab) !== target) { e.preventDefault(); go(toTab(baseOf(state.route), target)); return; }
   }
   const chat = state.route.page === "assistant" || reading && state.track?.chat?.assistant && state.track.pane.kind === "chat";
   const r = homeKey(e.key, rows, cur?.dataset.row ?? null, { held: e.repeat, toast: !!toast, inside: !!at(".hopen, .track"), reading, typing, open: !!root.querySelector(".hopen"), track: !!openNow(), chat });
@@ -681,7 +684,7 @@ const onKey = (e) => {
   if (r.act === "search") focusSearch();
   if (r.act === "help") openShortcuts(document.activeElement);
   if (["home", "backlog", "done"].includes(r.act)) (visible(`[data-view=${r.act}]`) ?? root.querySelector(`[data-view=${r.act}]`))?.click();
-  if (r.act === "previousTab" || r.act === "nextTab") { const tab = root.querySelector('[role=tab][aria-selected=true]'); if (tab) moveTab(tab, r.act === "previousTab" ? -1 : 1); }
+  if (r.act === "previousTab" || r.act === "nextTab") { const selected = visible('[role=tab][aria-selected=true]'), tab = selected ?? visible('[role=tab][tabindex="0"]'); if (tab) moveTab(tab, selected ? (r.act === "previousTab" ? -1 : 1) : (r.act === "previousTab" ? "last" : "first")); }
   if (r.act === "full") visible('.track a[title="Open full page"]')?.click();
   if (r.act === "group") visible('[data-flip=Group] .hsw')?.click();
   if (r.act === "theme") setTheme(themeNow() === "dark" ? "light" : "dark");
@@ -838,6 +841,8 @@ function App() {
     root.addEventListener("focusout", (e) => { rememberChatFocus(e.target); if (e.target.matches(".hsearch [name=q]")) delete e.target.dataset.typing; });
     addEventListener("resize", () => requestAnimationFrame(() => {
       restoreHiddenSearch();
+      const open = openNow(), track = root.querySelector(".track");
+      if (state.route.page !== "start" && open?.tab === "overview" && state.track?.place.tab === "overview" && open.path === state.track.place.track && state.track.chat?.id && track?.clientWidth < 860) { go(toTab(state.route, "chat"), true); return; }
       if (state.shortcuts) update({ shortcuts: shortcutActions() });
       const picker = root.querySelector(".hpicker[open]");
       if (picker?.id === "controls" && innerWidth >= 640) return picker.close();

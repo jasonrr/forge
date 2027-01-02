@@ -34,7 +34,7 @@ Chat cards: `.paper` gives every card its padding, and a kind may set another. T
 
 Settings keeps the section rail and the current article independently scrollable. At 760 px and below a native menu in the header replaces the rail, repository tabs wrap, and fields move under their labels. The layout check exercises the light and dark themes, section widths, keyboard editing, stale saves and first setup through the selected repo in Start work.
 
-Track uses the approved compact layout in `docs/decisions/2026-12-28-compact-track.md`: 330 px Overview at 860 px track width, labeled bottom navigation and scrollable sheets below it, with the question after Chat or first without it.
+Track uses the approved compact layout in `docs/decisions/2026-12-28-compact-track.md`: 330 px Overview at 860 px track width, labeled bottom navigation and scrollable sheets below it, with the question after Chat or first without it. Below 860 px, the Working activity graph occupies 75% of its available header space; the status details remain expandable.
 
 The Home and Settings viewport grids apply the top safe-area inset once at every width, including the rail. Zero inset leaves their ordinary spacing intact.
 

@@ -985,8 +985,27 @@ const isClass = (list, c) => list.filter((n) => String(n.props.class ?? "").spli
 
 test("Track: the navigation has labeled icons and omits unavailable Chat", async () => {
   const data = await trackData(), links = under(one(trackTree(data), "nav", "tabs")).filter((n) => n.tag === "a");
-  assert.deepEqual(links.map(txt), ["Overview", "Design", "Plan", "PR", "Terminal"]);
+  assert.deepEqual(links.map(txt), ["Design", "Plan", "PR", "Terminal"]);
   for (const link of links) assert.equal(under(link).filter((n) => n.tag === "svg").length, 1);
+});
+
+test("Track: activity replaces only a working status when data exists", async () => {
+  const data = await trackData(), activity = { step: 300, end: 1700000000, tools: Array(24).fill(1), failed: Array(24).fill(0), waiting: Array(24).fill(0), commits: Array(24).fill(0) };
+  const draw = (group, a) => trackTree({ ...data, t: { ...data.t, activity: a, status: { ...data.t.status, group } } });
+  const work = draw("work", activity), graph = one(work, "div", "tactivity");
+  assert.ok(isClass(work, "tln").length, "status details stay available");
+  assert.match(under(graph).find((n) => n.props.role === "group").props["aria-label"], /^Working\. Last 2 hours:/);
+  assert.equal(under(graph).filter((n) => n.tag === "i").length, 24);
+  assert.equal(under(graph).find((n) => n.tag === "svg").props.preserveAspectRatio, "xMinYMax meet");
+  for (const [group, a] of [["work", null], ["needs", activity], ["done", activity], ["stuck", activity]]) assert.equal(isClass(draw(group, a), "tactivity").length, 0, group);
+  const idle = trackTree({ ...data, t: { ...data.t, activity, status: { ...data.t.status, group: "work", sub: "agent-idle" } } });
+  assert.equal(isClass(idle, "tactivity").length, 0, "agent idle retains its label");
+});
+
+test("Track: card return keeps a keyboard entry when no tab is selected", async () => {
+  const data = await trackData({ tab: "overview" }), tabs = under(one(trackTree(data), "nav", "tabs")).filter((n) => n.tag === "a");
+  assert.equal(tabs.filter((n) => n.props["aria-selected"] === "true").length, 0);
+  assert.deepEqual(tabs.filter((n) => n.props.tabindex === "0").map(txt), ["Design"]);
 });
 
 test("Track: document and terminal sheets can expand and return to Overview", async () => {
@@ -1056,7 +1075,7 @@ test("Track: the header and labeled navigation preserve the track's places", asy
   assert.equal(txt(one(head, "span", "tcount")), "Build 1/2");
   const tabs = one(list, "nav", "tabs");
   assert.equal(tabs.props.role, "tablist");
-  assert.deepEqual(tabs.kids.map((n) => [n.tag, txt(n), n.props.href, n.props.role, n.props["aria-selected"], n.props.tabindex]), [["Overview", "overview"], ["Design", "design"], ["Plan", "plan"], ["PR", "pr"], ["Terminal", "terminal"]].map(([t, key]) => ["a", t, at(key), "tab", key === "design" ? "true" : "false", key === "design" ? "0" : "-1"]));
+  assert.deepEqual(tabs.kids.map((n) => [n.tag, txt(n), n.props.href, n.props.role, n.props["aria-selected"], n.props.tabindex]), [["Design", "design"], ["Plan", "plan"], ["PR", "pr"], ["Terminal", "terminal"]].map(([t, key]) => ["a", t, at(key), "tab", key === "design" ? "true" : "false", key === "design" ? "0" : "-1"]));
   assert.equal(list.find((n) => n.props.role === "tabpanel").props["aria-label"], "Design");
   assert.match(one(pane(list), "div", "doc").props.dangerouslySetInnerHTML.__html, /<h1>The design<\/h1>/);
   assert.ok(pane(trackTree(await trackData())).some((n) => n.tag === "a" && txt(n) === "Edit" && n.props.href === at("design") + "&edit=1"));
@@ -1112,7 +1131,7 @@ test("Track: one component in two frames: beside the list it is no main, its lin
   const data = await trackData(), route = routeOf("/?group=status&peek=%2Fw%2Ffeat-x&tab=design"), list = trackTree(data, { route, frame: "peek" }), box = isClass(list, "track")[0], links = Object.fromEntries(under(one(list, "header", "thd")).filter((n) => n.tag === "a").map((n) => [n.props["aria-label"], n.props.href]));
   assert.deepEqual([box.tag, box.props.role, one(list, "h2", "ttt") && 1], ["section", "complementary", 1]);
   assert.deepEqual(links, { "Open full page": at("design"), Close: "/?group=status" });
-  assert.deepEqual(one(list, "nav", "tabs").kids.map((n) => routeOf(n.props.href).params), ["overview", "design", "plan", "pr", "terminal"].map((tab) => ({ group: "status", peek: "/w/feat-x", tab })));
+  assert.deepEqual(one(list, "nav", "tabs").kids.map((n) => routeOf(n.props.href).params), ["design", "plan", "pr", "terminal"].map((tab) => ({ group: "status", peek: "/w/feat-x", tab })));
 });
 
 test("Track: the Design tab draws the Edit button, then each mockup (a locked frame for HTML, the markdown, or why it cannot be read), then the design", async () => {
@@ -1767,7 +1786,7 @@ test("Track: content markers use availability, explicit phases and running check
   const state = { ...d.rail.state, tone: "work", phase: "Designing", pr: { ...d.rail.state.pr, checks: { passed: 1, failed: 1, running: 1 } } };
   const data = { ...d, t: { ...d.t, phase: { word: "Designing" } }, rail: { ...d.rail, state }, tabs: d.tabs.map(t => t.key === "design" ? { ...t, empty: true } : t) };
   const tabs = under(one(trackTree({ ...data, chat: { id: "chat" } }), "nav", "tabs")).filter(n => n.tag === "a");
-  assert.deepEqual(tabs.map(txt), ["Chat", "Overview", "Design", "Plan", "PR", "Terminal"]);
+  assert.deepEqual(tabs.map(txt), ["Chat", "Design", "Plan", "PR", "Terminal"]);
   assert.deepEqual(tabs.filter(n => n.props["data-content"]).map(n => [n.props["data-content"], n.props["data-empty"], n.props["data-active"]]), [["design", "true", "true"], ["plan", "false", "false"], ["pr", "false", "true"]]);
   const rows = links(data);
   for (const link of [...rows, ...tabs.filter(n => n.props["data-content"])]) assert.equal(isClass(under(link), "content-status").length, 1);

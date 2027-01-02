@@ -1,4 +1,5 @@
 # Show available and active work on Track
+> Superseded in part (2027-01-01): [Mobile and Peek activity](2027-01-01-mobile-peek-activity.md) removes Overview from narrow navigation and puts activity in the Working row. The wide sidebar stays.
 
 ## Problem
 
