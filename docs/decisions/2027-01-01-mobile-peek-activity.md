@@ -21,3 +21,7 @@ Skip a separate activity sheet and toggle. The header already folds when reading
 ## Open questions
 
 None. Jason approved the revised previews.
+
+## Deviations
+
+- T1 commits 15862bf2, 913dc00f, 6311fe82, 2030b9b6 and eccc6ed0 — deviation: long status text wraps below the activity row so the graph stays visible. The card uses the existing track actions when Chat is unavailable. No outstanding implementation findings.
