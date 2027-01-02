@@ -689,6 +689,7 @@ test("with a machine that is not read, each count with a plus says what it may l
   assert.deepEqual(picks, ["All repos, 0+ working, 0+ need you", "a, 0+ working, 0+ need you", "b, 0+ working, 0+ need you"]);
   const busy = page({}, { home: farHome([], { why: "x." }, { lanes: [{ key: "flight", rows: [ROW(T("work"), { key: "w" })] }] }) });
   assert.equal(busy.find((n) => n.props["data-repo"] === "a").props["aria-label"], "a, 1+ working, 0+ need you");
+  assert.equal(txt(one(walk(busy.find((n) => n.props["data-repo"] === "a").kids), "gr")), "1+");
   // The rail's and the phone bar's numbers, the result line and the Needs you link.
   assert.deepEqual([...new Set(titled(list).map((n) => n.props.class))].filter((c) => c !== "hchoice").sort(), ["hneeds", "hresult", "num"]);
   assert.equal(titled(list).filter((n) => has(n, "num")).length, 4); // Home and Done in both bars: the Backlog's number has no plus
