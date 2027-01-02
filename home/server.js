@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE, MUSTER, MOCK_MAX } from "./load.js";
 import { nodeAdapter, run } from "./adapter.js";
 import { settings, multiplexerOf } from "./settings.js";
+import { listModels } from "./model-list.js";
 import { installedArgs, saveInstalled } from "./service-settings.js";
 import { makeUpdate, startedByLaunchd } from "./update.js";
 import { follow } from "./watch.js";
@@ -184,7 +185,7 @@ const MANIFEST = { id: "/", start_url: "/", display: "standalone", icons: [
   { src: "/app/icon.png", sizes: "512x512", type: "image/png" },
   { src: "/app/icon-full.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
 ] };
-export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null, service = {}, repositories, probePort, readHome = fetchHome, readTerminal = () => "", push = null, waiting = waitingOf(A.exec) }) {
+export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir, update = null, service = {}, repositories, probePort, readHome = fetchHome, readTerminal = () => "", push = null, waiting = waitingOf(A.exec), modelList = listModels }) {
   const machine = service.name || hostname();
   const manifest = JSON.stringify({ ...MANIFEST, name: `${machine} · Forge`, short_name: machine.split(".")[0] });
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
@@ -724,6 +725,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return method === "GET" ? review() : act(review, (text) => ({ status: 200, body: releasePage({ title: "Settings", said: { text }, back: other + "/settings" }) }));
     }
     if (release) return releaseApp(req);
+    if (method === "GET" && path === "/api/settings/models") {
+      let data;
+      try { data = { models: await modelList(query.get("kind")) }; } catch { data = { error: "Models could not be read. Enter a model yourself." }; }
+      return { status: 200, headers: JSON_HEAD, body: JSON.stringify(data) };
+    }
     if ((method === "GET" && ["/api/settings", "/api/settings/repo"].includes(path)) || (method === "POST" && path === "/settings")) {
       const json = (data) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(data) });
       const run = async () => {

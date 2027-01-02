@@ -384,3 +384,13 @@ test('a failed shared review lenses read cannot fall back to personal text', asy
   A.exec = (cmd, args, opts) => cmd === 'git' && args[0] === 'show' ? { code: 1 } : exec(cmd, args, opts);
   await assert.rejects(api.read(root));
 });
+
+test('model selectors with nested providers and aliases round trip', async (t) => {
+  const { root, api } = await fixture(t);
+  const before = await api.read(root);
+  const values = { 'pi-models': 'opus=openrouter/~anthropic/claude-opus-latest', 'omp-models': 'sonnet=openrouter/vendor/model' };
+  await api.save({ path: root, version: before.version, values, share: false });
+  const after = await api.read(root);
+  assert.equal(after.values['pi-models'], values['pi-models']);
+  assert.equal(after.values['omp-models'], values['omp-models']);
+});

@@ -11,6 +11,8 @@ const missing = async (path) => { try { return await readFile(path, 'utf8'); } c
 const exists = async (path) => { try { return await lstat(path); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 const slugPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
+export const validModel = (kind, value) => /^[A-Za-z0-9_.:~-]+(?:\/[A-Za-z0-9_.:~-]+)*$/.test(value) && (kind === 'codex' || value.includes('/'));
+
 function validate(values) {
   if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('Invalid settings.');
   for (const [key, value] of Object.entries(values)) {
@@ -21,8 +23,8 @@ function validate(values) {
     if (key.endsWith('-models') && value) {
       const entries = value.split(/\s+/), seen = new Set();
       for (const entry of entries) {
-        const match = /^(haiku|sonnet|opus|fable)=([A-Za-z0-9_.:/-]+)$/.exec(entry);
-        if (!match || seen.has(match[1]) || (key !== 'codex-models' && !/^[^/]+\/[^/]+$/.test(match[2]))) throw new Error(`Invalid ${key}.`);
+        const match = /^(haiku|sonnet|opus|fable)=(.+)$/.exec(entry);
+        if (!match || seen.has(match[1]) || !validModel(key.slice(0, -7), match[2])) throw new Error(`Invalid ${key}.`);
         seen.add(match[1]);
       }
     }
