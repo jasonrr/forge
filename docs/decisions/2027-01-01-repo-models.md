@@ -34,3 +34,4 @@ None.
 ## Deviations
 
 - T1 commit 3f8db7a0 — deviation: accept nested provider IDs and tilde aliases returned by the installed harnesses — not fixed: none
+- T2 commit 2f8017a3 — deviation: 931e198c and follow-ups 68308ca2 and 26adbb7b include access transitions and browser fixture isolation — not fixed: none
