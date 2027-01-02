@@ -1080,7 +1080,10 @@ async function main() {
     // Open Plan over Chat, then return without losing its draft.
     await size(421, 760); await go(chat9, "!!document.querySelector('.chatbox')");
     await run("document.querySelector('.entry textarea').value = 'A draft kept across sheets'; document.querySelector('.entry textarea').dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.tabs a[href*=plan]').click()");
-    await sure("Plan over Chat", "!!document.querySelector('.t-plan .chatheld')");
+    await sure("Plan over Chat", "!!document.querySelector('.t-plan .chatheld') && !!document.querySelector('.tft textarea')");
+    await run("document.querySelector('.tft textarea').focus()"); await settle();
+    if (!(await run("document.activeElement.matches('.tft textarea') && getComputedStyle(document.activeElement).outlineStyle === 'none' && getComputedStyle(document.activeElement).borderWidth === '0px'"))) lines.push("Plan has a box inside the focused reply field");
+    if (await run("document.querySelector('.tft a')?.checkVisibility()")) lines.push("Plan repeats the Chat tab beside Send");
     await run("document.querySelector('.tsheethead a[aria-label=Close]').click()");
     await sure("return to Chat with draft", "document.querySelector('.t-chat .entry textarea')?.value === 'A draft kept across sheets'");
     // beside: in the peek, the narrowest box of a wide window. The meta is a terminal chat's longest usual one: the relay of the seed has a short one.
@@ -1675,16 +1678,26 @@ async function main() {
         const w = wrap.getBoundingClientRect(), g = graph.getBoundingClientRect();
         if (!graph.checkVisibility() || Math.abs(g.width / w.width - .75) > .02) return 'graph width or visibility';
         if (!graph.getAttribute('aria-label').startsWith('Working.')) return 'missing accessible status';
-        if (count && phases && Math.abs(count.getBoundingClientRect().bottom - phases.getBoundingClientRect().bottom) > 2) return 'count and phases are not aligned';
+        if (count && phases && (Math.abs(count.getBoundingClientRect().bottom - phases.getBoundingClientRect().bottom) > 2 || Math.abs(g.bottom - phases.getBoundingClientRect().bottom) > 2)) return 'count and phases are not aligned';
         if ([...track.querySelectorAll('.tsp')].filter(x => x.checkVisibility()).length !== 1) return 'duplicate visible graph';
         for (const i of [graph.querySelector('i'), graph.querySelector('i:last-child')]) { i.focus(); const b = i.querySelector('span').getBoundingClientRect(); if (!i.querySelector('span').checkVisibility() || b.left < 0 || b.right > innerWidth || !i.textContent.includes(' to ')) return 'bucket details outside the window'; }
         return '';
       })()`);
       if (fault) lines.push("activity " + width + (peek ? " peek" : "") + ": " + fault);
     }
+    await send("Emulation.setFocusEmulationEnabled", { enabled: false });
+    // A legacy Overview address resolves both on entry and on resizing a wide track.
+    await size(1280, 800); await go("/track?path=/w/feat-x&tab=overview", "!!document.querySelector('.t-overview.has-chat')");
+    await size(390, 800); await sure("wide Overview returns to Chat when narrow", "new URLSearchParams(location.search).get('tab') === 'chat' && !!document.querySelector('.t-chat')");
+    await go("/track?path=/w/feat-x&tab=overview", "new URLSearchParams(location.search).get('tab') === 'chat' && !!document.querySelector('.t-chat')");
+    await go("/track?path=/w/bare&tab=overview", "!!document.querySelector('.t-overview:not(.has-chat)')");
+    await run("document.activeElement.blur()"); await tap("]", "]"); await sure("next from card", "new URLSearchParams(location.search).get('tab') === 'design'");
+    await tap("Escape"); await sure("return to card", "new URLSearchParams(location.search).get('tab') === 'overview'");
+    await run("document.activeElement.blur()"); await tap("[", "["); await sure("previous from card", "new URLSearchParams(location.search).get('tab') === 'terminal'");
     const priorStatus = seeded.run.text;
     seeded.run.text = "Checking " + "the build ".repeat(30);
     await size(390, 800); await go("/track?path=/w/feat-x&tab=overview", "!!document.querySelector('.tln')");
+    if (!(await run("document.querySelector('.tactivity .tsp').getBoundingClientRect().width > 100"))) lines.push("track: a long status leaves no room for activity");
     if (!(await run("(() => { const d = document.querySelector('.tln'), s = d.querySelector('summary'), h = d.offsetHeight; if (!s?.querySelector('.i')?.getBoundingClientRect().width || h > 24 || s.getBoundingClientRect().height < 44 || Math.abs(s.querySelector('.i').getBoundingClientRect().top - s.querySelector('.ell').getBoundingClientRect().top) > 4) return false; const b = s.getBoundingClientRect(), hit = document.elementFromPoint((b.left+b.right)/2,(b.top+b.bottom)/2); if (!s.contains(hit)) return false; s.click(); const grew = d.offsetHeight > h && d.getBoundingClientRect().width >= d.parentElement.getBoundingClientRect().width - 1; s.click(); return grew && d.offsetHeight === h; })()"))) lines.push("track: a wrapping status cannot expand and collapse");
     seeded.run.text = priorStatus;
     // j and k pass many tracks with the Chat tab open: the streams open when the steps rest.

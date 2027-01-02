@@ -594,7 +594,7 @@ const onClick = (e) => {
 };
 
 const visible = (selector) => [...root.querySelectorAll(selector)].find((el) => el.checkVisibility());
-const shortcutActions = () => ({ search: !!searchInput(), list: !!visible(".hmain") && !!rowEls().length, peek: !!visible(".hmain") && rowEls().some((row) => (row.dataset.href || row.querySelector("a.htt, a.hti"))), tabs: !!visible('[role=tab][aria-selected=true]'), full: !!visible('.track a[title="Open full page"]'), view: !!visible('[data-flip=View] .hsw'), group: !!visible('[data-flip=Group] .hsw'), theme: true, rail: !!visible('[data-rail-to]:not(:disabled)') });
+const shortcutActions = () => ({ search: !!searchInput(), list: !!visible(".hmain") && !!rowEls().length, peek: !!visible(".hmain") && rowEls().some((row) => (row.dataset.href || row.querySelector("a.htt, a.hti"))), tabs: !!visible('[role=tab][tabindex="0"]'), full: !!visible('.track a[title="Open full page"]'), view: !!visible('[data-flip=View] .hsw'), group: !!visible('[data-flip=Group] .hsw'), theme: true, rail: !!visible('[data-rail-to]:not(:disabled)') });
 const openShortcuts = (from) => {
   if (dialogOn(state)) return;
   opener = from;
@@ -683,7 +683,7 @@ const onKey = (e) => {
   if (r.act === "search") focusSearch();
   if (r.act === "help") openShortcuts(document.activeElement);
   if (["home", "backlog", "done"].includes(r.act)) (visible(`[data-view=${r.act}]`) ?? root.querySelector(`[data-view=${r.act}]`))?.click();
-  if (r.act === "previousTab" || r.act === "nextTab") { const tab = root.querySelector('[role=tab][aria-selected=true]'); if (tab) moveTab(tab, r.act === "previousTab" ? -1 : 1); }
+  if (r.act === "previousTab" || r.act === "nextTab") { const selected = visible('[role=tab][aria-selected=true]'), tab = selected ?? visible('[role=tab][tabindex="0"]'); if (tab) moveTab(tab, selected ? (r.act === "previousTab" ? -1 : 1) : (r.act === "previousTab" ? "last" : "first")); }
   if (r.act === "full") visible('.track a[title="Open full page"]')?.click();
   if (r.act === "group") visible('[data-flip=Group] .hsw')?.click();
   if (r.act === "theme") setTheme(themeNow() === "dark" ? "light" : "dark");
@@ -840,6 +840,8 @@ function App() {
     root.addEventListener("focusout", (e) => { rememberChatFocus(e.target); if (e.target.matches(".hsearch [name=q]")) delete e.target.dataset.typing; });
     addEventListener("resize", () => requestAnimationFrame(() => {
       restoreHiddenSearch();
+      const open = openNow(), track = root.querySelector(".track");
+      if (state.route.page !== "start" && open?.tab === "overview" && state.track?.place.tab === "overview" && open.path === state.track.place.track && state.track.chat?.id && askedT === appliedT && track?.clientWidth < 860) { go(toTab(state.route, "chat"), true); return; }
       if (state.shortcuts) update({ shortcuts: shortcutActions() });
       const picker = root.querySelector(".hpicker[open]");
       if (picker?.id === "controls" && innerWidth >= 640) return picker.close();

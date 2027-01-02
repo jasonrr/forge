@@ -998,6 +998,8 @@ test("Track: activity replaces only a working status when data exists", async ()
   assert.equal(under(graph).filter((n) => n.tag === "i").length, 24);
   assert.equal(under(graph).find((n) => n.tag === "svg").props.preserveAspectRatio, "xMinYMax meet");
   for (const [group, a] of [["work", null], ["needs", activity], ["done", activity], ["stuck", activity]]) assert.equal(isClass(draw(group, a), "tactivity").length, 0, group);
+  const idle = trackTree({ ...data, t: { ...data.t, activity, status: { ...data.t.status, group: "work", sub: "agent-idle" } } });
+  assert.equal(isClass(idle, "tactivity").length, 0, "agent idle retains its label");
 });
 
 test("Track: card return keeps a keyboard entry when no tab is selected", async () => {
