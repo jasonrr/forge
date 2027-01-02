@@ -670,7 +670,8 @@ const onKey = (e) => {
   const cur = root.querySelector(".cur"), rows = rowsNow(), reading = !!at(".track") || (!rows.length && !!openNow()), typing = !!at("input, textarea, select, [contenteditable]"); // a track that is alone has the keys wherever the focus is. A field keeps its keys, and Escape leaves it, but not the search box
   if (e.key === "Escape" && reading && !typing && !toast && state.track) {
     const target = state.track.chat?.id ? "chat" : "overview";
-    if (state.track.place.tab !== target) { e.preventDefault(); go(toTab(baseOf(state.route), target)); return; }
+    // The address changes before the new sheet arrives. Escape cancels that navigation too.
+    if ((openNow()?.tab ?? state.track.place.tab) !== target) { e.preventDefault(); go(toTab(baseOf(state.route), target)); return; }
   }
   const chat = state.route.page === "assistant" || reading && state.track?.chat?.assistant && state.track.pane.kind === "chat";
   const r = homeKey(e.key, rows, cur?.dataset.row ?? null, { held: e.repeat, toast: !!toast, inside: !!at(".hopen, .track"), reading, typing, open: !!root.querySelector(".hopen"), track: !!openNow(), chat });

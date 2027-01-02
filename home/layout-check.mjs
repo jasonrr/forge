@@ -1695,8 +1695,11 @@ async function main() {
     await size(390, 800); await sure("wide Overview returns to Chat when narrow", "new URLSearchParams(location.search).get('tab') === 'chat' && !!document.querySelector('.t-chat')");
     await go("/track?path=/w/feat-x&tab=overview", "new URLSearchParams(location.search).get('tab') === 'chat' && !!document.querySelector('.t-chat')");
     await go("/track?path=/w/bare&tab=overview", "!!document.querySelector('.t-overview:not(.has-chat)')");
-    await run("document.activeElement.blur()"); await tap("]", "]"); await sure("next from card", "new URLSearchParams(location.search).get('tab') === 'design'");
+    // Hold Design so Escape lands between the address change and the sheet arriving.
+    await run("const readTab = window.fetch; window.fetch = (url, opts) => String(url).includes('tab=design') ? new Promise(resolve => { window.resumeDesign = () => resolve(readTab(url, opts)); }) : readTab(url, opts)");
+    await run("document.activeElement.blur()"); await tap("]", "]"); await sure("next from card", "new URLSearchParams(location.search).get('tab') === 'design' && !!window.resumeDesign");
     await tap("Escape"); await sure("return to card", "new URLSearchParams(location.search).get('tab') === 'overview'");
+    await run("window.fetch = readTab; window.resumeDesign()");
     await run("document.activeElement.blur()"); await tap("[", "["); await sure("previous from card", "new URLSearchParams(location.search).get('tab') === 'terminal'");
     const priorStatus = seeded.run.text;
     seeded.run.text = "Checking " + "the build ".repeat(30);
