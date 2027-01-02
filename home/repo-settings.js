@@ -3,13 +3,15 @@ import { appendFile, lstat, mkdir, mkdtemp, readFile, realpath, rm } from 'node:
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
-const names = ['routing', 'tracking', 'mode', 'build-with', 'build-model', 'icon', 'codex-models', 'pi-models', 'omp-models'];
-const choices = { routing: ['on', 'off'], tracking: ['on', 'off'], mode: ['ask', 'auto', 'yolo'], 'build-with': ['full-access', 'sandboxed'], 'build-model': ['haiku', 'sonnet', 'opus', 'fable'] };
+const names = ['routing', 'tracking', 'mode', 'build-with', 'build-model', 'start-harness', 'start-place', 'icon', 'codex-models', 'pi-models', 'omp-models'];
+const choices = { routing: ['on', 'off'], tracking: ['on', 'off'], mode: ['ask', 'auto', 'yolo'], 'build-with': ['full-access', 'sandboxed'], 'build-model': ['haiku', 'sonnet', 'opus', 'fable'], 'start-harness': ['claude', 'codex', 'pi', 'omp'], 'start-place': ['terminal', 'forge'] };
 const stale = () => Object.assign(new Error('Settings changed. Reload and try again.'), { code: 'STALE' });
 const digest = (s) => createHash('sha256').update(JSON.stringify(s)).digest('hex');
 const missing = async (path) => { try { return await readFile(path, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 const exists = async (path) => { try { return await lstat(path); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 const slugPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+export const validModel = (kind, value) => /^[A-Za-z0-9_.:~-]+(?:\/[A-Za-z0-9_.:~-]+)*$/.test(value) && (kind === 'codex' || value.includes('/'));
 
 function validate(values) {
   if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('Invalid settings.');
@@ -21,8 +23,8 @@ function validate(values) {
     if (key.endsWith('-models') && value) {
       const entries = value.split(/\s+/), seen = new Set();
       for (const entry of entries) {
-        const match = /^(haiku|sonnet|opus|fable)=([A-Za-z0-9_.:/-]+)$/.exec(entry);
-        if (!match || seen.has(match[1]) || (key !== 'codex-models' && !/^[^/]+\/[^/]+$/.test(match[2]))) throw new Error(`Invalid ${key}.`);
+        const match = /^(haiku|sonnet|opus|fable)=(.+)$/.exec(entry);
+        if (!match || seen.has(match[1]) || !validModel(key.slice(0, -7), match[2])) throw new Error(`Invalid ${key}.`);
         seen.add(match[1]);
       }
     }

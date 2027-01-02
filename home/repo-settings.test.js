@@ -384,3 +384,37 @@ test('a failed shared review lenses read cannot fall back to personal text', asy
   A.exec = (cmd, args, opts) => cmd === 'git' && args[0] === 'show' ? { code: 1 } : exec(cmd, args, opts);
   await assert.rejects(api.read(root));
 });
+
+test('model selectors with nested providers and aliases round trip', async (t) => {
+  const { root, api } = await fixture(t);
+  const before = await api.read(root);
+  const values = { 'pi-models': 'opus=openrouter/~anthropic/claude-opus-latest', 'omp-models': 'sonnet=openrouter/vendor/model' };
+  await api.save({ path: root, version: before.version, values, share: false });
+  const after = await api.read(root);
+  assert.equal(after.values['pi-models'], values['pi-models']);
+  assert.equal(after.values['omp-models'], values['omp-models']);
+});
+
+test('start defaults round trip, clear and reject invalid values', async (t) => {
+  const { root, api } = await fixture(t);
+  let state = await api.read(root);
+  await api.save({ path: root, version: state.version, values: { 'start-harness': 'codex', 'start-place': 'forge' }, share: false });
+  state = await api.read(root);
+  assert.equal(state.values['start-harness'], 'codex');
+  assert.equal(state.values['start-place'], 'forge');
+  await assert.rejects(api.save({ path: root, version: state.version, values: { 'start-place': 'sandboxed' }, share: false }), /Invalid/);
+  await api.save({ path: root, version: state.version, values: { 'start-harness': '', 'start-place': '' }, share: false });
+  state = await api.read(root);
+  assert.equal(state.values['start-harness'], '');
+  assert.equal(state.values['start-place'], '');
+});
+
+test('shared start defaults are published and invalid harnesses are rejected', async (t) => {
+  const { root, api, git } = await fixture(t, true);
+  const before = await api.read(root);
+  await assert.rejects(api.save({ path: root, version: before.version, values: { 'start-harness': 'unknown' }, share: true }), /Invalid start-harness/);
+  const result = await api.save({ path: root, version: before.version, values: { 'start-harness': 'pi', 'start-place': 'terminal' }, share: true });
+  const text = (await git('show', `refs/remotes/origin/${result.branch}:.claude/dev-loop.md`)).stdout;
+  assert.match(text, /^start-harness: pi$/m);
+  assert.match(text, /^start-place: terminal$/m);
+});

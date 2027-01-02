@@ -105,3 +105,23 @@ test("the icon search finds by name and by search words, names first", async () 
   assert.deepEqual(iconHits(set, "rocket host"), []);
   assert.deepEqual(iconHits(set, "zzz"), []);
 });
+
+test("repo model edits preserve other mappings", async () => {
+  const { setMapping } = await import("./app/settings.js");
+  assert.equal(setMapping("haiku=old opus=large", "haiku", "new"), "haiku=new opus=large");
+  assert.equal(setMapping("haiku=new opus=large", "sonnet", "middle"), "haiku=new opus=large sonnet=middle");
+});
+
+test("setup review includes only changed model mappings", async () => {
+  const { modelChanges } = await import("./app/settings.js");
+  assert.deepEqual(modelChanges({ tracking: "on", "pi-models": "opus=p/model", "codex-models": "haiku=gpt-one" }), [["pi-models", "opus=p/model"], ["codex-models", "haiku=gpt-one"]]);
+});
+
+test('both repository forms include the Full access defaults and readable preview labels', async () => {
+  const { repoDefaults, display } = await import('./app/settings.js');
+  const tree = repoDefaults({}, () => {});
+  assert.ok(tree);
+  assert.equal(display('start-harness', 'codex'), 'Codex');
+  assert.equal(display('start-place', 'forge'), 'In Forge');
+  assert.equal(display('start-harness', ''), 'Use the default');
+});

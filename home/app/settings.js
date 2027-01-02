@@ -1,4 +1,4 @@
-import { html, render, useState } from "../vendor/htm-preact.mjs";
+import { html, render, useState, useEffect, useRef } from "../vendor/htm-preact.mjs";
 import { Icon } from "./views.js";
 import { themeOf } from "./logic.js";
 import { REPO_ICONS, iconByName, addArt, isRepoIcon } from "./icons.js";
@@ -19,6 +19,7 @@ const repoUrl = (repo, tab = "hooks") => url({ repo, tab });
 const last = (path) => path.split("/").pop();
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const changed = (before, draft) => Object.fromEntries(Object.entries(draft).filter(([key, value]) => !equal(before[key], value)));
+export const modelChanges = (values) => Object.entries(values).filter(([key]) => ["start-harness", "start-place", "codex-models", "pi-models", "omp-models"].includes(key));
 export const personalPreview = (before, changes) => Object.entries(before).filter(([key, value]) => value && !(key in changes));
 export const initialHooks = (repo) => repo?.configured ? repo.values : { ...repo?.values, tracking: "on", routing: "off", mode: "ask", "build-with": "full-access" };
 const defaultPrefix = "muster/";
@@ -41,18 +42,48 @@ const field = (title, hint, value, set, options, props = {}) => {
 };
 const navigate = (list, active, href, pick) => html`<nav>${Object.entries(list).map(([key, label]) => html`<a href=${href(key)} onClick=${pick && ((e) => { e.preventDefault(); pick(key); })} aria-current=${key === active ? "page" : null}>${label}</a>`)}</nav>`;
 
+export const setMapping = (text, name, value) => Object.entries({ ...entries(text.split(/\s+/).filter(Boolean)), [name]: value }).filter(([, v]) => v).map(([k, v]) => k + "=" + v).join(" ");
+
+function ModelPicker({ agent, name, value, set, list }) {
+  const [custom, setCustom] = useState(false);
+  const models = list?.models || [], options = [...new Set([...(value ? [value] : []), ...models])];
+  return html`<label class="setting"><span>${name}<small>${list?.error || (list?.loading ? "Reading models…" : "Choose a model or enter one yourself.")}</small></span><span>
+    <select aria-label=${agents[agent] + " " + name} value=${custom ? "<custom>" : value || ""} onChange=${(e) => { if (e.target.value === "<custom>") setCustom(true); else { setCustom(false); set(e.target.value); } }}>
+      <option value="">Harness default</option>${options.map((model) => html`<option value=${model}>${model}</option>`)}<option value="<custom>">Custom entry</option>
+    </select>${custom && html`<input aria-label=${agents[agent] + " " + name + " custom"} value=${value || ""} onInput=${(e) => set(e.target.value)} />`}</span></label>`;
+}
+function ModelGroup({ agent, values, edit }) {
+  const [list, setList] = useState(null), requested = useRef(false), key = agent + "-models";
+  async function load() {
+    if (requested.current) return;
+    requested.current = true;
+    setList({ loading: true });
+    try {
+      const response = await fetch("/api/settings/models?" + new URLSearchParams({ kind: agent }));
+      const data = await response.json();
+      setList(response.ok && (Array.isArray(data.models) || data.error) ? data : { error: "Models could not be read. Enter a model yourself." });
+    } catch { setList({ error: "Models could not be read. Enter a model yourself." }); }
+  }
+  useEffect(() => { if (agent === "codex") load(); }, []);
+  const pairs = entries((values[key] || "").split(/\s+/).filter(Boolean));
+  return html`<details open=${agent === "codex"} onToggle=${(e) => { if (e.currentTarget.open) load(); }}><summary>${agents[agent]}</summary>
+    ${["haiku", "sonnet", "opus", "fable"].map((name) => html`<${ModelPicker} agent=${agent} name=${name} value=${pairs[name]} list=${list} set=${(s) => edit(key, setMapping(values[key] || "", name, s))} />`)}</details>`;
+}
+
 function mappings(values, edit, local) {
-  return (local ? ["codex", "pi", "omp"] : ["codex", "pi", "omp", ""]).map((agent) => {
-    const key = local ? agent + "-models" : "model_names", title = agents[agent] || "Shared model names";
-    const pairs = entries(local ? (values[key] || "").split(/\s+/).filter(Boolean) : values[key] || []);
-    const names = local ? ["haiku", "sonnet", "opus", "fable"] : ["haiku", "sonnet", "opus"];
+  if (local) return ["codex", "pi", "omp"].map((agent) => html`<${ModelGroup} key=${agent} agent=${agent} values=${values} edit=${edit} />`);
+  return ["codex", "pi", "omp", ""].map((agent) => {
+    const key = "model_names", title = agents[agent] || "Shared model names";
+    const pairs = entries(values[key] || []);
+    const names = ["haiku", "sonnet", "opus"];
     return html`<details open=${agent === "codex"}><summary>${title}</summary>${names.map((name) => {
-      const id = (local || !agent ? "" : agent + ":") + name;
+      const id = (!agent ? "" : agent + ":") + name;
       const provider = agent === "pi" || agent === "omp";
-      return field(name, "", pairs[id], (s) => {
+      const set = (s) => {
         const next = Object.entries({ ...pairs, [id]: s }).filter(([, v]) => v).map(([k, v]) => k + "=" + v);
-        edit(key, local ? next.join(" ") : next);
-      }, null, { "aria-label": title + " " + name, ...(provider && { pattern: "[^/ ]+/[^/ ]+", title: "Enter a provider and model, like openai/gpt-5.4." }) });
+        edit(key, next);
+      };
+      return field(name, "", pairs[id], set, null, { "aria-label": title + " " + name, ...(provider && { pattern: "[^/ ]+/[^/ ]+", title: "Enter a provider and model, like openai/gpt-5.4." }) });
     })}</details>`;
   });
 }
@@ -220,11 +251,17 @@ function hooks(v, edit, setup, path) {
       <${IconPicker} path=${path} value=${v.icon} set=${(s) => edit("icon", s)} />`}`;
 }
 
+export function repoDefaults(v, edit) {
+  return html`<h2>Defaults for Full access</h2>
+    ${field("Default harness", "Used when starting Full access work in this repo. A choice you make in Start work is remembered in this browser.", v["start-harness"], (s) => edit("start-harness", s), { "": "Use the default", ...agents })}
+    ${field("Full access opens in", "Choose where the agent opens when you start work. A choice you make in Start work is remembered in this browser.", v["start-place"], (s) => edit("start-place", s), { "": "Use the default", terminal: "Terminal", forge: "In Forge" })}`;
+}
+
 function repoFields(tab, state, item, v, edit, path) {
   const f = (key, title, hint, options) => field(title, hint, v[key], (s) => edit(key, s), options);
   if (tab === "hooks") return hooks(v, edit, false, path);
-  if (tab === "models") return html`<h2>Models for Full access sessions</h2>
-    <p>Choose the model each harness uses when a Forge skill asks for a model by name. A blank field uses the harness default. For pi and omp, include the provider, for example openai/gpt-5.4.</p>
+  if (tab === "models") return html`${repoDefaults(v, edit)}<h2>Models for Full access sessions</h2>
+    <p>Choose the model each harness uses when a Forge skill asks for a model by name. The names haiku, sonnet, opus and fable refer to Claude models. Choose what each other harness uses for them.</p>
     ${mappings(v, edit, true)}${lenses(v.lenses, edit)}`;
   if (tab === "branch") return html`<h2>Local checkout</h2><p>These settings apply to ${state.machine}. Other people using this repo keep their own settings.</p>
     ${f("path", "Repo folder", "Choose an existing clone of " + item.slug + ". Changing this path doesn’t move your files.")}
@@ -245,11 +282,11 @@ function repoFields(tab, state, item, v, edit, path) {
     ${f("rollback_rule", "If deployment or verification fails", "Automatic rollback requires a verification command. Forge opens a revert pull request, merges it if checks pass and releases the revert.", { "": "Ask me", "by-itself": "Roll back automatically" })}`;
 }
 
-const names = { mode: "Agent approval", "build-model": "Build model", "build-with": "Default access", tracking: "Show progress in Home", routing: "Choose Forge skills automatically", approver_login: "Approver", label: "Approval label", auto_approvers: "Bot approvals", gh_config_dir: "GitHub CLI folder", agent_kind: "Default agent", agent_model: "Default model", role_prepare: "Install dependencies", allow: "Allowed Tailscale accounts", name: "Tailscale hostname", multiplexer: "Where work opens", links: "Links to other Homes", port: "Local port" };
+const names = { "start-harness": "Default harness", "start-place": "Full access opens in", mode: "Agent approval", "build-model": "Build model", "build-with": "Default access", tracking: "Show progress in Home", routing: "Choose Forge skills automatically", approver_login: "Approver", label: "Approval label", auto_approvers: "Bot approvals", gh_config_dir: "GitHub CLI folder", agent_kind: "Default agent", agent_model: "Default model", role_prepare: "Install dependencies", allow: "Allowed Tailscale accounts", name: "Tailscale hostname", multiplexer: "Where work opens", links: "Links to other Homes", port: "Local port" };
 const titleOf = (key) => names[key] || key[0].toUpperCase() + key.slice(1).replace(/[-_]/g, " ");
-function display(key, value) {
+export function display(key, value) {
   if (Array.isArray(value)) return value.map((v) => v.login ? v.login + " · " + (v.label || "automatic-approval") + " · " + v.repos.join(", ") : v.url ? v.name + " · " + v.url : v).join("\n") || "None";
-  const labels = { mode: modes, agent_kind: agents, multiplexer: { ...multiplexers, "herdr-app": "Terminal" }, "build-with": { "full-access": "Full access", sandboxed: "Sandboxed" } };
+  const labels = { "start-harness": agents, "start-place": { terminal: "Terminal", forge: "In Forge" }, mode: modes, agent_kind: agents, multiplexer: { ...multiplexers, "herdr-app": "Terminal" }, "build-with": { "full-access": "Full access", sandboxed: "Sandboxed" } };
   if (key === "review_rule") return value === "on-tap" ? "On my Merge tap" : "Never";
   return labels[key]?.[value] || (key.endsWith("_rule") && ({ "by-itself": "Automatically", never: "Never", "": "Ask me" })[value]) || value || "Use the default";
 }
@@ -401,7 +438,7 @@ function settings(root) {
         ${inspected.registered ? html`<p>This repo is already in Home.</p>${link(repoUrl(inspected.registered), "Open settings")}` :
           html`${field("Base branch", "New branches start here and pull requests target it. The GitHub default is " + inspected.base + ".", setup.base, (s) => { setup.base = s; }, null, { required: true })}
           ${!state.exists && firstFields()}
-          ${hooks(draft, edit, true)}${scope()}`}` :
+          ${hooks(draft, edit, true)}${repoDefaults(draft, edit)}<h2>Models for Full access sessions</h2><p>Forge names haiku, sonnet, opus and fable refer to Claude models; choose what each other harness uses for them.</p>${mappings(draft, edit, true)}${scope()}`}` :
         html`${navigate({ found: "Found on " + machine, path: "Enter folder path", clone: "Clone from GitHub" }, add || "found", (add) => url({ add }), switchSource)}
           ${clone && field("GitHub repo", "Enter the owner and repo name.", source.slug, (s) => { source.slug = s; }, null, { required: true, placeholder: "owner/name" })}
           ${clone || add === "path" ? field(clone ? "Clone into" : "Repo folder", clone ? "Choose a new folder on " + machine + ". Forge will clone the repo after you confirm." : "Enter the path on " + machine + ". Forge checks the GitHub remote and finds the main checkout.", source.path, (s) => { source.path = s; }, null, { required: true, placeholder: "~/Code/website" }) :
@@ -431,6 +468,7 @@ function settings(root) {
     return html`<h1>${isAdd ? "Add " + slug + " to Home?" : service ? "Restart Home on " + machine + "?" : "Review changes to " + (section === "repo" ? last(slug) : general[section])}</h1>
       ${isAdd && html`${signedIn()}<h2>On ${machine}</h2><p>${clone ? "Clone " + slug + " into " : "Use "}${short(inspected.path)} and use ${setup.base} as the base branch. Show ${last(slug)} in Home.</p>
         ${!state.exists && html`<p>${setup.approver_login} can approve work. Automated runs open in ${multiplexers[setup.multiplexer]}.</p>`}
+        ${modelChanges(edited()).map(([k, v]) => html`<p><b>${titleOf(k)}</b> · ${display(k, v)}</p>`)}
         ${!team && html`<h2>In this checkout only</h2><p>${repo?.configured && !Object.keys(edited()).length ? "Keep the existing hook and skill settings." : "Save the hook and skill settings in " + (repo?.file || ".claude/dev-loop.md") + ". Git will ignore this file, the worktrees folder and the local dispatch log."}</p>`}
         ${note([draft.tracking === "on" ? "Home will show progress and questions." : "Follow progress in agent sessions.", draft.routing === "on" ? "Agents will choose Forge skills automatically." : "Agents won’t receive instructions to choose Forge skills automatically.", approvals[draft.mode || "ask"], "Default access · " + display("build-with", draft["build-with"] || "full-access")].join(" "))}`}
       ${team && html`<p>These changes affect everyone using Forge in this repo after the pull request merges into ${repo?.base || inspected?.base}.</p>

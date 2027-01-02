@@ -422,7 +422,7 @@ const start = async (app, q = "repo=/r/forge", status = 200) => {
 
 test("GET /api/start: the issues, the modes, the places, and their agent kinds and models", async () => {
   const d = await start(setup({ run: withLoop(LOOP) }).app), kinds = d.places[0].kinds;
-  assert.deepEqual(Object.keys(d).sort(), ["draft", "issues", "mode", "modes", "place", "places", "repo", "repos", "sandNote"]);
+  assert.deepEqual(Object.keys(d).sort(), ["defaultHarness", "draft", "issues", "mode", "modes", "place", "places", "repo", "repos", "sandNote"]);
   assert.deepEqual([d.repo, d.repos, d.draft, d.place, d.mode], [{ root: "/r/forge", name: "forge" }, [{ root: "/r/forge", label: "forge", icon: repoIcon("/r/forge") }], null, "terminal", "ask"]);
   assert.deepEqual(d.issues.map((i) => [i.number, i.title, typeof i.meta]), [[7, "Seven", "string"]]);
   assert.deepEqual([d.places.map((p) => p.key), d.modes.map((m) => m[0])], [["terminal", "forge", "sandboxed"], ["ask", "auto", "yolo"]]);
@@ -943,4 +943,21 @@ test("Terminal refuses a registered worktree replaced by an ordinary folder or a
     assert.equal((await open()).ok, false);
     assert.deepEqual(native, []);
   }
+});
+
+test("GET /api/settings/models rejects unknown harnesses safely and stays off the release origin", async () => {
+  const { app } = setup();
+  const query = new URLSearchParams("kind=unknown");
+  const r = await app(rq({ path: "/api/settings/models", query }));
+  assert.match(JSON.parse(r.body).error, /model/i);
+  const release = await app(rq({ path: "/api/settings/models", query, release: true }));
+  assert.notEqual(release.status, 200);
+});
+
+test("GET /api/settings/models returns model data and masks command failures", async () => {
+  const f = fakeCore(); seed(f);
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", modelList: async (kind) => { if (kind === "pi") throw Error("secret stderr"); return ["gpt-one"]; } });
+  const get = async (kind) => JSON.parse((await app(rq({ path: "/api/settings/models", query: new URLSearchParams({ kind }) }))).body);
+  assert.deepEqual(await get("codex"), { models: ["gpt-one"] });
+  assert.doesNotMatch(JSON.stringify(await get("pi")), /secret/);
 });

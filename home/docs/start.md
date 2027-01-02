@@ -91,4 +91,6 @@ Only the Start button approves a proposal. Typing a command or “yes” sends a
 
 Home takes the offer once from the relay with `muster relay offer … --how taken` and checks the stored proposal against the preview before calling the usual Start work action. The relay checks access again. A refused start reopens the proposal. A successful start links to the track or Home, including after a reload.
 
+For Full access, the repository’s `start-harness` and `start-place` lines provide defaults before the machine defaults. A remembered browser choice for either field takes precedence independently; a missing or unavailable wanted agent or place requires another selection. Sandboxed keeps its own selection rules. A model choice is tied to its agent without pinning the agent itself.
+
 The request uses the same defaults and Start action as the form. For a Sandboxed brief or issue, the receipt says that the intake agent opened. A Sandboxed draft starts the run directly. A Full access draft opens an agent to continue it. If Home could not confirm the start, check Home before sending the request again.

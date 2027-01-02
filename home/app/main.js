@@ -236,7 +236,7 @@ const loadStart = async (left = false) => {
 };
 // One choice in the dialog, typed text too (startChoose).
 const choose = (name, value) => {
-  const saved = lastStart(), next = startChoose({ pick: state.pick, said: state.said, saved }, name, value);
+  const saved = lastStart(), next = startChoose({ pick: state.pick, said: state.said, saved, data: state.start }, name, value);
   if (next.saved !== saved) try { localStorage.setItem(LAST, next.saved); } catch { /* storage refused: it is not remembered */ }
   const pick = drafts.keep(state.route.params, next.pick, state.pick); // another repository can have its own text
   update({ pick, said: next.said });

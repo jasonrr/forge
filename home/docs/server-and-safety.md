@@ -154,3 +154,7 @@ An open app page keeps its origin through any number of restarts. To keep a late
 Only the launchd service can change its own arguments. A service save compares the settings shown with the current process and the installed plist, probes new ports and checks Tailscale’s hostname and forwards. A port serving another target or any additional path is left alone. A failed update tries to reverse completed forwarding changes. The plist keeps its other keys. Launchd retains the old arguments on a kickstart, so Home reads ProgramArguments from the installed plist on each launch. The restart waits for other POSTs and tries the server code using the ordinary update gate, skipping the relay restart. If the restart fails after saving, the installed arguments still apply at the next launch. Check the machine and its Tailscale forwards before trying again.
 
 Linked Home issue facts accept only positive safe integer numbers and an owner/repository name. Home constructs GitHub issue addresses locally, never from a remote issue href.
+
+## Model lists
+
+`GET /api/settings/models` runs only a fixed harness command, outside any repository, with a deadline and bounded output. It returns no command errors or stderr. The normal Home access controls apply, and the release origin does not serve it. This prevents a repository or request from choosing commands or exposing command output in an error.

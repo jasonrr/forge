@@ -396,22 +396,25 @@ export function startDrafts() {
 // What the person chose last in each repository: saved is localStorage's text (null: nothing, or storage is refused).
 const LAST = ["place", "mode", "kind", "model"];
 const lasts = (saved) => { try { return JSON.parse(saved) ?? {}; } catch { return {}; } };
-// The server's answer came. The first one for a repository fills the choices: the last ones where they can still be made, else the server's own. A later one never moves a choice, also when it is off now.
+// The first answer for a repository fills choices from remembered picks, then its defaults. Full access keeps an unavailable wanted agent until another is picked; Sandboxed keeps its own fallback. A later answer never moves a choice.
 // The place is never swapped: when the wanted one (the last, else the server's) is off, none is picked, because another place can have more reach (tools and logins) than the person asked for. The agent is then the wanted place's.
 export function startFill(data, pick, saved = null) {
   const root = data.repo?.root ?? null;
   if (!root || pick.filled === root) return pick;
-  const last = lasts(saved)[root] ?? {}, find = (list, key) => list.find((x) => x.key === key), wanted = find(data.places, last.place) ?? find(data.places, data.place), place = wanted.off ? null : wanted.key, { kinds } = wanted;
-  const kind = [find(kinds, last.kind), kinds.find((k) => k.on), kinds[0]].find((k) => k && (!place || !k.off))?.key ?? null;
-  const model = kind === last.kind && kinds.find((k) => k.key === kind)?.models.some((m) => modelName(m) === last.model) ? last.model : "";
+  const last = lasts(saved)[root] ?? {}, find = (list, key) => list.find((x) => x.key === key), wanted = find(data.places, last.place ?? data.place), place = wanted && !wanted.off ? wanted.key : null, kinds = wanted?.kinds ?? [];
+  const kind = wanted?.key === "sandboxed" ? [find(kinds, last.kind), kinds.find((k) => k.on), kinds[0]].find((k) => k && (!place || !k.off))?.key ?? null : last.kind ?? data.defaultHarness ?? kinds.find((k) => k.on)?.key ?? kinds[0]?.key ?? null;
+  const model = kind === (last.modelKind ?? last.kind) && kinds.find((k) => k.key === kind)?.models.some((m) => modelName(m) === last.model) ? last.model : "";
   return { ...pick, repo: root, filled: root, place, kind, model, mode: data.modes.some(([k]) => k === last.mode) ? last.mode : data.mode };
 }
 // One choice, typed text and the search words among them: the next pick, what stands beside the button or a field (a refusal goes, it was about the old choice; a lost answer stays), and what is remembered.
 // The place, the agent and the like are a repository's own: before its data is here there is none to choose from, and a tap must not save another repository's choices as its last ones.
-export function startChoose({ pick, said = null, saved = null }, name, value) {
+export function startChoose({ pick, said = null, saved = null, data = null }, name, value) {
   if (LAST.includes(name) && (!pick.repo || pick.filled !== pick.repo)) return { pick, said, saved };
-  const next = { ...pick, [name]: name === "issue" && pick.issue === value ? null : value, ...(name === "repo" && value !== pick.repo ? { issue: null, q: "" } : {}), ...(name === "kind" && value !== pick.kind ? { model: "" } : {}) };
-  return { pick: next, said: said?.lost ? said : null, saved: LAST.includes(name) ? JSON.stringify({ ...lasts(saved), [next.repo]: { ...lasts(saved)[next.repo], ...(name === "kind" || name === "model" ? { kind: next.kind, model: next.model } : { [name]: value }) } }) : saved }; // only what the person chose: a default is the server's, and can be another one next time. A model is its agent's
+  const crossing = name === "place" && (pick.place === "sandboxed") !== (value === "sandboxed"), last = lasts(saved)[pick.repo] ?? {};
+  const kinds = data?.repo?.root === pick.repo ? data.places?.find((p) => p.key === value)?.kinds : null;
+  const implicit = crossing && kinds && !last.kind ? (value === "sandboxed" ? kinds.find((k) => k.on)?.key ?? null : data.defaultHarness ?? kinds.find((k) => k.on)?.key ?? null) : pick.kind;
+  const next = { ...pick, ...(implicit !== pick.kind ? { kind: implicit, model: "" } : {}), [name]: name === "issue" && pick.issue === value ? null : value, ...(name === "repo" && value !== pick.repo ? { issue: null, q: "" } : {}), ...(name === "kind" && value !== pick.kind ? { model: "" } : {}) };
+  return { pick: next, said: said?.lost ? said : null, saved: LAST.includes(name) ? JSON.stringify({ ...lasts(saved), [next.repo]: { ...lasts(saved)[next.repo], ...(name === "kind" ? { kind: next.kind, model: next.model, modelKind: next.kind } : name === "model" ? { model: next.model, modelKind: next.kind } : { [name]: value }) } }) : saved }; // only what the person chose: a default is the server's, and can be another one next time. A model is its agent's
 }
 // What the dialog says: the choice of each question as the server's own entry, the issues to draw (none: no one matches the words), and the button. need: what is missing before it can start, or null. A choice that is off now counts as missing, and is not made for the person.
 // issue: the picked one, always among the issues to draw, also while the list is not read, so what is sent is what is shown. closed: a list that was read does not have it. Only the person's tap lets it go.
