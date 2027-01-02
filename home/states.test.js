@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { archivable, runs, tracks, statusOf, toneOf, toastOf, trackState } from "./model.js";
 import { TONES } from "./design.js";
 import { tapsOf, held as isHeld, typedOf, nameOf as formName, sentOf, savedMap } from "./app/taps.js";
-import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, clearFilters, listRoute, underOf, themeOf, screenOf, countOf, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, homeKey, tabEmpty, toShape, named, leftAs, drawnOf, shownAt, swapped, widthAt, floorOf, FLOOR, railOf, RAIL_PEEK, RAIL_FLOOR, PEEK_MIN, openOf, frameOf, toPeek, toTab, toFull, toClosed, toggled, selectedOf, trackScreen, chatShown, streamOf } from "./app/logic.js";
+import { answered, unanswered, routeOf, hrefOf, placeOf, placeHref, toView, toRepo, toGroup, toNeeds, clearFilters, listRoute, underOf, themeOf, screenOf, countOf, countSay, partial, titleOf, headOf, needsMe, needsSay, startKey, startDrafts, startFill, startChoose, startSays, startBody, startSaid, withPicture, homeKey, tabEmpty, toShape, named, leftAs, drawnOf, shownAt, swapped, widthAt, floorOf, FLOOR, railOf, RAIL_PEEK, RAIL_FLOOR, PEEK_MIN, openOf, frameOf, toPeek, toTab, toFull, toClosed, toggled, selectedOf, trackScreen, chatShown, streamOf } from "./app/logic.js";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { emptyData } from "./load.js";
@@ -516,9 +516,19 @@ test("where: Home never says that nothing is there when it cannot know: it says 
   assert.deepEqual(says({}), ["Can't tell if an agent is at work.", "gh failed", "Try again"]);
   assert.deepEqual(says({ repo: "/r/b" }), ["Can't tell if an agent is at work in b.", "gh failed", "Try again"]);
   assert.deepEqual(says({ view: "done" }), ["Can't tell what was merged this week.", "gh failed", "Try again"]);
-  const far = DATA3["another machine cannot be read"], unknown = "the work of mini is not known"; // the same words for a machine that is not read
-  assert.deepEqual([says({}, far), says({ view: "done" }, far)], [["Can't tell if an agent is at work.", unknown, "Try again"], ["Can't tell what was merged this week.", unknown, "Try again"]]);
-  assert.deepEqual([needsSay(0, far.home), countOf("home", null, far.home), countOf("done", null, far.home)], [["?", "Can't tell what needs you: " + unknown], null, null]);
+  // A linked machine that is not read: this one is known, so each text that says nothing is there names it, and a count has a plus.
+  const far = DATA3["another machine cannot be read"], words = "Counts may leave out work of mini";
+  assert.deepEqual(screenOf(at, far).groups.map((g) => g.idle), ["Idle on this machine", "Idle on this machine"]);
+  assert.deepEqual(screenOf({ ...at, group: "status" }, far).groups.map((g) => g.none), ["Nothing on this machine needs you.", "No agent is working on this machine."]);
+  const quiet = screenOf({ ...at, needs: true }, far);
+  assert.deepEqual([quiet.kind, quiet.title], ["quiet", "Nothing on this machine needs you."]);
+  assert.deepEqual([null, "/r/b"].map((repo) => screenOf({ ...at, view: "done", repo }, far)).map((s) => [s.kind, s.title]), [["nodone", "Nothing from this machine was merged this week."], ["nodone", "Nothing from this machine was merged in b this week."]]);
+  assert.deepEqual([needsSay(0, far.home), countOf("home", null, far.home), countOf("done", null, far.home)], [["0+", words], 0, 0]);
+  assert.deepEqual(["home", "done", "backlog"].map((view) => countSay(view, null, far.home, far.backlogs)), ["0+", "0+", countOf("backlog", null, far.home, far.backlogs)]);
+  // A read of this machine that failed wins: the local texts, and no plus.
+  const both = { backlogs: far.backlogs, home: { ...far.home, countKnown: false, warns: ["gh failed"] } };
+  assert.deepEqual([says({}, both), says({ view: "done" }, both)], [["Can't tell if an agent is at work.", "gh failed", "Try again"], ["Can't tell what was merged this week.", "gh failed", "Try again"]]);
+  assert.deepEqual([partial(both.home), needsSay(0, both.home), countSay("home", null, both.home)], [null, ["?", "Can't tell what needs you: gh failed"], null]);
   // Rows are there, and none of them waits: the rest may.
   const part = { ...one, countKnown: false, warns: ["gh failed"], lanes: one.lanes.map((l) => (l.key === "needs" ? { ...l, rows: [] } : l)) };
   assert.deepEqual(says({ needs: true }, { home: part }), ["Can't tell what needs you.", "gh failed", "Show all tracks"]);

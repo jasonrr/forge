@@ -6,6 +6,7 @@ import { ICONS } from "./app/icons.js";
 import { askFor, CSS, reqOf } from "./page.js";
 import { ListRow, Lists, Icon, Markdown } from "./app/views.js";
 import { html } from "./vendor/htm-preact.mjs";
+import { makeMachines } from "./machines.js";
 
 const T = (group, sub = null, over = {}) => ({ repo: { root: "/r/a", label: "a", icon: "hammer" }, branch: "feat/x", status: { group, sub }, title: "X", line: "it waits", phase: null, plan: null, issue: null, runs: { where: null, model: null }, pr: null, last: null, activity: null, ...over });
 const ROW = (t, over = {}) => ({ key: "run::x", lane: "needs", root: "/r/a", title: "X", href: "/track?repo=%2Fr%2Fa&path=%2Fw%2Fx", url: null, urlLabel: "Open on GitHub", card: null, deliveries: [], acts: [], ask: null, t, ...over });
@@ -102,8 +103,9 @@ test("the groups: by status in the page's order, by repository with what needs t
 test("with no repository here and work of another machine, the filters, the search and Group are there; a total that is not known is not said", () => {
   const list = page({}, { home: farHome([FAR("work", { lane: "flight" })], {}, { repos: [] }) });
   assert.deepEqual([list.filter((n) => has(n, "hfilter")).length, list.filter((n) => has(n, "hsearch")).length, list.filter((n) => n.props["data-flip"] === "Group").length], [1, 1, 1]);
-  const total = (m) => page({ view: "done" }, { home: farHome([FAR("done", { lane: "done" })], m) }).filter((n) => has(n, "hresult")).length;
-  assert.equal(total({ why: "x." }), 0);
+  const total = (over) => page({ view: "done" }, { home: farHome([FAR("done", { lane: "done" })], { why: "x." }, over) }).filter((n) => has(n, "hresult")).map(txt);
+  assert.deepEqual(total(), ["1 of 1+ tracks"]); // "1 of " is hidden with no filter
+  assert.deepEqual(total({ countKnown: false, warns: ["gh failed"] }), []);
 });
 
 test("the switch List or Floor is there when only another machine has rows: a Floor always has its way back", () => {
@@ -629,7 +631,7 @@ test("a row of a machine is a link to its own Home, with the machine's name and 
 test("a machine that is not read in full: nothing is said to be quiet, and one line names it", () => {
   const work = ROW(T("wrap"), { key: "wrap" });
   for (const [m, says] of [
-    [{ why: "it did not answer in time." }, "Can’t read mini: it did not answer in time. Its work is not shown."],
+    [{ why: "it did not answer in time." }, "Can’t read mini: it did not answer in time. Its activity is not available."],
     [{ why: "it did not answer in time.", at: 1e12 - 5 * 60000 }, "Can’t read mini: it did not answer in time. Its rows are old: last read 5m ago."],
     [{ why: "x.", at: 1e12 }, "Can’t read mini: x. Its rows are old: last read just now."],
     [{ reading: true }, "Reading the work of mini…"],
@@ -639,14 +641,65 @@ test("a machine that is not read in full: nothing is said to be quiet, and one l
     const m1 = { name: "mini", why: null, note: null, reading: false, at: null, ...m };
     assert.equal(machineSays(m1, 1e12), says);
     const home = farHome([], m, { lanes: [{ key: "needs", rows: [work] }] });
-    assert.deepEqual(needsSay(0, home), ["?", "Can't tell what needs you: the work of mini is not known"]);
-    assert.equal(countOf("done", null, home), null);
+    assert.deepEqual(needsSay(0, home), ["0+", "Counts may leave out work of mini"]);
+    assert.equal(countOf("done", null, home), 0);
+    assert.ok(page({}, { home }).some((n) => n.props["data-row"] === "wrap"));
     const list = page({}, { home }), said = list.filter((n) => has(n, "hwarn"));
     assert.deepEqual(said.map((n) => [n.props["data-machine"], txt(n)]), [["mini", says]]);
-    for (const at of [{}, { group: "status" }, { needs: true }]) assert.doesNotMatch(txt({ kids: page(at, { home }) }), /Nothing needs you|No agent is working|Idle/);
+    for (const at of [{}, { group: "status" }, { needs: true }]) assert.doesNotMatch(txt({ kids: page(at, { home }) }), /Nothing needs you|No agent is working\.|Idle(?! on this machine)/);
   }
   assert.equal(machineSays({ name: "mini", why: null, note: null, reading: false, at: null }), null);
   assert.equal(page({}, { home: farHome([FAR("needs")]) }).filter((n) => has(n, "hwarn")).length, 0);
+});
+
+const WORDS = "Counts may leave out work of mini", titled = (list) => list.filter((n) => n.props.title === WORDS);
+
+test("a machine that answers again: the line, the plus and the scope go", async () => {
+  let down = true, rows = [], now = 1e12;
+  const machines = makeMachines({ links: [{ name: "mini", url: "https://mini.example" }], now: () => now,
+    read: async () => { if (down) throw Object.assign(new Error(), { name: "TimeoutError" }); return { loaded: true, countKnown: true, repos: [], lanes: [{ key: "flight", rows }] }; } });
+  const draws = async () => { await machines.refresh(() => {}, true); const home = HOME([]); home.machines = machines.view(home.repos, home.lanes); return page({}, { home, backlogs: {}, width: 1600, now }); };
+  const seen = (list) => ({ warns: list.filter((n) => has(n, "hwarn")).map((n) => n.props["data-machine"]), unknown: list.filter((n) => n.props["data-empty"] === "unknown").length,
+    needs: txt(one(list, "hneeds")), rail: list.filter((n) => has(n, "num")).map(txt), heads: list.filter((n) => has(n, "hcnt")).map(txt) });
+  assert.deepEqual(seen(await draws()), { warns: ["mini"], unknown: 0, needs: "Needs you 0+", rail: ["0+", "0+", "0+", "0+"], heads: ["Idle on this machine", "Idle on this machine"] });
+  down = false;
+  const back = await draws();
+  assert.deepEqual(seen(back), { warns: [], unknown: 0, needs: "Needs you 0", rail: ["0", "0", "0", "0"], heads: ["Idle", "Idle"] });
+  assert.equal(titled(back).length, 0);
+  rows = [FAR("work", { lane: "flight" })];
+  await draws();
+  down = true;
+  const old = await draws();
+  assert.equal(txt(one(old, "hmc")), "· mini, old");
+  assert.match(txt(one(old, "hwarn")), /Its rows are old/);
+});
+
+test("with a machine that is not read, a search and a filter name this machine, and the total has a plus", () => {
+  const home = farHome([], { why: "x." }, { lanes: [{ key: "needs", rows: [ROW(T("work"), { key: "w" }), ROW(T("idle", null, { title: "Other" }), { key: "i", title: "Other" })] }] });
+  const says = (over) => { const s = screenOf({ ...AT, ...over }, { home }); return [s.kind, s.title, s.act?.label]; };
+  assert.deepEqual(says({ q: "zzz" }), ["nomatch", "No tracks on this machine match “zzz”", "Clear the search"]);
+  assert.deepEqual(says({ status: "stuck" }), ["nomatch", "No track on this machine matches.", "Clear filters"]);
+  assert.deepEqual(screenOf({ ...AT, q: "other" }, { home }).groups.flatMap((g) => g.rows.map((r) => r.key)), ["i"]);
+  assert.equal(txt(one(page({ q: "other" }, { home }).filter((n) => has(n, "htop")).flatMap((n) => walk(n.kids)), "hresult")), "1 of 2+ tracks");
+});
+
+test("with a machine that is not read, each count with a plus says what it may leave out", () => {
+  const home = farHome([], { why: "x." }), list = page({}, { home }), floor_ = page({ shape: "floor" }, { home: farHome([FAR("needs", { t: T("needs", "answer", { phase: { at: 2, word: "Building" } }) })], { why: "x." }), width: 1600 });
+  const picks = list.filter((n) => has(n, "hchoice") && n.props["data-repo"]).map((n) => n.props["aria-label"]);
+  assert.deepEqual(picks, ["All repos, 0+ working, 0+ need you", "a, 0+ working, 0+ need you", "b, 0+ working, 0+ need you"]);
+  const busy = page({}, { home: farHome([], { why: "x." }, { lanes: [{ key: "flight", rows: [ROW(T("work"), { key: "w" })] }] }) });
+  assert.equal(busy.find((n) => n.props["data-repo"] === "a").props["aria-label"], "a, 1+ working, 0+ need you");
+  // The rail's and the phone bar's numbers, the result line and the Needs you link.
+  assert.deepEqual([...new Set(titled(list).map((n) => n.props.class))].filter((c) => c !== "hchoice").sort(), ["hneeds", "hresult", "num"]);
+  assert.equal(titled(list).filter((n) => has(n, "num")).length, 4); // Home and Done in both bars: the Backlog's number has no plus
+  assert.deepEqual(titled(floor_).filter((n) => n.tag === "small").map(txt), ["0+ this week"]);
+  assert.equal(needsSay(1, farHome([FAR("needs")], { why: "x." }))[0], "1+"); // a kept row counts
+});
+
+test("a heading of a repository that is not here says Can't tell while a machine is not read", () => {
+  const idle = FAR("idle", { lane: "flight", machine: "other", t: T("idle", null, { repo: { root: null, label: "far", icon: "box" } }) });
+  const says = (m) => screenOf(AT, { home: HOME([], { machines: [{ name: "mini", why: null, note: null, old: false, at: null, reading: false, rows: [], ...m }, { name: "other", why: null, note: null, old: false, at: null, reading: false, rows: [idle] }] }) }).groups.find((g) => g.label === "far").idle;
+  assert.deepEqual([says({ why: "x." }), says({})], ["Can't tell", "Idle"]);
 });
 
 test("pending checks block a recommended merge and distinguish review actions", () => {

@@ -106,6 +106,8 @@ What a person typed or picked in an open row is kept by `typedOf` in `taps.js`, 
 
 ## What is missing or off
 
+This section is about a failed read of this machine; a linked machine that is not read is in [Rows of other machines](#rows-of-other-machines).
+
 While Home cannot know (`countKnown` is false) no text says that nothing is there: the empty states, the headings and the Needs-you count say "Can't tell" with the first of `warns` (`needsSay` and `screenOf` in `logic.js`).
 
 A repository whose issues could not be read keeps its heading in the Backlog, with Try again.
@@ -136,7 +138,7 @@ A row of another machine shows the machine's name after its title. Its title and
 
 It stands under the repository here that has the same GitHub address, or the same name when one side does not know the address; else under a heading of its own, with no Start work. A change that both machines list in Done shows once, by its repository and pull request (one with an answer that did not arrive stays). No other row is left out, because it may be a request.
 
-A machine that cannot be read says so in one line with the reason (`machineSays`), and its last rows stay, marked "old". A Home that nobody had open answers with what it had while it reads GitHub (`refreshing`): its rows are "old" until the next read, 5 s later. Until it is read in full Home does not know what needs the person: the counts and the empty states say "Can't tell", as when a read of its own fails (`unsure`).
+A machine that cannot be read says so in one line with the reason (`machineSays`), and its last rows stay, marked "old". A Home that nobody had open answers with what it had while it reads GitHub (`refreshing`): its rows are "old" until the next read, 5 s later. Until it is read in full, and while this machine is read well (`partial`), Home shows what it knows: each known count that can be higher has a plus (`atLeast`, `countSay`; the hover text names the machine), and a text that says nothing is there names this machine ("Idle on this machine"). A heading of a repository that is not here and has no work says "Can't tell". The Backlog's count has no plus. A failed read of this machine wins: it says "Can't tell" as above (`unsure`).
 
 The Backlog and Start work are for this machine only.
 

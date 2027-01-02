@@ -1,5 +1,7 @@
 # Web Home adapters: Rex, the other terminal multiplexers, and other machines
 
+> Superseded in part (2027-01-01): a linked machine that is not read no longer makes the counts and empty states say "Can't tell"; see 2027-01-01-scope-unread-machine-status.md.
+
 Finishes `docs/decisions/2026-12-18-multiplexer-adapters-2.md`: its step 6 (Web Home, #338), the Web Home part of step 7 (Rex) and step 8 (machines, #636). Three pull requests, in this order, each with its own plan.
 
 ## Problem

@@ -242,21 +242,23 @@ export const needsMe = ({ t }) => t.status.group === "needs" || t.status.group =
 const atWork = ({ t }) => t.status.group === "work" || t.status.group === "wrap";
 export const talliesOf = (home, repo = null) => { const rows = rowsOf(home, "home", repo); return { needs: rows.filter(needsMe).length, working: rows.filter(atWork).length }; };
 const shownRepos = (home, repo) => (home?.repos ?? []).filter((r) => !repo || r.root === repo);
-// Why Home cannot know what is there (a gh that failed, a run list that is not complete), or null. Then no text says that nothing is.
-export const unsure = (home) => {
-  if (home && !home.countKnown) return home.warns[0] ?? (home.loaded ? "a read failed" : "Home is still loading");
-  const m = home?.machines?.find((m) => m.why || m.note || m.reading || m.old); // old with no why: nobody had a page open, and the next read is on its way
-  return m ? "the work of " + m.name + " is not known" : null;
+// Why Home cannot know what is on this machine (a gh that failed, a run list that is not complete), or null. Then no text says that nothing is.
+export const unsure = (home) => (home && !home.countKnown ? home.warns[0] ?? (home.loaded ? "a read failed" : "Home is still loading") : null);
+// This machine is read and a linked one is not, or not in full: what the counts leave out, or null. Then a text that says nothing is there names this machine, and a count has a plus.
+export const partial = (home) => {
+  const names = unsure(home) === null ? (home?.machines ?? []).filter((m) => m.why || m.note || m.reading || m.old).map((m) => m.name) : []; // old with no why: nobody had a page open, and the next read is on its way
+  return names.length ? `Counts may leave out work of ${names.join(", ")}` : null;
 };
+export const atLeast = (n, home) => (partial(home) === null ? n : n + "+");
 // Home has something to filter and to group: a repository here, or work of another machine.
 export const hasWork = (home) => !!home && (home.repos.length > 0 || (home.machines ?? []).some((m) => m.rows.length));
 // What Home says about a machine it reads (--link), or null when its rows are new and whole. m: an entry of home.machines.
 export const machineSays = (m, now = Date.now()) => {
-  const when = ago(m.at, now), from = !m.at ? m.old ? " Its rows are old." : " Its work is not shown." : ` Its rows are old: last read ${when === "now" ? "just now" : when + " ago"}.`;
+  const when = ago(m.at, now), from = !m.at ? m.old ? " Its rows are old." : " Its activity is not available." : ` Its rows are old: last read ${when === "now" ? "just now" : when + " ago"}.`;
   return m.why ? `Can’t read ${m.name}: ${m.why}${from}` : m.reading || m.old ? `Reading the work of ${m.name}…` : m.note ? `${m.name} can’t read all of its work: ${m.note}` : null;
 };
 // How many tracks need the person, as [number, what to say beside it or null]. n: talliesOf's.
-export const needsSay = (n, home) => { const why = unsure(home); return why === null ? [String(n), null] : n ? [n + "+", "Can't tell if more needs you: " + why] : ["?", "Can't tell what needs you: " + why]; };
+export const needsSay = (n, home) => { const why = unsure(home); return why === null ? [String(atLeast(n, home)), partial(home)] : n ? [n + "+", "Can't tell if more needs you: " + why] : ["?", "Can't tell what needs you: " + why]; };
 // The number beside a view in the rail, or null while it is not known. backlogs: root -> GET /api/backlog's data, or "failed"; a root with no entry is still loading.
 export function countOf(view, repo, home, backlogs = {}) {
   if (!home) return null;
@@ -264,6 +266,8 @@ export function countOf(view, repo, home, backlogs = {}) {
   const all = shownRepos(home, repo).map((r) => backlogs[r.root]);
   return all.length && all.every((b) => b?.total !== undefined && !b.stale) ? all.reduce((n, b) => n + b.total, 0) : null;
 }
+// countOf as it is drawn. The Backlog is of this machine only, so it never has a plus.
+export const countSay = (view, repo, home, backlogs) => { const n = countOf(view, repo, home, backlogs); return n === null || view === "backlog" ? n : atLeast(n, home); };
 
 // The groups of Home by status, in their order: [key, heading, icon]. "Needs you" is its six sub-groups.
 const GROUPS = [["answer", "Answer", "s-answer"], ["review", "Review", "s-review"], ["merge", "Merge", "s-merge"], ["release", "Release", "s-release"], ["agent-idle", "Agent idle", "s-you"], ["other", "Other", "s-you"], ["stuck", "Stuck", "s-stuck"], ["wrap", "Wrapping up", "s-wrap"], ["work", "Working", "s-work"], ["idle", "Idle", null]];
@@ -285,16 +289,16 @@ export const iconOf = (row) => GROUPS.find(([k]) => k === groupKey(row))?.[2] ??
 // Inside a repository: what needs the person first (a release after the rest), then stuck, wrapping up, working, idle.
 const RANK = ["answer", "review", "merge", "other", "release", "agent-idle", "stuck", "wrap", "work", "idle"];
 const ranked = (rows) => rows.map((r, i) => [RANK.indexOf(groupKey(r)), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , r]) => r);
-const byStatus = (rows, needs, why) => {
+const byStatus = (rows, needs, why, here) => { // here: partial, so what is empty is only known to be empty on this machine
   const groups = GROUPS.map(([key, label, icon]) => ({ key, label, icon, rows: rows.filter((r) => groupKey(r) === key) })), mine = rows.some(needsMe);
-  return [...(mine || needs ? [] : [{ key: "needs", label: "Needs you", icon: "s-you", rows: [], none: why === null ? "Nothing needs you." : "Can't tell: " + why }]),
-    ...groups.map((g) => (g.key === "work" && !g.rows.length && !needs ? { ...g, none: why === null ? "No agent is working." : "Can't tell: " + why } : g)).filter((g) => g.rows.length || g.none)];
+  return [...(mine || needs ? [] : [{ key: "needs", label: "Needs you", icon: "s-you", rows: [], none: why !== null ? "Can't tell: " + why : here ? "Nothing on this machine needs you." : "Nothing needs you." }]),
+    ...groups.map((g) => (g.key === "work" && !g.rows.length && !needs ? { ...g, none: why !== null ? "Can't tell: " + why : here ? "No agent is working on this machine." : "No agent is working." } : g)).filter((g) => g.rows.length || g.none)];
 };
-const byRepo = (rows, repos, needs, why) => { // idle: what a heading with no count says
+const byRepo = (rows, repos, needs, why, here) => { // idle: what a heading with no count says
   const known = new Set(repos.map((r) => r.root)), other = rows.filter((r) => !known.has(r.t.repo?.root)), names = [...new Set(other.map((r) => r.t.repo?.label ?? "No repo"))];
   return [...repos.map((r) => ({ key: r.root, root: r.root, label: r.label, icon: r.icon, rows: ranked(rows.filter((x) => x.t.repo?.root === r.root)) })),
     ...names.map((label) => ({ key: "other:" + label, root: null, label, icon: null, rows: ranked(other.filter((r) => (r.t.repo?.label ?? "No repo") === label)) }))].filter((g) => g.rows.length || !needs)
-    .map((g) => ({ ...g, needs: g.rows.filter(needsMe).length, working: g.rows.filter(atWork).length, idle: why === null ? "Idle" : "Can't tell" }));
+    .map((g) => ({ ...g, needs: g.rows.filter(needsMe).length, working: g.rows.filter(atWork).length, idle: why !== null || (here && !g.root) ? "Can't tell" : here ? "Idle on this machine" : "Idle" })); // no root: that repository is not on this machine
 };
 
 // What the list of a view shows: { kind: "rows", groups } or one empty state, { kind, title, text?, act? }. The one place that decides it, so a page is never blank.
@@ -316,7 +320,7 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false, find 
     if (invite) return { kind: "nomatch", title: invite + ".", act: { label: "Clear the search", href: placeHref(at, find.q ? { ...find, q: null } : {}) } };
     return { kind: "noissues", title: `No open issues in ${known ?? "any repo"}.`, text: "You can describe the work instead.", act: { label: "Start work", start: repo }, link: all.length === 1 && all[0].b.issuesUrl ? { label: "Open issues on GitHub", href: all[0].b.issuesUrl } : null };
   }
-  const all = rowsOf(home, at.view, repo), why = unsure(home), where = known ? ` in ${known}` : "", again = { label: "Try again", again: true };
+  const all = rowsOf(home, at.view, repo), why = unsure(home), here = partial(home) !== null, where = known ? ` in ${known}` : "", again = { label: "Try again", again: true };
   const picks = at.view === "home" ? FILTERS.filter(({ key }) => at[key]) : [];
   const narrowed = !!at.q || picks.length > 0;
   const rows = !narrowed ? all : all.filter((row) => {
@@ -327,14 +331,14 @@ export function screenOf(at, { home = null, backlogs = {}, failed = false, find 
   if (!rows.length && !home.loaded) return { kind: "loading", title: "Loading" };
   if (!rows.length && home.engineDown) return GONE;
   if (!rows.length && why !== null) return { kind: "unknown", title: at.view === "done" ? `Can't tell what was merged${where} this week.` : `Can't tell if an agent is at work${where}.`, text: why, act: again };
-  if (narrowed && !rows.length) return { kind: "nomatch", title: at.q ? `No tracks match “${at.q}”` : "No track matches.", ...(known ? { text: "Searching in " + known } : {}), act: at.q
+  if (narrowed && !rows.length) return { kind: "nomatch", title: at.q ? `No tracks ${here ? "on this machine " : ""}match “${at.q}”` : here ? "No track on this machine matches." : "No track matches.", ...(known ? { text: "Searching in " + known } : {}), act: at.q
     ? { label: "Clear the search", href: placeHref({ ...at, q: "" }) }
     : { label: "Clear filters", href: placeHref(clearFilters(at)) } };
   if (at.view === "done") return rows.length ? { kind: "rows", groups: [{ key: "done", rows }] }
-    : { kind: "nodone", title: `Nothing was merged${where} this week.`, text: "A track shows here after its change is merged and live.", act: { label: "See what is running now", href: placeHref(toView(at, "home")) } };
+    : { kind: "nodone", title: `Nothing ${here ? "from this machine " : ""}was merged${where} this week.`, text: "A track shows here after its change is merged and live.", act: { label: "See what is running now", href: placeHref(toView(at, "home")) } };
   const shown = at.needs && !narrowed ? rows.filter(needsMe) : rows;
-  if (at.needs && !shown.length) return { kind: "quiet", ...(why === null ? { title: "Nothing needs you." } : { title: "Can't tell what needs you.", text: why }), act: { label: "Show all tracks", href: placeHref(toNeeds(at)) } };
-  return { kind: "rows", groups: at.group === "status" ? byStatus(shown, at.needs || narrowed, why) : byRepo(shown, shownRepos(home, repo), at.needs || narrowed, why) };
+  if (at.needs && !shown.length) return { kind: "quiet", ...(why === null ? { title: here ? "Nothing on this machine needs you." : "Nothing needs you." } : { title: "Can't tell what needs you.", text: why }), act: { label: "Show all tracks", href: placeHref(toNeeds(at)) } };
+  return { kind: "rows", groups: at.group === "status" ? byStatus(shown, at.needs || narrowed, why, here) : byRepo(shown, shownRepos(home, repo), at.needs || narrowed, why, here) };
 }
 // The done tracks whose worktree can go, as the list's lines. A track of another machine has no acts here. value: what the page showed, for POST /remove-worktrees to check.
 export const removables = (rows) => rows.flatMap((row) => { const a = row.machine ? null : row.acts.find((x) => x.label === "Remove worktree" && x.post === "/next" && !x.off);
