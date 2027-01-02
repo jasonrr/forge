@@ -741,6 +741,7 @@ async function main() {
     await expect("document.body.innerText.includes('Saved on')", "save model edits");
     if (seeded.settings.saved?.values?.["start-harness"] !== "codex" || seeded.settings.saved?.values?.["start-place"] !== "forge") lines.push("Settings: repo defaults lost");
     if (seeded.settings.saved?.values?.["codex-models"] !== "haiku=gpt-one opus=gpt-two") lines.push("Settings: multiple model edits lost");
+    seeded.settings.saved = null; // The next repo save exercises a stale version.
     // Notifications: the browser's push is a stand-in, since only Safari has the real one. What it cannot do is said; then on, test and off, at both widths.
     const { identifier: pushes } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { let sub = null; const one = { toJSON: () => ({ endpoint: "https://web.push.apple.com/a", keys: { p256dh: "p", auth: "a" } }), unsubscribe: async () => { sub = null; return true; } };
       window.pushManager = { getSubscription: async () => sub, subscribe: async (o) => { window.__key = o.applicationServerKey; return (sub = one); } }; Object.defineProperty(window, "Notification", { value: { permission: "default" } }); })()` });
