@@ -1086,6 +1086,7 @@ async function main() {
     if (await run("document.querySelector('.tft a')?.checkVisibility()")) lines.push("Plan repeats the Chat tab beside Send");
     await run("document.querySelector('.tsheethead a[aria-label=Close]').click()");
     await sure("return to Chat with draft", "document.querySelector('.t-chat .entry textarea')?.value === 'A draft kept across sheets'");
+    await run("const keptDraft = document.querySelector('.entry textarea'); keptDraft.value = ''; keptDraft.dispatchEvent(new Event('input', { bubbles: true }))");
     // beside: in the peek, the narrowest box of a wide window. The meta is a terminal chat's longest usual one: the relay of the seed has a short one.
     for (const [width, height, mobile, beside = false] of [[390, 844, true], [360, 639, true], [410, 640, true], [390, 500, true], [1280, 844, false], [1280, 844, false, true]]) {
       await send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
