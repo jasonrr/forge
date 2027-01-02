@@ -1032,3 +1032,17 @@ test('explicit launch choices override repo defaults and sandboxed ignores them'
   assert.equal(JSON.parse(boxed.body).ok, true);
   assert.deepEqual([sandbox.f.opened[0].argv[0], sandbox.f.opened[0].how], ['claude', 'terminal']);
 });
+
+test('switching Sandboxed recomputes only an implicit agent and resets its model', async () => {
+  const data = await offer({}, {}, withLoop('start-harness: codex\ncodex-models: haiku=gpt-6\n'));
+  const first = opened(data);
+  const model = startChoose({ pick: first, data }, 'model', 'haiku');
+  const boxed = startChoose({ ...model, data }, 'place', 'sandboxed');
+  assert.deepEqual([boxed.pick.kind, boxed.pick.model], ['claude', '']);
+  const full = startChoose({ ...boxed, data }, 'place', 'terminal');
+  assert.deepEqual([full.pick.kind, full.pick.model], ['codex', '']);
+  const explicit = startChoose({ pick: first, data }, 'kind', 'codex');
+  const kept = startChoose({ ...explicit, data }, 'place', 'sandboxed');
+  assert.equal(kept.pick.kind, 'codex');
+  assert.equal(startChoose({ ...kept, data }, 'place', 'terminal').pick.kind, 'codex');
+});

@@ -408,9 +408,12 @@ export function startFill(data, pick, saved = null) {
 }
 // One choice, typed text and the search words among them: the next pick, what stands beside the button or a field (a refusal goes, it was about the old choice; a lost answer stays), and what is remembered.
 // The place, the agent and the like are a repository's own: before its data is here there is none to choose from, and a tap must not save another repository's choices as its last ones.
-export function startChoose({ pick, said = null, saved = null }, name, value) {
+export function startChoose({ pick, said = null, saved = null, data = null }, name, value) {
   if (LAST.includes(name) && (!pick.repo || pick.filled !== pick.repo)) return { pick, said, saved };
-  const next = { ...pick, [name]: name === "issue" && pick.issue === value ? null : value, ...(name === "repo" && value !== pick.repo ? { issue: null, q: "" } : {}), ...(name === "kind" && value !== pick.kind ? { model: "" } : {}) };
+  const crossing = name === "place" && (pick.place === "sandboxed") !== (value === "sandboxed"), last = lasts(saved)[pick.repo] ?? {};
+  const kinds = data?.repo?.root === pick.repo ? data.places?.find((p) => p.key === value)?.kinds : null;
+  const implicit = crossing && kinds && !last.kind ? (value === "sandboxed" ? kinds.find((k) => k.on)?.key ?? null : data.defaultHarness ?? kinds.find((k) => k.on)?.key ?? null) : pick.kind;
+  const next = { ...pick, ...(implicit !== pick.kind ? { kind: implicit, model: "" } : {}), [name]: name === "issue" && pick.issue === value ? null : value, ...(name === "repo" && value !== pick.repo ? { issue: null, q: "" } : {}), ...(name === "kind" && value !== pick.kind ? { model: "" } : {}) };
   return { pick: next, said: said?.lost ? said : null, saved: LAST.includes(name) ? JSON.stringify({ ...lasts(saved), [next.repo]: { ...lasts(saved)[next.repo], ...(name === "kind" ? { kind: next.kind, model: next.model, modelKind: next.kind } : name === "model" ? { model: next.model, modelKind: next.kind } : { [name]: value }) } }) : saved }; // only what the person chose: a default is the server's, and can be another one next time. A model is its agent's
 }
 // What the dialog says: the choice of each question as the server's own entry, the issues to draw (none: no one matches the words), and the button. need: what is missing before it can start, or null. A choice that is off now counts as missing, and is not made for the person.

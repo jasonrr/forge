@@ -457,7 +457,10 @@ test("onOrigin: 0 true, 2 false, other throws", async () => {
 test("devLoop: reads through cat then bash; a failed cat runs no bash", async () => {
   const text = "mode: auto\nbuild-with: sandboxed\n";
   const f = fake((cmd) => (cmd === "cat" ? ok("echo") : ok(text)));
-  assert.deepEqual(await createLoader(f.A).devLoop("/r", null, "/s.sh"), { buildWith: model.buildWith(text), fileMode: model.modeOf(text), text });
+  assert.deepEqual(await createLoader(f.A).devLoop("/r", null, "/s.sh"), { buildWith: model.buildWith(text), fileMode: model.modeOf(text), startHarness: null, startPlace: null, text });
+  const defaults = "start-harness: codex\nstart-place: forge\n";
+  const h = fake((cmd) => (cmd === "cat" ? ok("echo") : ok(defaults)));
+  assert.deepEqual(await createLoader(h.A).devLoop("/r", null, "/s.sh"), { buildWith: null, fileMode: null, startHarness: "codex", startPlace: "forge", text: defaults });
   const g = fake((cmd) => (cmd === "cat" ? bad : ok(text)));
   assert.equal(await createLoader(g.A).devLoop("/r", null, "/s.sh"), null);
   assert.ok(!g.calls.some((c) => c.cmd === "bash"));
