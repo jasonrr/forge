@@ -618,3 +618,18 @@ test("related work opens only the matching Home track, never a model-supplied ad
     assert.doesNotMatch(await render(name, card), /\/track\?|elsewhere\.test/);
   }
 });
+
+test('Assistant approval uses repo defaults and reopens an unavailable offer for retry', async () => {
+  const good = setup({ devLoop: 'start-harness: claude\nstart-place: forge\n' });
+  assert.equal((await tap(good)).ok, true);
+  assert.equal(good.opened[0].how, 'forge');
+  assert.equal(good.opened[0].argv[0], 'claude');
+  const unavailable = setup({ devLoop: 'start-harness: codex\nstart-place: forge\n' });
+  assert.equal((await tap(unavailable)).ok, false);
+  assert.equal(unavailable.opened.length, 0);
+  assert.deepEqual(unavailable.commands('relay'), [STEP('taken'), STEP('refused')]);
+  unavailable.A.kindsOf = async () => [{ key: 'claude', name: 'Claude Code', run: ['claude'], installed: true }, { key: 'codex', name: 'Codex', run: ['codex'], installed: true }];
+  unavailable.store.set('forge.agents', { '': [{ key: 'claude', name: 'Claude Code', run: ['claude'], installed: true }, { key: 'codex', name: 'Codex', run: ['codex'], installed: true }] });
+  assert.equal((await tap(unavailable)).ok, true);
+  assert.equal(unavailable.opened[0].argv[0], 'codex');
+});

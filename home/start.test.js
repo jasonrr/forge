@@ -137,7 +137,7 @@ test("GET /api/start gives each place with its words, its agent kinds, and the r
   assert.equal(j.place, "terminal");
   assert.deepEqual([(await json(setup().app, "/api/start", { repo: "/r/forge", how: "forge" })).place, (await json(setup().app, "/api/start", { repo: "/r/forge", way: "sandboxed", how: "forge" })).place], ["forge", "sandboxed"]);
   const picked = await json(setup().app, "/api/start", { repo: "/r/forge", agent: "codex" });
-  assert.deepEqual(picked.places.map((p) => p.kinds.find((k) => k.on).key), ["codex", "claude", "codex"]); // In Forge has no Codex: its own first one
+  assert.deepEqual(picked.places.map((p) => p.kinds.find((k) => k.on)?.key ?? null), ["codex", null, "codex"]); // Forge cannot start Codex; nothing else is selected
 });
 
 test("GET /api/start: a place that cannot start is there with its reason", async () => {
@@ -652,7 +652,7 @@ test("the dialog opens with the server's choices, or the person's last ones in t
   const data = await offer(), made = (p) => [p.place, p.mode, p.kind, p.model];
   assert.deepEqual(made(opened(data)), ["terminal", "ask", "claude", ""]);
   const { saved } = chosen(opened(data), ["place", "sandboxed"], ["mode", "yolo"], ["kind", "codex"], ["model", "haiku"]);
-  assert.deepEqual(JSON.parse(saved), { "/r/forge": { place: "sandboxed", mode: "yolo", kind: "codex", model: "haiku" } });
+  assert.deepEqual(JSON.parse(saved), { "/r/forge": { place: "sandboxed", mode: "yolo", kind: "codex", model: "haiku", modelKind: "codex" } });
   assert.deepEqual(made(opened(data, undefined, saved)), ["sandboxed", "yolo", "codex", "haiku"]);
   assert.deepEqual(made(opened(await offer({}, {}, withLoop("build-model: opus\ncodex-models: opus=gpt-6.2-sol\n")), undefined, saved)), ["sandboxed", "yolo", "codex", ""]); // that model is gone
   assert.deepEqual(made(opened(await offer({}, { up: (how) => how === "forge" }), undefined, saved)), ["sandboxed", "yolo", "claude", ""]); // no open place can start Codex
@@ -681,7 +681,7 @@ test("only a choice that the person made is remembered: a repo file that changes
   assert.deepEqual(JSON.parse(saved), { "/r/forge": { place: "sandboxed" } });
   const later = opened(await offer({}, {}, withLoop("mode: ask\n")), undefined, saved);
   assert.deepEqual([later.place, later.mode], ["sandboxed", "ask"]);
-  assert.deepEqual(JSON.parse(startChoose({ pick, saved }, "model", "haiku").saved)["/r/forge"], { place: "sandboxed", kind: "claude", model: "haiku" }); // a model is its agent's
+  assert.deepEqual(JSON.parse(startChoose({ pick, saved }, "model", "haiku").saved)["/r/forge"], { place: "sandboxed", model: "haiku", modelKind: "claude" }); // a model is its agent's
 });
 
 test("while another repo's choices load, no choice of the one before is taken or saved as the new one's", async () => {
@@ -957,4 +957,78 @@ test("a draft's Sandboxed start opens no agent, so a kind that is only not prove
   assert.equal((await sand({})).off, NO_KIND); // an agent would have to open
   const r = JSON.parse((await make().app({ ...POST("/start", { repo: "/r/forge", draft: "web-home", way: "sandboxed", mode: "ask", agent: "claude" }), ...JSONS })).body);
   assert.equal(r.ok, true, r.toast.text);
+});
+
+test('repo Full access defaults reach Start and omitted launch inputs', async () => {
+  const { f, app } = setup({}, withLoop('start-harness: codex\nstart-place: terminal\n', gitOk));
+  const data = await json(app, '/api/start', { repo: '/r/forge' });
+  assert.equal(data.place, 'terminal');
+  assert.equal(data.places.find((p) => p.key === 'terminal').kinds.find((k) => k.on).key, 'codex');
+  const response = await app({ ...POST('/start', { repo: '/r/forge', from: 'scratch', title: 'Repo defaults', way: 'full-access' }), headers: { accept: 'application/json' } });
+  assert.equal(JSON.parse(response.body).ok, true);
+  assert.equal(f.opened[0].argv[0], 'codex');
+});
+
+test('remembered place and harness independently override repo defaults', async () => {
+  const { app } = setup({}, withLoop('start-harness: codex\nstart-place: forge\n'));
+  const data = await json(app, '/api/start', { repo: '/r/forge' });
+  const open = () => startDrafts().open({ repo: '/r/forge' });
+  let pick = startFill(data, open(), JSON.stringify({ '/r/forge': { place: 'terminal' } }));
+  assert.equal(pick.place, 'terminal'); assert.equal(pick.kind, 'codex');
+  pick = startFill(data, open(), JSON.stringify({ '/r/forge': { kind: 'missing' } }));
+  assert.equal(pick.kind, 'missing');
+  assert.equal(startSays(data, { ...pick, text: 'Work' }).need, 'kind');
+});
+
+test('a model choice alone does not pin the default harness', async () => {
+  const first = opened(await offer({}, {}, withLoop('start-harness: codex\ncodex-models: haiku=gpt-6\n')));
+  const { saved } = startChoose({ pick: first }, 'model', 'haiku');
+  const next = opened(await offer({}, {}, withLoop('start-harness: claude\n')), undefined, saved);
+  assert.equal(next.kind, 'claude');
+  assert.equal(next.model, '');
+});
+
+test('address agent overrides repo harness and a saved sandbox uses the machine agent', async () => {
+  const run = withLoop('start-harness: codex\nstart-place: terminal\n');
+  const explicit = await offer({ agent: 'claude' }, {}, run);
+  assert.equal(opened(explicit).kind, 'claude');
+  const data = await offer({}, {}, run);
+  assert.equal(opened(data, undefined, JSON.stringify({ '/r/forge': { place: 'sandboxed' } })).kind, 'claude');
+});
+
+test('repo defaults and explicit choices stay independent across starts and repositories', async () => {
+  const first = await offer({}, {}, withLoop('start-harness: claude\nstart-place: terminal\n'));
+  const initial = opened(first), placeOnly = startChoose({ pick: initial }, 'place', 'forge');
+  const nextData = await offer({}, {}, withLoop('start-harness: codex\nstart-place: terminal\n'));
+  const next = opened(nextData, undefined, placeOnly.saved);
+  assert.deepEqual([next.place, next.kind], ['forge', 'codex']);
+  assert.equal(startSays(nextData, { ...next, text: 'Work' }).need, 'kind'); // Codex cannot open in Forge
+  const harnessOnly = startChoose({ pick: initial }, 'kind', 'codex');
+  const later = opened(await offer({}, {}, withLoop('start-harness: claude\nstart-place: forge\n')), undefined, harnessOnly.saved);
+  assert.deepEqual([later.place, later.kind], ['forge', 'codex']);
+  assert.equal(startFill(nextData, next, placeOnly.saved), next); // another fetch never changes an open choice
+  const other = { ...nextData, repo: { ...nextData.repo, root: '/r/other' } };
+  assert.deepEqual([opened(other, { repo: '/r/other' }, placeOnly.saved).place, opened(other, { repo: '/r/other' }, placeOnly.saved).kind], ['terminal', 'codex']);
+  const removed = opened({ ...nextData, places: nextData.places.map((p) => ({ ...p, kinds: p.kinds.filter((k) => k.key !== 'codex') })) });
+  assert.equal(removed.kind, 'codex');
+  assert.equal(startSays(nextData, { ...removed, text: 'Work' }).need, null);
+  assert.equal(startSays({ ...nextData, places: nextData.places.map((p) => ({ ...p, kinds: p.kinds.filter((k) => k.key !== 'codex') })) }, { ...removed, text: 'Work' }).need, 'kind');
+});
+
+test('a remembered Full access place uses repo harness when repo defaults to Sandboxed', async () => {
+  const data = await offer({}, {}, withLoop('build-with: sandboxed\nstart-harness: codex\nstart-place: forge\n'));
+  const pick = opened(data, undefined, JSON.stringify({ '/r/forge': { place: 'terminal' } }));
+  assert.deepEqual([pick.place, pick.kind], ['terminal', 'codex']);
+});
+
+test('explicit launch choices override repo defaults and sandboxed ignores them', async () => {
+  const loop = withLoop('start-harness: codex\nstart-place: forge\n', gitOk);
+  const explicit = setup({}, loop);
+  const response = await explicit.app({ ...POST('/start', { ...scratch, title: 'Explicit', agent: 'claude', how: 'terminal' }), headers: { accept: 'application/json' } });
+  assert.equal(JSON.parse(response.body).ok, true);
+  assert.deepEqual([explicit.f.opened[0].argv[0], explicit.f.opened[0].how], ['claude', 'terminal']);
+  const sandbox = setup({}, loop);
+  const boxed = await sandbox.app({ ...POST('/start', { repo: '/r/forge', from: 'scratch', title: 'Sandbox', way: 'sandboxed' }), headers: { accept: 'application/json' } });
+  assert.equal(JSON.parse(boxed.body).ok, true);
+  assert.deepEqual([sandbox.f.opened[0].argv[0], sandbox.f.opened[0].how], ['claude', 'terminal']);
 });

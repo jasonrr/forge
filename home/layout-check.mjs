@@ -735,8 +735,11 @@ async function main() {
     await open("?repo=/r/forge&tab=models");
     await expect("!!document.querySelector('[aria-label=\"Codex haiku\"] option[value=\"gpt-one\"]')", "edit model options");
     await run(`(() => { for (const [name, value] of [["haiku", "gpt-one"], ["opus", "gpt-two"]]) { const el = document.querySelector('[aria-label="Codex ' + name + '"]'); el.value = value; el.dispatchEvent(new Event("change", { bubbles: true })); } })()`);
+    await input("Default harness", "codex");
+    await input("Full access opens in", "forge");
     await save();
     await expect("document.body.innerText.includes('Saved on')", "save model edits");
+    if (seeded.settings.saved?.values?.["start-harness"] !== "codex" || seeded.settings.saved?.values?.["start-place"] !== "forge") lines.push("Settings: repo defaults lost");
     if (seeded.settings.saved?.values?.["codex-models"] !== "haiku=gpt-one opus=gpt-two") lines.push("Settings: multiple model edits lost");
     // Notifications: the browser's push is a stand-in, since only Safari has the real one. What it cannot do is said; then on, test and off, at both widths.
     const { identifier: pushes } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { let sub = null; const one = { toJSON: () => ({ endpoint: "https://web.push.apple.com/a", keys: { p256dh: "p", auth: "a" } }), unsubscribe: async () => { sub = null; return true; } };
@@ -815,7 +818,10 @@ async function main() {
     await expect("document.body.innerText.includes('Set up harbor')", "setup");
     await expect("!!document.querySelector('[aria-label=\"Codex haiku\"] option[value=\"gpt-one\"]')", "setup model options");
     await run(`(() => { const el = document.querySelector('[aria-label="Codex haiku"]'); el.value = "gpt-one"; el.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await input("Default harness", "pi");
+    await input("Full access opens in", "terminal");
     await save();
+    await expect("document.body.innerText.includes('Default harness') && document.body.innerText.includes('Full access opens in') && document.body.innerText.includes('pi') && document.body.innerText.includes('Terminal')", "setup defaults preview");
     await expect("document.body.innerText.includes('pat can approve work') && document.body.innerText.includes('haiku=gpt-one') && !document.body.innerText.includes('Use the default →')", "setup summary, model and approver");
     await save();
     await expect("document.body.innerText.includes('Check the approver.')", "approver error");
@@ -831,7 +837,7 @@ async function main() {
     await expect("!!document.querySelector('a[href^=\"/start?\"]')", "add repo");
     if (await run("document.querySelector('aside').textContent.includes('Set up')")) lines.push("Settings: added repo still needs setup");
     const saved = seeded.settings.saved;
-    if (saved?.multiplexer !== "tmux" || saved.approver_login !== "sam" || saved.values.routing !== "off" || saved.values.tracking !== "on" || saved.values["codex-models"] !== "haiku=gpt-one" || saved.share) lines.push("Settings: first setup choices");
+    if (saved?.multiplexer !== "tmux" || saved.approver_login !== "sam" || saved.values.routing !== "off" || saved.values.tracking !== "on" || saved.values["codex-models"] !== "haiku=gpt-one" || saved.values["start-harness"] !== "pi" || saved.values["start-place"] !== "terminal" || saved.share) lines.push("Settings: first setup choices");
     await run("document.querySelector('a[href^=\"/start?\"]')?.click()");
     await expect("document.querySelector('[data-pick=repo][aria-pressed=true]')?.value === '/r/harbor'", "Start work opens the new repo");
   }

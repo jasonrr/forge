@@ -116,3 +116,12 @@ test("setup review includes only changed model mappings", async () => {
   const { modelChanges } = await import("./app/settings.js");
   assert.deepEqual(modelChanges({ tracking: "on", "pi-models": "opus=p/model", "codex-models": "haiku=gpt-one" }), [["pi-models", "opus=p/model"], ["codex-models", "haiku=gpt-one"]]);
 });
+
+test('both repository forms include the Full access defaults and readable preview labels', async () => {
+  const { repoDefaults, display } = await import('./app/settings.js');
+  const tree = repoDefaults({}, () => {});
+  assert.ok(tree);
+  assert.equal(display('start-harness', 'codex'), 'Codex');
+  assert.equal(display('start-place', 'forge'), 'In Forge');
+  assert.equal(display('start-harness', ''), 'Use the default');
+});

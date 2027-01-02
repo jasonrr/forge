@@ -422,7 +422,7 @@ const start = async (app, q = "repo=/r/forge", status = 200) => {
 
 test("GET /api/start: the issues, the modes, the places, and their agent kinds and models", async () => {
   const d = await start(setup({ run: withLoop(LOOP) }).app), kinds = d.places[0].kinds;
-  assert.deepEqual(Object.keys(d).sort(), ["draft", "issues", "mode", "modes", "place", "places", "repo", "repos", "sandNote"]);
+  assert.deepEqual(Object.keys(d).sort(), ["defaultHarness", "draft", "issues", "mode", "modes", "place", "places", "repo", "repos", "sandNote"]);
   assert.deepEqual([d.repo, d.repos, d.draft, d.place, d.mode], [{ root: "/r/forge", name: "forge" }, [{ root: "/r/forge", label: "forge", icon: repoIcon("/r/forge") }], null, "terminal", "ask"]);
   assert.deepEqual(d.issues.map((i) => [i.number, i.title, typeof i.meta]), [[7, "Seven", "string"]]);
   assert.deepEqual([d.places.map((p) => p.key), d.modes.map((m) => m[0])], [["terminal", "forge", "sandboxed"], ["ask", "auto", "yolo"]]);

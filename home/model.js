@@ -505,6 +505,8 @@ const setting = (text, name, values) => { const v = new RegExp(`^${name}: (.*)$`
 // The answer a repo preselects: the exact line `build-with: full-access|sandboxed` of its dev-loop file (the setup skill writes it); null when absent.
 export const buildWith = (text) => setting(text, "build-with", ["full-access", "sandboxed"]);
 // The mode a repo starts runs at: the exact line `mode: ask|auto|yolo` of its dev-loop file; null when absent.
+export const startHarness = (text) => setting(text, "start-harness", ["claude", "codex", "pi", "omp"]);
+export const startPlace = (text) => setting(text, "start-place", ["terminal", "forge"]);
 export const modeOf = (text) => setting(text, "mode", ["ask", "auto", "yolo"]);
 // Whether the agent is started never to ask (#880): a Claude at auto or yolo.
 export const neverAsks = (key, mode) => key === "claude" && (mode === "auto" || mode === "yolo");

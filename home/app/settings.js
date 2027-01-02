@@ -19,7 +19,7 @@ const repoUrl = (repo, tab = "hooks") => url({ repo, tab });
 const last = (path) => path.split("/").pop();
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const changed = (before, draft) => Object.fromEntries(Object.entries(draft).filter(([key, value]) => !equal(before[key], value)));
-export const modelChanges = (values) => Object.entries(values).filter(([key]) => ["codex-models", "pi-models", "omp-models"].includes(key));
+export const modelChanges = (values) => Object.entries(values).filter(([key]) => ["start-harness", "start-place", "codex-models", "pi-models", "omp-models"].includes(key));
 export const personalPreview = (before, changes) => Object.entries(before).filter(([key, value]) => value && !(key in changes));
 export const initialHooks = (repo) => repo?.configured ? repo.values : { ...repo?.values, tracking: "on", routing: "off", mode: "ask", "build-with": "full-access" };
 const defaultPrefix = "muster/";
@@ -251,10 +251,16 @@ function hooks(v, edit, setup, path) {
       <${IconPicker} path=${path} value=${v.icon} set=${(s) => edit("icon", s)} />`}`;
 }
 
+export function repoDefaults(v, edit) {
+  return html`<h2>Defaults for Full access</h2>
+    ${field("Default harness", "Used when starting Full access work in this repo. A choice you make in Start work is remembered in this browser.", v["start-harness"], (s) => edit("start-harness", s), { "": "Use the default", ...agents })}
+    ${field("Full access opens in", "Choose where the agent opens when you start work. A choice you make in Start work is remembered in this browser.", v["start-place"], (s) => edit("start-place", s), { "": "Use the default", terminal: "Terminal", forge: "In Forge" })}`;
+}
+
 function repoFields(tab, state, item, v, edit, path) {
   const f = (key, title, hint, options) => field(title, hint, v[key], (s) => edit(key, s), options);
   if (tab === "hooks") return hooks(v, edit, false, path);
-  if (tab === "models") return html`<h2>Models for Full access sessions</h2>
+  if (tab === "models") return html`${repoDefaults(v, edit)}<h2>Models for Full access sessions</h2>
     <p>Choose the model each harness uses when a Forge skill asks for a model by name. The names haiku, sonnet, opus and fable refer to Claude models. Choose what each other harness uses for them.</p>
     ${mappings(v, edit, true)}${lenses(v.lenses, edit)}`;
   if (tab === "branch") return html`<h2>Local checkout</h2><p>These settings apply to ${state.machine}. Other people using this repo keep their own settings.</p>
@@ -276,11 +282,11 @@ function repoFields(tab, state, item, v, edit, path) {
     ${f("rollback_rule", "If deployment or verification fails", "Automatic rollback requires a verification command. Forge opens a revert pull request, merges it if checks pass and releases the revert.", { "": "Ask me", "by-itself": "Roll back automatically" })}`;
 }
 
-const names = { mode: "Agent approval", "build-model": "Build model", "build-with": "Default access", tracking: "Show progress in Home", routing: "Choose Forge skills automatically", approver_login: "Approver", label: "Approval label", auto_approvers: "Bot approvals", gh_config_dir: "GitHub CLI folder", agent_kind: "Default agent", agent_model: "Default model", role_prepare: "Install dependencies", allow: "Allowed Tailscale accounts", name: "Tailscale hostname", multiplexer: "Where work opens", links: "Links to other Homes", port: "Local port" };
+const names = { "start-harness": "Default harness", "start-place": "Full access opens in", mode: "Agent approval", "build-model": "Build model", "build-with": "Default access", tracking: "Show progress in Home", routing: "Choose Forge skills automatically", approver_login: "Approver", label: "Approval label", auto_approvers: "Bot approvals", gh_config_dir: "GitHub CLI folder", agent_kind: "Default agent", agent_model: "Default model", role_prepare: "Install dependencies", allow: "Allowed Tailscale accounts", name: "Tailscale hostname", multiplexer: "Where work opens", links: "Links to other Homes", port: "Local port" };
 const titleOf = (key) => names[key] || key[0].toUpperCase() + key.slice(1).replace(/[-_]/g, " ");
-function display(key, value) {
+export function display(key, value) {
   if (Array.isArray(value)) return value.map((v) => v.login ? v.login + " · " + (v.label || "automatic-approval") + " · " + v.repos.join(", ") : v.url ? v.name + " · " + v.url : v).join("\n") || "None";
-  const labels = { mode: modes, agent_kind: agents, multiplexer: { ...multiplexers, "herdr-app": "Terminal" }, "build-with": { "full-access": "Full access", sandboxed: "Sandboxed" } };
+  const labels = { "start-harness": agents, "start-place": { terminal: "Terminal", forge: "In Forge" }, mode: modes, agent_kind: agents, multiplexer: { ...multiplexers, "herdr-app": "Terminal" }, "build-with": { "full-access": "Full access", sandboxed: "Sandboxed" } };
   if (key === "review_rule") return value === "on-tap" ? "On my Merge tap" : "Never";
   return labels[key]?.[value] || (key.endsWith("_rule") && ({ "by-itself": "Automatically", never: "Never", "": "Ask me" })[value]) || value || "Use the default";
 }
@@ -432,7 +438,7 @@ function settings(root) {
         ${inspected.registered ? html`<p>This repo is already in Home.</p>${link(repoUrl(inspected.registered), "Open settings")}` :
           html`${field("Base branch", "New branches start here and pull requests target it. The GitHub default is " + inspected.base + ".", setup.base, (s) => { setup.base = s; }, null, { required: true })}
           ${!state.exists && firstFields()}
-          ${hooks(draft, edit, true)}<h2>Models for Full access sessions</h2><p>Forge names haiku, sonnet, opus and fable refer to Claude models; choose what each other harness uses for them.</p>${mappings(draft, edit, true)}${scope()}`}` :
+          ${hooks(draft, edit, true)}${repoDefaults(draft, edit)}<h2>Models for Full access sessions</h2><p>Forge names haiku, sonnet, opus and fable refer to Claude models; choose what each other harness uses for them.</p>${mappings(draft, edit, true)}${scope()}`}` :
         html`${navigate({ found: "Found on " + machine, path: "Enter folder path", clone: "Clone from GitHub" }, add || "found", (add) => url({ add }), switchSource)}
           ${clone && field("GitHub repo", "Enter the owner and repo name.", source.slug, (s) => { source.slug = s; }, null, { required: true, placeholder: "owner/name" })}
           ${clone || add === "path" ? field(clone ? "Clone into" : "Repo folder", clone ? "Choose a new folder on " + machine + ". Forge will clone the repo after you confirm." : "Enter the path on " + machine + ". Forge checks the GitHub remote and finds the main checkout.", source.path, (s) => { source.path = s; }, null, { required: true, placeholder: "~/Code/website" }) :

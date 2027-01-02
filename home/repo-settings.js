@@ -3,8 +3,8 @@ import { appendFile, lstat, mkdir, mkdtemp, readFile, realpath, rm } from 'node:
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
-const names = ['routing', 'tracking', 'mode', 'build-with', 'build-model', 'icon', 'codex-models', 'pi-models', 'omp-models'];
-const choices = { routing: ['on', 'off'], tracking: ['on', 'off'], mode: ['ask', 'auto', 'yolo'], 'build-with': ['full-access', 'sandboxed'], 'build-model': ['haiku', 'sonnet', 'opus', 'fable'] };
+const names = ['routing', 'tracking', 'mode', 'build-with', 'build-model', 'start-harness', 'start-place', 'icon', 'codex-models', 'pi-models', 'omp-models'];
+const choices = { routing: ['on', 'off'], tracking: ['on', 'off'], mode: ['ask', 'auto', 'yolo'], 'build-with': ['full-access', 'sandboxed'], 'build-model': ['haiku', 'sonnet', 'opus', 'fable'], 'start-harness': ['claude', 'codex', 'pi', 'omp'], 'start-place': ['terminal', 'forge'] };
 const stale = () => Object.assign(new Error('Settings changed. Reload and try again.'), { code: 'STALE' });
 const digest = (s) => createHash('sha256').update(JSON.stringify(s)).digest('hex');
 const missing = async (path) => { try { return await readFile(path, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
