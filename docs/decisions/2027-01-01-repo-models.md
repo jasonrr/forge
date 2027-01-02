@@ -30,3 +30,7 @@ No second store, hardcoded catalog, background service or changes to running ses
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 3f8db7a0 — deviation: accept nested provider IDs and tilde aliases returned by the installed harnesses — not fixed: none
